@@ -1,0 +1,8 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/me/mailFolders/$delta",
+  "value": [
+    { "id": "inbox", "unreadItemCount": 1 },
+    { "id": "archive-projects", "@removed": { "reason": "deleted" } }
+  ],
+  "@odata.deltaLink": "https://graph.microsoft.com/v1.0/me/mailFolders/delta?$deltatoken=folders-2"
+}

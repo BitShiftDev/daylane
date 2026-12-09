@@ -1,0 +1,333 @@
+use std::time::Duration;
+
+use super::*;
+use crate::graph::scripted::{ScriptedProvider, Step};
+
+const ACCOUNT: &str = "acc-1";
+
+const FOLDERS_INITIAL: &str = include_str!("../../fixtures/graph/folders_initial.json");
+const FOLDERS_DELTA_1: &str = include_str!("../../fixtures/graph/folders_delta_1.json");
+const INBOX_INITIAL_1: &str = include_str!("../../fixtures/graph/inbox_initial_1.json");
+const INBOX_INITIAL_2: &str = include_str!("../../fixtures/graph/inbox_initial_2.json");
+const INBOX_DELTA_1: &str = include_str!("../../fixtures/graph/inbox_delta_1.json");
+const INBOX_RESYNC: &str = include_str!("../../fixtures/graph/inbox_resync.json");
+const INBOX_MSG4_REMOVED: &str = include_str!("../../fixtures/graph/inbox_delta_msg4_removed.json");
+const ARCHIVE_MSG4: &str = include_str!("../../fixtures/graph/archive_initial_msg4.json");
+
+const INBOX_PAGE_2_LINK: &str =
+    "https://graph.microsoft.com/v1.0/me/mailFolders('inbox')/messages/delta?$skiptoken=inbox-p2";
+const INBOX_DELTA_LINK_1: &str =
+    "https://graph.microsoft.com/v1.0/me/mailFolders('inbox')/messages/delta?$deltatoken=inbox-1";
+
+async fn setup() -> Db {
+    let db = db::open_in_memory().await;
+    db::upsert_account(
+        &db,
+        ACCOUNT,
+        "alex.neumann@example.org",
+        Some("Alex Neumann"),
+    )
+    .await
+    .unwrap();
+    db
+}
+
+async fn message_ids(db: &Db, folder_id: &str) -> Vec<String> {
+    let mut ids: Vec<String> = db::list_messages(db, ACCOUNT, folder_id, 100)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|m| m.id)
+        .collect();
+    ids.sort();
+    ids
+}
+
+async fn message(db: &Db, folder_id: &str, id: &str) -> Message {
+    db::list_messages(db, ACCOUNT, folder_id, 100)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|m| m.id == id)
+        .unwrap_or_else(|| panic!("{id} nicht in {folder_id}"))
+}
+
+/// Posteingang mit msg-1, msg-2, msg-3 und gespeichertem Delta-Link `inbox-1`.
+async fn synced_inbox(db: &Db, provider: &ScriptedProvider) {
+    provider.messages(
+        "inbox",
+        [Step::Page(INBOX_INITIAL_1), Step::Page(INBOX_INITIAL_2)],
+    );
+    sync_messages(db, provider, ACCOUNT, "inbox").await.unwrap();
+}
+
+#[tokio::test]
+async fn initial_folder_sync_stores_folders_and_delta_link() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    provider.folders([Step::Page(FOLDERS_INITIAL)]);
+
+    let report = sync_mail_folders(&db, &provider, ACCOUNT).await.unwrap();
+
+    assert_eq!(
+        report,
+        SyncReport {
+            upserted: 5,
+            removed: 0,
+            full: true
+        }
+    );
+    let folders = db::list_folders(&db, ACCOUNT).await.unwrap();
+    assert_eq!(folders.len(), 5);
+    let projects = folders.iter().find(|f| f.id == "archive-projects").unwrap();
+    assert_eq!(projects.parent_id.as_deref(), Some("archive"));
+    assert_eq!(
+        db::delta_link(&db, ACCOUNT, db::MAIL_FOLDERS_RESOURCE)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("https://graph.microsoft.com/v1.0/me/mailFolders/delta?$deltatoken=folders-1")
+    );
+}
+
+#[tokio::test]
+async fn folder_delta_keeps_unsent_fields_and_removes_folder_with_messages() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    provider.folders([Step::Page(FOLDERS_INITIAL), Step::Page(FOLDERS_DELTA_1)]);
+    provider.messages("archive-projects", [Step::Page(ARCHIVE_MSG4)]);
+    sync_mail_folders(&db, &provider, ACCOUNT).await.unwrap();
+    sync_messages(&db, &provider, ACCOUNT, "archive-projects")
+        .await
+        .unwrap();
+
+    let report = sync_mail_folders(&db, &provider, ACCOUNT).await.unwrap();
+
+    assert_eq!(
+        report,
+        SyncReport {
+            upserted: 1,
+            removed: 1,
+            full: false
+        }
+    );
+    let folders = db::list_folders(&db, ACCOUNT).await.unwrap();
+    let inbox = folders.iter().find(|f| f.id == "inbox").unwrap();
+    assert_eq!(inbox.unread_count, Some(1));
+    assert_eq!(
+        inbox.display_name.as_deref(),
+        Some("Posteingang"),
+        "Name bleibt erhalten"
+    );
+    assert!(folders.iter().all(|f| f.id != "archive-projects"));
+    assert!(
+        message_ids(&db, "archive-projects").await.is_empty(),
+        "Mails des Ordners gelöscht"
+    );
+    assert_eq!(
+        db::delta_link(&db, ACCOUNT, &db::messages_resource("archive-projects"))
+            .await
+            .unwrap(),
+        None,
+        "Sync-Stand des Ordners gelöscht"
+    );
+}
+
+#[tokio::test]
+async fn message_sync_follows_pages_then_reuses_delta_link() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    synced_inbox(&db, &provider).await;
+    assert_eq!(message_ids(&db, "inbox").await, ["msg-1", "msg-2", "msg-3"]);
+
+    provider.messages("inbox", [Step::Page(INBOX_DELTA_1)]);
+    let report = sync_messages(&db, &provider, ACCOUNT, "inbox")
+        .await
+        .unwrap();
+
+    assert_eq!(
+        report,
+        SyncReport {
+            upserted: 2,
+            removed: 1,
+            full: false
+        }
+    );
+    assert_eq!(
+        provider.cursors("messages:inbox"),
+        [
+            None,
+            Some(INBOX_PAGE_2_LINK.to_owned()),
+            Some(INBOX_DELTA_LINK_1.to_owned())
+        ]
+    );
+    assert_eq!(message_ids(&db, "inbox").await, ["msg-1", "msg-3", "msg-4"]);
+
+    let msg1 = message(&db, "inbox", "msg-1").await;
+    assert_eq!(msg1.is_read, Some(true));
+    assert_eq!(
+        msg1.subject.as_deref(),
+        Some("Abstimmung Projektplan Q1"),
+        "Betreff bleibt erhalten"
+    );
+    assert_eq!(msg1.has_attachments, Some(true));
+    assert_eq!(msg1.to_recipients.as_ref().map(Vec::len), Some(1));
+}
+
+#[tokio::test]
+async fn processing_the_same_changes_twice_changes_nothing() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    synced_inbox(&db, &provider).await;
+    let before = db::list_messages(&db, ACCOUNT, "inbox", 100).await.unwrap();
+
+    // Server liefert eine schon verarbeitete Seite erneut.
+    provider.messages("inbox", [Step::Page(INBOX_INITIAL_2)]);
+    sync_messages(&db, &provider, ACCOUNT, "inbox")
+        .await
+        .unwrap();
+
+    assert_eq!(
+        db::list_messages(&db, ACCOUNT, "inbox", 100).await.unwrap(),
+        before
+    );
+}
+
+#[tokio::test]
+async fn reset_triggers_full_resync_and_drops_stale_messages() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    synced_inbox(&db, &provider).await;
+
+    provider.messages(
+        "inbox",
+        [Step::Fail(ProviderError::Reset), Step::Page(INBOX_RESYNC)],
+    );
+    let report = sync_messages(&db, &provider, ACCOUNT, "inbox")
+        .await
+        .unwrap();
+
+    assert_eq!(
+        report,
+        SyncReport {
+            upserted: 2,
+            removed: 2,
+            full: true
+        }
+    );
+    assert_eq!(
+        provider.cursors("messages:inbox")[2..],
+        [Some(INBOX_DELTA_LINK_1.to_owned()), None]
+    );
+    assert_eq!(message_ids(&db, "inbox").await, ["msg-1", "msg-4"]);
+    assert_eq!(
+        db::delta_link(&db, ACCOUNT, "messages:inbox")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some(
+            "https://graph.microsoft.com/v1.0/me/mailFolders('inbox')/messages/delta?$deltatoken=inbox-3"
+        )
+    );
+}
+
+#[tokio::test]
+async fn throttling_waits_for_retry_after() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    provider.folders([
+        Step::Fail(ProviderError::Throttled {
+            retry_after: Duration::from_millis(50),
+        }),
+        Step::Page(FOLDERS_INITIAL),
+    ]);
+
+    let started = std::time::Instant::now();
+    sync_mail_folders(&db, &provider, ACCOUNT).await.unwrap();
+
+    assert!(started.elapsed() >= Duration::from_millis(50));
+    assert_eq!(
+        provider.cursors("mail_folders"),
+        [None, None],
+        "gleiche Anfrage wiederholt"
+    );
+}
+
+#[tokio::test]
+async fn throttling_gives_up_after_max_retries() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    provider.folders((0..=MAX_THROTTLE_RETRIES).map(|_| {
+        Step::Fail(ProviderError::Throttled {
+            retry_after: Duration::from_millis(1),
+        })
+    }));
+
+    let err = sync_mail_folders(&db, &provider, ACCOUNT)
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        err,
+        SyncError::Provider(ProviderError::Throttled { .. })
+    ));
+    assert_eq!(
+        db::delta_link(&db, ACCOUNT, db::MAIL_FOLDERS_RESOURCE)
+            .await
+            .unwrap(),
+        None
+    );
+}
+
+#[tokio::test]
+async fn late_removal_from_old_folder_keeps_moved_message() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    synced_inbox(&db, &provider).await;
+    provider.messages("inbox", [Step::Page(INBOX_DELTA_1)]);
+    sync_messages(&db, &provider, ACCOUNT, "inbox")
+        .await
+        .unwrap();
+
+    // msg-4 wurde ins Archiv verschoben; das Archiv wird zuerst abgeglichen.
+    provider.messages("archive", [Step::Page(ARCHIVE_MSG4)]);
+    sync_messages(&db, &provider, ACCOUNT, "archive")
+        .await
+        .unwrap();
+    provider.messages("inbox", [Step::Page(INBOX_MSG4_REMOVED)]);
+    sync_messages(&db, &provider, ACCOUNT, "inbox")
+        .await
+        .unwrap();
+
+    assert_eq!(message_ids(&db, "archive").await, ["msg-4"]);
+    assert_eq!(message_ids(&db, "inbox").await, ["msg-1", "msg-3"]);
+}
+
+#[tokio::test]
+async fn failed_run_keeps_previous_delta_link() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    synced_inbox(&db, &provider).await;
+
+    provider.messages(
+        "inbox",
+        [Step::Fail(ProviderError::Http {
+            status: 500,
+            code: "InternalServerError".into(),
+            message: String::new(),
+        })],
+    );
+    assert!(
+        sync_messages(&db, &provider, ACCOUNT, "inbox")
+            .await
+            .is_err()
+    );
+
+    assert_eq!(
+        db::delta_link(&db, ACCOUNT, "messages:inbox")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some(INBOX_DELTA_LINK_1)
+    );
+}

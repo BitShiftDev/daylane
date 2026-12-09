@@ -1,0 +1,32 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/me/mailFolders('inbox')/messages/$delta",
+  "value": [
+    { "@odata.type": "#microsoft.graph.message", "id": "msg-1", "isRead": true },
+    { "id": "msg-2", "@removed": { "reason": "deleted" } },
+    {
+      "@odata.type": "#microsoft.graph.message",
+      "@odata.etag": "W/\"CQAAABYAAAD-msg-4\"",
+      "id": "msg-4",
+      "createdDateTime": "2026-12-09T08:01:02Z",
+      "lastModifiedDateTime": "2026-12-09T08:01:02Z",
+      "receivedDateTime": "2026-12-09T08:01:02Z",
+      "sentDateTime": "2026-12-09T08:01:02Z",
+      "hasAttachments": false,
+      "internetMessageId": "<msg-4@mail.example.org>",
+      "subject": "Raumbuchung Workshop",
+      "bodyPreview": "Der Raum ist für den 14. Januar von 9 bis 12 Uhr reserviert.",
+      "importance": "normal",
+      "parentFolderId": "inbox",
+      "conversationId": "conv-4",
+      "isRead": false,
+      "isDraft": false,
+      "categories": [],
+      "flag": { "flagStatus": "notFlagged" },
+      "from": { "emailAddress": { "name": "IT-Service", "address": "it-service@example.org" } },
+      "sender": { "emailAddress": { "name": "IT-Service", "address": "it-service@example.org" } },
+      "toRecipients": [ { "emailAddress": { "name": "Alex Neumann", "address": "alex.neumann@example.org" } } ],
+      "ccRecipients": []
+    }
+  ],
+  "@odata.deltaLink": "https://graph.microsoft.com/v1.0/me/mailFolders('inbox')/messages/delta?$deltatoken=inbox-2"
+}

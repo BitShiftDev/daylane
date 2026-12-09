@@ -1,1 +1,248 @@
 //! Sync-Engine: Delta-Abfragen, Outbox mit Wiederholung, Umgang mit 410 und 429.
+//!
+//! Regeln (aus dem Projektplan):
+//! - Den Delta-Link je Bestand speichern und unverändert wiederverwenden.
+//! - Bei ungültigem Abgleichstand (`ProviderError::Reset`) den Bestand neu laden.
+//! - Änderungen doppelt verarbeiten können: jede Seite wird als Upsert geschrieben.
+//! - Bei Drosselung die Wartezeit des Servers einhalten.
+//!
+//! Jede Seite wird in einer eigenen Transaktion geschrieben, der Delta-Link erst
+//! mit der letzten Seite. Bricht ein Lauf ab, beginnt der nächste beim zuletzt
+//! gespeicherten Delta-Link und verarbeitet manche Änderungen ein zweites Mal.
+//!
+//! Die Outbox für eigene Aktionen folgt in Phase 2.
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::HashSet;
+
+use sqlx::SqliteConnection;
+
+use crate::db::{self, Db};
+use crate::graph::{Provider, ProviderError};
+use crate::model::{Change, MailFolder, Message, Next, Page};
+
+/// Wie oft eine gedrosselte Anfrage höchstens wiederholt wird.
+const MAX_THROTTLE_RETRIES: u32 = 5;
+
+#[derive(Debug, thiserror::Error)]
+pub enum SyncError {
+    #[error(transparent)]
+    Provider(#[from] ProviderError),
+    #[error(transparent)]
+    Db(#[from] sqlx::Error),
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct SyncReport {
+    /// Angelegte oder geänderte Einträge.
+    pub upserted: usize,
+    /// Entfernte Einträge, auch die beim Neuabgleich aussortierten.
+    pub removed: usize,
+    /// Der Lauf hat den Bestand vollständig geladen (erster Lauf oder Neuabgleich).
+    pub full: bool,
+}
+
+/// Gleicht die Ordnerliste ab.
+pub async fn sync_mail_folders<P: Provider>(
+    db: &Db,
+    provider: &P,
+    account_id: &str,
+) -> Result<SyncReport, SyncError> {
+    run(
+        db,
+        &Folders {
+            provider,
+            account_id,
+        },
+    )
+    .await
+}
+
+/// Gleicht die Mails eines Ordners ab.
+pub async fn sync_messages<P: Provider>(
+    db: &Db,
+    provider: &P,
+    account_id: &str,
+    folder_id: &str,
+) -> Result<SyncReport, SyncError> {
+    run(
+        db,
+        &Messages {
+            provider,
+            account_id,
+            folder_id,
+        },
+    )
+    .await
+}
+
+/// Ein abzugleichender Bestand: woher die Seiten kommen und wie sie gespeichert werden.
+trait Target {
+    type Item;
+
+    fn account_id(&self) -> &str;
+    fn resource(&self) -> String;
+    fn id(item: &Self::Item) -> &str;
+    async fn fetch(&self, cursor: Option<&str>) -> Result<Page<Self::Item>, ProviderError>;
+    async fn upsert(&self, conn: &mut SqliteConnection, item: &Self::Item) -> sqlx::Result<()>;
+    async fn remove(&self, conn: &mut SqliteConnection, id: &str) -> sqlx::Result<()>;
+    async fn known_ids(&self, conn: &mut SqliteConnection) -> sqlx::Result<HashSet<String>>;
+}
+
+struct Folders<'a, P> {
+    provider: &'a P,
+    account_id: &'a str,
+}
+
+impl<P: Provider> Target for Folders<'_, P> {
+    type Item = MailFolder;
+
+    fn account_id(&self) -> &str {
+        self.account_id
+    }
+    fn resource(&self) -> String {
+        db::MAIL_FOLDERS_RESOURCE.to_owned()
+    }
+    fn id(item: &MailFolder) -> &str {
+        &item.id
+    }
+    async fn fetch(&self, cursor: Option<&str>) -> Result<Page<MailFolder>, ProviderError> {
+        self.provider.mail_folders_delta(cursor).await
+    }
+    async fn upsert(&self, conn: &mut SqliteConnection, item: &MailFolder) -> sqlx::Result<()> {
+        db::upsert_folder(conn, self.account_id, item).await
+    }
+    async fn remove(&self, conn: &mut SqliteConnection, id: &str) -> sqlx::Result<()> {
+        db::delete_folder(conn, self.account_id, id).await
+    }
+    async fn known_ids(&self, conn: &mut SqliteConnection) -> sqlx::Result<HashSet<String>> {
+        db::folder_ids(conn, self.account_id).await
+    }
+}
+
+struct Messages<'a, P> {
+    provider: &'a P,
+    account_id: &'a str,
+    folder_id: &'a str,
+}
+
+impl<P: Provider> Target for Messages<'_, P> {
+    type Item = Message;
+
+    fn account_id(&self) -> &str {
+        self.account_id
+    }
+    fn resource(&self) -> String {
+        db::messages_resource(self.folder_id)
+    }
+    fn id(item: &Message) -> &str {
+        &item.id
+    }
+    async fn fetch(&self, cursor: Option<&str>) -> Result<Page<Message>, ProviderError> {
+        self.provider.messages_delta(self.folder_id, cursor).await
+    }
+    async fn upsert(&self, conn: &mut SqliteConnection, item: &Message) -> sqlx::Result<()> {
+        db::upsert_message(conn, self.account_id, item).await
+    }
+    async fn remove(&self, conn: &mut SqliteConnection, id: &str) -> sqlx::Result<()> {
+        db::delete_message_in_folder(conn, self.account_id, self.folder_id, id).await
+    }
+    async fn known_ids(&self, conn: &mut SqliteConnection) -> sqlx::Result<HashSet<String>> {
+        db::message_ids_in_folder(conn, self.account_id, self.folder_id).await
+    }
+}
+
+async fn run<T: Target>(db: &Db, target: &T) -> Result<SyncReport, SyncError> {
+    let resource = target.resource();
+    let Some(delta_link) = db::delta_link(db, target.account_id(), &resource).await? else {
+        return pull(db, target, None).await;
+    };
+
+    match pull(db, target, Some(delta_link)).await {
+        Err(SyncError::Provider(ProviderError::Reset)) => {
+            db::clear_delta_link(db, target.account_id(), &resource).await?;
+            pull(db, target, None).await
+        }
+        result => result,
+    }
+}
+
+/// Holt alle Seiten eines Laufs. Ohne Startcursor ist es ein Vollabgleich:
+/// Danach wird alles entfernt, was lokal liegt, aber nicht mehr geliefert wurde.
+async fn pull<T: Target>(
+    db: &Db,
+    target: &T,
+    start: Option<String>,
+) -> Result<SyncReport, SyncError> {
+    let full = start.is_none();
+    let mut report = SyncReport {
+        full,
+        ..SyncReport::default()
+    };
+    let mut seen = HashSet::new();
+    let mut cursor = start;
+
+    loop {
+        let page = fetch_with_retry(target, cursor.as_deref()).await?;
+        let mut tx = db.begin().await?;
+
+        for change in &page.changes {
+            match change {
+                Change::Upsert(item) => {
+                    target.upsert(&mut tx, item).await?;
+                    if full {
+                        seen.insert(T::id(item).to_owned());
+                    }
+                    report.upserted += 1;
+                }
+                Change::Removed { id } => {
+                    target.remove(&mut tx, id).await?;
+                    seen.remove(id);
+                    report.removed += 1;
+                }
+            }
+        }
+
+        match page.next {
+            Next::More(next) => {
+                tx.commit().await?;
+                cursor = Some(next);
+            }
+            Next::Done(delta_link) => {
+                if full {
+                    for stale in target.known_ids(&mut tx).await?.difference(&seen) {
+                        target.remove(&mut tx, stale).await?;
+                        report.removed += 1;
+                    }
+                }
+                db::set_delta_link(
+                    &mut tx,
+                    target.account_id(),
+                    &target.resource(),
+                    &delta_link,
+                )
+                .await?;
+                tx.commit().await?;
+                return Ok(report);
+            }
+        }
+    }
+}
+
+async fn fetch_with_retry<T: Target>(
+    target: &T,
+    cursor: Option<&str>,
+) -> Result<Page<T::Item>, ProviderError> {
+    let mut attempts = 0;
+    loop {
+        match target.fetch(cursor).await {
+            Err(ProviderError::Throttled { retry_after }) if attempts < MAX_THROTTLE_RETRIES => {
+                attempts += 1;
+                tokio::time::sleep(retry_after).await;
+            }
+            result => return result,
+        }
+    }
+}

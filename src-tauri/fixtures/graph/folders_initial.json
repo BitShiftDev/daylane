@@ -1,0 +1,11 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/me/mailFolders/$delta",
+  "value": [
+    { "id": "inbox", "displayName": "Posteingang", "parentFolderId": "root", "childFolderCount": 0, "unreadItemCount": 2, "totalItemCount": 3, "isHidden": false },
+    { "id": "sent", "displayName": "Gesendete Elemente", "parentFolderId": "root", "childFolderCount": 0, "unreadItemCount": 0, "totalItemCount": 41, "isHidden": false },
+    { "id": "drafts", "displayName": "Entwürfe", "parentFolderId": "root", "childFolderCount": 0, "unreadItemCount": 0, "totalItemCount": 1, "isHidden": false },
+    { "id": "archive", "displayName": "Archiv", "parentFolderId": "root", "childFolderCount": 1, "unreadItemCount": 0, "totalItemCount": 120, "isHidden": false },
+    { "id": "archive-projects", "displayName": "Projekte", "parentFolderId": "archive", "childFolderCount": 0, "unreadItemCount": 0, "totalItemCount": 17, "isHidden": false }
+  ],
+  "@odata.deltaLink": "https://graph.microsoft.com/v1.0/me/mailFolders/delta?$deltatoken=folders-1"
+}

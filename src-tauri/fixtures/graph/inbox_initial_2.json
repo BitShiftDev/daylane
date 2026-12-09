@@ -1,0 +1,30 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/me/mailFolders('inbox')/messages/$delta",
+  "value": [
+    {
+      "@odata.type": "#microsoft.graph.message",
+      "@odata.etag": "W/\"CQAAABYAAAD-msg-3\"",
+      "id": "msg-3",
+      "createdDateTime": "2026-12-08T09:15:33Z",
+      "lastModifiedDateTime": "2026-12-08T09:15:33Z",
+      "receivedDateTime": "2026-12-08T09:15:33Z",
+      "sentDateTime": "2026-12-08T09:15:33Z",
+      "hasAttachments": false,
+      "internetMessageId": "<msg-3@mail.example.org>",
+      "subject": "AW: Abstimmung Projektplan Q1",
+      "bodyPreview": "Passt für mich, eine Anmerkung zu Abschnitt 3 habe ich noch.",
+      "importance": "normal",
+      "parentFolderId": "inbox",
+      "conversationId": "conv-1",
+      "isRead": false,
+      "isDraft": false,
+      "categories": [],
+      "flag": { "flagStatus": "notFlagged" },
+      "from": { "emailAddress": { "name": "Jonas Weber", "address": "jonas.weber@example.org" } },
+      "sender": { "emailAddress": { "name": "Jonas Weber", "address": "jonas.weber@example.org" } },
+      "toRecipients": [ { "emailAddress": { "name": "Alex Neumann", "address": "alex.neumann@example.org" } } ],
+      "ccRecipients": []
+    }
+  ],
+  "@odata.deltaLink": "https://graph.microsoft.com/v1.0/me/mailFolders('inbox')/messages/delta?$deltatoken=inbox-1"
+}

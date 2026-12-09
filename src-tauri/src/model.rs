@@ -1,0 +1,67 @@
+//! Anbieterunabhängiges Datenmodell, das Provider liefern und die Datenbank speichert.
+//!
+//! Inhaltsfelder sind `Option`, weil Delta-Antworten bei Änderungen nur einen Teil
+//! der Felder enthalten dürfen. `None` heißt „nicht geliefert“, nicht „leer“.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Recipient {
+    pub name: Option<String>,
+    pub address: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MailFolder {
+    pub id: String,
+    pub parent_id: Option<String>,
+    pub display_name: Option<String>,
+    pub is_hidden: Option<bool>,
+    pub child_count: Option<i64>,
+    pub total_count: Option<i64>,
+    pub unread_count: Option<i64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Message {
+    pub id: String,
+    /// Ordner, in dem die Mail laut dem abgleichenden Bestand liegt.
+    pub folder_id: String,
+    pub conversation_id: Option<String>,
+    pub internet_message_id: Option<String>,
+    pub subject: Option<String>,
+    pub body_preview: Option<String>,
+    pub from: Option<Recipient>,
+    pub to_recipients: Option<Vec<Recipient>>,
+    pub cc_recipients: Option<Vec<Recipient>>,
+    pub received_at: Option<String>,
+    pub sent_at: Option<String>,
+    pub is_read: Option<bool>,
+    pub is_draft: Option<bool>,
+    pub has_attachments: Option<bool>,
+    pub importance: Option<String>,
+    pub flag_status: Option<String>,
+    pub categories: Option<Vec<String>>,
+}
+
+/// Eine Änderung aus einer Delta-Antwort.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Change<T> {
+    Upsert(T),
+    Removed { id: String },
+}
+
+/// Wie es nach einer Seite weitergeht.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Next {
+    /// Weitere Seiten dieses Laufs; der Cursor wird unverändert zurückgegeben.
+    More(String),
+    /// Lauf vollständig; der Cursor startet den nächsten Lauf.
+    Done(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Page<T> {
+    pub changes: Vec<Change<T>>,
+    pub next: Next,
+}

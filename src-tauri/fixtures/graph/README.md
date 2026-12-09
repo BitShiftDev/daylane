@@ -1,0 +1,20 @@
+# Graph-Testdaten
+
+Antworten im Format von Microsoft Graph (v1.0) für die Tests der Sync-Engine.
+Von Hand geschrieben nach den Beispielen auf Microsoft Learn; IDs sind zur
+Lesbarkeit gekürzt (echte IDs sind lange Base64-Zeichenketten).
+
+Echte Antworten lassen sich mit dem Graph Explorer
+(https://developer.microsoft.com/graph/graph-explorer) ergänzen.
+Vor dem Einchecken persönliche Daten entfernen.
+
+| Datei | Inhalt |
+| --- | --- |
+| `folders_initial.json` | Erstabgleich der Ordner, fünf Ordner |
+| `folders_delta_1.json` | Ungelesen-Zähler des Posteingangs geändert (nur geändertes Feld), Unterordner entfernt |
+| `inbox_initial_1.json` | Erstabgleich Posteingang, Seite 1 von 2 (msg-1, msg-2) |
+| `inbox_initial_2.json` | Erstabgleich Posteingang, Seite 2 von 2 (msg-3) |
+| `inbox_delta_1.json` | msg-1 gelesen (nur geändertes Feld), msg-2 entfernt, msg-4 neu |
+| `inbox_resync.json` | Neuabgleich nach 410: nur noch msg-1 und msg-4 |
+| `inbox_delta_msg4_removed.json` | msg-4 aus dem Posteingang entfernt (verschoben) |
+| `archive_initial_msg4.json` | Erstabgleich Archiv mit msg-4 |
