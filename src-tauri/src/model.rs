@@ -111,3 +111,55 @@ pub struct Page<T> {
     pub changes: Vec<Change<T>>,
     pub next: Next,
 }
+
+/// Art einer ausgehenden Mail. Antworten und Weiterleitungen beziehen sich auf
+/// eine vorhandene Mail; der Anbieter setzt dann Betreff, Zitat und Verweise
+/// (`In-Reply-To`) und übernimmt bei Weiterleitungen die Anhänge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ComposeKind {
+    New,
+    Reply,
+    ReplyAll,
+    Forward,
+}
+
+impl ComposeKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ComposeKind::New => "new",
+            ComposeKind::Reply => "reply",
+            ComposeKind::ReplyAll => "replyAll",
+            ComposeKind::Forward => "forward",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "new" => Some(ComposeKind::New),
+            "reply" => Some(ComposeKind::Reply),
+            "replyAll" => Some(ComposeKind::ReplyAll),
+            "forward" => Some(ComposeKind::Forward),
+            _ => None,
+        }
+    }
+}
+
+/// Inhalt einer ausgehenden Mail, wie ihn der Entwurf beim Anbieter bekommt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DraftContent {
+    pub subject: String,
+    pub to: Vec<Recipient>,
+    pub cc: Vec<Recipient>,
+    pub bcc: Vec<Recipient>,
+    /// Vollständiger HTML-Text, bei Antworten samt Zitat.
+    pub body_html: String,
+}
+
+/// Ein Entwurf beim Anbieter, gefunden über die Markierung der Outbox.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteDraft {
+    pub id: String,
+    /// `false`, wenn die Mail schon verschickt ist (Kopie in den Gesendeten).
+    pub is_draft: bool,
+}

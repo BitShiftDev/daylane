@@ -7,6 +7,7 @@ export type ErrorKind =
   | "denied"
   | "network"
   | "notFound"
+  | "invalid"
   | "other";
 
 export interface CommandError {

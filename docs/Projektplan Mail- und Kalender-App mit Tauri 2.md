@@ -126,3 +126,12 @@ Zuerst muss feststehen, dass das Zielkonto die App überhaupt zulässt.
 - [x] Projekt mit `npm create tauri-app@latest` anlegen (Angular, TypeScript)
 - [x] Login-Prototyp bauen (PKCE, Keyring, Graph-Client; getestet gegen nachgebaute Server)
 - [ ] Login mit echtem Konto testen (braucht Client-ID)
+
+**Stand Phase 2 (10.12.2026)**
+
+- [x] Outbox mit Wiederholung, Senden über Entwürfe beim Anbieter
+- [x] Editor (Tiptap), neue Mail, Antworten, Allen antworten, Weiterleiten
+- [ ] Mit echtem Konto prüfen: Markierung an Antwort-Entwürfen, Suche danach, Zitat von Exchange
+- [ ] Anhänge (klein direkt, groß per Upload-Session)
+- [ ] Entwürfe speichern und weiterbearbeiten
+- [ ] Suche

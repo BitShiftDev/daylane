@@ -31,7 +31,8 @@ describe("MailShell", () => {
       .returns("folder_messages", [message()])
       .returns("sync_folder", 0)
       .returns("sync_mail", { foldersChanged: 5, messagesChanged: 3 })
-      .returns("message_detail", detail());
+      .returns("message_detail", detail())
+      .returns("outbox_items", []);
   });
 
   afterEach(() => commands.clear());

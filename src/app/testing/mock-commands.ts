@@ -7,6 +7,7 @@ import type {
   FolderSummary,
   MessageDetail,
   MessageSummary,
+  OutboxItem,
 } from "../features/mail/mail-api";
 import type { MailListEntry } from "../features/mail/mail-store";
 import type { CommandError } from "../shared/command-error";
@@ -162,6 +163,21 @@ export function detail(overrides: Partial<MessageDetail> = {}): MessageDetail {
       contentType: "html",
       content: '<p>Hallo zusammen,</p><p>anbei der <a href="https://example.org/plan">Entwurf</a>.</p>',
     },
+    ...overrides,
+  };
+}
+
+export function outboxItem(overrides: Partial<OutboxItem> = {}): OutboxItem {
+  return {
+    id: "out-1",
+    kind: "new",
+    subject: "Termin am Dienstag",
+    to: [{ name: "Anna Berger", address: "anna.berger@example.org" }],
+    status: "queued",
+    attempts: 0,
+    lastError: null,
+    createdAt: "2026-12-10T09:00:00.000Z",
+    nextAttemptAt: "2026-12-10T09:00:00.000Z",
     ...overrides,
   };
 }

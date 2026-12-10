@@ -4,7 +4,7 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
-use wiremock::matchers::{header, headers, method, path, query_param};
+use wiremock::matchers::{body_json, header, headers, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
@@ -299,4 +299,169 @@ async fn missing_message_body_is_none() {
         .await;
     let body = client(&server, &["t"]).message_body("weg").await.unwrap();
     assert_eq!(body, None);
+}
+
+fn not_found() -> ResponseTemplate {
+    ResponseTemplate::new(404).set_body_json(serde_json::json!({
+        "error": { "code": "ErrorItemNotFound", "message": "The specified object was not found in the store." }
+    }))
+}
+
+fn marker_json(marker: &str) -> serde_json::Value {
+    serde_json::json!({ "id": MARKER_PROPERTY, "value": marker })
+}
+
+#[tokio::test]
+async fn creates_new_draft_with_marker() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1.0/me/messages"))
+        .and(header("Prefer", r#"IdType="ImmutableId""#))
+        .and(body_json(serde_json::json!({
+            "singleValueExtendedProperties": [marker_json("out-1")]
+        })))
+        .respond_with(
+            ResponseTemplate::new(201)
+                .set_body_json(serde_json::json!({ "id": "draft-1", "isDraft": true })),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    let id = client(&server, &["t"])
+        .create_draft(ComposeKind::New, None, "out-1")
+        .await
+        .unwrap();
+    assert_eq!(id, "draft-1");
+}
+
+#[tokio::test]
+async fn creates_reply_all_and_forward_from_source() {
+    let server = MockServer::start().await;
+    for (action, id) in [("createReplyAll", "r-1"), ("createForward", "f-1")] {
+        Mock::given(method("POST"))
+            .and(path(format!("/v1.0/me/messages/msg-1/{action}")))
+            .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({ "id": id })))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let graph = client(&server, &["t"]);
+    let reply = graph
+        .create_draft(ComposeKind::ReplyAll, Some("msg-1"), "out-1")
+        .await
+        .unwrap();
+    let forward = graph
+        .create_draft(ComposeKind::Forward, Some("msg-1"), "out-2")
+        .await
+        .unwrap();
+    assert_eq!((reply.as_str(), forward.as_str()), ("r-1", "f-1"));
+}
+
+#[tokio::test]
+async fn finds_drafts_by_marker() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/messages"))
+        .and(query_param(
+            "$filter",
+            format!(
+                "singleValueExtendedProperties/Any(ep: ep/id eq '{MARKER_PROPERTY}' and ep/value eq 'out-1')"
+            ),
+        ))
+        .and(query_param("$select", "id,isDraft"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "value": [{ "id": "sent-1", "isDraft": false }]
+        })))
+        .mount(&server)
+        .await;
+    let found = client(&server, &["t"])
+        .find_by_marker("out-1")
+        .await
+        .unwrap();
+    assert_eq!(
+        found,
+        vec![RemoteDraft {
+            id: "sent-1".into(),
+            is_draft: false
+        }]
+    );
+}
+
+#[tokio::test]
+async fn updates_draft_with_full_content_and_reports_missing_draft() {
+    let server = MockServer::start().await;
+    let content = DraftContent {
+        subject: "AW: Termin".into(),
+        to: vec![crate::model::Recipient {
+            name: None,
+            address: Some("anna@example.org".into()),
+        }],
+        cc: vec![],
+        bcc: vec![],
+        body_html: "<p>Passt</p>".into(),
+    };
+    Mock::given(method("PATCH"))
+        .and(path("/v1.0/me/messages/draft-1"))
+        .and(body_json(json::draft_payload(
+            &content,
+            &marker_json("out-1"),
+        )))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({ "id": "draft-1" })),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path("/v1.0/me/messages/weg"))
+        .respond_with(not_found())
+        .mount(&server)
+        .await;
+    let graph = client(&server, &["t"]);
+    assert!(
+        graph
+            .update_draft("draft-1", &content, "out-1")
+            .await
+            .unwrap()
+    );
+    assert!(!graph.update_draft("weg", &content, "out-1").await.unwrap());
+}
+
+#[tokio::test]
+async fn sends_draft_and_renews_token_once() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1.0/me/messages/draft-1/send"))
+        .and(header("authorization", "Bearer alt"))
+        .respond_with(ResponseTemplate::new(401))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1.0/me/messages/draft-1/send"))
+        .and(header("authorization", "Bearer neu"))
+        .and(header("content-length", "0"))
+        .respond_with(ResponseTemplate::new(202))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1.0/me/messages/weg/send"))
+        .respond_with(not_found())
+        .mount(&server)
+        .await;
+    let graph = client(&server, &["alt", "neu"]);
+    assert!(graph.send_draft("draft-1").await.unwrap());
+    assert!(!graph.send_draft("weg").await.unwrap());
+}
+
+#[tokio::test]
+async fn deleting_missing_message_is_fine() {
+    let server = MockServer::start().await;
+    Mock::given(method("DELETE"))
+        .and(path("/v1.0/me/messages/weg"))
+        .respond_with(not_found())
+        .expect(1)
+        .mount(&server)
+        .await;
+    client(&server, &["t"]).delete_message("weg").await.unwrap();
 }

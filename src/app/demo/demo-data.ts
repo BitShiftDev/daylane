@@ -1,0 +1,166 @@
+import type { Account } from "../features/account/account-api";
+import type {
+  FolderSummary,
+  MessageDetail,
+  MessageSummary,
+} from "../features/mail/mail-api";
+
+/** Erfundene Beispieldaten für den Demo-Modus; Adressen unter example.org. */
+
+export const DEMO_ACCOUNT: Account = {
+  id: "demo-user",
+  email: "alex.neumann@example.org",
+  displayName: "Alex Neumann",
+};
+
+/** Zeitpunkt vor `hours` Stunden, damit „heute“ und „gestern“ in der Liste stimmen. */
+function ago(hours: number): string {
+  return new Date(Date.now() - hours * 3_600_000).toISOString();
+}
+
+function folder(
+  id: string,
+  name: string,
+  role: FolderSummary["role"],
+  parentId = "root",
+): FolderSummary {
+  return { id, parentId, name, role, unreadCount: 0, totalCount: 0 };
+}
+
+export const DEMO_FOLDERS: FolderSummary[] = [
+  folder("inbox-id", "Posteingang", "inbox"),
+  folder("drafts-id", "Entwürfe", "drafts"),
+  folder("sent-id", "Gesendete Elemente", "sentitems"),
+  folder("archive-id", "Archiv", "archive"),
+  folder("projects-id", "Projekte", null, "archive-id"),
+  folder("news-id", "Newsletter", null),
+  folder("junk-id", "Junk-E-Mail", "junkemail"),
+  folder("deleted-id", "Gelöschte Elemente", "deleteditems"),
+];
+
+function message(overrides: Partial<MessageSummary> & { id: string }): MessageSummary {
+  return {
+    folderId: "inbox-id",
+    conversationId: null,
+    subject: null,
+    fromName: null,
+    fromAddress: null,
+    receivedAt: ago(1),
+    isRead: true,
+    hasAttachments: false,
+    isFlagged: false,
+    preview: null,
+    ...overrides,
+  };
+}
+
+export const DEMO_MESSAGES: MessageSummary[] = [
+  message({
+    id: "plan-1",
+    conversationId: "conv-plan",
+    subject: "Abstimmung Projektplan Q1",
+    fromName: "Anna Berger",
+    fromAddress: "anna.berger@example.org",
+    receivedAt: ago(30),
+    preview: "Hallo zusammen, anbei der Entwurf für das erste Quartal. Wann passt es euch?",
+    hasAttachments: true,
+  }),
+  message({
+    id: "plan-2",
+    folderId: "sent-id",
+    conversationId: "conv-plan",
+    subject: "AW: Abstimmung Projektplan Q1",
+    fromName: "Alex Neumann",
+    fromAddress: "alex.neumann@example.org",
+    receivedAt: ago(28),
+    preview: "Dienstag Vormittag geht bei mir.",
+  }),
+  message({
+    id: "plan-3",
+    conversationId: "conv-plan",
+    subject: "AW: AW: Abstimmung Projektplan Q1",
+    fromName: "Ben Hoff",
+    fromAddress: "ben.hoff@example.org",
+    receivedAt: ago(2),
+    isRead: false,
+    preview: "Dienstag passt mir auch, ich buche den Raum.",
+  }),
+  message({
+    id: "invoice",
+    conversationId: "conv-invoice",
+    subject: "Rechnung Dezember",
+    fromName: "Buchhaltung",
+    fromAddress: "buchhaltung@example.org",
+    receivedAt: ago(5),
+    isRead: false,
+    isFlagged: true,
+    hasAttachments: true,
+    preview: "Im Anhang die Rechnung für Dezember. Bitte bis zum 20. prüfen.",
+  }),
+  message({
+    id: "lunch",
+    conversationId: "conv-lunch",
+    subject: "Mittagessen morgen?",
+    fromName: "Carla Weiß",
+    fromAddress: "carla.weiss@example.org",
+    receivedAt: ago(7),
+    preview: "Wollen wir morgen zusammen essen gehen? Die Kantine hat Linsensuppe.",
+  }),
+  message({
+    id: "newsletter",
+    folderId: "news-id",
+    conversationId: "conv-news",
+    subject: "Neuigkeiten aus dem Team",
+    fromName: "Team-Newsletter",
+    fromAddress: "newsletter@example.org",
+    receivedAt: ago(50),
+    isRead: false,
+    preview: "Diese Woche: neue Kolleginnen, das Sommerfest und ein Rückblick.",
+  }),
+  message({
+    id: "archive-1",
+    folderId: "projects-id",
+    conversationId: "conv-archive",
+    subject: "Abschlussbericht Projekt Nordlicht",
+    fromName: "Anna Berger",
+    fromAddress: "anna.berger@example.org",
+    receivedAt: ago(24 * 40),
+    preview: "Der Bericht ist fertig und liegt im Projektordner.",
+  }),
+];
+
+const ALEX = { name: "Alex Neumann", address: "alex.neumann@example.org" };
+const BEN = { name: "Ben Hoff", address: "ben.hoff@example.org" };
+
+/** Texte je Mail-ID; fehlt einer, zeigt die Demo die Vorschau als Text. */
+export const DEMO_DETAILS: Record<string, MessageDetail> = {
+  "plan-1": {
+    toRecipients: [ALEX, BEN],
+    ccRecipients: [{ name: "Carla Weiß", address: "carla.weiss@example.org" }],
+    body: {
+      contentType: "html",
+      content: `<p>Hallo zusammen,</p>
+<p>anbei der <a href="https://example.org/plan">Entwurf für das erste Quartal</a>.
+Wann passt es euch für eine Abstimmung?</p>
+<p><img src="https://example.org/logo.png" alt="Logo" width="120"></p>
+<p>Viele Grüße<br>Anna</p>`,
+    },
+  },
+  "plan-3": {
+    toRecipients: [{ name: "Anna Berger", address: "anna.berger@example.org" }],
+    ccRecipients: [ALEX],
+    body: {
+      contentType: "html",
+      content: "<p>Dienstag passt mir auch, ich buche den Raum.</p><p>Ben</p>",
+    },
+  },
+  invoice: {
+    toRecipients: [ALEX],
+    ccRecipients: [],
+    body: {
+      contentType: "text",
+      content:
+        "Hallo Alex,\n\nim Anhang die Rechnung für Dezember. Bitte bis zum 20. prüfen.\n\nBuchhaltung",
+    },
+  },
+};

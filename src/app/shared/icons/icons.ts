@@ -94,6 +94,43 @@ export const ICONS = {
     path("M21 21l-4-3h-6a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"),
   ],
 
+  // ---------- Phase 2: Mail schreiben ----------
+  compose: [
+    path("M20 13.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h5.5"),
+    path("M17.5 3.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4z"),
+  ],
+  reply: [polyline("9 15 4 10 9 5"), path("M4 10h10a6 6 0 0 1 6 6v4")],
+  "reply-all": [
+    polyline("7 15 2 10 7 5"),
+    polyline("12 15 7 10 12 5"),
+    path("M7 10h8a6 6 0 0 1 6 6v4"),
+  ],
+  forward: [polyline("15 15 20 10 15 5"), path("M20 10H10a6 6 0 0 0-6 6v4")],
+  bold: [path("M7 4h6a4 4 0 0 1 0 8H7z"), path("M7 12h7.5a4 4 0 0 1 0 8H7z")],
+  italic: [line(10, 4, 19, 4), line(5, 20, 14, 20), line(15, 4, 9, 20)],
+  underline: [path("M7 4v6a5 5 0 0 0 10 0V4"), line(5, 20, 19, 20)],
+  "list-bullet": [
+    line(9, 6, 20, 6),
+    line(9, 12, 20, 12),
+    line(9, 18, 20, 18),
+    line(4, 6, 4.01, 6),
+    line(4, 12, 4.01, 12),
+    line(4, 18, 4.01, 18),
+  ],
+  "list-numbered": [
+    line(11, 6, 21, 6),
+    line(11, 12, 21, 12),
+    line(11, 18, 21, 18),
+    path("M3.5 4.5 5 3.5v5"),
+    path("M3.5 15a1.5 1.5 0 0 1 3 0c0 1.2-3 2.8-3 5h3"),
+  ],
+  quote: [
+    path("M3 21c3 0 7-1 7-8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h3"),
+    path("M14 21c3 0 7-1 7-8V5a2 2 0 0 0-2-2h-3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h3"),
+  ],
+  undo: [polyline("8 4 3 9 8 14"), path("M3 9h11a6 6 0 0 1 0 12h-3")],
+  redo: [polyline("16 4 21 9 16 14"), path("M21 9H10a6 6 0 0 0 0 12h3")],
+
   // ---------- Grundset Phase 1: Navigation und Aktionen ----------
   search: [circle(10.5, 10.5, 6.5), line(15.5, 15.5, 20.5, 20.5)],
   refresh: [

@@ -10,6 +10,40 @@ npm install
 npm run tauri dev
 ```
 
+## Oberfläche ohne Client-ID prüfen
+
+Für die Oberfläche allein braucht es weder Client-ID noch Microsoft-Konto:
+Der Demo-Modus startet nur die Angular-Oberfläche im Browser und ersetzt den
+Rust-Kern durch Beispieldaten im Speicher.
+
+```bash
+npm run start:demo
+```
+
+Dann <http://localhost:1420> im Browser öffnen. Ordner, Mails und
+Konversationen sind erfunden; nach einem Neuladen ist alles wieder im
+Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
+
+- Gesendete Mails stehen kurz im Postausgang und landen nach etwa zwei
+  Sekunden in „Gesendete Elemente“ bzw. in ihrer Konversation.
+- Eine Empfängeradresse, die `abgelehnt` enthält (etwa
+  `test@abgelehnt.example.org`), lehnt die Demo ab wie Graph. So lassen sich
+  „Erneut versuchen“ und „Verwerfen“ prüfen.
+
+Weitere Zustände über den Parameter `demo`:
+
+| Adresse | Zeigt |
+| --- | --- |
+| `http://localhost:1420/?demo=abgemeldet` | Anmeldeseite |
+| `http://localhost:1420/?demo=ohne-client-id` | Hinweis auf die fehlende Client-ID |
+| `http://localhost:1420/?demo=offline` | Abruf ohne Verbindung; gesendete Mails warten im Postausgang |
+
+Der Demo-Modus steckt nur in diesem Build (`demo` in `angular.json` ersetzt
+`src/app/demo/demo-mode.ts` durch `demo-mode.enabled.ts`); `npm run tauri dev`
+und Release-Builds enthalten ihn nicht. Die Beispieldaten liegen in
+`src/app/demo/demo-data.ts`. Was der echte Rust-Kern tut (Sync, Outbox,
+Graph), prüft die Demo nicht, dafür gibt es die Tests unten.
+
 ## Anmeldung einrichten
 
 Daylane braucht die Client-ID einer App-Registrierung in Microsoft Entra
@@ -43,6 +77,33 @@ Mails der Konversation aus den abgeglichenen Ordnern, ohne Gelöschte und Junk
 (außer man sieht gerade einen dieser Ordner an). Der Lesebereich zeigt den
 Verlauf, älteste Mail oben; aufgeklappt sind die neueste und die ungelesenen,
 ihre Texte werden erst beim Aufklappen geladen.
+
+## Schreiben und Senden
+
+„Neue Mail“, „Antworten“, „Allen antworten“ und „Weiterleiten“ öffnen das
+Formular im Lesebereich; der Text entsteht im Editor (Tiptap, nur einfache
+Formatierungen, Links nur mit `http`, `https` und `mailto`). Strg+Enter sendet.
+
+Senden legt die Mail zuerst lokal in die Outbox (Tabelle `outbox`). Von dort
+geht sie im Hintergrund an Graph, sofort und danach mit jedem Abruf, bis der
+Anbieter sie angenommen hat (`src-tauri/src/sync/outbox.rs`):
+
+1. Entwurf anlegen: neue Mails mit `POST /me/messages`, Antworten und
+   Weiterleitungen mit `createReply`, `createReplyAll` bzw. `createForward`.
+   So setzt Exchange Zitat, Verweise und bei Weiterleitungen die Anhänge.
+2. Den eigenen Text über das Zitat setzen und den Entwurf vollständig
+   schreiben (Betreff, Empfänger, Text). Jeder Entwurf trägt eine eigene
+   MAPI-Eigenschaft mit der Outbox-ID.
+3. Senden mit `POST /me/messages/{id}/send`.
+
+Jeder Schritt wird gespeichert. Geht eine Antwort verloren (offline, App
+beendet), findet der nächste Versuch den Entwurf über die Markierung wieder,
+statt einen zweiten anzulegen oder doppelt zu senden. Ohne Verbindung wartet
+die Mail mit wachsendem Abstand (30 s bis 30 min), bei `429` so lange wie
+`Retry-After` sagt. Lehnt Graph die Mail ab (4xx), steht sie im Postausgang
+der Seitenleiste mit der Meldung, bis man sie erneut versucht oder verwirft.
+
+## Anzeige von Mails
 
 Mail-HTML ist fremder Inhalt und wird dreifach abgesichert:
 

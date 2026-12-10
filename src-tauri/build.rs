@@ -15,6 +15,10 @@ fn main() {
             "conversation_messages",
             "message_detail",
             "open_link",
+            "queue_mail",
+            "outbox_items",
+            "retry_outbox_item",
+            "discard_outbox_item",
         ]),
     ))
     .expect("Tauri-Build");

@@ -52,6 +52,14 @@
               "optimization": false,
               "extractLicenses": false,
               "sourceMap": true
+            },
+            "demo": {
+              "fileReplacements": [
+                {
+                  "replace": "src/app/demo/demo-mode.ts",
+                  "with": "src/app/demo/demo-mode.enabled.ts"
+                }
+              ]
             }
           },
           "defaultConfiguration": "production"
@@ -67,6 +75,9 @@
             },
             "development": {
               "buildTarget": "daylane:build:development"
+            },
+            "demo": {
+              "buildTarget": "daylane:build:development,demo"
             }
           },
           "defaultConfiguration": "development"

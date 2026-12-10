@@ -6,12 +6,17 @@
 //!   Adressen unterhalb der eingestellten Graph-Basis.
 //! - Lehnt der Server ein Token ab (401), wird es einmal erneuert und die Anfrage wiederholt.
 
+use reqwest::Method;
+use reqwest::header::CONTENT_LENGTH;
 use serde::Deserialize;
+use serde_json::json;
 use url::Url;
 
 use super::{Provider, ProviderError, classify_error, json};
 use crate::auth::AccessTokens;
-use crate::model::{Account, MailFolder, Message, MessageBody, Page};
+use crate::model::{
+    Account, ComposeKind, DraftContent, MailFolder, Message, MessageBody, Page, RemoteDraft,
+};
 
 const PREFER_IMMUTABLE_ID: &str = r#"IdType="ImmutableId""#;
 const PREFER_PAGE_SIZE: &str = "odata.maxpagesize=50";
@@ -35,6 +40,16 @@ impl<T: AccessTokens> GraphClient<T> {
     }
 
     async fn get(&self, url: Url) -> Result<String, ProviderError> {
+        self.request(Method::GET, url, None).await
+    }
+
+    /// Schickt eine Anfrage mit optionalem JSON-Inhalt und liefert den Antworttext.
+    async fn request(
+        &self,
+        method: Method,
+        url: Url,
+        json: Option<&serde_json::Value>,
+    ) -> Result<String, ProviderError> {
         if !is_below(&url, &self.base) {
             return Err(ProviderError::InvalidResponse(format!(
                 "Link zeigt auf fremde Adresse: {}",
@@ -44,15 +59,21 @@ impl<T: AccessTokens> GraphClient<T> {
         let mut retried = false;
         loop {
             let token = self.tokens.access_token().await?;
-            let response = self
+            let mut request = self
                 .http
-                .get(url.clone())
+                .request(method.clone(), url.clone())
                 .bearer_auth(&token)
-                .header("Prefer", PREFER_IMMUTABLE_ID)
-                .header("Prefer", PREFER_PAGE_SIZE)
-                .send()
-                .await
-                .map_err(network)?;
+                .header("Prefer", PREFER_IMMUTABLE_ID);
+            if method == Method::GET {
+                request = request.header("Prefer", PREFER_PAGE_SIZE);
+            }
+            request = match json {
+                Some(json) => request.json(json),
+                // Graph verlangt bei POST ohne Inhalt eine Längenangabe.
+                None if method != Method::GET => request.header(CONTENT_LENGTH, "0"),
+                None => request,
+            };
+            let response = request.send().await.map_err(network)?;
             let status = response.status().as_u16();
             if status == 401 && !retried {
                 self.tokens.invalidate(&token).await;
@@ -127,6 +148,100 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
             Err(e) => Err(e),
         }
     }
+
+    async fn create_draft(
+        &self,
+        kind: ComposeKind,
+        source_id: Option<&str>,
+        marker: &str,
+    ) -> Result<String, ProviderError> {
+        let (url, payload) = match (kind, source_id) {
+            (ComposeKind::New, _) => (
+                api_url(&self.base, &["me", "messages"]),
+                json!({ "singleValueExtendedProperties": [marker_property(marker)] }),
+            ),
+            (kind, Some(source)) => {
+                let action = match kind {
+                    ComposeKind::Reply => "createReply",
+                    ComposeKind::ReplyAll => "createReplyAll",
+                    _ => "createForward",
+                };
+                // Die Markierung folgt mit `update_draft`; hier bleibt der
+                // Entwurf so, wie ihn der Anbieter samt Zitat anlegt.
+                (
+                    api_url(&self.base, &["me", "messages", source, action]),
+                    json!({}),
+                )
+            }
+            (_, None) => {
+                return Err(ProviderError::InvalidResponse(
+                    "Antwort ohne Bezugsmail".into(),
+                ));
+            }
+        };
+        #[derive(Deserialize)]
+        struct Created {
+            id: String,
+        }
+        let body = self.request(Method::POST, url, Some(&payload)).await?;
+        serde_json::from_str::<Created>(&body)
+            .map(|c| c.id)
+            .map_err(|e| ProviderError::InvalidResponse(e.to_string()))
+    }
+
+    async fn find_by_marker(&self, marker: &str) -> Result<Vec<RemoteDraft>, ProviderError> {
+        let mut url = api_url(&self.base, &["me", "messages"]);
+        url.query_pairs_mut()
+            .append_pair(
+                "$filter",
+                &format!(
+                    "singleValueExtendedProperties/Any(ep: ep/id eq '{MARKER_PROPERTY}' and ep/value eq '{}')",
+                    marker.replace('\'', "''")
+                ),
+            )
+            .append_pair("$select", "id,isDraft");
+        json::parse_remote_drafts(&self.get(url).await?)
+    }
+
+    async fn update_draft(
+        &self,
+        draft_id: &str,
+        content: &DraftContent,
+        marker: &str,
+    ) -> Result<bool, ProviderError> {
+        let url = api_url(&self.base, &["me", "messages", draft_id]);
+        let payload = json::draft_payload(content, &marker_property(marker));
+        match self.request(Method::PATCH, url, Some(&payload)).await {
+            Ok(_) => Ok(true),
+            Err(ProviderError::Http { status: 404, .. }) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    async fn send_draft(&self, draft_id: &str) -> Result<bool, ProviderError> {
+        let url = api_url(&self.base, &["me", "messages", draft_id, "send"]);
+        match self.request(Method::POST, url, None).await {
+            Ok(_) => Ok(true),
+            Err(ProviderError::Http { status: 404, .. }) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    async fn delete_message(&self, message_id: &str) -> Result<(), ProviderError> {
+        let url = api_url(&self.base, &["me", "messages", message_id]);
+        match self.request(Method::DELETE, url, None).await {
+            Ok(_) | Err(ProviderError::Http { status: 404, .. }) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+/// Eigene MAPI-Eigenschaft, mit der die Outbox ihre Entwürfe kennzeichnet.
+/// Die GUID ist fest und nur für Daylane erzeugt.
+const MARKER_PROPERTY: &str = "String {5d2f8a61-3c47-4b9e-a0d8-7e1b6c94f2a3} Name DaylaneOutboxId";
+
+fn marker_property(marker: &str) -> serde_json::Value {
+    json!({ "id": MARKER_PROPERTY, "value": marker })
 }
 
 /// Profil des angemeldeten Kontos. Bei privaten Konten fehlt `mail` oft,

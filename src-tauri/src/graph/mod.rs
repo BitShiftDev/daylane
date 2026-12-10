@@ -11,7 +11,9 @@ pub mod scripted;
 use std::future::Future;
 use std::time::Duration;
 
-use crate::model::{MailFolder, Message, MessageBody, Page};
+use crate::model::{
+    ComposeKind, DraftContent, MailFolder, Message, MessageBody, Page, RemoteDraft,
+};
 
 /// Wartezeit bei Drosselung, wenn der Server keine `Retry-After`-Angabe macht.
 const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(10);
@@ -67,6 +69,45 @@ pub trait Provider: Sync {
         &self,
         message_id: &str,
     ) -> impl Future<Output = Result<Option<MessageBody>, ProviderError>> + Send;
+
+    /// Legt einen Entwurf an: neu oder als Antwort bzw. Weiterleitung zu
+    /// `source_id`. Bei Antworten setzt der Anbieter Betreff, Empfänger und Zitat.
+    /// `marker` kennzeichnet neue Entwürfe, damit `find_by_marker` sie nach
+    /// einem Abbruch wiederfindet. Gibt die ID des Entwurfs zurück.
+    fn create_draft(
+        &self,
+        kind: ComposeKind,
+        source_id: Option<&str>,
+        marker: &str,
+    ) -> impl Future<Output = Result<String, ProviderError>> + Send;
+
+    /// Entwürfe und verschickte Mails mit der Markierung `marker`.
+    fn find_by_marker(
+        &self,
+        marker: &str,
+    ) -> impl Future<Output = Result<Vec<RemoteDraft>, ProviderError>> + Send;
+
+    /// Setzt Betreff, Empfänger, Text und Markierung eines Entwurfs. Dasselbe
+    /// zweimal zu schicken ergibt denselben Entwurf. `false`, wenn es den
+    /// Entwurf nicht mehr gibt.
+    fn update_draft(
+        &self,
+        draft_id: &str,
+        content: &DraftContent,
+        marker: &str,
+    ) -> impl Future<Output = Result<bool, ProviderError>> + Send;
+
+    /// Verschickt einen Entwurf. `false`, wenn es den Entwurf nicht (mehr) gibt.
+    fn send_draft(
+        &self,
+        draft_id: &str,
+    ) -> impl Future<Output = Result<bool, ProviderError>> + Send;
+
+    /// Löscht eine Mail oder einen Entwurf; fehlt sie schon, ist das kein Fehler.
+    fn delete_message(
+        &self,
+        message_id: &str,
+    ) -> impl Future<Output = Result<(), ProviderError>> + Send;
 }
 
 /// Ordnet eine Fehlerantwort von Graph einem `ProviderError` zu.
