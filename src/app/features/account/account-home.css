@@ -1,0 +1,80 @@
+:host {
+  display: block;
+  max-width: 56rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+header {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.4rem;
+}
+
+h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.1rem;
+}
+
+.who {
+  margin: 0 0 0 auto;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.card {
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.path {
+  display: block;
+  margin: 0.5rem 0;
+  word-break: break-all;
+}
+
+pre {
+  padding: 0.75rem;
+  background: var(--surface);
+  border-radius: 6px;
+}
+
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+  border-radius: 6px;
+}
+
+.notice p {
+  margin: 0;
+  flex: 1;
+}
+
+.error {
+  background: var(--error-bg);
+  color: var(--error-fg);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.toolbar h2 {
+  margin: 0;
+}

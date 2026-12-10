@@ -20,10 +20,22 @@ pub fn run() {
                 use std::os::unix::fs::PermissionsExt;
                 std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
             }
-            let db = tauri::async_runtime::block_on(db::open(&dir.join("daylane.sqlite")))?;
-            app.manage(db);
+            let config_dir = app.path().app_config_dir()?;
+            let state = tauri::async_runtime::block_on(async {
+                let db = db::open(&dir.join("daylane.sqlite")).await?;
+                Ok::<_, Box<dyn std::error::Error>>(commands::AppState::load(db, config_dir).await?)
+            })?;
+            app.manage(state);
             Ok(())
         })
+        .invoke_handler(tauri::generate_handler![
+            commands::auth_status,
+            commands::sign_in,
+            commands::cancel_sign_in,
+            commands::sign_out,
+            commands::sync_inbox,
+            commands::inbox_messages,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

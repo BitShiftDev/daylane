@@ -1,3 +1,15 @@
 fn main() {
-    tauri_build::build()
+    // Eigene Kommandos bekommen Berechtigungen (`allow-<kommando>`), damit die
+    // Capabilities festlegen können, welche die Oberfläche aufrufen darf.
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
+        tauri_build::AppManifest::new().commands(&[
+            "auth_status",
+            "sign_in",
+            "cancel_sign_in",
+            "sign_out",
+            "sync_inbox",
+            "inbox_messages",
+        ]),
+    ))
+    .expect("Tauri-Build");
 }

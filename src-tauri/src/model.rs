@@ -5,6 +5,16 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Angemeldetes Konto beim Anbieter.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Account {
+    /// Unveränderliche Benutzer-ID beim Anbieter.
+    pub id: String,
+    pub email: String,
+    pub display_name: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Recipient {
     pub name: Option<String>,

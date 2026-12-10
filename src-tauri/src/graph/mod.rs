@@ -3,6 +3,7 @@
 //! Die Sync-Engine kennt nur `Provider`. Graph-eigene Formate (JSON, Delta-Links,
 //! Fehlercodes) bleiben in diesem Modul.
 
+pub mod http;
 pub mod json;
 #[cfg(test)]
 pub mod scripted;
@@ -31,6 +32,11 @@ pub enum ProviderError {
     },
     #[error("Unerwartete Antwort: {0}")]
     InvalidResponse(String),
+    /// Kein gültiges Token; meist ist eine neue Anmeldung nötig.
+    #[error(transparent)]
+    Auth(#[from] crate::auth::AuthError),
+    #[error("Netzwerkfehler: {0}")]
+    Network(String),
 }
 
 /// Quelle für Delta-Abgleiche.

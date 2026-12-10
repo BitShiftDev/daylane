@@ -10,6 +10,33 @@ npm install
 npm run tauri dev
 ```
 
+## Anmeldung einrichten
+
+Daylane braucht die Client-ID einer App-Registrierung in Microsoft Entra
+(öffentlicher Client, Plattform „Mobile und Desktop“, Redirect-URI
+`http://localhost`). Eingetragen wird sie in
+`~/.config/io.github.BitShiftDev.daylane/config.json`:
+
+```json
+{ "clientId": "00000000-0000-0000-0000-000000000000", "tenant": "common" }
+```
+
+`tenant` ist optional (`common`, `organizations`, `consumers`, Tenant-ID oder
+Domain). Die Umgebungsvariablen `DAYLANE_CLIENT_ID` und `DAYLANE_TENANT` haben
+Vorrang vor der Datei. Ohne Client-ID startet die App und zeigt diesen Hinweis.
+
+Das Refresh-Token liegt im Schlüsselbund (Secret Service), das Access-Token nur
+im Speicher. Abmelden löscht beides und alle Daten des Kontos aus der Datenbank.
+
+## Tests
+
+```bash
+cd src-tauri && cargo test
+```
+
+Anmeldung und Graph-Client werden gegen nachgebaute Server (wiremock) getestet,
+Sync und Parser gegen die Testdaten in `src-tauri/fixtures/graph`.
+
 ## Aufbau
 
 - `src/app/features/{mail,calendar,contacts}`: Angular-Oberfläche je Bereich
