@@ -11,7 +11,7 @@ use url::Url;
 
 use super::{Provider, ProviderError, classify_error, json};
 use crate::auth::AccessTokens;
-use crate::model::{Account, MailFolder, Message, Page};
+use crate::model::{Account, MailFolder, Message, MessageBody, Page};
 
 const PREFER_IMMUTABLE_ID: &str = r#"IdType="ImmutableId""#;
 const PREFER_PAGE_SIZE: &str = "odata.maxpagesize=50";
@@ -114,6 +114,18 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         serde_json::from_str::<Folder>(&body)
             .map(|f| Some(f.id))
             .map_err(|e| ProviderError::InvalidResponse(e.to_string()))
+    }
+
+    /// Der Text kommt im Originalformat (HTML oder reiner Text), damit nichts
+    /// verloren geht; bereinigt wird erst bei der Anzeige.
+    async fn message_body(&self, message_id: &str) -> Result<Option<MessageBody>, ProviderError> {
+        let mut url = api_url(&self.base, &["me", "messages", message_id]);
+        url.query_pairs_mut().append_pair("$select", "body");
+        match self.get(url).await {
+            Ok(body) => json::parse_message_body(&body).map(Some),
+            Err(ProviderError::Http { status: 404, .. }) => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 }
 

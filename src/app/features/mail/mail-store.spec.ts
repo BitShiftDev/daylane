@@ -5,10 +5,16 @@ import {
   ACCOUNT,
   FOLDERS,
   MockCommands,
+  detail,
   message,
   status,
 } from "../../testing/mock-commands";
-import { FOLDER_MESSAGE_LIMIT, MailStore } from "./mail-store";
+import {
+  FOLDER_MESSAGE_LIMIT,
+  MAIL_SYNCED_EVENT,
+  MAIL_SYNC_FAILED_EVENT,
+  MailStore,
+} from "./mail-store";
 
 describe("MailStore", () => {
   let commands: MockCommands;
@@ -130,5 +136,61 @@ describe("MailStore", () => {
     expect(store.error()?.kind).toBe("reauthRequired");
     expect(store.syncing()).toBe(false);
     expect(store.lastSync()).toBeNull();
+  });
+
+  it("zeigt neue Mails aus dem Abruf im Hintergrund ohne Zutun", async () => {
+    signedIn();
+    const store = await createStore();
+    commands.returns("folder_messages", [message({ id: "neu" }), message()]);
+
+    await commands.emit(MAIL_SYNCED_EVENT, { foldersChanged: 0, messagesChanged: 1 });
+    await settle();
+
+    expect(store.messages.value()?.map((m) => m.id)).toEqual(["neu", "msg-1"]);
+    expect(commands.count("mail_folders")).toBe(2);
+    expect(store.lastSync()).toEqual({ foldersChanged: 0, messagesChanged: 1 });
+  });
+
+  it("lädt nach einem Abruf ohne Änderungen nichts neu", async () => {
+    signedIn();
+    await createStore();
+    const loads = commands.count("folder_messages");
+
+    await commands.emit(MAIL_SYNCED_EVENT, { foldersChanged: 0, messagesChanged: 0 });
+    await settle();
+
+    expect(commands.count("folder_messages")).toBe(loads);
+  });
+
+  it("meldet aus dem Hintergrund nur eine abgelaufene Anmeldung", async () => {
+    signedIn();
+    const store = await createStore();
+
+    await commands.emit(MAIL_SYNC_FAILED_EVENT, { kind: "network", message: "offline" });
+    expect(store.error()).toBeNull();
+
+    await commands.emit(MAIL_SYNC_FAILED_EVENT, { kind: "reauthRequired", message: "abgelaufen" });
+    expect(store.error()?.kind).toBe("reauthRequired");
+  });
+
+  it("lädt Empfänger und Text der gewählten Mail", async () => {
+    signedIn().returns("message_detail", detail());
+    const store = await createStore();
+
+    store.selectMessage("msg-1");
+    await settle();
+
+    expect(store.detail.value()?.body.contentType).toBe("html");
+    expect(store.detailError()).toBeNull();
+  });
+
+  it("gibt den Fehler beim Laden des Texts als CommandError weiter", async () => {
+    signedIn().fails("message_detail", { kind: "notFound", message: "weg" });
+    const store = await createStore();
+
+    store.selectMessage("msg-1");
+    await settle();
+
+    expect(store.detailError()).toEqual({ kind: "notFound", message: "weg" });
   });
 });

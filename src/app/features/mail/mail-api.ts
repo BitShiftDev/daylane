@@ -34,6 +34,25 @@ export interface MessageSummary {
   preview: string | null;
 }
 
+export interface Recipient {
+  name: string | null;
+  address: string | null;
+}
+
+export type BodyType = "html" | "text";
+
+/** Mailtext, unverändert vom Anbieter; HTML ist noch nicht bereinigt. */
+export interface MessageBody {
+  contentType: BodyType;
+  content: string;
+}
+
+export interface MessageDetail {
+  toRecipients: Recipient[];
+  ccRecipients: Recipient[];
+  body: MessageBody;
+}
+
 export interface SyncSummary {
   foldersChanged: number;
   messagesChanged: number;
@@ -58,5 +77,15 @@ export class MailApi {
 
   folderMessages(folderId: string, limit: number): Promise<MessageSummary[]> {
     return invoke("folder_messages", { folderId, limit });
+  }
+
+  /** Empfänger und Text; der Text wird bei Bedarf beim Anbieter geholt. */
+  messageDetail(messageId: string): Promise<MessageDetail> {
+    return invoke("message_detail", { messageId });
+  }
+
+  /** Öffnet einen Link aus einer Mail im Systembrowser (nur http, https, mailto). */
+  openLink(url: string): Promise<void> {
+    return invoke("open_link", { url });
   }
 }

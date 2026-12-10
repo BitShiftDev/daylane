@@ -5,9 +5,10 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::{Mutex, RwLock};
 
@@ -15,7 +16,7 @@ use crate::auth::{self, AuthConfig, AuthError, ConfigError, KeyringStore, Sessio
 use crate::db::{self, Db};
 use crate::graph::ProviderError;
 use crate::graph::http::GraphClient;
-use crate::model::Account;
+use crate::model::{Account, MessageBody, Recipient};
 use crate::sync::{self, SyncError};
 
 const INBOX: &str = "inbox";
@@ -33,6 +34,8 @@ pub struct AppState {
     sign_in_task: std::sync::Mutex<Option<tokio::task::AbortHandle>>,
     /// Verhindert, dass zwei Abgleiche gleichzeitig laufen.
     sync_lock: Mutex<()>,
+    /// Verhindert, dass zwei Vorabladungen von Mailtexten gleichzeitig laufen.
+    prefetch_lock: Mutex<()>,
 }
 
 impl AppState {
@@ -62,6 +65,7 @@ impl AppState {
             session: RwLock::new(session),
             sign_in_task: std::sync::Mutex::new(None),
             sync_lock: Mutex::new(()),
+            prefetch_lock: Mutex::new(()),
         })
     }
 
@@ -85,10 +89,12 @@ pub enum ErrorKind {
     Cancelled,
     Denied,
     Network,
+    /// Die Mail oder der Ordner existiert nicht mehr.
+    NotFound,
     Other,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CommandError {
     kind: ErrorKind,
@@ -268,7 +274,7 @@ pub async fn sign_out(state: State<'_, AppState>) -> CommandResult<()> {
 /// Höchstzahl der Mails, die die Liste eines Ordners auf einmal bekommt.
 const MAX_FOLDER_MESSAGES: u32 = 5000;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncSummary {
     folders_changed: usize,
@@ -285,35 +291,113 @@ impl AppState {
     }
 }
 
-/// Gleicht die Ordnerliste und den Posteingang ab. Die Rollen der
-/// Standardordner werden nur neu erfragt, wenn sich Ordner geändert haben
-/// oder noch kein Posteingang bekannt ist.
-#[tauri::command]
-pub async fn sync_mail(state: State<'_, AppState>) -> CommandResult<SyncSummary> {
-    let _sync = state.sync_lock.lock().await;
-    let session = state.session().await?;
-    let account_id = session.account_id().to_owned();
-    let graph = state.graph(&session);
+impl AppState {
+    /// Gleicht die Ordnerliste und den Posteingang ab. Die Rollen der
+    /// Standardordner werden nur neu erfragt, wenn sich Ordner geändert haben
+    /// oder noch kein Posteingang bekannt ist.
+    async fn sync_mail_now(&self) -> CommandResult<SyncSummary> {
+        let _sync = self.sync_lock.lock().await;
+        let session = self.session().await?;
+        let account_id = session.account_id().to_owned();
+        let graph = self.graph(&session);
 
-    let folders = sync::sync_mail_folders(&state.db, &graph, &account_id).await?;
-    let folders_changed = folders.upserted + folders.removed;
-    let mut inbox_id = db::well_known_folder(&state.db, &account_id, INBOX).await?;
-    if folders_changed > 0 || inbox_id.is_none() {
-        sync::sync_folder_roles(&state.db, &graph, &account_id).await?;
-        inbox_id = db::well_known_folder(&state.db, &account_id, INBOX).await?;
-    }
-    let messages_changed = match inbox_id {
-        Some(inbox_id) => {
-            let report = sync::sync_messages(&state.db, &graph, &account_id, &inbox_id).await?;
-            report.upserted + report.removed
+        let folders = sync::sync_mail_folders(&self.db, &graph, &account_id).await?;
+        let folders_changed = folders.upserted + folders.removed;
+        let mut inbox_id = db::well_known_folder(&self.db, &account_id, INBOX).await?;
+        if folders_changed > 0 || inbox_id.is_none() {
+            sync::sync_folder_roles(&self.db, &graph, &account_id).await?;
+            inbox_id = db::well_known_folder(&self.db, &account_id, INBOX).await?;
         }
-        None => 0,
-    };
+        let messages_changed = match inbox_id {
+            Some(inbox_id) => {
+                let report = sync::sync_messages(&self.db, &graph, &account_id, &inbox_id).await?;
+                report.upserted + report.removed
+            }
+            None => 0,
+        };
 
-    Ok(SyncSummary {
-        folders_changed,
-        messages_changed,
-    })
+        Ok(SyncSummary {
+            folders_changed,
+            messages_changed,
+        })
+    }
+
+    /// Lädt die Texte der neuesten Mails im Posteingang vorab. Läuft schon
+    /// eine Vorabladung, passiert nichts. Fehler bleiben folgenlos: Der
+    /// nächste Abgleich versucht es erneut, und beim Öffnen wird nachgeladen.
+    async fn prefetch_inbox_bodies(&self) {
+        let Ok(_running) = self.prefetch_lock.try_lock() else {
+            return;
+        };
+        let Ok(session) = self.session().await else {
+            return;
+        };
+        let account_id = session.account_id();
+        let Ok(Some(inbox_id)) = db::well_known_folder(&self.db, account_id, INBOX).await else {
+            return;
+        };
+        let _ = sync::prefetch_bodies(
+            &self.db,
+            &self.graph(&session),
+            account_id,
+            &inbox_id,
+            PREFETCH_BODIES,
+        )
+        .await;
+    }
+}
+
+/// So viele der neuesten Mails im Posteingang sind auch offline lesbar.
+const PREFETCH_BODIES: i64 = 50;
+
+/// Abstand der Abrufe im Hintergrund. Ohne eigenen Server gibt es keine
+/// Push-Nachrichten von Graph, deshalb wird regelmäßig gefragt.
+pub const AUTO_SYNC_INTERVAL: Duration = Duration::from_secs(60);
+
+/// Ereignis nach jedem Abruf im Hintergrund, mit `SyncSummary`.
+pub const MAIL_SYNCED_EVENT: &str = "mail-synced";
+/// Ereignis nach einem fehlgeschlagenen Abruf im Hintergrund, mit `CommandError`.
+pub const MAIL_SYNC_FAILED_EVENT: &str = "mail-sync-failed";
+
+/// Gleicht die Ordnerliste und den Posteingang ab und lädt danach im
+/// Hintergrund die Texte der neuesten Mails.
+#[tauri::command]
+pub async fn sync_mail(app: AppHandle, state: State<'_, AppState>) -> CommandResult<SyncSummary> {
+    let summary = state.sync_mail_now().await?;
+    spawn_prefetch(app);
+    Ok(summary)
+}
+
+fn spawn_prefetch(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        app.state::<AppState>().prefetch_inbox_bodies().await;
+    });
+}
+
+/// Fragt in festen Abständen den Posteingang ab, solange die App läuft, und
+/// meldet das Ergebnis der Oberfläche als Ereignis. Ohne Anmeldung ruht er.
+pub async fn auto_sync(app: AppHandle) {
+    let mut ticks = tokio::time::interval(AUTO_SYNC_INTERVAL);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // Der erste Takt kommt sofort; den Abruf beim Start übernimmt die Oberfläche.
+    ticks.tick().await;
+    loop {
+        ticks.tick().await;
+        let state = app.state::<AppState>();
+        if state.session.read().await.is_none() {
+            continue;
+        }
+        // Schlägt das Senden fehl, gibt es kein Fenster mehr; der Abgleich zählt trotzdem.
+        let _ = match state.sync_mail_now().await {
+            Ok(summary) => {
+                spawn_prefetch(app.clone());
+                app.emit(MAIL_SYNCED_EVENT, summary)
+            }
+            // Zwischen Prüfung und Abruf abgemeldet: nichts zu melden.
+            Err(e) if e.kind == ErrorKind::SignedOut => continue,
+            Err(e) => app.emit(MAIL_SYNC_FAILED_EVENT, e),
+        };
+    }
 }
 
 /// Gleicht die Mails eines Ordners ab und meldet die Zahl der Änderungen.
@@ -407,4 +491,86 @@ pub async fn folder_messages(
             preview: m.body_preview,
         })
         .collect())
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageDetail {
+    to_recipients: Vec<Recipient>,
+    cc_recipients: Vec<Recipient>,
+    /// Unbereinigt; die Oberfläche bereinigt HTML vor der Anzeige.
+    body: MessageBody,
+}
+
+/// Empfänger und Text einer Mail. Der Text kommt aus der Datenbank oder wird
+/// beim Anbieter geholt und gespeichert; offline schlägt das mit `network` fehl.
+#[tauri::command]
+pub async fn message_detail(
+    state: State<'_, AppState>,
+    message_id: String,
+) -> CommandResult<MessageDetail> {
+    let session = state.session().await?;
+    let account_id = session.account_id();
+    let not_found = || CommandError::new(ErrorKind::NotFound, "Die Mail gibt es nicht mehr.");
+    let message = db::get_message(&state.db, account_id, &message_id)
+        .await?
+        .ok_or_else(not_found)?;
+    let body = sync::message_body(&state.db, &state.graph(&session), account_id, &message_id)
+        .await?
+        .ok_or_else(not_found)?;
+    Ok(MessageDetail {
+        to_recipients: message.to_recipients.unwrap_or_default(),
+        cc_recipients: message.cc_recipients.unwrap_or_default(),
+        body,
+    })
+}
+
+/// Schemata, die Links aus Mails im Systembrowser bzw. Mailprogramm öffnen dürfen.
+const OPENABLE_SCHEMES: &[&str] = &["http", "https", "mailto"];
+
+/// Öffnet einen Link aus einer Mail außerhalb der App. Andere Schemata als
+/// http, https und mailto werden abgelehnt, damit eine Mail keine lokalen
+/// Dateien oder Programme starten kann.
+#[tauri::command]
+pub fn open_link(app: AppHandle, url: String) -> CommandResult<()> {
+    app.opener()
+        .open_url(openable(&url)?.as_str(), None::<&str>)
+        .map_err(|e| CommandError::new(ErrorKind::Other, e.to_string()))
+}
+
+fn openable(url: &str) -> CommandResult<url::Url> {
+    let parsed =
+        url::Url::parse(url).map_err(|_| CommandError::new(ErrorKind::Other, "Ungültiger Link"))?;
+    if !OPENABLE_SCHEMES.contains(&parsed.scheme()) {
+        return Err(CommandError::new(
+            ErrorKind::Other,
+            format!("Links mit „{}:“ werden nicht geöffnet", parsed.scheme()),
+        ));
+    }
+    Ok(parsed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opens_only_web_and_mail_links() {
+        for ok in [
+            "https://example.org/plan",
+            "http://example.org",
+            "mailto:anna@example.org",
+        ] {
+            assert!(openable(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "smb://server/share",
+            "tauri://localhost",
+            "kein link",
+        ] {
+            assert!(openable(bad).is_err(), "{bad}");
+        }
+    }
 }

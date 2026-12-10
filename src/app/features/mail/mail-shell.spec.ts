@@ -4,6 +4,7 @@ import {
   ACCOUNT,
   FOLDERS,
   MockCommands,
+  detail,
   message,
   status,
 } from "../../testing/mock-commands";
@@ -26,7 +27,8 @@ describe("MailShell", () => {
       .returns("mail_folders", FOLDERS)
       .returns("folder_messages", [message()])
       .returns("sync_folder", 0)
-      .returns("sync_mail", { foldersChanged: 5, messagesChanged: 3 });
+      .returns("sync_mail", { foldersChanged: 5, messagesChanged: 3 })
+      .returns("message_detail", detail());
   });
 
   afterEach(() => commands.clear());
@@ -54,6 +56,48 @@ describe("MailShell", () => {
       "Abstimmung Projektplan Q1",
     );
     expect(reader.textContent).toContain("anna.berger@example.org");
+    expect(reader.textContent).toContain("An: Alex Neumann");
+    expect(commands.calls.find((c) => c.cmd === "message_detail")?.args).toEqual({
+      messageId: "msg-1",
+    });
+    const frame = within(reader).getByTitle("Mailtext");
+    expect(frame.getAttribute("srcdoc")).toContain("Hallo zusammen,");
+  });
+
+  it("zeigt offline ohne gespeicherten Text die Vorschau und einen neuen Versuch", async () => {
+    commands.fails("message_detail", { kind: "network", message: "offline" });
+    const { fixture } = await renderShell();
+
+    (await screen.findByText("Anna Berger")).closest("button")!.click();
+    await fixture.whenStable();
+
+    const reader = screen.getByRole("region", { name: "Lesebereich" });
+    expect(within(reader).getByRole("alert").textContent).toContain("offline");
+    expect(reader.textContent).toContain("Hallo zusammen, anbei der Entwurf.");
+
+    commands.returns("message_detail", detail());
+    within(reader).getByRole("button", { name: "Erneut versuchen" }).click();
+    await fixture.whenStable();
+
+    expect(within(reader).getByTitle("Mailtext")).toBeTruthy();
+    expect(commands.count("message_detail")).toBe(2);
+  });
+
+  it("öffnet angeklickte Links im Systembrowser", async () => {
+    commands.returns("open_link", null);
+    const { fixture } = await renderShell();
+    (await screen.findByText("Anna Berger")).closest("button")!.click();
+    await fixture.whenStable();
+
+    const frame = screen.getByTitle("Mailtext") as HTMLIFrameElement;
+    frame.contentDocument!.body.innerHTML = '<a href="https://example.org/plan">Entwurf</a>';
+    frame.dispatchEvent(new Event("load"));
+    frame.contentDocument!.querySelector("a")!.click();
+    await fixture.whenStable();
+
+    expect(commands.calls.find((c) => c.cmd === "open_link")?.args).toEqual({
+      url: "https://example.org/plan",
+    });
   });
 
   it("wechselt den Ordner per Klick", async () => {

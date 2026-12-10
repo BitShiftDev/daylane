@@ -380,3 +380,183 @@ async fn folder_roles_follow_the_server() {
         ]
     );
 }
+
+// ---------- Mailtexte ----------
+
+const BODY_MSG1_HTML: &str = include_str!("../../fixtures/graph/body_msg1_html.json");
+const BODY_MSG3_TEXT: &str = include_str!("../../fixtures/graph/body_msg3_text.json");
+
+#[tokio::test]
+async fn body_is_fetched_once_and_then_read_locally() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    synced_inbox(&db, &provider).await;
+    provider.body("msg-1", [Step::Page(BODY_MSG1_HTML)]);
+
+    let first = message_body(&db, &provider, ACCOUNT, "msg-1")
+        .await
+        .unwrap()
+        .expect("Text");
+    let second = message_body(&db, &provider, ACCOUNT, "msg-1")
+        .await
+        .unwrap()
+        .expect("Text");
+
+    assert_eq!(first, second);
+    assert_eq!(first.content_type, crate::model::BodyType::Html);
+    assert_eq!(provider.cursors("body:msg-1").len(), 1, "nur einmal geholt");
+}
+
+#[tokio::test]
+async fn body_of_message_gone_at_provider_removes_it_locally() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    synced_inbox(&db, &provider).await;
+
+    let body = message_body(&db, &provider, ACCOUNT, "msg-2")
+        .await
+        .unwrap();
+
+    assert_eq!(body, None);
+    assert_eq!(message_ids(&db, "inbox").await, ["msg-1", "msg-3"]);
+}
+
+#[tokio::test]
+async fn body_request_waits_when_throttled() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    synced_inbox(&db, &provider).await;
+    provider.body(
+        "msg-3",
+        [
+            Step::Fail(ProviderError::Throttled {
+                retry_after: Duration::from_millis(1),
+            }),
+            Step::Page(BODY_MSG3_TEXT),
+        ],
+    );
+
+    let body = message_body(&db, &provider, ACCOUNT, "msg-3")
+        .await
+        .unwrap();
+
+    assert_eq!(
+        body.map(|b| b.content_type),
+        Some(crate::model::BodyType::Text)
+    );
+}
+
+#[tokio::test]
+async fn prefetch_loads_newest_missing_bodies_and_skips_stored_ones() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    synced_inbox(&db, &provider).await;
+    provider
+        .body("msg-1", [Step::Page(BODY_MSG1_HTML)])
+        .body("msg-3", [Step::Page(BODY_MSG3_TEXT)]);
+    message_body(&db, &provider, ACCOUNT, "msg-3")
+        .await
+        .unwrap();
+
+    let stored = prefetch_bodies(&db, &provider, ACCOUNT, "inbox", 1)
+        .await
+        .unwrap();
+
+    assert_eq!(stored, 1);
+    assert!(
+        db::message_body(&db, ACCOUNT, "msg-1")
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        provider.cursors("body:msg-2").is_empty(),
+        "nur die neueste fehlende Mail"
+    );
+    assert_eq!(
+        provider.cursors("body:msg-3").len(),
+        1,
+        "nicht erneut geholt"
+    );
+}
+
+#[tokio::test]
+async fn prefetch_stops_at_first_error() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    synced_inbox(&db, &provider).await;
+    // msg-3 ist die neueste Mail und kommt zuerst dran.
+    provider.body(
+        "msg-3",
+        [Step::Fail(ProviderError::Network("offline".into()))],
+    );
+
+    let result = prefetch_bodies(&db, &provider, ACCOUNT, "inbox", 10).await;
+
+    assert!(matches!(
+        result,
+        Err(SyncError::Provider(ProviderError::Network(_)))
+    ));
+    assert!(provider.cursors("body:msg-1").is_empty());
+}
+
+#[tokio::test]
+async fn body_goes_with_its_message() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    synced_inbox(&db, &provider).await;
+    provider.body("msg-1", [Step::Page(BODY_MSG1_HTML)]);
+    message_body(&db, &provider, ACCOUNT, "msg-1")
+        .await
+        .unwrap();
+
+    db::delete_message(&db, ACCOUNT, "msg-1").await.unwrap();
+
+    let leftover: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM message_body")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(leftover, 0);
+}
+
+#[tokio::test]
+async fn change_to_a_draft_discards_its_stored_body() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    synced_inbox(&db, &provider).await;
+    provider.body("msg-1", [Step::Page(BODY_MSG1_HTML)]);
+    provider.body("msg-3", [Step::Page(BODY_MSG3_TEXT)]);
+    message_body(&db, &provider, ACCOUNT, "msg-1")
+        .await
+        .unwrap();
+    message_body(&db, &provider, ACCOUNT, "msg-3")
+        .await
+        .unwrap();
+
+    let mut conn = db.acquire().await.unwrap();
+    let draft = Message {
+        id: "msg-1".into(),
+        folder_id: "inbox".into(),
+        is_draft: Some(true),
+        ..Message::default()
+    };
+    db::upsert_message(&mut conn, ACCOUNT, &draft)
+        .await
+        .unwrap();
+    let read = Message {
+        id: "msg-3".into(),
+        folder_id: "inbox".into(),
+        is_read: Some(true),
+        ..Message::default()
+    };
+    db::upsert_message(&mut conn, ACCOUNT, &read).await.unwrap();
+    drop(conn);
+
+    assert_eq!(db::message_body(&db, ACCOUNT, "msg-1").await.unwrap(), None);
+    assert!(
+        db::message_body(&db, ACCOUNT, "msg-3")
+            .await
+            .unwrap()
+            .is_some()
+    );
+}

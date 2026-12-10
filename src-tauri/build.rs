@@ -11,6 +11,8 @@ fn main() {
             "sync_folder",
             "mail_folders",
             "folder_messages",
+            "message_detail",
+            "open_link",
         ]),
     ))
     .expect("Tauri-Build");

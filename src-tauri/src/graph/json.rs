@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use super::ProviderError;
-use crate::model::{Change, MailFolder, Message, Next, Page, Recipient};
+use crate::model::{BodyType, Change, MailFolder, Message, MessageBody, Next, Page, Recipient};
 
 #[derive(Deserialize)]
 struct RawPage {
@@ -71,6 +71,19 @@ struct GraphFlag {
 }
 
 #[derive(Deserialize)]
+struct GraphBodyEnvelope {
+    body: GraphBody,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GraphBody {
+    content_type: String,
+    #[serde(default)]
+    content: String,
+}
+
+#[derive(Deserialize)]
 struct ErrorBody {
     error: ErrorDetail,
 }
@@ -129,6 +142,21 @@ pub fn parse_messages_page(body: &str, folder_id: &str) -> Result<Page<Message>,
         importance: m.importance,
         flag_status: m.flag.and_then(|f| f.flag_status),
         categories: m.categories,
+    })
+}
+
+/// Liest den Text aus `{"body": {"contentType": "html", "content": "…"}}`.
+pub fn parse_message_body(body: &str) -> Result<MessageBody, ProviderError> {
+    let envelope: GraphBodyEnvelope = serde_json::from_str(body).map_err(invalid)?;
+    let content_type = BodyType::parse(&envelope.body.content_type).ok_or_else(|| {
+        ProviderError::InvalidResponse(format!(
+            "Unbekanntes Textformat: {}",
+            envelope.body.content_type
+        ))
+    })?;
+    Ok(MessageBody {
+        content_type,
+        content: envelope.body.content,
     })
 }
 
@@ -219,6 +247,24 @@ mod tests {
                 .iter()
                 .any(|c| matches!(c, Change::Removed { id } if id == "msg-2"))
         );
+    }
+
+    #[test]
+    fn parses_html_and_text_bodies() {
+        let html =
+            parse_message_body(include_str!("../../fixtures/graph/body_msg1_html.json")).unwrap();
+        assert_eq!(html.content_type, BodyType::Html);
+        assert!(html.content.contains("Projektplan"));
+        let text =
+            parse_message_body(include_str!("../../fixtures/graph/body_msg3_text.json")).unwrap();
+        assert_eq!(text.content_type, BodyType::Text);
+        assert!(text.content.starts_with("Hallo Alex,"));
+    }
+
+    #[test]
+    fn unknown_body_type_is_invalid() {
+        let err = parse_message_body(r#"{"body":{"contentType":"rtf","content":""}}"#).unwrap_err();
+        assert!(matches!(err, ProviderError::InvalidResponse(_)));
     }
 
     #[test]

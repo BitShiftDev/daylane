@@ -12,6 +12,8 @@
     "allow-sync-mail",
     "allow-sync-folder",
     "allow-mail-folders",
-    "allow-folder-messages"
+    "allow-folder-messages",
+    "allow-message-detail",
+    "allow-open-link"
   ]
 }

@@ -18,3 +18,5 @@ Vor dem Einchecken persönliche Daten entfernen.
 | `inbox_resync.json` | Neuabgleich nach 410: nur noch msg-1 und msg-4 |
 | `inbox_delta_msg4_removed.json` | msg-4 aus dem Posteingang entfernt (verschoben) |
 | `archive_initial_msg4.json` | Erstabgleich Archiv mit msg-4 |
+| `body_msg1_html.json` | Text von msg-1 als HTML, mit Link, Zählpixel und Skript |
+| `body_msg3_text.json` | Text von msg-3 als reiner Text |
