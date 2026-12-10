@@ -8,7 +8,10 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use super::ProviderError;
-use crate::model::{BodyType, Change, MailFolder, Message, MessageBody, Next, Page, Recipient};
+use crate::model::{
+    BodyType, Change, DraftContent, MailFolder, Message, MessageBody, Next, Page, Recipient,
+    RemoteDraft,
+};
 
 #[derive(Deserialize)]
 struct RawPage {
@@ -160,6 +163,55 @@ pub fn parse_message_body(body: &str) -> Result<MessageBody, ProviderError> {
     })
 }
 
+/// Liest die Treffer einer Suche nach markierten Entwürfen.
+pub fn parse_remote_drafts(body: &str) -> Result<Vec<RemoteDraft>, ProviderError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Found {
+        id: String,
+        #[serde(default)]
+        is_draft: bool,
+    }
+    #[derive(Deserialize)]
+    struct List {
+        value: Vec<Found>,
+    }
+    let list: List = serde_json::from_str(body).map_err(invalid)?;
+    Ok(list
+        .value
+        .into_iter()
+        .map(|f| RemoteDraft {
+            id: f.id,
+            is_draft: f.is_draft,
+        })
+        .collect())
+}
+
+/// Inhalt für das Aktualisieren eines Entwurfs. Alle Felder werden gesetzt,
+/// damit eine Wiederholung denselben Stand ergibt.
+pub fn draft_payload(content: &DraftContent, marker: &serde_json::Value) -> serde_json::Value {
+    fn list(recipients: &[Recipient]) -> serde_json::Value {
+        recipients
+            .iter()
+            .map(|r| {
+                let mut address = serde_json::json!({ "address": r.address });
+                if let Some(name) = r.name.as_deref().filter(|n| !n.is_empty()) {
+                    address["name"] = name.into();
+                }
+                serde_json::json!({ "emailAddress": address })
+            })
+            .collect()
+    }
+    serde_json::json!({
+        "subject": content.subject,
+        "body": { "contentType": "html", "content": content.body_html },
+        "toRecipients": list(&content.to),
+        "ccRecipients": list(&content.cc),
+        "bccRecipients": list(&content.bcc),
+        "singleValueExtendedProperties": [marker],
+    })
+}
+
 /// Liest `error.code` und `error.message` aus einer Fehlerantwort; leer, wenn nicht lesbar.
 pub fn parse_error_body(body: &str) -> (String, String) {
     serde_json::from_str::<ErrorBody>(body)
@@ -265,6 +317,56 @@ mod tests {
     fn unknown_body_type_is_invalid() {
         let err = parse_message_body(r#"{"body":{"contentType":"rtf","content":""}}"#).unwrap_err();
         assert!(matches!(err, ProviderError::InvalidResponse(_)));
+    }
+
+    #[test]
+    fn parses_marked_drafts() {
+        let found = parse_remote_drafts(
+            r#"{"value":[{"id":"d-1","isDraft":true},{"id":"s-1","isDraft":false}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            found,
+            vec![
+                RemoteDraft {
+                    id: "d-1".into(),
+                    is_draft: true
+                },
+                RemoteDraft {
+                    id: "s-1".into(),
+                    is_draft: false
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn draft_payload_sets_every_field() {
+        let content = DraftContent {
+            subject: "Termin".into(),
+            to: vec![Recipient {
+                name: Some("Anna".into()),
+                address: Some("anna@example.org".into()),
+            }],
+            cc: vec![Recipient {
+                name: None,
+                address: Some("ben@example.org".into()),
+            }],
+            bcc: vec![],
+            body_html: "<p>Hallo</p>".into(),
+        };
+        let payload = draft_payload(&content, &serde_json::json!({"id": "x", "value": "m"}));
+        assert_eq!(
+            payload,
+            serde_json::json!({
+                "subject": "Termin",
+                "body": { "contentType": "html", "content": "<p>Hallo</p>" },
+                "toRecipients": [{ "emailAddress": { "address": "anna@example.org", "name": "Anna" } }],
+                "ccRecipients": [{ "emailAddress": { "address": "ben@example.org" } }],
+                "bccRecipients": [],
+                "singleValueExtendedProperties": [{ "id": "x", "value": "m" }],
+            })
+        );
     }
 
     #[test]

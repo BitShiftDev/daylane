@@ -2,7 +2,7 @@ import { Component, computed, input, linkedSignal, output, signal } from "@angul
 
 import { FolderSummary, MessageSummary } from "./mail-api";
 import { conversationSubject } from "./subject";
-import { ThreadMessage } from "./thread-message";
+import { ComposeRequest, ThreadMessage } from "./thread-message";
 
 /**
  * Verlauf einer Konversation im Lesebereich, älteste Mail oben. Aufgeklappt
@@ -29,6 +29,7 @@ import { ThreadMessage } from "./thread-message";
             (toggled)="toggle(m.id)"
             (linkOpened)="linkOpened.emit($event)"
             (linkHovered)="hoveredLink.set($event)"
+            (composed)="composed.emit($event)"
           />
         </li>
       }
@@ -46,6 +47,7 @@ export class ConversationView {
   readonly folderId = input<string | null>(null);
   readonly folders = input<FolderSummary[]>([]);
   readonly linkOpened = output<string>();
+  readonly composed = output<ComposeRequest>();
 
   /** Mehrere Mails: Betreff ohne „AW:“ usw., eine Mail: ihr Betreff, wie er ist. */
   protected readonly subject = computed(() => {

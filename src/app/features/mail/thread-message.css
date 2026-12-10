@@ -95,3 +95,18 @@ button.head:hover {
   margin: 0;
   white-space: pre-wrap;
 }
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0 0.9rem 0.4rem;
+}
+
+.actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.9em;
+}

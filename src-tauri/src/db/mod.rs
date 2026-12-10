@@ -12,6 +12,9 @@ use sqlx::{Row, SqliteConnection};
 
 use crate::model::{Account, BodyType, MailFolder, Message, MessageBody, Recipient};
 
+mod outbox;
+pub use outbox::*;
+
 pub type Db = SqlitePool;
 
 #[derive(Debug, thiserror::Error)]

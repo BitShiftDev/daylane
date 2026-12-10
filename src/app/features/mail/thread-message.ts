@@ -3,7 +3,7 @@ import { Component, computed, inject, input, output, resource } from "@angular/c
 
 import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
-import { MailApi, MessageSummary, Recipient } from "./mail-api";
+import { ComposeKind, MailApi, MessageDetail, MessageSummary, Recipient } from "./mail-api";
 import { MailBody } from "./mail-body";
 import { resourceError } from "./mail-store";
 import { receivedFull, receivedLabel } from "./received-label";
@@ -35,6 +35,8 @@ export class ThreadMessage {
   readonly toggled = output<void>();
   readonly linkOpened = output<string>();
   readonly linkHovered = output<string | null>();
+  /** Antworten oder Weiterleiten; mit den geladenen Empfängern für „Allen antworten“. */
+  readonly composed = output<ComposeRequest>();
 
   private readonly api = inject(MailApi);
 
@@ -86,6 +88,21 @@ export class ThreadMessage {
   protected retry(): void {
     this.detail.reload();
   }
+
+  protected compose(kind: Exclude<ComposeKind, "new">): void {
+    this.composed.emit({
+      kind,
+      message: this.message(),
+      detail: this.detail.hasValue() ? this.detail.value() : null,
+    });
+  }
+}
+
+/** Wunsch, auf eine Mail zu antworten oder sie weiterzuleiten. */
+export interface ComposeRequest {
+  kind: Exclude<ComposeKind, "new">;
+  message: MessageSummary;
+  detail: MessageDetail | null;
 }
 
 function recipientList(recipients: Recipient[]): string {

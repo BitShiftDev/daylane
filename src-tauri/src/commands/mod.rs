@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::{Mutex, RwLock};
@@ -16,7 +16,7 @@ use crate::auth::{self, AuthConfig, AuthError, ConfigError, KeyringStore, Sessio
 use crate::db::{self, Db};
 use crate::graph::ProviderError;
 use crate::graph::http::GraphClient;
-use crate::model::{Account, Message, MessageBody, Recipient};
+use crate::model::{Account, ComposeKind, DraftContent, Message, MessageBody, Recipient};
 use crate::sync::{self, SyncError};
 
 const INBOX: &str = "inbox";
@@ -37,6 +37,8 @@ pub struct AppState {
     sync_lock: Mutex<()>,
     /// Verhindert, dass zwei Vorabladungen von Mailtexten gleichzeitig laufen.
     prefetch_lock: Mutex<()>,
+    /// Verhindert, dass die Outbox doppelt abgearbeitet oder währenddessen verändert wird.
+    outbox_lock: Mutex<()>,
 }
 
 impl AppState {
@@ -67,6 +69,7 @@ impl AppState {
             sign_in_task: std::sync::Mutex::new(None),
             sync_lock: Mutex::new(()),
             prefetch_lock: Mutex::new(()),
+            outbox_lock: Mutex::new(()),
         })
     }
 
@@ -92,6 +95,8 @@ pub enum ErrorKind {
     Network,
     /// Die Mail oder der Ordner existiert nicht mehr.
     NotFound,
+    /// Die Eingabe ist unvollständig oder ungültig, etwa eine Mail ohne Empfänger.
+    Invalid,
     Other,
 }
 
@@ -394,6 +399,7 @@ pub async fn auto_sync(app: AppHandle) {
         if state.session.read().await.is_none() {
             continue;
         }
+        process_outbox(&app).await;
         // Schlägt das Senden fehl, gibt es kein Fenster mehr; der Abgleich zählt trotzdem.
         let _ = match state.sync_mail_now().await {
             Ok(summary) => {
@@ -597,6 +603,218 @@ pub async fn message_detail(
     })
 }
 
+// ---------- Outbox ----------
+
+/// Ereignis, wenn sich die Outbox verändert hat (gesendet, verschoben, abgelehnt).
+pub const OUTBOX_CHANGED_EVENT: &str = "outbox-changed";
+
+/// Eine Mail, wie sie die Oberfläche zum Senden übergibt.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutgoingMail {
+    kind: ComposeKind,
+    /// Bezugsmail bei Antworten und Weiterleitungen.
+    source_message_id: Option<String>,
+    subject: String,
+    to: Vec<Recipient>,
+    #[serde(default)]
+    cc: Vec<Recipient>,
+    #[serde(default)]
+    bcc: Vec<Recipient>,
+    /// HTML aus dem Editor, ohne Zitat; das setzt bei Antworten der Anbieter.
+    body_html: String,
+}
+
+impl OutgoingMail {
+    fn validate(&self) -> CommandResult<()> {
+        let invalid = |message: &str| Err(CommandError::new(ErrorKind::Invalid, message));
+        let all = || self.to.iter().chain(&self.cc).chain(&self.bcc);
+        if all().next().is_none() {
+            return invalid("Die Mail braucht mindestens einen Empfänger.");
+        }
+        if let Some(bad) = all().find(|r| !is_plausible_address(r.address.as_deref())) {
+            return invalid(&format!(
+                "„{}“ ist keine gültige Mailadresse.",
+                bad.address.as_deref().unwrap_or_default()
+            ));
+        }
+        match (self.kind, &self.source_message_id) {
+            (ComposeKind::New, _) | (_, Some(_)) => Ok(()),
+            _ => invalid("Antworten und Weiterleitungen brauchen eine Bezugsmail."),
+        }
+    }
+}
+
+/// Nur eine grobe Prüfung; ob es die Adresse gibt, weiß erst der Anbieter.
+fn is_plausible_address(address: Option<&str>) -> bool {
+    let Some(address) = address else {
+        return false;
+    };
+    match address.split_once('@') {
+        Some((local, domain)) => {
+            !local.is_empty()
+                && domain.contains('.')
+                && !domain.starts_with('.')
+                && !domain.ends_with('.')
+                && !address
+                    .chars()
+                    .any(|c| c.is_whitespace() || c == '<' || c == '>')
+                && !domain.contains('@')
+        }
+        None => false,
+    }
+}
+
+#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum OutboxItemStatus {
+    /// Wartet auf den nächsten Versuch.
+    Queued,
+    /// Vom Anbieter abgelehnt; wartet auf „Erneut versuchen“ oder „Verwerfen“.
+    Failed,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutboxItem {
+    id: String,
+    kind: ComposeKind,
+    subject: String,
+    to: Vec<Recipient>,
+    status: OutboxItemStatus,
+    attempts: i64,
+    last_error: Option<String>,
+    created_at: String,
+    next_attempt_at: String,
+}
+
+impl From<db::OutboxEntry> for OutboxItem {
+    fn from(e: db::OutboxEntry) -> Self {
+        Self {
+            id: e.id,
+            kind: e.kind,
+            subject: e.content.subject,
+            to: e.content.to,
+            status: match e.status {
+                db::OutboxStatus::Queued => OutboxItemStatus::Queued,
+                db::OutboxStatus::Failed => OutboxItemStatus::Failed,
+            },
+            attempts: e.attempts,
+            last_error: e.last_error,
+            created_at: e.created_at,
+            next_attempt_at: e.next_attempt_at,
+        }
+    }
+}
+
+impl AppState {
+    /// Arbeitet die fälligen Mails der Outbox ab. Ohne Anmeldung passiert nichts.
+    async fn process_outbox_now(&self) -> CommandResult<sync::OutboxReport> {
+        let _outbox = self.outbox_lock.lock().await;
+        let session = self.session().await?;
+        let report =
+            sync::process_outbox(&self.db, &self.graph(&session), session.account_id()).await?;
+        Ok(report)
+    }
+}
+
+/// Arbeitet die Outbox ab und meldet Änderungen der Oberfläche. Fehler der
+/// einzelnen Mails stehen in der Outbox; hier bleibt nur die Datenbank übrig.
+async fn process_outbox(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if let Ok(report) = state.process_outbox_now().await
+        && report.changed()
+    {
+        let _ = app.emit(OUTBOX_CHANGED_EVENT, ());
+    }
+}
+
+fn spawn_outbox(app: AppHandle) {
+    tauri::async_runtime::spawn(async move { process_outbox(&app).await });
+}
+
+/// Legt eine Mail in die Outbox und stößt das Senden sofort an. Ohne Netz
+/// bleibt sie dort und wird mit dem nächsten Abruf erneut versucht.
+#[tauri::command]
+pub async fn queue_mail(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mail: OutgoingMail,
+) -> CommandResult<OutboxItem> {
+    mail.validate()?;
+    let session = state.session().await?;
+    let account_id = session.account_id();
+    let id = auth::pkce::random_token();
+    let content = DraftContent {
+        subject: mail.subject.trim().to_owned(),
+        to: mail.to,
+        cc: mail.cc,
+        bcc: mail.bcc,
+        body_html: mail.body_html,
+    };
+    db::insert_outbox(
+        &state.db,
+        account_id,
+        &id,
+        mail.kind,
+        mail.source_message_id.as_deref(),
+        &content,
+    )
+    .await?;
+    let entry = db::get_outbox(&state.db, account_id, &id)
+        .await?
+        .ok_or_else(|| CommandError::new(ErrorKind::Other, "Outbox-Eintrag fehlt"))?;
+    spawn_outbox(app);
+    Ok(entry.into())
+}
+
+/// Mails, die noch nicht beim Anbieter angekommen sind, älteste zuerst.
+#[tauri::command]
+pub async fn outbox_items(state: State<'_, AppState>) -> CommandResult<Vec<OutboxItem>> {
+    let session = state.session().await?;
+    let entries = db::list_outbox(&state.db, session.account_id()).await?;
+    Ok(entries.into_iter().map(OutboxItem::from).collect())
+}
+
+/// Versucht eine wartende oder abgelehnte Mail sofort erneut.
+#[tauri::command]
+pub async fn retry_outbox_item(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> CommandResult<()> {
+    let session = state.session().await?;
+    if !db::requeue_outbox(&state.db, session.account_id(), &id).await? {
+        return Err(CommandError::new(
+            ErrorKind::NotFound,
+            "Die Mail ist nicht mehr in der Outbox.",
+        ));
+    }
+    spawn_outbox(app);
+    Ok(())
+}
+
+/// Nimmt eine Mail aus der Outbox. Ihr Entwurf beim Anbieter wird gelöscht,
+/// solange noch nicht gesendet wurde; offline bleibt er im Entwurfsordner.
+#[tauri::command]
+pub async fn discard_outbox_item(state: State<'_, AppState>, id: String) -> CommandResult<()> {
+    let _outbox = state.outbox_lock.lock().await;
+    let session = state.session().await?;
+    let account_id = session.account_id();
+    let Some(entry) = db::get_outbox(&state.db, account_id, &id).await? else {
+        return Ok(());
+    };
+    if let Some(draft_id) = entry.remote_draft_id.as_deref()
+        && !entry.send_attempted
+    {
+        use crate::graph::Provider;
+        // Fehler hier lassen nur einen Entwurf zurück; das Verwerfen gilt trotzdem.
+        let _ = state.graph(&session).delete_message(draft_id).await;
+    }
+    db::delete_outbox(&state.db, account_id, &id).await?;
+    Ok(())
+}
+
 /// Schemata, die Links aus Mails im Systembrowser bzw. Mailprogramm öffnen dürfen.
 const OPENABLE_SCHEMES: &[&str] = &["http", "https", "mailto"];
 
@@ -625,6 +843,53 @@ fn openable(url: &str) -> CommandResult<url::Url> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn mail(kind: ComposeKind, to: &[&str]) -> OutgoingMail {
+        OutgoingMail {
+            kind,
+            source_message_id: None,
+            subject: "Hallo".into(),
+            to: to
+                .iter()
+                .map(|a| Recipient {
+                    name: None,
+                    address: Some((*a).into()),
+                })
+                .collect(),
+            cc: vec![],
+            bcc: vec![],
+            body_html: String::new(),
+        }
+    }
+
+    #[test]
+    fn outgoing_mail_needs_valid_recipients() {
+        assert!(
+            mail(ComposeKind::New, &["anna@example.org"])
+                .validate()
+                .is_ok()
+        );
+        for bad in [
+            &[][..],
+            &["anna"],
+            &["anna@localhost"],
+            &["@example.org"],
+            &["anna @example.org"],
+            &["anna@example."],
+            &["a@b@example.org"],
+        ] {
+            let err = mail(ComposeKind::New, bad).validate().unwrap_err();
+            assert_eq!(err.kind, ErrorKind::Invalid, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn reply_needs_source() {
+        let mut reply = mail(ComposeKind::Reply, &["anna@example.org"]);
+        assert!(reply.validate().is_err());
+        reply.source_message_id = Some("msg-1".into());
+        assert!(reply.validate().is_ok());
+    }
 
     #[test]
     fn opens_only_web_and_mail_links() {

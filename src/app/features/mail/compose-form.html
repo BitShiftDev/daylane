@@ -1,0 +1,92 @@
+<form [formRoot]="f" (keydown.control.enter)="sendNow($event)" aria-labelledby="compose-title">
+  <header>
+    <h2 id="compose-title">{{ heading() }}</h2>
+    <button type="button" class="quiet" (click)="discard()">
+      <dl-icon name="close" [size]="18" label="Schließen ohne Senden" />
+    </button>
+  </header>
+
+  <div class="fields">
+    <label for="compose-to">An</label>
+    <div class="field">
+      <input
+        id="compose-to"
+        #toField
+        type="text"
+        autocomplete="off"
+        [formField]="f.to"
+        [attr.aria-invalid]="f.to().touched() && f.to().invalid()"
+        aria-describedby="compose-to-error"
+      />
+      @if (!showBcc()) {
+        <button type="button" class="quiet small" (click)="showBcc.set(true)">Bcc</button>
+      }
+    </div>
+    <p id="compose-to-error" class="field-error" [hidden]="!(f.to().touched() && f.to().invalid())">
+      @for (error of f.to().errors(); track error.kind) {
+        {{ error.message }}
+      }
+    </p>
+
+    <label for="compose-cc">Cc</label>
+    <input
+      id="compose-cc"
+      type="text"
+      autocomplete="off"
+      [formField]="f.cc"
+      [attr.aria-invalid]="f.cc().touched() && f.cc().invalid()"
+      aria-describedby="compose-cc-error"
+    />
+    <p id="compose-cc-error" class="field-error" [hidden]="!(f.cc().touched() && f.cc().invalid())">
+      @for (error of f.cc().errors(); track error.kind) {
+        {{ error.message }}
+      }
+    </p>
+
+    @if (showBcc()) {
+      <label for="compose-bcc">Bcc</label>
+      <input
+        id="compose-bcc"
+        type="text"
+        autocomplete="off"
+        [formField]="f.bcc"
+        [attr.aria-invalid]="f.bcc().touched() && f.bcc().invalid()"
+        aria-describedby="compose-bcc-error"
+      />
+      <p
+        id="compose-bcc-error"
+        class="field-error"
+        [hidden]="!(f.bcc().touched() && f.bcc().invalid())"
+      >
+        @for (error of f.bcc().errors(); track error.kind) {
+          {{ error.message }}
+        }
+      </p>
+    }
+
+    <label for="compose-subject">Betreff</label>
+    <input id="compose-subject" type="text" [formField]="f.subject" />
+  </div>
+
+  <app-mail-editor [formField]="f.body" label="Text der Mail" />
+
+  @if (quoteNote(); as note) {
+    <p class="muted quote-note">{{ note }}</p>
+  }
+
+  @if (sendError(); as error) {
+    <p class="notice error" role="alert">{{ describeError(error) }}</p>
+  }
+
+  <footer>
+    <button type="submit" class="primary send" [disabled]="f().submitting()">
+      <dl-icon name="send" [size]="16" />
+      Senden
+    </button>
+    <span class="muted hint">Strg+Enter</span>
+    <button type="button" class="quiet discard" (click)="discard()">
+      <dl-icon name="trash" [size]="16" />
+      Verwerfen
+    </button>
+  </footer>
+</form>

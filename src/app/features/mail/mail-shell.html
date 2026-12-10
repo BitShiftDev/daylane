@@ -1,8 +1,12 @@
 <aside class="sidebar">
   <p class="brand">Daylane</p>
+  <button type="button" class="primary sync" (click)="compose.openNew()">
+    <dl-icon name="compose" [size]="18" />
+    Neue Mail
+  </button>
   <button
     type="button"
-    class="primary sync"
+    class="sync"
     (click)="store.syncAll()"
     [disabled]="store.syncing()"
   >
@@ -19,6 +23,17 @@
       />
     }
   </nav>
+
+  @if (outbox.list().length > 0) {
+    <app-outbox-panel
+      [items]="outbox.list()"
+      (retried)="outbox.retry($event)"
+      (discarded)="outbox.discard($event)"
+    />
+  }
+  @if (outbox.error(); as error) {
+    <p class="notice error" role="alert">{{ describeError(error) }}</p>
+  }
 
   @if (session.account(); as account) {
     <footer class="account">
@@ -90,6 +105,9 @@
 </section>
 
 <section class="reader" aria-label="Lesebereich">
+  @for (draft of compose.open(); track draft.id) {
+    <app-compose-form [draft]="draft" (closed)="compose.close()" />
+  } @empty {
   @if (threadProblem(); as problem) {
     <div class="body-missing">
       <p role="alert">{{ problem }}</p>
@@ -101,8 +119,10 @@
       [folderId]="store.selectedFolderId()"
       [folders]="store.folders.hasValue() ? store.folders.value() : []"
       (linkOpened)="store.openLink($event)"
+      (composed)="composeFor($event)"
     />
   } @else if (!store.selectedEntry()) {
     <p class="muted placeholder">Keine Mail ausgewählt.</p>
+  }
   }
 </section>

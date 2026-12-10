@@ -42,6 +42,10 @@ pub fn run() {
             commands::conversation_messages,
             commands::message_detail,
             commands::open_link,
+            commands::queue_mail,
+            commands::outbox_items,
+            commands::retry_outbox_item,
+            commands::discard_outbox_item,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

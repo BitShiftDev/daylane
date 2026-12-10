@@ -10,10 +10,15 @@
 //! mit der letzten Seite. Bricht ein Lauf ab, beginnt der nächste beim zuletzt
 //! gespeicherten Delta-Link und verarbeitet manche Änderungen ein zweites Mal.
 //!
-//! Die Outbox für eigene Aktionen folgt in Phase 2.
+//! Eigene Aktionen laufen über die Outbox (`outbox`).
 
+pub mod outbox;
+#[cfg(test)]
+mod outbox_tests;
 #[cfg(test)]
 mod tests;
+
+pub use outbox::{OutboxReport, process_outbox};
 
 use std::collections::HashSet;
 use std::future::Future;
