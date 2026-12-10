@@ -245,5 +245,22 @@ async fn resolves_well_known_folder() {
         .well_known_folder_id("inbox")
         .await
         .unwrap();
-    assert_eq!(id, "AAMk-inbox");
+    assert_eq!(id.as_deref(), Some("AAMk-inbox"));
+}
+
+#[tokio::test]
+async fn missing_well_known_folder_is_none() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/mailFolders/archive"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({
+            "error": { "code": "ErrorFolderNotFound", "message": "The specified folder could not be found." }
+        })))
+        .mount(&server)
+        .await;
+    let id = client(&server, &["t"])
+        .well_known_folder_id("archive")
+        .await
+        .unwrap();
+    assert_eq!(id, None);
 }

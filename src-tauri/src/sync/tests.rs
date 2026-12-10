@@ -331,3 +331,52 @@ async fn failed_run_keeps_previous_delta_link() {
         Some(INBOX_DELTA_LINK_1)
     );
 }
+
+async fn roles(db: &Db) -> Vec<(String, String)> {
+    db::list_folder_entries(db, ACCOUNT)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter_map(|e| e.well_known_name.map(|role| (role, e.folder.id)))
+        .collect()
+}
+
+#[tokio::test]
+async fn folder_roles_follow_the_server() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    provider.folders([Step::Page(FOLDERS_INITIAL)]);
+    sync_mail_folders(&db, &provider, ACCOUNT).await.unwrap();
+    provider
+        .role("inbox", "inbox")
+        .role("sentitems", "sent")
+        .role("archive", "archive")
+        .role("junkemail", "noch-nicht-abgeglichen");
+
+    sync_folder_roles(&db, &provider, ACCOUNT).await.unwrap();
+
+    let mut found = roles(&db).await;
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            ("archive".into(), "archive".into()),
+            ("inbox".into(), "inbox".into()),
+            ("sentitems".into(), "sent".into()),
+        ]
+    );
+
+    // Das Archiv verschwindet, der Posteingang bleibt.
+    let provider = ScriptedProvider::default();
+    provider.role("inbox", "inbox").role("sentitems", "sent");
+    sync_folder_roles(&db, &provider, ACCOUNT).await.unwrap();
+    let mut found = roles(&db).await;
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            ("inbox".into(), "inbox".into()),
+            ("sentitems".into(), "sent".into()),
+        ]
+    );
+}

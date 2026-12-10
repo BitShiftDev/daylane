@@ -34,20 +34,6 @@ impl<T: AccessTokens> GraphClient<T> {
         Self { http, base, tokens }
     }
 
-    /// ID eines Standardordners wie `inbox` oder `sentitems`.
-    pub async fn well_known_folder_id(&self, name: &str) -> Result<String, ProviderError> {
-        #[derive(Deserialize)]
-        struct Folder {
-            id: String,
-        }
-        let mut url = api_url(&self.base, &["me", "mailFolders", name]);
-        url.query_pairs_mut().append_pair("$select", "id");
-        let body = self.get(url).await?;
-        serde_json::from_str::<Folder>(&body)
-            .map(|f| f.id)
-            .map_err(|e| ProviderError::InvalidResponse(e.to_string()))
-    }
-
     async fn get(&self, url: Url) -> Result<String, ProviderError> {
         if !is_below(&url, &self.base) {
             return Err(ProviderError::InvalidResponse(format!(
@@ -111,6 +97,23 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
             }
         };
         json::parse_messages_page(&self.get(url).await?, folder_id)
+    }
+
+    async fn well_known_folder_id(&self, name: &str) -> Result<Option<String>, ProviderError> {
+        #[derive(Deserialize)]
+        struct Folder {
+            id: String,
+        }
+        let mut url = api_url(&self.base, &["me", "mailFolders", name]);
+        url.query_pairs_mut().append_pair("$select", "id");
+        let body = match self.get(url).await {
+            Ok(body) => body,
+            Err(ProviderError::Http { status: 404, .. }) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        serde_json::from_str::<Folder>(&body)
+            .map(|f| Some(f.id))
+            .map_err(|e| ProviderError::InvalidResponse(e.to_string()))
     }
 }
 

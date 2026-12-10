@@ -1,0 +1,42 @@
+@if (rows().length === 0) {
+  <p class="empty">Keine Mails in diesem Ordner.</p>
+} @else {
+  <cdk-virtual-scroll-viewport
+    [itemSize]="rowHeight"
+    minBufferPx="600"
+    maxBufferPx="1200"
+  >
+    <ul>
+      <li
+        *cdkVirtualFor="let row of rows(); trackBy: trackById"
+        [style.height.px]="rowHeight"
+      >
+        <button
+          type="button"
+          [class.unread]="!row.isRead"
+          [class.selected]="row.id === selectedId()"
+          [attr.aria-current]="row.id === selectedId() ? 'true' : null"
+          (click)="selected.emit(row.id)"
+        >
+          <span class="from">{{ row.from }}</span>
+          <span class="meta">
+            @if (row.hasAttachments) {
+              <dl-icon name="attachment" [size]="14" label="Mit Anhang" />
+            }
+            @if (row.isFlagged) {
+              <dl-icon name="flag" [size]="14" label="Markiert" />
+            }
+            <time [attr.datetime]="row.receivedAt">{{ row.received }}</time>
+          </span>
+          <span class="subject">
+            @if (!row.isRead) {
+              <span class="visually-hidden">Ungelesen: </span>
+            }
+            {{ row.subject }}
+          </span>
+          <span class="preview">{{ row.preview }}</span>
+        </button>
+      </li>
+    </ul>
+  </cdk-virtual-scroll-viewport>
+}

@@ -1,0 +1,39 @@
+/** Fehlerarten der Rust-Kommandos, Spiegel von `ErrorKind` in `src-tauri/src/commands`. */
+export type ErrorKind =
+  | "notConfigured"
+  | "signedOut"
+  | "reauthRequired"
+  | "cancelled"
+  | "denied"
+  | "network"
+  | "other";
+
+export interface CommandError {
+  kind: ErrorKind;
+  message: string;
+}
+
+/** Wandelt jede Ablehnung von `invoke` in einen `CommandError`. */
+export function toCommandError(error: unknown): CommandError {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "kind" in error &&
+    "message" in error
+  ) {
+    return error as CommandError;
+  }
+  return { kind: "other", message: String(error) };
+}
+
+/** Text für eine Fehlermeldung in der Oberfläche. */
+export function describeError(error: CommandError): string {
+  switch (error.kind) {
+    case "reauthRequired":
+      return "Die Anmeldung ist abgelaufen. Bitte melde dich erneut an.";
+    case "network":
+      return `Keine Verbindung zu Microsoft: ${error.message}`;
+    default:
+      return error.message;
+  }
+}

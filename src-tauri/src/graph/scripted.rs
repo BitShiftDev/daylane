@@ -18,6 +18,8 @@ pub enum Step {
 pub struct ScriptedProvider {
     folders: Mutex<VecDeque<Step>>,
     messages: Mutex<HashMap<String, VecDeque<Step>>>,
+    /// Standardordner (`inbox` usw.) und ihre IDs; fehlende gibt es nicht.
+    roles: Mutex<HashMap<String, String>>,
     /// (Bestand, Cursor) jeder Anfrage in Aufrufreihenfolge.
     pub calls: Mutex<Vec<(String, Option<String>)>>,
 }
@@ -35,6 +37,14 @@ impl ScriptedProvider {
             .entry(folder_id.to_owned())
             .or_default()
             .extend(steps);
+        self
+    }
+
+    pub fn role(&self, name: &str, folder_id: &str) -> &Self {
+        self.roles
+            .lock()
+            .unwrap()
+            .insert(name.to_owned(), folder_id.to_owned());
         self
     }
 
@@ -91,5 +101,12 @@ impl Provider for ScriptedProvider {
             Step::Page(body) => json::parse_messages_page(body, folder_id),
             Step::Fail(err) => Err(err),
         })
+    }
+
+    fn well_known_folder_id(
+        &self,
+        name: &str,
+    ) -> impl Future<Output = Result<Option<String>, ProviderError>> + Send {
+        ready(Ok(self.roles.lock().unwrap().get(name).cloned()))
     }
 }

@@ -41,10 +41,12 @@ Projektstruktur: `src/app/features/{mail,calendar,contacts}` für Angular, `src-
 
 Alle Icons sind selbst gezeichnet, es wird keine fremde Icon-Bibliothek eingebunden. Sie bilden ein kleines Framework, das die ganze UI nutzt.
 
-- Einheitliches Raster: `viewBox` 24 × 24, 1,5 px Strichstärke, runde Linienenden, Farbe über `currentColor`.
-- Ablage in `src/app/shared/icons/`: ein Register `icons.ts` mit den Pfaddaten je Icon und einem Typ für die erlaubten Namen.
+- Stil wie im Mockup: Raster 24 × 24 mit 2 px Innenabstand, Strichstärke 2, runde Enden und Ecken.
+- Nur Kontur (`stroke="currentColor"`, `fill="none"`) und nur `path`, `line`, `circle`, `rect` und `polyline`; kein Text, keine Verläufe.
+- Jedes Icon ist bei 16 px erkennbar und wird bei 16, 20 und 24 px geprüft.
+- Ablage in `src/app/shared/icons/`: ein Register `icons.ts` mit den Formen je Icon und einem Typ für die erlaubten Namen.
 - Nutzung nur über die Komponente `<dl-icon name="mail" />` mit Eingaben für Größe und Beschriftung; ein Tippfehler im Namen fällt schon beim Build auf.
-- Die Komponente setzt die Pfade per `[attr.d]`, nicht per `innerHTML`. So braucht es keine Ausnahme vom Sanitizer und keine Lockerung der Content Security Policy.
+- Die Komponente setzt die Formen über Attribut-Bindungen (`[attr.d]` usw.), nicht per `innerHTML`. So braucht es keine Ausnahme vom Sanitizer und keine Lockerung der Content Security Policy.
 - Barrierefreiheit: Icons neben Text sind `aria-hidden`, alleinstehende Icons bekommen ein `aria-label`.
 - Eine Übersichtsseite im Entwicklungsmodus zeigt alle Icons in allen Größen, damit das Set einheitlich bleibt.
 - Das Set wächst mit den Phasen: Grundset (Ordner, Mail, Suche, Navigation) in Phase 1, die übrigen Icons jeweils mit ihrer Funktion.

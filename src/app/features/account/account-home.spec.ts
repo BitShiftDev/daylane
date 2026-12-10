@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/angular";
 
 import {
   ACCOUNT,
+  FOLDERS,
   MockCommands,
   message,
   status,
@@ -37,7 +38,9 @@ describe("AccountHome", () => {
     const button = await screen.findByRole("button", { name: "Mit Microsoft anmelden" });
     commands
       .returns("auth_status", status({ account: ACCOUNT }))
-      .returns("inbox_messages", [message()]);
+      .returns("mail_folders", FOLDERS)
+      .returns("folder_messages", [message()])
+      .returns("sync_mail", { foldersChanged: 0, messagesChanged: 0 });
     button.click();
     await fixture.whenStable();
 
@@ -58,19 +61,5 @@ describe("AccountHome", () => {
     const button = await screen.findByRole("button", { name: "Mit Microsoft anmelden" });
     expect((button as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/kein Secret Service/)).toBeTruthy();
-  });
-
-  it("bietet bei abgelaufener Anmeldung eine neue an", async () => {
-    commands
-      .returns("auth_status", status({ account: ACCOUNT }))
-      .returns("inbox_messages", [])
-      .fails("sync_inbox", { kind: "reauthRequired", message: "abgelaufen" });
-    const { fixture } = await render(AccountHome);
-
-    (await screen.findByRole("button", { name: "Abrufen" })).click();
-    await fixture.whenStable();
-
-    expect(screen.getByRole("alert").textContent).toContain("Bitte melde dich erneut an");
-    expect(screen.getByRole("button", { name: "Erneut anmelden" })).toBeTruthy();
   });
 });

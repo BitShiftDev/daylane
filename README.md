@@ -48,6 +48,8 @@ Angular: Vitest mit jsdom und Angular Testing Library, Testdateien als
 ## Aufbau
 
 - `src/app/features/{mail,calendar,contacts}`: Angular-Oberfläche je Bereich
+- `src/app/shared/icons`: eigenes Icon-Set (`icons.ts`) und `<dl-icon name="…" />`;
+  im Entwicklungsmodus zeigt `/dev/icons` alle Icons in allen Größen
 - `src-tauri/src/{auth,graph,sync,db,commands}`: Rust-Kern (Anmeldung, Graph-Client, Sync, SQLite, Tauri-Kommandos)
 
 Projektplan und Mockup liegen in `docs/`.

@@ -1,0 +1,37 @@
+<ul>
+  @for (row of rows(); track row.folder.id) {
+    @let folder = row.folder;
+    <li [style.--depth]="row.depth">
+      @if (row.hasChildren) {
+        <button
+          type="button"
+          class="toggle"
+          [attr.aria-expanded]="row.expanded"
+          (click)="toggle(folder.id)"
+        >
+          <dl-icon
+            [name]="row.expanded ? 'chevron-down' : 'chevron-right'"
+            [size]="14"
+            [label]="(row.expanded ? 'Zuklappen: ' : 'Aufklappen: ') + folder.name"
+          />
+        </button>
+      }
+      <button
+        type="button"
+        class="folder"
+        [class.selected]="folder.id === selectedId()"
+        [attr.aria-current]="folder.id === selectedId() ? 'true' : null"
+        (click)="selected.emit(folder.id)"
+      >
+        <dl-icon [name]="row.icon" [size]="18" />
+        <span class="name">{{ folder.name }}</span>
+        @if (folder.unreadCount > 0) {
+          <span class="unread">
+            {{ folder.unreadCount }}
+            <span class="visually-hidden">ungelesen</span>
+          </span>
+        }
+      </button>
+    </li>
+  }
+</ul>

@@ -274,6 +274,61 @@ pub async fn set_well_known_folder(
     Ok(updated == 1)
 }
 
+/// Nimmt eine Standardrolle weg, z. B. wenn es den Ordner nicht mehr gibt.
+pub async fn clear_well_known_folder(db: &Db, account_id: &str, name: &str) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE mail_folder SET well_known_name = NULL WHERE account_id = ? AND well_known_name = ?",
+    )
+    .bind(account_id)
+    .bind(name)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Ein gespeicherter Ordner mit seiner Standardrolle.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderEntry {
+    pub folder: MailFolder,
+    pub well_known_name: Option<String>,
+}
+
+/// Alle Ordner eines Kontos samt Rolle, sortiert nach Name.
+pub async fn list_folder_entries(db: &Db, account_id: &str) -> sqlx::Result<Vec<FolderEntry>> {
+    let rows = sqlx::query(
+        "SELECT id, parent_id, display_name, is_hidden, child_count, total_count, unread_count,
+                well_known_name
+         FROM mail_folder WHERE account_id = ? ORDER BY display_name COLLATE NOCASE, id",
+    )
+    .bind(account_id)
+    .fetch_all(db)
+    .await?;
+    rows.iter()
+        .map(|r| {
+            Ok(FolderEntry {
+                folder: MailFolder {
+                    id: r.try_get("id")?,
+                    parent_id: r.try_get("parent_id")?,
+                    display_name: r.try_get("display_name")?,
+                    is_hidden: r.try_get("is_hidden")?,
+                    child_count: r.try_get("child_count")?,
+                    total_count: r.try_get("total_count")?,
+                    unread_count: r.try_get("unread_count")?,
+                },
+                well_known_name: r.try_get("well_known_name")?,
+            })
+        })
+        .collect()
+}
+
+pub async fn folder_exists(db: &Db, account_id: &str, folder_id: &str) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM mail_folder WHERE account_id = ? AND id = ?)")
+        .bind(account_id)
+        .bind(folder_id)
+        .fetch_one(db)
+        .await
+}
+
 pub async fn well_known_folder(
     db: &Db,
     account_id: &str,
@@ -509,6 +564,33 @@ mod tests {
                 .as_deref(),
             Some("f-1")
         );
+    }
+
+    #[tokio::test]
+    async fn folder_entries_carry_roles_and_role_can_be_cleared() {
+        let db = with_folders().await;
+        set_well_known_folder(&db, "acc-1", "archive", "f-2")
+            .await
+            .unwrap();
+        let roles = |entries: Vec<FolderEntry>| {
+            entries
+                .into_iter()
+                .map(|e| (e.folder.id, e.well_known_name))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            roles(list_folder_entries(&db, "acc-1").await.unwrap()),
+            [("f-1".into(), None), ("f-2".into(), Some("archive".into()))]
+        );
+        clear_well_known_folder(&db, "acc-1", "archive")
+            .await
+            .unwrap();
+        assert_eq!(
+            roles(list_folder_entries(&db, "acc-1").await.unwrap()),
+            [("f-1".into(), None), ("f-2".into(), None)]
+        );
+        assert!(folder_exists(&db, "acc-1", "f-1").await.unwrap());
+        assert!(!folder_exists(&db, "acc-1", "fehlt").await.unwrap());
     }
 
     #[tokio::test]
