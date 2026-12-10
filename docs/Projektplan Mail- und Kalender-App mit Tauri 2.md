@@ -29,12 +29,25 @@ Die Angular-Oberfläche zeigt nur an, was der Rust-Kern aus der lokalen Datenban
 | Mail-Editor | Tiptap Core in eigener Komponente |
 | HTML-Mails | DOMPurify und iframe mit `sandbox` |
 | Kalenderansicht | FullCalendar mit [Angular-Adapter](https://fullcalendar.io/docs/angular) (freie Standard-Module) |
+| Icons | Eigenes, selbst gezeichnetes SVG-Set als kleines Icon-Framework (siehe unten) |
 | HTTP und Datenbank | `reqwest`, `sqlx` mit SQLite |
 | Token-Ablage | `keyring`-Crate (Secret Service) |
 | Typen zwischen Rust und TS | `tauri-specta` |
 | Tauri-Plugins | single-instance, notification, opener, updater |
 
 Projektstruktur: `src/app/features/{mail,calendar,contacts}` für Angular, `src-tauri/src/{auth,graph,sync,db,commands}` für Rust. Ein Trait `Provider` kapselt Graph, damit IMAP und CalDAV später danebenpassen.
+
+**Icons**
+
+Alle Icons sind selbst gezeichnet, es wird keine fremde Icon-Bibliothek eingebunden. Sie bilden ein kleines Framework, das die ganze UI nutzt.
+
+- Einheitliches Raster: `viewBox` 24 × 24, 1,5 px Strichstärke, runde Linienenden, Farbe über `currentColor`.
+- Ablage in `src/app/shared/icons/`: ein Register `icons.ts` mit den Pfaddaten je Icon und einem Typ für die erlaubten Namen.
+- Nutzung nur über die Komponente `<dl-icon name="mail" />` mit Eingaben für Größe und Beschriftung; ein Tippfehler im Namen fällt schon beim Build auf.
+- Die Komponente setzt die Pfade per `[attr.d]`, nicht per `innerHTML`. So braucht es keine Ausnahme vom Sanitizer und keine Lockerung der Content Security Policy.
+- Barrierefreiheit: Icons neben Text sind `aria-hidden`, alleinstehende Icons bekommen ein `aria-label`.
+- Eine Übersichtsseite im Entwicklungsmodus zeigt alle Icons in allen Größen, damit das Set einheitlich bleibt.
+- Das Set wächst mit den Phasen: Grundset (Ordner, Mail, Suche, Navigation) in Phase 1, die übrigen Icons jeweils mit ihrer Funktion.
 
 ## Anmeldung und Synchronisation
 
@@ -63,7 +76,7 @@ Bis Version 1.0 sind es grob 33 bis 50 Wochen bei etwa 15 Stunden pro Woche. Das
 | Phase | Inhalt | Fertig, wenn | Wochen |
 | --- | --- | --- | --- |
 | 0 Machbarkeit | Entra-Registrierung, Login, Posteingang abrufen, Editor und Kalender in WebKitGTK testen | Login klappt mit dem Zielkonto und überlebt einen Neustart | 2–3 |
-| 1 Mail lesen | Datenbank, Delta-Sync, Ordner, Konversationen, sichere Anzeige | Postfach ist offline lesbar, neue Mails erscheinen selbst | 6–8 |
+| 1 Mail lesen | Datenbank, Delta-Sync, Ordner, Konversationen, sichere Anzeige, Icon-Framework mit Grundset | Postfach ist offline lesbar, neue Mails erscheinen selbst | 6–8 |
 | 2 Mail schreiben | Editor, Antworten, Weiterleiten, Anhänge, Entwürfe, Outbox, Suche | Eine Woche Mailalltag ohne Outlook im Web | 6–9 |
 | 3 Kalender | Ansichten, Termine, Einladungen, Serien, Zeitzonen, Erinnerungen | Serien mit Ausnahmen stimmen mit Outlook überein | 10–15 |
 | 4 Kontakte und Feinschliff | Kontakte, Vorschläge, Tastenkürzel, Einstellungen, Benachrichtigungen | Alle Funktionen aus dem Umfang für 1.0 sind da | 5–8 |
