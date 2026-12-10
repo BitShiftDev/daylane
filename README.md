@@ -30,10 +30,19 @@ im Speicher. Abmelden löscht beides und alle Daten des Kontos aus der Datenbank
 
 ## Abruf und Anzeige
 
-Solange die App läuft, fragt sie Ordner und Posteingang jede Minute ab; neue
-Mails erscheinen ohne Klick. Die Texte der 50 neuesten Mails im Posteingang
-werden danach vorab gespeichert und sind offline lesbar, alle anderen werden
-beim Öffnen geholt und ebenfalls gespeichert.
+Solange die App läuft, fragt sie Ordner, Posteingang und gesendete Elemente
+jede Minute ab; neue Mails erscheinen ohne Klick. Die Texte der 50 neuesten
+Mails im Posteingang und der 20 neuesten gesendeten werden danach vorab
+gespeichert und sind offline lesbar, alle anderen werden beim Öffnen geholt und
+ebenfalls gespeichert.
+
+Die Mailliste fasst Mails nach Konversation zusammen (`conversationId` von
+Graph); der Knopf neben dem Ordnernamen schaltet auf einzelne Mails um. Eine
+Zeile steht für die neueste Mail der Konversation im Ordner und zählt alle
+Mails der Konversation aus den abgeglichenen Ordnern, ohne Gelöschte und Junk
+(außer man sieht gerade einen dieser Ordner an). Der Lesebereich zeigt den
+Verlauf, älteste Mail oben; aufgeklappt sind die neueste und die ungelesenen,
+ihre Texte werden erst beim Aufklappen geladen.
 
 Mail-HTML ist fremder Inhalt und wird dreifach abgesichert:
 

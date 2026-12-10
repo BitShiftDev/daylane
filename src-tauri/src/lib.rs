@@ -38,6 +38,8 @@ pub fn run() {
             commands::sync_folder,
             commands::mail_folders,
             commands::folder_messages,
+            commands::folder_conversations,
+            commands::conversation_messages,
             commands::message_detail,
             commands::open_link,
         ])

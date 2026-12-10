@@ -3,10 +3,12 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 
 import type { Account, AuthStatus } from "../features/account/account-api";
 import type {
+  ConversationSummary,
   FolderSummary,
   MessageDetail,
   MessageSummary,
 } from "../features/mail/mail-api";
+import type { MailListEntry } from "../features/mail/mail-store";
 import type { CommandError } from "../shared/command-error";
 
 /** Antwort auf ein Kommando: Wert, Fehler oder eine Funktion der Argumente. */
@@ -107,6 +109,7 @@ export const FOLDERS: FolderSummary[] = [
 export function message(overrides: Partial<MessageSummary> = {}): MessageSummary {
   return {
     id: "msg-1",
+    folderId: "inbox-id",
     conversationId: "conv-1",
     subject: "Abstimmung Projektplan Q1",
     fromName: "Anna Berger",
@@ -116,6 +119,37 @@ export function message(overrides: Partial<MessageSummary> = {}): MessageSummary
     hasAttachments: false,
     isFlagged: false,
     preview: "Hallo zusammen, anbei der Entwurf.",
+    ...overrides,
+  };
+}
+
+/** Konversation mit `latest` als neuester Mail; Zähler passend zu ihr. */
+export function conversation(
+  latest: MessageSummary = message(),
+  overrides: Partial<Omit<ConversationSummary, "latest">> = {},
+): ConversationSummary {
+  return {
+    latest,
+    messageCount: 1,
+    unreadCount: latest.isRead ? 0 : 1,
+    hasAttachments: latest.hasAttachments,
+    isFlagged: latest.isFlagged,
+    ...overrides,
+  };
+}
+
+/** Zeile der Mailliste für eine Mail; Schlüssel ist ihre Mail-ID. */
+export function entry(
+  latest: MessageSummary = message(),
+  overrides: Partial<MailListEntry> = {},
+): MailListEntry {
+  return {
+    key: latest.id,
+    latest,
+    messageCount: 1,
+    unreadCount: latest.isRead ? 0 : 1,
+    hasAttachments: latest.hasAttachments,
+    isFlagged: latest.isFlagged,
     ...overrides,
   };
 }

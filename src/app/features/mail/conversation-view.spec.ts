@@ -1,0 +1,75 @@
+import { render, screen, within } from "@testing-library/angular";
+
+import { FOLDERS, MockCommands, detail, message } from "../../testing/mock-commands";
+import { ConversationView } from "./conversation-view";
+
+const THREAD = [
+  message({ id: "a", isRead: true, receivedAt: "2026-12-07T08:00:00Z" }),
+  message({ id: "b", isRead: false, receivedAt: "2026-12-07T09:00:00Z" }),
+  message({ id: "c", isRead: true, receivedAt: "2026-12-07T10:00:00Z" }),
+];
+
+describe("ConversationView", () => {
+  let commands: MockCommands;
+
+  beforeEach(() => {
+    commands = new MockCommands().returns("message_detail", detail());
+  });
+
+  afterEach(() => commands.clear());
+
+  function expansion(): string[] {
+    return screen
+      .getAllByRole("listitem")
+      .map((li) => li.querySelector("app-thread-message"))
+      .map((el) => (el?.classList.contains("expanded") ? "offen" : "zu"));
+  }
+
+  async function renderThread(messages = THREAD) {
+    return render(ConversationView, {
+      inputs: { messages, folderId: "inbox-id", folders: FOLDERS },
+    });
+  }
+
+  it("klappt anfangs die neueste und alle ungelesenen Mails auf", async () => {
+    await renderThread();
+
+    expect(expansion()).toEqual(["zu", "offen", "offen"]);
+  });
+
+  it("behält die Wahl, wenn eine Mail zur Konversation hinzukommt", async () => {
+    const { fixture } = await renderThread();
+    const last = screen.getAllByRole("listitem")[2];
+    within(last).getByRole("button", { expanded: true }).click();
+    await fixture.whenStable();
+    expect(expansion()).toEqual(["zu", "offen", "zu"]);
+
+    fixture.componentRef.setInput("messages", [
+      ...THREAD,
+      message({ id: "d", isRead: true, receivedAt: "2026-12-08T10:00:00Z" }),
+    ]);
+    await fixture.whenStable();
+
+    expect(expansion()).toEqual(["zu", "offen", "zu", "offen"]);
+  });
+
+  it("beginnt bei einer anderen Konversation neu", async () => {
+    const { fixture } = await renderThread();
+
+    fixture.componentRef.setInput("messages", [
+      message({ id: "x", isRead: true }),
+      message({ id: "y", isRead: true }),
+    ]);
+    await fixture.whenStable();
+
+    expect(expansion()).toEqual(["zu", "offen"]);
+  });
+
+  it("zeigt eine einzelne Mail ohne Klappknopf und mit ihrem Betreff", async () => {
+    await renderThread([message({ subject: "AW: Frage" })]);
+
+    expect(screen.getByRole("heading").textContent).toBe("AW: Frage");
+    expect(screen.queryByRole("button", { expanded: true })).toBeNull();
+    expect(screen.queryByText(/Mails in dieser Konversation/)).toBeNull();
+  });
+});

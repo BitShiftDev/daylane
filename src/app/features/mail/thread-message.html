@@ -1,0 +1,72 @@
+@let mail = view();
+<header>
+  @if (collapsible()) {
+    <button
+      type="button"
+      class="head"
+      [attr.aria-expanded]="expanded()"
+      (click)="toggled.emit()"
+    >
+      <ng-container *ngTemplateOutlet="head" />
+    </button>
+  } @else {
+    <div class="head">
+      <ng-container *ngTemplateOutlet="head" />
+    </div>
+  }
+
+  @if (expanded() && recipients(); as r) {
+    <div class="recipients muted">
+      @if (r.to) {
+        <p>An: {{ r.to }}</p>
+      }
+      @if (r.cc) {
+        <p>Cc: {{ r.cc }}</p>
+      }
+    </div>
+  }
+</header>
+
+<ng-template #head>
+  <span class="from">
+    @if (!message().isRead) {
+      <span class="visually-hidden">Ungelesen: </span>
+    }
+    <strong>{{ mail.fromName }}</strong>
+    @if (expanded() && mail.fromAddress) {
+      <span class="muted">&lt;{{ mail.fromAddress }}&gt;</span>
+    }
+  </span>
+  <span class="meta muted">
+    @if (folderName(); as folder) {
+      <span class="folder">{{ folder }}</span>
+    }
+    @if (message().hasAttachments) {
+      <dl-icon name="attachment" [size]="14" label="Mit Anhang" />
+    }
+    <time [attr.datetime]="mail.receivedAt" [attr.title]="mail.receivedFull">
+      {{ expanded() ? mail.receivedFull : mail.receivedShort }}
+    </time>
+  </span>
+  @if (!expanded()) {
+    <span class="snippet muted">{{ mail.preview }}</span>
+  }
+</ng-template>
+
+@if (expanded()) {
+  @if (detail.hasValue()) {
+    <app-mail-body
+      [body]="detail.value().body"
+      (linkOpened)="linkOpened.emit($event)"
+      (linkHovered)="linkHovered.emit($event)"
+    />
+  } @else if (bodyProblem(); as problem) {
+    <div class="body-missing">
+      <p role="alert">{{ problem }}</p>
+      <p class="preview">{{ mail.preview }}</p>
+      <button type="button" (click)="retry()">Erneut versuchen</button>
+    </div>
+  } @else {
+    <p class="preview muted body-loading" aria-busy="true">{{ mail.preview }}</p>
+  }
+}

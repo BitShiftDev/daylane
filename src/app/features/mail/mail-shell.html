@@ -43,8 +43,17 @@
 <section class="list" aria-labelledby="folder-title">
   <header>
     <h2 id="folder-title">{{ store.selectedFolder()?.name ?? "Mail" }}</h2>
+    <button
+      type="button"
+      class="quiet group-toggle"
+      title="Nach Konversation gruppieren"
+      [attr.aria-pressed]="store.threaded()"
+      (click)="store.setThreaded(!store.threaded())"
+    >
+      <dl-icon name="conversation" [size]="18" label="Nach Konversation gruppieren" />
+    </button>
     @if (store.lastSync(); as sync) {
-      <span class="muted" role="status">
+      <span class="muted sync-status" role="status">
         {{ sync.messagesChanged }} Änderungen an Mails,
         {{ sync.foldersChanged }} an Ordnern
       </span>
@@ -68,56 +77,32 @@
   }
 
   <div class="messages">
-    @if (store.messages.hasValue()) {
+    @if (store.entries.hasValue()) {
       <app-message-list
-        [messages]="store.messages.value()"
-        [selectedId]="store.selectedMessageId()"
-        (selected)="store.selectMessage($event)"
+        [entries]="store.entries.value()"
+        [selectedKey]="store.selectedKey()"
+        (selected)="store.selectEntry($event)"
       />
-    } @else if (store.messages.error()) {
+    } @else if (store.entries.error()) {
       <p class="muted pad">Mails konnten nicht gelesen werden.</p>
     }
   </div>
 </section>
 
 <section class="reader" aria-label="Lesebereich">
-  @if (reading(); as mail) {
-    <header class="mail-head">
-      <h2>{{ mail.subject }}</h2>
-      <p class="from">
-        <strong>{{ mail.fromName }}</strong>
-        @if (mail.fromAddress) {
-          <span class="muted">&lt;{{ mail.fromAddress }}&gt;</span>
-        }
-      </p>
-      @if (recipients(); as r) {
-        @if (r.to) {
-          <p class="muted">An: {{ r.to }}</p>
-        }
-        @if (r.cc) {
-          <p class="muted">Cc: {{ r.cc }}</p>
-        }
-      }
-      <p class="muted">
-        <time [attr.datetime]="mail.receivedAt">{{ mail.received }}</time>
-      </p>
-    </header>
-
-    @if (store.detail.hasValue()) {
-      <app-mail-body
-        [body]="store.detail.value().body"
-        (linkOpened)="store.openLink($event)"
-      />
-    } @else if (bodyProblem(); as problem) {
-      <div class="body-missing">
-        <p role="alert">{{ problem }}</p>
-        <p class="preview">{{ mail.preview }}</p>
-        <button type="button" (click)="store.detail.reload()">Erneut versuchen</button>
-      </div>
-    } @else {
-      <p class="preview muted body-loading" aria-busy="true">{{ mail.preview }}</p>
-    }
-  } @else {
+  @if (threadProblem(); as problem) {
+    <div class="body-missing">
+      <p role="alert">{{ problem }}</p>
+      <button type="button" (click)="store.thread.reload()">Erneut versuchen</button>
+    </div>
+  } @else if (store.threadMessages(); as messages) {
+    <app-conversation-view
+      [messages]="messages"
+      [folderId]="store.selectedFolderId()"
+      [folders]="store.folders.hasValue() ? store.folders.value() : []"
+      (linkOpened)="store.openLink($event)"
+    />
+  } @else if (!store.selectedEntry()) {
     <p class="muted placeholder">Keine Mail ausgewählt.</p>
   }
 </section>

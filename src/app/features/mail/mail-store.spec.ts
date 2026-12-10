@@ -5,7 +5,7 @@ import {
   ACCOUNT,
   FOLDERS,
   MockCommands,
-  detail,
+  conversation,
   message,
   status,
 } from "../../testing/mock-commands";
@@ -14,12 +14,21 @@ import {
   MAIL_SYNCED_EVENT,
   MAIL_SYNC_FAILED_EVENT,
   MailStore,
+  THREADED_STORAGE_KEY,
 } from "./mail-store";
+
+/** Anfrage, Antwort aus Gesendet und Rückfrage in einer Konversation. */
+const THREAD = [
+  message({ id: "frage", isRead: true, receivedAt: "2026-12-07T08:00:00Z" }),
+  message({ id: "antwort", folderId: "sent-id", isRead: true, receivedAt: "2026-12-07T09:00:00Z" }),
+  message({ id: "msg-1" }),
+];
 
 describe("MailStore", () => {
   let commands: MockCommands;
 
   beforeEach(() => {
+    localStorage.clear();
     commands = new MockCommands();
   });
 
@@ -39,7 +48,12 @@ describe("MailStore", () => {
     return commands
       .returns("auth_status", status({ account: ACCOUNT }))
       .returns("mail_folders", FOLDERS)
+      .returns("folder_conversations", [conversation()])
       .returns("folder_messages", [message()]);
+  }
+
+  function keys(store: MailStore): string[] | undefined {
+    return store.entries.value()?.map((e) => e.key);
   }
 
   it("lädt nichts, solange niemand angemeldet ist", async () => {
@@ -49,64 +63,113 @@ describe("MailStore", () => {
 
     expect(store.selectedFolderId()).toBeNull();
     expect(commands.count("mail_folders")).toBe(0);
-    expect(commands.count("folder_messages")).toBe(0);
+    expect(commands.count("folder_conversations")).toBe(0);
   });
 
-  it("wählt den Posteingang und lädt seine Mails aus der Datenbank", async () => {
+  it("wählt den Posteingang und lädt seine Konversationen aus der Datenbank", async () => {
     signedIn();
 
     const store = await createStore();
 
     expect(store.selectedFolder()?.name).toBe("Posteingang");
-    expect(store.messages.value()).toEqual([message()]);
-    expect(commands.calls.find((c) => c.cmd === "folder_messages")?.args).toEqual({
+    expect(store.threaded()).toBe(true);
+    expect(store.entries.value()).toEqual([
+      {
+        key: "conv-1",
+        latest: message(),
+        messageCount: 1,
+        unreadCount: 1,
+        hasAttachments: false,
+        isFlagged: false,
+      },
+    ]);
+    expect(commands.calls.find((c) => c.cmd === "folder_conversations")?.args).toEqual({
       folderId: "inbox-id",
       limit: FOLDER_MESSAGE_LIMIT,
     });
+    expect(commands.count("folder_messages")).toBe(0);
+  });
+
+  it("gibt Mails ohne Konversation einen eigenen Schlüssel", async () => {
+    signedIn().returns("folder_conversations", [
+      conversation(message({ id: "solo", conversationId: null })),
+    ]);
+
+    const store = await createStore();
+
+    expect(keys(store)).toEqual(["#solo"]);
+  });
+
+  it("zeigt ungruppiert jede Mail einzeln und merkt sich die Wahl", async () => {
+    signedIn().returns("folder_messages", [message({ id: "a" }), message({ id: "b", isRead: true })]);
+    const store = await createStore();
+    store.selectEntry("conv-1");
+
+    store.setThreaded(false);
+    await settle();
+
+    expect(keys(store)).toEqual(["a", "b"]);
+    expect(store.entries.value()?.map((e) => e.unreadCount)).toEqual([1, 0]);
+    expect(store.selectedKey()).toBeNull();
+    expect(localStorage.getItem(THREADED_STORAGE_KEY)).toBe("false");
+  });
+
+  it("startet ungruppiert, wenn das zuletzt so gewählt war", async () => {
+    localStorage.setItem(THREADED_STORAGE_KEY, "false");
+    signedIn();
+
+    const store = await createStore();
+
+    expect(store.threaded()).toBe(false);
+    expect(commands.count("folder_messages")).toBe(1);
+    expect(commands.count("folder_conversations")).toBe(0);
   });
 
   it("zeigt beim Ordnerwechsel sofort den lokalen Stand und gleicht dann ab", async () => {
     signedIn();
     const store = await createStore();
     const sync = commands.waits("sync_folder");
-    commands.returns("folder_messages", [message({ id: "alt" })]);
+    commands.returns("folder_conversations", [conversation(message({ id: "alt", conversationId: "c-alt" }))]);
 
     const done = store.selectFolder("news-id");
     await settle();
 
-    expect(store.messages.value()).toEqual([message({ id: "alt" })]);
+    expect(keys(store)).toEqual(["c-alt"]);
     expect(store.syncing()).toBe(true);
 
-    commands.returns("folder_messages", [message({ id: "alt" }), message({ id: "neu" })]);
+    commands.returns("folder_conversations", [
+      conversation(message({ id: "alt", conversationId: "c-alt" })),
+      conversation(message({ id: "neu", conversationId: "c-neu" })),
+    ]);
     sync.resolve(1);
     await done;
     await settle();
 
     expect(store.syncing()).toBe(false);
-    expect(store.messages.value()?.map((m) => m.id)).toEqual(["alt", "neu"]);
+    expect(keys(store)).toEqual(["c-alt", "c-neu"]);
     expect(commands.calls.filter((c) => c.cmd === "sync_folder")[0].args).toEqual({
       folderId: "news-id",
     });
   });
 
-  it("hebt die Auswahl einer Mail beim Ordnerwechsel auf", async () => {
+  it("hebt die Auswahl beim Ordnerwechsel auf", async () => {
     signedIn().returns("sync_folder", 0);
     const store = await createStore();
-    store.selectMessage("msg-1");
-    expect(store.selectedMessage()?.id).toBe("msg-1");
+    store.selectEntry("conv-1");
+    expect(store.selectedEntry()?.latest.id).toBe("msg-1");
 
-    await store.selectFolder("sent-id");
+    await store.selectFolder("archive-id");
 
-    expect(store.selectedMessageId()).toBeNull();
+    expect(store.selectedKey()).toBeNull();
   });
 
-  it("ruft beim Abrufen Ordner, Posteingang und den gewählten Ordner ab", async () => {
+  it("ruft beim Abrufen Ordner, Posteingang, Gesendete und den gewählten Ordner ab", async () => {
     signedIn()
       .returns("sync_folder", 0)
       .returns("sync_mail", { foldersChanged: 1, messagesChanged: 4 });
     const store = await createStore();
-    await store.selectFolder("sent-id");
-    const loadsBefore = commands.count("folder_messages");
+    await store.selectFolder("news-id");
+    const loadsBefore = commands.count("folder_conversations");
 
     await store.syncAll();
     await settle();
@@ -114,18 +177,25 @@ describe("MailStore", () => {
     expect(store.lastSync()).toEqual({ foldersChanged: 1, messagesChanged: 4 });
     expect(commands.count("sync_folder")).toBe(2);
     expect(commands.count("mail_folders")).toBe(2);
-    expect(commands.count("folder_messages")).toBeGreaterThan(loadsBefore);
-    expect(store.selectedFolderId()).toBe("sent-id");
+    expect(commands.count("folder_conversations")).toBeGreaterThan(loadsBefore);
+    expect(store.selectedFolderId()).toBe("news-id");
   });
 
-  it("gleicht den Posteingang beim Abrufen nicht doppelt ab", async () => {
-    signedIn().returns("sync_mail", { foldersChanged: 0, messagesChanged: 0 });
-    const store = await createStore();
+  it.each([["inbox-id"], ["sent-id"]])(
+    "gleicht %s beim Abrufen nicht doppelt ab",
+    async (folderId) => {
+      signedIn()
+        .returns("sync_folder", 0)
+        .returns("sync_mail", { foldersChanged: 0, messagesChanged: 0 });
+      const store = await createStore();
+      await store.selectFolder(folderId);
+      const before = commands.count("sync_folder");
 
-    await store.syncAll();
+      await store.syncAll();
 
-    expect(commands.count("sync_folder")).toBe(0);
-  });
+      expect(commands.count("sync_folder")).toBe(before);
+    },
+  );
 
   it("meldet Fehler beim Abrufen", async () => {
     signedIn().fails("sync_mail", { kind: "reauthRequired", message: "abgelaufen" });
@@ -141,12 +211,15 @@ describe("MailStore", () => {
   it("zeigt neue Mails aus dem Abruf im Hintergrund ohne Zutun", async () => {
     signedIn();
     const store = await createStore();
-    commands.returns("folder_messages", [message({ id: "neu" }), message()]);
+    commands.returns("folder_conversations", [
+      conversation(message({ id: "neu", conversationId: "c-neu" })),
+      conversation(),
+    ]);
 
     await commands.emit(MAIL_SYNCED_EVENT, { foldersChanged: 0, messagesChanged: 1 });
     await settle();
 
-    expect(store.messages.value()?.map((m) => m.id)).toEqual(["neu", "msg-1"]);
+    expect(keys(store)).toEqual(["c-neu", "conv-1"]);
     expect(commands.count("mail_folders")).toBe(2);
     expect(store.lastSync()).toEqual({ foldersChanged: 0, messagesChanged: 1 });
   });
@@ -154,12 +227,12 @@ describe("MailStore", () => {
   it("lädt nach einem Abruf ohne Änderungen nichts neu", async () => {
     signedIn();
     await createStore();
-    const loads = commands.count("folder_messages");
+    const loads = commands.count("folder_conversations");
 
     await commands.emit(MAIL_SYNCED_EVENT, { foldersChanged: 0, messagesChanged: 0 });
     await settle();
 
-    expect(commands.count("folder_messages")).toBe(loads);
+    expect(commands.count("folder_conversations")).toBe(loads);
   });
 
   it("meldet aus dem Hintergrund nur eine abgelaufene Anmeldung", async () => {
@@ -173,24 +246,74 @@ describe("MailStore", () => {
     expect(store.error()?.kind).toBe("reauthRequired");
   });
 
-  it("lädt Empfänger und Text der gewählten Mail", async () => {
-    signedIn().returns("message_detail", detail());
-    const store = await createStore();
+  describe("Verlauf", () => {
+    it("besteht bei einer einzelnen Mail aus ihr, ohne Abfrage", async () => {
+      signedIn();
+      const store = await createStore();
 
-    store.selectMessage("msg-1");
-    await settle();
+      store.selectEntry("conv-1");
+      await settle();
 
-    expect(store.detail.value()?.body.contentType).toBe("html");
-    expect(store.detailError()).toBeNull();
-  });
+      expect(store.threadMessages()).toEqual([message()]);
+      expect(commands.count("conversation_messages")).toBe(0);
+    });
 
-  it("gibt den Fehler beim Laden des Texts als CommandError weiter", async () => {
-    signedIn().fails("message_detail", { kind: "notFound", message: "weg" });
-    const store = await createStore();
+    it("lädt alle Mails einer Konversation aus Sicht des Ordners", async () => {
+      signedIn()
+        .returns("folder_conversations", [conversation(message(), { messageCount: 3 })])
+        .returns("conversation_messages", THREAD);
+      const store = await createStore();
 
-    store.selectMessage("msg-1");
-    await settle();
+      store.selectEntry("conv-1");
+      await settle();
 
-    expect(store.detailError()).toEqual({ kind: "notFound", message: "weg" });
+      expect(store.threadMessages()?.map((m) => m.id)).toEqual(["frage", "antwort", "msg-1"]);
+      expect(commands.calls.find((c) => c.cmd === "conversation_messages")?.args).toEqual({
+        folderId: "inbox-id",
+        messageId: "msg-1",
+      });
+    });
+
+    it("bleibt stehen, bis eine neue Mail der Konversation geladen ist", async () => {
+      signedIn()
+        .returns("folder_conversations", [conversation(message(), { messageCount: 3 })])
+        .returns("conversation_messages", THREAD);
+      const store = await createStore();
+      store.selectEntry("conv-1");
+      await settle();
+      // Wie der Lesebereich: Er liest den Verlauf, solange er ihn zeigt.
+      expect(store.threadMessages()).toHaveLength(3);
+
+      const reply = message({ id: "msg-2", receivedAt: "2026-12-08T10:00:00Z" });
+      commands.returns("folder_conversations", [conversation(reply, { messageCount: 4 })]);
+      const pending = commands.waits("conversation_messages");
+      await commands.emit(MAIL_SYNCED_EVENT, { foldersChanged: 0, messagesChanged: 1 });
+      await new Promise((r) => setTimeout(r));
+
+      expect(store.threadMessages()?.map((m) => m.id)).toEqual(["frage", "antwort", "msg-1"]);
+
+      pending.resolve([...THREAD, reply]);
+      await settle();
+
+      expect(store.threadMessages()?.map((m) => m.id)).toEqual([
+        "frage",
+        "antwort",
+        "msg-1",
+        "msg-2",
+      ]);
+      expect(store.selectedKey()).toBe("conv-1");
+    });
+
+    it("gibt den Fehler beim Laden als CommandError weiter", async () => {
+      signedIn()
+        .returns("folder_conversations", [conversation(message(), { messageCount: 2 })])
+        .fails("conversation_messages", { kind: "notFound", message: "weg" });
+      const store = await createStore();
+
+      store.selectEntry("conv-1");
+      await settle();
+
+      expect(store.threadError()).toEqual({ kind: "notFound", message: "weg" });
+    });
   });
 });

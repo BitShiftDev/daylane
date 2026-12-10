@@ -503,6 +503,120 @@ pub async fn delete_message(db: &Db, account_id: &str, message_id: &str) -> sqlx
     Ok(())
 }
 
+// ---------- Konversationen ----------
+
+/// Welche Mails einer Konversation aus Sicht des Ordners `?2` zählen: alle aus
+/// diesem Ordner, aus anderen Ordnern aber keine gelöschten und keine Junk-Mails.
+/// Erwartet die Mail als `m` und das Konto als `?1`.
+macro_rules! visible_from_folder {
+    () => {
+        "(m.folder_id = ?2 OR NOT EXISTS (
+             SELECT 1 FROM mail_folder f
+             WHERE f.account_id = ?1 AND f.id = m.folder_id
+               AND f.well_known_name IN ('deleteditems', 'junkemail')))"
+    };
+}
+
+/// Eine Konversation, wie sie die Liste eines Ordners zeigt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConversationEntry {
+    /// Neueste Mail der Konversation in diesem Ordner.
+    pub latest: Message,
+    /// Mails der Konversation über alle Ordner hinweg (ohne Gelöschte und Junk).
+    pub message_count: i64,
+    pub unread_count: i64,
+    pub has_attachments: bool,
+    pub is_flagged: bool,
+}
+
+/// Konversationen mit mindestens einer Mail im Ordner, neueste zuerst. Mails
+/// ohne Konversations-ID bilden je eine eigene Konversation.
+pub async fn list_conversations(
+    db: &Db,
+    account_id: &str,
+    folder_id: &str,
+    limit: i64,
+) -> sqlx::Result<Vec<ConversationEntry>> {
+    let rows = sqlx::query(concat!(
+        "WITH visible AS (
+             SELECT m.*, COALESCE(m.conversation_id, '#' || m.id) AS conv
+             FROM message m
+             WHERE m.account_id = ?1 AND ",
+        visible_from_folder!(),
+        "),
+         latest AS (
+             SELECT id, conv,
+                    ROW_NUMBER() OVER (PARTITION BY conv ORDER BY received_at DESC, id DESC) AS rank
+             FROM visible WHERE folder_id = ?2
+         ),
+         stats AS (
+             SELECT conv,
+                    COUNT(*) AS message_count,
+                    COALESCE(SUM(is_read = 0), 0) AS unread_count,
+                    MAX(COALESCE(has_attachments, 0)) AS any_attachments,
+                    MAX(COALESCE(flag_status = 'flagged', 0)) AS any_flagged
+             FROM visible
+             WHERE conv IN (SELECT conv FROM latest)
+             GROUP BY conv
+         )
+         SELECT ",
+        message_columns!(),
+        ", message_count, unread_count, any_attachments, any_flagged
+         FROM (SELECT v.*, s.message_count, s.unread_count, s.any_attachments, s.any_flagged
+               FROM latest l
+               JOIN visible v ON v.id = l.id
+               JOIN stats s ON s.conv = l.conv
+               WHERE l.rank = 1)
+         ORDER BY received_at DESC, id DESC
+         LIMIT ?3"
+    ))
+    .bind(account_id)
+    .bind(folder_id)
+    .bind(limit)
+    .fetch_all(db)
+    .await?;
+    rows.iter()
+        .map(|r| {
+            Ok(ConversationEntry {
+                latest: message_from_row(r)?,
+                message_count: r.try_get("message_count")?,
+                unread_count: r.try_get("unread_count")?,
+                has_attachments: r.try_get::<i64, _>("any_attachments")? != 0,
+                is_flagged: r.try_get::<i64, _>("any_flagged")? != 0,
+            })
+        })
+        .collect()
+}
+
+/// Alle Mails der Konversation, zu der `message_id` gehört, älteste zuerst und
+/// aus Sicht des Ordners `folder_id` (siehe `visible_from_folder`). Die Mail
+/// selbst ist immer dabei, auch ohne Konversations-ID. Leer, wenn es sie nicht gibt.
+pub async fn conversation_messages(
+    db: &Db,
+    account_id: &str,
+    folder_id: &str,
+    message_id: &str,
+) -> sqlx::Result<Vec<Message>> {
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        message_columns!(),
+        " FROM message m
+         WHERE m.account_id = ?1
+           AND (m.id = ?3 OR (m.conversation_id = (
+                    SELECT conversation_id FROM message WHERE account_id = ?1 AND id = ?3)
+                AND ",
+        visible_from_folder!(),
+        "))
+         ORDER BY m.received_at, m.id"
+    ))
+    .bind(account_id)
+    .bind(folder_id)
+    .bind(message_id)
+    .fetch_all(db)
+    .await?;
+    rows.iter().map(message_from_row).collect()
+}
+
 fn message_from_row(r: &sqlx::sqlite::SqliteRow) -> sqlx::Result<Message> {
     let from_name: Option<String> = r.try_get("from_name")?;
     let from_address: Option<String> = r.try_get("from_address")?;
@@ -713,6 +827,191 @@ mod tests {
         );
         assert!(folder_exists(&db, "acc-1", "f-1").await.unwrap());
         assert!(!folder_exists(&db, "acc-1", "fehlt").await.unwrap());
+    }
+
+    /// Posteingang, Gesendete und Gelöschte mit drei Konversationen:
+    /// - conv-a: Anfrage (Posteingang), Antwort (Gesendet), Rückfrage (Posteingang, ungelesen)
+    /// - conv-b: eine Mail im Posteingang und eine gelöschte
+    /// - ohne Konversations-ID: eine Mail im Posteingang
+    async fn with_conversations() -> Db {
+        let db = open_in_memory().await;
+        upsert_account(&db, "acc-1", "alex@example.org", Some("Alex"))
+            .await
+            .unwrap();
+        let mut conn = db.acquire().await.unwrap();
+        for id in ["inbox", "sent", "trash"] {
+            let folder = MailFolder {
+                id: id.into(),
+                ..MailFolder::default()
+            };
+            upsert_folder(&mut conn, "acc-1", &folder).await.unwrap();
+        }
+        drop(conn);
+        set_well_known_folder(&db, "acc-1", "inbox", "inbox")
+            .await
+            .unwrap();
+        set_well_known_folder(&db, "acc-1", "sentitems", "sent")
+            .await
+            .unwrap();
+        set_well_known_folder(&db, "acc-1", "deleteditems", "trash")
+            .await
+            .unwrap();
+
+        let mut conn = db.acquire().await.unwrap();
+        let mail = |id: &str, folder: &str, conv: Option<&str>, at: &str, read: bool| Message {
+            id: id.into(),
+            folder_id: folder.into(),
+            conversation_id: conv.map(Into::into),
+            subject: Some(format!("Betreff {id}")),
+            received_at: Some(at.into()),
+            is_read: Some(read),
+            has_attachments: Some(id == "a1"),
+            flag_status: Some(
+                if id == "b-trash" {
+                    "flagged"
+                } else {
+                    "notFlagged"
+                }
+                .into(),
+            ),
+            ..Message::default()
+        };
+        for m in [
+            mail("a1", "inbox", Some("conv-a"), "2026-12-01T08:00:00Z", true),
+            mail("a2", "sent", Some("conv-a"), "2026-12-01T09:00:00Z", true),
+            mail("a3", "inbox", Some("conv-a"), "2026-12-02T10:00:00Z", false),
+            mail("b1", "inbox", Some("conv-b"), "2026-12-03T08:00:00Z", true),
+            mail(
+                "b-trash",
+                "trash",
+                Some("conv-b"),
+                "2026-12-04T08:00:00Z",
+                false,
+            ),
+            mail("solo", "inbox", None, "2026-11-30T08:00:00Z", false),
+        ] {
+            upsert_message(&mut conn, "acc-1", &m).await.unwrap();
+        }
+        drop(conn);
+        db
+    }
+
+    fn summary(entries: &[ConversationEntry]) -> Vec<(&str, i64, i64, bool, bool)> {
+        entries
+            .iter()
+            .map(|e| {
+                (
+                    e.latest.id.as_str(),
+                    e.message_count,
+                    e.unread_count,
+                    e.has_attachments,
+                    e.is_flagged,
+                )
+            })
+            .collect()
+    }
+
+    fn ids(messages: &[Message]) -> Vec<&str> {
+        messages.iter().map(|m| m.id.as_str()).collect()
+    }
+
+    #[tokio::test]
+    async fn conversations_group_mails_across_folders() {
+        let db = with_conversations().await;
+
+        let inbox = list_conversations(&db, "acc-1", "inbox", 50).await.unwrap();
+
+        // Neueste zuerst; conv-b ohne die gelöschte Mail, conv-a mit der Antwort aus Gesendet.
+        assert_eq!(
+            summary(&inbox),
+            [
+                ("b1", 1, 0, false, false),
+                ("a3", 3, 1, true, false),
+                ("solo", 1, 1, false, false),
+            ]
+        );
+        assert_eq!(inbox[1].latest.subject.as_deref(), Some("Betreff a3"));
+    }
+
+    #[tokio::test]
+    async fn conversations_show_the_newest_mail_of_the_folder() {
+        let db = with_conversations().await;
+
+        let sent = list_conversations(&db, "acc-1", "sent", 50).await.unwrap();
+
+        assert_eq!(summary(&sent), [("a2", 3, 1, true, false)]);
+    }
+
+    #[tokio::test]
+    async fn deleted_mails_count_only_in_the_deleted_folder() {
+        let db = with_conversations().await;
+
+        let trash = list_conversations(&db, "acc-1", "trash", 50).await.unwrap();
+
+        assert_eq!(summary(&trash), [("b-trash", 2, 1, false, true)]);
+    }
+
+    #[tokio::test]
+    async fn conversation_list_respects_limit() {
+        let db = with_conversations().await;
+
+        let inbox = list_conversations(&db, "acc-1", "inbox", 2).await.unwrap();
+
+        assert_eq!(
+            ids(&inbox.into_iter().map(|e| e.latest).collect::<Vec<_>>()),
+            ["b1", "a3"]
+        );
+    }
+
+    #[tokio::test]
+    async fn conversation_messages_are_oldest_first() {
+        let db = with_conversations().await;
+
+        let thread = conversation_messages(&db, "acc-1", "inbox", "a3")
+            .await
+            .unwrap();
+        assert_eq!(ids(&thread), ["a1", "a2", "a3"]);
+
+        let from_sent = conversation_messages(&db, "acc-1", "sent", "a2")
+            .await
+            .unwrap();
+        assert_eq!(ids(&from_sent), ["a1", "a2", "a3"]);
+    }
+
+    #[tokio::test]
+    async fn conversation_messages_hide_deleted_mails_outside_the_trash() {
+        let db = with_conversations().await;
+
+        assert_eq!(
+            ids(&conversation_messages(&db, "acc-1", "inbox", "b1")
+                .await
+                .unwrap()),
+            ["b1"]
+        );
+        assert_eq!(
+            ids(&conversation_messages(&db, "acc-1", "trash", "b-trash")
+                .await
+                .unwrap()),
+            ["b1", "b-trash"]
+        );
+    }
+
+    #[tokio::test]
+    async fn mail_without_conversation_is_its_own_thread() {
+        let db = with_conversations().await;
+
+        assert_eq!(
+            ids(&conversation_messages(&db, "acc-1", "inbox", "solo")
+                .await
+                .unwrap()),
+            ["solo"]
+        );
+        assert!(
+            conversation_messages(&db, "acc-1", "inbox", "fehlt")
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[tokio::test]

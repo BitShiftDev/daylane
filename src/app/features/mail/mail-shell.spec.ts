@@ -4,6 +4,7 @@ import {
   ACCOUNT,
   FOLDERS,
   MockCommands,
+  conversation,
   detail,
   message,
   status,
@@ -22,9 +23,11 @@ describe("MailShell", () => {
   let commands: MockCommands;
 
   beforeEach(() => {
+    localStorage.clear();
     commands = new MockCommands()
       .returns("auth_status", status({ account: ACCOUNT }))
       .returns("mail_folders", FOLDERS)
+      .returns("folder_conversations", [conversation()])
       .returns("folder_messages", [message()])
       .returns("sync_folder", 0)
       .returns("sync_mail", { foldersChanged: 5, messagesChanged: 3 })
@@ -107,7 +110,7 @@ describe("MailShell", () => {
     await fixture.whenStable();
 
     expect(screen.getByRole("heading", { name: "Newsletter" })).toBeTruthy();
-    expect(commands.calls.at(-1)?.cmd).toBe("folder_messages");
+    expect(commands.calls.at(-1)?.cmd).toBe("folder_conversations");
     expect(commands.calls.some((c) => c.cmd === "sync_folder")).toBe(true);
   });
 
@@ -122,6 +125,116 @@ describe("MailShell", () => {
     expect(
       screen.getByRole("button", { name: "Aufklappen: Archiv" }).getAttribute("aria-expanded"),
     ).toBe("false");
+  });
+
+  describe("Konversationen", () => {
+    const thread = [
+      message({
+        id: "frage",
+        subject: "Abstimmung Projektplan Q1",
+        isRead: true,
+        receivedAt: "2026-12-07T08:00:00Z",
+        preview: "Wann passt es euch?",
+      }),
+      message({
+        id: "antwort",
+        folderId: "sent-id",
+        subject: "AW: Abstimmung Projektplan Q1",
+        fromName: "Alex Neumann",
+        fromAddress: "alex.neumann@example.org",
+        isRead: true,
+        receivedAt: "2026-12-07T09:00:00Z",
+        preview: "Dienstag geht.",
+      }),
+      message({ subject: "AW: AW: Abstimmung Projektplan Q1" }),
+    ];
+
+    beforeEach(() => {
+      commands
+        .returns("folder_conversations", [
+          conversation(thread[2], { messageCount: 3, unreadCount: 1 }),
+        ])
+        .returns("conversation_messages", thread);
+    });
+
+    async function openThread() {
+      const result = await renderShell();
+      (await screen.findByText("Anna Berger")).closest("button")!.click();
+      await result.fixture.whenStable();
+      return {
+        ...result,
+        reader: screen.getByRole("region", { name: "Lesebereich" }),
+      };
+    }
+
+    it("zeigt den Verlauf mit der neuesten Mail aufgeklappt", async () => {
+      const { reader } = await openThread();
+
+      expect(within(reader).getByRole("heading").textContent).toBe(
+        "Abstimmung Projektplan Q1",
+      );
+      expect(reader.textContent).toContain("3 Mails in dieser Konversation");
+      expect(within(reader).getAllByRole("listitem")).toHaveLength(3);
+      expect(within(reader).getAllByTitle("Mailtext")).toHaveLength(1);
+      expect(commands.calls.filter((c) => c.cmd === "message_detail").map((c) => c.args)).toEqual([
+        { messageId: "msg-1" },
+      ]);
+      expect(reader.textContent).toContain("Dienstag geht.");
+    });
+
+    it("nennt den Ordner von Mails aus anderen Ordnern", async () => {
+      const { reader } = await openThread();
+
+      const reply = within(reader).getAllByRole("listitem")[1];
+      expect(reply.querySelector(".folder")?.textContent).toBe("Gesendete Elemente");
+      expect(within(reader).getAllByRole("listitem")[2].querySelector(".folder")).toBeNull();
+    });
+
+    it("klappt ältere Mails per Klick auf und wieder zu", async () => {
+      const { reader, fixture } = await openThread();
+      const first = within(reader).getAllByRole("listitem")[0];
+      const head = within(first).getByRole("button", { expanded: false });
+
+      head.click();
+      await fixture.whenStable();
+
+      expect(head.getAttribute("aria-expanded")).toBe("true");
+      expect(within(reader).getAllByTitle("Mailtext")).toHaveLength(2);
+      expect(commands.calls.at(-1)).toEqual({
+        cmd: "message_detail",
+        args: { messageId: "frage" },
+      });
+
+      head.click();
+      await fixture.whenStable();
+
+      expect(within(reader).getAllByTitle("Mailtext")).toHaveLength(1);
+    });
+
+    it("lässt sich auf einzelne Mails umschalten", async () => {
+      const { fixture } = await renderShell();
+      const toggle = screen.getByRole("button", { name: "Nach Konversation gruppieren" });
+      expect(toggle.getAttribute("aria-pressed")).toBe("true");
+
+      toggle.click();
+      await fixture.whenStable();
+
+      expect(toggle.getAttribute("aria-pressed")).toBe("false");
+      expect(commands.calls.at(-1)?.cmd).toBe("folder_messages");
+    });
+  });
+
+  it("meldet eine verschwundene Mail im Lesebereich", async () => {
+    commands
+      .returns("folder_conversations", [conversation(message(), { messageCount: 2 })])
+      .fails("conversation_messages", { kind: "notFound", message: "weg" });
+    const { fixture } = await renderShell();
+
+    (await screen.findByText("Anna Berger")).closest("button")!.click();
+    await fixture.whenStable();
+
+    const reader = screen.getByRole("region", { name: "Lesebereich" });
+    expect(within(reader).getByRole("alert").textContent).toBe("Diese Mail gibt es nicht mehr.");
   });
 
   it("bietet bei abgelaufener Anmeldung eine neue an", async () => {
