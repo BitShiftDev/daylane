@@ -1,0 +1,97 @@
+:host {
+  display: block;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+:host(.unread) {
+  border-left: 3px solid var(--accent);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.15rem 0.75rem;
+  width: 100%;
+  padding: 0.6rem 0.9rem;
+  border: none;
+  border-radius: 0;
+  background: none;
+  text-align: left;
+}
+
+button.head:hover {
+  background: var(--surface);
+}
+
+.from {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.4rem;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.from > * {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:host(:not(.unread)) .from strong {
+  font-weight: 500;
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85em;
+}
+
+.folder {
+  padding: 0 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.snippet {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recipients {
+  padding: 0 0.9rem 0.6rem;
+  font-size: 0.9em;
+}
+
+.recipients p {
+  margin: 0.15rem 0;
+}
+
+:host(.expanded) header {
+  border-bottom: 1px solid var(--line);
+}
+
+.body-missing,
+.body-loading {
+  padding: 0.9rem;
+}
+
+.body-missing p {
+  margin: 0 0 0.75rem;
+}
+
+.preview {
+  margin: 0;
+  white-space: pre-wrap;
+}

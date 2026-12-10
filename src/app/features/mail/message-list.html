@@ -8,18 +8,21 @@
   >
     <ul>
       <li
-        *cdkVirtualFor="let row of rows(); trackBy: trackById"
+        *cdkVirtualFor="let row of rows(); trackBy: trackByKey"
         [style.height.px]="rowHeight"
       >
         <button
           type="button"
           [class.unread]="!row.isRead"
-          [class.selected]="row.id === selectedId()"
-          [attr.aria-current]="row.id === selectedId() ? 'true' : null"
-          (click)="selected.emit(row.id)"
+          [class.selected]="row.key === selectedKey()"
+          [attr.aria-current]="row.key === selectedKey() ? 'true' : null"
+          (click)="selected.emit(row.key)"
         >
           <span class="from">{{ row.from }}</span>
           <span class="meta">
+            @if (row.count) {
+              <span class="count">{{ row.count }}<span class="visually-hidden"> Mails</span></span>
+            }
             @if (row.hasAttachments) {
               <dl-icon name="attachment" [size]="14" label="Mit Anhang" />
             }

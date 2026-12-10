@@ -1,19 +1,19 @@
 import { render, screen } from "@testing-library/angular";
 
-import { message } from "../../testing/mock-commands";
+import { entry, message } from "../../testing/mock-commands";
 import { MessageList } from "./message-list";
 
 const NOW = new Date("2026-12-10T12:00:00Z");
 
 describe("MessageList", () => {
   it("zeigt einen Hinweis bei leerem Ordner", async () => {
-    await render(MessageList, { inputs: { messages: [], now: NOW } });
+    await render(MessageList, { inputs: { entries: [], now: NOW } });
 
     expect(screen.getByText("Keine Mails in diesem Ordner.")).toBeTruthy();
   });
 
   it("zeigt Absender, Betreff, Vorschau und Empfangszeit", async () => {
-    await render(MessageList, { inputs: { messages: [message()], now: NOW } });
+    await render(MessageList, { inputs: { entries: [entry()], now: NOW } });
 
     expect(await screen.findByText("Anna Berger")).toBeTruthy();
     expect(screen.getByText(/Abstimmung Projektplan Q1/)).toBeTruthy();
@@ -26,9 +26,9 @@ describe("MessageList", () => {
   it("hebt ungelesene Mails hervor und benennt sie für Screenreader", async () => {
     await render(MessageList, {
       inputs: {
-        messages: [
-          message({ id: "neu", subject: "Neu", isRead: false }),
-          message({ id: "alt", subject: "Gelesen", isRead: true }),
+        entries: [
+          entry(message({ id: "neu", subject: "Neu", isRead: false })),
+          entry(message({ id: "alt", subject: "Gelesen", isRead: true })),
         ],
         now: NOW,
       },
@@ -44,7 +44,7 @@ describe("MessageList", () => {
   it("zeigt Anhang und Markierung als benannte Symbole", async () => {
     await render(MessageList, {
       inputs: {
-        messages: [message({ hasAttachments: true, isFlagged: true })],
+        entries: [entry(message({ hasAttachments: true, isFlagged: true }))],
         now: NOW,
       },
     });
@@ -56,8 +56,8 @@ describe("MessageList", () => {
   it("ersetzt fehlende Angaben durch Platzhalter", async () => {
     await render(MessageList, {
       inputs: {
-        messages: [
-          message({ fromName: null, fromAddress: null, subject: null, receivedAt: null }),
+        entries: [
+          entry(message({ fromName: null, fromAddress: null, subject: null, receivedAt: null })),
         ],
         now: NOW,
       },
@@ -67,10 +67,43 @@ describe("MessageList", () => {
     expect(screen.getByText(/\(kein Betreff\)/)).toBeTruthy();
   });
 
+  it("zeigt bei Konversationen die Zahl der Mails und den Betreff ohne „AW:“", async () => {
+    await render(MessageList, {
+      inputs: {
+        entries: [
+          entry(message({ subject: "AW: Abstimmung Projektplan Q1", isRead: true }), {
+            key: "conv-1",
+            messageCount: 3,
+            unreadCount: 1,
+            hasAttachments: true,
+          }),
+        ],
+        now: NOW,
+      },
+    });
+
+    const row = (await screen.findByText("Anna Berger")).closest("button")!;
+    expect(row.querySelector(".count")?.textContent).toBe("3 Mails");
+    expect(row.querySelector(".subject")?.textContent).toContain("Abstimmung Projektplan Q1");
+    expect(row.querySelector(".subject")?.textContent).not.toContain("AW:");
+    expect(row.classList).toContain("unread");
+    expect(screen.getByRole("img", { name: "Mit Anhang" })).toBeTruthy();
+  });
+
+  it("zeigt bei einzelnen Mails weder Zahl noch gekürzten Betreff", async () => {
+    await render(MessageList, {
+      inputs: { entries: [entry(message({ subject: "AW: Frage" }))], now: NOW },
+    });
+
+    const row = (await screen.findByText("Anna Berger")).closest("button")!;
+    expect(row.querySelector(".count")).toBeNull();
+    expect(row.querySelector(".subject")?.textContent).toContain("AW: Frage");
+  });
+
   it("meldet die gewählte Mail und markiert sie", async () => {
     const selected = vi.fn();
     await render(MessageList, {
-      inputs: { messages: [message()], selectedId: "msg-1", now: NOW },
+      inputs: { entries: [entry()], selectedKey: "msg-1", now: NOW },
       on: { selected },
     });
 

@@ -1,0 +1,102 @@
+import { Component, computed, input, linkedSignal, output, signal } from "@angular/core";
+
+import { FolderSummary, MessageSummary } from "./mail-api";
+import { conversationSubject } from "./subject";
+import { ThreadMessage } from "./thread-message";
+
+/**
+ * Verlauf einer Konversation im Lesebereich, älteste Mail oben. Aufgeklappt
+ * sind anfangs die neueste und alle ungelesenen Mails.
+ */
+@Component({
+  selector: "app-conversation-view",
+  imports: [ThreadMessage],
+  template: `
+    <header class="thread-head">
+      <h2>{{ subject() }}</h2>
+      @if (messages().length > 1) {
+        <p class="muted">{{ messages().length }} Mails in dieser Konversation</p>
+      }
+    </header>
+    <ol class="thread">
+      @for (m of messages(); track m.id) {
+        <li>
+          <app-thread-message
+            [message]="m"
+            [expanded]="expanded().has(m.id)"
+            [collapsible]="messages().length > 1"
+            [folderName]="otherFolderName(m)"
+            (toggled)="toggle(m.id)"
+            (linkOpened)="linkOpened.emit($event)"
+            (linkHovered)="hoveredLink.set($event)"
+          />
+        </li>
+      }
+    </ol>
+    @if (hoveredLink(); as link) {
+      <p class="link-target">{{ link }}</p>
+    }
+  `,
+  styleUrl: "./conversation-view.css",
+})
+export class ConversationView {
+  /** Mails der Konversation, älteste zuerst. */
+  readonly messages = input.required<MessageSummary[]>();
+  /** Angezeigter Ordner; Mails aus anderen Ordnern tragen dessen Namen. */
+  readonly folderId = input<string | null>(null);
+  readonly folders = input<FolderSummary[]>([]);
+  readonly linkOpened = output<string>();
+
+  /** Mehrere Mails: Betreff ohne „AW:“ usw., eine Mail: ihr Betreff, wie er ist. */
+  protected readonly subject = computed(() => {
+    const messages = this.messages();
+    const newest = messages.at(-1)?.subject ?? null;
+    const subject = messages.length > 1 ? conversationSubject(newest) : newest;
+    return subject || "(kein Betreff)";
+  });
+
+  /**
+   * Aufgeklappte Mails. Kommt eine Mail zur selben Konversation hinzu, bleibt
+   * die Wahl erhalten und die neue Mail folgt der Regel für den Anfang.
+   */
+  protected readonly expanded = linkedSignal<MessageSummary[], ReadonlySet<string>>({
+    source: this.messages,
+    computation: (messages, previous) => {
+      const known = new Set(previous?.source.map((m) => m.id));
+      const sameThread = messages.some((m) => known.has(m.id));
+      const open = new Set<string>();
+      messages.forEach((m, index) => {
+        const keep = sameThread && known.has(m.id);
+        const startsOpen = index === messages.length - 1 || !m.isRead;
+        if (keep ? previous!.value.has(m.id) : startsOpen) {
+          open.add(m.id);
+        }
+      });
+      return open;
+    },
+  });
+
+  private readonly folderNames = computed(
+    () => new Map(this.folders().map((f) => [f.id, f.name])),
+  );
+
+  /** Ziel des Links unter dem Mauszeiger, damit man es vor dem Klick sieht. */
+  protected readonly hoveredLink = signal<string | null>(null);
+
+  protected otherFolderName(message: MessageSummary): string | null {
+    if (message.folderId === this.folderId()) {
+      return null;
+    }
+    return this.folderNames().get(message.folderId) ?? null;
+  }
+
+  protected toggle(id: string): void {
+    this.expanded.update((open) => {
+      const next = new Set(open);
+      if (!next.delete(id)) {
+        next.add(id);
+      }
+      return next;
+    });
+  }
+}

@@ -89,6 +89,10 @@ export const ICONS = {
   ],
   flag: [line(5, 21, 5, 3), path("M5 4h11.6a1 1 0 0 1 .8 1.6L15 9l2.4 3.4a1 1 0 0 1-.8 1.6H5")],
   image: [rect(3, 4, 18, 16, 2), circle(8.5, 9.5, 1.5), polyline("21 15.5 16 10.5 5 20")],
+  conversation: [
+    path("M15 9V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2v3l3-3h1"),
+    path("M21 21l-4-3h-6a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"),
+  ],
 
   // ---------- Grundset Phase 1: Navigation und Aktionen ----------
   search: [circle(10.5, 10.5, 6.5), line(15.5, 15.5, 20.5, 20.5)],

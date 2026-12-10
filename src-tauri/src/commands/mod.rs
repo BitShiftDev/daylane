@@ -16,10 +16,11 @@ use crate::auth::{self, AuthConfig, AuthError, ConfigError, KeyringStore, Sessio
 use crate::db::{self, Db};
 use crate::graph::ProviderError;
 use crate::graph::http::GraphClient;
-use crate::model::{Account, MessageBody, Recipient};
+use crate::model::{Account, Message, MessageBody, Recipient};
 use crate::sync::{self, SyncError};
 
 const INBOX: &str = "inbox";
+const SENT_ITEMS: &str = "sentitems";
 
 type KeyringSession = Session<KeyringStore>;
 
@@ -292,8 +293,8 @@ impl AppState {
 }
 
 impl AppState {
-    /// Gleicht die Ordnerliste und den Posteingang ab. Die Rollen der
-    /// Standardordner werden nur neu erfragt, wenn sich Ordner geändert haben
+    /// Gleicht die Ordnerliste, den Posteingang und die gesendeten Elemente ab.
+    /// Die Rollen der Standardordner werden nur neu erfragt, wenn sich Ordner geändert haben
     /// oder noch kein Posteingang bekannt ist.
     async fn sync_mail_now(&self) -> CommandResult<SyncSummary> {
         let _sync = self.sync_lock.lock().await;
@@ -308,13 +309,13 @@ impl AppState {
             sync::sync_folder_roles(&self.db, &graph, &account_id).await?;
             inbox_id = db::well_known_folder(&self.db, &account_id, INBOX).await?;
         }
-        let messages_changed = match inbox_id {
-            Some(inbox_id) => {
-                let report = sync::sync_messages(&self.db, &graph, &account_id, &inbox_id).await?;
-                report.upserted + report.removed
-            }
-            None => 0,
-        };
+        // Ohne Gesendete fehlten in Konversationen die eigenen Antworten.
+        let sent_id = db::well_known_folder(&self.db, &account_id, SENT_ITEMS).await?;
+        let mut messages_changed = 0;
+        for folder_id in [inbox_id, sent_id].into_iter().flatten() {
+            let report = sync::sync_messages(&self.db, &graph, &account_id, &folder_id).await?;
+            messages_changed += report.upserted + report.removed;
+        }
 
         Ok(SyncSummary {
             folders_changed,
@@ -322,10 +323,11 @@ impl AppState {
         })
     }
 
-    /// Lädt die Texte der neuesten Mails im Posteingang vorab. Läuft schon
-    /// eine Vorabladung, passiert nichts. Fehler bleiben folgenlos: Der
-    /// nächste Abgleich versucht es erneut, und beim Öffnen wird nachgeladen.
-    async fn prefetch_inbox_bodies(&self) {
+    /// Lädt die Texte der neuesten Mails im Posteingang und in den gesendeten
+    /// Elementen vorab. Läuft schon eine Vorabladung, passiert nichts. Fehler
+    /// bleiben folgenlos: Der nächste Abgleich versucht es erneut, und beim
+    /// Öffnen wird nachgeladen.
+    async fn prefetch_bodies(&self) {
         let Ok(_running) = self.prefetch_lock.try_lock() else {
             return;
         };
@@ -333,22 +335,26 @@ impl AppState {
             return;
         };
         let account_id = session.account_id();
-        let Ok(Some(inbox_id)) = db::well_known_folder(&self.db, account_id, INBOX).await else {
-            return;
-        };
-        let _ = sync::prefetch_bodies(
-            &self.db,
-            &self.graph(&session),
-            account_id,
-            &inbox_id,
-            PREFETCH_BODIES,
-        )
-        .await;
+        let graph = self.graph(&session);
+        for (role, limit) in PREFETCH_BODIES {
+            let Ok(Some(folder_id)) = db::well_known_folder(&self.db, account_id, role).await
+            else {
+                continue;
+            };
+            // Offline schlägt schon der erste Ordner fehl; dann nicht weiter versuchen.
+            if sync::prefetch_bodies(&self.db, &graph, account_id, &folder_id, limit)
+                .await
+                .is_err()
+            {
+                return;
+            }
+        }
     }
 }
 
-/// So viele der neuesten Mails im Posteingang sind auch offline lesbar.
-const PREFETCH_BODIES: i64 = 50;
+/// So viele der neuesten Mails je Ordner sind auch offline lesbar. Aus den
+/// Gesendeten genügen weniger; sie werden vor allem in Konversationen gelesen.
+const PREFETCH_BODIES: [(&str, i64); 2] = [(INBOX, 50), (SENT_ITEMS, 20)];
 
 /// Abstand der Abrufe im Hintergrund. Ohne eigenen Server gibt es keine
 /// Push-Nachrichten von Graph, deshalb wird regelmäßig gefragt.
@@ -359,8 +365,8 @@ pub const MAIL_SYNCED_EVENT: &str = "mail-synced";
 /// Ereignis nach einem fehlgeschlagenen Abruf im Hintergrund, mit `CommandError`.
 pub const MAIL_SYNC_FAILED_EVENT: &str = "mail-sync-failed";
 
-/// Gleicht die Ordnerliste und den Posteingang ab und lädt danach im
-/// Hintergrund die Texte der neuesten Mails.
+/// Gleicht die Ordnerliste, den Posteingang und die gesendeten Elemente ab und
+/// lädt danach im Hintergrund die Texte der neuesten Mails.
 #[tauri::command]
 pub async fn sync_mail(app: AppHandle, state: State<'_, AppState>) -> CommandResult<SyncSummary> {
     let summary = state.sync_mail_now().await?;
@@ -370,12 +376,13 @@ pub async fn sync_mail(app: AppHandle, state: State<'_, AppState>) -> CommandRes
 
 fn spawn_prefetch(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        app.state::<AppState>().prefetch_inbox_bodies().await;
+        app.state::<AppState>().prefetch_bodies().await;
     });
 }
 
-/// Fragt in festen Abständen den Posteingang ab, solange die App läuft, und
-/// meldet das Ergebnis der Oberfläche als Ereignis. Ohne Anmeldung ruht er.
+/// Fragt in festen Abständen Posteingang und gesendete Elemente ab, solange die
+/// App läuft, und
+/// meldet das Ergebnis der Oberfläche als Ereignis. Ohne Anmeldung ruht der Abruf.
 pub async fn auto_sync(app: AppHandle) {
     let mut ticks = tokio::time::interval(AUTO_SYNC_INTERVAL);
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -450,6 +457,7 @@ pub async fn mail_folders(state: State<'_, AppState>) -> CommandResult<Vec<Folde
 #[serde(rename_all = "camelCase")]
 pub struct MessageSummary {
     id: String,
+    folder_id: String,
     conversation_id: Option<String>,
     subject: Option<String>,
     from_name: Option<String>,
@@ -476,10 +484,14 @@ pub async fn folder_messages(
         limit.min(MAX_FOLDER_MESSAGES).into(),
     )
     .await?;
-    Ok(messages
-        .into_iter()
-        .map(|m| MessageSummary {
+    Ok(messages.into_iter().map(MessageSummary::from).collect())
+}
+
+impl From<Message> for MessageSummary {
+    fn from(m: Message) -> Self {
+        Self {
             id: m.id,
+            folder_id: m.folder_id,
             conversation_id: m.conversation_id,
             subject: m.subject,
             from_name: m.from.as_ref().and_then(|f| f.name.clone()),
@@ -489,8 +501,68 @@ pub async fn folder_messages(
             has_attachments: m.has_attachments.unwrap_or(false),
             is_flagged: m.flag_status.as_deref() == Some("flagged"),
             preview: m.body_preview,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationSummary {
+    /// Neueste Mail der Konversation im Ordner; sie steht für die Zeile.
+    latest: MessageSummary,
+    /// Mails der Konversation über alle Ordner hinweg, ohne Gelöschte und Junk
+    /// (außer man sieht gerade einen dieser Ordner an).
+    message_count: i64,
+    unread_count: i64,
+    has_attachments: bool,
+    is_flagged: bool,
+}
+
+/// Konversationen mit Mails im Ordner, nach ihrer neuesten Mail dort sortiert.
+#[tauri::command]
+pub async fn folder_conversations(
+    state: State<'_, AppState>,
+    folder_id: String,
+    limit: u32,
+) -> CommandResult<Vec<ConversationSummary>> {
+    let session = state.session().await?;
+    let entries = db::list_conversations(
+        &state.db,
+        session.account_id(),
+        &folder_id,
+        limit.min(MAX_FOLDER_MESSAGES).into(),
+    )
+    .await?;
+    Ok(entries
+        .into_iter()
+        .map(|e| ConversationSummary {
+            latest: e.latest.into(),
+            message_count: e.message_count,
+            unread_count: e.unread_count,
+            has_attachments: e.has_attachments,
+            is_flagged: e.is_flagged,
         })
         .collect())
+}
+
+/// Alle Mails der Konversation einer Mail, älteste zuerst, so wie man sie aus
+/// dem Ordner `folder_id` sieht. Nur abgeglichene Ordner tragen dazu bei.
+#[tauri::command]
+pub async fn conversation_messages(
+    state: State<'_, AppState>,
+    folder_id: String,
+    message_id: String,
+) -> CommandResult<Vec<MessageSummary>> {
+    let session = state.session().await?;
+    let messages =
+        db::conversation_messages(&state.db, session.account_id(), &folder_id, &message_id).await?;
+    if messages.is_empty() {
+        return Err(CommandError::new(
+            ErrorKind::NotFound,
+            "Die Mail gibt es nicht mehr.",
+        ));
+    }
+    Ok(messages.into_iter().map(MessageSummary::from).collect())
 }
 
 #[derive(Debug, Serialize)]

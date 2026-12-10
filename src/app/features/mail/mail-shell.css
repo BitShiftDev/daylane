@@ -93,6 +93,25 @@ h2 {
   font-size: 0.85em;
 }
 
+.list header h2 {
+  flex: 1;
+}
+
+.group-toggle {
+  display: inline-flex;
+  padding: 0.3rem;
+  color: var(--muted);
+}
+
+.group-toggle[aria-pressed="true"] {
+  background: var(--selected-bg);
+  color: var(--selected-fg);
+}
+
+.sync-status {
+  flex-basis: 100%;
+}
+
 .messages {
   flex: 1;
   min-height: 0;
@@ -131,39 +150,12 @@ h2 {
   min-height: 0;
 }
 
-.mail-head {
-  padding: 1.25rem 1.5rem 0.9rem;
-  border-bottom: 1px solid var(--line);
-}
-
-.mail-head h2 {
-  margin-bottom: 0.75rem;
-  font-size: 1.3rem;
-}
-
-.mail-head p {
-  margin: 0.25rem 0;
-}
-
-.body-missing,
-.body-loading {
+.body-missing {
   padding: 1rem 1.5rem;
-  overflow-y: auto;
 }
 
 .body-missing p {
   margin: 0 0 0.75rem;
-}
-
-.from {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 0.4rem;
-}
-
-.preview {
-  margin: 0;
-  white-space: pre-wrap;
 }
 
 .placeholder {

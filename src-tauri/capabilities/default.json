@@ -13,6 +13,8 @@
     "allow-sync-folder",
     "allow-mail-folders",
     "allow-folder-messages",
+    "allow-folder-conversations",
+    "allow-conversation-messages",
     "allow-message-detail",
     "allow-open-link"
   ]

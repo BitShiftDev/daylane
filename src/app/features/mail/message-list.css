@@ -65,6 +65,17 @@ button.selected {
   font-size: 0.85em;
 }
 
+.count {
+  min-width: 1.4em;
+  padding: 0 0.35em;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--text);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 .subject,
 .preview {
   grid-column: 1 / -1;

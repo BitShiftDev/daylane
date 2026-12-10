@@ -1,5 +1,6 @@
 import {
   Component,
+  DestroyRef,
   computed,
   inject,
   input,
@@ -17,11 +18,12 @@ import { mailDocument } from "./mail-html";
 const OPENABLE = /^(?:https?|mailto):/i;
 
 /**
- * Mailtext in einem abgeschotteten iframe.
+ * Mailtext in einem abgeschotteten iframe, so hoch wie sein Inhalt. Mehrere
+ * Mails einer Konversation stehen so untereinander und scrollen gemeinsam.
  *
  * `sandbox` erlaubt keine Skripte, keine Formulare, keine Popups und keine
  * Navigation des Hauptfensters. `allow-same-origin` braucht die App nur, um
- * Klicks auf Links abzufangen und im Systembrowser zu öffnen; ohne
+ * Klicks auf Links abzufangen und die Höhe des Inhalts zu messen; ohne
  * `allow-scripts` kann das Dokument davon selbst nichts nutzen.
  */
 @Component({
@@ -44,11 +46,9 @@ const OPENABLE = /^(?:https?|mailto):/i;
       sandbox="allow-same-origin"
       referrerpolicy="no-referrer"
       [srcdoc]="srcdoc()"
+      [style.height.px]="height()"
       (load)="attach(frame)"
     ></iframe>
-    @if (hoveredLink(); as link) {
-      <p class="link-target">{{ link }}</p>
-    }
   `,
   styleUrl: "./mail-body.css",
 })
@@ -56,6 +56,8 @@ export class MailBody {
   readonly body = input.required<MessageBody>();
   /** Ein Link in der Mail wurde angeklickt; die Adresse ist vollständig aufgelöst. */
   readonly linkOpened = output<string>();
+  /** Ziel des Links unter dem Mauszeiger, `null` beim Verlassen. */
+  readonly linkHovered = output<string | null>();
 
   private readonly sanitizer = inject(DomSanitizer);
 
@@ -72,21 +74,50 @@ export class MailBody {
     this.sanitizer.bypassSecurityTrustHtml(this.doc().html),
   );
 
-  /** Ziel des Links unter dem Mauszeiger, damit man es vor dem Klick sieht. */
-  protected readonly hoveredLink = signal<string | null>(null);
+  /** Höhe des Inhalts in Pixeln; `null`, bis das Dokument geladen ist. */
+  protected readonly height = signal<number | null>(null);
+
+  private resizeObserver: ResizeObserver | null = null;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.resizeObserver?.disconnect());
+  }
 
   /** Hängt sich nach jedem Laden an das Dokument im iframe. */
   protected attach(frame: HTMLIFrameElement): void {
-    this.hoveredLink.set(null);
+    this.linkHovered.emit(null);
+    this.resizeObserver?.disconnect();
     const doc = frame.contentDocument;
     if (!doc) {
       return;
     }
     doc.addEventListener("click", (event) => this.onClick(event));
     doc.addEventListener("mouseover", (event) => {
-      this.hoveredLink.set(linkAt(event.target)?.href ?? null);
+      this.linkHovered.emit(linkAt(event.target)?.href ?? null);
     });
-    doc.documentElement.addEventListener("mouseleave", () => this.hoveredLink.set(null));
+    doc.documentElement.addEventListener("mouseleave", () => this.linkHovered.emit(null));
+    this.fitHeight(doc);
+  }
+
+  /** Folgt der Höhe des Inhalts, auch wenn später Bilder nachladen. */
+  private fitHeight(doc: Document): void {
+    const body = doc.body;
+    const view = doc.defaultView;
+    if (!body || !view) {
+      return;
+    }
+    const measure = () => {
+      const style = view.getComputedStyle(body);
+      const margins = (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
+      this.height.set(Math.ceil(Math.max(body.scrollHeight, body.offsetHeight) + margins));
+    };
+    measure();
+    if (typeof ResizeObserver !== "undefined") {
+      // Erst im nächsten Frame anpassen: Eine neue Höhe im Rückruf selbst
+      // änderte das Layout noch im selben Durchlauf („ResizeObserver loop“).
+      this.resizeObserver = new ResizeObserver(() => requestAnimationFrame(measure));
+      this.resizeObserver.observe(body);
+    }
   }
 
   private onClick(event: Event): void {

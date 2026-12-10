@@ -1,0 +1,96 @@
+import { NgTemplateOutlet } from "@angular/common";
+import { Component, computed, inject, input, output, resource } from "@angular/core";
+
+import { describeError } from "../../shared/command-error";
+import { Icon } from "../../shared/icons/icon";
+import { MailApi, MessageSummary, Recipient } from "./mail-api";
+import { MailBody } from "./mail-body";
+import { resourceError } from "./mail-store";
+import { receivedFull, receivedLabel } from "./received-label";
+
+/**
+ * Eine Mail im Verlauf einer Konversation. Zugeklappt zeigt sie Absender,
+ * Datum und Vorschau; aufgeklappt Empfänger und Text, der erst dann geladen wird.
+ */
+@Component({
+  selector: "app-thread-message",
+  imports: [MailBody, Icon, NgTemplateOutlet],
+  templateUrl: "./thread-message.html",
+  styleUrl: "./thread-message.css",
+  host: {
+    "[class.expanded]": "expanded()",
+    "[class.unread]": "!message().isRead",
+  },
+})
+export class ThreadMessage {
+  readonly message = input.required<MessageSummary>();
+  readonly expanded = input(true);
+  /** Allein im Verlauf lässt sich eine Mail nicht zuklappen. */
+  readonly collapsible = input(false);
+  /** Name des Ordners, wenn die Mail woanders liegt als der angezeigte Ordner. */
+  readonly folderName = input<string | null>(null);
+  /** Bezugszeitpunkt für „heute“; im Test fest vorgegeben. */
+  readonly now = input<Date>(new Date());
+
+  readonly toggled = output<void>();
+  readonly linkOpened = output<string>();
+  readonly linkHovered = output<string | null>();
+
+  private readonly api = inject(MailApi);
+
+  /** Empfänger und Text, nur solange die Mail aufgeklappt ist. */
+  protected readonly detail = resource({
+    params: () => (this.expanded() ? { messageId: this.message().id } : undefined),
+    loader: ({ params }) => this.api.messageDetail(params.messageId),
+  });
+
+  protected readonly view = computed(() => {
+    const m = this.message();
+    return {
+      fromName: m.fromName || m.fromAddress || "Unbekannter Absender",
+      fromAddress: m.fromName ? m.fromAddress : null,
+      receivedAt: m.receivedAt,
+      receivedFull: receivedFull(m.receivedAt),
+      receivedShort: receivedLabel(m.receivedAt, this.now()),
+      preview: m.preview ?? "",
+    };
+  });
+
+  protected readonly recipients = computed(() => {
+    if (!this.detail.hasValue()) {
+      return null;
+    }
+    const detail = this.detail.value();
+    return {
+      to: recipientList(detail.toRecipients),
+      cc: recipientList(detail.ccRecipients),
+    };
+  });
+
+  /** Warum der Text nicht angezeigt werden kann. */
+  protected readonly bodyProblem = computed(() => {
+    const error = resourceError(this.detail.error());
+    if (!error) {
+      return null;
+    }
+    switch (error.kind) {
+      case "network":
+        return "Der Text dieser Mail ist offline noch nicht verfügbar.";
+      case "notFound":
+        return "Diese Mail gibt es nicht mehr.";
+      default:
+        return describeError(error);
+    }
+  });
+
+  protected retry(): void {
+    this.detail.reload();
+  }
+}
+
+function recipientList(recipients: Recipient[]): string {
+  return recipients
+    .map((r) => r.name || r.address)
+    .filter((label): label is string => !!label)
+    .join(", ");
+}

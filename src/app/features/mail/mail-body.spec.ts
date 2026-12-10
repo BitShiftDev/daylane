@@ -11,12 +11,13 @@ const WITH_TRACKER: MessageBody = {
 
 async function renderBody(body: MessageBody) {
   const linkOpened = vi.fn();
+  const linkHovered = vi.fn();
   const result = await render(MailBody, {
     inputs: { body },
-    on: { linkOpened },
+    on: { linkOpened, linkHovered },
   });
   const frame = result.container.querySelector("iframe")!;
-  return { ...result, frame, linkOpened };
+  return { ...result, frame, linkOpened, linkHovered };
 }
 
 /** Füllt das Dokument des iframes und meldet es als geladen, wie der Browser. */
@@ -89,17 +90,29 @@ describe("MailBody", () => {
     expect(linkOpened).not.toHaveBeenCalled();
   });
 
-  it("zeigt das Ziel eines Links unter dem Mauszeiger", async () => {
-    const { frame, fixture } = await renderBody(WITH_TRACKER);
+  it("meldet das Ziel eines Links unter dem Mauszeiger", async () => {
+    const { frame, linkHovered } = await renderBody(WITH_TRACKER);
     await load(frame, '<a href="https://example.org/plan">Plan</a>');
 
     frame.contentDocument!
       .querySelector("a")!
       .dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    frame.contentDocument!.body.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+
+    expect(linkHovered.mock.calls.map((c) => c[0])).toEqual([
+      null,
+      "https://example.org/plan",
+      null,
+    ]);
+  });
+
+  it("passt die Höhe des iframes an den Inhalt an", async () => {
+    const { frame, fixture } = await renderBody(WITH_TRACKER);
+    Object.defineProperty(frame.contentDocument!.body, "scrollHeight", { value: 420 });
+
+    await load(frame, "<p>Hallo</p>");
     await fixture.whenStable();
 
-    expect(fixture.nativeElement.querySelector(".link-target")?.textContent).toBe(
-      "https://example.org/plan",
-    );
+    expect(frame.style.height).toBe("420px");
   });
 });

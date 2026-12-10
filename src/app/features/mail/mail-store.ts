@@ -11,16 +11,77 @@ import { listen } from "@tauri-apps/api/event";
 
 import { CommandError, toCommandError } from "../../shared/command-error";
 import { SessionStore } from "../account/session-store";
-import { FolderSummary, MailApi, SyncSummary } from "./mail-api";
+import {
+  ConversationSummary,
+  FolderSummary,
+  MailApi,
+  MessageSummary,
+  SyncSummary,
+} from "./mail-api";
 
-/** So viele Mails lädt die Liste eines Ordners aus der Datenbank. */
+/** So viele Zeilen lädt die Liste eines Ordners aus der Datenbank. */
 export const FOLDER_MESSAGE_LIMIT = 2000;
 
 /** Ereignisse des Abrufs im Hintergrund, Spiegel der Konstanten in `src-tauri/src/commands`. */
 export const MAIL_SYNCED_EVENT = "mail-synced";
 export const MAIL_SYNC_FAILED_EVENT = "mail-sync-failed";
 
-/** Ordner, Mails und Abgleich für die Mailansicht. */
+/** Ob die Liste nach Konversationen gruppiert; gemerkt im `localStorage`. */
+export const THREADED_STORAGE_KEY = "daylane.mail.threaded";
+
+/** Eine Zeile der Mailliste: eine Konversation oder, ungruppiert, eine einzelne Mail. */
+export interface MailListEntry {
+  /** Bleibt beim Neuladen gleich: Konversations-ID bzw. Mail-ID. */
+  key: string;
+  /** Neueste Mail der Konversation in diesem Ordner, ungruppiert die Mail selbst. */
+  latest: MessageSummary;
+  messageCount: number;
+  unreadCount: number;
+  hasAttachments: boolean;
+  isFlagged: boolean;
+}
+
+function conversationEntry(c: ConversationSummary): MailListEntry {
+  return {
+    key: c.latest.conversationId ?? `#${c.latest.id}`,
+    latest: c.latest,
+    messageCount: c.messageCount,
+    unreadCount: c.unreadCount,
+    hasAttachments: c.hasAttachments,
+    isFlagged: c.isFlagged,
+  };
+}
+
+function messageEntry(m: MessageSummary): MailListEntry {
+  return {
+    key: m.id,
+    latest: m,
+    messageCount: 1,
+    unreadCount: m.isRead ? 0 : 1,
+    hasAttachments: m.hasAttachments,
+    isFlagged: m.isFlagged,
+  };
+}
+
+interface ThreadParams {
+  folderId: string;
+  messageId: string;
+  messageCount: number;
+  /** Nur eine Mail: Der Verlauf ist die Zeile selbst, ohne Abfrage. */
+  single: MessageSummary | null;
+}
+
+/** Gleich, solange dieselbe Mail mit derselben Zahl an Mails die Zeile bildet. */
+function sameThread(a: ThreadParams | undefined, b: ThreadParams | undefined): boolean {
+  return (
+    a?.folderId === b?.folderId &&
+    a?.messageId === b?.messageId &&
+    a?.messageCount === b?.messageCount &&
+    !a?.single === !b?.single
+  );
+}
+
+/** Ordner, Mails, Konversationen und Abgleich für die Mailansicht. */
 @Service()
 export class MailStore {
   private readonly api = inject(MailApi);
@@ -51,47 +112,86 @@ export class MailStore {
     () => this.folderList().find((f) => f.id === this.selectedFolderId()) ?? null,
   );
 
-  readonly messages = resource({
+  private readonly threadedState = signal(readThreaded());
+  /** Liste nach Konversationen gruppiert (Standard) oder jede Mail einzeln. */
+  readonly threaded = this.threadedState.asReadonly();
+
+  /** Zeilen der Mailliste des gewählten Ordners. */
+  readonly entries = resource({
     params: () => {
       const folderId = this.selectedFolderId();
-      return this.session.account() && folderId ? { folderId } : undefined;
+      return this.session.account() && folderId
+        ? { folderId, threaded: this.threaded() }
+        : undefined;
     },
-    loader: ({ params }) =>
-      this.api.folderMessages(params.folderId, FOLDER_MESSAGE_LIMIT),
+    loader: async ({ params }) =>
+      params.threaded
+        ? (await this.api.folderConversations(params.folderId, FOLDER_MESSAGE_LIMIT)).map(
+            conversationEntry,
+          )
+        : (await this.api.folderMessages(params.folderId, FOLDER_MESSAGE_LIMIT)).map(
+            messageEntry,
+          ),
   });
 
-  /** Gewählte Mail; ein Ordnerwechsel hebt die Auswahl auf. */
-  readonly selectedMessageId = linkedSignal<string | null, string | null>({
-    source: this.selectedFolderId,
+  /** Gewählte Zeile; ein Ordnerwechsel oder Umschalten der Gruppierung hebt sie auf. */
+  readonly selectedKey = linkedSignal<unknown, string | null>({
+    source: () => [this.selectedFolderId(), this.threaded()],
     computation: () => null,
   });
 
-  readonly selectedMessage = computed(() => {
-    const id = this.selectedMessageId();
-    if (!id || !this.messages.hasValue()) {
+  readonly selectedEntry = computed(() => {
+    const key = this.selectedKey();
+    if (!key || !this.entries.hasValue()) {
       return null;
     }
-    return this.messages.value().find((m) => m.id === id) ?? null;
+    return this.entries.value().find((e) => e.key === key) ?? null;
   });
 
-  /** Empfänger und Text der gewählten Mail; offline nur, wenn schon gespeichert. */
-  readonly detail = resource({
-    params: () => {
-      const messageId = this.selectedMessageId();
-      return this.session.account() && messageId ? { messageId } : undefined;
+  private readonly threadParams = computed<ThreadParams | undefined>(
+    () => {
+      const entry = this.selectedEntry();
+      const folderId = this.selectedFolderId();
+      if (!this.session.account() || !entry || !folderId) {
+        return undefined;
+      }
+      return {
+        folderId,
+        messageId: entry.latest.id,
+        messageCount: entry.messageCount,
+        single: entry.messageCount <= 1 ? entry.latest : null,
+      };
     },
-    loader: ({ params }) => this.api.messageDetail(params.messageId),
+    { equal: sameThread },
+  );
+
+  /** Mails der gewählten Konversation, älteste zuerst. */
+  readonly thread = resource({
+    params: () => this.threadParams(),
+    loader: async ({ params }) =>
+      params.single
+        ? [params.single]
+        : this.api.conversationMessages(params.folderId, params.messageId),
   });
 
-  /** Warum der Text fehlt, als `CommandError` des Rust-Kommandos. */
-  readonly detailError = computed(() => {
-    const error = this.detail.error();
-    if (!error) {
-      return null;
-    }
-    // `resource` verpackt Ablehnungen, die kein `Error` sind, in `cause`.
-    return toCommandError("cause" in error && error.cause ? error.cause : error);
+  /**
+   * Verlauf für den Lesebereich. Kommt eine Mail hinzu, bleibt der bisherige
+   * Verlauf stehen, bis der neue geladen ist, statt kurz zu verschwinden.
+   */
+  readonly threadMessages = linkedSignal<
+    { key: string | null; messages: MessageSummary[] | null },
+    MessageSummary[] | null
+  >({
+    source: () => ({
+      key: this.selectedKey(),
+      messages: this.thread.hasValue() ? this.thread.value() : null,
+    }),
+    computation: (current, previous) =>
+      current.messages ?? (previous?.source.key === current.key ? previous.value : null),
   });
+
+  /** Warum der Verlauf fehlt, als `CommandError` des Rust-Kommandos. */
+  readonly threadError = computed(() => resourceError(this.thread.error()));
 
   private readonly pending = signal(0);
   /** Ein Abgleich läuft. */
@@ -120,16 +220,19 @@ export class MailStore {
     });
   }
 
-  /** Ordnerliste und Posteingang abgleichen, dazu den gewählten Ordner. */
+  /**
+   * Ordnerliste, Posteingang und Gesendete abgleichen, dazu den gewählten
+   * Ordner, wenn er keiner von beiden ist.
+   */
   async syncAll(): Promise<void> {
     await this.run(async () => {
       this.lastSync.set(await this.api.syncMail());
       this.folders.reload();
       const folder = this.selectedFolder();
-      if (folder && folder.role !== "inbox") {
+      if (folder && folder.role !== "inbox" && folder.role !== "sentitems") {
         await this.api.syncFolder(folder.id);
       }
-      this.messages.reload();
+      this.reloadMail();
     });
   }
 
@@ -138,13 +241,24 @@ export class MailStore {
     this.selectedFolderId.set(folderId);
     await this.run(async () => {
       if ((await this.api.syncFolder(folderId)) > 0) {
-        this.messages.reload();
+        this.reloadMail();
       }
     });
   }
 
-  selectMessage(messageId: string): void {
-    this.selectedMessageId.set(messageId);
+  /** Wählt eine Zeile der Mailliste über ihren `key`. */
+  selectEntry(key: string): void {
+    this.selectedKey.set(key);
+  }
+
+  /** Gruppiert die Liste nach Konversationen oder zeigt jede Mail einzeln. */
+  setThreaded(threaded: boolean): void {
+    this.threadedState.set(threaded);
+    try {
+      localStorage.setItem(THREADED_STORAGE_KEY, String(threaded));
+    } catch {
+      // Ohne Speicher gilt die Wahl nur bis zum Neustart.
+    }
   }
 
   /** Öffnet einen Link aus einer Mail im Systembrowser. */
@@ -161,8 +275,14 @@ export class MailStore {
     this.lastSync.set(summary);
     if (summary.foldersChanged > 0 || summary.messagesChanged > 0) {
       this.folders.reload();
-      this.messages.reload();
+      this.reloadMail();
     }
+  }
+
+  /** Liste und Verlauf neu lesen; beide behalten bis dahin ihren Stand. */
+  private reloadMail(): void {
+    this.entries.reload();
+    this.thread.reload();
   }
 
   /**
@@ -190,4 +310,20 @@ export class MailStore {
       this.pending.update((n) => n - 1);
     }
   }
+}
+
+function readThreaded(): boolean {
+  try {
+    return localStorage.getItem(THREADED_STORAGE_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+/** Fehler einer `resource` als `CommandError`; `resource` verpackt Ablehnungen in `cause`. */
+export function resourceError(error: Error | undefined): CommandError | null {
+  if (!error) {
+    return null;
+  }
+  return toCommandError("cause" in error && error.cause ? error.cause : error);
 }

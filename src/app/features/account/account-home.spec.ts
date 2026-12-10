@@ -4,7 +4,7 @@ import {
   ACCOUNT,
   FOLDERS,
   MockCommands,
-  message,
+  conversation,
   status,
 } from "../../testing/mock-commands";
 import { AccountHome } from "./account-home";
@@ -39,7 +39,7 @@ describe("AccountHome", () => {
     commands
       .returns("auth_status", status({ account: ACCOUNT }))
       .returns("mail_folders", FOLDERS)
-      .returns("folder_messages", [message()])
+      .returns("folder_conversations", [conversation()])
       .returns("sync_mail", { foldersChanged: 0, messagesChanged: 0 });
     button.click();
     await fixture.whenStable();
