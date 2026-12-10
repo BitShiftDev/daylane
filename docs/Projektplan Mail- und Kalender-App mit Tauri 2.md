@@ -121,5 +121,6 @@ Zuerst muss feststehen, dass das Zielkonto die App überhaupt zulässt.
 
 - [x] App-Namen festlegen: Daylane
 - [ ] App in Microsoft Entra registrieren
-- [ ] Projekt mit `npm create tauri-app@latest` anlegen (Angular, TypeScript)
-- [ ] Login-Prototyp bauen und mit dem Zielkonto testen
+- [x] Projekt mit `npm create tauri-app@latest` anlegen (Angular, TypeScript)
+- [x] Login-Prototyp bauen (PKCE, Keyring, Graph-Client; getestet gegen nachgebaute Server)
+- [ ] Login mit echtem Konto testen (braucht Client-ID)

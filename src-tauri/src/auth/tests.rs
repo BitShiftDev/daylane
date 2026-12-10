@@ -1,0 +1,312 @@
+//! Anmeldung und Token-Erneuerung gegen einen nachgebauten Anmeldeserver (wiremock).
+//! Der „Browser“ ist eine Funktion, die die Anmeldeseite prüft und wie Entra zurückleitet.
+
+use std::sync::{Arc, Mutex};
+
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use sha2::{Digest, Sha256};
+use wiremock::matchers::{body_string_contains, header, method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use super::store::MemoryStore;
+use super::tests_support::http_client;
+use super::*;
+
+const CLIENT_ID: &str = "0b6f2c1e-1d2a-4c3b-9e8f-123456789abc";
+const TOKEN_PATH: &str = "/common/oauth2/v2.0/token";
+
+fn config(server: &MockServer) -> AuthConfig {
+    let mut config = AuthConfig::new(CLIENT_ID, None).unwrap();
+    config.login_base = Url::parse(&server.uri()).unwrap();
+    config.graph_base = Url::parse(&format!("{}/v1.0/", server.uri())).unwrap();
+    config
+}
+
+fn token_json(access: &str, refresh: &str) -> serde_json::Value {
+    serde_json::json!({
+        "token_type": "Bearer",
+        "scope": config::SCOPES,
+        "expires_in": 3600,
+        "access_token": access,
+        "refresh_token": refresh,
+    })
+}
+
+/// Was der nachgebaute Browser auf der Anmeldeseite gesehen hat.
+#[derive(Default, Debug)]
+struct Seen {
+    params: Vec<(String, String)>,
+}
+
+impl Seen {
+    fn get(&self, key: &str) -> &str {
+        self.params
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+            .unwrap_or_else(|| panic!("Parameter {key} fehlt"))
+    }
+}
+
+/// Browser, der sofort mit `reply` (z. B. `code=abc`) zurückleitet.
+fn browser(
+    reply: &'static str,
+    seen: Arc<Mutex<Seen>>,
+) -> impl FnOnce(&str) -> Result<(), AuthError> {
+    move |authorize_url: &str| {
+        let url = Url::parse(authorize_url).unwrap();
+        assert_eq!(url.path(), "/common/oauth2/v2.0/authorize");
+        let params: Vec<(String, String)> = url.query_pairs().into_owned().collect();
+        let state = params.iter().find(|(k, _)| k == "state").unwrap().1.clone();
+        let redirect = params
+            .iter()
+            .find(|(k, _)| k == "redirect_uri")
+            .unwrap()
+            .1
+            .replace("localhost", "127.0.0.1");
+        seen.lock().unwrap().params = params;
+        tokio::spawn(async move {
+            http_client()
+                .get(format!("{redirect}/?{reply}&state={state}"))
+                .send()
+                .await
+                .unwrap();
+        });
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn sign_in_completes_pkce_flow_and_stores_refresh_token() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(TOKEN_PATH))
+        .and(body_string_contains("grant_type=authorization_code"))
+        .and(body_string_contains("code=code-123"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(token_json("at-1", "rt-1")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me"))
+        .and(header("authorization", "Bearer at-1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "user-1",
+            "displayName": "Alex Neumann",
+            "mail": null,
+            "userPrincipalName": "alex.neumann@outlook.com",
+        })))
+        .mount(&server)
+        .await;
+
+    let store = Arc::new(MemoryStore::default());
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let (account, session) = sign_in(
+        &config(&server),
+        &http_client(),
+        store.clone(),
+        browser("code=code-123", seen.clone()),
+        Duration::from_secs(10),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(account.id, "user-1");
+    assert_eq!(
+        account.email, "alex.neumann@outlook.com",
+        "ohne mail gilt der UPN"
+    );
+    assert_eq!(store.load("user-1").unwrap().as_deref(), Some("rt-1"));
+    assert_eq!(session.access_token().await.unwrap(), "at-1");
+
+    // Anmeldeseite: richtige Parameter, PKCE mit S256.
+    let seen = std::mem::take(&mut *seen.lock().unwrap());
+    assert_eq!(seen.get("client_id"), CLIENT_ID);
+    assert_eq!(seen.get("response_type"), "code");
+    assert_eq!(seen.get("code_challenge_method"), "S256");
+    assert!(seen.get("scope").contains("offline_access"));
+    assert!(seen.get("redirect_uri").starts_with("http://localhost:"));
+
+    // Token-Anfrage: Verifier passt zur Challenge, Redirect stimmt überein.
+    let requests = server.received_requests().await.unwrap();
+    let token_request = requests
+        .iter()
+        .find(|r| r.url.path() == TOKEN_PATH)
+        .unwrap();
+    let form: Vec<(String, String)> = url::form_urlencoded::parse(&token_request.body)
+        .into_owned()
+        .collect();
+    let field = |k: &str| form.iter().find(|(key, _)| key == k).unwrap().1.clone();
+    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(field("code_verifier").as_bytes()));
+    assert_eq!(challenge, seen.get("code_challenge"));
+    assert_eq!(field("redirect_uri"), seen.get("redirect_uri"));
+    assert_eq!(field("client_id"), CLIENT_ID);
+    assert!(
+        token_request.headers.get("origin").is_none(),
+        "Desktop-Clients dürfen kein Origin senden"
+    );
+}
+
+#[tokio::test]
+async fn sign_in_reports_denial_and_stores_nothing() {
+    let server = MockServer::start().await;
+    let store = Arc::new(MemoryStore::default());
+    let result = sign_in(
+        &config(&server),
+        &http_client(),
+        store.clone(),
+        browser(
+            "error=access_denied&error_description=The%20user%20cancelled",
+            Arc::default(),
+        ),
+        Duration::from_secs(10),
+    )
+    .await;
+
+    match result {
+        Err(AuthError::Denied { error, .. }) => assert_eq!(error, "access_denied"),
+        Err(other) => panic!("erwartet Denied, war {other:?}"),
+        Ok(_) => panic!("erwartet Denied, war erfolgreich"),
+    }
+    assert!(store.0.lock().unwrap().is_empty());
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn sign_in_fails_cleanly_when_browser_cannot_open() {
+    let server = MockServer::start().await;
+    let result = sign_in(
+        &config(&server),
+        &http_client(),
+        Arc::new(MemoryStore::default()),
+        |_: &str| Err(AuthError::Browser("kein Browser".into())),
+        Duration::from_secs(10),
+    )
+    .await;
+    assert!(matches!(result, Err(AuthError::Browser(_))));
+}
+
+fn restored(
+    server: &MockServer,
+    refresh_token: Option<&str>,
+) -> (Session<MemoryStore>, Arc<MemoryStore>) {
+    let store = Arc::new(MemoryStore::default());
+    if let Some(token) = refresh_token {
+        store.save("user-1", token).unwrap();
+    }
+    let session = Session::restore(
+        config(server),
+        http_client(),
+        store.clone(),
+        "user-1".into(),
+    );
+    (session, store)
+}
+
+#[tokio::test]
+async fn restored_session_refreshes_once_and_keeps_rotated_token() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(TOKEN_PATH))
+        .and(body_string_contains("grant_type=refresh_token"))
+        .and(body_string_contains("refresh_token=rt-alt"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(token_json("at-2", "rt-neu")))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let (session, store) = restored(&server, Some("rt-alt"));
+    assert_eq!(session.access_token().await.unwrap(), "at-2");
+    assert_eq!(
+        session.access_token().await.unwrap(),
+        "at-2",
+        "aus dem Speicher"
+    );
+    assert_eq!(store.load("user-1").unwrap().as_deref(), Some("rt-neu"));
+}
+
+#[tokio::test]
+async fn rejected_token_is_refreshed_again() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(TOKEN_PATH))
+        .respond_with(ResponseTemplate::new(200).set_body_json(token_json("at-2", "rt-2")))
+        .expect(2)
+        .mount(&server)
+        .await;
+
+    let (session, _) = restored(&server, Some("rt-1"));
+    let token = session.access_token().await.unwrap();
+    session.invalidate("anderes-token").await;
+    assert_eq!(
+        session.access_token().await.unwrap(),
+        token,
+        "fremdes Token ändert nichts"
+    );
+    session.invalidate(&token).await;
+    session.access_token().await.unwrap();
+}
+
+#[tokio::test]
+async fn expired_refresh_token_requires_new_sign_in() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(TOKEN_PATH))
+        .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({
+            "error": "invalid_grant",
+            "error_description": "AADSTS70008: The refresh token has expired.\r\nTrace ID: 1\r\nCorrelation ID: 2",
+        })))
+        .mount(&server)
+        .await;
+
+    let (session, _) = restored(&server, Some("rt-alt"));
+    assert!(matches!(
+        session.access_token().await,
+        Err(AuthError::ReauthRequired)
+    ));
+}
+
+#[tokio::test]
+async fn missing_refresh_token_requires_new_sign_in() {
+    let server = MockServer::start().await;
+    let (session, _) = restored(&server, None);
+    assert!(matches!(
+        session.access_token().await,
+        Err(AuthError::ReauthRequired)
+    ));
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn forget_removes_refresh_token() {
+    let server = MockServer::start().await;
+    let (session, store) = restored(&server, Some("rt-1"));
+    session.forget().await.unwrap();
+    assert_eq!(store.load("user-1").unwrap(), None);
+}
+
+#[tokio::test]
+async fn other_token_errors_keep_their_description() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(TOKEN_PATH))
+        .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({
+            "error": "invalid_scope",
+            "error_description": "AADSTS70011: The provided value for scope is not valid.\r\nTrace ID: 1",
+        })))
+        .mount(&server)
+        .await;
+
+    let (session, _) = restored(&server, Some("rt-1"));
+    match session.access_token().await {
+        Err(AuthError::Denied { error, description }) => {
+            assert_eq!(error, "invalid_scope");
+            assert_eq!(
+                description,
+                "AADSTS70011: The provided value for scope is not valid."
+            );
+        }
+        other => panic!("erwartet Denied, war {:?}", other.map(|_| ())),
+    }
+}

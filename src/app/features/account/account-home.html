@@ -1,0 +1,103 @@
+<header>
+  <h1>Daylane</h1>
+  @if (store.account(); as account) {
+    <p class="who">
+      {{ account.displayName ?? account.email }}
+      @if (account.displayName) {
+        <span class="muted">{{ account.email }}</span>
+      }
+    </p>
+    <button
+      type="button"
+      (click)="store.signOut()"
+      [disabled]="store.busy() !== 'idle'"
+    >
+      Abmelden
+    </button>
+  }
+</header>
+
+@if (store.error(); as error) {
+  <div class="notice error" role="alert">
+    <p>{{ errorText(error) }}</p>
+    @if (error.kind === "reauthRequired") {
+      <button type="button" (click)="store.signIn()">Erneut anmelden</button>
+    }
+    <button type="button" class="quiet" (click)="store.dismissError()">
+      Schließen
+    </button>
+  </div>
+}
+
+@if (store.status.hasValue()) {
+  @let status = store.status.value();
+  @if (!status.configured) {
+    <section class="card">
+      <h2>Client-ID fehlt</h2>
+      <p>
+        Daylane braucht die Client-ID einer App-Registrierung in Microsoft
+        Entra. Trage sie in diese Datei ein und starte Daylane neu:
+      </p>
+      <code class="path">{{ status.configPath }}</code>
+      <pre>{{ configExample }}</pre>
+      <p class="muted">
+        Alternativ über die Umgebungsvariablen <code>DAYLANE_CLIENT_ID</code>
+        und <code>DAYLANE_TENANT</code>.
+      </p>
+      @if (status.problem) {
+        <p class="muted">Grund: {{ status.problem }}</p>
+      }
+    </section>
+  } @else if (!status.account) {
+    <section class="card">
+      <h2>Anmelden</h2>
+      @if (store.busy() === "signingIn") {
+        <p>
+          Im Browser hat sich die Anmeldeseite von Microsoft geöffnet. Nach der
+          Anmeldung geht es hier automatisch weiter.
+        </p>
+        <button type="button" (click)="store.cancelSignIn()">Abbrechen</button>
+      } @else {
+        <p>Melde dich mit deinem Microsoft-Konto an.</p>
+        <button
+          type="button"
+          class="primary"
+          (click)="store.signIn()"
+          [disabled]="status.problem !== null"
+        >
+          Mit Microsoft anmelden
+        </button>
+        @if (status.problem) {
+          <p class="muted">{{ status.problem }}</p>
+        }
+      }
+    </section>
+  } @else {
+    <section class="inbox">
+      <div class="toolbar">
+        <h2>Posteingang</h2>
+        <button
+          type="button"
+          class="primary"
+          (click)="store.syncInbox()"
+          [disabled]="store.busy() !== 'idle'"
+        >
+          {{ store.busy() === "syncing" ? "Wird abgerufen …" : "Abrufen" }}
+        </button>
+        @if (store.lastSync(); as sync) {
+          <span class="muted" role="status">
+            {{ sync.messagesChanged }} Änderungen an Mails,
+            {{ sync.foldersChanged }} an Ordnern
+          </span>
+        }
+      </div>
+      @if (store.inbox.hasValue()) {
+        <app-inbox-list [messages]="store.inbox.value()" />
+      } @else if (store.inbox.error()) {
+        <p class="muted">Posteingang konnte nicht gelesen werden.</p>
+      }
+    </section>
+  }
+} @else if (store.status.error()) {
+  <p class="notice error" role="alert">Status konnte nicht gelesen werden.</p>
+}

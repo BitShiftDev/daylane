@@ -10,7 +10,7 @@ use std::path::Path;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions};
 use sqlx::{Row, SqliteConnection};
 
-use crate::model::{MailFolder, Message, Recipient};
+use crate::model::{Account, MailFolder, Message, Recipient};
 
 pub type Db = SqlitePool;
 
@@ -75,6 +75,35 @@ pub async fn upsert_account(
     .bind(display_name)
     .execute(db)
     .await?;
+    Ok(())
+}
+
+/// Das angemeldete Konto. Version 1.0 kennt genau eins.
+pub async fn current_account(db: &Db) -> sqlx::Result<Option<Account>> {
+    let row = sqlx::query("SELECT id, email, display_name FROM account ORDER BY rowid LIMIT 1")
+        .fetch_optional(db)
+        .await?;
+    row.map(|r| {
+        Ok(Account {
+            id: r.try_get("id")?,
+            email: r.try_get("email")?,
+            display_name: r.try_get("display_name")?,
+        })
+    })
+    .transpose()
+}
+
+/// Entfernt ein Konto samt aller Daten (über `ON DELETE CASCADE`) und
+/// überschreibt die frei gewordenen Seiten, damit nichts in der Datei zurückbleibt.
+pub async fn remove_account(db: &Db, id: &str) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM account WHERE id = ?")
+        .bind(id)
+        .execute(db)
+        .await?;
+    sqlx::query("VACUUM").execute(db).await?;
+    sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+        .execute(db)
+        .await?;
     Ok(())
 }
 
@@ -213,6 +242,48 @@ pub async fn list_folders(db: &Db, account_id: &str) -> sqlx::Result<Vec<MailFol
             })
         })
         .collect()
+}
+
+/// Weist einem Ordner eine Standardrolle wie `inbox` zu; ein bisheriger
+/// Träger dieser Rolle verliert sie. Der Ordner muss schon abgeglichen sein.
+pub async fn set_well_known_folder(
+    db: &Db,
+    account_id: &str,
+    name: &str,
+    folder_id: &str,
+) -> sqlx::Result<bool> {
+    let mut tx = db.begin().await?;
+    sqlx::query(
+        "UPDATE mail_folder SET well_known_name = NULL
+         WHERE account_id = ? AND well_known_name = ? AND id <> ?",
+    )
+    .bind(account_id)
+    .bind(name)
+    .bind(folder_id)
+    .execute(&mut *tx)
+    .await?;
+    let updated =
+        sqlx::query("UPDATE mail_folder SET well_known_name = ? WHERE account_id = ? AND id = ?")
+            .bind(name)
+            .bind(account_id)
+            .bind(folder_id)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+    tx.commit().await?;
+    Ok(updated == 1)
+}
+
+pub async fn well_known_folder(
+    db: &Db,
+    account_id: &str,
+    name: &str,
+) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT id FROM mail_folder WHERE account_id = ? AND well_known_name = ?")
+        .bind(account_id)
+        .bind(name)
+        .fetch_optional(db)
+        .await
 }
 
 // ---------- Mails ----------
@@ -367,4 +438,88 @@ fn from_json<T: serde::de::DeserializeOwned>(value: Option<String>) -> sqlx::Res
     value
         .map(|s| serde_json::from_str(&s).map_err(|e| sqlx::Error::Decode(Box::new(e))))
         .transpose()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn with_folders() -> Db {
+        let db = open_in_memory().await;
+        upsert_account(&db, "acc-1", "alex@example.org", Some("Alex"))
+            .await
+            .unwrap();
+        let mut conn = db.acquire().await.unwrap();
+        for id in ["f-1", "f-2"] {
+            let folder = MailFolder {
+                id: id.into(),
+                ..MailFolder::default()
+            };
+            upsert_folder(&mut conn, "acc-1", &folder).await.unwrap();
+        }
+        drop(conn);
+        db
+    }
+
+    #[tokio::test]
+    async fn well_known_role_moves_between_folders() {
+        let db = with_folders().await;
+        assert!(
+            set_well_known_folder(&db, "acc-1", "inbox", "f-1")
+                .await
+                .unwrap()
+        );
+        assert!(
+            set_well_known_folder(&db, "acc-1", "inbox", "f-2")
+                .await
+                .unwrap()
+        );
+        assert_eq!(
+            well_known_folder(&db, "acc-1", "inbox")
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("f-2")
+        );
+        assert!(
+            !set_well_known_folder(&db, "acc-1", "inbox", "fehlt")
+                .await
+                .unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn well_known_role_survives_delta_upsert() {
+        let db = with_folders().await;
+        set_well_known_folder(&db, "acc-1", "inbox", "f-1")
+            .await
+            .unwrap();
+        let changed = MailFolder {
+            id: "f-1".into(),
+            unread_count: Some(3),
+            ..MailFolder::default()
+        };
+        upsert_folder(&mut db.acquire().await.unwrap(), "acc-1", &changed)
+            .await
+            .unwrap();
+        assert_eq!(
+            well_known_folder(&db, "acc-1", "inbox")
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("f-1")
+        );
+    }
+
+    #[tokio::test]
+    async fn removing_account_deletes_all_its_data() {
+        let db = with_folders().await;
+        assert_eq!(
+            current_account(&db).await.unwrap().unwrap().email,
+            "alex@example.org"
+        );
+        remove_account(&db, "acc-1").await.unwrap();
+        assert_eq!(current_account(&db).await.unwrap(), None);
+        assert!(list_folders(&db, "acc-1").await.unwrap().is_empty());
+    }
 }

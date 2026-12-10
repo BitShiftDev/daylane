@@ -5,10 +5,53 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
+
+  --text: light-dark(#1c1d21, #e7e8ec);
+  --bg: light-dark(#ffffff, #18191d);
+  --surface: light-dark(#f2f3f6, #24262c);
+  --line: light-dark(#dcdee4, #34363d);
+  --muted: light-dark(#5d616c, #a2a6b0);
+  --accent: light-dark(#2453c7, #7ea2ff);
+  --accent-fg: light-dark(#ffffff, #10131a);
+  --error-bg: light-dark(#fde8e8, #3a1d1f);
+  --error-fg: light-dark(#8a1c1c, #ffb4b4);
 }
 
 html,
 body {
   height: 100%;
   margin: 0;
+  color: var(--text);
+  background: var(--bg);
+}
+
+button {
+  font: inherit;
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: inherit;
+  cursor: pointer;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+
+button.quiet {
+  background: transparent;
+  border-color: transparent;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }

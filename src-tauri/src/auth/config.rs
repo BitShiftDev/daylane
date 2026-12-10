@@ -1,0 +1,205 @@
+//! Einstellungen für die Anmeldung: Client-ID und Tenant der App-Registrierung.
+//!
+//! Beides ist bewusst nicht fest eingebaut. Für die Entwicklung genügt eine eigene
+//! Registrierung für „beliebige Entra-Tenants und private Konten“; später kann die
+//! Firmen-IT diese per Admin-Zustimmung freigeben oder eine eigene eintragen.
+//!
+//! Quelle, in dieser Reihenfolge:
+//! 1. Umgebungsvariablen `DAYLANE_CLIENT_ID` und `DAYLANE_TENANT`
+//! 2. `config.json` im Konfigurationsordner der App:
+//!    `{ "clientId": "…", "tenant": "common" }`
+
+use std::path::Path;
+
+use serde::Deserialize;
+use url::Url;
+
+pub const CONFIG_FILE: &str = "config.json";
+const DEFAULT_TENANT: &str = "common";
+const LOGIN_HOST: &str = "https://login.microsoftonline.com";
+const GRAPH_BASE: &str = "https://graph.microsoft.com/v1.0/";
+
+/// Berechtigungen laut Projektplan. Ohne Präfix gelten sie für Microsoft Graph.
+pub const SCOPES: &str =
+    "offline_access User.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite Contacts.ReadWrite";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthConfig {
+    pub client_id: String,
+    pub tenant: String,
+    /// Anmeldeserver ohne Tenant. Nur Tests setzen hier etwas anderes ein.
+    pub login_base: Url,
+    /// Graph-Basisadresse mit abschließendem `/`. Nur Tests setzen hier etwas anderes ein.
+    pub graph_base: Url,
+}
+
+#[derive(Debug, Clone, thiserror::Error, PartialEq, Eq)]
+pub enum ConfigError {
+    #[error("Keine Client-ID eingerichtet")]
+    Missing,
+    #[error("Konfigurationsdatei nicht lesbar: {0}")]
+    Unreadable(String),
+    #[error("Client-ID ist keine GUID: {0}")]
+    InvalidClientId(String),
+    #[error("Tenant ungültig: {0}")]
+    InvalidTenant(String),
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct FileConfig {
+    client_id: Option<String>,
+    tenant: Option<String>,
+}
+
+impl AuthConfig {
+    pub fn new(client_id: &str, tenant: Option<&str>) -> Result<Self, ConfigError> {
+        let client_id = client_id.trim();
+        if !is_guid(client_id) {
+            return Err(ConfigError::InvalidClientId(client_id.to_owned()));
+        }
+        let tenant = tenant.map(str::trim).filter(|t| !t.is_empty());
+        let tenant = tenant.unwrap_or(DEFAULT_TENANT);
+        if !is_valid_tenant(tenant) {
+            return Err(ConfigError::InvalidTenant(tenant.to_owned()));
+        }
+        Ok(Self {
+            client_id: client_id.to_ascii_lowercase(),
+            tenant: tenant.to_owned(),
+            login_base: Url::parse(LOGIN_HOST).expect("feste Adresse"),
+            graph_base: Url::parse(GRAPH_BASE).expect("feste Adresse"),
+        })
+    }
+
+    /// Liest die Einstellungen aus Umgebung und `config.json` in `config_dir`.
+    pub fn load(config_dir: &Path) -> Result<Self, ConfigError> {
+        let file = match std::fs::read_to_string(config_dir.join(CONFIG_FILE)) {
+            Ok(text) => serde_json::from_str::<FileConfig>(&text)
+                .map_err(|e| ConfigError::Unreadable(e.to_string()))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => FileConfig::default(),
+            Err(e) => return Err(ConfigError::Unreadable(e.to_string())),
+        };
+        let env = |name| {
+            std::env::var(name)
+                .ok()
+                .filter(|v: &String| !v.trim().is_empty())
+        };
+        let client_id = env("DAYLANE_CLIENT_ID")
+            .or(file.client_id)
+            .ok_or(ConfigError::Missing)?;
+        let tenant = env("DAYLANE_TENANT").or(file.tenant);
+        Self::new(&client_id, tenant.as_deref())
+    }
+
+    pub fn authorize_endpoint(&self) -> Url {
+        self.endpoint("authorize")
+    }
+
+    pub fn token_endpoint(&self) -> Url {
+        self.endpoint("token")
+    }
+
+    fn endpoint(&self, name: &str) -> Url {
+        let mut url = self.login_base.clone();
+        url.path_segments_mut()
+            .expect("Anmeldeserver ist eine http(s)-Adresse")
+            .pop_if_empty()
+            .extend([self.tenant.as_str(), "oauth2", "v2.0", name]);
+        url
+    }
+}
+
+fn is_guid(s: &str) -> bool {
+    let groups: Vec<&str> = s.split('-').collect();
+    groups.len() == 5
+        && groups
+            .iter()
+            .zip([8, 4, 4, 4, 12])
+            .all(|(g, len)| g.len() == len && g.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// `common`, `organizations`, `consumers`, eine Tenant-GUID oder ein Domainname.
+/// Nur Zeichen, die in einem Pfadsegment nichts anrichten können.
+fn is_valid_tenant(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 253
+        && !s.starts_with(['.', '-'])
+        && !s.contains("..")
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ID: &str = "0b6f2c1e-1d2a-4c3b-9e8f-123456789abc";
+
+    #[test]
+    fn defaults_to_common_tenant() {
+        let config = AuthConfig::new(ID, None).unwrap();
+        assert_eq!(config.tenant, "common");
+        assert_eq!(
+            config.authorize_endpoint().as_str(),
+            "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
+        );
+        assert_eq!(
+            config.token_endpoint().as_str(),
+            "https://login.microsoftonline.com/common/oauth2/v2.0/token"
+        );
+    }
+
+    #[test]
+    fn accepts_tenant_guid_and_domain() {
+        for tenant in ["organizations", ID, "contoso.onmicrosoft.com"] {
+            assert_eq!(AuthConfig::new(ID, Some(tenant)).unwrap().tenant, tenant);
+        }
+    }
+
+    #[test]
+    fn rejects_bad_values() {
+        assert!(matches!(
+            AuthConfig::new("meine-app", None),
+            Err(ConfigError::InvalidClientId(_))
+        ));
+        for tenant in ["../evil", "a/b", "x?y=1", "a b", ".."] {
+            assert!(
+                matches!(
+                    AuthConfig::new(ID, Some(tenant)),
+                    Err(ConfigError::InvalidTenant(_))
+                ),
+                "{tenant} hätte abgelehnt werden müssen"
+            );
+        }
+    }
+
+    #[test]
+    fn reads_file_and_reports_missing_id() {
+        let dir = std::env::temp_dir().join(format!("daylane-config-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(CONFIG_FILE);
+
+        // Umgebungsvariablen haben Vorrang; der Test gilt nur, wenn sie nicht gesetzt sind.
+        if std::env::var_os("DAYLANE_CLIENT_ID").is_none() {
+            assert_eq!(AuthConfig::load(&dir), Err(ConfigError::Missing));
+
+            std::fs::write(
+                &path,
+                format!(r#"{{"clientId": "{ID}", "tenant": "consumers"}}"#),
+            )
+            .unwrap();
+            let config = AuthConfig::load(&dir).unwrap();
+            assert_eq!(
+                (config.client_id.as_str(), config.tenant.as_str()),
+                (ID, "consumers")
+            );
+
+            std::fs::write(&path, r#"{"clientID": "x"}"#).unwrap();
+            assert!(matches!(
+                AuthConfig::load(&dir),
+                Err(ConfigError::Unreadable(_))
+            ));
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
