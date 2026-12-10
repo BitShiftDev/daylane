@@ -34,8 +34,16 @@ im Speicher. Abmelden löscht beides und alle Daten des Kontos aus der Datenbank
 cd src-tauri && cargo test
 ```
 
-Anmeldung und Graph-Client werden gegen nachgebaute Server (wiremock) getestet,
-Sync und Parser gegen die Testdaten in `src-tauri/fixtures/graph`.
+```bash
+npm test -- --watch=false
+```
+
+Rust: Anmeldung und Graph-Client werden gegen nachgebaute Server (wiremock)
+getestet, Sync und Parser gegen die Testdaten in `src-tauri/fixtures/graph`.
+
+Angular: Vitest mit jsdom und Angular Testing Library, Testdateien als
+`*.spec.ts` neben dem Quelltext. Die Rust-Kommandos ersetzt
+`src/app/testing/mock-commands.ts` über `mockIPC` von Tauri.
 
 ## Aufbau
 
