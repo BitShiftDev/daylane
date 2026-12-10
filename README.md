@@ -84,3 +84,15 @@ Angular: Vitest mit jsdom und Angular Testing Library, Testdateien als
 - `src-tauri/src/{auth,graph,sync,db,commands}`: Rust-Kern (Anmeldung, Graph-Client, Sync, SQLite, Tauri-Kommandos)
 
 Projektplan und Mockup liegen in `docs/`.
+
+## Lizenz
+
+Daylane ist freie Software: Du kannst es unter den Bedingungen der GNU General
+Public License, wie von der Free Software Foundation veröffentlicht, weitergeben
+und/oder verändern, entweder gemäß Version 3 der Lizenz oder (nach deiner Wahl)
+jeder späteren Version (`GPL-3.0-or-later`).
+
+Daylane wird in der Hoffnung verbreitet, dass es nützlich ist, aber OHNE JEDE
+GEWÄHRLEISTUNG, sogar ohne die implizite Gewährleistung der MARKTREIFE oder der
+EIGNUNG FÜR EINEN BESTIMMTEN ZWECK. Den vollständigen Lizenztext enthält
+[`LICENSE`](LICENSE).
