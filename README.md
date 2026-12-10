@@ -28,6 +28,27 @@ Vorrang vor der Datei. Ohne Client-ID startet die App und zeigt diesen Hinweis.
 Das Refresh-Token liegt im Schlüsselbund (Secret Service), das Access-Token nur
 im Speicher. Abmelden löscht beides und alle Daten des Kontos aus der Datenbank.
 
+## Abruf und Anzeige
+
+Solange die App läuft, fragt sie Ordner und Posteingang jede Minute ab; neue
+Mails erscheinen ohne Klick. Die Texte der 50 neuesten Mails im Posteingang
+werden danach vorab gespeichert und sind offline lesbar, alle anderen werden
+beim Öffnen geholt und ebenfalls gespeichert.
+
+Mail-HTML ist fremder Inhalt und wird dreifach abgesichert:
+
+- DOMPurify entfernt Skripte, Ereignis-Attribute, Formulare, Frames und
+  alles, was nachlädt (`src/app/features/mail/mail-html.ts`).
+- Angezeigt wird in einem iframe mit `sandbox="allow-same-origin"`, also ohne
+  Skripte, Formulare, Popups und Navigation. `allow-same-origin` dient nur dazu,
+  Klicks auf Links abzufangen.
+- Das Mail-Dokument hat eine eigene Content Security Policy
+  (`default-src 'none'`). Externe Bilder lädt es erst nach Klick auf
+  „Bilder laden“, und nur über https.
+
+Links öffnet das Kommando `open_link` im Systembrowser, aber nur für `http`,
+`https` und `mailto`.
+
 ## Tests
 
 ```bash
@@ -42,8 +63,9 @@ Rust: Anmeldung und Graph-Client werden gegen nachgebaute Server (wiremock)
 getestet, Sync und Parser gegen die Testdaten in `src-tauri/fixtures/graph`.
 
 Angular: Vitest mit jsdom und Angular Testing Library, Testdateien als
-`*.spec.ts` neben dem Quelltext. Die Rust-Kommandos ersetzt
+`*.spec.ts` neben dem Quelltext. Die Rust-Kommandos und ihre Ereignisse ersetzt
 `src/app/testing/mock-commands.ts` über `mockIPC` von Tauri.
+`mail-html.spec.ts` enthält die Sammlung bösartiger und kaputter Mails.
 
 ## Aufbau
 

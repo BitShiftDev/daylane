@@ -6,7 +6,7 @@ use std::future::{Future, ready};
 use std::sync::Mutex;
 
 use super::{Provider, ProviderError, json};
-use crate::model::{MailFolder, Message, Page};
+use crate::model::{MailFolder, Message, MessageBody, Page};
 
 pub enum Step {
     /// Graph-JSON einer Delta-Seite.
@@ -18,6 +18,8 @@ pub enum Step {
 pub struct ScriptedProvider {
     folders: Mutex<VecDeque<Step>>,
     messages: Mutex<HashMap<String, VecDeque<Step>>>,
+    /// Texte je Mail; eine Mail ohne Eintrag gibt es beim Anbieter nicht.
+    bodies: Mutex<HashMap<String, VecDeque<Step>>>,
     /// Standardordner (`inbox` usw.) und ihre IDs; fehlende gibt es nicht.
     roles: Mutex<HashMap<String, String>>,
     /// (Bestand, Cursor) jeder Anfrage in Aufrufreihenfolge.
@@ -35,6 +37,17 @@ impl ScriptedProvider {
             .lock()
             .unwrap()
             .entry(folder_id.to_owned())
+            .or_default()
+            .extend(steps);
+        self
+    }
+
+    /// Antworten auf Abfragen des Texts einer Mail, der Reihe nach.
+    pub fn body(&self, message_id: &str, steps: impl IntoIterator<Item = Step>) -> &Self {
+        self.bodies
+            .lock()
+            .unwrap()
+            .entry(message_id.to_owned())
             .or_default()
             .extend(steps);
         self
@@ -108,5 +121,23 @@ impl Provider for ScriptedProvider {
         name: &str,
     ) -> impl Future<Output = Result<Option<String>, ProviderError>> + Send {
         ready(Ok(self.roles.lock().unwrap().get(name).cloned()))
+    }
+
+    fn message_body(
+        &self,
+        message_id: &str,
+    ) -> impl Future<Output = Result<Option<MessageBody>, ProviderError>> + Send {
+        self.record(format!("body:{message_id}"), None);
+        let step = self
+            .bodies
+            .lock()
+            .unwrap()
+            .get_mut(message_id)
+            .and_then(VecDeque::pop_front);
+        ready(match step {
+            None => Ok(None),
+            Some(Step::Page(body)) => json::parse_message_body(body).map(Some),
+            Some(Step::Fail(err)) => Err(err),
+        })
     }
 }

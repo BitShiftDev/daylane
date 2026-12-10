@@ -4,7 +4,7 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
-use wiremock::matchers::{header, method, path, query_param};
+use wiremock::matchers::{header, headers, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
@@ -263,4 +263,40 @@ async fn missing_well_known_folder_is_none() {
         .await
         .unwrap();
     assert_eq!(id, None);
+}
+
+#[tokio::test]
+async fn fetches_message_body_with_select() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/messages/msg-1"))
+        .and(query_param("$select", "body"))
+        .and(headers(
+            "Prefer",
+            vec![r#"IdType="ImmutableId""#, "odata.maxpagesize=50"],
+        ))
+        .respond_with(fixture(&server, "body_msg1_html"))
+        .mount(&server)
+        .await;
+    let body = client(&server, &["t"])
+        .message_body("msg-1")
+        .await
+        .unwrap()
+        .expect("Text vorhanden");
+    assert_eq!(body.content_type, crate::model::BodyType::Html);
+    assert!(body.content.contains("<script>"), "kommt unbereinigt an");
+}
+
+#[tokio::test]
+async fn missing_message_body_is_none() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/messages/weg"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({
+            "error": { "code": "ErrorItemNotFound", "message": "The specified object was not found in the store." }
+        })))
+        .mount(&server)
+        .await;
+    let body = client(&server, &["t"]).message_body("weg").await.unwrap();
+    assert_eq!(body, None);
 }

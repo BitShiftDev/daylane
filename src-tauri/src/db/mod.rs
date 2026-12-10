@@ -10,7 +10,7 @@ use std::path::Path;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions};
 use sqlx::{Row, SqliteConnection};
 
-use crate::model::{Account, MailFolder, Message, Recipient};
+use crate::model::{Account, BodyType, MailFolder, Message, MessageBody, Recipient};
 
 pub type Db = SqlitePool;
 
@@ -343,6 +343,16 @@ pub async fn well_known_folder(
 
 // ---------- Mails ----------
 
+/// Spalten, die `message_from_row` liest; als Makro, weil sqlx statische
+/// SQL-Texte verlangt.
+macro_rules! message_columns {
+    () => {
+        "id, folder_id, conversation_id, internet_message_id, subject, body_preview,
+         from_name, from_address, to_recipients, cc_recipients, received_at, sent_at,
+         is_read, is_draft, has_attachments, importance, flag_status, categories"
+    };
+}
+
 /// Legt eine Mail an oder aktualisiert sie. Nicht gelieferte Felder behalten
 /// ihren bisherigen Wert; der Ordner wird immer übernommen.
 pub async fn upsert_message(
@@ -397,6 +407,16 @@ pub async fn upsert_message(
     .bind(to_json(&message.categories))
     .execute(&mut *conn)
     .await?;
+    // Nur Entwürfe ändern ihren Text. Jede Änderungsmeldung zu einem Entwurf
+    // verwirft daher den gespeicherten Text; er wird beim Öffnen neu geholt.
+    sqlx::query(
+        "DELETE FROM message_body WHERE account_id = ?1 AND message_id = ?2
+           AND EXISTS (SELECT 1 FROM message WHERE account_id = ?1 AND id = ?2 AND is_draft = 1)",
+    )
+    .bind(account_id)
+    .bind(&message.id)
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 
@@ -441,46 +461,148 @@ pub async fn list_messages(
     folder_id: &str,
     limit: i64,
 ) -> sqlx::Result<Vec<Message>> {
-    let rows = sqlx::query(
-        "SELECT id, folder_id, conversation_id, internet_message_id, subject, body_preview,
-                from_name, from_address, to_recipients, cc_recipients, received_at, sent_at,
-                is_read, is_draft, has_attachments, importance, flag_status, categories
-         FROM message WHERE account_id = ? AND folder_id = ?
-         ORDER BY received_at DESC LIMIT ?",
-    )
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        message_columns!(),
+        " FROM message WHERE account_id = ? AND folder_id = ?
+         ORDER BY received_at DESC LIMIT ?"
+    ))
     .bind(account_id)
     .bind(folder_id)
     .bind(limit)
     .fetch_all(db)
     .await?;
-    rows.iter()
-        .map(|r| {
-            let from_name: Option<String> = r.try_get("from_name")?;
-            let from_address: Option<String> = r.try_get("from_address")?;
-            Ok(Message {
-                id: r.try_get("id")?,
-                folder_id: r.try_get("folder_id")?,
-                conversation_id: r.try_get("conversation_id")?,
-                internet_message_id: r.try_get("internet_message_id")?,
-                subject: r.try_get("subject")?,
-                body_preview: r.try_get("body_preview")?,
-                from: (from_name.is_some() || from_address.is_some()).then_some(Recipient {
-                    name: from_name,
-                    address: from_address,
-                }),
-                to_recipients: from_json(r.try_get("to_recipients")?)?,
-                cc_recipients: from_json(r.try_get("cc_recipients")?)?,
-                received_at: r.try_get("received_at")?,
-                sent_at: r.try_get("sent_at")?,
-                is_read: r.try_get("is_read")?,
-                is_draft: r.try_get("is_draft")?,
-                has_attachments: r.try_get("has_attachments")?,
-                importance: r.try_get("importance")?,
-                flag_status: r.try_get("flag_status")?,
-                categories: from_json(r.try_get("categories")?)?,
-            })
-        })
-        .collect()
+    rows.iter().map(message_from_row).collect()
+}
+
+/// Eine Mail, gleich in welchem Ordner.
+pub async fn get_message(
+    db: &Db,
+    account_id: &str,
+    message_id: &str,
+) -> sqlx::Result<Option<Message>> {
+    let row = sqlx::query(concat!(
+        "SELECT ",
+        message_columns!(),
+        " FROM message WHERE account_id = ? AND id = ?"
+    ))
+    .bind(account_id)
+    .bind(message_id)
+    .fetch_optional(db)
+    .await?;
+    row.as_ref().map(message_from_row).transpose()
+}
+
+/// Löscht eine Mail unabhängig vom Ordner, etwa wenn der Anbieter sie nicht mehr kennt.
+pub async fn delete_message(db: &Db, account_id: &str, message_id: &str) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM message WHERE account_id = ? AND id = ?")
+        .bind(account_id)
+        .bind(message_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+fn message_from_row(r: &sqlx::sqlite::SqliteRow) -> sqlx::Result<Message> {
+    let from_name: Option<String> = r.try_get("from_name")?;
+    let from_address: Option<String> = r.try_get("from_address")?;
+    Ok(Message {
+        id: r.try_get("id")?,
+        folder_id: r.try_get("folder_id")?,
+        conversation_id: r.try_get("conversation_id")?,
+        internet_message_id: r.try_get("internet_message_id")?,
+        subject: r.try_get("subject")?,
+        body_preview: r.try_get("body_preview")?,
+        from: (from_name.is_some() || from_address.is_some()).then_some(Recipient {
+            name: from_name,
+            address: from_address,
+        }),
+        to_recipients: from_json(r.try_get("to_recipients")?)?,
+        cc_recipients: from_json(r.try_get("cc_recipients")?)?,
+        received_at: r.try_get("received_at")?,
+        sent_at: r.try_get("sent_at")?,
+        is_read: r.try_get("is_read")?,
+        is_draft: r.try_get("is_draft")?,
+        has_attachments: r.try_get("has_attachments")?,
+        importance: r.try_get("importance")?,
+        flag_status: r.try_get("flag_status")?,
+        categories: from_json(r.try_get("categories")?)?,
+    })
+}
+
+// ---------- Mailtexte ----------
+
+pub async fn message_body(
+    db: &Db,
+    account_id: &str,
+    message_id: &str,
+) -> sqlx::Result<Option<MessageBody>> {
+    let row = sqlx::query(
+        "SELECT content_type, content FROM message_body WHERE account_id = ? AND message_id = ?",
+    )
+    .bind(account_id)
+    .bind(message_id)
+    .fetch_optional(db)
+    .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let content_type: String = row.try_get("content_type")?;
+    let content: String = row.try_get("content")?;
+    // Ein unbekanntes Format gilt als nicht gespeichert und wird neu geholt.
+    Ok(
+        BodyType::parse(&content_type).map(|content_type| MessageBody {
+            content_type,
+            content,
+        }),
+    )
+}
+
+/// Speichert den Text einer Mail. Gibt es die Mail lokal nicht (mehr), wird
+/// nichts gespeichert und `false` zurückgegeben.
+pub async fn store_message_body(
+    db: &Db,
+    account_id: &str,
+    message_id: &str,
+    body: &MessageBody,
+) -> sqlx::Result<bool> {
+    let result = sqlx::query(
+        "INSERT INTO message_body (account_id, message_id, content_type, content)
+         SELECT ?1, ?2, ?3, ?4
+         WHERE EXISTS (SELECT 1 FROM message WHERE account_id = ?1 AND id = ?2)
+         ON CONFLICT (account_id, message_id) DO UPDATE SET
+             content_type = excluded.content_type,
+             content      = excluded.content,
+             fetched_at   = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
+    )
+    .bind(account_id)
+    .bind(message_id)
+    .bind(body.content_type.as_str())
+    .bind(&body.content)
+    .execute(db)
+    .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Die neuesten Mails eines Ordners, deren Text noch nicht gespeichert ist.
+pub async fn messages_without_body(
+    db: &Db,
+    account_id: &str,
+    folder_id: &str,
+    limit: i64,
+) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar(
+        "SELECT m.id FROM message m
+         WHERE m.account_id = ?1 AND m.folder_id = ?2
+           AND NOT EXISTS (SELECT 1 FROM message_body b
+                           WHERE b.account_id = m.account_id AND b.message_id = m.id)
+         ORDER BY m.received_at DESC LIMIT ?3",
+    )
+    .bind(account_id)
+    .bind(folder_id)
+    .bind(limit)
+    .fetch_all(db)
+    .await
 }
 
 fn to_json<T: serde::Serialize>(value: &Option<T>) -> Option<String> {

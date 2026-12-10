@@ -11,7 +11,7 @@ pub mod scripted;
 use std::future::Future;
 use std::time::Duration;
 
-use crate::model::{MailFolder, Message, Page};
+use crate::model::{MailFolder, Message, MessageBody, Page};
 
 /// Wartezeit bei Drosselung, wenn der Server keine `Retry-After`-Angabe macht.
 const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(10);
@@ -61,6 +61,12 @@ pub trait Provider: Sync {
         &self,
         name: &str,
     ) -> impl Future<Output = Result<Option<String>, ProviderError>> + Send;
+
+    /// Text einer Mail; `None`, wenn es die Mail beim Anbieter nicht mehr gibt.
+    fn message_body(
+        &self,
+        message_id: &str,
+    ) -> impl Future<Output = Result<Option<MessageBody>, ProviderError>> + Send;
 }
 
 /// Ordnet eine Fehlerantwort von Graph einem `ProviderError` zu.

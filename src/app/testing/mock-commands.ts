@@ -1,7 +1,12 @@
+import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 
 import type { Account, AuthStatus } from "../features/account/account-api";
-import type { FolderSummary, MessageSummary } from "../features/mail/mail-api";
+import type {
+  FolderSummary,
+  MessageDetail,
+  MessageSummary,
+} from "../features/mail/mail-api";
 import type { CommandError } from "../shared/command-error";
 
 /** Antwort auf ein Kommando: Wert, Fehler oder eine Funktion der Argumente. */
@@ -10,6 +15,7 @@ type Handler = (args: Record<string, unknown>) => unknown;
 /**
  * Ersetzt die Rust-Kommandos im Test. Unbekannte Kommandos schlagen fehl,
  * damit kein Aufruf unbemerkt bleibt. `calls` hält alle Aufrufe fest.
+ * Ereignisse aus Rust stellt `emit` nach.
  */
 export class MockCommands {
   readonly calls: { cmd: string; args: Record<string, unknown> }[] = [];
@@ -24,7 +30,12 @@ export class MockCommands {
         throw new Error(`Kein Testverhalten für Kommando ${cmd}`);
       }
       return handler(args);
-    });
+    }, { shouldMockEvents: true });
+  }
+
+  /** Ereignis, wie es der Rust-Kern sendet. */
+  emit(event: string, payload: unknown): Promise<void> {
+    return emit(event, payload);
   }
 
   /** Kommando liefert `value`. */
@@ -105,6 +116,18 @@ export function message(overrides: Partial<MessageSummary> = {}): MessageSummary
     hasAttachments: false,
     isFlagged: false,
     preview: "Hallo zusammen, anbei der Entwurf.",
+    ...overrides,
+  };
+}
+
+export function detail(overrides: Partial<MessageDetail> = {}): MessageDetail {
+  return {
+    toRecipients: [{ name: "Alex Neumann", address: "alex.neumann@example.org" }],
+    ccRecipients: [],
+    body: {
+      contentType: "html",
+      content: '<p>Hallo zusammen,</p><p>anbei der <a href="https://example.org/plan">Entwurf</a>.</p>',
+    },
     ...overrides,
   };
 }

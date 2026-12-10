@@ -54,6 +54,42 @@ pub struct Message {
     pub categories: Option<Vec<String>>,
 }
 
+/// Format eines Mailtexts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BodyType {
+    Html,
+    Text,
+}
+
+impl BodyType {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BodyType::Html => "html",
+            BodyType::Text => "text",
+        }
+    }
+
+    /// Liest `html` oder `text` ohne Rücksicht auf Groß- und Kleinschreibung.
+    pub fn parse(value: &str) -> Option<Self> {
+        if value.eq_ignore_ascii_case("html") {
+            Some(BodyType::Html)
+        } else if value.eq_ignore_ascii_case("text") {
+            Some(BodyType::Text)
+        } else {
+            None
+        }
+    }
+}
+
+/// Text einer Mail, unverändert vom Anbieter. HTML ist nicht bereinigt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageBody {
+    pub content_type: BodyType,
+    pub content: String,
+}
+
 /// Eine Änderung aus einer Delta-Antwort.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change<T> {

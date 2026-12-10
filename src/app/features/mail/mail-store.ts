@@ -1,4 +1,5 @@
 import {
+  DestroyRef,
   Service,
   computed,
   inject,
@@ -6,6 +7,7 @@ import {
   resource,
   signal,
 } from "@angular/core";
+import { listen } from "@tauri-apps/api/event";
 
 import { CommandError, toCommandError } from "../../shared/command-error";
 import { SessionStore } from "../account/session-store";
@@ -13,6 +15,10 @@ import { FolderSummary, MailApi, SyncSummary } from "./mail-api";
 
 /** So viele Mails lädt die Liste eines Ordners aus der Datenbank. */
 export const FOLDER_MESSAGE_LIMIT = 2000;
+
+/** Ereignisse des Abrufs im Hintergrund, Spiegel der Konstanten in `src-tauri/src/commands`. */
+export const MAIL_SYNCED_EVENT = "mail-synced";
+export const MAIL_SYNC_FAILED_EVENT = "mail-sync-failed";
 
 /** Ordner, Mails und Abgleich für die Mailansicht. */
 @Service()
@@ -68,6 +74,25 @@ export class MailStore {
     return this.messages.value().find((m) => m.id === id) ?? null;
   });
 
+  /** Empfänger und Text der gewählten Mail; offline nur, wenn schon gespeichert. */
+  readonly detail = resource({
+    params: () => {
+      const messageId = this.selectedMessageId();
+      return this.session.account() && messageId ? { messageId } : undefined;
+    },
+    loader: ({ params }) => this.api.messageDetail(params.messageId),
+  });
+
+  /** Warum der Text fehlt, als `CommandError` des Rust-Kommandos. */
+  readonly detailError = computed(() => {
+    const error = this.detail.error();
+    if (!error) {
+      return null;
+    }
+    // `resource` verpackt Ablehnungen, die kein `Error` sind, in `cause`.
+    return toCommandError("cause" in error && error.cause ? error.cause : error);
+  });
+
   private readonly pending = signal(0);
   /** Ein Abgleich läuft. */
   readonly syncing = computed(() => this.pending() > 0);
@@ -80,6 +105,20 @@ export class MailStore {
     source: () => this.session.account()?.id,
     computation: () => null,
   });
+
+  constructor() {
+    const listeners = [
+      listen<SyncSummary>(MAIL_SYNCED_EVENT, (event) => this.onBackgroundSync(event.payload)),
+      listen<CommandError>(MAIL_SYNC_FAILED_EVENT, (event) =>
+        this.onBackgroundSyncFailed(event.payload),
+      ),
+    ];
+    inject(DestroyRef).onDestroy(() => {
+      for (const listener of listeners) {
+        void listener.then((unlisten) => unlisten()).catch(() => undefined);
+      }
+    });
+  }
 
   /** Ordnerliste und Posteingang abgleichen, dazu den gewählten Ordner. */
   async syncAll(): Promise<void> {
@@ -106,6 +145,34 @@ export class MailStore {
 
   selectMessage(messageId: string): void {
     this.selectedMessageId.set(messageId);
+  }
+
+  /** Öffnet einen Link aus einer Mail im Systembrowser. */
+  async openLink(url: string): Promise<void> {
+    try {
+      await this.api.openLink(url);
+    } catch (error) {
+      this.errorState.set(toCommandError(error));
+    }
+  }
+
+  /** Neue Mails aus dem Abruf im Hintergrund erscheinen ohne Zutun. */
+  private onBackgroundSync(summary: SyncSummary): void {
+    this.lastSync.set(summary);
+    if (summary.foldersChanged > 0 || summary.messagesChanged > 0) {
+      this.folders.reload();
+      this.messages.reload();
+    }
+  }
+
+  /**
+   * Nur eine abgelaufene Anmeldung wird gemeldet. Netzfehler im Hintergrund
+   * bleiben still, sonst erschiene offline jede Minute eine Meldung.
+   */
+  private onBackgroundSyncFailed(error: CommandError): void {
+    if (error.kind === "reauthRequired") {
+      this.errorState.set(error);
+    }
   }
 
   dismissError(): void {

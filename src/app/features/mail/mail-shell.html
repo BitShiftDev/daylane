@@ -82,7 +82,7 @@
 
 <section class="reader" aria-label="Lesebereich">
   @if (reading(); as mail) {
-    <article>
+    <header class="mail-head">
       <h2>{{ mail.subject }}</h2>
       <p class="from">
         <strong>{{ mail.fromName }}</strong>
@@ -90,11 +90,33 @@
           <span class="muted">&lt;{{ mail.fromAddress }}&gt;</span>
         }
       </p>
+      @if (recipients(); as r) {
+        @if (r.to) {
+          <p class="muted">An: {{ r.to }}</p>
+        }
+        @if (r.cc) {
+          <p class="muted">Cc: {{ r.cc }}</p>
+        }
+      }
       <p class="muted">
         <time [attr.datetime]="mail.receivedAt">{{ mail.received }}</time>
       </p>
-      <p class="preview">{{ mail.preview }}</p>
-    </article>
+    </header>
+
+    @if (store.detail.hasValue()) {
+      <app-mail-body
+        [body]="store.detail.value().body"
+        (linkOpened)="store.openLink($event)"
+      />
+    } @else if (bodyProblem(); as problem) {
+      <div class="body-missing">
+        <p role="alert">{{ problem }}</p>
+        <p class="preview">{{ mail.preview }}</p>
+        <button type="button" (click)="store.detail.reload()">Erneut versuchen</button>
+      </div>
+    } @else {
+      <p class="preview muted body-loading" aria-busy="true">{{ mail.preview }}</p>
+    }
   } @else {
     <p class="muted placeholder">Keine Mail ausgewählt.</p>
   }

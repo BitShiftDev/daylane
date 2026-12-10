@@ -1,0 +1,9 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#users('user-1')/messages(body)/$entity",
+  "@odata.etag": "W/\"CQAAABYAAAD-msg-1\"",
+  "id": "msg-1",
+  "body": {
+    "contentType": "html",
+    "content": "<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"><style>p { margin: 0 }</style></head><body><p>Hallo zusammen,</p><p>anbei der Entwurf für den <a href=\"https://example.org/plan\">Projektplan</a>. Bitte bis Freitag Rückmeldung.</p><img src=\"https://tracker.example.net/pixel.gif\" width=\"1\" height=\"1\"><script>alert(1)</script></body></html>"
+  }
+}

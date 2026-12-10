@@ -26,6 +26,7 @@ pub fn run() {
                 Ok::<_, Box<dyn std::error::Error>>(commands::AppState::load(db, config_dir).await?)
             })?;
             app.manage(state);
+            tauri::async_runtime::spawn(commands::auto_sync(app.handle().clone()));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -37,6 +38,8 @@ pub fn run() {
             commands::sync_folder,
             commands::mail_folders,
             commands::folder_messages,
+            commands::message_detail,
+            commands::open_link,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

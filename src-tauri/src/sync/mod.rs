@@ -16,12 +16,13 @@
 mod tests;
 
 use std::collections::HashSet;
+use std::future::Future;
 
 use sqlx::SqliteConnection;
 
 use crate::db::{self, Db};
 use crate::graph::{Provider, ProviderError};
-use crate::model::{Change, MailFolder, Message, Next, Page};
+use crate::model::{Change, MailFolder, Message, MessageBody, Next, Page};
 
 /// Wie oft eine gedrosselte Anfrage höchstens wiederholt wird.
 const MAX_THROTTLE_RETRIES: u32 = 5;
@@ -116,16 +117,50 @@ async fn fetch_role_with_retry<P: Provider>(
     provider: &P,
     name: &str,
 ) -> Result<Option<String>, ProviderError> {
-    let mut attempts = 0;
-    loop {
-        match provider.well_known_folder_id(name).await {
-            Err(ProviderError::Throttled { retry_after }) if attempts < MAX_THROTTLE_RETRIES => {
-                attempts += 1;
-                tokio::time::sleep(retry_after).await;
-            }
-            result => return result,
+    with_retry(|| provider.well_known_folder_id(name)).await
+}
+
+/// Text einer Mail: aus der Datenbank, sonst vom Anbieter geholt und
+/// gespeichert. `None`, wenn es die Mail nicht mehr gibt; dann wird sie auch
+/// lokal entfernt.
+pub async fn message_body<P: Provider>(
+    db: &Db,
+    provider: &P,
+    account_id: &str,
+    message_id: &str,
+) -> Result<Option<MessageBody>, SyncError> {
+    if let Some(body) = db::message_body(db, account_id, message_id).await? {
+        return Ok(Some(body));
+    }
+    match with_retry(|| provider.message_body(message_id)).await? {
+        Some(body) => {
+            db::store_message_body(db, account_id, message_id, &body).await?;
+            Ok(Some(body))
+        }
+        None => {
+            db::delete_message(db, account_id, message_id).await?;
+            Ok(None)
         }
     }
+}
+
+/// Lädt die Texte der neuesten `limit` Mails eines Ordners vorab, damit sie
+/// auch offline lesbar sind. Bricht beim ersten Fehler ab; der nächste Lauf
+/// macht dort weiter. Gibt die Zahl der neu gespeicherten Texte zurück.
+pub async fn prefetch_bodies<P: Provider>(
+    db: &Db,
+    provider: &P,
+    account_id: &str,
+    folder_id: &str,
+    limit: i64,
+) -> Result<usize, SyncError> {
+    let mut stored = 0;
+    for id in db::messages_without_body(db, account_id, folder_id, limit).await? {
+        if message_body(db, provider, account_id, &id).await?.is_some() {
+            stored += 1;
+        }
+    }
+    Ok(stored)
 }
 
 /// Ein abzugleichender Bestand: woher die Seiten kommen und wie sie gespeichert werden.
@@ -285,9 +320,18 @@ async fn fetch_with_retry<T: Target>(
     target: &T,
     cursor: Option<&str>,
 ) -> Result<Page<T::Item>, ProviderError> {
+    with_retry(|| target.fetch(cursor)).await
+}
+
+/// Wiederholt eine gedrosselte Anfrage nach der vom Server genannten Wartezeit.
+async fn with_retry<T, F, Fut>(mut request: F) -> Result<T, ProviderError>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, ProviderError>>,
+{
     let mut attempts = 0;
     loop {
-        match target.fetch(cursor).await {
+        match request().await {
             Err(ProviderError::Throttled { retry_after }) if attempts < MAX_THROTTLE_RETRIES => {
                 attempts += 1;
                 tokio::time::sleep(retry_after).await;

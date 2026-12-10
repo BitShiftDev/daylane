@@ -1,0 +1,9 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#users('user-1')/messages(body)/$entity",
+  "@odata.etag": "W/\"CQAAABYAAAD-msg-3\"",
+  "id": "msg-3",
+  "body": {
+    "contentType": "text",
+    "content": "Hallo Alex,\r\n\r\ndie Rechnung liegt bei.\r\n\r\nGruß\r\nBuchhaltung"
+  }
+}
