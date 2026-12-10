@@ -1,0 +1,120 @@
+/**
+ * Register aller Icons von Daylane.
+ *
+ * Regeln für jedes Icon:
+ * - Raster 24 × 24 mit 2 px Innenabstand: Alle Linien liegen zwischen 2 und 22.
+ * - Strichstärke 2, runde Enden und Ecken; diese Eigenschaften setzt `<dl-icon>`.
+ * - Nur Kontur (`stroke="currentColor"`, `fill="none"`).
+ * - Nur `path`, `line`, `circle`, `rect` und `polyline`; kein Text, keine Verläufe.
+ * - Erkennbar bei 16 px; geprüft bei 16, 20 und 24 px auf der Übersichtsseite
+ *   (`/dev/icons`, nur im Entwicklungsmodus).
+ *
+ * Ein neues Icon kommt mit der Funktion, die es braucht.
+ */
+
+export type Shape =
+  | { readonly el: "path"; readonly d: string }
+  | {
+      readonly el: "line";
+      readonly x1: number;
+      readonly y1: number;
+      readonly x2: number;
+      readonly y2: number;
+    }
+  | { readonly el: "circle"; readonly cx: number; readonly cy: number; readonly r: number }
+  | {
+      readonly el: "rect";
+      readonly x: number;
+      readonly y: number;
+      readonly width: number;
+      readonly height: number;
+      readonly rx: number;
+    }
+  | { readonly el: "polyline"; readonly points: string };
+
+const path = (d: string): Shape => ({ el: "path", d });
+const line = (x1: number, y1: number, x2: number, y2: number): Shape => ({
+  el: "line",
+  x1,
+  y1,
+  x2,
+  y2,
+});
+const circle = (cx: number, cy: number, r: number): Shape => ({ el: "circle", cx, cy, r });
+const rect = (x: number, y: number, width: number, height: number, rx = 2): Shape => ({
+  el: "rect",
+  x,
+  y,
+  width,
+  height,
+  rx,
+});
+const polyline = (points: string): Shape => ({ el: "polyline", points });
+
+export const ICONS = {
+  // ---------- Grundset Phase 1: Mail ----------
+  mail: [rect(3, 5, 18, 14), polyline("3.5 7.5 12 13 20.5 7.5")],
+  inbox: [rect(3, 4, 18, 16), path("M3 13h4.5l1.5 2.5h6l1.5-2.5H21")],
+  send: [path("M21 3 3 10l7.5 3.5L14 21z"), line(21, 3, 10.5, 13.5)],
+  outbox: [
+    path("M3 14v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"),
+    line(12, 15, 12, 3.5),
+    polyline("7.5 8 12 3.5 16.5 8"),
+  ],
+  draft: [path("M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4z"), line(14.5, 5.5, 17.5, 8.5)],
+  trash: [
+    line(3, 6, 21, 6),
+    path("M8 6V4.5A1.5 1.5 0 0 1 9.5 3h5A1.5 1.5 0 0 1 16 4.5V6"),
+    path("m5 6 1 13a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-13"),
+    line(10, 10.5, 10, 16.5),
+    line(14, 10.5, 14, 16.5),
+  ],
+  archive: [
+    rect(3, 4, 18, 5, 1.5),
+    path("M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9"),
+    line(10, 13, 14, 13),
+  ],
+  junk: [
+    path("M8.5 3h7L21 8.5v7L15.5 21h-7L3 15.5v-7z"),
+    line(12, 7.5, 12, 12.5),
+    line(12, 16.5, 12.01, 16.5),
+  ],
+  folder: [
+    path("M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"),
+  ],
+  attachment: [
+    path(
+      "m20 11.5-8 8a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.7-7.7",
+    ),
+  ],
+  flag: [line(5, 21, 5, 3), path("M5 4h11.6a1 1 0 0 1 .8 1.6L15 9l2.4 3.4a1 1 0 0 1-.8 1.6H5")],
+
+  // ---------- Grundset Phase 1: Navigation und Aktionen ----------
+  search: [circle(10.5, 10.5, 6.5), line(15.5, 15.5, 20.5, 20.5)],
+  refresh: [
+    path("M4 11a8 8 0 0 1 14.3-4.3"),
+    polyline("19 3 19 7 15 7"),
+    path("M20 13a8 8 0 0 1-14.3 4.3"),
+    polyline("5 21 5 17 9 17"),
+  ],
+  "chevron-right": [polyline("9 6 15 12 9 18")],
+  "chevron-down": [polyline("6 9 12 15 18 9")],
+  close: [line(6, 6, 18, 18), line(18, 6, 6, 18)],
+  "sign-out": [
+    path("M10 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4"),
+    line(10, 12, 20.5, 12),
+    polyline("16.5 8 20.5 12 16.5 16"),
+  ],
+  calendar: [rect(3, 5, 18, 16), line(3, 10, 21, 10), line(8, 3, 8, 7), line(16, 3, 16, 7)],
+  contacts: [
+    circle(9, 8, 4),
+    path("M2 21a7 7 0 0 1 14 0"),
+    path("M16 4.1a4 4 0 0 1 0 7.8"),
+    path("M22 21a7 7 0 0 0-4.5-6.5"),
+  ],
+} as const satisfies Record<string, readonly Shape[]>;
+
+/** Erlaubte Icon-Namen; ein Tippfehler fällt schon beim Build auf. */
+export type IconName = keyof typeof ICONS;
+
+export const ICON_NAMES = Object.keys(ICONS) as IconName[];

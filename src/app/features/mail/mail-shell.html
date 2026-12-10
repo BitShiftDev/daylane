@@ -1,0 +1,101 @@
+<aside class="sidebar">
+  <p class="brand">Daylane</p>
+  <button
+    type="button"
+    class="primary sync"
+    (click)="store.syncAll()"
+    [disabled]="store.syncing()"
+  >
+    <dl-icon name="refresh" [size]="18" />
+    {{ store.syncing() ? "Wird abgerufen …" : "Abrufen" }}
+  </button>
+
+  <nav aria-label="Ordner">
+    @if (store.folders.hasValue()) {
+      <app-folder-list
+        [folders]="store.folders.value()"
+        [selectedId]="store.selectedFolderId()"
+        (selected)="store.selectFolder($event)"
+      />
+    }
+  </nav>
+
+  @if (session.account(); as account) {
+    <footer class="account">
+      <span class="who">
+        <span>{{ account.displayName ?? account.email }}</span>
+        @if (account.displayName) {
+          <span class="muted">{{ account.email }}</span>
+        }
+      </span>
+      <button
+        type="button"
+        class="quiet"
+        (click)="session.signOut()"
+        [disabled]="session.busy() !== 'idle'"
+      >
+        <dl-icon name="sign-out" [size]="18" label="Abmelden" />
+      </button>
+    </footer>
+  }
+</aside>
+
+<section class="list" aria-labelledby="folder-title">
+  <header>
+    <h2 id="folder-title">{{ store.selectedFolder()?.name ?? "Mail" }}</h2>
+    @if (store.lastSync(); as sync) {
+      <span class="muted" role="status">
+        {{ sync.messagesChanged }} Änderungen an Mails,
+        {{ sync.foldersChanged }} an Ordnern
+      </span>
+    }
+  </header>
+
+  @if (store.error(); as error) {
+    <div class="notice error" role="alert">
+      <p>{{ describeError(error) }}</p>
+      @if (error.kind === "reauthRequired") {
+        <button type="button" (click)="session.signIn()">Erneut anmelden</button>
+      }
+      <button
+        type="button"
+        class="quiet"
+        (click)="store.dismissError()"
+      >
+        <dl-icon name="close" [size]="16" label="Meldung schließen" />
+      </button>
+    </div>
+  }
+
+  <div class="messages">
+    @if (store.messages.hasValue()) {
+      <app-message-list
+        [messages]="store.messages.value()"
+        [selectedId]="store.selectedMessageId()"
+        (selected)="store.selectMessage($event)"
+      />
+    } @else if (store.messages.error()) {
+      <p class="muted pad">Mails konnten nicht gelesen werden.</p>
+    }
+  </div>
+</section>
+
+<section class="reader" aria-label="Lesebereich">
+  @if (reading(); as mail) {
+    <article>
+      <h2>{{ mail.subject }}</h2>
+      <p class="from">
+        <strong>{{ mail.fromName }}</strong>
+        @if (mail.fromAddress) {
+          <span class="muted">&lt;{{ mail.fromAddress }}&gt;</span>
+        }
+      </p>
+      <p class="muted">
+        <time [attr.datetime]="mail.receivedAt">{{ mail.received }}</time>
+      </p>
+      <p class="preview">{{ mail.preview }}</p>
+    </article>
+  } @else {
+    <p class="muted placeholder">Keine Mail ausgewählt.</p>
+  }
+</section>

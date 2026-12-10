@@ -9,7 +9,9 @@
     "allow-sign-in",
     "allow-cancel-sign-in",
     "allow-sign-out",
-    "allow-sync-inbox",
-    "allow-inbox-messages"
+    "allow-sync-mail",
+    "allow-sync-folder",
+    "allow-mail-folders",
+    "allow-folder-messages"
   ]
 }

@@ -1,0 +1,159 @@
+:host {
+  display: grid;
+  grid-template-columns: 15rem minmax(20rem, 26rem) 1fr;
+  height: 100%;
+  min-height: 0;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* ---------- Ordnerleiste ---------- */
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-height: 0;
+  padding: 0.9rem 0.6rem;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+}
+
+.brand {
+  margin: 0 0.4rem;
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+.sync {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+nav {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.account {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.4rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.who {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.who > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.who .muted {
+  font-size: 0.85em;
+}
+
+/* ---------- Mailliste ---------- */
+
+.list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+}
+
+.list header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  padding: 0.9rem;
+  border-bottom: 1px solid var(--line);
+}
+
+h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.list header .muted {
+  font-size: 0.85em;
+}
+
+.messages {
+  flex: 1;
+  min-height: 0;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+}
+
+.notice p {
+  flex: 1;
+  margin: 0;
+}
+
+.error {
+  background: var(--error-bg);
+  color: var(--error-fg);
+}
+
+.pad,
+.placeholder {
+  padding: 1rem;
+}
+
+/* ---------- Lesebereich ---------- */
+
+.reader {
+  overflow-y: auto;
+  min-width: 0;
+}
+
+article {
+  padding: 1.25rem 1.5rem;
+}
+
+article h2 {
+  margin-bottom: 0.75rem;
+  font-size: 1.3rem;
+}
+
+article p {
+  margin: 0.25rem 0;
+}
+
+.from {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.4rem;
+}
+
+.preview {
+  margin-top: 1.25rem;
+  white-space: pre-wrap;
+}
+
+.placeholder {
+  text-align: center;
+  margin-top: 4rem;
+}

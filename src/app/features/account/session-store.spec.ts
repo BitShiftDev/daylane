@@ -1,13 +1,8 @@
 import { ApplicationRef } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 
-import {
-  ACCOUNT,
-  MockCommands,
-  message,
-  status,
-} from "../../testing/mock-commands";
-import { toCommandError } from "./account-api";
+import { toCommandError } from "../../shared/command-error";
+import { ACCOUNT, MockCommands, status } from "../../testing/mock-commands";
 import { SessionStore } from "./session-store";
 
 describe("SessionStore", () => {
@@ -30,30 +25,15 @@ describe("SessionStore", () => {
     return TestBed.inject(ApplicationRef).whenStable();
   }
 
-  it("lädt den Status und keinen Posteingang, solange niemand angemeldet ist", async () => {
-    commands.returns("auth_status", status());
-
-    const store = await createStore();
-
-    expect(store.account()).toBeNull();
-    expect(commands.count("inbox_messages")).toBe(0);
-  });
-
-  it("lädt den Posteingang aus der Datenbank, wenn ein Konto angemeldet ist", async () => {
-    commands
-      .returns("auth_status", status({ account: ACCOUNT }))
-      .returns("inbox_messages", [message()]);
+  it("lädt den Status", async () => {
+    commands.returns("auth_status", status({ account: ACCOUNT }));
 
     const store = await createStore();
 
     expect(store.account()).toEqual(ACCOUNT);
-    expect(store.inbox.value()).toEqual([message()]);
-    expect(commands.calls.find((c) => c.cmd === "inbox_messages")?.args).toEqual({
-      limit: 50,
-    });
   });
 
-  it("meldet an, lädt danach Status und Posteingang neu", async () => {
+  it("meldet an und lädt danach den Status neu", async () => {
     commands.returns("auth_status", status());
     const store = await createStore();
     const signIn = commands.waits("sign_in");
@@ -61,16 +41,13 @@ describe("SessionStore", () => {
     const done = store.signIn();
     expect(store.busy()).toBe("signingIn");
 
-    commands
-      .returns("auth_status", status({ account: ACCOUNT }))
-      .returns("inbox_messages", []);
+    commands.returns("auth_status", status({ account: ACCOUNT }));
     signIn.resolve(ACCOUNT);
     await done;
     await settle();
 
     expect(store.busy()).toBe("idle");
     expect(store.account()).toEqual(ACCOUNT);
-    expect(commands.count("inbox_messages")).toBe(1);
     expect(store.error()).toBeNull();
   });
 
@@ -98,49 +75,18 @@ describe("SessionStore", () => {
     expect(store.busy()).toBe("idle");
   });
 
-  it("ruft den Posteingang ab und lädt die Liste neu", async () => {
+  it("meldet ab und lädt den Status neu", async () => {
     commands
       .returns("auth_status", status({ account: ACCOUNT }))
-      .returns("inbox_messages", [])
-      .returns("sync_inbox", { foldersChanged: 5, messagesChanged: 3 });
-    const store = await createStore();
-    commands.returns("inbox_messages", [message()]);
-
-    await store.syncInbox();
-    await settle();
-
-    expect(store.lastSync()).toEqual({ foldersChanged: 5, messagesChanged: 3 });
-    expect(store.inbox.value()).toEqual([message()]);
-  });
-
-  it("meldet, wenn eine neue Anmeldung nötig ist", async () => {
-    commands
-      .returns("auth_status", status({ account: ACCOUNT }))
-      .returns("inbox_messages", [])
-      .fails("sync_inbox", { kind: "reauthRequired", message: "abgelaufen" });
-    const store = await createStore();
-
-    await store.syncInbox();
-
-    expect(store.error()?.kind).toBe("reauthRequired");
-    expect(store.lastSync()).toBeNull();
-  });
-
-  it("setzt beim Abmelden den Abrufstand zurück", async () => {
-    commands
-      .returns("auth_status", status({ account: ACCOUNT }))
-      .returns("inbox_messages", [])
-      .returns("sync_inbox", { foldersChanged: 1, messagesChanged: 1 })
       .returns("sign_out", null);
     const store = await createStore();
-    await store.syncInbox();
 
     commands.returns("auth_status", status());
     await store.signOut();
     await settle();
 
     expect(store.account()).toBeNull();
-    expect(store.lastSync()).toBeNull();
+    expect(commands.count("sign_out")).toBe(1);
   });
 });
 

@@ -1,11 +1,8 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 
-import type {
-  Account,
-  AuthStatus,
-  CommandError,
-  MessageSummary,
-} from "../features/account/account-api";
+import type { Account, AuthStatus } from "../features/account/account-api";
+import type { FolderSummary, MessageSummary } from "../features/mail/mail-api";
+import type { CommandError } from "../shared/command-error";
 
 /** Antwort auf ein Kommando: Wert, Fehler oder eine Funktion der Argumente. */
 type Handler = (args: Record<string, unknown>) => unknown;
@@ -75,14 +72,38 @@ export function status(overrides: Partial<AuthStatus> = {}): AuthStatus {
   };
 }
 
+export function folder(overrides: Partial<FolderSummary> = {}): FolderSummary {
+  return {
+    id: "inbox-id",
+    parentId: "root",
+    name: "Posteingang",
+    role: "inbox",
+    unreadCount: 0,
+    totalCount: 0,
+    ...overrides,
+  };
+}
+
+/** Typischer Ordnerbaum: Standardordner und ein Archiv mit Unterordner. */
+export const FOLDERS: FolderSummary[] = [
+  folder({ id: "archive-id", name: "Archiv", role: "archive", totalCount: 120 }),
+  folder({ id: "inbox-id", name: "Posteingang", role: "inbox", unreadCount: 2, totalCount: 3 }),
+  folder({ id: "projects-id", parentId: "archive-id", name: "Projekte", role: null }),
+  folder({ id: "sent-id", name: "Gesendete Elemente", role: "sentitems" }),
+  folder({ id: "news-id", name: "Newsletter", role: null, unreadCount: 7 }),
+];
+
 export function message(overrides: Partial<MessageSummary> = {}): MessageSummary {
   return {
     id: "msg-1",
+    conversationId: "conv-1",
     subject: "Abstimmung Projektplan Q1",
     fromName: "Anna Berger",
     fromAddress: "anna.berger@example.org",
     receivedAt: "2026-12-08T07:42:10Z",
     isRead: false,
+    hasAttachments: false,
+    isFlagged: false,
     preview: "Hallo zusammen, anbei der Entwurf.",
     ...overrides,
   };

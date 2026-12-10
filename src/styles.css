@@ -15,6 +15,14 @@
   --accent-fg: light-dark(#ffffff, #10131a);
   --error-bg: light-dark(#fde8e8, #3a1d1f);
   --error-fg: light-dark(#8a1c1c, #ffb4b4);
+  --selected-bg: light-dark(#e3eafc, #26314f);
+  --selected-fg: light-dark(#173a94, #c9d7ff);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
 html,
@@ -54,4 +62,17 @@ button:disabled {
 button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* Nur für Screenreader sichtbar. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }

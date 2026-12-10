@@ -1,0 +1,89 @@
+import { IconName } from "../../shared/icons/icons";
+import { FolderRole, FolderSummary } from "./mail-api";
+
+/** Reihenfolge der Standardordner oben in der Liste. */
+const ROLE_ORDER: readonly FolderRole[] = [
+  "inbox",
+  "drafts",
+  "sentitems",
+  "outbox",
+  "archive",
+  "junkemail",
+  "deleteditems",
+];
+
+const ROLE_ICONS: Record<FolderRole, IconName> = {
+  inbox: "inbox",
+  drafts: "draft",
+  sentitems: "send",
+  outbox: "outbox",
+  archive: "archive",
+  junkemail: "junk",
+  deleteditems: "trash",
+};
+
+/** Eine sichtbare Zeile der Ordnerliste. */
+export interface FolderRow {
+  folder: FolderSummary;
+  depth: number;
+  hasChildren: boolean;
+  expanded: boolean;
+  icon: IconName;
+}
+
+const byName = new Intl.Collator("de", { sensitivity: "base", numeric: true });
+
+function rank(folder: FolderSummary): number {
+  const index = folder.role ? ROLE_ORDER.indexOf(folder.role) : -1;
+  return index === -1 ? ROLE_ORDER.length : index;
+}
+
+function compareTopLevel(a: FolderSummary, b: FolderSummary): number {
+  return rank(a) - rank(b) || byName.compare(a.name, b.name);
+}
+
+/**
+ * Ordnet die flache Ordnerliste als Baum und gibt die sichtbaren Zeilen zurück.
+ *
+ * Oben stehen die Standardordner in fester Reihenfolge, danach die übrigen
+ * nach Name. Unterordner folgen ihrem Elternordner nach Name, außer der
+ * Elternordner ist in `collapsed`. Ordner, deren Elternordner unbekannt ist
+ * (meist die unsichtbare Wurzel des Postfachs), stehen oben.
+ */
+export function folderRows(
+  folders: readonly FolderSummary[],
+  collapsed: ReadonlySet<string>,
+): FolderRow[] {
+  const ids = new Set(folders.map((f) => f.id));
+  const children = new Map<string, FolderSummary[]>();
+  const topLevel: FolderSummary[] = [];
+  for (const folder of folders) {
+    if (folder.parentId !== null && ids.has(folder.parentId)) {
+      const siblings = children.get(folder.parentId) ?? [];
+      siblings.push(folder);
+      children.set(folder.parentId, siblings);
+    } else {
+      topLevel.push(folder);
+    }
+  }
+
+  const rows: FolderRow[] = [];
+  const visit = (folder: FolderSummary, depth: number): void => {
+    const own = children.get(folder.id) ?? [];
+    const expanded = !collapsed.has(folder.id);
+    rows.push({
+      folder,
+      depth,
+      hasChildren: own.length > 0,
+      expanded,
+      icon: folder.role ? ROLE_ICONS[folder.role] : "folder",
+    });
+    if (expanded) {
+      [...own]
+        .sort((a, b) => byName.compare(a.name, b.name))
+        .forEach((child) => visit(child, depth + 1));
+    }
+  };
+  [...topLevel].sort(compareTopLevel).forEach((folder) => visit(folder, 0));
+  return rows;
+}

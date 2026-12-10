@@ -54,6 +54,13 @@ pub trait Provider: Sync {
         folder_id: &str,
         cursor: Option<&str>,
     ) -> impl Future<Output = Result<Page<Message>, ProviderError>> + Send;
+
+    /// ID eines Standardordners wie `inbox` oder `sentitems`; `None`, wenn es
+    /// ihn im Postfach nicht gibt (z. B. kein Archiv).
+    fn well_known_folder_id(
+        &self,
+        name: &str,
+    ) -> impl Future<Output = Result<Option<String>, ProviderError>> + Send;
 }
 
 /// Ordnet eine Fehlerantwort von Graph einem `ProviderError` zu.

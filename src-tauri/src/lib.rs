@@ -33,8 +33,10 @@ pub fn run() {
             commands::sign_in,
             commands::cancel_sign_in,
             commands::sign_out,
-            commands::sync_inbox,
-            commands::inbox_messages,
+            commands::sync_mail,
+            commands::sync_folder,
+            commands::mail_folders,
+            commands::folder_messages,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

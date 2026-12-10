@@ -78,6 +78,56 @@ pub async fn sync_messages<P: Provider>(
     .await
 }
 
+/// Standardordner, deren Rolle die Oberfläche kennt (Symbol, Reihenfolge).
+pub const WELL_KNOWN_FOLDERS: &[&str] = &[
+    "inbox",
+    "drafts",
+    "sentitems",
+    "outbox",
+    "archive",
+    "junkemail",
+    "deleteditems",
+];
+
+/// Ordnet den Standardordnern ihre Rolle zu. Graph liefert sie nicht im
+/// Ordnerabgleich, deshalb wird jede Rolle einzeln erfragt. Gibt es einen
+/// Standardordner nicht (z. B. kein Archiv), verliert er seine Rolle.
+pub async fn sync_folder_roles<P: Provider>(
+    db: &Db,
+    provider: &P,
+    account_id: &str,
+) -> Result<(), SyncError> {
+    for &name in WELL_KNOWN_FOLDERS {
+        let id = fetch_role_with_retry(provider, name).await?;
+        // Eine Rolle für einen noch nicht abgeglichenen Ordner wird verworfen;
+        // der nächste Ordnerabgleich holt das nach.
+        let assigned = match &id {
+            Some(id) => db::set_well_known_folder(db, account_id, name, id).await?,
+            None => false,
+        };
+        if !assigned {
+            db::clear_well_known_folder(db, account_id, name).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn fetch_role_with_retry<P: Provider>(
+    provider: &P,
+    name: &str,
+) -> Result<Option<String>, ProviderError> {
+    let mut attempts = 0;
+    loop {
+        match provider.well_known_folder_id(name).await {
+            Err(ProviderError::Throttled { retry_after }) if attempts < MAX_THROTTLE_RETRIES => {
+                attempts += 1;
+                tokio::time::sleep(retry_after).await;
+            }
+            result => return result,
+        }
+    }
+}
+
 /// Ein abzugleichender Bestand: woher die Seiten kommen und wie sie gespeichert werden.
 trait Target {
     type Item;

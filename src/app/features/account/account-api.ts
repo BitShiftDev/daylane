@@ -15,49 +15,7 @@ export interface AuthStatus {
   configPath: string;
 }
 
-export interface SyncSummary {
-  foldersChanged: number;
-  messagesChanged: number;
-}
-
-export interface MessageSummary {
-  id: string;
-  subject: string | null;
-  fromName: string | null;
-  fromAddress: string | null;
-  receivedAt: string | null;
-  isRead: boolean;
-  preview: string | null;
-}
-
-export type ErrorKind =
-  | "notConfigured"
-  | "signedOut"
-  | "reauthRequired"
-  | "cancelled"
-  | "denied"
-  | "network"
-  | "other";
-
-export interface CommandError {
-  kind: ErrorKind;
-  message: string;
-}
-
-/** Wandelt jede Ablehnung von `invoke` in einen `CommandError`. */
-export function toCommandError(error: unknown): CommandError {
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    "kind" in error &&
-    "message" in error
-  ) {
-    return error as CommandError;
-  }
-  return { kind: "other", message: String(error) };
-}
-
-/** Tauri-Kommandos rund um Anmeldung und Posteingang. */
+/** Tauri-Kommandos rund um die Anmeldung. */
 @Service()
 export class AccountApi {
   authStatus(): Promise<AuthStatus> {
@@ -74,13 +32,5 @@ export class AccountApi {
 
   signOut(): Promise<void> {
     return invoke("sign_out");
-  }
-
-  syncInbox(): Promise<SyncSummary> {
-    return invoke("sync_inbox");
-  }
-
-  inboxMessages(limit: number): Promise<MessageSummary[]> {
-    return invoke("inbox_messages", { limit });
   }
 }

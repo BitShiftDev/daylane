@@ -7,8 +7,10 @@ fn main() {
             "sign_in",
             "cancel_sign_in",
             "sign_out",
-            "sync_inbox",
-            "inbox_messages",
+            "sync_mail",
+            "sync_folder",
+            "mail_folders",
+            "folder_messages",
         ]),
     ))
     .expect("Tauri-Build");

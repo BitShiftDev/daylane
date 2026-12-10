@@ -265,6 +265,9 @@ pub async fn sign_out(state: State<'_, AppState>) -> CommandResult<()> {
 
 // ---------- Mail ----------
 
+/// Höchstzahl der Mails, die die Liste eines Ordners auf einmal bekommt.
+const MAX_FOLDER_MESSAGES: u32 = 5000;
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncSummary {
@@ -272,68 +275,135 @@ pub struct SyncSummary {
     messages_changed: usize,
 }
 
-/// Gleicht Ordner und Posteingang ab.
+impl AppState {
+    fn graph(&self, session: &Arc<KeyringSession>) -> GraphClient<Arc<KeyringSession>> {
+        GraphClient::new(
+            session.http().clone(),
+            session.config().graph_base.clone(),
+            session.clone(),
+        )
+    }
+}
+
+/// Gleicht die Ordnerliste und den Posteingang ab. Die Rollen der
+/// Standardordner werden nur neu erfragt, wenn sich Ordner geändert haben
+/// oder noch kein Posteingang bekannt ist.
 #[tauri::command]
-pub async fn sync_inbox(state: State<'_, AppState>) -> CommandResult<SyncSummary> {
+pub async fn sync_mail(state: State<'_, AppState>) -> CommandResult<SyncSummary> {
     let _sync = state.sync_lock.lock().await;
     let session = state.session().await?;
     let account_id = session.account_id().to_owned();
-    let graph = GraphClient::new(
-        session.http().clone(),
-        session.config().graph_base.clone(),
-        session.clone(),
-    );
+    let graph = state.graph(&session);
 
     let folders = sync::sync_mail_folders(&state.db, &graph, &account_id).await?;
-    let inbox_id = graph.well_known_folder_id(INBOX).await?;
-    db::set_well_known_folder(&state.db, &account_id, INBOX, &inbox_id).await?;
-    let messages = sync::sync_messages(&state.db, &graph, &account_id, &inbox_id).await?;
+    let folders_changed = folders.upserted + folders.removed;
+    let mut inbox_id = db::well_known_folder(&state.db, &account_id, INBOX).await?;
+    if folders_changed > 0 || inbox_id.is_none() {
+        sync::sync_folder_roles(&state.db, &graph, &account_id).await?;
+        inbox_id = db::well_known_folder(&state.db, &account_id, INBOX).await?;
+    }
+    let messages_changed = match inbox_id {
+        Some(inbox_id) => {
+            let report = sync::sync_messages(&state.db, &graph, &account_id, &inbox_id).await?;
+            report.upserted + report.removed
+        }
+        None => 0,
+    };
 
     Ok(SyncSummary {
-        folders_changed: folders.upserted + folders.removed,
-        messages_changed: messages.upserted + messages.removed,
+        folders_changed,
+        messages_changed,
     })
+}
+
+/// Gleicht die Mails eines Ordners ab und meldet die Zahl der Änderungen.
+#[tauri::command]
+pub async fn sync_folder(state: State<'_, AppState>, folder_id: String) -> CommandResult<usize> {
+    let _sync = state.sync_lock.lock().await;
+    let session = state.session().await?;
+    let account_id = session.account_id().to_owned();
+    if !db::folder_exists(&state.db, &account_id, &folder_id).await? {
+        return Err(CommandError::new(ErrorKind::Other, "Ordner nicht gefunden"));
+    }
+    let report =
+        sync::sync_messages(&state.db, &state.graph(&session), &account_id, &folder_id).await?;
+    Ok(report.upserted + report.removed)
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderSummary {
+    id: String,
+    parent_id: Option<String>,
+    name: String,
+    /// Standardrolle wie `inbox` oder `sentitems`.
+    role: Option<String>,
+    unread_count: i64,
+    total_count: i64,
+}
+
+/// Sichtbare Ordner aus der lokalen Datenbank, flach; die Hierarchie ergibt
+/// sich aus `parent_id`.
+#[tauri::command]
+pub async fn mail_folders(state: State<'_, AppState>) -> CommandResult<Vec<FolderSummary>> {
+    let session = state.session().await?;
+    let entries = db::list_folder_entries(&state.db, session.account_id()).await?;
+    Ok(entries
+        .into_iter()
+        .filter(|e| e.folder.is_hidden != Some(true))
+        .map(|e| FolderSummary {
+            name: e.folder.display_name.unwrap_or_default(),
+            id: e.folder.id,
+            parent_id: e.folder.parent_id,
+            role: e.well_known_name,
+            unread_count: e.folder.unread_count.unwrap_or(0),
+            total_count: e.folder.total_count.unwrap_or(0),
+        })
+        .collect())
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MessageSummary {
     id: String,
+    conversation_id: Option<String>,
     subject: Option<String>,
     from_name: Option<String>,
     from_address: Option<String>,
     received_at: Option<String>,
     is_read: bool,
+    has_attachments: bool,
+    is_flagged: bool,
     preview: Option<String>,
 }
 
-/// Neueste Mails des Posteingangs aus der lokalen Datenbank.
+/// Neueste Mails eines Ordners aus der lokalen Datenbank.
 #[tauri::command]
-pub async fn inbox_messages(
+pub async fn folder_messages(
     state: State<'_, AppState>,
+    folder_id: String,
     limit: u32,
 ) -> CommandResult<Vec<MessageSummary>> {
     let session = state.session().await?;
-    let Some(inbox_id) = db::well_known_folder(&state.db, session.account_id(), INBOX).await?
-    else {
-        return Ok(Vec::new());
-    };
     let messages = db::list_messages(
         &state.db,
         session.account_id(),
-        &inbox_id,
-        limit.min(500).into(),
+        &folder_id,
+        limit.min(MAX_FOLDER_MESSAGES).into(),
     )
     .await?;
     Ok(messages
         .into_iter()
         .map(|m| MessageSummary {
             id: m.id,
+            conversation_id: m.conversation_id,
             subject: m.subject,
             from_name: m.from.as_ref().and_then(|f| f.name.clone()),
             from_address: m.from.and_then(|f| f.address),
             received_at: m.received_at,
             is_read: m.is_read.unwrap_or(true),
+            has_attachments: m.has_attachments.unwrap_or(false),
+            is_flagged: m.flag_status.as_deref() == Some("flagged"),
             preview: m.body_preview,
         })
         .collect())
