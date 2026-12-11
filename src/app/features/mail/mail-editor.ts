@@ -91,7 +91,7 @@ export class MailEditor implements FormValueControl<string> {
 
   /** Setzt den Cursor an den Anfang des Texts. */
   focus(): void {
-    this.editor?.commands.focus("start");
+    this.editor?.commands.focus("start", { scrollIntoView: false });
   }
 
   protected toggle(format: Format): void {

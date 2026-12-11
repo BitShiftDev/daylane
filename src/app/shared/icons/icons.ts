@@ -133,6 +133,11 @@ export const ICONS = {
 
   // ---------- Grundset Phase 1: Navigation und Aktionen ----------
   search: [circle(10.5, 10.5, 6.5), line(15.5, 15.5, 20.5, 20.5)],
+  download: [
+    line(12, 3, 12, 15),
+    polyline("7 10 12 15 17 10"),
+    path("M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"),
+  ],
   refresh: [
     path("M4 11a8 8 0 0 1 14.3-4.3"),
     polyline("19 3 19 7 15 7"),

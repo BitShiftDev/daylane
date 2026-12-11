@@ -70,6 +70,8 @@ export type ComposeKind = "new" | "reply" | "replyAll" | "forward";
 
 /** Eine Mail zum Senden; bei Antworten setzt der Anbieter das Zitat darunter. */
 export interface OutgoingMail {
+  /** Entwurf, aus dem die Mail entsteht; seine Anhänge gehen mit. */
+  id: string | null;
   kind: ComposeKind;
   sourceMessageId: string | null;
   subject: string;
@@ -94,6 +96,113 @@ export interface OutboxItem {
   lastError: string | null;
   createdAt: string;
   nextAttemptAt: string;
+}
+
+/** Ein Entwurf zum Speichern; `id` ist beim ersten Speichern `null`. */
+export interface DraftInput {
+  id: string | null;
+  kind: ComposeKind;
+  sourceMessageId: string | null;
+  subject: string;
+  to: Recipient[];
+  cc: Recipient[];
+  bcc: Recipient[];
+  /** HTML aus dem Editor, ohne Zitat. */
+  bodyHtml: string;
+}
+
+/** Ein lokaler Entwurf in der Liste des Entwurfsordners. */
+export interface DraftItem {
+  id: string;
+  kind: ComposeKind;
+  subject: string;
+  to: Recipient[];
+  preview: string;
+  updatedAt: string;
+  /** Derselbe Entwurf beim Anbieter, falls schon hochgeladen. */
+  remoteDraftId: string | null;
+  hasAttachments: boolean;
+  lastError: string | null;
+}
+
+/** Eine Datei, die an einer ausgehenden Mail hängt. */
+export interface AttachmentItem {
+  id: string;
+  name: string;
+  contentType: string;
+  size: number;
+}
+
+/** Alles zum Weiterbearbeiten eines Entwurfs. */
+export interface DraftDetail {
+  id: string;
+  kind: ComposeKind;
+  /** Bezugsmail, falls sie noch lokal liegt. */
+  source: MessageSummary | null;
+  sourceMessageId: string | null;
+  subject: string;
+  to: Recipient[];
+  cc: Recipient[];
+  bcc: Recipient[];
+  bodyHtml: string;
+  attachments: AttachmentItem[];
+  /** Anhänge, die nur beim Anbieter liegen (etwa in Outlook angehängt). */
+  hasRemoteAttachments: boolean;
+}
+
+/** `file`: Datei; `item`: angehängte Mail (als .eml); `reference`: Link in die Cloud. */
+export type AttachmentKind = "file" | "item" | "reference";
+
+/** Anhang einer empfangenen Mail, ohne Inhalt. */
+export interface RemoteAttachment {
+  id: string;
+  name: string;
+  contentType: string | null;
+  size: number;
+  isInline: boolean;
+  kind: AttachmentKind;
+}
+
+/** Ein im Download-Ordner gespeicherter Anhang. */
+export interface SavedFile {
+  path: string;
+  name: string;
+  /** Das System darf die Datei gefahrlos öffnen (Dokument, Bild, Text). */
+  canOpen: boolean;
+}
+
+/** Größte Datei, die Graph als Anhang annimmt; Spiegel von `MAX_ATTACHMENT_SIZE`. */
+export const MAX_ATTACHMENT_SIZE = 150 * 1024 * 1024;
+
+/**
+ * Inhalt für `add_attachment`: 4 Byte Länge der Angaben (Little Endian), die
+ * Angaben als JSON, dann die Datei. So kommen die Bytes ohne Umweg über JSON
+ * im Rust-Kern an.
+ */
+export function attachmentPayload(
+  outboxId: string,
+  name: string,
+  contentType: string,
+  content: Uint8Array,
+): Uint8Array {
+  const header = new TextEncoder().encode(JSON.stringify({ outboxId, name, contentType }));
+  const payload = new Uint8Array(4 + header.length + content.length);
+  new DataView(payload.buffer).setUint32(0, header.length, true);
+  payload.set(header, 4);
+  payload.set(content, 4 + header.length);
+  return payload;
+}
+
+/** Liest einen Inhalt von `attachmentPayload`; für Demo und Tests. */
+export function readAttachmentPayload(payload: Uint8Array): {
+  outboxId: string;
+  name: string;
+  contentType: string;
+  content: Uint8Array;
+} {
+  const length = new DataView(payload.buffer, payload.byteOffset).getUint32(0, true);
+  const header = JSON.parse(new TextDecoder().decode(payload.subarray(4, 4 + length)));
+  return { ...header, content: payload.subarray(4 + length) };
 }
 
 export interface SyncSummary {
@@ -159,5 +268,60 @@ export class MailApi {
   /** Öffnet einen Link aus einer Mail im Systembrowser (nur http, https, mailto). */
   openLink(url: string): Promise<void> {
     return invoke("open_link", { url });
+  }
+
+  /** Speichert einen Entwurf lokal und gibt seine ID zurück; `uploadNow` lädt ihn sofort hoch. */
+  saveDraft(draft: DraftInput, uploadNow: boolean): Promise<string> {
+    return invoke("save_draft", { draft, uploadNow });
+  }
+
+  /** Lokale Entwürfe, zuletzt bearbeitete zuerst. */
+  drafts(): Promise<DraftItem[]> {
+    return invoke("drafts");
+  }
+
+  openDraft(id: string): Promise<DraftDetail> {
+    return invoke("open_draft", { id });
+  }
+
+  /** Öffnet einen Entwurf aus dem Entwurfsordner, auch einen in Outlook angefangenen. */
+  adoptDraft(messageId: string): Promise<DraftDetail> {
+    return invoke("adopt_draft", { messageId });
+  }
+
+  /** Hängt eine Datei an einen Entwurf; hochgeladen wird im Hintergrund. */
+  async addAttachment(outboxId: string, file: File): Promise<AttachmentItem> {
+    const content = new Uint8Array(await file.arrayBuffer());
+    return invoke(
+      "add_attachment",
+      attachmentPayload(outboxId, file.name, file.type, content),
+    );
+  }
+
+  removeAttachment(outboxId: string, attachmentId: string): Promise<void> {
+    return invoke("remove_attachment", { outboxId, attachmentId });
+  }
+
+  /** Anhänge einer empfangenen Mail ohne eingebettete; fragt den Anbieter. */
+  messageAttachments(messageId: string): Promise<RemoteAttachment[]> {
+    return invoke("message_attachments", { messageId });
+  }
+
+  /** Speichert einen Anhang im Download-Ordner. */
+  saveAttachment(messageId: string, attachment: RemoteAttachment): Promise<SavedFile> {
+    return invoke("save_attachment", {
+      messageId,
+      attachment: { id: attachment.id, name: attachment.name, kind: attachment.kind },
+    });
+  }
+
+  /** Öffnet einen gespeicherten Anhang oder zeigt ihn im Dateimanager (`reveal`). */
+  openSavedFile(path: string, reveal: boolean): Promise<void> {
+    return invoke("open_saved_file", { path, reveal });
+  }
+
+  /** Mails zu `query` aus allen Ordnern; mit `includeServer` auch beim Anbieter gesucht. */
+  searchMessages(query: string, includeServer: boolean): Promise<MessageSummary[]> {
+    return invoke("search_messages", { query, includeServer });
   }
 }

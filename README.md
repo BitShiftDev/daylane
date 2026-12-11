@@ -29,6 +29,12 @@ Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
 - Eine Empfängeradresse, die `abgelehnt` enthält (etwa
   `test@abgelehnt.example.org`), lehnt die Demo ab wie Graph. So lassen sich
   „Erneut versuchen“ und „Verwerfen“ prüfen.
+- Unter „Entwürfe“ liegt ein Entwurf, der „in Outlook angefangen“ wurde; ein
+  Klick übernimmt ihn ins Formular. Eigene Entwürfe erscheinen dort ebenfalls.
+- „Rechnung Dezember“ und „Abstimmung Projektplan Q1“ haben Anhänge;
+  „Speichern“ lädt in der Demo eine kleine Textdatei herunter.
+- Die Suche findet Betreff, Absender und Vorschau; die Suche „beim Anbieter“
+  antwortet nach einer kurzen Pause (mit `?demo=offline` gar nicht).
 
 Weitere Zustände über den Parameter `demo`:
 
@@ -84,6 +90,46 @@ ihre Texte werden erst beim Aufklappen geladen.
 Formular im Lesebereich; der Text entsteht im Editor (Tiptap, nur einfache
 Formatierungen, Links nur mit `http`, `https` und `mailto`). Strg+Enter sendet.
 
+### Entwürfe
+
+Was man im Formular tippt, wird 1,5 Sekunden nach der letzten Eingabe lokal
+als Entwurf gespeichert, ebenso beim Schließen (×) und wenn ein anderes
+Formular oder eine Mail das Formular verdrängt. „Verwerfen“ löscht den
+Entwurf, auch beim Anbieter. Ein Entwurf ist eine Mail in der Outbox mit
+Status `draft`: Der Abruf im Hintergrund legt ihn beim Anbieter als Entwurf ab
+und aktualisiert ihn nach jeder Änderung (`revision` gegen
+`uploaded_revision`), verschickt ihn aber erst nach „Senden“. Halb getippte
+Adressen bleiben lokal erhalten und gehen erst mit, wenn sie gültig sind.
+
+Der Ordner „Entwürfe“ zeigt zuerst die lokalen Entwürfe, dann die beim
+Anbieter; ein schon hochgeladener steht nur einmal da. Ein Klick öffnet den
+Entwurf im Formular. Ein in Outlook angefangener Entwurf wird dabei beim
+Anbieter geholt und als lokaler übernommen; sein Text kommt ganz in den
+Editor, der nur einfache Formatierungen kennt, und Anhänge, die schon am
+Entwurf hängen, gehen beim Senden mit.
+
+### Anhänge
+
+„Datei anhängen“ oder Dateien auf das Formular ziehen. Die Datei kommt roh
+(ohne JSON) über IPC in den Rust-Kern und liegt bis zum Senden als BLOB in der
+Tabelle `outbox_attachment`; Abmelden löscht sie mit allem anderen. Vor dem
+Senden gehen die Anhänge an den Entwurf beim Anbieter: unter 3 MB in einem
+Aufruf, größere in Teilen von 3,75 MB über eine Upload-Sitzung (höchstens
+150 MB je Datei). Die Upload-Adresse liegt außerhalb von Graph und bekommt
+kein Token. Ging die Antwort auf einen Upload verloren, ordnet der nächste
+Versuch den schon angekommenen Anhang über seinen Namen zu, statt ihn doppelt
+anzuhängen. Entfernte Anhänge werden beim Anbieter gelöscht.
+
+Anhänge empfangener Mails stehen über dem Text, ohne eingebettete Bilder. Die
+Liste und der Inhalt kommen beim Anbieter (offline nicht verfügbar).
+„Speichern“ legt die Datei im Download-Ordner ab, ohne Vorhandenes zu
+überschreiben; angehängte Mails werden `.eml`. Danach lässt sie sich im
+Dateimanager zeigen. „Öffnen“ mit dem Standardprogramm gibt es nur für
+Dokumente, Bilder, Text und Ähnliches, nicht für Skripte, `.desktop`-Dateien
+oder Programme.
+
+### Outbox
+
 Senden legt die Mail zuerst lokal in die Outbox (Tabelle `outbox`). Von dort
 geht sie im Hintergrund an Graph, sofort und danach mit jedem Abruf, bis der
 Anbieter sie angenommen hat (`src-tauri/src/sync/outbox.rs`):
@@ -91,10 +137,12 @@ Anbieter sie angenommen hat (`src-tauri/src/sync/outbox.rs`):
 1. Entwurf anlegen: neue Mails mit `POST /me/messages`, Antworten und
    Weiterleitungen mit `createReply`, `createReplyAll` bzw. `createForward`.
    So setzt Exchange Zitat, Verweise und bei Weiterleitungen die Anhänge.
+   Ein schon gespeicherter Entwurf wird weiterverwendet.
 2. Den eigenen Text über das Zitat setzen und den Entwurf vollständig
    schreiben (Betreff, Empfänger, Text). Jeder Entwurf trägt eine eigene
    MAPI-Eigenschaft mit der Outbox-ID.
-3. Senden mit `POST /me/messages/{id}/send`.
+3. Anhänge hochladen bzw. entfernte löschen (siehe oben).
+4. Senden mit `POST /me/messages/{id}/send`.
 
 Jeder Schritt wird gespeichert. Geht eine Antwort verloren (offline, App
 beendet), findet der nächste Versuch den Entwurf über die Markierung wieder,
@@ -102,6 +150,19 @@ statt einen zweiten anzulegen oder doppelt zu senden. Ohne Verbindung wartet
 die Mail mit wachsendem Abstand (30 s bis 30 min), bei `429` so lange wie
 `Retry-After` sagt. Lehnt Graph die Mail ab (4xx), steht sie im Postausgang
 der Seitenleiste mit der Meldung, bis man sie erneut versucht oder verwirft.
+
+## Suche
+
+Das Suchfeld über der Mailliste sucht in allen Ordnern, 300 ms nach der
+letzten Eingabe. Zuerst lokal: Ein Volltextindex (SQLite FTS5, Tabelle
+`message_search`) enthält Betreff, Absender, Empfänger, Vorschau und den Text
+aller gespeicherten Mails; jedes Wort muss vorkommen, auch als Wortanfang,
+Umlaute und Akzente zählen nicht (`Kramer` findet `Krämer`). Trigger halten den
+Index bei jedem Abgleich aktuell. Gleichzeitig fragt die Suche den Anbieter
+(`$search`, bis zu 50 Treffer), der das ganze Postfach samt aller Texte kennt.
+Seine Treffer werden gespeichert und mit den lokalen zusammengeführt. Offline
+bleibt es bei den lokalen Treffern, und die Liste sagt das. Jeder Treffer
+zeigt seinen Ordner; Escape oder ein Ordnerwechsel beendet die Suche.
 
 ## Anzeige von Mails
 

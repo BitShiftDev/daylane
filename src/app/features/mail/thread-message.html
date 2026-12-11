@@ -68,6 +68,9 @@
       Weiterleiten
     </button>
   </div>
+  @if (message().hasAttachments) {
+    <app-message-attachments [messageId]="message().id" />
+  }
   @if (detail.hasValue()) {
     <app-mail-body
       [body]="detail.value().body"

@@ -65,6 +65,7 @@ describe("Mail schreiben", () => {
 
     expect(commands.calls.find((c) => c.cmd === "queue_mail")?.args).toEqual({
       mail: {
+        id: null,
         kind: "new",
         sourceMessageId: null,
         subject: "Termin am Dienstag",

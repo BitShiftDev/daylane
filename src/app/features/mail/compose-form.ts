@@ -1,13 +1,16 @@
 import {
   Component,
+  DestroyRef,
   ElementRef,
   afterNextRender,
   computed,
+  effect,
   inject,
   input,
   linkedSignal,
   output,
   signal,
+  untracked,
   viewChild,
 } from "@angular/core";
 import { FormField, FormRoot, form, required, submit, validate } from "@angular/forms/signals";
@@ -15,9 +18,18 @@ import { FormField, FormRoot, form, required, submit, validate } from "@angular/
 import { CommandError, describeError, toCommandError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
 import { ComposeDraft } from "./compose-draft";
+import { ComposeStore } from "./compose-store";
+import { formatSize } from "./file-size";
+import { AttachmentItem, MAX_ATTACHMENT_SIZE, MailApi, Recipient } from "./mail-api";
 import { MailEditor } from "./mail-editor";
 import { OutboxStore } from "./outbox-store";
 import { parseRecipients } from "./recipients";
+
+/** So lange nach der letzten Eingabe wird der Entwurf gespeichert. */
+export const AUTOSAVE_DELAY_MS = 1500;
+
+/** Zustand des Entwurfs, wie ihn die Fußzeile meldet. */
+type SaveState = "unsaved" | "saving" | "saved" | "failed";
 
 interface ComposeModel {
   to: string;
@@ -25,6 +37,15 @@ interface ComposeModel {
   bcc: string;
   subject: string;
   body: string;
+}
+
+/**
+ * Empfänger eines Entwurfs: auch halb getippte Adressen, damit sie beim
+ * Weiterbearbeiten wieder dastehen. Hochgeladen werden nur gültige.
+ */
+function draftRecipients(line: string): Recipient[] {
+  const { recipients, invalid } = parseRecipients(line);
+  return [...recipients, ...invalid.map((address) => ({ name: null, address }))];
 }
 
 /** Fehler für eine Empfängerzeile mit unverständlichen Adressen. */
@@ -39,29 +60,70 @@ function recipientError(line: string) {
 }
 
 /**
- * Formular für eine neue Mail, Antwort oder Weiterleitung. Senden legt die
- * Mail in die Outbox; von dort geht sie im Hintergrund an den Anbieter.
+ * Formular für eine neue Mail, Antwort oder Weiterleitung. Was man tippt,
+ * wird kurz danach als Entwurf gespeichert; Schließen speichert ebenfalls.
+ * Senden legt die Mail in die Outbox; von dort geht sie im Hintergrund an den
+ * Anbieter. Dateien lassen sich anhängen oder auf das Formular ziehen.
  */
 @Component({
   selector: "app-compose-form",
   imports: [FormField, FormRoot, MailEditor, Icon],
   templateUrl: "./compose-form.html",
   styleUrl: "./compose-form.css",
+  host: {
+    "[class.dragging]": "dragging()",
+    "(dragover)": "dragOver($event)",
+    "(dragleave)": "dragging.set(false)",
+    "(drop)": "drop($event)",
+  },
 })
 export class ComposeForm {
   private readonly outbox = inject(OutboxStore);
+  private readonly compose = inject(ComposeStore);
+  private readonly api = inject(MailApi);
 
   readonly draft = input.required<ComposeDraft>();
-  /** Gesendet (in der Outbox) oder verworfen. */
+  /** Gesendet (in der Outbox), verworfen oder als Entwurf geschlossen. */
   readonly closed = output<void>();
 
   private readonly toField = viewChild<ElementRef<HTMLInputElement>>("toField");
+  private readonly fileInput = viewChild<ElementRef<HTMLInputElement>>("fileInput");
   private readonly editor = viewChild(MailEditor);
 
   protected readonly model = linkedSignal<ComposeModel>(() => {
     const d = this.draft();
-    return { to: d.to, cc: d.cc, bcc: d.bcc, subject: d.subject, body: "" };
+    return { to: d.to, cc: d.cc, bcc: d.bcc, subject: d.subject, body: d.body };
   });
+
+  /** ID des gespeicherten Entwurfs; entsteht beim ersten Speichern. */
+  private readonly outboxId = linkedSignal(() => this.draft().outboxId);
+  protected readonly attachments = linkedSignal<AttachmentItem[]>(() => this.draft().attachments);
+  /** Dateien, die gerade angehängt werden. */
+  protected readonly attaching = signal<string[]>([]);
+  protected readonly attachmentError = signal<string | null>(null);
+  protected readonly dragging = signal(false);
+  protected readonly formatSize = formatSize;
+
+  protected readonly saveState = signal<SaveState>("saved");
+  protected readonly saveLabel = computed(() => {
+    switch (this.saveState()) {
+      case "unsaved":
+        return "";
+      case "saving":
+        return "Wird gespeichert …";
+      case "saved":
+        return this.outboxId() ? "Entwurf gespeichert" : "";
+      case "failed":
+        return "Entwurf nicht gespeichert";
+    }
+  });
+
+  private saveTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Speichern nacheinander, damit das erste Speichern nur einen Entwurf anlegt. */
+  private saving: Promise<void> = Promise.resolve();
+  private dirty = false;
+  /** Gesendet, verworfen oder geschlossen: nichts mehr speichern. */
+  private finished = false;
 
   protected readonly f = form(
     this.model,
@@ -84,7 +146,7 @@ export class ComposeForm {
     const kind = this.draft().kind;
     switch (kind) {
       case "new":
-        return "Neue Mail";
+        return this.draft().outboxId ? "Entwurf" : "Neue Mail";
       case "reply":
         return "Antworten";
       case "replyAll":
@@ -98,12 +160,15 @@ export class ComposeForm {
 
   /** Hinweis, was der Anbieter unter den eigenen Text setzt. */
   protected readonly quoteNote = computed(() => {
-    const source = this.draft().source;
-    if (!source) {
-      return null;
+    const draft = this.draft();
+    if (draft.kind === "new") {
+      return draft.hasRemoteAttachments
+        ? "Die Anhänge, die schon am Entwurf hängen, werden mitgesendet."
+        : null;
     }
-    const from = source.fromName || source.fromAddress || "dem Absender";
-    return this.draft().kind === "forward"
+    const source = draft.source;
+    const from = source?.fromName || source?.fromAddress || "dem Absender";
+    return draft.kind === "forward"
       ? `Die Mail von ${from} wird samt Anhängen unter deinem Text angehängt.`
       : `Die Mail von ${from} wird unter deinem Text zitiert.`;
   });
@@ -113,6 +178,22 @@ export class ComposeForm {
 
   constructor() {
     afterNextRender(() => this.focusFirstField());
+    let initial = true;
+    effect(() => {
+      this.model();
+      if (initial) {
+        initial = false;
+        return;
+      }
+      untracked(() => this.changed());
+    });
+    inject(DestroyRef).onDestroy(() => {
+      clearTimeout(this.saveTimer);
+      // Ein anderes Formular verdrängt dieses: Getipptes nicht verlieren.
+      if (!this.finished && this.dirty) {
+        void this.persist(true).then(() => this.compose.notifyDraftsChanged());
+      }
+    });
   }
 
   /** Strg+Enter sendet, wie in den meisten Mailprogrammen. */
@@ -121,29 +202,205 @@ export class ComposeForm {
     void submit(this.f);
   }
 
-  protected discard(): void {
+  /** Schließt das Formular; Getipptes bleibt als Entwurf erhalten. */
+  protected closeAsDraft(): void {
+    clearTimeout(this.saveTimer);
+    const keep = this.outboxId() !== null || !this.isEmpty();
+    this.finished = true;
+    if (keep) {
+      this.dirty = true;
+      void this.persist(true).then(() => this.compose.notifyDraftsChanged());
+    }
     this.closed.emit();
+  }
+
+  /** Verwirft die Mail samt gespeichertem Entwurf. */
+  protected async discard(): Promise<void> {
+    clearTimeout(this.saveTimer);
+    this.finished = true;
+    await this.saving;
+    const id = this.outboxId();
+    if (id) {
+      try {
+        await this.api.discardOutboxItem(id);
+      } catch {
+        // Offline bleibt höchstens der Entwurf beim Anbieter zurück.
+      }
+      this.compose.notifyDraftsChanged();
+    }
+    this.closed.emit();
+  }
+
+  protected chooseFiles(): void {
+    this.fileInput()?.nativeElement.click();
+  }
+
+  protected filesChosen(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    input.value = "";
+    void this.attach(files);
+  }
+
+  protected dragOver(event: DragEvent): void {
+    if (event.dataTransfer?.types.includes("Files")) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      this.dragging.set(true);
+    }
+  }
+
+  protected drop(event: DragEvent): void {
+    this.dragging.set(false);
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    if (files.length > 0) {
+      event.preventDefault();
+      void this.attach(files);
+    }
+  }
+
+  /** Hängt Dateien an; der Entwurf wird dafür gespeichert, falls nötig. */
+  async attach(files: File[]): Promise<void> {
+    this.attachmentError.set(null);
+    const tooLarge = files.filter((f) => f.size > MAX_ATTACHMENT_SIZE);
+    if (tooLarge.length > 0) {
+      this.attachmentError.set(
+        `Zu groß zum Anhängen (höchstens ${formatSize(MAX_ATTACHMENT_SIZE)}): ` +
+          tooLarge.map((f) => f.name).join(", "),
+      );
+    }
+    for (const file of files.filter((f) => f.size <= MAX_ATTACHMENT_SIZE)) {
+      this.attaching.update((names) => [...names, file.name]);
+      try {
+        const id = await this.ensureSaved();
+        const item = await this.api.addAttachment(id, file);
+        this.attachments.update((list) => [...list, item]);
+      } catch (error) {
+        this.attachmentError.set(
+          `„${file.name}“ konnte nicht angehängt werden: ${describeError(toCommandError(error))}`,
+        );
+      } finally {
+        this.attaching.update((names) => names.filter((n, i) => i !== names.indexOf(file.name)));
+      }
+    }
+  }
+
+  protected async removeAttachment(attachment: AttachmentItem): Promise<void> {
+    const id = this.outboxId();
+    if (!id) {
+      return;
+    }
+    this.attachmentError.set(null);
+    try {
+      await this.api.removeAttachment(id, attachment.id);
+      this.attachments.update((list) => list.filter((a) => a.id !== attachment.id));
+    } catch (error) {
+      this.attachmentError.set(describeError(toCommandError(error)));
+    }
   }
 
   private async send(): Promise<undefined> {
     this.sendError.set(null);
+    clearTimeout(this.saveTimer);
+    await this.saving;
     const value = this.model();
     const draft = this.draft();
     try {
       await this.outbox.queue({
+        id: this.outboxId(),
         kind: draft.kind,
-        sourceMessageId: draft.source?.id ?? null,
+        sourceMessageId: draft.sourceMessageId,
         subject: value.subject,
         to: parseRecipients(value.to).recipients,
         cc: parseRecipients(value.cc).recipients,
         bcc: parseRecipients(value.bcc).recipients,
         bodyHtml: value.body,
       });
+      this.finished = true;
+      if (this.outboxId()) {
+        this.compose.notifyDraftsChanged();
+      }
       this.closed.emit();
     } catch (error) {
       this.sendError.set(toCommandError(error));
     }
     return undefined;
+  }
+
+  private changed(): void {
+    if (this.finished) {
+      return;
+    }
+    this.dirty = true;
+    this.saveState.set("unsaved");
+    clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => void this.persist(false), AUTOSAVE_DELAY_MS);
+  }
+
+  /** Gibt die ID des Entwurfs zurück und legt ihn dafür an, falls nötig. */
+  private async ensureSaved(): Promise<string> {
+    await this.saving;
+    const existing = this.outboxId();
+    if (existing) {
+      return existing;
+    }
+    this.dirty = true;
+    await this.persist(false, true);
+    const id = this.outboxId();
+    if (!id) {
+      throw { kind: "other", message: "Der Entwurf ließ sich nicht speichern." } satisfies CommandError;
+    }
+    return id;
+  }
+
+  /**
+   * Speichert den Entwurf, nach allen vorher begonnenen Speichervorgängen.
+   * Ein leeres neues Formular wird nur mit `force` gespeichert.
+   */
+  private persist(uploadNow: boolean, force = false): Promise<void> {
+    this.saving = this.saving.then(async () => {
+      if (!this.dirty || (!force && this.outboxId() === null && this.isEmpty())) {
+        return;
+      }
+      this.dirty = false;
+      this.saveState.set("saving");
+      const value = this.model();
+      const draft = this.draft();
+      try {
+        const id = await this.api.saveDraft(
+          {
+            id: this.outboxId(),
+            kind: draft.kind,
+            sourceMessageId: draft.sourceMessageId,
+            subject: value.subject,
+            to: draftRecipients(value.to),
+            cc: draftRecipients(value.cc),
+            bcc: draftRecipients(value.bcc),
+            bodyHtml: value.body,
+          },
+          uploadNow,
+        );
+        this.outboxId.set(id);
+        this.saveState.set(this.dirty ? "unsaved" : "saved");
+      } catch {
+        this.dirty = true;
+        this.saveState.set("failed");
+      }
+    });
+    return this.saving;
+  }
+
+  /** Noch nichts eingegeben, was sich zu speichern lohnt. */
+  private isEmpty(): boolean {
+    const v = this.model();
+    const draft = this.draft();
+    // Bei Antworten sind Empfänger und Betreff vorbelegt; erst Text zählt.
+    const prefilled = draft.kind !== "new";
+    return (
+      !v.body &&
+      this.attachments().length === 0 &&
+      (prefilled || (!v.to.trim() && !v.cc.trim() && !v.bcc.trim() && !v.subject.trim()))
+    );
   }
 
   /** Antworten beginnen im Text, neue Mails und Weiterleitungen bei „An“. */

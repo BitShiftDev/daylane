@@ -163,3 +163,49 @@ pub struct RemoteDraft {
     /// `false`, wenn die Mail schon verschickt ist (Kopie in den Gesendeten).
     pub is_draft: bool,
 }
+
+/// Art eines Anhangs beim Anbieter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AttachmentKind {
+    /// Eine Datei.
+    File,
+    /// Eine angehängte Mail oder ein Termin; wird als `.eml` gespeichert.
+    Item,
+    /// Ein Link auf eine Datei in der Cloud; nicht herunterladbar.
+    Reference,
+}
+
+/// Ein Anhang einer Mail beim Anbieter, ohne Inhalt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteAttachment {
+    pub id: String,
+    pub name: String,
+    pub content_type: Option<String>,
+    /// Größe laut Anbieter in Bytes; bei Dateien etwas größer als der Inhalt.
+    pub size: i64,
+    /// Eingebettet in den Text, etwa ein Bild in der Signatur.
+    pub is_inline: bool,
+    pub kind: AttachmentKind,
+}
+
+/// Fortschritt eines Uploads in Teilen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UploadProgress {
+    /// Der Anbieter erwartet den nächsten Teil ab diesem Byte.
+    More { next_offset: u64 },
+    /// Vollständig; die ID des Anhangs, falls der Anbieter sie nennt.
+    Done { attachment_id: Option<String> },
+}
+
+/// Inhalt eines Entwurfs beim Anbieter, etwa eines in Outlook angefangenen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteDraftContent {
+    pub subject: Option<String>,
+    pub to: Vec<Recipient>,
+    pub cc: Vec<Recipient>,
+    pub bcc: Vec<Recipient>,
+    pub body: MessageBody,
+    pub is_draft: bool,
+}

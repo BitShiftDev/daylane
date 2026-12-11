@@ -3,6 +3,7 @@ import type {
   FolderSummary,
   MessageDetail,
   MessageSummary,
+  RemoteAttachment,
 } from "../features/mail/mail-api";
 
 /** Erfundene Beispieldaten für den Demo-Modus; Adressen unter example.org. */
@@ -118,6 +119,16 @@ export const DEMO_MESSAGES: MessageSummary[] = [
     preview: "Diese Woche: neue Kolleginnen, das Sommerfest und ein Rückblick.",
   }),
   message({
+    id: "draft-outlook",
+    folderId: "drafts-id",
+    conversationId: "conv-moebel",
+    subject: "Angebot Büromöbel",
+    fromName: "Alex Neumann",
+    fromAddress: "alex.neumann@example.org",
+    receivedAt: ago(20),
+    preview: "Hallo Herr Krämer, vielen Dank für das Angebot. Bevor wir bestellen,",
+  }),
+  message({
     id: "archive-1",
     folderId: "projects-id",
     conversationId: "conv-archive",
@@ -162,5 +173,58 @@ Wann passt es euch für eine Abstimmung?</p>
       content:
         "Hallo Alex,\n\nim Anhang die Rechnung für Dezember. Bitte bis zum 20. prüfen.\n\nBuchhaltung",
     },
+  },
+};
+
+/** Anhänge je Mail-ID; eingebettete Bilder blendet die Liste aus. */
+export const DEMO_ATTACHMENTS: Record<string, RemoteAttachment[]> = {
+  "plan-1": [
+    {
+      id: "plan-1-a",
+      name: "Projektplan Q1.pdf",
+      contentType: "application/pdf",
+      size: 245_760,
+      isInline: false,
+      kind: "file",
+    },
+    {
+      id: "plan-1-logo",
+      name: "logo.png",
+      contentType: "image/png",
+      size: 4_096,
+      isInline: true,
+      kind: "file",
+    },
+  ],
+  invoice: [
+    {
+      id: "invoice-a",
+      name: "Rechnung-2026-12.pdf",
+      contentType: "application/pdf",
+      size: 88_412,
+      isInline: false,
+      kind: "file",
+    },
+    {
+      id: "invoice-b",
+      name: "Lieferschein (weitergeleitet)",
+      contentType: null,
+      size: 12_300,
+      isInline: false,
+      kind: "item",
+    },
+  ],
+};
+
+/** Ein in Outlook angefangener Entwurf, wie ihn der Anbieter liefert. */
+export const DEMO_REMOTE_DRAFTS: Record<
+  string,
+  { to: { name: string | null; address: string | null }[]; bodyHtml: string }
+> = {
+  "draft-outlook": {
+    to: [{ name: "Jörg Krämer", address: "joerg.kraemer@example.org" }],
+    bodyHtml:
+      "<p>Hallo Herr Krämer,</p><p>vielen Dank für das Angebot. Bevor wir bestellen, " +
+      "hätte ich noch eine Frage zur Lieferzeit der Schreibtische.</p>",
   },
 };

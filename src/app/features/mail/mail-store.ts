@@ -11,8 +11,10 @@ import { listen } from "@tauri-apps/api/event";
 
 import { CommandError, toCommandError } from "../../shared/command-error";
 import { SessionStore } from "../account/session-store";
+import { ComposeStore } from "./compose-store";
 import {
   ConversationSummary,
+  DraftItem,
   FolderSummary,
   MailApi,
   MessageSummary,
@@ -39,7 +41,12 @@ export interface MailListEntry {
   unreadCount: number;
   hasAttachments: boolean;
   isFlagged: boolean;
+  /** Ein Entwurf: Anklicken öffnet ihn im Formular statt im Lesebereich. */
+  draft?: { outboxId: string } | { messageId: string };
 }
+
+/** Wartezeit nach der letzten Eingabe, bevor gesucht wird. */
+export const SEARCH_DELAY_MS = 300;
 
 function conversationEntry(c: ConversationSummary): MailListEntry {
   return {
@@ -61,6 +68,50 @@ function messageEntry(m: MessageSummary): MailListEntry {
     hasAttachments: m.hasAttachments,
     isFlagged: m.isFlagged,
   };
+}
+
+/** Zeile für einen lokalen Entwurf; der Absender steht für die Empfänger. */
+function localDraftEntry(d: DraftItem, folderId: string): MailListEntry {
+  const to = d.to.map((r) => r.name || r.address).filter(Boolean).join(", ");
+  return {
+    key: `draft:${d.id}`,
+    latest: {
+      id: `draft:${d.id}`,
+      folderId,
+      conversationId: null,
+      subject: d.subject || null,
+      fromName: to ? `An: ${to}` : "Noch ohne Empfänger",
+      fromAddress: null,
+      receivedAt: d.updatedAt,
+      isRead: true,
+      hasAttachments: d.hasAttachments,
+      isFlagged: false,
+      preview: d.lastError ? `Nicht beim Anbieter gespeichert: ${d.lastError}` : d.preview,
+    },
+    messageCount: 1,
+    unreadCount: 0,
+    hasAttachments: d.hasAttachments,
+    isFlagged: false,
+    draft: { outboxId: d.id },
+  };
+}
+
+/**
+ * Entwurfsordner: lokale Entwürfe zuerst, dann die beim Anbieter. Hat ein
+ * lokaler Entwurf schon sein Gegenstück beim Anbieter, steht er nur einmal da.
+ */
+export function mergeDrafts(
+  local: DraftItem[],
+  remote: MessageSummary[],
+  folderId: string,
+): MailListEntry[] {
+  const uploaded = new Set(local.map((d) => d.remoteDraftId).filter(Boolean));
+  return [
+    ...local.map((d) => localDraftEntry(d, folderId)),
+    ...remote
+      .filter((m) => !uploaded.has(m.id))
+      .map((m) => ({ ...messageEntry(m), draft: { messageId: m.id } })),
+  ];
 }
 
 interface ThreadParams {
@@ -86,6 +137,7 @@ function sameThread(a: ThreadParams | undefined, b: ThreadParams | undefined): b
 export class MailStore {
   private readonly api = inject(MailApi);
   private readonly session = inject(SessionStore);
+  private readonly compose = inject(ComposeStore);
 
   readonly folders = resource({
     params: () => this.session.account()?.id,
@@ -116,43 +168,110 @@ export class MailStore {
   /** Liste nach Konversationen gruppiert (Standard) oder jede Mail einzeln. */
   readonly threaded = this.threadedState.asReadonly();
 
+  /** Der Entwurfsordner ist gewählt; er zeigt jede Mail einzeln und die lokalen Entwürfe. */
+  readonly inDrafts = computed(() => this.selectedFolder()?.role === "drafts");
+
   /** Zeilen der Mailliste des gewählten Ordners. */
   readonly entries = resource({
     params: () => {
       const folderId = this.selectedFolderId();
-      return this.session.account() && folderId
-        ? { folderId, threaded: this.threaded() }
-        : undefined;
+      if (!this.session.account() || !folderId) {
+        return undefined;
+      }
+      return this.inDrafts()
+        ? { folderId, threaded: false, drafts: this.compose.draftsChanged() }
+        : { folderId, threaded: this.threaded(), drafts: null };
     },
-    loader: async ({ params }) =>
-      params.threaded
+    loader: async ({ params }) => {
+      if (params.drafts !== null) {
+        const [local, remote] = await Promise.all([
+          this.api.drafts(),
+          this.api.folderMessages(params.folderId, FOLDER_MESSAGE_LIMIT),
+        ]);
+        return mergeDrafts(local, remote, params.folderId);
+      }
+      return params.threaded
         ? (await this.api.folderConversations(params.folderId, FOLDER_MESSAGE_LIMIT)).map(
             conversationEntry,
           )
         : (await this.api.folderMessages(params.folderId, FOLDER_MESSAGE_LIMIT)).map(
             messageEntry,
-          ),
+          );
+    },
   });
 
-  /** Gewählte Zeile; ein Ordnerwechsel oder Umschalten der Gruppierung hebt sie auf. */
+  private readonly searchInput = signal("");
+  /** Eingabe im Suchfeld, sofort. */
+  readonly searchText = this.searchInput.asReadonly();
+  private readonly searchQuery = signal("");
+  /** Suchbegriff nach kurzer Pause; leer, solange nicht gesucht wird. */
+  readonly query = this.searchQuery.asReadonly();
+  readonly searching = computed(() => this.searchQuery().trim().length > 0);
+  private searchTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Treffer aus der lokalen Datenbank; sofort da, auch offline. */
+  private readonly localResults = resource({
+    params: () => (this.session.account() && this.searching() ? this.searchQuery() : undefined),
+    loader: ({ params }) => this.api.searchMessages(params, false),
+  });
+
+  /** Treffer samt Suche beim Anbieter; ersetzen die lokalen, sobald sie da sind. */
+  private readonly serverResults = resource({
+    params: () => (this.session.account() && this.searching() ? this.searchQuery() : undefined),
+    loader: ({ params }) => this.api.searchMessages(params, true),
+  });
+
+  /** Stand der Suche für die Kopfzeile der Liste. */
+  readonly searchStatus = computed(() => {
+    if (!this.searching()) {
+      return null;
+    }
+    if (this.serverResults.isLoading()) {
+      return { done: false, serverError: null };
+    }
+    return { done: true, serverError: resourceError(this.serverResults.error()) };
+  });
+
+  /** Zeilen der Liste: Suchtreffer oder die Mails des Ordners. */
+  readonly listEntries = computed<MailListEntry[] | null>(() => {
+    if (this.searching()) {
+      const results = this.serverResults.hasValue()
+        ? this.serverResults.value()
+        : this.localResults.hasValue()
+          ? this.localResults.value()
+          : null;
+      return results?.map(messageEntry) ?? null;
+    }
+    return this.entries.hasValue() ? this.entries.value() : null;
+  });
+
+  /** Gewählte Zeile; Ordnerwechsel, Gruppierung oder neue Suche heben sie auf. */
   readonly selectedKey = linkedSignal<unknown, string | null>({
-    source: () => [this.selectedFolderId(), this.threaded()],
+    source: () => [this.selectedFolderId(), this.threaded(), this.searchQuery()],
     computation: () => null,
   });
 
   readonly selectedEntry = computed(() => {
     const key = this.selectedKey();
-    if (!key || !this.entries.hasValue()) {
+    const entries = this.listEntries();
+    if (!key || !entries) {
       return null;
     }
-    return this.entries.value().find((e) => e.key === key) ?? null;
+    return entries.find((e) => e.key === key) ?? null;
   });
+
+  /** Ordner, aus dessen Sicht der Verlauf gezeigt wird; bei Suchtreffern ihr eigener. */
+  readonly threadFolderId = computed(() =>
+    this.searching()
+      ? (this.selectedEntry()?.latest.folderId ?? null)
+      : this.selectedFolderId(),
+  );
 
   private readonly threadParams = computed<ThreadParams | undefined>(
     () => {
       const entry = this.selectedEntry();
-      const folderId = this.selectedFolderId();
-      if (!this.session.account() || !entry || !folderId) {
+      const folderId = this.threadFolderId();
+      if (!this.session.account() || !entry || !folderId || entry.draft) {
         return undefined;
       }
       return {
@@ -236,8 +355,9 @@ export class MailStore {
     });
   }
 
-  /** Zeigt sofort den lokalen Stand des Ordners und gleicht ihn dann ab. */
+  /** Zeigt sofort den lokalen Stand des Ordners und gleicht ihn dann ab; beendet eine Suche. */
   async selectFolder(folderId: string): Promise<void> {
+    this.clearSearch();
     this.selectedFolderId.set(folderId);
     await this.run(async () => {
       if ((await this.api.syncFolder(folderId)) > 0) {
@@ -246,9 +366,33 @@ export class MailStore {
     });
   }
 
-  /** Wählt eine Zeile der Mailliste über ihren `key`. */
+  /** Wählt eine Zeile der Mailliste über ihren `key`; ein Entwurf öffnet sich im Formular. */
   selectEntry(key: string): void {
+    const entry = this.listEntries()?.find((e) => e.key === key);
+    const draft = entry?.draft;
+    if (draft) {
+      void ("outboxId" in draft
+        ? this.compose.openDraft(draft.outboxId)
+        : this.compose.adoptDraft(draft.messageId));
+      return;
+    }
+    this.compose.close();
     this.selectedKey.set(key);
+  }
+
+  /** Sucht nach kurzer Pause; ein leerer Begriff beendet die Suche sofort. */
+  search(text: string): void {
+    this.searchInput.set(text);
+    clearTimeout(this.searchTimer);
+    if (!text.trim()) {
+      this.searchQuery.set("");
+      return;
+    }
+    this.searchTimer = setTimeout(() => this.searchQuery.set(text.trim()), SEARCH_DELAY_MS);
+  }
+
+  clearSearch(): void {
+    this.search("");
   }
 
   /** Gruppiert die Liste nach Konversationen oder zeigt jede Mail einzeln. */
@@ -283,6 +427,9 @@ export class MailStore {
   private reloadMail(): void {
     this.entries.reload();
     this.thread.reload();
+    if (this.searching()) {
+      this.localResults.reload();
+    }
   }
 
   /**

@@ -1,8 +1,8 @@
 <form [formRoot]="f" (keydown.control.enter)="sendNow($event)" aria-labelledby="compose-title">
   <header>
     <h2 id="compose-title">{{ heading() }}</h2>
-    <button type="button" class="quiet" (click)="discard()">
-      <dl-icon name="close" [size]="18" label="Schließen ohne Senden" />
+    <button type="button" class="quiet" title="Schließen und als Entwurf behalten" (click)="closeAsDraft()">
+      <dl-icon name="close" [size]="18" label="Schließen und als Entwurf behalten" />
     </button>
   </header>
 
@@ -70,6 +70,31 @@
 
   <app-mail-editor [formField]="f.body" label="Text der Mail" />
 
+  @if (attachments().length > 0 || attaching().length > 0) {
+    <ul class="attachments" aria-label="Anhänge">
+      @for (a of attachments(); track a.id) {
+        <li>
+          <dl-icon name="attachment" [size]="14" />
+          <span class="name">{{ a.name }}</span>
+          <span class="muted size">{{ formatSize(a.size) }}</span>
+          <button type="button" class="quiet remove" (click)="removeAttachment(a)">
+            <dl-icon name="close" [size]="14" [label]="'Anhang ' + a.name + ' entfernen'" />
+          </button>
+        </li>
+      }
+      @for (name of attaching(); track $index) {
+        <li class="pending" aria-busy="true">
+          <dl-icon name="attachment" [size]="14" />
+          <span class="name">{{ name }}</span>
+          <span class="muted size">wird angehängt …</span>
+        </li>
+      }
+    </ul>
+  }
+  @if (attachmentError(); as error) {
+    <p class="notice error" role="alert">{{ error }}</p>
+  }
+
   @if (quoteNote(); as note) {
     <p class="muted quote-note">{{ note }}</p>
   }
@@ -84,9 +109,19 @@
       Senden
     </button>
     <span class="muted hint">Strg+Enter</span>
+    <input #fileInput type="file" multiple hidden (change)="filesChosen($event)" />
+    <button type="button" class="quiet" (click)="chooseFiles()">
+      <dl-icon name="attachment" [size]="16" />
+      Datei anhängen
+    </button>
+    <span class="muted save-state" role="status">{{ saveLabel() }}</span>
     <button type="button" class="quiet discard" (click)="discard()">
       <dl-icon name="trash" [size]="16" />
       Verwerfen
     </button>
   </footer>
 </form>
+
+@if (dragging()) {
+  <div class="drop-hint" aria-hidden="true">Dateien hier ablegen, um sie anzuhängen</div>
+}

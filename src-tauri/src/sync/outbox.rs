@@ -13,12 +13,22 @@
 //! markierten Entwurf, wird er gesendet; sonst gilt die Mail als verschickt.
 //! Lehnt der Anbieter eine Mail ab (4xx), bleibt sie als „fehlgeschlagen“
 //! liegen, bis jemand sie erneut versucht oder verwirft.
+//!
+//! Entwürfe (Status `draft`) durchlaufen die Schritte 1 bis 3 und die Anhänge,
+//! werden aber nicht gesendet. Hochgeladen wird nur, wenn sich seit dem
+//! letzten Upload etwas geändert hat (`revision` > `uploaded_revision`).
+//!
+//! Anhänge gehen vor dem Senden an den Entwurf: kleine in einem Aufruf, große
+//! in Teilen. Vor dem Upload wird `upload_attempted` gespeichert. Ging die
+//! Antwort verloren, sucht der nächste Versuch am Entwurf einen Anhang mit
+//! demselben Namen, der noch keinem lokalen gehört, statt ihn doppelt anzuhängen.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
-use crate::db::{self, Db, OutboxEntry};
-use crate::graph::{Provider, ProviderError};
-use crate::model::{BodyType, ComposeKind, DraftContent, MessageBody};
+use crate::db::{self, Db, OutboxAttachment, OutboxEntry};
+use crate::graph::{Provider, ProviderError, SMALL_ATTACHMENT_LIMIT, UPLOAD_CHUNK_SIZE};
+use crate::model::{BodyType, ComposeKind, DraftContent, MessageBody, UploadProgress};
 
 /// Erste Wartezeit nach einem vorübergehenden Fehler; verdoppelt sich je Versuch.
 const FIRST_BACKOFF: Duration = Duration::from_secs(30);
@@ -33,9 +43,12 @@ pub struct OutboxReport {
     pub deferred: usize,
     /// Vom Anbieter abgelehnte Mails.
     pub failed: usize,
+    /// Entwürfe, die beim Anbieter gespeichert wurden.
+    pub drafts_uploaded: usize,
 }
 
 impl OutboxReport {
+    /// Etwas an den Mails im Postausgang hat sich geändert.
     pub fn changed(&self) -> bool {
         self.sent + self.deferred + self.failed > 0
     }
@@ -59,6 +72,7 @@ pub async fn process_outbox<P: Provider>(
             Err(Step::Db(e)) => return Err(e),
             Err(Step::DraftVanished) => {
                 // Der Entwurf wurde beim Anbieter gelöscht; beim nächsten Lauf neu anlegen.
+                lose_draft(db, account_id, &entry.id).await?;
                 db::retry_outbox_later(db, account_id, &entry.id, 0, "Entwurf neu angelegt")
                     .await?;
                 report.deferred += 1;
@@ -75,7 +89,7 @@ pub async fn process_outbox<P: Provider>(
                     .await?;
                 report.deferred += 1;
                 // Offline oder gedrosselt: die übrigen Mails hätten dasselbe Problem.
-                break;
+                return Ok(report);
             }
             Retry::Never => {
                 // Der Anbieter hat die Anfrage abgelehnt, also nichts gesendet.
@@ -85,7 +99,43 @@ pub async fn process_outbox<P: Provider>(
             }
         }
     }
+
+    for entry in db::dirty_drafts(db, account_id).await? {
+        match prepare_draft(db, provider, account_id, &entry, Purpose::Save).await {
+            Ok(_) => {
+                db::set_draft_uploaded(db, account_id, &entry.id, entry.revision, None).await?;
+                report.drafts_uploaded += 1;
+            }
+            Err(Step::Db(e)) => return Err(e),
+            // Beim nächsten Lauf neu anlegen; der Entwurf bleibt geändert.
+            Err(Step::DraftVanished) => lose_draft(db, account_id, &entry.id).await?,
+            Err(Step::Provider(error)) => match classify(&error) {
+                // Der Entwurf bleibt geändert und wird beim nächsten Lauf erneut gespeichert.
+                Retry::Later(_) => break,
+                // Erst die nächste Änderung versucht es wieder; gesendet wird ohnehin neu.
+                Retry::Never => {
+                    db::set_draft_uploaded(
+                        db,
+                        account_id,
+                        &entry.id,
+                        entry.revision,
+                        Some(&error.to_string()),
+                    )
+                    .await?;
+                }
+            },
+        }
+    }
     Ok(report)
+}
+
+/// Wozu der Entwurf beim Anbieter vorbereitet wird.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Purpose {
+    /// Nur speichern; unfertige Empfänger werden weggelassen.
+    Save,
+    /// Danach senden.
+    Send,
 }
 
 enum Step {
@@ -116,6 +166,25 @@ async fn deliver<P: Provider>(
         return resolve_uncertain_send(db, provider, account_id, entry).await;
     }
 
+    let draft_id = prepare_draft(db, provider, account_id, entry, Purpose::Send).await?;
+
+    db::set_outbox_send_attempted(db, account_id, &entry.id, true).await?;
+    if !provider.send_draft(&draft_id).await? {
+        lose_draft(db, account_id, &entry.id).await?;
+        return Err(Step::DraftVanished);
+    }
+    Ok(())
+}
+
+/// Legt den Entwurf beim Anbieter an (falls nötig), setzt seinen Inhalt und
+/// gleicht die Anhänge ab. Gibt die ID des Entwurfs zurück.
+async fn prepare_draft<P: Provider>(
+    db: &Db,
+    provider: &P,
+    account_id: &str,
+    entry: &OutboxEntry,
+    purpose: Purpose,
+) -> Result<String, Step> {
     let draft_id = match &entry.remote_draft_id {
         Some(id) => id.clone(),
         None => {
@@ -132,7 +201,7 @@ async fn deliver<P: Provider>(
                 Some(quoted) => quoted.clone(),
                 None => {
                     let Some(body) = provider.message_body(&draft_id).await? else {
-                        db::set_outbox_draft(db, account_id, &entry.id, None).await?;
+                        lose_draft(db, account_id, &entry.id).await?;
                         return Err(Step::DraftVanished);
                     };
                     let quoted = as_html(&body);
@@ -143,25 +212,202 @@ async fn deliver<P: Provider>(
             insert_above_quote(&entry.content.body_html, &quoted)
         }
     };
-    let content = DraftContent {
+    let mut content = DraftContent {
         body_html,
         ..entry.content.clone()
     };
+    if purpose == Purpose::Save {
+        // Ein Entwurf darf halb getippte Adressen enthalten; der Anbieter nicht.
+        for list in [&mut content.to, &mut content.cc, &mut content.bcc] {
+            list.retain(|r| is_plausible_address(r.address.as_deref()));
+        }
+    }
 
     if !provider
         .update_draft(&draft_id, &content, &entry.id)
         .await?
     {
-        db::set_outbox_draft(db, account_id, &entry.id, None).await?;
+        lose_draft(db, account_id, &entry.id).await?;
         return Err(Step::DraftVanished);
     }
 
-    db::set_outbox_send_attempted(db, account_id, &entry.id, true).await?;
-    if !provider.send_draft(&draft_id).await? {
-        db::set_outbox_draft(db, account_id, &entry.id, None).await?;
-        return Err(Step::DraftVanished);
+    sync_attachments(db, provider, account_id, &entry.id, &draft_id).await?;
+    Ok(draft_id)
+}
+
+/// Der Entwurf beim Anbieter ist weg; samt Zitat und Anhängen dort vergessen.
+async fn lose_draft(db: &Db, account_id: &str, outbox_id: &str) -> sqlx::Result<()> {
+    db::set_outbox_draft(db, account_id, outbox_id, None).await?;
+    db::forget_remote_attachments(db, account_id, outbox_id).await
+}
+
+/// Bringt die Anhänge des Entwurfs beim Anbieter auf den lokalen Stand:
+/// entfernte löschen, neue hochladen. Anhänge, die der Anbieter selbst
+/// angelegt hat (etwa bei Weiterleitungen), bleiben unberührt.
+async fn sync_attachments<P: Provider>(
+    db: &Db,
+    provider: &P,
+    account_id: &str,
+    outbox_id: &str,
+    draft_id: &str,
+) -> Result<(), Step> {
+    let attachments = db::outbox_attachments(db, account_id, outbox_id).await?;
+
+    for removed in attachments.iter().filter(|a| a.removed) {
+        if let Some(remote_id) = &removed.remote_id {
+            provider.delete_attachment(draft_id, remote_id).await?;
+        } else if removed.upload_attempted {
+            // Ob der Upload ankam, ist offen; ein gleichnamiger Anhang ohne
+            // lokalen Besitzer wäre dieser.
+            if let Some(found) = unclaimed_match(provider, draft_id, &attachments, removed).await? {
+                provider.delete_attachment(draft_id, &found).await?;
+            }
+        }
+        db::delete_attachment_row(db, account_id, outbox_id, &removed.id).await?;
+    }
+
+    let pending: Vec<&OutboxAttachment> = attachments
+        .iter()
+        .filter(|a| !a.removed && a.remote_id.is_none())
+        .collect();
+    let mut claimed: HashSet<String> = attachments
+        .iter()
+        .filter_map(|a| a.remote_id.clone())
+        .collect();
+    for attachment in pending {
+        if attachment.upload_attempted
+            && let Some(found) =
+                unclaimed_match(provider, draft_id, &attachments, attachment).await?
+            && claimed.insert(found.clone())
+        {
+            db::set_attachment_remote_id(db, account_id, outbox_id, &attachment.id, Some(&found))
+                .await?;
+            continue;
+        }
+        db::set_attachment_upload_attempted(db, account_id, outbox_id, &attachment.id).await?;
+        match upload(db, provider, account_id, outbox_id, draft_id, attachment).await? {
+            Some(remote_id) => {
+                claimed.insert(remote_id.clone());
+                db::set_attachment_remote_id(
+                    db,
+                    account_id,
+                    outbox_id,
+                    &attachment.id,
+                    Some(&remote_id),
+                )
+                .await?;
+            }
+            None => {
+                // Hochgeladen, aber ohne ID: beim nächsten Abgleich über den Namen zuordnen.
+                return Err(Step::Provider(ProviderError::Network(
+                    "Anhang ohne ID hochgeladen".into(),
+                )));
+            }
+        }
     }
     Ok(())
+}
+
+/// Ein Anhang am Entwurf mit dem Namen von `attachment`, der keinem lokalen
+/// Anhang gehört. Fehlt der Entwurf, ist er verschwunden.
+async fn unclaimed_match<P: Provider>(
+    provider: &P,
+    draft_id: &str,
+    attachments: &[OutboxAttachment],
+    attachment: &OutboxAttachment,
+) -> Result<Option<String>, Step> {
+    let Some(remote) = provider.list_attachments(draft_id).await? else {
+        return Err(Step::DraftVanished);
+    };
+    let claimed: HashSet<&str> = attachments
+        .iter()
+        .filter_map(|a| a.remote_id.as_deref())
+        .collect();
+    Ok(remote
+        .into_iter()
+        .find(|r| r.name == attachment.name && !claimed.contains(r.id.as_str()))
+        .map(|r| r.id))
+}
+
+/// Lädt einen Anhang hoch und gibt seine ID beim Anbieter zurück, falls bekannt.
+async fn upload<P: Provider>(
+    db: &Db,
+    provider: &P,
+    account_id: &str,
+    outbox_id: &str,
+    draft_id: &str,
+    attachment: &OutboxAttachment,
+) -> Result<Option<String>, Step> {
+    let size = attachment.size as u64;
+    if size < SMALL_ATTACHMENT_LIMIT {
+        let content =
+            db::attachment_chunk(db, account_id, outbox_id, &attachment.id, 0, size).await?;
+        return match provider
+            .add_attachment(
+                draft_id,
+                &attachment.name,
+                &attachment.content_type,
+                &content,
+            )
+            .await?
+        {
+            Some(id) => Ok(Some(id)),
+            None => Err(Step::DraftVanished),
+        };
+    }
+
+    let Some(url) = provider
+        .create_upload_session(draft_id, &attachment.name, &attachment.content_type, size)
+        .await?
+    else {
+        return Err(Step::DraftVanished);
+    };
+    let mut offset = 0;
+    loop {
+        let chunk = db::attachment_chunk(
+            db,
+            account_id,
+            outbox_id,
+            &attachment.id,
+            offset,
+            UPLOAD_CHUNK_SIZE,
+        )
+        .await?;
+        if chunk.is_empty() {
+            return Err(Step::Provider(ProviderError::InvalidResponse(
+                "Anbieter erwartet mehr, als die Datei enthält".into(),
+            )));
+        }
+        match provider.upload_chunk(&url, offset, size, &chunk).await? {
+            UploadProgress::More { next_offset } if next_offset > offset => offset = next_offset,
+            UploadProgress::More { .. } => {
+                return Err(Step::Provider(ProviderError::InvalidResponse(
+                    "Upload kommt nicht voran".into(),
+                )));
+            }
+            UploadProgress::Done { attachment_id } => return Ok(attachment_id),
+        }
+    }
+}
+
+/// Nur eine grobe Prüfung; ob es die Adresse gibt, weiß erst der Anbieter.
+pub fn is_plausible_address(address: Option<&str>) -> bool {
+    let Some(address) = address else {
+        return false;
+    };
+    match address.split_once('@') {
+        Some((local, domain)) => {
+            !local.is_empty()
+                && domain.contains('.')
+                && !domain.starts_with('.')
+                && !domain.ends_with('.')
+                && !address
+                    .chars()
+                    .any(|c| c.is_whitespace() || c == '<' || c == '>')
+                && !domain.contains('@')
+        }
+        None => false,
+    }
 }
 
 /// Neue Mails tragen die Markierung schon beim Anlegen. Ist das Anlegen
@@ -204,6 +450,7 @@ async fn resolve_uncertain_send<P: Provider>(
             if draft.id.as_str() != entry.remote_draft_id.as_deref().unwrap_or_default() {
                 db::set_outbox_draft(db, account_id, &entry.id, Some(&draft.id)).await?;
             }
+            // Anhänge sind schon dran: Gesendet wird erst nach ihrem Upload.
             // 404 heißt hier: inzwischen verschickt.
             provider.send_draft(&draft.id).await?;
             Ok(())
@@ -236,7 +483,8 @@ fn backoff(attempts: i64) -> Duration {
     FIRST_BACKOFF.saturating_mul(factor).min(MAX_BACKOFF)
 }
 
-fn as_html(body: &MessageBody) -> String {
+/// Text als HTML; reiner Text wird maskiert und behält seine Zeilen.
+pub fn as_html(body: &MessageBody) -> String {
     match body.content_type {
         BodyType::Html => body.content.clone(),
         BodyType::Text => format!(

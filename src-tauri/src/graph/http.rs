@@ -15,7 +15,8 @@ use url::Url;
 use super::{Provider, ProviderError, classify_error, json};
 use crate::auth::AccessTokens;
 use crate::model::{
-    Account, ComposeKind, DraftContent, MailFolder, Message, MessageBody, Page, RemoteDraft,
+    Account, ComposeKind, DraftContent, MailFolder, Message, MessageBody, Page, RemoteAttachment,
+    RemoteDraft, RemoteDraftContent, UploadProgress,
 };
 
 const PREFER_IMMUTABLE_ID: &str = r#"IdType="ImmutableId""#;
@@ -26,6 +27,13 @@ const FOLDER_FIELDS: &str =
 const MESSAGE_FIELDS: &str = "conversationId,internetMessageId,subject,bodyPreview,from,\
     toRecipients,ccRecipients,receivedDateTime,sentDateTime,isRead,isDraft,hasAttachments,\
     importance,flag,categories";
+/// Wie `MESSAGE_FIELDS`, dazu der Ordner, weil Suchtreffer aus allen Ordnern kommen.
+const SEARCH_FIELDS: &str = "parentFolderId,conversationId,internetMessageId,subject,bodyPreview,\
+    from,toRecipients,ccRecipients,receivedDateTime,sentDateTime,isRead,isDraft,hasAttachments,\
+    importance,flag,categories";
+const ATTACHMENT_FIELDS: &str = "id,name,contentType,size,isInline";
+/// So viele Treffer holt eine Suche beim Anbieter.
+const SEARCH_LIMIT: &str = "50";
 
 pub struct GraphClient<T> {
     http: reqwest::Client,
@@ -50,6 +58,27 @@ impl<T: AccessTokens> GraphClient<T> {
         url: Url,
         json: Option<&serde_json::Value>,
     ) -> Result<String, ProviderError> {
+        read_body(self.send(method, url, json).await?).await
+    }
+
+    /// Wie `request`, liefert aber die Bytes der Antwort, etwa einen Anhang.
+    async fn request_bytes(&self, url: Url) -> Result<Vec<u8>, ProviderError> {
+        let response = self.send(Method::GET, url, None).await?;
+        let status = response.status().as_u16();
+        if (200..300).contains(&status) {
+            Ok(response.bytes().await.map_err(network)?.to_vec())
+        } else {
+            Err(error_from(response).await)
+        }
+    }
+
+    /// Schickt eine Anfrage mit Token; bei 401 einmal mit erneuertem Token.
+    async fn send(
+        &self,
+        method: Method,
+        url: Url,
+        json: Option<&serde_json::Value>,
+    ) -> Result<reqwest::Response, ProviderError> {
         if !is_below(&url, &self.base) {
             return Err(ProviderError::InvalidResponse(format!(
                 "Link zeigt auf fremde Adresse: {}",
@@ -80,8 +109,17 @@ impl<T: AccessTokens> GraphClient<T> {
                 retried = true;
                 continue;
             }
-            return read_body(response).await;
+            return Ok(response);
         }
+    }
+}
+
+/// Ergebnis mit `None` statt Fehler, wenn der Anbieter 404 meldet.
+fn unless_missing<V>(result: Result<V, ProviderError>) -> Result<Option<V>, ProviderError> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(ProviderError::Http { status: 404, .. }) => Ok(None),
+        Err(e) => Err(e),
     }
 }
 
@@ -234,6 +272,181 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
             Err(e) => Err(e),
         }
     }
+
+    async fn draft_content(
+        &self,
+        message_id: &str,
+    ) -> Result<Option<RemoteDraftContent>, ProviderError> {
+        let mut url = api_url(&self.base, &["me", "messages", message_id]);
+        url.query_pairs_mut().append_pair(
+            "$select",
+            "subject,toRecipients,ccRecipients,bccRecipients,body,isDraft",
+        );
+        unless_missing(self.get(url).await)?
+            .map(|body: String| json::parse_draft_content(&body))
+            .transpose()
+    }
+
+    async fn list_attachments(
+        &self,
+        message_id: &str,
+    ) -> Result<Option<Vec<RemoteAttachment>>, ProviderError> {
+        let mut url = api_url(&self.base, &["me", "messages", message_id, "attachments"]);
+        url.query_pairs_mut()
+            .append_pair("$select", ATTACHMENT_FIELDS);
+        unless_missing(self.get(url).await)?
+            .map(|body: String| json::parse_attachments(&body))
+            .transpose()
+    }
+
+    async fn attachment_content(
+        &self,
+        message_id: &str,
+        attachment_id: &str,
+    ) -> Result<Option<Vec<u8>>, ProviderError> {
+        let url = api_url(
+            &self.base,
+            &[
+                "me",
+                "messages",
+                message_id,
+                "attachments",
+                attachment_id,
+                "$value",
+            ],
+        );
+        unless_missing(self.request_bytes(url).await)
+    }
+
+    async fn add_attachment(
+        &self,
+        draft_id: &str,
+        name: &str,
+        content_type: &str,
+        content: &[u8],
+    ) -> Result<Option<String>, ProviderError> {
+        let url = api_url(&self.base, &["me", "messages", draft_id, "attachments"]);
+        let payload = json::small_attachment_payload(name, content_type, content);
+        let Some(body): Option<String> =
+            unless_missing(self.request(Method::POST, url, Some(&payload)).await)?
+        else {
+            return Ok(None);
+        };
+        #[derive(Deserialize)]
+        struct Created {
+            id: String,
+        }
+        serde_json::from_str::<Created>(&body)
+            .map(|c| Some(c.id))
+            .map_err(|e| ProviderError::InvalidResponse(e.to_string()))
+    }
+
+    async fn create_upload_session(
+        &self,
+        draft_id: &str,
+        name: &str,
+        _content_type: &str,
+        size: u64,
+    ) -> Result<Option<String>, ProviderError> {
+        let url = api_url(
+            &self.base,
+            &[
+                "me",
+                "messages",
+                draft_id,
+                "attachments",
+                "createUploadSession",
+            ],
+        );
+        let payload = json::upload_session_payload(name, size);
+        unless_missing(self.request(Method::POST, url, Some(&payload)).await)?
+            .map(|body: String| json::parse_upload_url(&body))
+            .transpose()
+    }
+
+    /// Die Adresse kommt vom Anbieter und liegt außerhalb der Graph-Basis.
+    /// Sie enthält ihre eigene Berechtigung; das Token geht deshalb nicht mit.
+    async fn upload_chunk(
+        &self,
+        upload_url: &str,
+        offset: u64,
+        total: u64,
+        chunk: &[u8],
+    ) -> Result<UploadProgress, ProviderError> {
+        let url = parse_link(upload_url)?;
+        if url.scheme() != self.base.scheme() {
+            return Err(ProviderError::InvalidResponse(
+                "Upload-Adresse ohne verschlüsselte Verbindung".into(),
+            ));
+        }
+        let end = offset + chunk.len() as u64;
+        if chunk.is_empty() || end > total {
+            return Err(ProviderError::InvalidResponse(
+                "Teil außerhalb der Datei".into(),
+            ));
+        }
+        let response = self
+            .http
+            .put(url)
+            .header(CONTENT_LENGTH, chunk.len())
+            .header(
+                reqwest::header::CONTENT_RANGE,
+                format!("bytes {offset}-{}/{total}", end - 1),
+            )
+            .body(chunk.to_vec())
+            .send()
+            .await
+            .map_err(network)?;
+        let status = response.status().as_u16();
+        let location = response
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
+        if !(200..300).contains(&status) {
+            // Eine abgelaufene Sitzung (404) beginnt der nächste Versuch neu.
+            return Err(error_from(response).await);
+        }
+        let body = response.text().await.map_err(network)?;
+        json::upload_progress(status, location.as_deref(), &body)
+    }
+
+    async fn delete_attachment(
+        &self,
+        draft_id: &str,
+        attachment_id: &str,
+    ) -> Result<(), ProviderError> {
+        let url = api_url(
+            &self.base,
+            &["me", "messages", draft_id, "attachments", attachment_id],
+        );
+        match self.request(Method::DELETE, url, None).await {
+            Ok(_) | Err(ProviderError::Http { status: 404, .. }) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
+    async fn search_messages(&self, query: &str) -> Result<Vec<Message>, ProviderError> {
+        let mut url = api_url(&self.base, &["me", "messages"]);
+        url.query_pairs_mut()
+            .append_pair("$search", &search_term(query))
+            .append_pair("$select", SEARCH_FIELDS)
+            .append_pair("$top", SEARCH_LIMIT);
+        json::parse_search_results(&self.get(url).await?)
+    }
+}
+
+/// Suchbegriff für `$search`: in Anführungszeichen, ohne eigene
+/// Anführungszeichen und Backslashes, die die Abfrage beenden würden.
+fn search_term(query: &str) -> String {
+    let cleaned: String = query
+        .chars()
+        .map(|c| if c == '"' || c == '\\' { ' ' } else { c })
+        .collect();
+    format!(
+        "\"{}\"",
+        cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
+    )
 }
 
 /// Eigene MAPI-Eigenschaft, mit der die Outbox ihre Entwürfe kennzeichnet.
@@ -284,16 +497,24 @@ pub async fn me(
 
 async fn read_body(response: reqwest::Response) -> Result<String, ProviderError> {
     let status = response.status().as_u16();
+    if (200..300).contains(&status) {
+        response.text().await.map_err(network)
+    } else {
+        Err(error_from(response).await)
+    }
+}
+
+/// Fehler aus einer Antwort, die nicht 2xx ist.
+async fn error_from(response: reqwest::Response) -> ProviderError {
+    let status = response.status().as_u16();
     let retry_after = response
         .headers()
         .get(reqwest::header::RETRY_AFTER)
         .and_then(|v| v.to_str().ok())
         .map(str::to_owned);
-    let body = response.text().await.map_err(network)?;
-    if (200..300).contains(&status) {
-        Ok(body)
-    } else {
-        Err(classify_error(status, retry_after.as_deref(), &body))
+    match response.text().await {
+        Ok(body) => classify_error(status, retry_after.as_deref(), &body),
+        Err(e) => network(e),
     }
 }
 
@@ -336,6 +557,12 @@ mod tests {
             url.as_str(),
             "https://graph.microsoft.com/v1.0/me/mailFolders/AQMk%2Fab+c=/messages"
         );
+    }
+
+    #[test]
+    fn search_term_cannot_break_out_of_quotes() {
+        assert_eq!(search_term("  anna   plan "), "\"anna plan\"");
+        assert_eq!(search_term(r#"a" OR "b\"#), "\"a OR b\"");
     }
 
     #[test]

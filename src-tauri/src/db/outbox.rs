@@ -1,4 +1,5 @@
-//! Outbox: ausgehende Mails, bis der Anbieter sie angenommen hat.
+//! Outbox: ausgehende Mails, bis der Anbieter sie angenommen hat, und
+//! Entwürfe, die noch bearbeitet werden. Dazu ihre Anhänge.
 
 use sqlx::Row;
 
@@ -11,6 +12,18 @@ pub enum OutboxStatus {
     Queued,
     /// Der Anbieter hat die Mail abgelehnt; erst ein erneuter Versuch von Hand schickt sie wieder.
     Failed,
+    /// Entwurf: wird beim Anbieter gespeichert, aber erst nach „Senden“ verschickt.
+    Draft,
+}
+
+impl OutboxStatus {
+    fn parse(value: &str) -> Self {
+        match value {
+            "failed" => OutboxStatus::Failed,
+            "draft" => OutboxStatus::Draft,
+            _ => OutboxStatus::Queued,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,13 +41,18 @@ pub struct OutboxEntry {
     pub last_error: Option<String>,
     pub created_at: String,
     pub next_attempt_at: String,
+    /// Zählt jede lokale Änderung eines Entwurfs, auch an Anhängen.
+    pub revision: i64,
+    /// Stand, den der Entwurf beim Anbieter zuletzt bekommen hat.
+    pub uploaded_revision: i64,
+    pub updated_at: String,
 }
 
 macro_rules! outbox_columns {
     () => {
         "id, kind, source_message_id, subject, to_recipients, cc_recipients, bcc_recipients, \
          body_html, quoted_html, remote_draft_id, send_attempted, status, attempts, last_error, \
-         created_at, next_attempt_at"
+         created_at, next_attempt_at, revision, uploaded_revision, updated_at"
     };
 }
 
@@ -48,8 +66,8 @@ pub async fn insert_outbox(
 ) -> sqlx::Result<()> {
     sqlx::query(
         "INSERT INTO outbox (account_id, id, kind, source_message_id, subject,
-             to_recipients, cc_recipients, bcc_recipients, body_html)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             to_recipients, cc_recipients, bcc_recipients, body_html, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
     )
     .bind(account_id)
     .bind(id)
@@ -65,12 +83,12 @@ pub async fn insert_outbox(
     Ok(())
 }
 
-/// Alle ausgehenden Mails, älteste zuerst.
+/// Alle ausgehenden Mails ohne Entwürfe, älteste zuerst.
 pub async fn list_outbox(db: &Db, account_id: &str) -> sqlx::Result<Vec<OutboxEntry>> {
     let rows = sqlx::query(concat!(
         "SELECT ",
         outbox_columns!(),
-        " FROM outbox WHERE account_id = ? ORDER BY created_at, id"
+        " FROM outbox WHERE account_id = ? AND status <> 'draft' ORDER BY created_at, id"
     ))
     .bind(account_id)
     .fetch_all(db)
@@ -108,7 +126,8 @@ pub async fn get_outbox(db: &Db, account_id: &str, id: &str) -> sqlx::Result<Opt
 }
 
 /// Merkt sich den Entwurf beim Anbieter. Ohne Entwurf gilt auch das Zitat
-/// nicht mehr, und es wurde nichts gesendet.
+/// nicht mehr, es wurde nichts gesendet, und ein lokaler Entwurf muss neu
+/// hochgeladen werden. Die Anhänge vergisst `forget_remote_attachments`.
 pub async fn set_outbox_draft(
     db: &Db,
     account_id: &str,
@@ -118,7 +137,8 @@ pub async fn set_outbox_draft(
     sqlx::query(
         "UPDATE outbox SET remote_draft_id = ?3,
              quoted_html    = CASE WHEN ?3 IS NULL THEN NULL ELSE quoted_html END,
-             send_attempted = CASE WHEN ?3 IS NULL THEN 0 ELSE send_attempted END
+             send_attempted = CASE WHEN ?3 IS NULL THEN 0 ELSE send_attempted END,
+             uploaded_revision = CASE WHEN ?3 IS NULL THEN -1 ELSE uploaded_revision END
          WHERE account_id = ?1 AND id = ?2",
     )
     .bind(account_id)
@@ -195,12 +215,13 @@ pub async fn fail_outbox(db: &Db, account_id: &str, id: &str, error: &str) -> sq
     Ok(())
 }
 
-/// Macht eine Mail sofort wieder fällig. Gibt `false` zurück, wenn es sie nicht gibt.
+/// Macht eine Mail sofort wieder fällig. Gibt `false` zurück, wenn es sie
+/// nicht gibt oder sie ein Entwurf ist.
 pub async fn requeue_outbox(db: &Db, account_id: &str, id: &str) -> sqlx::Result<bool> {
     let result = sqlx::query(
         "UPDATE outbox SET status = 'queued',
              next_attempt_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-         WHERE account_id = ? AND id = ?",
+         WHERE account_id = ? AND id = ? AND status <> 'draft'",
     )
     .bind(account_id)
     .bind(id)
@@ -212,6 +233,453 @@ pub async fn requeue_outbox(db: &Db, account_id: &str, id: &str) -> sqlx::Result
 pub async fn delete_outbox(db: &Db, account_id: &str, id: &str) -> sqlx::Result<()> {
     sqlx::query("DELETE FROM outbox WHERE account_id = ? AND id = ?")
         .bind(account_id)
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+// ---------- Entwürfe ----------
+
+/// Was `save_draft` getan hat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DraftSaved {
+    Created,
+    Updated,
+    /// Unter der ID liegt eine Mail, die schon gesendet wird.
+    NotADraft,
+}
+
+/// Legt einen Entwurf an oder ändert ihn. Jede Änderung erhöht die Revision,
+/// damit der Hintergrund ihn erneut beim Anbieter speichert.
+pub async fn save_draft(
+    db: &Db,
+    account_id: &str,
+    id: &str,
+    kind: ComposeKind,
+    source_message_id: Option<&str>,
+    content: &DraftContent,
+) -> sqlx::Result<DraftSaved> {
+    let mut tx = db.begin().await?;
+    let status: Option<String> =
+        sqlx::query_scalar("SELECT status FROM outbox WHERE account_id = ? AND id = ?")
+            .bind(account_id)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let saved = match status.as_deref() {
+        None => {
+            sqlx::query(
+                "INSERT INTO outbox (account_id, id, kind, source_message_id, subject,
+                     to_recipients, cc_recipients, bcc_recipients, body_html, status,
+                     revision, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 1,
+                         strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            )
+            .bind(account_id)
+            .bind(id)
+            .bind(kind.as_str())
+            .bind(source_message_id)
+            .bind(&content.subject)
+            .bind(to_json(&Some(&content.to)))
+            .bind(to_json(&Some(&content.cc)))
+            .bind(to_json(&Some(&content.bcc)))
+            .bind(&content.body_html)
+            .execute(&mut *tx)
+            .await?;
+            DraftSaved::Created
+        }
+        Some("draft") => {
+            update_content(&mut tx, account_id, id, content).await?;
+            DraftSaved::Updated
+        }
+        Some(_) => DraftSaved::NotADraft,
+    };
+    tx.commit().await?;
+    Ok(saved)
+}
+
+async fn update_content(
+    conn: &mut sqlx::SqliteConnection,
+    account_id: &str,
+    id: &str,
+    content: &DraftContent,
+) -> sqlx::Result<()> {
+    sqlx::query(concat!(
+        "UPDATE outbox SET subject = ?, to_recipients = ?, cc_recipients = ?,
+             bcc_recipients = ?, body_html = ?, revision = revision + 1, updated_at = ",
+        "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
+        " WHERE account_id = ? AND id = ?"
+    ))
+    .bind(&content.subject)
+    .bind(to_json(&Some(&content.to)))
+    .bind(to_json(&Some(&content.cc)))
+    .bind(to_json(&Some(&content.bcc)))
+    .bind(&content.body_html)
+    .bind(account_id)
+    .bind(id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Macht aus einem Entwurf eine Mail zum Senden, mit dem zuletzt bearbeiteten
+/// Inhalt. `false`, wenn es keinen Entwurf mit dieser ID gibt.
+pub async fn queue_draft(
+    db: &Db,
+    account_id: &str,
+    id: &str,
+    content: &DraftContent,
+) -> sqlx::Result<bool> {
+    let mut tx = db.begin().await?;
+    let is_draft: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM outbox WHERE account_id = ? AND id = ? AND status = 'draft')",
+    )
+    .bind(account_id)
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !is_draft {
+        return Ok(false);
+    }
+    update_content(&mut tx, account_id, id, content).await?;
+    sqlx::query(
+        "UPDATE outbox SET status = 'queued', attempts = 0, last_error = NULL,
+             next_attempt_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE account_id = ? AND id = ?",
+    )
+    .bind(account_id)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// Übernimmt einen Entwurf, der beim Anbieter schon existiert (etwa in
+/// Outlook angefangen), als lokalen Entwurf. Er gilt als hochgeladen.
+pub async fn adopt_draft(
+    db: &Db,
+    account_id: &str,
+    id: &str,
+    remote_draft_id: &str,
+    content: &DraftContent,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO outbox (account_id, id, kind, subject, to_recipients, cc_recipients,
+             bcc_recipients, body_html, remote_draft_id, status, revision, uploaded_revision,
+             updated_at)
+         VALUES (?, ?, 'new', ?, ?, ?, ?, ?, ?, 'draft', 0, 0,
+                 strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+    )
+    .bind(account_id)
+    .bind(id)
+    .bind(&content.subject)
+    .bind(to_json(&Some(&content.to)))
+    .bind(to_json(&Some(&content.cc)))
+    .bind(to_json(&Some(&content.bcc)))
+    .bind(&content.body_html)
+    .bind(remote_draft_id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Der lokale Entwurf zu einem Entwurf beim Anbieter, falls es einen gibt.
+pub async fn draft_by_remote_id(
+    db: &Db,
+    account_id: &str,
+    remote_draft_id: &str,
+) -> sqlx::Result<Option<OutboxEntry>> {
+    let row = sqlx::query(concat!(
+        "SELECT ",
+        outbox_columns!(),
+        " FROM outbox WHERE account_id = ? AND remote_draft_id = ? AND status = 'draft'"
+    ))
+    .bind(account_id)
+    .bind(remote_draft_id)
+    .fetch_optional(db)
+    .await?;
+    row.as_ref().map(entry_from_row).transpose()
+}
+
+/// Alle Entwürfe, zuletzt bearbeitete zuerst.
+pub async fn list_drafts(db: &Db, account_id: &str) -> sqlx::Result<Vec<OutboxEntry>> {
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        outbox_columns!(),
+        " FROM outbox WHERE account_id = ? AND status = 'draft' ORDER BY updated_at DESC, id"
+    ))
+    .bind(account_id)
+    .fetch_all(db)
+    .await?;
+    rows.iter().map(entry_from_row).collect()
+}
+
+/// Entwürfe mit Änderungen, die der Anbieter noch nicht hat.
+pub async fn dirty_drafts(db: &Db, account_id: &str) -> sqlx::Result<Vec<OutboxEntry>> {
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        outbox_columns!(),
+        " FROM outbox WHERE account_id = ? AND status = 'draft' AND revision > uploaded_revision
+         ORDER BY updated_at, id"
+    ))
+    .bind(account_id)
+    .fetch_all(db)
+    .await?;
+    rows.iter().map(entry_from_row).collect()
+}
+
+/// Merkt sich, dass der Anbieter den Stand `revision` hat. Eine inzwischen
+/// neuere lokale Änderung bleibt offen. `error` hält einen Fehler fest, der
+/// erst mit der nächsten Änderung erneut versucht wird.
+pub async fn set_draft_uploaded(
+    db: &Db,
+    account_id: &str,
+    id: &str,
+    revision: i64,
+    error: Option<&str>,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE outbox SET uploaded_revision = MAX(uploaded_revision, ?), last_error = ?
+         WHERE account_id = ? AND id = ?",
+    )
+    .bind(revision)
+    .bind(error)
+    .bind(account_id)
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Zählt eine Änderung an den Anhängen als Änderung des Entwurfs.
+async fn touch(
+    conn: &mut sqlx::SqliteConnection,
+    account_id: &str,
+    outbox_id: &str,
+) -> sqlx::Result<()> {
+    sqlx::query(concat!(
+        "UPDATE outbox SET revision = revision + 1, updated_at = ",
+        "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
+        " WHERE account_id = ? AND id = ?"
+    ))
+    .bind(account_id)
+    .bind(outbox_id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+// ---------- Anhänge ----------
+
+/// Ein Anhang einer ausgehenden Mail, ohne Inhalt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutboxAttachment {
+    pub id: String,
+    pub name: String,
+    pub content_type: String,
+    pub size: i64,
+    pub remote_id: Option<String>,
+    pub upload_attempted: bool,
+    /// Wartet darauf, beim Anbieter gelöscht zu werden.
+    pub removed: bool,
+}
+
+/// Hängt eine Datei an einen Entwurf. `false`, wenn es keinen Entwurf mit
+/// dieser ID gibt.
+pub async fn add_attachment(
+    db: &Db,
+    account_id: &str,
+    outbox_id: &str,
+    id: &str,
+    name: &str,
+    content_type: &str,
+    content: &[u8],
+) -> sqlx::Result<bool> {
+    let mut tx = db.begin().await?;
+    let inserted = sqlx::query(
+        "INSERT INTO outbox_attachment (account_id, outbox_id, id, name, content_type, size, content)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
+         WHERE EXISTS (SELECT 1 FROM outbox WHERE account_id = ?1 AND id = ?2 AND status = 'draft')",
+    )
+    .bind(account_id)
+    .bind(outbox_id)
+    .bind(id)
+    .bind(name)
+    .bind(content_type)
+    .bind(content.len() as i64)
+    .bind(content)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected()
+        > 0;
+    if inserted {
+        touch(&mut tx, account_id, outbox_id).await?;
+    }
+    tx.commit().await?;
+    Ok(inserted)
+}
+
+/// Entfernt einen Anhang von einem Entwurf. Ist er schon beim Anbieter, wird
+/// er nur markiert und dort im Hintergrund gelöscht.
+pub async fn remove_attachment(
+    db: &Db,
+    account_id: &str,
+    outbox_id: &str,
+    id: &str,
+) -> sqlx::Result<()> {
+    let mut tx = db.begin().await?;
+    sqlx::query(
+        "DELETE FROM outbox_attachment
+         WHERE account_id = ? AND outbox_id = ? AND id = ?
+           AND remote_id IS NULL AND upload_attempted = 0",
+    )
+    .bind(account_id)
+    .bind(outbox_id)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE outbox_attachment SET removed = 1 WHERE account_id = ? AND outbox_id = ? AND id = ?",
+    )
+    .bind(account_id)
+    .bind(outbox_id)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    touch(&mut tx, account_id, outbox_id).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Anhänge einer Mail samt entfernten, in der Reihenfolge des Anhängens.
+pub async fn outbox_attachments(
+    db: &Db,
+    account_id: &str,
+    outbox_id: &str,
+) -> sqlx::Result<Vec<OutboxAttachment>> {
+    let rows = sqlx::query(
+        "SELECT id, name, content_type, size, remote_id, upload_attempted, removed
+         FROM outbox_attachment WHERE account_id = ? AND outbox_id = ?
+         ORDER BY created_at, rowid",
+    )
+    .bind(account_id)
+    .bind(outbox_id)
+    .fetch_all(db)
+    .await?;
+    rows.iter()
+        .map(|r| {
+            Ok(OutboxAttachment {
+                id: r.try_get("id")?,
+                name: r.try_get("name")?,
+                content_type: r.try_get("content_type")?,
+                size: r.try_get("size")?,
+                remote_id: r.try_get("remote_id")?,
+                upload_attempted: r.try_get("upload_attempted")?,
+                removed: r.try_get("removed")?,
+            })
+        })
+        .collect()
+}
+
+/// `len` Bytes des Inhalts ab `offset`; weniger am Ende der Datei.
+pub async fn attachment_chunk(
+    db: &Db,
+    account_id: &str,
+    outbox_id: &str,
+    id: &str,
+    offset: u64,
+    len: u64,
+) -> sqlx::Result<Vec<u8>> {
+    // substr zählt ab 1 und schneidet BLOBs bytegenau.
+    sqlx::query_scalar(
+        "SELECT substr(content, ?, ?) FROM outbox_attachment
+         WHERE account_id = ? AND outbox_id = ? AND id = ?",
+    )
+    .bind(offset as i64 + 1)
+    .bind(len as i64)
+    .bind(account_id)
+    .bind(outbox_id)
+    .bind(id)
+    .fetch_optional(db)
+    .await
+    .map(Option::unwrap_or_default)
+}
+
+pub async fn set_attachment_upload_attempted(
+    db: &Db,
+    account_id: &str,
+    outbox_id: &str,
+    id: &str,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE outbox_attachment SET upload_attempted = 1
+         WHERE account_id = ? AND outbox_id = ? AND id = ?",
+    )
+    .bind(account_id)
+    .bind(outbox_id)
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Merkt sich den Anhang beim Anbieter; `None` heißt: neu hochladen.
+pub async fn set_attachment_remote_id(
+    db: &Db,
+    account_id: &str,
+    outbox_id: &str,
+    id: &str,
+    remote_id: Option<&str>,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE outbox_attachment SET remote_id = ?4,
+             upload_attempted = CASE WHEN ?4 IS NULL THEN 0 ELSE upload_attempted END
+         WHERE account_id = ?1 AND outbox_id = ?2 AND id = ?3",
+    )
+    .bind(account_id)
+    .bind(outbox_id)
+    .bind(id)
+    .bind(remote_id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Ohne Entwurf beim Anbieter gibt es dort auch keine Anhänge mehr.
+pub async fn forget_remote_attachments(
+    db: &Db,
+    account_id: &str,
+    outbox_id: &str,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "DELETE FROM outbox_attachment WHERE account_id = ? AND outbox_id = ? AND removed = 1",
+    )
+    .bind(account_id)
+    .bind(outbox_id)
+    .execute(db)
+    .await?;
+    sqlx::query(
+        "UPDATE outbox_attachment SET remote_id = NULL, upload_attempted = 0
+         WHERE account_id = ? AND outbox_id = ?",
+    )
+    .bind(account_id)
+    .bind(outbox_id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+pub async fn delete_attachment_row(
+    db: &Db,
+    account_id: &str,
+    outbox_id: &str,
+    id: &str,
+) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM outbox_attachment WHERE account_id = ? AND outbox_id = ? AND id = ?")
+        .bind(account_id)
+        .bind(outbox_id)
         .bind(id)
         .execute(db)
         .await?;
@@ -240,14 +708,13 @@ fn entry_from_row(r: &sqlx::sqlite::SqliteRow) -> sqlx::Result<OutboxEntry> {
         quoted_html: r.try_get("quoted_html")?,
         remote_draft_id: r.try_get("remote_draft_id")?,
         send_attempted: r.try_get("send_attempted")?,
-        status: if status == "failed" {
-            OutboxStatus::Failed
-        } else {
-            OutboxStatus::Queued
-        },
+        status: OutboxStatus::parse(&status),
         attempts: r.try_get("attempts")?,
         last_error: r.try_get("last_error")?,
         created_at: r.try_get("created_at")?,
         next_attempt_at: r.try_get("next_attempt_at")?,
+        revision: r.try_get("revision")?,
+        uploaded_revision: r.try_get("uploaded_revision")?,
+        updated_at: r.try_get("updated_at")?,
     })
 }

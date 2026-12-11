@@ -65,6 +65,16 @@ button.selected {
   font-size: 0.85em;
 }
 
+.folder {
+  max-width: 8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 0.35em;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
 .count {
   min-width: 1.4em;
   padding: 0 0.35em;

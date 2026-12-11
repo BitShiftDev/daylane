@@ -127,11 +127,13 @@ Zuerst muss feststehen, dass das Zielkonto die App überhaupt zulässt.
 - [x] Login-Prototyp bauen (PKCE, Keyring, Graph-Client; getestet gegen nachgebaute Server)
 - [ ] Login mit echtem Konto testen (braucht Client-ID)
 
-**Stand Phase 2 (10.12.2026)**
+**Stand Phase 2 (11.12.2026)**
 
 - [x] Outbox mit Wiederholung, Senden über Entwürfe beim Anbieter
 - [x] Editor (Tiptap), neue Mail, Antworten, Allen antworten, Weiterleiten
 - [ ] Mit echtem Konto prüfen: Markierung an Antwort-Entwürfen, Suche danach, Zitat von Exchange
-- [ ] Anhänge (klein direkt, groß per Upload-Session)
-- [ ] Entwürfe speichern und weiterbearbeiten
-- [ ] Suche
+- [x] Anhänge (klein direkt, groß per Upload-Session), Anhänge empfangener Mails speichern
+- [x] Entwürfe speichern und weiterbearbeiten, auch in Outlook angefangene
+- [x] Suche (lokaler Volltextindex und Suche beim Anbieter)
+- [ ] Mit echtem Konto prüfen: Entwürfe im Entwurfsordner, Upload-Sitzung für große Anhänge, `$search` mit privatem Konto
+- [ ] Eine Woche Mailalltag ohne Outlook im Web (Abschlusskriterium Phase 2)
