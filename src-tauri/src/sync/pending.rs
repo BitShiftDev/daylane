@@ -5,7 +5,8 @@
 //!   nicht erreichbar oder drosselt er, warten alle übrigen auf den nächsten Lauf.
 //! - Lehnt der Anbieter eine Änderung ab (4xx), bleibt sie als „abgelehnt“
 //!   liegen; spätere Änderungen am selben Termin warten, bis sie erneut
-//!   versucht oder verworfen ist.
+//!   versucht oder verworfen ist. Ebenso warten sie hinter einer Änderung,
+//!   deren nächster Versuch noch nicht fällig ist, und überholen sie nie.
 //! - Neue Termine tragen lokal die ID `local:<Änderung>`. Graph bekommt die ID
 //!   der Änderung als `transactionId`; ging die Antwort verloren, ergibt der
 //!   nächste Versuch denselben Termin statt eines zweiten. Danach gelten
@@ -18,7 +19,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::outbox::{Retry, backoff, classify};
 use crate::civil::{format_wall, parse_wall};
-use crate::db::{self, Db, LOCAL_PREFIX, NewEventOp, PendingOp, PendingStatus};
+use crate::db::{self, Db, LOCAL_PREFIX, NewEventOp, PendingOp};
 use crate::graph::{Provider, ProviderError};
 use crate::model::{
     EditScope, Event, EventFields, EventOp, EventResponse, Recurrence, SeriesTime, ZonedTime,
@@ -66,21 +67,26 @@ pub async fn process_pending_ops<P: Provider>(
     account_id: &str,
 ) -> Result<PendingReport, sqlx::Error> {
     let mut report = PendingReport::default();
-    // Hinter einer abgelehnten Änderung warten die übrigen am selben Termin.
-    let mut blocked: HashSet<String> = db::list_pending_ops(db, account_id)
+    let due: HashSet<String> = db::due_pending_ops(db, account_id)
         .await?
         .into_iter()
-        .filter(|op| op.status == PendingStatus::Failed)
-        .map(|op| op.target_id)
+        .map(|op| op.id)
         .collect();
+    // Hinter einer Änderung, die nicht fällig ist (abgelehnt oder noch in
+    // ihrer Wartezeit), warten alle späteren am selben Termin.
+    let mut blocked: HashSet<String> = HashSet::new();
     // Neue Termine, die in diesem Lauf beim Anbieter angelegt wurden.
     let mut created: HashMap<String, String> = HashMap::new();
 
-    for op in db::due_pending_ops(db, account_id).await? {
+    for op in db::list_pending_ops(db, account_id).await? {
         let target = created
             .get(&op.target_id)
             .cloned()
             .unwrap_or_else(|| op.target_id.clone());
+        if !due.contains(&op.id) {
+            blocked.insert(target);
+            continue;
+        }
         let is_create = matches!(op.op, EventOp::Create { .. });
         if blocked.contains(&target) || (target.starts_with(LOCAL_PREFIX) && !is_create) {
             blocked.insert(target);
