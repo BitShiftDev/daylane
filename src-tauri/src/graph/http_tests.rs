@@ -639,3 +639,113 @@ async fn searches_whole_mailbox_with_quoted_term() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].folder_id, "archive");
 }
+
+#[tokio::test]
+async fn syncs_calendars_and_events_in_utc() {
+    let server = MockServer::start().await;
+    let in_utc = || {
+        headers(
+            "Prefer",
+            vec![
+                r#"IdType="ImmutableId""#,
+                r#"outlook.timezone="UTC""#,
+                "odata.maxpagesize=50",
+            ],
+        )
+    };
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/calendars"))
+        .and(query_param(
+            "$select",
+            "id,name,color,hexColor,isDefaultCalendar,canEdit,owner",
+        ))
+        .respond_with(fixture(&server, "calendars"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/calendarView/delta"))
+        .and(query_param("startDateTime", "2026-09-01T00:00:00Z"))
+        .and(query_param("endDateTime", "2028-01-01T00:00:00Z"))
+        .and(in_utc())
+        .respond_with(fixture(&server, "events_initial_1"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/calendarView/delta"))
+        .and(query_param("$skiptoken", "events-p2"))
+        .and(in_utc())
+        .respond_with(fixture(&server, "events_initial_2"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/calendars/cal-birthdays/calendarView"))
+        .and(query_param("startDateTime", "2026-09-01T00:00:00Z"))
+        .and(query_param("$select", EVENT_FIELDS))
+        .and(in_utc())
+        .respond_with(fixture(&server, "birthdays_view"))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let db = db::open_in_memory().await;
+    db::upsert_account(&db, ACCOUNT, "alex.neumann@example.org", None)
+        .await
+        .unwrap();
+    let graph = client(&server, &["t"]);
+    let window = crate::model::TimeWindow {
+        start: "2026-09-01T00:00:00Z".into(),
+        end: "2028-01-01T00:00:00Z".into(),
+    };
+
+    sync::sync_calendar_list(&db, &graph, ACCOUNT)
+        .await
+        .unwrap();
+    let calendars = db::list_calendars(&db, ACCOUNT).await.unwrap();
+    for calendar in calendars.iter().filter(|c| c.id != "cal-holidays") {
+        sync::sync_events(&db, &graph, ACCOUNT, calendar, &window)
+            .await
+            .unwrap();
+    }
+
+    let events = db::events_between(&db, ACCOUNT, "2026-12-01T00:00:00Z", "2027-01-01T00:00:00Z")
+        .await
+        .unwrap();
+    assert_eq!(events.len(), 5);
+    assert_eq!(events[0].id, "evt-standup-1");
+    assert_eq!(events[0].start.as_deref(), Some("2026-12-07T08:15:00Z"));
+}
+
+#[tokio::test]
+async fn asks_for_default_calendar_when_list_does_not_say() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/calendars"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "value": [
+                { "id": "cal-a", "name": "Kalender" },
+                { "id": "cal-b", "name": "Geburtstage" }
+            ]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/calendar"))
+        .and(query_param("$select", "id"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({ "id": "cal-a" })),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let calendars = client(&server, &["t"]).calendars().await.unwrap();
+
+    let defaults: Vec<_> = calendars
+        .iter()
+        .map(|c| (c.id.as_str(), c.is_default))
+        .collect();
+    assert_eq!(defaults, [("cal-a", true), ("cal-b", false)]);
+}

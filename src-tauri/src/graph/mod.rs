@@ -12,8 +12,8 @@ use std::future::Future;
 use std::time::Duration;
 
 use crate::model::{
-    ComposeKind, DraftContent, MailFolder, Message, MessageBody, Page, RemoteAttachment,
-    RemoteDraft, RemoteDraftContent, UploadProgress,
+    Calendar, ComposeKind, DraftContent, Event, MailFolder, Message, MessageBody, Page,
+    RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow, UploadProgress,
 };
 
 /// Wartezeit bei Drosselung, wenn der Server keine `Retry-After`-Angabe macht.
@@ -173,6 +173,29 @@ pub trait Provider: Sync {
         &self,
         query: &str,
     ) -> impl Future<Output = Result<Vec<Message>, ProviderError>> + Send;
+
+    /// Alle Kalender des Kontos, vollständig; genau einer ist der Standardkalender.
+    fn calendars(&self) -> impl Future<Output = Result<Vec<Calendar>, ProviderError>> + Send;
+
+    /// Delta-Abgleich der Termine im Standardkalender im Zeitraum `window`.
+    /// Graph bietet Delta nur für den Standardkalender; `calendar_id` ist
+    /// seine ID und wird den Terminen mitgegeben. Mit `cursor` gilt der
+    /// Zeitraum, mit dem der Abgleich begann.
+    fn events_delta(
+        &self,
+        calendar_id: &str,
+        window: &TimeWindow,
+        cursor: Option<&str>,
+    ) -> impl Future<Output = Result<Page<Event>, ProviderError>> + Send;
+
+    /// Alle Termine eines Kalenders im Zeitraum `window`, ohne Delta. Die
+    /// letzte Seite endet mit `Next::Done` und leerem Cursor.
+    fn calendar_view(
+        &self,
+        calendar_id: &str,
+        window: &TimeWindow,
+        cursor: Option<&str>,
+    ) -> impl Future<Output = Result<Page<Event>, ProviderError>> + Send;
 }
 
 /// Dateien unter dieser Größe gehen in einem Aufruf an den Anbieter, größere

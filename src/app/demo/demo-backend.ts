@@ -2,6 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 
 import type { AuthStatus } from "../features/account/account-api";
+import type { CalendarEvents, CalendarSyncSummary } from "../features/calendar/calendar-api";
 import {
   readAttachmentPayload,
   type AttachmentItem,
@@ -29,6 +30,7 @@ import {
   DEMO_MESSAGES,
   DEMO_REMOTE_DRAFTS,
 } from "./demo-data";
+import { DEMO_CALENDARS, demoEventDetail, demoEvents } from "./demo-calendar";
 
 /** So lange „sendet“ die Demo eine Mail aus der Outbox. */
 const SEND_DELAY_MS = 2500;
@@ -134,6 +136,14 @@ export class DemoBackend {
         return null;
       case "search_messages":
         return this.search(args["query"] as string, args["includeServer"] as boolean);
+      case "sync_calendar":
+        return this.online<CalendarSyncSummary>({ calendarsChanged: 0, eventsChanged: 0 });
+      case "calendars":
+        return DEMO_CALENDARS;
+      case "calendar_events":
+        return this.calendarEvents(args["start"] as string, args["end"] as string);
+      case "event_detail":
+        return demoEventDetail(args["eventId"] as string);
       default:
         throw new Error(`Demo kennt das Kommando ${cmd} nicht`);
     }
@@ -155,6 +165,26 @@ export class DemoBackend {
           message: "Demo im Offline-Modus",
         } satisfies CommandError)
       : value;
+  }
+
+  private readonly events = demoEvents();
+
+  /** Termine, die `[start, end)` berühren; Zeitraum des Abgleichs wie im Kern. */
+  private calendarEvents(start: string, end: string): CalendarEvents {
+    const from = new Date(start).getTime();
+    const until = new Date(end).getTime();
+    const now = new Date();
+    const first = (months: number) =>
+      new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + months, 1))
+        .toISOString()
+        .replace(/\.\d{3}Z$/, "Z");
+    return {
+      events: this.events
+        .filter((e) => new Date(e.start).getTime() < until && new Date(e.end).getTime() > from)
+        .sort((a, b) => a.start.localeCompare(b.start)),
+      syncedFrom: first(-3),
+      syncedUntil: first(13),
+    };
   }
 
   private folders(): FolderSummary[] {

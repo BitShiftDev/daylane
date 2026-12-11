@@ -117,21 +117,23 @@ fn recipients(list: Option<Vec<GraphRecipient>>) -> Option<Vec<Recipient>> {
 }
 
 pub fn parse_mail_folders_page(body: &str) -> Result<Page<MailFolder>, ProviderError> {
-    parse_page(body, |f: GraphMailFolder| MailFolder {
-        id: f.id,
-        parent_id: f.parent_folder_id,
-        display_name: f.display_name,
-        is_hidden: f.is_hidden,
-        child_count: f.child_folder_count,
-        total_count: f.total_item_count,
-        unread_count: f.unread_item_count,
+    parse_page(body, |f: GraphMailFolder| {
+        Ok(MailFolder {
+            id: f.id,
+            parent_id: f.parent_folder_id,
+            display_name: f.display_name,
+            is_hidden: f.is_hidden,
+            child_count: f.child_folder_count,
+            total_count: f.total_item_count,
+            unread_count: f.unread_item_count,
+        })
     })
 }
 
 /// `folder_id` ist der Ordner, dessen Delta abgefragt wurde. Er gilt statt
 /// `parentFolderId`, weil eine Seite nur Mails dieses Ordners beschreibt.
 pub fn parse_messages_page(body: &str, folder_id: &str) -> Result<Page<Message>, ProviderError> {
-    parse_page(body, |m: GraphMessage| message(m, folder_id.to_owned()))
+    parse_page(body, |m: GraphMessage| Ok(message(m, folder_id.to_owned())))
 }
 
 /// Treffer einer Suche im ganzen Postfach; jede Mail trägt ihren Ordner.
@@ -401,7 +403,24 @@ pub fn parse_error_body(body: &str) -> (String, String) {
 
 fn parse_page<G: DeserializeOwned, T>(
     body: &str,
-    convert: impl Fn(G) -> T,
+    convert: impl Fn(G) -> Result<T, ProviderError>,
+) -> Result<Page<T>, ProviderError> {
+    parse_any_page(body, convert, false)
+}
+
+/// Seite einer gewöhnlichen Liste ohne Delta: Die letzte Seite hat keinen
+/// Link und endet mit `Next::Done("")`.
+fn parse_list_page<G: DeserializeOwned, T>(
+    body: &str,
+    convert: impl Fn(G) -> Result<T, ProviderError>,
+) -> Result<Page<T>, ProviderError> {
+    parse_any_page(body, convert, true)
+}
+
+fn parse_any_page<G: DeserializeOwned, T>(
+    body: &str,
+    convert: impl Fn(G) -> Result<T, ProviderError>,
+    list: bool,
 ) -> Result<Page<T>, ProviderError> {
     let raw: RawPage = serde_json::from_str(body).map_err(invalid)?;
 
@@ -416,9 +435,8 @@ fn parse_page<G: DeserializeOwned, T>(
                     .ok_or_else(|| ProviderError::InvalidResponse("@removed ohne id".into()))?;
                 Ok(Change::Removed { id: id.to_owned() })
             } else {
-                serde_json::from_value::<G>(item)
-                    .map(|g| Change::Upsert(convert(g)))
-                    .map_err(invalid)
+                let item = serde_json::from_value::<G>(item).map_err(invalid)?;
+                convert(item).map(Change::Upsert)
             }
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -426,6 +444,7 @@ fn parse_page<G: DeserializeOwned, T>(
     let next = match (raw.next_link, raw.delta_link) {
         (Some(next), _) => Next::More(next),
         (None, Some(delta)) => Next::Done(delta),
+        (None, None) if list => Next::Done(String::new()),
         (None, None) => {
             return Err(ProviderError::InvalidResponse(
                 "Seite ohne @odata.nextLink und @odata.deltaLink".into(),
@@ -439,6 +458,10 @@ fn parse_page<G: DeserializeOwned, T>(
 fn invalid(e: serde_json::Error) -> ProviderError {
     ProviderError::InvalidResponse(e.to_string())
 }
+
+#[path = "json_calendar.rs"]
+mod calendar;
+pub use calendar::*;
 
 #[cfg(test)]
 mod tests {

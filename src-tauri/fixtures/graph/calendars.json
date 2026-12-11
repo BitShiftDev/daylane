@@ -1,0 +1,32 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#users('alex')/calendars(id,name,color,hexColor,isDefaultCalendar,canEdit,owner)",
+  "value": [
+    {
+      "id": "cal-default",
+      "name": "Kalender",
+      "color": "auto",
+      "hexColor": "",
+      "isDefaultCalendar": true,
+      "canEdit": true,
+      "owner": { "name": "Alex Neumann", "address": "alex.neumann@example.org" }
+    },
+    {
+      "id": "cal-birthdays",
+      "name": "Geburtstage",
+      "color": "lightOrange",
+      "hexColor": "#e07a1f",
+      "isDefaultCalendar": false,
+      "canEdit": false,
+      "owner": { "name": "Alex Neumann", "address": "alex.neumann@example.org" }
+    },
+    {
+      "id": "cal-holidays",
+      "name": "Feiertage Deutschland",
+      "color": "lightGreen",
+      "hexColor": "",
+      "isDefaultCalendar": false,
+      "canEdit": false,
+      "owner": { "name": "Alex Neumann", "address": "alex.neumann@example.org" }
+    }
+  ]
+}

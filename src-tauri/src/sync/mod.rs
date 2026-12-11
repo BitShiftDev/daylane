@@ -12,12 +12,16 @@
 //!
 //! Eigene Aktionen laufen über die Outbox (`outbox`).
 
+pub mod calendar;
+#[cfg(test)]
+mod calendar_tests;
 pub mod outbox;
 #[cfg(test)]
 mod outbox_tests;
 #[cfg(test)]
 mod tests;
 
+pub use calendar::{sync_calendar_list, sync_events, window_around};
 pub use outbox::{OutboxReport, process_outbox};
 
 use std::collections::HashSet;
@@ -172,6 +176,10 @@ pub async fn prefetch_bodies<P: Provider>(
 trait Target {
     type Item;
 
+    /// Der Bestand kennt Delta-Abfragen. Ohne wird jeder Lauf vollständig
+    /// geladen und kein Delta-Link gespeichert.
+    const INCREMENTAL: bool = true;
+
     fn account_id(&self) -> &str;
     fn resource(&self) -> String;
     fn id(item: &Self::Item) -> &str;
@@ -245,6 +253,9 @@ impl<P: Provider> Target for Messages<'_, P> {
 }
 
 async fn run<T: Target>(db: &Db, target: &T) -> Result<SyncReport, SyncError> {
+    if !T::INCREMENTAL {
+        return pull(db, target, None).await;
+    }
     let resource = target.resource();
     let Some(delta_link) = db::delta_link(db, target.account_id(), &resource).await? else {
         return pull(db, target, None).await;
@@ -307,13 +318,15 @@ async fn pull<T: Target>(
                         report.removed += 1;
                     }
                 }
-                db::set_delta_link(
-                    &mut tx,
-                    target.account_id(),
-                    &target.resource(),
-                    &delta_link,
-                )
-                .await?;
+                if T::INCREMENTAL {
+                    db::set_delta_link(
+                        &mut tx,
+                        target.account_id(),
+                        &target.resource(),
+                        &delta_link,
+                    )
+                    .await?;
+                }
                 tx.commit().await?;
                 return Ok(report);
             }

@@ -209,3 +209,87 @@ pub struct RemoteDraftContent {
     pub body: MessageBody,
     pub is_draft: bool,
 }
+
+// ---------- Kalender ----------
+
+/// Ein Kalender des Kontos, etwa der Standardkalender oder „Geburtstage“.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Calendar {
+    pub id: String,
+    pub name: Option<String>,
+    /// Farbname des Anbieters wie `lightBlue` oder `auto`.
+    pub color: Option<String>,
+    /// Vom Benutzer gewählte Farbe als `#rrggbb`; leer, wenn keine gewählt ist.
+    pub hex_color: Option<String>,
+    pub is_default: bool,
+    pub can_edit: Option<bool>,
+    pub owner: Option<Recipient>,
+}
+
+/// Ein Teilnehmer eines Termins samt seiner Antwort.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Attendee {
+    pub name: Option<String>,
+    pub address: Option<String>,
+    /// `required`, `optional` oder `resource`.
+    pub kind: Option<String>,
+    /// `none`, `organizer`, `tentativelyAccepted`, `accepted`, `declined` oder `notResponded`.
+    pub response: Option<String>,
+}
+
+/// Ein Termin im abgeglichenen Zeitraum: einzeln, Vorkommen oder Ausnahme
+/// einer Serie. Serien selbst löst der Anbieter auf; ihre Vorlage (series
+/// master) wird nicht gespeichert.
+///
+/// Zeiten sind UTC im Format `YYYY-MM-DDTHH:MM:SSZ`. Bei ganztägigen Terminen
+/// ist es Mitternacht des ersten Tags bzw. des Tags nach dem letzten.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Event {
+    pub id: String,
+    /// Kalender, in dem der Termin laut dem abgleichenden Bestand liegt.
+    pub calendar_id: String,
+    pub series_master_id: Option<String>,
+    /// `singleInstance`, `occurrence` oder `exception`.
+    pub event_type: Option<String>,
+    pub subject: Option<String>,
+    pub body_preview: Option<String>,
+    pub body: Option<MessageBody>,
+    pub start: Option<String>,
+    pub end: Option<String>,
+    pub is_all_day: Option<bool>,
+    pub location: Option<String>,
+    pub organizer: Option<Recipient>,
+    pub attendees: Option<Vec<Attendee>>,
+    /// Eigene Antwort, Werte wie bei `Attendee::response`.
+    pub response_status: Option<String>,
+    pub response_requested: Option<bool>,
+    pub is_organizer: Option<bool>,
+    pub is_cancelled: Option<bool>,
+    /// `free`, `tentative`, `busy`, `oof`, `workingElsewhere` oder `unknown`.
+    pub show_as: Option<String>,
+    /// `normal`, `personal`, `private` oder `confidential`.
+    pub sensitivity: Option<String>,
+    pub is_online_meeting: Option<bool>,
+    pub join_url: Option<String>,
+    pub categories: Option<Vec<String>>,
+    pub is_reminder_on: Option<bool>,
+    pub reminder_minutes: Option<i64>,
+    pub has_attachments: Option<bool>,
+}
+
+/// Zeitraum, für den Termine abgeglichen werden: `[start, end)` in UTC im
+/// Format `YYYY-MM-DDTHH:MM:SSZ`. Ein Delta-Link gilt nur für den Zeitraum,
+/// mit dem der Abgleich begann.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TimeWindow {
+    pub start: String,
+    pub end: String,
+}
+
+impl TimeWindow {
+    /// Kurzname für den Sync-Stand, z. B. `2026-09` für einen Zeitraum ab September.
+    pub fn key(&self) -> &str {
+        self.start.get(..7).unwrap_or(&self.start)
+    }
+}

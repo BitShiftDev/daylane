@@ -67,7 +67,10 @@ export class MailShell implements OnInit {
     this.syncOnStart();
   }
 
+  /** Beim Start abrufen; kehrt man aus dem Kalender zurück, genügt der Abruf im Hintergrund. */
   private syncOnStart(): void {
-    void this.store.syncAll();
+    if (!this.store.lastSync()) {
+      void this.store.syncAll();
+    }
   }
 }

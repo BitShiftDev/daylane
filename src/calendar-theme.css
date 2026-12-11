@@ -1,0 +1,44 @@
+/*
+ * FullCalendar (Thema „classic“) in den Farben von Daylane. Die Variablen
+ * kommen aus `styles.css` und passen sich dem dunklen Modus an.
+ */
+:root {
+  --fc-classic-button: var(--surface);
+  --fc-classic-button-border: var(--line);
+  --fc-classic-button-strong: var(--selected-bg);
+  --fc-classic-button-strong-border: var(--line);
+  --fc-classic-button-foreground: var(--text);
+  --fc-classic-primary: var(--accent);
+  --fc-classic-primary-foreground: var(--accent-fg);
+  --fc-classic-highlight: color-mix(in srgb, var(--accent) 12%, transparent);
+  --fc-classic-today: color-mix(in srgb, var(--accent) 6%, transparent);
+  --fc-classic-now: light-dark(#d93025, #ff7b72);
+  --fc-classic-background: var(--bg);
+  --fc-classic-foreground: var(--text);
+  --fc-classic-muted-foreground: var(--muted);
+  --fc-classic-faint-foreground: var(--muted);
+  --fc-classic-border: var(--line);
+  --fc-classic-strong-border: var(--muted);
+}
+
+/* Offene Einladung: gestrichelter Rand, heller Grund. */
+.dl-pending {
+  outline: 1px dashed var(--fc-event-contrast-color);
+  outline-offset: -1px;
+  --fc-event-color: var(--bg) !important;
+}
+
+/* Abgesagt (vom Organisator) oder selbst abgelehnt. */
+.dl-cancelled,
+.dl-declined {
+  opacity: 0.6;
+}
+
+.dl-cancelled {
+  text-decoration: line-through;
+}
+
+/* Als „frei“ eingetragen: blasser. */
+.dl-free {
+  opacity: 0.75;
+}

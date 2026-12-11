@@ -29,6 +29,10 @@ fn main() {
             "save_attachment",
             "open_saved_file",
             "search_messages",
+            "sync_calendar",
+            "calendars",
+            "calendar_events",
+            "event_detail",
         ]),
     ))
     .expect("Tauri-Build");

@@ -12,7 +12,9 @@ use sqlx::{Row, SqliteConnection};
 
 use crate::model::{Account, BodyType, MailFolder, Message, MessageBody, Recipient};
 
+mod calendar;
 mod outbox;
+pub use calendar::*;
 pub use outbox::*;
 
 pub type Db = SqlitePool;

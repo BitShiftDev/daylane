@@ -137,3 +137,14 @@ Zuerst muss feststehen, dass das Zielkonto die App überhaupt zulässt.
 - [x] Suche (lokaler Volltextindex und Suche beim Anbieter)
 - [ ] Mit echtem Konto prüfen: Entwürfe im Entwurfsordner, Upload-Sitzung für große Anhänge, `$search` mit privatem Konto
 - [ ] Eine Woche Mailalltag ohne Outlook im Web (Abschlusskriterium Phase 2)
+
+**Stand Phase 3 (11.12.2026)**
+
+- [x] Kalender lesen: Kalenderliste, Termine im Zeitraum drei Monate zurück bis zwölf Monate voraus, Standardkalender per `calendarView/delta`, weitere Kalender vollständig (Graph v1.0 kennt für sie kein Delta)
+- [x] Ansichten Tag, Woche, Monat (FullCalendar 7), Mini-Monat, Kalender ein- und ausblenden, Termindetails mit Teilnehmenden
+- [ ] Mit echtem Konto prüfen: `outlook.timezone="UTC"` bei `calendarView/delta`, ganztägige Termine, `isDefaultCalendar` bei privatem Konto
+- [ ] Termine anlegen, ändern, löschen (über die Outbox)
+- [ ] Auf Einladungen antworten (Zusagen, Mit Vorbehalt, Absagen)
+- [ ] Serien: ganze Serie oder einzelnes Vorkommen bearbeiten
+- [ ] Erinnerungen als Benachrichtigung
+- [ ] Testfälle Sommerzeit, Serienausnahmen, fremde Zeitzonen; Abgleich mit Outlook (Abschlusskriterium Phase 3)

@@ -1,0 +1,17 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#Collection(event)",
+  "@odata.deltaLink": "https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken=events-2",
+  "value": [
+    {
+      "@odata.etag": "W/\"DwAAABYAAAD-meeting-2\"",
+      "id": "evt-meeting",
+      "type": "singleInstance",
+      "subject": "Abstimmung Projektplan (verschoben)",
+      "start": { "dateTime": "2026-12-10T09:00:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-10T10:00:00.0000000", "timeZone": "UTC" },
+      "isAllDay": false,
+      "responseStatus": { "response": "accepted", "time": "2026-12-09T08:00:00Z" }
+    },
+    { "id": "evt-standup-2", "@removed": { "reason": "deleted" } }
+  ]
+}
