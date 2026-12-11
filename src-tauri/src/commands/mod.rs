@@ -40,6 +40,10 @@ pub struct AppState {
     prefetch_lock: Mutex<()>,
     /// Verhindert, dass die Outbox doppelt abgearbeitet oder währenddessen verändert wird.
     outbox_lock: Mutex<()>,
+    /// Verhindert, dass zwei Kalenderabgleiche gleichzeitig laufen.
+    calendar_lock: Mutex<()>,
+    /// Wann Kalenderliste und weitere Kalender zuletzt abgeglichen wurden.
+    other_calendars_synced: std::sync::Mutex<Option<std::time::Instant>>,
 }
 
 impl AppState {
@@ -71,6 +75,8 @@ impl AppState {
             sync_lock: Mutex::new(()),
             prefetch_lock: Mutex::new(()),
             outbox_lock: Mutex::new(()),
+            calendar_lock: Mutex::new(()),
+            other_calendars_synced: std::sync::Mutex::new(None),
         })
     }
 
@@ -268,6 +274,7 @@ pub fn cancel_sign_in(state: State<'_, AppState>) {
 #[tauri::command]
 pub async fn sign_out(state: State<'_, AppState>) -> CommandResult<()> {
     let _sync = state.sync_lock.lock().await;
+    let _calendar = state.calendar_lock.lock().await;
     let mut current = state.session.write().await;
     if let Some(session) = current.take() {
         session.forget().await?;
@@ -386,9 +393,9 @@ fn spawn_prefetch(app: AppHandle) {
     });
 }
 
-/// Fragt in festen Abständen Posteingang und gesendete Elemente ab, solange die
-/// App läuft, und
-/// meldet das Ergebnis der Oberfläche als Ereignis. Ohne Anmeldung ruht der Abruf.
+/// Fragt in festen Abständen Posteingang, gesendete Elemente und den
+/// Standardkalender ab (weitere Kalender seltener), solange die App läuft, und
+/// meldet die Ergebnisse der Oberfläche als Ereignisse. Ohne Anmeldung ruht der Abruf.
 pub async fn auto_sync(app: AppHandle) {
     let mut ticks = tokio::time::interval(AUTO_SYNC_INTERVAL);
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -410,6 +417,11 @@ pub async fn auto_sync(app: AppHandle) {
             // Zwischen Prüfung und Abruf abgemeldet: nichts zu melden.
             Err(e) if e.kind == ErrorKind::SignedOut => continue,
             Err(e) => app.emit(MAIL_SYNC_FAILED_EVENT, e),
+        };
+        let _ = match state.sync_calendar_now(false).await {
+            Ok(summary) => app.emit(CALENDAR_SYNCED_EVENT, summary),
+            Err(e) if e.kind == ErrorKind::SignedOut => continue,
+            Err(e) => app.emit(CALENDAR_SYNC_FAILED_EVENT, e),
         };
     }
 }
@@ -605,10 +617,12 @@ pub async fn message_detail(
 }
 
 mod attachments;
+mod calendar;
 mod drafts;
 mod search;
 
 pub use attachments::*;
+pub use calendar::*;
 pub use drafts::*;
 pub use search::*;
 

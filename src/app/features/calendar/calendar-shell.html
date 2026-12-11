@@ -1,0 +1,102 @@
+<aside class="sidebar">
+  <p class="brand">Daylane</p>
+  <button
+    type="button"
+    class="sync"
+    (click)="store.syncAll()"
+    [disabled]="store.syncing()"
+  >
+    <dl-icon name="refresh" [size]="18" />
+    {{ store.syncing() ? "Wird abgeglichen …" : "Abgleichen" }}
+  </button>
+
+  <app-mini-month
+    [anchor]="store.range()?.anchor ?? today"
+    [rangeStart]="highlight()?.start ?? null"
+    [rangeEnd]="highlight()?.end ?? null"
+    [today]="today"
+    (picked)="goTo($event)"
+  />
+
+  <section class="calendars" aria-labelledby="calendars-title">
+    <h2 id="calendars-title">Meine Kalender</h2>
+    @if (store.calendars.hasValue()) {
+      <ul>
+        @for (calendar of store.calendars.value(); track calendar.id) {
+          <li>
+            <label [style.--calendar-color]="calendarColor(calendar)">
+              <input
+                type="checkbox"
+                [checked]="!store.hidden().has(calendar.id)"
+                (change)="store.toggleCalendar(calendar.id)"
+              />
+              <span>{{ calendar.name || "(Ohne Namen)" }}</span>
+            </label>
+          </li>
+        } @empty {
+          <li class="muted">Noch keine Kalender abgeglichen.</li>
+        }
+      </ul>
+    }
+  </section>
+</aside>
+
+<section class="main" aria-labelledby="range-title">
+  <header class="toolbar">
+    <button type="button" (click)="goToday()">Heute</button>
+    <button type="button" class="quiet nav" (click)="prev()">
+      <dl-icon name="chevron-left" [size]="18" label="Zurück" />
+    </button>
+    <button type="button" class="quiet nav" (click)="next()">
+      <dl-icon name="chevron-right" [size]="18" label="Weiter" />
+    </button>
+    <h2 id="range-title">{{ store.range()?.title }}</h2>
+    <span class="muted zone">{{ timeZone }}</span>
+    <div class="views" role="group" aria-label="Ansicht">
+      @for (button of viewButtons; track button.view) {
+        <button
+          type="button"
+          [class.active]="store.view() === button.view"
+          [attr.aria-pressed]="store.view() === button.view"
+          (click)="setView(button.view)"
+        >
+          {{ button.label }}
+        </button>
+      }
+    </div>
+  </header>
+
+  @if (store.error(); as error) {
+    <div class="notice error" role="alert">
+      <p>{{ describeError(error) }}</p>
+      @if (error.kind === "reauthRequired") {
+        <button type="button" (click)="session.signIn()">Erneut anmelden</button>
+      }
+      <button type="button" class="quiet" (click)="store.dismissError()">
+        <dl-icon name="close" [size]="16" label="Meldung schließen" />
+      </button>
+    </div>
+  }
+  @if (store.outsideSyncWindow()) {
+    <p class="notice info" role="status">
+      Termine werden für drei Monate zurück und zwölf Monate voraus abgeglichen.
+      Außerhalb davon fehlen sie hier.
+    </p>
+  }
+
+  <div class="grid">
+    <full-calendar [options]="options" [events]="store.entries()" />
+  </div>
+</section>
+
+@if (store.selectedEvent(); as event) {
+  <app-event-detail
+    class="detail"
+    [event]="event"
+    [calendar]="store.selectedCalendar()"
+    [detail]="store.detail.hasValue() ? store.detail.value() : null"
+    [detailError]="store.detailError()"
+    (closed)="store.select(null)"
+    (linkOpened)="openLink($event)"
+  />
+}

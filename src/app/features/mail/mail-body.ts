@@ -33,10 +33,7 @@ const OPENABLE = /^(?:https?|mailto):/i;
     @if (doc().blockedRemote > 0 && !allowRemote()) {
       <div class="remote" role="status">
         <dl-icon name="image" [size]="18" />
-        <p>
-          Externe Bilder wurden blockiert, damit der Absender nicht erfährt,
-          dass du die Mail geöffnet hast.
-        </p>
+        <p>{{ blockedNotice() }}</p>
         <button type="button" (click)="allowRemote.set(true)">Bilder laden</button>
       </div>
     }
@@ -54,6 +51,10 @@ const OPENABLE = /^(?:https?|mailto):/i;
 })
 export class MailBody {
   readonly body = input.required<MessageBody>();
+  /** Hinweis, wenn externe Bilder blockiert sind. */
+  readonly blockedNotice = input(
+    "Externe Bilder wurden blockiert, damit der Absender nicht erfährt, dass du die Mail geöffnet hast.",
+  );
   /** Ein Link in der Mail wurde angeklickt; die Adresse ist vollständig aufgelöst. */
   readonly linkOpened = output<string>();
   /** Ziel des Links unter dem Mauszeiger, `null` beim Verlassen. */

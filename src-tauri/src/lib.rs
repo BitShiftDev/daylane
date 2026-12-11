@@ -58,6 +58,10 @@ pub fn run() {
             commands::save_attachment,
             commands::open_saved_file,
             commands::search_messages,
+            commands::sync_calendar,
+            commands::calendars,
+            commands::calendar_events,
+            commands::event_detail,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

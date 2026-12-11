@@ -35,6 +35,10 @@ Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
   „Speichern“ lädt in der Demo eine kleine Textdatei herunter.
 - Die Suche findet Betreff, Absender und Vorschau; die Suche „beim Anbieter“
   antwortet nach einer kurzen Pause (mit `?demo=offline` gar nicht).
+- Der Kalender (Symbol in der Leiste links) zeigt erfundene Termine rund um
+  die laufende Woche, darunter eine offene Einladung („Abstimmung
+  Projektplan“), eine Absage, einen privaten und einen ganztägigen Termin.
+  Die Beispieldaten liegen in `src/app/demo/demo-calendar.ts`.
 
 Weitere Zustände über den Parameter `demo`:
 
@@ -151,6 +155,34 @@ die Mail mit wachsendem Abstand (30 s bis 30 min), bei `429` so lange wie
 `Retry-After` sagt. Lehnt Graph die Mail ab (4xx), steht sie im Postausgang
 der Seitenleiste mit der Meldung, bis man sie erneut versucht oder verwirft.
 
+## Kalender
+
+Die Leiste links schaltet zwischen Mail und Kalender um; die App merkt sich
+den Bereich. Der Kalender zeigt Tag, Woche oder Monat (FullCalendar), links
+einen Monatsüberblick und die Kalender des Kontos zum Ein- und Ausblenden,
+rechts die Details des gewählten Termins: Zeit, Ort, Serie, eigene Antwort,
+Teilnehmende mit ihren Antworten, Räume, Erinnerung, Besprechungslink und
+Beschreibung (abgesichert wie Mail-HTML). Termine anlegen, ändern und auf
+Einladungen antworten folgt.
+
+Abgeglichen wird ein fester Zeitraum: vom Ersten des Monats drei Monate
+zurück bis zum Ende der nächsten zwölf Monate (`src-tauri/src/sync/calendar.rs`).
+Mit dem Monatswechsel verschiebt er sich. Graph löst Serien darin zu
+einzelnen Vorkommen auf; die App rechnet Wiederholungen nicht selbst aus.
+Zeiten kommen in UTC (`Prefer: outlook.timezone="UTC"`) und werden in der
+Zeitzone des Systems angezeigt; ganztägige Termine bleiben auf ihren Tagen.
+
+- **Standardkalender:** `calendarView/delta`. Der Delta-Link gilt nur für den
+  Zeitraum, mit dem der Abgleich begann, und wird je Zeitraum gespeichert
+  (`events:<Kalender>:<Monat>`). Verschiebt sich der Zeitraum, beginnt ein
+  Vollabgleich, der alles außerhalb entfernt. Abgefragt wird jede Minute.
+- **Weitere Kalender** (Geburtstage, Feiertage, abonnierte): Graph v1.0 kennt
+  für sie kein Delta. Sie werden über `calendarView` vollständig geholt, im
+  Hintergrund höchstens alle 15 Minuten, und bei „Abgleichen“ sofort. Ein
+  freigegebener Kalender ohne Zugriff (403/404) hält die übrigen nicht auf.
+- **Kalenderliste:** ebenfalls ohne Delta, vollständig im selben Takt.
+  Verschwundene Kalender werden samt Terminen entfernt.
+
 ## Suche
 
 Das Suchfeld über der Mailliste sucht in allen Ordnern, 300 ms nach der
@@ -191,7 +223,9 @@ npm test -- --watch=false
 ```
 
 Rust: Anmeldung und Graph-Client werden gegen nachgebaute Server (wiremock)
-getestet, Sync und Parser gegen die Testdaten in `src-tauri/fixtures/graph`.
+getestet, Sync und Parser gegen die Testdaten in `src-tauri/fixtures/graph`,
+auch für Kalender (Delta, Neuabgleich, verschobener Zeitraum, Kalender ohne
+Delta).
 
 Angular: Vitest mit jsdom und Angular Testing Library, Testdateien als
 `*.spec.ts` neben dem Quelltext. Die Rust-Kommandos und ihre Ereignisse ersetzt
@@ -200,7 +234,8 @@ Angular: Vitest mit jsdom und Angular Testing Library, Testdateien als
 
 ## Aufbau
 
-- `src/app/features/{mail,calendar,contacts}`: Angular-Oberfläche je Bereich
+- `src/app/features/{mail,calendar,contacts}`: Angular-Oberfläche je Bereich,
+  `src/app/features/workspace` schaltet zwischen ihnen um
 - `src/app/shared/icons`: eigenes Icon-Set (`icons.ts`) und `<dl-icon name="…" />`;
   im Entwicklungsmodus zeigt `/dev/icons` alle Icons in allen Größen
 - `src-tauri/src/{auth,graph,sync,db,commands}`: Rust-Kern (Anmeldung, Graph-Client, Sync, SQLite, Tauri-Kommandos)

@@ -1,0 +1,79 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#Collection(event)",
+  "@odata.nextLink": "https://graph.microsoft.com/v1.0/me/calendarView/delta?$skiptoken=events-p2",
+  "value": [
+    {
+      "@odata.etag": "W/\"DwAAABYAAAD-meeting\"",
+      "id": "evt-meeting",
+      "type": "singleInstance",
+      "seriesMasterId": null,
+      "subject": "Abstimmung Projektplan",
+      "bodyPreview": "Agenda: Meilensteine Q1, Budget, Risiken.",
+      "body": {
+        "contentType": "html",
+        "content": "<html><body><p>Agenda: Meilensteine Q1, Budget, Risiken.</p><p><a href=\"https://teams.example.org/l/meetup/1\">Besprechung beitreten</a></p></body></html>"
+      },
+      "start": { "dateTime": "2026-12-09T13:00:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-09T14:00:00.0000000", "timeZone": "UTC" },
+      "isAllDay": false,
+      "isCancelled": false,
+      "isOrganizer": false,
+      "responseRequested": true,
+      "showAs": "tentative",
+      "sensitivity": "normal",
+      "isReminderOn": true,
+      "reminderMinutesBeforeStart": 15,
+      "hasAttachments": false,
+      "categories": [],
+      "isOnlineMeeting": true,
+      "onlineMeeting": { "joinUrl": "https://teams.example.org/l/meetup/1" },
+      "location": { "displayName": "Online-Besprechung", "locationType": "default" },
+      "responseStatus": { "response": "notResponded", "time": "0001-01-01T00:00:00Z" },
+      "organizer": { "emailAddress": { "name": "Jana Köhler", "address": "jana.koehler@example.org" } },
+      "attendees": [
+        {
+          "type": "required",
+          "status": { "response": "none", "time": "0001-01-01T00:00:00Z" },
+          "emailAddress": { "name": "Alex Neumann", "address": "alex.neumann@example.org" }
+        },
+        {
+          "type": "required",
+          "status": { "response": "accepted", "time": "2026-12-08T09:12:00Z" },
+          "emailAddress": { "name": "Marek Nowak", "address": "marek.nowak@example.org" }
+        },
+        {
+          "type": "optional",
+          "status": { "response": "tentativelyAccepted", "time": "2026-12-08T10:01:00Z" },
+          "emailAddress": { "name": "Sophie Wagner", "address": "sophie.wagner@example.org" }
+        }
+      ]
+    },
+    {
+      "@odata.etag": "W/\"DwAAABYAAAD-standup-1\"",
+      "id": "evt-standup-1",
+      "type": "occurrence",
+      "seriesMasterId": "series-standup",
+      "subject": "Stand-up",
+      "bodyPreview": "",
+      "body": { "contentType": "text", "content": "" },
+      "start": { "dateTime": "2026-12-07T08:15:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-07T08:30:00.0000000", "timeZone": "UTC" },
+      "isAllDay": false,
+      "isCancelled": false,
+      "isOrganizer": true,
+      "responseRequested": true,
+      "showAs": "busy",
+      "sensitivity": "normal",
+      "isReminderOn": false,
+      "reminderMinutesBeforeStart": 0,
+      "hasAttachments": false,
+      "categories": [],
+      "isOnlineMeeting": false,
+      "onlineMeeting": null,
+      "location": { "displayName": "" },
+      "responseStatus": { "response": "organizer", "time": "0001-01-01T00:00:00Z" },
+      "organizer": { "emailAddress": { "name": "Alex Neumann", "address": "alex.neumann@example.org" } },
+      "attendees": []
+    }
+  ]
+}

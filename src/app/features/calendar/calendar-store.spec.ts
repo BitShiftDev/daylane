@@ -1,0 +1,235 @@
+import { ApplicationRef } from "@angular/core";
+import { TestBed } from "@angular/core/testing";
+
+import { ACCOUNT, MockCommands, status } from "../../testing/mock-commands";
+import type { CalendarEvents, CalendarSummary, EventSummary } from "./calendar-api";
+import {
+  CALENDAR_SYNCED_EVENT,
+  CALENDAR_SYNC_FAILED_EVENT,
+  CALENDAR_VIEW_KEY,
+  CalendarStore,
+  HIDDEN_CALENDARS_KEY,
+  VisibleRange,
+} from "./calendar-store";
+
+const CALENDARS: CalendarSummary[] = [
+  { id: "cal-default", name: "Kalender", color: "auto", hexColor: null, isDefault: true, canEdit: true },
+  { id: "cal-birthdays", name: "Geburtstage", color: "lightOrange", hexColor: "#e07a1f", isDefault: false, canEdit: false },
+];
+
+function event(overrides: Partial<EventSummary> = {}): EventSummary {
+  return {
+    id: "evt-1",
+    calendarId: "cal-default",
+    subject: "Abstimmung Projektplan",
+    start: "2026-12-09T13:00:00Z",
+    end: "2026-12-09T14:00:00Z",
+    isAllDay: false,
+    location: null,
+    showAs: "busy",
+    responseStatus: "organizer",
+    isCancelled: false,
+    isRecurring: false,
+    isOnlineMeeting: false,
+    isOrganizer: true,
+    isPrivate: false,
+    ...overrides,
+  };
+}
+
+function events(list: EventSummary[]): CalendarEvents {
+  return {
+    events: list,
+    syncedFrom: "2026-09-01T00:00:00Z",
+    syncedUntil: "2028-01-01T00:00:00Z",
+  };
+}
+
+const WEEK: VisibleRange = {
+  start: new Date("2026-12-06T23:00:00Z"),
+  end: new Date("2026-12-13T23:00:00Z"),
+  title: "7.–13. Dezember 2026",
+  anchor: new Date("2026-12-06T23:00:00Z"),
+};
+
+describe("CalendarStore", () => {
+  let commands: MockCommands;
+
+  beforeEach(() => {
+    localStorage.clear();
+    commands = new MockCommands()
+      .returns("auth_status", status({ account: ACCOUNT }))
+      .returns("calendars", CALENDARS)
+      .returns(
+        "calendar_events",
+        events([
+          event(),
+          event({ id: "birthday", calendarId: "cal-birthdays", subject: "Geburtstag Jana", isAllDay: true, start: "2026-12-12T00:00:00Z", end: "2026-12-13T00:00:00Z" }),
+          event({ id: "orphan", calendarId: "cal-unknown" }),
+        ]),
+      )
+      .returns("event_detail", {
+        organizer: null,
+        attendees: [],
+        body: null,
+        joinUrl: null,
+        categories: [],
+        responseRequested: false,
+        reminderMinutes: null,
+      });
+  });
+
+  afterEach(() => commands.clear());
+
+  function settle(): Promise<void> {
+    return TestBed.inject(ApplicationRef).whenStable();
+  }
+
+  async function createStore(): Promise<CalendarStore> {
+    const store = TestBed.inject(CalendarStore);
+    await settle();
+    return store;
+  }
+
+  it("lädt die Termine des Zeitraums, den FullCalendar meldet, als UTC", async () => {
+    const store = await createStore();
+    expect(commands.count("calendar_events")).toBe(0);
+
+    store.setRange(WEEK);
+    await settle();
+
+    expect(commands.calls.find((c) => c.cmd === "calendar_events")?.args).toEqual({
+      start: "2026-12-06T23:00:00.000Z",
+      end: "2026-12-13T23:00:00.000Z",
+    });
+    // Termine aus unbekannten Kalendern fehlen.
+    expect(store.entries().map((e) => e.id)).toEqual(["evt-1", "birthday"]);
+    expect(store.entries()[1]).toMatchObject({ allDay: true, start: "2026-12-12" });
+  });
+
+  it("lädt bei unverändertem Zeitraum nicht erneut", async () => {
+    const store = await createStore();
+    store.setRange(WEEK);
+    await settle();
+    store.setRange({ ...WEEK, start: new Date(WEEK.start), end: new Date(WEEK.end) });
+    await settle();
+    expect(commands.count("calendar_events")).toBe(1);
+  });
+
+  it("blendet Kalender aus und merkt sich das", async () => {
+    const store = await createStore();
+    store.setRange(WEEK);
+    await settle();
+
+    store.toggleCalendar("cal-birthdays");
+
+    expect(store.entries().map((e) => e.id)).toEqual(["evt-1"]);
+    expect(JSON.parse(localStorage.getItem(HIDDEN_CALENDARS_KEY)!)).toEqual(["cal-birthdays"]);
+
+    store.toggleCalendar("cal-birthdays");
+    expect(store.entries()).toHaveLength(2);
+  });
+
+  it("liest ausgeblendete Kalender und Ansicht beim Start", async () => {
+    localStorage.setItem(HIDDEN_CALENDARS_KEY, JSON.stringify(["cal-default"]));
+    localStorage.setItem(CALENDAR_VIEW_KEY, "dayGridMonth");
+    const store = await createStore();
+    store.setRange(WEEK);
+    await settle();
+
+    expect(store.view()).toBe("dayGridMonth");
+    expect(store.entries().map((e) => e.id)).toEqual(["birthday"]);
+  });
+
+  it("nimmt unbekannte gespeicherte Ansichten nicht an", async () => {
+    localStorage.setItem(CALENDAR_VIEW_KEY, "listYear");
+    const store = await createStore();
+    expect(store.view()).toBe("timeGridWeek");
+    store.setView("timeGridDay");
+    expect(localStorage.getItem(CALENDAR_VIEW_KEY)).toBe("timeGridDay");
+  });
+
+  it("wählt einen Termin, lädt seine Details und vergisst ihn beim Ausblenden seines Kalenders", async () => {
+    const store = await createStore();
+    store.setRange(WEEK);
+    await settle();
+
+    store.select("birthday");
+    await settle();
+
+    expect(store.selectedEvent()?.subject).toBe("Geburtstag Jana");
+    expect(store.selectedCalendar()?.name).toBe("Geburtstage");
+    expect(commands.calls.find((c) => c.cmd === "event_detail")?.args).toEqual({
+      eventId: "birthday",
+    });
+
+    store.toggleCalendar("cal-birthdays");
+    expect(store.selectedEvent()).toBeNull();
+  });
+
+  it("meldet einen Zeitraum außerhalb des abgeglichenen", async () => {
+    const store = await createStore();
+    store.setRange(WEEK);
+    await settle();
+    expect(store.outsideSyncWindow()).toBe(false);
+
+    store.setRange({
+      start: new Date("2028-01-01T00:00:00Z"),
+      end: new Date("2028-02-01T00:00:00Z"),
+      title: "Januar 2028",
+      anchor: new Date("2028-01-01T00:00:00Z"),
+    });
+    await settle();
+    expect(store.outsideSyncWindow()).toBe(true);
+  });
+
+  it("gleicht von Hand ab und lädt danach neu", async () => {
+    commands.returns("sync_calendar", { calendarsChanged: 1, eventsChanged: 4 });
+    const store = await createStore();
+    store.setRange(WEEK);
+    await settle();
+
+    await store.syncAll();
+    await settle();
+
+    expect(store.lastSync()).toEqual({ calendarsChanged: 1, eventsChanged: 4 });
+    expect(commands.count("calendars")).toBe(2);
+    expect(commands.count("calendar_events")).toBe(2);
+  });
+
+  it("zeigt Fehler beim Abgleich von Hand", async () => {
+    commands.fails("sync_calendar", { kind: "network", message: "offline" });
+    const store = await createStore();
+
+    await store.syncAll();
+
+    expect(store.error()).toEqual({ kind: "network", message: "offline" });
+    expect(store.syncing()).toBe(false);
+  });
+
+  it("lädt nach einem Abgleich im Hintergrund nur bei Änderungen neu", async () => {
+    const store = await createStore();
+    store.setRange(WEEK);
+    await settle();
+
+    await commands.emit(CALENDAR_SYNCED_EVENT, { calendarsChanged: 0, eventsChanged: 0 });
+    await settle();
+    expect(commands.count("calendar_events")).toBe(1);
+
+    await commands.emit(CALENDAR_SYNCED_EVENT, { calendarsChanged: 0, eventsChanged: 2 });
+    await settle();
+    expect(commands.count("calendar_events")).toBe(2);
+    expect(commands.count("calendars")).toBe(1);
+    expect(store.lastSync()).toEqual({ calendarsChanged: 0, eventsChanged: 2 });
+  });
+
+  it("meldet im Hintergrund nur eine abgelaufene Anmeldung", async () => {
+    const store = await createStore();
+
+    await commands.emit(CALENDAR_SYNC_FAILED_EVENT, { kind: "network", message: "offline" });
+    expect(store.error()).toBeNull();
+
+    await commands.emit(CALENDAR_SYNC_FAILED_EVENT, { kind: "reauthRequired", message: "abgelaufen" });
+    expect(store.error()?.kind).toBe("reauthRequired");
+  });
+});

@@ -20,3 +20,11 @@ Vor dem Einchecken persönliche Daten entfernen.
 | `archive_initial_msg4.json` | Erstabgleich Archiv mit msg-4 |
 | `body_msg1_html.json` | Text von msg-1 als HTML, mit Link, Zählpixel und Skript |
 | `body_msg3_text.json` | Text von msg-3 als reiner Text |
+| `calendars.json` | Kalenderliste: Standardkalender, Geburtstage (eigene Farbe), Feiertage |
+| `calendars_without_holidays.json` | Feiertage entfernt, Geburtstage umbenannt |
+| `events_initial_1.json` | Erstabgleich Standardkalender (`calendarView/delta`), Seite 1 von 2: Besprechung mit Teilnehmenden, Vorkommen einer Serie |
+| `events_initial_2.json` | Seite 2 von 2: zweites Vorkommen, ganztägiger Termin über zwei Tage |
+| `events_delta_1.json` | Besprechung verschoben und zugesagt (nur geänderte Felder), Vorkommen gelöscht |
+| `events_resync.json` | Neuabgleich: nur noch der ganztägige Termin |
+| `birthdays_view.json` | Geburtstagskalender über `calendarView` ohne Delta, eine Seite ohne Link |
+| `birthdays_view_empty.json` | Geburtstagskalender ohne Termine im Zeitraum |

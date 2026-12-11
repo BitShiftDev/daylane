@@ -1,0 +1,92 @@
+<header>
+  @if (status(); as status) {
+    <p class="status" [class]="'status ' + status.tone">{{ status.text }}</p>
+  }
+  <button type="button" class="quiet close" (click)="closed.emit()">
+    <dl-icon name="close" [size]="18" label="Details schließen" />
+  </button>
+</header>
+
+<h2 [class.cancelled]="event().isCancelled">{{ event().subject || "(Ohne Titel)" }}</h2>
+
+<dl class="facts">
+  <div>
+    <dt><dl-icon name="clock" [size]="16" label="Zeit" /></dt>
+    <dd>
+      <span>{{ when().date }}</span>
+      <span class="muted">{{ when().time }}</span>
+    </dd>
+  </div>
+  @if (event().location) {
+    <div>
+      <dt><dl-icon name="location" [size]="16" label="Ort" /></dt>
+      <dd>{{ event().location }}</dd>
+    </div>
+  }
+  @if (event().isRecurring) {
+    <div>
+      <dt><dl-icon name="repeat" [size]="16" label="Serie" /></dt>
+      <dd>Teil einer Serie</dd>
+    </div>
+  }
+  @if (calendar(); as calendar) {
+    <div>
+      <dt><span class="dot" [style.background]="color()" aria-hidden="true"></span><span class="visually-hidden">Kalender</span></dt>
+      <dd>{{ calendar.name }}</dd>
+    </div>
+  }
+  @if (event().isPrivate) {
+    <div>
+      <dt><dl-icon name="lock" [size]="16" label="Privat" /></dt>
+      <dd>Privat</dd>
+    </div>
+  }
+  @if (reminder(); as reminder) {
+    <div>
+      <dt><dl-icon name="flag" [size]="16" label="Erinnerung" /></dt>
+      <dd>Erinnerung {{ reminder }}</dd>
+    </div>
+  }
+</dl>
+
+@if (detail()?.joinUrl; as joinUrl) {
+  <button type="button" class="primary join" (click)="linkOpened.emit(joinUrl)">
+    <dl-icon name="video" [size]="18" />
+    Besprechung beitreten
+  </button>
+}
+
+@if (detailError(); as error) {
+  <p class="notice error" role="alert">
+    {{ error.kind === "notFound" ? "Diesen Termin gibt es nicht mehr." : describeError(error) }}
+  </p>
+}
+
+@if (people().length > 0) {
+  <section aria-labelledby="people-title">
+    <h3 id="people-title">Teilnehmende ({{ people().length }})</h3>
+    <ul class="people">
+      @for (person of people(); track $index) {
+        <li>
+          <span class="avatar" aria-hidden="true">{{ initials(person.name, person.address) }}</span>
+          <span class="name" [title]="person.address ?? ''">{{ person.name || person.address }}</span>
+          <span class="muted">{{ person.label }}</span>
+        </li>
+      }
+    </ul>
+  </section>
+}
+
+@if (rooms(); as rooms) {
+  <p class="muted rooms">Räume: {{ rooms }}</p>
+}
+
+@if (detail()?.body; as body) {
+  <section class="body" aria-label="Beschreibung">
+    <app-mail-body
+      [body]="body"
+      blockedNotice="Externe Bilder wurden blockiert."
+      (linkOpened)="linkOpened.emit($event)"
+    />
+  </section>
+}

@@ -1,0 +1,21 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#Collection(event)",
+  "value": [
+    {
+      "id": "evt-birthday-jana",
+      "type": "occurrence",
+      "seriesMasterId": "series-birthday-jana",
+      "subject": "Geburtstag Jana Köhler",
+      "bodyPreview": "",
+      "start": { "dateTime": "2026-12-12T00:00:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-13T00:00:00.0000000", "timeZone": "UTC" },
+      "isAllDay": true,
+      "isCancelled": false,
+      "isOrganizer": true,
+      "showAs": "free",
+      "location": { "displayName": "" },
+      "responseStatus": { "response": "organizer", "time": "0001-01-01T00:00:00Z" },
+      "attendees": []
+    }
+  ]
+}

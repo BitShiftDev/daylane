@@ -12,8 +12,9 @@ use std::sync::Mutex;
 
 use super::{Provider, ProviderError, json};
 use crate::model::{
-    AttachmentKind, BodyType, ComposeKind, DraftContent, MailFolder, Message, MessageBody, Page,
-    RemoteAttachment, RemoteDraft, RemoteDraftContent, UploadProgress,
+    AttachmentKind, BodyType, Calendar, Change, ComposeKind, DraftContent, Event, MailFolder,
+    Message, MessageBody, Page, RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow,
+    UploadProgress,
 };
 
 pub enum Step {
@@ -79,6 +80,13 @@ pub struct ScriptedProvider {
     uploads: Mutex<HashMap<String, Upload>>,
     /// Antworten auf Suchen, der Reihe nach.
     searches: Mutex<VecDeque<Result<Vec<Message>, ProviderError>>>,
+    /// Antworten auf Abfragen der Kalenderliste (Graph-JSON), der Reihe nach.
+    calendars: Mutex<VecDeque<Step>>,
+    /// Seiten aus `calendarView/delta` bzw. `calendarView` je Kalender.
+    events: Mutex<HashMap<String, VecDeque<Step>>>,
+    views: Mutex<HashMap<String, VecDeque<Step>>>,
+    /// Zeitraum jeder Terminabfrage ohne Cursor, in Aufrufreihenfolge.
+    pub windows: Mutex<Vec<TimeWindow>>,
     /// (Bestand, Cursor) jeder Anfrage in Aufrufreihenfolge.
     pub calls: Mutex<Vec<(String, Option<String>)>>,
 }
@@ -105,6 +113,33 @@ impl ScriptedProvider {
             .lock()
             .unwrap()
             .entry(message_id.to_owned())
+            .or_default()
+            .extend(steps);
+        self
+    }
+
+    pub fn calendars(&self, steps: impl IntoIterator<Item = Step>) -> &Self {
+        self.calendars.lock().unwrap().extend(steps);
+        self
+    }
+
+    /// Seiten des Delta-Abgleichs im Standardkalender `calendar_id`.
+    pub fn events(&self, calendar_id: &str, steps: impl IntoIterator<Item = Step>) -> &Self {
+        self.events
+            .lock()
+            .unwrap()
+            .entry(calendar_id.to_owned())
+            .or_default()
+            .extend(steps);
+        self
+    }
+
+    /// Seiten der vollständigen Abfrage eines weiteren Kalenders.
+    pub fn view(&self, calendar_id: &str, steps: impl IntoIterator<Item = Step>) -> &Self {
+        self.views
+            .lock()
+            .unwrap()
+            .entry(calendar_id.to_owned())
             .or_default()
             .extend(steps);
         self
@@ -542,6 +577,74 @@ impl Provider for ScriptedProvider {
                 .pop_front()
                 .expect("keine Suchantwort vorgesehen"),
         )
+    }
+
+    fn calendars(&self) -> impl Future<Output = Result<Vec<Calendar>, ProviderError>> + Send {
+        self.record("calendars".into(), None);
+        let step = self
+            .calendars
+            .lock()
+            .unwrap()
+            .pop_front()
+            .expect("keine Kalender-Antwort mehr vorgesehen");
+        ready(match step {
+            Step::Page(body) => json::parse_calendars_page(body).map(|page| {
+                page.changes
+                    .into_iter()
+                    .filter_map(|c| match c {
+                        Change::Upsert(c) => Some(c),
+                        Change::Removed { .. } => None,
+                    })
+                    .collect()
+            }),
+            Step::Fail(err) => Err(err),
+        })
+    }
+
+    fn events_delta(
+        &self,
+        calendar_id: &str,
+        window: &TimeWindow,
+        cursor: Option<&str>,
+    ) -> impl Future<Output = Result<Page<Event>, ProviderError>> + Send {
+        self.record(format!("events:{calendar_id}"), cursor);
+        if cursor.is_none() {
+            self.windows.lock().unwrap().push(window.clone());
+        }
+        let step = self
+            .events
+            .lock()
+            .unwrap()
+            .get_mut(calendar_id)
+            .and_then(VecDeque::pop_front)
+            .unwrap_or_else(|| panic!("keine Termin-Antwort mehr für {calendar_id} vorgesehen"));
+        ready(match step {
+            Step::Page(body) => json::parse_events_delta_page(body, calendar_id),
+            Step::Fail(err) => Err(err),
+        })
+    }
+
+    fn calendar_view(
+        &self,
+        calendar_id: &str,
+        window: &TimeWindow,
+        cursor: Option<&str>,
+    ) -> impl Future<Output = Result<Page<Event>, ProviderError>> + Send {
+        self.record(format!("view:{calendar_id}"), cursor);
+        if cursor.is_none() {
+            self.windows.lock().unwrap().push(window.clone());
+        }
+        let step = self
+            .views
+            .lock()
+            .unwrap()
+            .get_mut(calendar_id)
+            .and_then(VecDeque::pop_front)
+            .unwrap_or_else(|| panic!("keine Kalender-Abfrage mehr für {calendar_id} vorgesehen"));
+        ready(match step {
+            Step::Page(body) => json::parse_events_list_page(body, calendar_id),
+            Step::Fail(err) => Err(err),
+        })
     }
 }
 

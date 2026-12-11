@@ -1,0 +1,371 @@
+//! Kalender und Termine aus Graph-JSON.
+//!
+//! Zeiten fragt der Client in UTC an (`Prefer: outlook.timezone="UTC"`) und
+//! speichert sie als `YYYY-MM-DDTHH:MM:SSZ`. Ganztägige Termine liefert Graph
+//! als Mitternacht in der angefragten Zeitzone, also ebenfalls so.
+
+use serde::Deserialize;
+
+use super::{GraphBody, GraphRecipient, invalid, message_body, parse_list_page, parse_page};
+use crate::graph::ProviderError;
+use crate::model::{Attendee, Calendar, Event, Page, Recipient};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GraphCalendar {
+    id: String,
+    name: Option<String>,
+    color: Option<String>,
+    hex_color: Option<String>,
+    #[serde(default)]
+    is_default_calendar: bool,
+    can_edit: Option<bool>,
+    owner: Option<GraphOwner>,
+}
+
+/// Besitzer eines Kalenders; anders als bei Mails ohne `emailAddress`-Hülle.
+#[derive(Deserialize)]
+struct GraphOwner {
+    name: Option<String>,
+    address: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GraphEvent {
+    id: String,
+    series_master_id: Option<String>,
+    #[serde(rename = "type")]
+    event_type: Option<String>,
+    subject: Option<String>,
+    body_preview: Option<String>,
+    body: Option<GraphBody>,
+    start: Option<GraphDateTime>,
+    end: Option<GraphDateTime>,
+    is_all_day: Option<bool>,
+    location: Option<GraphLocation>,
+    organizer: Option<GraphRecipient>,
+    attendees: Option<Vec<GraphAttendee>>,
+    response_status: Option<GraphResponse>,
+    response_requested: Option<bool>,
+    is_organizer: Option<bool>,
+    is_cancelled: Option<bool>,
+    show_as: Option<String>,
+    sensitivity: Option<String>,
+    is_online_meeting: Option<bool>,
+    online_meeting: Option<GraphOnlineMeeting>,
+    categories: Option<Vec<String>>,
+    is_reminder_on: Option<bool>,
+    reminder_minutes_before_start: Option<i64>,
+    has_attachments: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GraphDateTime {
+    date_time: String,
+    time_zone: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GraphLocation {
+    display_name: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GraphAttendee {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    status: Option<GraphResponse>,
+    email_address: Option<super::GraphEmailAddress>,
+}
+
+#[derive(Deserialize)]
+struct GraphResponse {
+    response: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GraphOnlineMeeting {
+    join_url: Option<String>,
+}
+
+/// Kalender aus `{"value": [...], "@odata.nextLink"?: "..."}`.
+pub fn parse_calendars_page(body: &str) -> Result<Page<Calendar>, ProviderError> {
+    parse_list_page(body, |c: GraphCalendar| {
+        Ok(Calendar {
+            id: c.id,
+            name: c.name,
+            color: c.color,
+            hex_color: c.hex_color,
+            is_default: c.is_default_calendar,
+            can_edit: c.can_edit,
+            owner: c.owner.map(|o| Recipient {
+                name: o.name,
+                address: o.address,
+            }),
+        })
+    })
+}
+
+/// Seite aus `calendarView/delta`. Alle Termine gehören zu `calendar_id`.
+pub fn parse_events_delta_page(
+    body: &str,
+    calendar_id: &str,
+) -> Result<Page<Event>, ProviderError> {
+    parse_page(body, |e: GraphEvent| event(e, calendar_id))
+}
+
+/// Seite aus `calendarView` ohne Delta; die letzte Seite hat keinen Link.
+pub fn parse_events_list_page(body: &str, calendar_id: &str) -> Result<Page<Event>, ProviderError> {
+    parse_list_page(body, |e: GraphEvent| event(e, calendar_id))
+}
+
+fn event(e: GraphEvent, calendar_id: &str) -> Result<Event, ProviderError> {
+    Ok(Event {
+        id: e.id,
+        calendar_id: calendar_id.to_owned(),
+        series_master_id: e.series_master_id,
+        event_type: e.event_type,
+        subject: e.subject,
+        body_preview: e.body_preview,
+        body: e.body.map(message_body).transpose()?,
+        start: e.start.map(utc_time).transpose()?,
+        end: e.end.map(utc_time).transpose()?,
+        is_all_day: e.is_all_day,
+        location: e
+            .location
+            .and_then(|l| l.display_name)
+            .filter(|n| !n.trim().is_empty()),
+        organizer: e.organizer.map(Recipient::from),
+        attendees: e.attendees.map(|list| {
+            list.into_iter()
+                .map(|a| {
+                    let (name, address) = a
+                        .email_address
+                        .map(|m| (m.name, m.address))
+                        .unwrap_or_default();
+                    Attendee {
+                        name,
+                        address,
+                        kind: a.kind,
+                        response: a.status.and_then(|s| s.response),
+                    }
+                })
+                .collect()
+        }),
+        response_status: e.response_status.and_then(|r| r.response),
+        response_requested: e.response_requested,
+        is_organizer: e.is_organizer,
+        is_cancelled: e.is_cancelled,
+        show_as: e.show_as,
+        sensitivity: e.sensitivity,
+        is_online_meeting: e.is_online_meeting,
+        join_url: e
+            .online_meeting
+            .and_then(|m| m.join_url)
+            .filter(|u| !u.is_empty()),
+        categories: e.categories,
+        is_reminder_on: e.is_reminder_on,
+        reminder_minutes: e.reminder_minutes_before_start,
+        has_attachments: e.has_attachments,
+    })
+}
+
+/// `{"dateTime": "2026-12-09T13:00:00.0000000", "timeZone": "UTC"}` →
+/// `2026-12-09T13:00:00Z`. Eine andere Zeitzone heißt, der Server hat die
+/// angefragte nicht beachtet; umrechnen kann der Client sie nicht sicher.
+fn utc_time(value: GraphDateTime) -> Result<String, ProviderError> {
+    let zone = value.time_zone.as_deref().unwrap_or("UTC");
+    if !matches!(zone, "UTC" | "Etc/UTC" | "tzone://Microsoft/Utc") {
+        return Err(ProviderError::InvalidResponse(format!(
+            "Zeit nicht in UTC: {zone}"
+        )));
+    }
+    let raw = value.date_time.trim_end_matches('Z');
+    let seconds = raw.get(..19).unwrap_or(raw);
+    let rest = &raw[seconds.len()..];
+    if !is_iso_seconds(seconds) || !(rest.is_empty() || is_fraction(rest)) {
+        return Err(ProviderError::InvalidResponse(format!(
+            "Ungültige Zeitangabe: {}",
+            value.date_time
+        )));
+    }
+    Ok(format!("{seconds}Z"))
+}
+
+/// `YYYY-MM-DDTHH:MM:SS`
+fn is_iso_seconds(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 19
+        && b.iter().enumerate().all(|(i, &c)| match i {
+            4 | 7 => c == b'-',
+            10 => c == b'T',
+            13 | 16 => c == b':',
+            _ => c.is_ascii_digit(),
+        })
+}
+
+/// `.1234567`
+fn is_fraction(s: &str) -> bool {
+    s.len() > 1 && s.starts_with('.') && s[1..].bytes().all(|c| c.is_ascii_digit())
+}
+
+/// Einzelne Kalenderabfrage (`/me/calendar`), nur die ID.
+pub fn parse_calendar_id(body: &str) -> Result<String, ProviderError> {
+    #[derive(Deserialize)]
+    struct Only {
+        id: String,
+    }
+    serde_json::from_str::<Only>(body)
+        .map(|c| c.id)
+        .map_err(invalid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{BodyType, Change, Next};
+
+    const CALENDARS: &str = include_str!("../../fixtures/graph/calendars.json");
+    const EVENTS_INITIAL: &str = include_str!("../../fixtures/graph/events_initial_1.json");
+    const EVENTS_INITIAL_2: &str = include_str!("../../fixtures/graph/events_initial_2.json");
+    const EVENTS_DELTA: &str = include_str!("../../fixtures/graph/events_delta_1.json");
+    const BIRTHDAYS: &str = include_str!("../../fixtures/graph/birthdays_view.json");
+
+    fn upserts(page: &Page<Event>) -> Vec<&Event> {
+        page.changes
+            .iter()
+            .filter_map(|c| match c {
+                Change::Upsert(e) => Some(e),
+                Change::Removed { .. } => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn parses_calendars() {
+        let page = parse_calendars_page(CALENDARS).unwrap();
+        assert_eq!(page.next, Next::Done(String::new()));
+        let calendars: Vec<_> = page
+            .changes
+            .into_iter()
+            .map(|c| match c {
+                Change::Upsert(c) => c,
+                Change::Removed { .. } => panic!("Kalenderliste ohne Entfernte"),
+            })
+            .collect();
+        assert_eq!(calendars.len(), 3);
+        assert!(calendars[0].is_default);
+        assert_eq!(calendars[0].name.as_deref(), Some("Kalender"));
+        assert_eq!(calendars[1].hex_color.as_deref(), Some("#e07a1f"));
+        assert_eq!(calendars[1].can_edit, Some(false));
+        assert_eq!(
+            calendars[0]
+                .owner
+                .as_ref()
+                .and_then(|o| o.address.as_deref()),
+            Some("alex.neumann@example.org")
+        );
+    }
+
+    #[test]
+    fn parses_meeting_with_attendees_in_utc() {
+        let page = parse_events_delta_page(EVENTS_INITIAL, "cal-default").unwrap();
+        assert!(matches!(page.next, Next::More(_)));
+        let events = upserts(&page);
+        let meeting = events.iter().find(|e| e.id == "evt-meeting").unwrap();
+        assert_eq!(meeting.calendar_id, "cal-default");
+        assert_eq!(meeting.start.as_deref(), Some("2026-12-09T13:00:00Z"));
+        assert_eq!(meeting.end.as_deref(), Some("2026-12-09T14:00:00Z"));
+        assert_eq!(meeting.is_all_day, Some(false));
+        assert_eq!(meeting.location.as_deref(), Some("Online-Besprechung"));
+        assert_eq!(meeting.response_status.as_deref(), Some("notResponded"));
+        assert_eq!(meeting.is_organizer, Some(false));
+        assert_eq!(
+            meeting.join_url.as_deref(),
+            Some("https://teams.example.org/l/meetup/1")
+        );
+        let attendees = meeting.attendees.as_ref().unwrap();
+        assert_eq!(attendees.len(), 3);
+        assert_eq!(attendees[1].response.as_deref(), Some("accepted"));
+        assert_eq!(attendees[2].kind.as_deref(), Some("optional"));
+        assert_eq!(
+            meeting.body.as_ref().map(|b| b.content_type),
+            Some(BodyType::Html)
+        );
+    }
+
+    #[test]
+    fn parses_occurrence_and_all_day_event() {
+        let page = parse_events_delta_page(EVENTS_INITIAL, "cal-default").unwrap();
+        let events = upserts(&page);
+        let standup = events.iter().find(|e| e.id == "evt-standup-1").unwrap();
+        assert_eq!(standup.event_type.as_deref(), Some("occurrence"));
+        assert_eq!(standup.series_master_id.as_deref(), Some("series-standup"));
+        let page_2 = parse_events_delta_page(EVENTS_INITIAL_2, "cal-default").unwrap();
+        assert!(matches!(page_2.next, Next::Done(_)));
+        let holiday = *upserts(&page_2)
+            .iter()
+            .find(|e| e.id == "evt-offsite")
+            .unwrap();
+        assert_eq!(holiday.is_all_day, Some(true));
+        assert_eq!(holiday.start.as_deref(), Some("2026-12-17T00:00:00Z"));
+        assert_eq!(holiday.end.as_deref(), Some("2026-12-19T00:00:00Z"));
+        // Leerer Ort zählt als kein Ort.
+        assert_eq!(holiday.location, None);
+    }
+
+    #[test]
+    fn parses_removal_in_delta() {
+        let page = parse_events_delta_page(EVENTS_DELTA, "cal-default").unwrap();
+        assert!(matches!(page.next, Next::Done(_)));
+        assert!(page.changes.contains(&Change::Removed {
+            id: "evt-standup-2".into()
+        }));
+    }
+
+    #[test]
+    fn list_page_without_link_is_done() {
+        let page = parse_events_list_page(BIRTHDAYS, "cal-birthdays").unwrap();
+        assert_eq!(page.next, Next::Done(String::new()));
+        assert_eq!(upserts(&page).len(), 1);
+        // Eine Delta-Seite ohne Link wäre ein Fehler.
+        assert!(parse_events_delta_page(BIRTHDAYS, "cal-birthdays").is_err());
+    }
+
+    #[test]
+    fn converts_times_to_utc_format() {
+        let t = |date_time: &str, zone: Option<&str>| {
+            utc_time(GraphDateTime {
+                date_time: date_time.into(),
+                time_zone: zone.map(Into::into),
+            })
+        };
+        assert_eq!(
+            t("2026-03-29T01:30:00.0000000", Some("UTC")).unwrap(),
+            "2026-03-29T01:30:00Z"
+        );
+        assert_eq!(
+            t("2026-03-29T01:30:00", None).unwrap(),
+            "2026-03-29T01:30:00Z"
+        );
+        assert_eq!(
+            t("2026-03-29T01:30:00Z", Some("UTC")).unwrap(),
+            "2026-03-29T01:30:00Z"
+        );
+        assert!(
+            t(
+                "2026-03-29T01:30:00.0000000",
+                Some("W. Europe Standard Time")
+            )
+            .is_err()
+        );
+        assert!(t("2026-03-29 01:30:00", Some("UTC")).is_err());
+        assert!(t("2026-03-29T01:30:00+01:00", Some("UTC")).is_err());
+        assert!(t("gestern", Some("UTC")).is_err());
+    }
+}

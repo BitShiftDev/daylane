@@ -1,0 +1,22 @@
+{
+  "value": [
+    {
+      "id": "cal-default",
+      "name": "Kalender",
+      "color": "auto",
+      "hexColor": "",
+      "isDefaultCalendar": true,
+      "canEdit": true,
+      "owner": { "name": "Alex Neumann", "address": "alex.neumann@example.org" }
+    },
+    {
+      "id": "cal-birthdays",
+      "name": "Geburtstage privat",
+      "color": "lightOrange",
+      "hexColor": "#e07a1f",
+      "isDefaultCalendar": false,
+      "canEdit": false,
+      "owner": { "name": "Alex Neumann", "address": "alex.neumann@example.org" }
+    }
+  ]
+}

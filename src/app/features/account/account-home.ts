@@ -1,13 +1,13 @@
 import { Component, inject } from "@angular/core";
 
 import { describeError } from "../../shared/command-error";
-import { MailShell } from "../mail/mail-shell";
+import { Workspace } from "../workspace/workspace";
 import { SessionStore } from "./session-store";
 
-/** Startseite: Einrichtung und Anmeldung, danach die Mailansicht. */
+/** Startseite: Einrichtung und Anmeldung, danach Mail und Kalender. */
 @Component({
   selector: "app-account-home",
-  imports: [MailShell],
+  imports: [Workspace],
   templateUrl: "./account-home.html",
   styleUrl: "./account-home.css",
 })

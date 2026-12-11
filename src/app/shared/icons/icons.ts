@@ -159,6 +159,19 @@ export const ICONS = {
     path("M16 4.1a4 4 0 0 1 0 7.8"),
     path("M22 21a7 7 0 0 0-4.5-6.5"),
   ],
+
+  // ---------- Phase 3: Kalender ----------
+  "chevron-left": [polyline("15 6 9 12 15 18")],
+  clock: [circle(12, 12, 9), polyline("12 7 12 12 15.5 14")],
+  location: [path("M12 21s-7-6.1-7-11.5a7 7 0 0 1 14 0C19 14.9 12 21 12 21z"), circle(12, 9.5, 2.5)],
+  video: [rect(3, 7, 12, 10), path("M15 10.5 21 7v10l-6-3.5")],
+  repeat: [
+    polyline("17 3 20.5 6.5 17 10"),
+    path("M3.5 11.5V10a3.5 3.5 0 0 1 3.5-3.5h13.5"),
+    polyline("7 21 3.5 17.5 7 14"),
+    path("M20.5 12.5V14a3.5 3.5 0 0 1-3.5 3.5H3.5"),
+  ],
+  lock: [rect(5, 11, 14, 10), path("M8 11V7a4 4 0 0 1 8 0v4")],
 } as const satisfies Record<string, readonly Shape[]>;
 
 /** Erlaubte Icon-Namen; ein Tippfehler fällt schon beim Build auf. */

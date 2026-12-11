@@ -15,12 +15,14 @@ use url::Url;
 use super::{Provider, ProviderError, classify_error, json};
 use crate::auth::AccessTokens;
 use crate::model::{
-    Account, ComposeKind, DraftContent, MailFolder, Message, MessageBody, Page, RemoteAttachment,
-    RemoteDraft, RemoteDraftContent, UploadProgress,
+    Account, Calendar, ComposeKind, DraftContent, Event, MailFolder, Message, MessageBody, Next,
+    Page, RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow, UploadProgress,
 };
 
 const PREFER_IMMUTABLE_ID: &str = r#"IdType="ImmutableId""#;
 const PREFER_PAGE_SIZE: &str = "odata.maxpagesize=50";
+/// Termine kommen in UTC; ganztägige als Mitternacht UTC.
+const PREFER_UTC: &str = r#"outlook.timezone="UTC""#;
 
 const FOLDER_FIELDS: &str =
     "displayName,parentFolderId,childFolderCount,totalItemCount,unreadItemCount,isHidden";
@@ -32,6 +34,12 @@ const SEARCH_FIELDS: &str = "parentFolderId,conversationId,internetMessageId,sub
     from,toRecipients,ccRecipients,receivedDateTime,sentDateTime,isRead,isDraft,hasAttachments,\
     importance,flag,categories";
 const ATTACHMENT_FIELDS: &str = "id,name,contentType,size,isInline";
+const CALENDAR_FIELDS: &str = "id,name,color,hexColor,isDefaultCalendar,canEdit,owner";
+/// Felder für `calendarView` ohne Delta; die Delta-Abfrage kennt kein `$select`.
+const EVENT_FIELDS: &str = "type,seriesMasterId,subject,bodyPreview,body,start,end,isAllDay,\
+    location,organizer,attendees,responseStatus,responseRequested,isOrganizer,isCancelled,\
+    showAs,sensitivity,isOnlineMeeting,onlineMeeting,categories,isReminderOn,\
+    reminderMinutesBeforeStart,hasAttachments";
 /// So viele Treffer holt eine Suche beim Anbieter.
 const SEARCH_LIMIT: &str = "50";
 
@@ -79,6 +87,26 @@ impl<T: AccessTokens> GraphClient<T> {
         url: Url,
         json: Option<&serde_json::Value>,
     ) -> Result<reqwest::Response, ProviderError> {
+        self.send_with(method, url, json, &[]).await
+    }
+
+    /// Termine in UTC abfragen.
+    async fn get_events(&self, url: Url) -> Result<String, ProviderError> {
+        read_body(
+            self.send_with(Method::GET, url, None, &[PREFER_UTC])
+                .await?,
+        )
+        .await
+    }
+
+    /// Wie `send`, mit weiteren `Prefer`-Angaben.
+    async fn send_with(
+        &self,
+        method: Method,
+        url: Url,
+        json: Option<&serde_json::Value>,
+        extra_prefer: &[&str],
+    ) -> Result<reqwest::Response, ProviderError> {
         if !is_below(&url, &self.base) {
             return Err(ProviderError::InvalidResponse(format!(
                 "Link zeigt auf fremde Adresse: {}",
@@ -93,6 +121,9 @@ impl<T: AccessTokens> GraphClient<T> {
                 .request(method.clone(), url.clone())
                 .bearer_auth(&token)
                 .header("Prefer", PREFER_IMMUTABLE_ID);
+            for prefer in extra_prefer {
+                request = request.header("Prefer", *prefer);
+            }
             if method == Method::GET {
                 request = request.header("Prefer", PREFER_PAGE_SIZE);
             }
@@ -433,6 +464,76 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
             .append_pair("$select", SEARCH_FIELDS)
             .append_pair("$top", SEARCH_LIMIT);
         json::parse_search_results(&self.get(url).await?)
+    }
+
+    async fn calendars(&self) -> Result<Vec<Calendar>, ProviderError> {
+        let mut url = api_url(&self.base, &["me", "calendars"]);
+        url.query_pairs_mut()
+            .append_pair("$select", CALENDAR_FIELDS);
+        let mut calendars = Vec::new();
+        loop {
+            let page = json::parse_calendars_page(&self.get(url).await?)?;
+            calendars.extend(page.changes.into_iter().filter_map(|c| match c {
+                crate::model::Change::Upsert(c) => Some(c),
+                crate::model::Change::Removed { .. } => None,
+            }));
+            match page.next {
+                Next::More(next) => url = parse_link(&next)?,
+                Next::Done(_) => break,
+            }
+        }
+        // Manche Konten kennzeichnen den Standardkalender nicht; dann fragen.
+        if !calendars.iter().any(|c| c.is_default) {
+            let mut url = api_url(&self.base, &["me", "calendar"]);
+            url.query_pairs_mut().append_pair("$select", "id");
+            let id = json::parse_calendar_id(&self.get(url).await?)?;
+            for calendar in &mut calendars {
+                calendar.is_default = calendar.id == id;
+            }
+        }
+        Ok(calendars)
+    }
+
+    async fn events_delta(
+        &self,
+        calendar_id: &str,
+        window: &TimeWindow,
+        cursor: Option<&str>,
+    ) -> Result<Page<Event>, ProviderError> {
+        let url = match cursor {
+            Some(link) => parse_link(link)?,
+            None => {
+                let mut url = api_url(&self.base, &["me", "calendarView", "delta"]);
+                url.query_pairs_mut()
+                    .append_pair("startDateTime", &window.start)
+                    .append_pair("endDateTime", &window.end);
+                url
+            }
+        };
+        json::parse_events_delta_page(&self.get_events(url).await?, calendar_id)
+    }
+
+    async fn calendar_view(
+        &self,
+        calendar_id: &str,
+        window: &TimeWindow,
+        cursor: Option<&str>,
+    ) -> Result<Page<Event>, ProviderError> {
+        let url = match cursor {
+            Some(link) => parse_link(link)?,
+            None => {
+                let mut url = api_url(
+                    &self.base,
+                    &["me", "calendars", calendar_id, "calendarView"],
+                );
+                url.query_pairs_mut()
+                    .append_pair("startDateTime", &window.start)
+                    .append_pair("endDateTime", &window.end)
+                    .append_pair("$select", EVENT_FIELDS);
+                url
+            }
+        };
+        json::parse_events_list_page(&self.get_events(url).await?, calendar_id)
     }
 }
 

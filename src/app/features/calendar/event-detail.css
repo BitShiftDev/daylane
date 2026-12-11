@@ -1,0 +1,163 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-height: 0;
+  padding: 1rem 1.1rem;
+  overflow-y: auto;
+}
+
+header {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-height: 1.8rem;
+}
+
+.close {
+  display: flex;
+  margin-left: auto;
+  padding: 0.3rem;
+}
+
+.status {
+  margin: 0;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+}
+
+.status.pending {
+  background: light-dark(#fdf1d9, #3b3018);
+  color: light-dark(#7a4f00, #f5cf83);
+}
+
+.status.cancelled {
+  background: var(--error-bg);
+  color: var(--error-fg);
+}
+
+.status.answered {
+  background: var(--selected-bg);
+  color: var(--selected-fg);
+}
+
+h2 {
+  margin: 0;
+  font-size: 1.3rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+h2.cancelled {
+  text-decoration: line-through;
+}
+
+h3 {
+  margin: 0 0 0.4rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.facts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin: 0;
+}
+
+.facts > div {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+}
+
+dt {
+  display: flex;
+  justify-content: center;
+  width: 1.2rem;
+  padding-top: 0.1rem;
+  color: var(--muted);
+}
+
+dd {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.dot {
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-top: 0.2rem;
+  border-radius: 50%;
+}
+
+.join {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.people {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.people li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  border-radius: 50%;
+  background: var(--surface);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.people .muted {
+  font-size: 0.85rem;
+}
+
+.rooms {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.body {
+  border-top: 1px solid var(--line);
+  padding-top: 0.8rem;
+}
+
+.notice.error {
+  margin: 0;
+  padding: 0.5rem 0.7rem;
+  border-radius: 6px;
+  background: var(--error-bg);
+  color: var(--error-fg);
+}

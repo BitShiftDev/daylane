@@ -1,0 +1,41 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#Collection(event)",
+  "@odata.deltaLink": "https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken=events-1",
+  "value": [
+    {
+      "@odata.etag": "W/\"DwAAABYAAAD-standup-2\"",
+      "id": "evt-standup-2",
+      "type": "occurrence",
+      "seriesMasterId": "series-standup",
+      "subject": "Stand-up",
+      "bodyPreview": "",
+      "start": { "dateTime": "2026-12-08T08:15:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-08T08:30:00.0000000", "timeZone": "UTC" },
+      "isAllDay": false,
+      "isCancelled": false,
+      "isOrganizer": true,
+      "showAs": "busy",
+      "location": { "displayName": "" },
+      "responseStatus": { "response": "organizer", "time": "0001-01-01T00:00:00Z" },
+      "organizer": { "emailAddress": { "name": "Alex Neumann", "address": "alex.neumann@example.org" } },
+      "attendees": []
+    },
+    {
+      "@odata.etag": "W/\"DwAAABYAAAD-offsite\"",
+      "id": "evt-offsite",
+      "type": "singleInstance",
+      "subject": "Team-Offsite",
+      "bodyPreview": "",
+      "start": { "dateTime": "2026-12-17T00:00:00.0000000", "timeZone": "UTC" },
+      "end": { "dateTime": "2026-12-19T00:00:00.0000000", "timeZone": "UTC" },
+      "isAllDay": true,
+      "isCancelled": false,
+      "isOrganizer": true,
+      "showAs": "oof",
+      "location": { "displayName": " " },
+      "responseStatus": { "response": "organizer", "time": "0001-01-01T00:00:00Z" },
+      "organizer": { "emailAddress": { "name": "Alex Neumann", "address": "alex.neumann@example.org" } },
+      "attendees": []
+    }
+  ]
+}

@@ -30,6 +30,10 @@
     "allow-message-attachments",
     "allow-save-attachment",
     "allow-open-saved-file",
-    "allow-search-messages"
+    "allow-search-messages",
+    "allow-sync-calendar",
+    "allow-calendars",
+    "allow-calendar-events",
+    "allow-event-detail"
   ]
 }
