@@ -4,6 +4,7 @@ import { TestBed } from "@angular/core/testing";
 import { ACCOUNT, MockCommands, status } from "../../testing/mock-commands";
 import type { CalendarEvents, CalendarSummary, EventSummary } from "./calendar-api";
 import {
+  CALENDAR_CHANGES_EVENT,
   CALENDAR_SYNCED_EVENT,
   CALENDAR_SYNC_FAILED_EVENT,
   CALENDAR_VIEW_KEY,
@@ -33,6 +34,7 @@ function event(overrides: Partial<EventSummary> = {}): EventSummary {
     isOnlineMeeting: false,
     isOrganizer: true,
     isPrivate: false,
+    isPending: false,
     ...overrides,
   };
 }
@@ -68,6 +70,7 @@ describe("CalendarStore", () => {
           event({ id: "orphan", calendarId: "cal-unknown" }),
         ]),
       )
+      .returns("calendar_changes", [])
       .returns("event_detail", {
         organizer: null,
         attendees: [],
@@ -231,5 +234,90 @@ describe("CalendarStore", () => {
 
     await commands.emit(CALENDAR_SYNC_FAILED_EVENT, { kind: "reauthRequired", message: "abgelaufen" });
     expect(store.error()?.kind).toBe("reauthRequired");
+  });
+
+  describe("eigene Änderungen", () => {
+    const INPUT = {
+      calendarId: null,
+      subject: "Zahnarzt",
+      isAllDay: false,
+      start: "2026-12-10T10:00:00",
+      end: "2026-12-10T11:00:00",
+      startUtc: "2026-12-10T09:00:00Z",
+      endUtc: "2026-12-10T10:00:00Z",
+      timeZone: "Europe/Berlin",
+      location: "",
+      bodyHtml: null,
+      attendees: [],
+      showAs: "busy" as const,
+      isPrivate: false,
+      reminderMinutes: 15,
+      recurrence: null,
+    };
+
+    it("legt an, schließt das Formular und wählt den neuen Termin", async () => {
+      commands.returns("create_event", "local:op-1");
+      const store = await createStore();
+      store.setRange(WEEK);
+      await settle();
+      store.startCreate(new Date("2026-12-10T09:00:00Z"), new Date("2026-12-10T10:00:00Z"), false);
+      expect(store.editor()).toMatchObject({ mode: "create", allDay: false });
+
+      await store.createEvent(INPUT);
+      await settle();
+
+      expect(store.editor()).toBeNull();
+      expect(store.selectedEventId()).toBe("local:op-1");
+      expect(commands.count("calendar_events")).toBe(2);
+      expect(commands.count("calendar_changes")).toBe(2);
+    });
+
+    it("öffnet das Formular für den gewählten Termin samt Details", async () => {
+      const store = await createStore();
+      store.setRange(WEEK);
+      await settle();
+      store.select("evt-1");
+      await settle();
+      store.startEdit("occurrence");
+      expect(store.editor()).toMatchObject({ mode: "edit", scope: "occurrence", event: { id: "evt-1" } });
+      expect(store.editor()?.mode === "edit" && store.editor()).toHaveProperty("detail.reminderMinutes", null);
+    });
+
+    it("meldet Fehler beim Löschen und Antworten, ohne zu werfen", async () => {
+      commands.fails("delete_event", { kind: "notFound", message: "Diesen Termin gibt es nicht mehr." });
+      commands.returns("respond_to_event", null);
+      const store = await createStore();
+      expect(await store.deleteEvent("evt-1", "occurrence")).toBe(false);
+      expect(store.actionError()?.kind).toBe("notFound");
+
+      expect(await store.respond("evt-1", "series", "decline", null, false)).toBe(true);
+      expect(store.actionError()).toBeNull();
+      expect(commands.calls.find((c) => c.cmd === "respond_to_event")?.args).toEqual({
+        eventId: "evt-1",
+        scope: "series",
+        response: "decline",
+        comment: null,
+        sendResponse: false,
+      });
+    });
+
+    it("zeigt abgelehnte und wartende Änderungen und lädt nach Meldung neu", async () => {
+      commands.returns("calendar_changes", [
+        { id: "op-1", kind: "update", subject: "A", status: "failed", attempts: 1, lastError: "HTTP 400", createdAt: "", nextAttemptAt: "" },
+        { id: "op-2", kind: "create", subject: "B", status: "queued", attempts: 2, lastError: "offline", createdAt: "", nextAttemptAt: "" },
+        { id: "op-3", kind: "delete", subject: "C", status: "queued", attempts: 0, lastError: null, createdAt: "", nextAttemptAt: "" },
+      ]);
+      const store = await createStore();
+      store.setRange(WEEK);
+      await settle();
+      expect(store.failedChanges().map((c) => c.id)).toEqual(["op-1"]);
+      // Nur schon vergeblich versuchte Änderungen warten auf die Verbindung.
+      expect(store.deferredChanges()).toBe(1);
+
+      await commands.emit(CALENDAR_CHANGES_EVENT, null);
+      await settle();
+      expect(commands.count("calendar_changes")).toBe(2);
+      expect(commands.count("calendar_events")).toBe(2);
+    });
   });
 });

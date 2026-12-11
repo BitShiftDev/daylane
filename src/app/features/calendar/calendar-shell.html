@@ -1,5 +1,11 @@
 <aside class="sidebar">
   <p class="brand">Daylane</p>
+  @if (store.editableCalendars().length > 0) {
+    <button type="button" class="primary new" (click)="newEvent()">
+      <dl-icon name="plus" [size]="18" />
+      Neuer Termin
+    </button>
+  }
   <button
     type="button"
     class="sync"
@@ -77,6 +83,22 @@
       </button>
     </div>
   }
+  @for (change of store.failedChanges(); track change.id) {
+    <div class="notice error" role="alert">
+      <p>
+        {{ changeLabels[change.kind] }} von „{{ change.subject || "(Ohne Titel)" }}“ abgelehnt:
+        {{ change.lastError }}
+      </p>
+      <button type="button" (click)="store.retryChange(change.id)">Erneut versuchen</button>
+      <button type="button" class="quiet" (click)="store.discardChange(change.id)">Verwerfen</button>
+    </div>
+  }
+  @if (store.deferredChanges() > 0) {
+    <p class="notice info" role="status">
+      {{ store.deferredChanges() === 1 ? "Eine Änderung wartet" : store.deferredChanges() + " Änderungen warten" }}
+      auf die Verbindung zu Microsoft.
+    </p>
+  }
   @if (store.outsideSyncWindow()) {
     <p class="notice info" role="status">
       Termine werden für drei Monate zurück und zwölf Monate voraus abgeglichen.
@@ -89,14 +111,22 @@
   </div>
 </section>
 
-@if (store.selectedEvent(); as event) {
+@if (store.editor(); as editor) {
+  <app-event-form class="detail" [editor]="editor" />
+} @else if (store.selectedEvent(); as event) {
   <app-event-detail
     class="detail"
     [event]="event"
     [calendar]="store.selectedCalendar()"
     [detail]="store.detail.hasValue() ? store.detail.value() : null"
     [detailError]="store.detailError()"
+    [canEdit]="canEdit()"
+    [canRespond]="canRespond()"
+    [actionError]="store.actionError()"
     (closed)="store.select(null)"
     (linkOpened)="openLink($event)"
+    (edit)="edit($event)"
+    (remove)="remove($event)"
+    (respond)="respond($event)"
   />
 }

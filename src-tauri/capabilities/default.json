@@ -34,6 +34,13 @@
     "allow-sync-calendar",
     "allow-calendars",
     "allow-calendar-events",
-    "allow-event-detail"
+    "allow-event-detail",
+    "allow-create-event",
+    "allow-update-event",
+    "allow-delete-event",
+    "allow-respond-to-event",
+    "allow-calendar-changes",
+    "allow-retry-calendar-change",
+    "allow-discard-calendar-change"
   ]
 }

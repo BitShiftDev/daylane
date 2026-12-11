@@ -49,6 +49,93 @@
   }
 </dl>
 
+@if (event().isPending) {
+  <p class="muted saving" role="status">Wird mit Microsoft abgeglichen …</p>
+}
+
+@if (canRespond()) {
+  <div class="respond" role="group" aria-label="Auf die Einladung antworten">
+    @for (r of responses; track r.response) {
+      <button
+        type="button"
+        [class.chosen]="event().responseStatus === r.status"
+        [attr.aria-pressed]="event().responseStatus === r.status"
+        (click)="beginRespond(r.response)"
+      >
+        <dl-icon [name]="r.icon" [size]="16" />
+        {{ r.label }}
+      </button>
+    }
+  </div>
+  @if (pendingResponse(); as r) {
+    <form class="step" (submit)="sendRespond($event)" aria-label="Antwort">
+      @if (event().isRecurring) {
+        <fieldset>
+          <legend class="visually-hidden">Gilt für</legend>
+          <label><input type="radio" name="respond-scope" [checked]="respondScope() === 'occurrence'" (change)="respondScope.set('occurrence')" /> Nur dieser Termin</label>
+          <label><input type="radio" name="respond-scope" [checked]="respondScope() === 'series'" (change)="respondScope.set('series')" /> Ganze Serie</label>
+        </fieldset>
+      }
+      <label for="respond-comment" class="muted">Kommentar (optional)</label>
+      <textarea id="respond-comment" rows="2" [value]="comment()" (input)="commentInput($event)"></textarea>
+      <label>
+        <input type="checkbox" [checked]="sendResponse()" (change)="sendResponse.set(!sendResponse())" />
+        Antwort an {{ organizerName() }} senden
+      </label>
+      <div class="buttons">
+        <button type="submit" class="primary">{{ r.label }}</button>
+        <button type="button" class="quiet" (click)="cancel()">Abbrechen</button>
+      </div>
+    </form>
+  }
+}
+
+@if (canEdit()) {
+  <div class="actions">
+    <button type="button" (click)="beginEdit()">
+      <dl-icon name="draft" [size]="16" />
+      Bearbeiten
+    </button>
+    <button type="button" (click)="beginDelete()">
+      <dl-icon name="trash" [size]="16" />
+      Löschen
+    </button>
+  </div>
+  @if (step()?.kind === "edit") {
+    <div class="step" role="group" aria-label="Was bearbeiten?">
+      <p>Diesen Termin oder die ganze Serie bearbeiten?</p>
+      <div class="buttons">
+        <button type="button" (click)="chooseEdit('occurrence')">Nur diesen Termin</button>
+        <button type="button" (click)="chooseEdit('series')">Ganze Serie</button>
+        <button type="button" class="quiet" (click)="cancel()">Abbrechen</button>
+      </div>
+    </div>
+  }
+  @if (step()?.kind === "delete") {
+    <div class="step" role="group" aria-label="Löschen bestätigen">
+      <p>
+        {{ event().isRecurring ? "Diesen Termin oder die ganze Serie löschen?" : "Diesen Termin löschen?" }}
+        @if (deleteNote(); as note) {
+          {{ note }}
+        }
+      </p>
+      <div class="buttons">
+        @if (event().isRecurring) {
+          <button type="button" (click)="confirmDelete('occurrence')">Nur diesen Termin</button>
+          <button type="button" (click)="confirmDelete('series')">Ganze Serie</button>
+        } @else {
+          <button type="button" class="danger" (click)="confirmDelete('occurrence')">Löschen</button>
+        }
+        <button type="button" class="quiet" (click)="cancel()">Abbrechen</button>
+      </div>
+    </div>
+  }
+}
+
+@if (actionError(); as error) {
+  <p class="notice error" role="alert">{{ describeError(error) }}</p>
+}
+
 @if (detail()?.joinUrl; as joinUrl) {
   <button type="button" class="primary join" (click)="linkOpened.emit(joinUrl)">
     <dl-icon name="video" [size]="18" />

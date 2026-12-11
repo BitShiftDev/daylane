@@ -1,0 +1,512 @@
+//! Allgemeine Outbox (`pending_op`): eigene Änderungen an Terminen erst lokal
+//! anwenden, dann mit Wiederholung an den Anbieter schicken.
+//!
+//! - Abgearbeitet wird in der Reihenfolge der Änderungen. Ist der Anbieter
+//!   nicht erreichbar oder drosselt er, warten alle übrigen auf den nächsten Lauf.
+//! - Lehnt der Anbieter eine Änderung ab (4xx), bleibt sie als „abgelehnt“
+//!   liegen; spätere Änderungen am selben Termin warten, bis sie erneut
+//!   versucht oder verworfen ist.
+//! - Neue Termine tragen lokal die ID `local:<Änderung>`. Graph bekommt die ID
+//!   der Änderung als `transactionId`; ging die Antwort verloren, ergibt der
+//!   nächste Versuch denselben Termin statt eines zweiten. Danach gelten
+//!   spätere Änderungen dem Termin mit seiner ID beim Anbieter.
+//! - Gibt es den Termin beim Anbieter nicht mehr (404), ist die Änderung erledigt.
+//! - Serien bekommen eine neue Uhrzeit, indem Beginn und Ende der Vorlage
+//!   beim Anbieter (in der Zeitzone der Oberfläche) verschoben werden.
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+use super::outbox::{Retry, backoff, classify};
+use crate::civil::{format_wall, parse_wall};
+use crate::db::{self, Db, LOCAL_PREFIX, NewEventOp, PendingOp, PendingStatus};
+use crate::graph::{Provider, ProviderError};
+use crate::model::{
+    EditScope, Event, EventFields, EventOp, EventResponse, Recurrence, SeriesTime, ZonedTime,
+};
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct PendingReport {
+    /// Vom Anbieter angenommene Änderungen.
+    pub done: usize,
+    /// Änderungen, die auf einen späteren Versuch warten.
+    pub deferred: usize,
+    /// Vom Anbieter abgelehnte Änderungen.
+    pub failed: usize,
+    /// Kalender mit angenommenen Änderungen; sie sollten neu abgeglichen werden.
+    pub calendars: BTreeSet<String>,
+}
+
+impl PendingReport {
+    pub fn changed(&self) -> bool {
+        self.done + self.deferred + self.failed > 0
+    }
+}
+
+enum Step {
+    Provider(ProviderError),
+    Db(sqlx::Error),
+}
+
+impl From<ProviderError> for Step {
+    fn from(e: ProviderError) -> Self {
+        Step::Provider(e)
+    }
+}
+
+impl From<sqlx::Error> for Step {
+    fn from(e: sqlx::Error) -> Self {
+        Step::Db(e)
+    }
+}
+
+/// Schickt alle fälligen Änderungen an den Anbieter.
+pub async fn process_pending_ops<P: Provider>(
+    db: &Db,
+    provider: &P,
+    account_id: &str,
+) -> Result<PendingReport, sqlx::Error> {
+    let mut report = PendingReport::default();
+    // Hinter einer abgelehnten Änderung warten die übrigen am selben Termin.
+    let mut blocked: HashSet<String> = db::list_pending_ops(db, account_id)
+        .await?
+        .into_iter()
+        .filter(|op| op.status == PendingStatus::Failed)
+        .map(|op| op.target_id)
+        .collect();
+    // Neue Termine, die in diesem Lauf beim Anbieter angelegt wurden.
+    let mut created: HashMap<String, String> = HashMap::new();
+
+    for op in db::due_pending_ops(db, account_id).await? {
+        let target = created
+            .get(&op.target_id)
+            .cloned()
+            .unwrap_or_else(|| op.target_id.clone());
+        let is_create = matches!(op.op, EventOp::Create { .. });
+        if blocked.contains(&target) || (target.starts_with(LOCAL_PREFIX) && !is_create) {
+            blocked.insert(target);
+            continue;
+        }
+        match apply(db, provider, account_id, &op, &target).await {
+            Ok(new_id) => {
+                if let Some(new_id) = new_id {
+                    created.insert(op.target_id.clone(), new_id);
+                }
+                report.done += 1;
+                if let Some(calendar) = &op.calendar_id {
+                    report.calendars.insert(calendar.clone());
+                }
+            }
+            Err(Step::Db(e)) => return Err(e),
+            Err(Step::Provider(error)) => {
+                let message = error.to_string();
+                match classify(&error) {
+                    Retry::Later(delay) => {
+                        let delay = delay.unwrap_or_else(|| backoff(op.attempts));
+                        db::retry_op_later(db, account_id, &op.id, delay.as_secs(), &message)
+                            .await?;
+                        report.deferred += 1;
+                        // Offline oder gedrosselt: die übrigen hätten dasselbe Problem.
+                        return Ok(report);
+                    }
+                    Retry::Never => {
+                        db::fail_op(db, account_id, &op.id, &message).await?;
+                        blocked.insert(target);
+                        report.failed += 1;
+                    }
+                }
+            }
+        }
+    }
+    Ok(report)
+}
+
+/// Schickt eine Änderung an den Anbieter und übernimmt das Ergebnis. Gibt
+/// bei neuen Terminen deren ID beim Anbieter zurück.
+async fn apply<P: Provider>(
+    db: &Db,
+    provider: &P,
+    account_id: &str,
+    op: &PendingOp,
+    target: &str,
+) -> Result<Option<String>, Step> {
+    match &op.op {
+        EventOp::Create { .. } => create(db, provider, account_id, op).await.map(Some),
+        EventOp::Update {
+            fields,
+            series_time,
+        } => {
+            let mut fields = fields.clone();
+            if let Some(series_time) = series_time {
+                match series_times(provider, target, series_time).await? {
+                    Some((start, end)) => {
+                        fields.start = Some(start);
+                        fields.end = Some(end);
+                    }
+                    None => return finish(db, account_id, op, None).await.map(|_| None),
+                }
+            }
+            let calendar_id = op.calendar_id.as_deref().unwrap_or_default();
+            let updated = provider.update_event(target, calendar_id, &fields).await?;
+            // Die Vorlage einer Serie wird nicht gespeichert; ihre Vorkommen
+            // bringt der nächste Abgleich.
+            let updated = updated.filter(|e| e.event_type.as_deref() != Some("seriesMaster"));
+            finish(db, account_id, op, updated).await.map(|_| None)
+        }
+        EventOp::Delete => {
+            provider.delete_event(target).await?;
+            finish(db, account_id, op, None).await.map(|_| None)
+        }
+        EventOp::Respond {
+            response,
+            comment,
+            send_response,
+        } => {
+            // `false`: Den Termin gibt es nicht mehr, nichts zu beantworten.
+            provider
+                .respond_to_event(target, *response, comment.as_deref(), *send_response)
+                .await?;
+            finish(db, account_id, op, None).await.map(|_| None)
+        }
+    }
+}
+
+/// Entfernt die erledigte Änderung und speichert den Termin, wie der Anbieter
+/// ihn danach meldet, sofern keine weitere Änderung an ihm aussteht.
+async fn finish(
+    db: &Db,
+    account_id: &str,
+    op: &PendingOp,
+    event: Option<Event>,
+) -> Result<(), Step> {
+    let mut tx = db.begin().await?;
+    db::delete_op(&mut tx, account_id, &op.id).await?;
+    if let Some(event) = event
+        && !db::event_has_pending_op(
+            &mut tx,
+            account_id,
+            &event.id,
+            event.series_master_id.as_deref(),
+        )
+        .await?
+    {
+        db::upsert_event(&mut tx, account_id, &event).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Legt einen neuen Termin beim Anbieter an und ersetzt die lokale Kopie.
+async fn create<P: Provider>(
+    db: &Db,
+    provider: &P,
+    account_id: &str,
+    op: &PendingOp,
+) -> Result<String, Step> {
+    if !op.started {
+        db::mark_op_started(db, account_id, &op.id).await?;
+    }
+    // Bis zum Markieren durften Änderungen den Inhalt noch ersetzen.
+    let current = db::get_pending_op(db, account_id, &op.id)
+        .await?
+        .map(|o| o.op)
+        .unwrap_or_else(|| op.op.clone());
+    let EventOp::Create {
+        calendar_id,
+        fields,
+        recurrence,
+    } = current
+    else {
+        return Err(Step::Provider(ProviderError::InvalidResponse(
+            "Anlegen ohne Inhalt".into(),
+        )));
+    };
+    let created = provider
+        .create_event(&calendar_id, &fields, recurrence.as_ref(), &op.id)
+        .await?;
+
+    let local_id = db::local_event_id(&op.id);
+    let mut tx = db.begin().await?;
+    db::delete_op(&mut tx, account_id, &op.id).await?;
+    db::delete_event(&mut tx, account_id, &local_id).await?;
+    db::retarget_ops(&mut tx, account_id, &op.target_id, &created.id).await?;
+    let has_more = db::event_has_pending_op(&mut tx, account_id, &created.id, None).await?;
+    if created.event_type.as_deref() != Some("seriesMaster") && created.start.is_some() && !has_more
+    {
+        db::upsert_event(&mut tx, account_id, &created).await?;
+    }
+    tx.commit().await?;
+    Ok(created.id)
+}
+
+/// Neue Zeiten der Serienvorlage `master_id`: Beginn verschoben, neue Dauer.
+/// `None`, wenn es die Serie nicht mehr gibt.
+async fn series_times<P: Provider>(
+    provider: &P,
+    master_id: &str,
+    change: &SeriesTime,
+) -> Result<Option<(ZonedTime, ZonedTime)>, Step> {
+    let Some((start, _)) = provider.event_times(master_id, &change.time_zone).await? else {
+        return Ok(None);
+    };
+    let Some(seconds) = parse_wall(&start.date_time) else {
+        return Err(Step::Provider(ProviderError::InvalidResponse(format!(
+            "Beginn der Serie unlesbar: {}",
+            start.date_time
+        ))));
+    };
+    let new_start = seconds + change.start_delta_minutes * 60;
+    let zone = if start.time_zone.is_empty() {
+        change.time_zone.clone()
+    } else {
+        start.time_zone
+    };
+    Ok(Some((
+        ZonedTime {
+            date_time: format_wall(new_start),
+            time_zone: zone.clone(),
+        },
+        ZonedTime {
+            date_time: format_wall(new_start + change.duration_minutes * 60),
+            time_zone: zone,
+        },
+    )))
+}
+
+// ---------- Lokal anwenden und einreihen ----------
+
+/// Ein neuer Termin: lokal unter `local:<op_id>` sofort sichtbar, beim
+/// Anbieter angelegt mit dem nächsten Lauf. `local` ist die lokale Kopie
+/// mit Zeiten in UTC.
+pub async fn queue_create(
+    db: &Db,
+    account_id: &str,
+    op_id: &str,
+    calendar_id: &str,
+    fields: EventFields,
+    recurrence: Option<Recurrence>,
+    local: Event,
+) -> sqlx::Result<()> {
+    let target = db::local_event_id(op_id);
+    let label = fields.subject.clone().unwrap_or_default();
+    let op = EventOp::Create {
+        calendar_id: calendar_id.to_owned(),
+        fields,
+        recurrence,
+    };
+    let mut tx = db.begin().await?;
+    db::upsert_event(
+        &mut tx,
+        account_id,
+        &Event {
+            id: target.clone(),
+            calendar_id: calendar_id.to_owned(),
+            ..local
+        },
+    )
+    .await?;
+    db::insert_pending_op(
+        &mut tx,
+        account_id,
+        &NewEventOp {
+            id: op_id,
+            target_id: &target,
+            calendar_id: Some(calendar_id),
+            label: &label,
+            op: &op,
+        },
+    )
+    .await?;
+    tx.commit().await
+}
+
+/// Lokale Wirkung einer Änderung: die neuen Werte (Zeiten in UTC) und bei
+/// Serien die Verschiebung (Minuten, Dauer) aller Vorkommen.
+#[derive(Debug)]
+pub struct LocalChange {
+    pub change: Event,
+    pub shift: Option<(i64, i64)>,
+}
+
+/// Ändert einen Termin, ein Vorkommen oder (mit `EditScope::Series`) die
+/// ganze Serie von `event`. Ein neuer Termin, der noch nicht unterwegs ist,
+/// wird gleich mit den neuen Werten angelegt.
+#[allow(clippy::too_many_arguments)]
+pub async fn queue_update(
+    db: &Db,
+    account_id: &str,
+    op_id: &str,
+    event: &Event,
+    scope: EditScope,
+    fields: EventFields,
+    series_time: Option<SeriesTime>,
+    local: LocalChange,
+) -> sqlx::Result<()> {
+    let label = fields
+        .subject
+        .clone()
+        .or_else(|| event.subject.clone())
+        .unwrap_or_default();
+    let mut tx = db.begin().await?;
+    let target = match (scope, &event.series_master_id) {
+        (EditScope::Series, Some(master)) => {
+            db::update_series_local(&mut tx, account_id, master, &local.change, local.shift)
+                .await?;
+            master.clone()
+        }
+        _ => {
+            let change = Event {
+                id: event.id.clone(),
+                calendar_id: event.calendar_id.clone(),
+                // Ein geändertes Vorkommen wird beim Anbieter zur Ausnahme.
+                event_type: (event.event_type.as_deref() == Some("occurrence"))
+                    .then(|| "exception".to_owned()),
+                ..local.change
+            };
+            db::upsert_event(&mut tx, account_id, &change).await?;
+            event.id.clone()
+        }
+    };
+
+    if target.starts_with(LOCAL_PREFIX)
+        && let Some(create) = db::create_op_for_target(&mut tx, account_id, &target).await?
+        && let EventOp::Create {
+            calendar_id,
+            fields: mut created,
+            recurrence,
+        } = create.op
+    {
+        created.merge(&fields);
+        let merged = EventOp::Create {
+            calendar_id,
+            fields: created,
+            recurrence,
+        };
+        if db::merge_into_unstarted_create(&mut tx, account_id, &target, &merged, &label).await? {
+            return tx.commit().await;
+        }
+    }
+
+    let op = EventOp::Update {
+        fields,
+        series_time,
+    };
+    db::insert_pending_op(
+        &mut tx,
+        account_id,
+        &NewEventOp {
+            id: op_id,
+            target_id: &target,
+            calendar_id: Some(&event.calendar_id),
+            label: &label,
+            op: &op,
+        },
+    )
+    .await?;
+    tx.commit().await
+}
+
+/// Löscht einen Termin, ein Vorkommen oder die ganze Serie. Einen neuen
+/// Termin, den der Anbieter noch nicht kennt, gibt es danach einfach nicht.
+pub async fn queue_delete(
+    db: &Db,
+    account_id: &str,
+    op_id: &str,
+    event: &Event,
+    scope: EditScope,
+) -> sqlx::Result<()> {
+    let mut tx = db.begin().await?;
+    let target = match (scope, &event.series_master_id) {
+        (EditScope::Series, Some(master)) => {
+            db::delete_series(&mut tx, account_id, master).await?;
+            master.clone()
+        }
+        _ => {
+            db::delete_event(&mut tx, account_id, &event.id).await?;
+            event.id.clone()
+        }
+    };
+    if target.starts_with(LOCAL_PREFIX)
+        && db::drop_unstarted_target(&mut tx, account_id, &target).await?
+    {
+        return tx.commit().await;
+    }
+    db::insert_pending_op(
+        &mut tx,
+        account_id,
+        &NewEventOp {
+            id: op_id,
+            target_id: &target,
+            calendar_id: Some(&event.calendar_id),
+            label: event.subject.as_deref().unwrap_or_default(),
+            op: &EventOp::Delete,
+        },
+    )
+    .await?;
+    tx.commit().await
+}
+
+/// Antwortet auf eine Einladung, für ein Vorkommen oder die ganze Serie.
+#[allow(clippy::too_many_arguments)]
+pub async fn queue_respond(
+    db: &Db,
+    account_id: &str,
+    op_id: &str,
+    event: &Event,
+    scope: EditScope,
+    response: EventResponse,
+    comment: Option<String>,
+    send_response: bool,
+) -> sqlx::Result<()> {
+    let change = Event {
+        id: event.id.clone(),
+        calendar_id: event.calendar_id.clone(),
+        response_status: Some(response.status().to_owned()),
+        ..Event::default()
+    };
+    let mut tx = db.begin().await?;
+    let target = match (scope, &event.series_master_id) {
+        (EditScope::Series, Some(master)) => {
+            db::update_series_local(&mut tx, account_id, master, &change, None).await?;
+            master.clone()
+        }
+        _ => {
+            db::upsert_event(&mut tx, account_id, &change).await?;
+            event.id.clone()
+        }
+    };
+    db::insert_pending_op(
+        &mut tx,
+        account_id,
+        &NewEventOp {
+            id: op_id,
+            target_id: &target,
+            calendar_id: Some(&event.calendar_id),
+            label: event.subject.as_deref().unwrap_or_default(),
+            op: &EventOp::Respond {
+                response,
+                comment,
+                send_response,
+            },
+        },
+    )
+    .await?;
+    tx.commit().await
+}
+
+/// Verwirft eine wartende oder abgelehnte Änderung. Ein neuer Termin
+/// verschwindet samt allen Änderungen an ihm. Gibt den Kalender zurück, der
+/// neu abgeglichen werden muss, damit lokal wieder der Stand des Anbieters gilt.
+pub async fn discard_op(db: &Db, account_id: &str, op_id: &str) -> sqlx::Result<Option<String>> {
+    let Some(op) = db::get_pending_op(db, account_id, op_id).await? else {
+        return Ok(None);
+    };
+    let mut tx = db.begin().await?;
+    if matches!(op.op, EventOp::Create { .. }) {
+        db::delete_event(&mut tx, account_id, &op.target_id).await?;
+        db::delete_ops_for_target(&mut tx, account_id, &op.target_id).await?;
+    } else {
+        db::delete_op(&mut tx, account_id, &op.id).await?;
+    }
+    tx.commit().await?;
+    Ok(op.calendar_id)
+}

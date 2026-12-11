@@ -143,8 +143,45 @@ Zuerst muss feststehen, dass das Zielkonto die App überhaupt zulässt.
 - [x] Kalender lesen: Kalenderliste, Termine im Zeitraum drei Monate zurück bis zwölf Monate voraus, Standardkalender per `calendarView/delta`, weitere Kalender vollständig (Graph v1.0 kennt für sie kein Delta)
 - [x] Ansichten Tag, Woche, Monat (FullCalendar 7), Mini-Monat, Kalender ein- und ausblenden, Termindetails mit Teilnehmenden
 - [ ] Mit echtem Konto prüfen: `outlook.timezone="UTC"` bei `calendarView/delta`, ganztägige Termine, `isDefaultCalendar` bei privatem Konto
-- [ ] Termine anlegen, ändern, löschen (über die Outbox)
-- [ ] Auf Einladungen antworten (Zusagen, Mit Vorbehalt, Absagen)
-- [ ] Serien: ganze Serie oder einzelnes Vorkommen bearbeiten
-- [ ] Erinnerungen als Benachrichtigung
-- [ ] Testfälle Sommerzeit, Serienausnahmen, fremde Zeitzonen; Abgleich mit Outlook (Abschlusskriterium Phase 3)
+- [x] Termine anlegen, ändern, löschen über die allgemeine Outbox `pending_op` (wirkt sofort lokal, `transactionId` gegen doppelte Termine, Ablehnung mit „Erneut versuchen“ und „Verwerfen“)
+- [x] Auf Einladungen antworten (Zusagen, Mit Vorbehalt, Absagen), mit Kommentar und wahlweise ohne Antwort an den Organisator
+- [x] Serien: ganze Serie oder einzelnes Vorkommen bearbeiten, löschen und beantworten; neue Serien täglich, wöchentlich, monatlich, jährlich
+- [ ] Erinnerungen als Benachrichtigung (kommt mit Phase 4, Schritt 7; einstellen lassen sie sich schon)
+- [x] Testfälle Sommerzeit, Serienausnahmen, fremde Zeitzonen (Rust und Angular)
+- [ ] Mit echtem Konto prüfen: IANA-Zeitzonen in `start`/`end` und in `Prefer: outlook.timezone`, `transactionId`, Absage an Teilnehmende beim Löschen, neue Uhrzeit einer Serie über ihre Vorlage, Datums- und Zeitfelder in WebKitGTK
+- [ ] Abgleich mit Outlook (Abschlusskriterium Phase 3)
+
+**Plan Phase 4 (11.12.2026)**
+
+Vorab: Der Rest von Phase 3 ist erledigt (Stand oben), bis auf Erinnerungen und die Prüfung mit echtem Konto. Die allgemeine Outbox `pending_op` gibt es damit schon; Mail-Aktionen und Kontakte hängen sich an sie an (Spalte `entity`). Erinnerungen entstehen zusammen mit den Benachrichtigungen (Schritt 7). Zusammen sind es etwa 145 bis 195 Stunden, also 10 bis 13 Wochen statt 5 bis 8, vor allem wegen der Mail-Aktionen und der allgemeinen Outbox.
+
+| Schritt | Inhalt | Stunden |
+| --- | --- | --- |
+| 1 Mail-Aktionen | Gelesen/Ungelesen, Kennzeichnen, Verschieben, Archivieren, Löschen über eine allgemeine Outbox `pending_op` | 20–30 |
+| 2 Kontakte abgleichen | Tabellen, FTS5-Index, `contacts_delta` je Kontaktordner, Fixtures | 15–20 |
+| 3 Kontakte anzeigen | Dritter Bereich mit Liste, Suche und Details, Demo-Daten, Icons | 15–20 |
+| 4 Adressvorschläge | `suggest_recipients` aus Kontakten, Korrespondenten und optional `/me/people`; Empfängerfelder als Combobox | 20–25 |
+| 5 Kontakte bearbeiten | Anlegen, Ändern, Löschen über `pending_op`, Formular mit Signal Forms | 15 |
+| 6 Einstellungen | `settings.json` neben `config.json`, Seite mit Konto, Allgemein, Mail, Kalender, Benachrichtigungen, Hintergrund | 15–20 |
+| 7 Benachrichtigungen | Neue Mails und Erinnerungen, single-instance, optional Weiterlaufen bei geschlossenem Fenster | 20–25 |
+| 8 Tastenkürzel | `ShortcutService`, Übersicht mit `?`, Kürzel ähnlich Outlook | 10–15 |
+| 9 Feinschliff | Dunkles Design, leere Zustände, Fokus und Orca, Test unter GNOME und KDE, Abgleich mit dem Umfang für 1.0 | 15–25 |
+
+**Regeln für die Umsetzung**
+
+- Aktionen wirken lokal sofort. Ein Delta-Upsert überschreibt keine Felder, für die noch eine Änderung aussteht.
+- `move` vergibt bei Graph eine neue ID: Die Mail wird lokal im alten Ordner entfernt, der Abgleich des Zielordners bringt sie neu. Unveränderliche IDs (`Prefer: IdType="ImmutableId"`) erst bei einem ohnehin nötigen Neuabgleich.
+- Endgültig löschen nur im Ordner „Gelöschte Elemente“, sonst nach „Gelöschte Elemente“ verschieben.
+- Kontakte: Bei Konflikten gewinnt die letzte Änderung.
+- Einstellungen liegen in `settings.json`, damit Abmelden sie nicht löscht. Werte aus `localStorage` werden einmalig übernommen.
+- Benachrichtigungen für neue Mails entscheidet der Rust-Kern: nur neu eingefügte, ungelesene Mails im Posteingang, nie beim ersten Abgleich oder einem Neuabgleich, nur ohne Fensterfokus, ab vier Mails als Sammelmeldung.
+- Erinnerungen: Ein Takt alle 30 s prüft `start - reminder_minutes`. Gemeldete Erinnerungen stehen in `reminder_notified`, verpasste der letzten 15 Minuten werden nachgeholt.
+- Tastenkürzel ohne Strg reagieren nicht in Eingabefeldern und im Editor. Der Listener hängt auch am Mail-iframe.
+
+**Offene Entscheidungen**
+
+- [ ] `People.Read` (und eventuell `User.ReadBasic.All`) mit in den Antrag an die IT aufnehmen. Empfehlung: `People.Read` ja, im Code optional halten.
+- [ ] `tauri-specta` vor Schritt 2 einführen oder aus dem Stack streichen.
+- [x] Phase 3 mit dem Schreiben von Terminen und der allgemeinen Outbox vor Phase 4 abschließen (erledigt am 11.12.2026).
+- [ ] Spike: Öffnet ein Klick auf eine Benachrichtigung unter GNOME und KDE die Mail (Plugin oder `notify-rust` mit Actions)?
+- [ ] Weiterlaufen bei geschlossenem Fenster: Tray-Symbol (unter GNOME nur mit Erweiterung) oder Rückkehr über einen zweiten Start.

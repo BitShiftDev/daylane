@@ -25,6 +25,7 @@ function event(overrides: Partial<EventSummary> = {}): EventSummary {
     isOnlineMeeting: false,
     isOrganizer: true,
     isPrivate: false,
+    isPending: false,
     ...overrides,
   };
 }
@@ -117,6 +118,22 @@ describe("describeWhen", () => {
     expect(describeWhen(summer, "Europe/Berlin").time).toBe("09:00–10:30 Uhr");
   });
 
+  it("zeigt einen Termin aus New York in Berliner Zeit und umgekehrt", () => {
+    // In der Woche, in der nur New York schon Sommerzeit hat: 5 statt 6 Stunden Abstand.
+    const call = event({ start: "2027-03-15T13:00:00Z", end: "2027-03-15T14:00:00Z" });
+    expect(describeWhen(call, "America/New_York").time).toBe("09:00–10:00 Uhr");
+    expect(describeWhen(call, "Europe/Berlin").time).toBe("14:00–15:00 Uhr");
+  });
+
+  it("zeigt die Nacht der Zeitumstellung mit ihrer echten Dauer", () => {
+    // 28.3.2027: 1:30 Uhr bis 3:30 Uhr Ortszeit ist nur eine Stunde.
+    const night = event({ start: "2027-03-28T00:30:00Z", end: "2027-03-28T01:30:00Z" });
+    expect(describeWhen(night, "Europe/Berlin")).toEqual({
+      date: "Sonntag, 28. März 2027",
+      time: "01:30–03:30 Uhr",
+    });
+  });
+
   it("zählt ein Ende um Mitternacht zum Vortag", () => {
     const late = event({ start: "2026-12-09T21:00:00Z", end: "2026-12-09T23:00:00Z" });
     expect(describeWhen(late, "Europe/Berlin")).toEqual({
@@ -154,5 +171,12 @@ describe("describeReminder", () => {
     expect(describeReminder(120)).toBe("2 Stunden vorher");
     expect(describeReminder(1440)).toBe("1 Tag vorher");
     expect(describeReminder(90)).toBe("90 Minuten vorher");
+  });
+});
+
+describe("toCalendarEntry – wartende Änderungen", () => {
+  it("markiert Termine, deren Änderung noch nicht beim Anbieter ist", () => {
+    expect(toCalendarEntry(event({ isPending: true }), "#3b7fd4").className).toContain("dl-saving");
+    expect(toCalendarEntry(event(), "#3b7fd4").className).not.toContain("dl-saving");
   });
 });

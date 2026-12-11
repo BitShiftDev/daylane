@@ -172,6 +172,13 @@ export const ICONS = {
     path("M20.5 12.5V14a3.5 3.5 0 0 1-3.5 3.5H3.5"),
   ],
   lock: [rect(5, 11, 14, 10), path("M8 11V7a4 4 0 0 1 8 0v4")],
+  plus: [line(12, 5, 12, 19), line(5, 12, 19, 12)],
+  check: [polyline("4.5 12.5 9.5 17.5 19.5 6.5")],
+  question: [
+    circle(12, 12, 9),
+    path("M9.5 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-.9.8-.9 1.4v.6"),
+    line(12, 17, 12, 17.01),
+  ],
 } as const satisfies Record<string, readonly Shape[]>;
 
 /** Erlaubte Icon-Namen; ein Tippfehler fällt schon beim Build auf. */

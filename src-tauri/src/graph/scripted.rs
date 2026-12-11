@@ -12,9 +12,9 @@ use std::sync::Mutex;
 
 use super::{Provider, ProviderError, json};
 use crate::model::{
-    AttachmentKind, BodyType, Calendar, Change, ComposeKind, DraftContent, Event, MailFolder,
-    Message, MessageBody, Page, RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow,
-    UploadProgress,
+    AttachmentKind, BodyType, Calendar, Change, ComposeKind, DraftContent, Event, EventFields,
+    EventResponse, MailFolder, Message, MessageBody, Page, Recurrence, RemoteAttachment,
+    RemoteDraft, RemoteDraftContent, TimeWindow, UploadProgress, ZonedTime,
 };
 
 pub enum Step {
@@ -53,6 +53,56 @@ impl RemoteMail {
     }
 }
 
+/// Ein Termin im nachgebauten Kalender.
+#[derive(Debug, Clone, Default)]
+pub struct RemoteEvent {
+    pub calendar_id: String,
+    pub fields: EventFields,
+    pub recurrence: Option<Recurrence>,
+    pub transaction_id: Option<String>,
+    /// Antworten auf die Einladung als (Antwort, Kommentar, gesendet).
+    pub responses: Vec<(EventResponse, Option<String>, bool)>,
+}
+
+impl RemoteEvent {
+    /// Der Termin, wie Graph ihn zurückgibt. Zeiten nur, wenn sie in UTC
+    /// gesetzt wurden; die Tests rechnen nicht mit Zeitzonen.
+    fn as_event(&self, id: &str) -> Event {
+        let utc = |t: &Option<ZonedTime>| {
+            t.as_ref()
+                .filter(|t| t.time_zone == "UTC")
+                .map(|t| format!("{}Z", t.date_time))
+        };
+        Event {
+            id: id.to_owned(),
+            calendar_id: self.calendar_id.clone(),
+            event_type: Some(
+                if self.recurrence.is_some() {
+                    "seriesMaster"
+                } else {
+                    "singleInstance"
+                }
+                .into(),
+            ),
+            subject: self.fields.subject.clone(),
+            start: utc(&self.fields.start),
+            end: utc(&self.fields.end),
+            is_all_day: self.fields.is_all_day,
+            location: self.fields.location.clone(),
+            attendees: self.fields.attendees.clone(),
+            show_as: self.fields.show_as.clone(),
+            is_organizer: Some(true),
+            response_status: Some(
+                self.responses
+                    .last()
+                    .map_or("organizer", |(r, _, _)| r.status())
+                    .into(),
+            ),
+            ..Event::default()
+        }
+    }
+}
+
 /// Ein laufender Upload in Teilen.
 struct Upload {
     draft_id: String,
@@ -85,6 +135,8 @@ pub struct ScriptedProvider {
     /// Seiten aus `calendarView/delta` bzw. `calendarView` je Kalender.
     events: Mutex<HashMap<String, VecDeque<Step>>>,
     views: Mutex<HashMap<String, VecDeque<Step>>>,
+    /// Nachgebauter Kalender für eigene Änderungen an Terminen.
+    pub remote_events: Mutex<BTreeMap<String, RemoteEvent>>,
     /// Zeitraum jeder Terminabfrage ohne Cursor, in Aufrufreihenfolge.
     pub windows: Mutex<Vec<TimeWindow>>,
     /// (Bestand, Cursor) jeder Anfrage in Aufrufreihenfolge.
@@ -177,6 +229,42 @@ impl ScriptedProvider {
             .or_default()
             .push_back(fault);
         self
+    }
+
+    /// Legt einen Termin in den nachgebauten Kalender.
+    pub fn put_event(&self, id: &str, event: RemoteEvent) -> &Self {
+        self.remote_events
+            .lock()
+            .unwrap()
+            .insert(id.to_owned(), event);
+        self
+    }
+
+    pub fn remote_event(&self, id: &str) -> Option<RemoteEvent> {
+        self.remote_events.lock().unwrap().get(id).cloned()
+    }
+
+    /// Wie `outbox_call`, für den nachgebauten Kalender.
+    fn event_call<T>(
+        &self,
+        operation: &str,
+        apply: impl FnOnce(&mut BTreeMap<String, RemoteEvent>) -> T,
+    ) -> Result<T, ProviderError> {
+        self.record(operation.to_owned(), None);
+        let fault = self
+            .faults
+            .lock()
+            .unwrap()
+            .get_mut(operation)
+            .and_then(VecDeque::pop_front);
+        match fault {
+            Some(Fault::Fail(e)) => Err(e),
+            Some(Fault::LoseResponse) => {
+                apply(&mut self.remote_events.lock().unwrap());
+                Err(ProviderError::Network("Verbindung abgebrochen".into()))
+            }
+            None => Ok(apply(&mut self.remote_events.lock().unwrap())),
+        }
     }
 
     /// Verschickte Mails im Postfach.
@@ -645,6 +733,100 @@ impl Provider for ScriptedProvider {
             Step::Page(body) => json::parse_events_list_page(body, calendar_id),
             Step::Fail(err) => Err(err),
         })
+    }
+
+    fn create_event(
+        &self,
+        calendar_id: &str,
+        fields: &EventFields,
+        recurrence: Option<&Recurrence>,
+        transaction_id: &str,
+    ) -> impl Future<Output = Result<Event, ProviderError>> + Send {
+        ready(self.event_call("create_event", |events| {
+            // Wie Graph: dieselbe transactionId ergibt denselben Termin.
+            if let Some((id, existing)) = events
+                .iter()
+                .find(|(_, e)| e.transaction_id.as_deref() == Some(transaction_id))
+            {
+                return existing.as_event(id);
+            }
+            let id = (1..)
+                .map(|n| format!("evt-new-{n}"))
+                .find(|id| !events.contains_key(id))
+                .expect("freie ID");
+            let event = RemoteEvent {
+                calendar_id: calendar_id.to_owned(),
+                fields: fields.clone(),
+                recurrence: recurrence.cloned(),
+                transaction_id: Some(transaction_id.to_owned()),
+                responses: Vec::new(),
+            };
+            let created = event.as_event(&id);
+            events.insert(id, event);
+            created
+        }))
+    }
+
+    fn update_event(
+        &self,
+        event_id: &str,
+        _calendar_id: &str,
+        fields: &EventFields,
+    ) -> impl Future<Output = Result<Option<Event>, ProviderError>> + Send {
+        ready(self.event_call("update_event", |events| {
+            events.get_mut(event_id).map(|event| {
+                event.fields.merge(fields);
+                event.as_event(event_id)
+            })
+        }))
+    }
+
+    fn delete_event(
+        &self,
+        event_id: &str,
+    ) -> impl Future<Output = Result<(), ProviderError>> + Send {
+        ready(self.event_call("delete_event", |events| {
+            events.remove(event_id);
+        }))
+    }
+
+    fn respond_to_event(
+        &self,
+        event_id: &str,
+        response: EventResponse,
+        comment: Option<&str>,
+        send_response: bool,
+    ) -> impl Future<Output = Result<bool, ProviderError>> + Send {
+        ready(self.event_call(
+            "respond_to_event",
+            |events| match events.get_mut(event_id) {
+                Some(event) => {
+                    event
+                        .responses
+                        .push((response, comment.map(str::to_owned), send_response));
+                    true
+                }
+                None => false,
+            },
+        ))
+    }
+
+    fn event_times(
+        &self,
+        event_id: &str,
+        time_zone: &str,
+    ) -> impl Future<Output = Result<Option<(ZonedTime, ZonedTime)>, ProviderError>> + Send {
+        ready(self.event_call("event_times", |events| {
+            let event = events.get(event_id)?;
+            // Die Tests legen Serien gleich in der angefragten Zone an.
+            let zoned = |t: &Option<ZonedTime>| {
+                t.clone().map(|t| ZonedTime {
+                    time_zone: time_zone.to_owned(),
+                    ..t
+                })
+            };
+            Some((zoned(&event.fields.start)?, zoned(&event.fields.end)?))
+        }))
     }
 }
 

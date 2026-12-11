@@ -749,3 +749,175 @@ async fn asks_for_default_calendar_when_list_does_not_say() {
         .collect();
     assert_eq!(defaults, [("cal-a", true), ("cal-b", false)]);
 }
+
+fn created(server: &MockServer) -> ResponseTemplate {
+    let text = std::fs::read_to_string(format!(
+        "{}/fixtures/graph/event_created.json",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap()
+    .replace("https://graph.microsoft.com", &server.uri());
+    ResponseTemplate::new(201).set_body_raw(text, "application/json")
+}
+
+#[tokio::test]
+async fn creates_event_in_calendar_with_transaction_id_in_utc() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1.0/me/calendars/cal-default/events"))
+        .and(headers(
+            "Prefer",
+            vec![r#"IdType="ImmutableId""#, r#"outlook.timezone="UTC""#],
+        ))
+        .and(body_json(serde_json::json!({
+            "subject": "Zahnarzt",
+            "start": { "dateTime": "2026-12-15T10:00:00", "timeZone": "Europe/Berlin" },
+            "end": { "dateTime": "2026-12-15T11:00:00", "timeZone": "Europe/Berlin" },
+            "isAllDay": false,
+            "transactionId": "op-1"
+        })))
+        .respond_with(created(&server))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let zoned = |t: &str| crate::model::ZonedTime {
+        date_time: t.into(),
+        time_zone: "Europe/Berlin".into(),
+    };
+    let fields = crate::model::EventFields {
+        subject: Some("Zahnarzt".into()),
+        start: Some(zoned("2026-12-15T10:00:00")),
+        end: Some(zoned("2026-12-15T11:00:00")),
+        is_all_day: Some(false),
+        ..Default::default()
+    };
+    let event = client(&server, &["t"])
+        .create_event("cal-default", &fields, None, "op-1")
+        .await
+        .unwrap();
+    assert_eq!(event.id, "evt-created");
+    assert_eq!(event.calendar_id, "cal-default");
+    assert_eq!(event.start.as_deref(), Some("2026-12-15T09:00:00Z"));
+    assert_eq!(event.location.as_deref(), Some("Praxis Dr. Weber"));
+}
+
+#[tokio::test]
+async fn updates_event_and_reports_missing_one() {
+    let server = MockServer::start().await;
+    Mock::given(method("PATCH"))
+        .and(path("/v1.0/me/events/evt-created"))
+        .and(body_json(
+            serde_json::json!({ "subject": "Zahnarzt (verschoben)" }),
+        ))
+        .respond_with(fixture(&server, "event_created"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path("/v1.0/me/events/gone"))
+        .respond_with(not_found())
+        .mount(&server)
+        .await;
+    let graph = client(&server, &["t"]);
+    let fields = crate::model::EventFields {
+        subject: Some("Zahnarzt (verschoben)".into()),
+        ..Default::default()
+    };
+    let updated = graph
+        .update_event("evt-created", "cal-default", &fields)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(updated.id, "evt-created");
+    assert!(
+        graph
+            .update_event("gone", "cal-default", &fields)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn deleting_missing_event_is_fine() {
+    let server = MockServer::start().await;
+    Mock::given(method("DELETE"))
+        .and(path("/v1.0/me/events/gone"))
+        .respond_with(not_found())
+        .expect(1)
+        .mount(&server)
+        .await;
+    client(&server, &["t"]).delete_event("gone").await.unwrap();
+}
+
+#[tokio::test]
+async fn responds_to_invitation_with_comment() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1.0/me/events/evt-meeting/tentativelyAccept"))
+        .and(body_json(serde_json::json!({
+            "comment": "Komme etwas später",
+            "sendResponse": true
+        })))
+        .respond_with(ResponseTemplate::new(202))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1.0/me/events/gone/decline"))
+        .respond_with(not_found())
+        .mount(&server)
+        .await;
+    let graph = client(&server, &["t"]);
+    assert!(
+        graph
+            .respond_to_event(
+                "evt-meeting",
+                crate::model::EventResponse::TentativelyAccept,
+                Some("Komme etwas später"),
+                true
+            )
+            .await
+            .unwrap()
+    );
+    assert!(
+        !graph
+            .respond_to_event("gone", crate::model::EventResponse::Decline, None, false)
+            .await
+            .unwrap()
+    );
+}
+
+#[tokio::test]
+async fn reads_series_times_in_local_zone() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/events/series-jour-fixe"))
+        .and(query_param("$select", "start,end"))
+        .and(headers(
+            "Prefer",
+            vec![
+                r#"IdType="ImmutableId""#,
+                r#"outlook.timezone="Europe/Berlin""#,
+                "odata.maxpagesize=50",
+            ],
+        ))
+        .respond_with(fixture(&server, "event_master_berlin"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let graph = client(&server, &["t"]);
+    let (start, _) = graph
+        .event_times("series-jour-fixe", "Europe/Berlin")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(start.date_time, "2027-03-15T09:00:00");
+    // Eine Zeitzone, die aus der Prefer-Angabe ausbräche, geht gar nicht erst raus.
+    assert!(
+        graph
+            .event_times("series-jour-fixe", "UTC\", odata.x=\"1")
+            .await
+            .is_err()
+    );
+}

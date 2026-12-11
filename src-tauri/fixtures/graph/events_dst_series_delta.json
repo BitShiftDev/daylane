@@ -1,0 +1,108 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#Collection(event)",
+  "@odata.deltaLink": "https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken=dst-1",
+  "value": [
+    {
+      "@odata.etag": "W/\"DwAAABYAAAD-occ-0412\"",
+      "id": "occ-0412",
+      "type": "exception",
+      "seriesMasterId": "series-jour-fixe",
+      "subject": "Jour fixe",
+      "bodyPreview": "",
+      "body": {
+        "contentType": "text",
+        "content": ""
+      },
+      "start": {
+        "dateTime": "2027-04-12T09:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-04-12T09:30:00.0000000",
+        "timeZone": "UTC"
+      },
+      "originalStartTimeZone": "W. Europe Standard Time",
+      "originalEndTimeZone": "W. Europe Standard Time",
+      "isAllDay": false,
+      "isCancelled": false,
+      "isOrganizer": true,
+      "responseRequested": true,
+      "showAs": "busy",
+      "sensitivity": "normal",
+      "isReminderOn": true,
+      "reminderMinutesBeforeStart": 15,
+      "hasAttachments": false,
+      "categories": [],
+      "isOnlineMeeting": false,
+      "onlineMeeting": null,
+      "location": {
+        "displayName": "Raum Rhein"
+      },
+      "responseStatus": {
+        "response": "organizer",
+        "time": "0001-01-01T00:00:00Z"
+      },
+      "organizer": {
+        "emailAddress": {
+          "name": "Alex Neumann",
+          "address": "alex.neumann@example.org"
+        }
+      },
+      "attendees": []
+    },
+    {
+      "@odata.etag": "W/\"DwAAABYAAAD-evt-new-york\"",
+      "id": "evt-new-york",
+      "type": "singleInstance",
+      "seriesMasterId": null,
+      "subject": "Call mit dem Team in New York",
+      "bodyPreview": "",
+      "body": {
+        "contentType": "text",
+        "content": ""
+      },
+      "start": {
+        "dateTime": "2027-03-10T14:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-03-10T15:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "originalStartTimeZone": "Eastern Standard Time",
+      "originalEndTimeZone": "Eastern Standard Time",
+      "isAllDay": false,
+      "isCancelled": false,
+      "isOrganizer": false,
+      "responseRequested": true,
+      "showAs": "busy",
+      "sensitivity": "normal",
+      "isReminderOn": true,
+      "reminderMinutesBeforeStart": 15,
+      "hasAttachments": false,
+      "categories": [],
+      "isOnlineMeeting": false,
+      "onlineMeeting": null,
+      "location": {
+        "displayName": ""
+      },
+      "responseStatus": {
+        "response": "accepted",
+        "time": "2027-03-01T12:00:00Z"
+      },
+      "organizer": {
+        "emailAddress": {
+          "name": "Dana Miller",
+          "address": "dana.miller@example.com"
+        }
+      },
+      "attendees": []
+    },
+    {
+      "id": "occ-0329",
+      "@removed": {
+        "reason": "deleted"
+      }
+    }
+  ]
+}

@@ -1,0 +1,325 @@
+import { emit } from "@tauri-apps/api/event";
+
+import type {
+  CalendarChange,
+  CalendarEvents,
+  EditScope,
+  EventDetail,
+  EventInput,
+  EventResponse,
+  EventSummary,
+} from "../features/calendar/calendar-api";
+import { CALENDAR_CHANGES_EVENT } from "../features/calendar/calendar-store";
+import type { CommandError } from "../shared/command-error";
+import { DEMO_ACCOUNT } from "./demo-data";
+import { demoEventDetail, demoEvents } from "./demo-calendar";
+
+/** So lange „übermittelt“ die Demo eine Änderung an den Anbieter. */
+const APPLY_DELAY_MS = 1500;
+
+const RESPONSE_STATUS: Record<EventResponse, EventSummary["responseStatus"]> = {
+  accept: "accepted",
+  tentativelyAccept: "tentativelyAccepted",
+  decline: "declined",
+};
+
+/** Zustand vor einer Änderung, damit „Verwerfen“ ihn wiederherstellt. */
+interface Snapshot {
+  events: EventSummary[];
+  details: Map<string, EventDetail>;
+}
+
+/**
+ * Kalender des Demo-Modus mit eigenen Änderungen wie im Rust-Kern: Sie wirken
+ * sofort, warten kurz als „Wird mit Microsoft abgeglichen …“ und gelten dann
+ * als angenommen. Einen Titel mit „abgelehnt“ lehnt die Demo beim ersten
+ * Versuch ab wie Graph, so lassen sich „Erneut versuchen“ und „Verwerfen“
+ * prüfen. Offline bleiben
+ * Änderungen in der Warteschlange.
+ */
+export class DemoCalendarBackend {
+  private events: EventSummary[] = demoEvents();
+  private details = new Map<string, EventDetail>();
+  /** Serie je Termin; Vorkommen derselben Serie teilen den Schlüssel. */
+  private readonly series = new Map<string, string>();
+  private readonly changes: (CalendarChange & { snapshot: Snapshot; eventIds: string[] })[] = [];
+  private nextId = 1;
+
+  constructor(private readonly offline: boolean) {
+    for (const e of this.events) {
+      if (e.isRecurring) {
+        this.series.set(e.id, e.id.replace(/-[^-]*$/, ""));
+      }
+    }
+  }
+
+  /** Termine, die `[start, end)` berühren; Zeitraum des Abgleichs wie im Kern. */
+  calendarEvents(start: string, end: string): CalendarEvents {
+    const from = new Date(start).getTime();
+    const until = new Date(end).getTime();
+    const now = new Date();
+    const first = (months: number) =>
+      new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + months, 1))
+        .toISOString()
+        .replace(/\.\d{3}Z$/, "Z");
+    const touches = (e: EventSummary) => {
+      const s = new Date(e.start).getTime();
+      const t = new Date(e.end).getTime();
+      return s < until && (t > from || (s === t && s >= from));
+    };
+    return {
+      // Kopien, wie sie über IPC ankämen.
+      events: this.events
+        .filter(touches)
+        .sort((a, b) => a.start.localeCompare(b.start))
+        .map((e) => ({ ...e })),
+      syncedFrom: first(-3),
+      syncedUntil: first(13),
+    };
+  }
+
+  eventDetail(id: string): EventDetail {
+    return structuredClone(this.details.get(id) ?? demoEventDetail(id));
+  }
+
+  createEvent(input: EventInput): string {
+    const snapshot = this.snapshot();
+    const id = `local:demo-${this.nextId++}`;
+    const base: EventSummary = {
+      id,
+      calendarId: input.calendarId ?? "cal-default",
+      subject: input.subject,
+      start: input.startUtc,
+      end: input.endUtc,
+      isAllDay: input.isAllDay,
+      location: input.location || null,
+      showAs: input.showAs,
+      responseStatus: "organizer",
+      isCancelled: false,
+      isRecurring: input.recurrence !== null,
+      isOnlineMeeting: false,
+      isOrganizer: true,
+      isPrivate: input.isPrivate,
+      isPending: true,
+    };
+    const created = input.recurrence ? this.occurrences(base, input) : [base];
+    this.events.push(...created);
+    const detail: EventDetail = {
+      organizer: { name: DEMO_ACCOUNT.displayName, address: DEMO_ACCOUNT.email },
+      attendees: input.attendees.map((a) => ({
+        name: a.name,
+        address: a.address,
+        kind: a.optional ? "optional" : "required",
+        response: "none",
+      })),
+      body: input.bodyHtml ? { contentType: "html", content: input.bodyHtml } : null,
+      joinUrl: null,
+      categories: [],
+      responseRequested: true,
+      reminderMinutes: input.reminderMinutes,
+    };
+    for (const e of created) {
+      this.details.set(e.id, detail);
+      if (input.recurrence) {
+        this.series.set(e.id, id);
+      }
+    }
+    this.queue("create", input.subject, created.map((e) => e.id), snapshot);
+    return created[0].id;
+  }
+
+  updateEvent(eventId: string, scope: EditScope, input: EventInput): void {
+    const event = this.find(eventId);
+    const snapshot = this.snapshot();
+    const targets = this.targets(event, scope);
+    const delta = new Date(input.startUtc).getTime() - new Date(event.start).getTime();
+    const duration = new Date(input.endUtc).getTime() - new Date(input.startUtc).getTime();
+    for (const e of targets) {
+      Object.assign(e, {
+        subject: input.subject,
+        location: input.location || null,
+        showAs: input.showAs,
+        isPrivate: input.isPrivate,
+        isPending: true,
+      });
+      if (scope === "series") {
+        const start = new Date(new Date(e.start).getTime() + delta);
+        e.start = toUtc(start);
+        e.end = toUtc(new Date(start.getTime() + duration));
+      } else {
+        Object.assign(e, { start: input.startUtc, end: input.endUtc, isAllDay: input.isAllDay });
+      }
+      const before = this.eventDetail(e.id);
+      this.details.set(e.id, {
+        ...before,
+        attendees: input.attendees.map((a) => ({
+          name: a.name,
+          address: a.address,
+          kind: a.optional ? "optional" : "required",
+          response:
+            before.attendees.find((b) => b.address?.toLowerCase() === a.address.toLowerCase())
+              ?.response ?? "none",
+        })),
+        body: input.bodyHtml === null ? before.body : { contentType: "html", content: input.bodyHtml },
+        reminderMinutes: input.reminderMinutes,
+      });
+    }
+    this.queue("update", input.subject, targets.map((e) => e.id), snapshot);
+  }
+
+  deleteEvent(eventId: string, scope: EditScope): void {
+    const event = this.find(eventId);
+    const snapshot = this.snapshot();
+    const gone = new Set(this.targets(event, scope).map((e) => e.id));
+    this.events = this.events.filter((e) => !gone.has(e.id));
+    this.queue("delete", event.subject ?? "", [], snapshot);
+  }
+
+  respondToEvent(eventId: string, scope: EditScope, response: EventResponse): void {
+    const event = this.find(eventId);
+    const snapshot = this.snapshot();
+    const targets = this.targets(event, scope);
+    for (const e of targets) {
+      e.responseStatus = RESPONSE_STATUS[response];
+      e.isPending = true;
+    }
+    this.queue("respond", event.subject ?? "", targets.map((e) => e.id), snapshot);
+  }
+
+  calendarChanges(): CalendarChange[] {
+    return this.changes.map(({ snapshot: _snapshot, eventIds: _ids, ...change }) => change);
+  }
+
+  retry(id: string): void {
+    const change = this.changes.find((c) => c.id === id);
+    if (!change) {
+      throw { kind: "notFound", message: "Die Änderung wartet nicht mehr." } satisfies CommandError;
+    }
+    change.status = "queued";
+    change.lastError = null;
+    this.later(change.id);
+  }
+
+  discard(id: string): void {
+    const index = this.changes.findIndex((c) => c.id === id);
+    if (index < 0) {
+      return;
+    }
+    const [change] = this.changes.splice(index, 1);
+    this.events = change.snapshot.events;
+    this.details = change.snapshot.details;
+  }
+
+  private find(id: string): EventSummary {
+    const event = this.events.find((e) => e.id === id);
+    if (!event) {
+      throw { kind: "notFound", message: "Diesen Termin gibt es nicht mehr." } satisfies CommandError;
+    }
+    return event;
+  }
+
+  private targets(event: EventSummary, scope: EditScope): EventSummary[] {
+    const key = this.series.get(event.id);
+    return scope === "series" && key
+      ? this.events.filter((e) => this.series.get(e.id) === key)
+      : [event];
+  }
+
+  private snapshot(): Snapshot {
+    return {
+      events: this.events.map((e) => ({ ...e })),
+      details: new Map(this.details),
+    };
+  }
+
+  /** Vorkommen einer neuen Serie, wie sie der Abgleich vom Anbieter brächte. */
+  private occurrences(first: EventSummary, input: EventInput): EventSummary[] {
+    const recurrence = input.recurrence!;
+    const until = recurrence.until ? new Date(`${recurrence.until}T23:59:59Z`).getTime() : Infinity;
+    const duration = new Date(first.end).getTime() - new Date(first.start).getTime();
+    const list: EventSummary[] = [];
+    for (let n = 0; n < 26; n++) {
+      const start = new Date(first.start);
+      switch (recurrence.kind) {
+        case "daily":
+          start.setUTCDate(start.getUTCDate() + n);
+          break;
+        case "weekly":
+          start.setUTCDate(start.getUTCDate() + 7 * n);
+          break;
+        case "monthly":
+          start.setUTCMonth(start.getUTCMonth() + n);
+          break;
+        case "yearly":
+          start.setUTCFullYear(start.getUTCFullYear() + n);
+          break;
+      }
+      if (start.getTime() > until) {
+        break;
+      }
+      list.push({
+        ...first,
+        id: n === 0 ? first.id : `${first.id}-${n}`,
+        start: toUtc(start),
+        end: toUtc(new Date(start.getTime() + duration)),
+      });
+    }
+    return list;
+  }
+
+  private queue(
+    kind: CalendarChange["kind"],
+    subject: string,
+    eventIds: string[],
+    snapshot: Snapshot,
+  ): void {
+    const now = new Date().toISOString();
+    const change = {
+      id: `demo-change-${this.nextId++}`,
+      kind,
+      subject,
+      status: "queued" as const,
+      attempts: 0,
+      lastError: null,
+      createdAt: now,
+      nextAttemptAt: now,
+      snapshot,
+      eventIds,
+    };
+    this.changes.push(change);
+    this.later(change.id);
+  }
+
+  /** Übermittelt eine Änderung nach kurzer Zeit, außer offline. */
+  private later(id: string): void {
+    if (this.offline) {
+      return;
+    }
+    setTimeout(() => {
+      const change = this.changes.find((c) => c.id === id);
+      if (!change || change.status !== "queued") {
+        return;
+      }
+      change.attempts += 1;
+      // Abgelehnt wird nur der erste Versuch; „Erneut versuchen“ gelingt.
+      if (change.subject.includes("abgelehnt") && change.attempts === 1) {
+        change.status = "failed";
+        change.lastError =
+          "HTTP 400 (ErrorInvalidRequest): Die Demo lehnt Termine mit „abgelehnt“ im Titel ab.";
+      } else {
+        this.changes.splice(this.changes.indexOf(change), 1);
+        const waiting = new Set(this.changes.flatMap((c) => c.eventIds));
+        for (const e of this.events) {
+          if (change.eventIds.includes(e.id) && !waiting.has(e.id)) {
+            e.isPending = false;
+          }
+        }
+      }
+      void emit(CALENDAR_CHANGES_EVENT, null);
+    }, APPLY_DELAY_MS);
+  }
+}
+
+function toUtc(date: Date): string {
+  return date.toISOString().replace(/\.\d{3}Z$/, "Z");
+}

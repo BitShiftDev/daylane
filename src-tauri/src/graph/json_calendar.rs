@@ -5,10 +5,14 @@
 //! als Mitternacht in der angefragten Zeitzone, also ebenfalls so.
 
 use serde::Deserialize;
+use serde_json::{Map, Value, json};
 
 use super::{GraphBody, GraphRecipient, invalid, message_body, parse_list_page, parse_page};
+use crate::civil::{parse_date, weekday};
 use crate::graph::ProviderError;
-use crate::model::{Attendee, Calendar, Event, Page, Recipient};
+use crate::model::{
+    Attendee, Calendar, Event, EventFields, Page, Recipient, Recurrence, RecurrenceKind, ZonedTime,
+};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -225,6 +229,149 @@ pub fn parse_calendar_id(body: &str) -> Result<String, ProviderError> {
         .map_err(invalid)
 }
 
+/// Ein einzelner Termin, etwa die Antwort auf Anlegen oder Ändern.
+pub fn parse_event(body: &str, calendar_id: &str) -> Result<Event, ProviderError> {
+    let e: GraphEvent = serde_json::from_str(body).map_err(invalid)?;
+    event(e, calendar_id)
+}
+
+/// Beginn und Ende eines Termins, angefragt in einer bestimmten Zeitzone
+/// (`Prefer: outlook.timezone`). Ganztägige liegen auf Mitternacht.
+pub fn parse_event_times(body: &str) -> Result<(ZonedTime, ZonedTime), ProviderError> {
+    #[derive(Deserialize)]
+    struct Times {
+        start: GraphDateTime,
+        end: GraphDateTime,
+    }
+    let times: Times = serde_json::from_str(body).map_err(invalid)?;
+    let zoned = |t: GraphDateTime| -> Result<ZonedTime, ProviderError> {
+        let raw = t.date_time.trim_end_matches('Z');
+        let seconds = raw.get(..19).unwrap_or(raw);
+        if !is_iso_seconds(seconds) || !(raw.len() == 19 || is_fraction(&raw[19..])) {
+            return Err(ProviderError::InvalidResponse(format!(
+                "Ungültige Zeitangabe: {}",
+                t.date_time
+            )));
+        }
+        Ok(ZonedTime {
+            date_time: seconds.to_owned(),
+            time_zone: t.time_zone.unwrap_or_default(),
+        })
+    };
+    Ok((zoned(times.start)?, zoned(times.end)?))
+}
+
+/// Inhalt für `POST /events` oder `PATCH /events/{id}`: nur die Felder,
+/// die gesetzt sind. `transaction_id` verhindert beim Anlegen doppelte
+/// Termine, wenn eine Antwort verloren ging und der Versuch wiederholt wird.
+pub fn event_payload(
+    fields: &EventFields,
+    recurrence: Option<&Recurrence>,
+    transaction_id: Option<&str>,
+) -> Value {
+    let mut map = Map::new();
+    if let Some(subject) = &fields.subject {
+        map.insert("subject".into(), json!(subject));
+    }
+    if let Some(start) = &fields.start {
+        map.insert("start".into(), zoned_json(start));
+    }
+    if let Some(end) = &fields.end {
+        map.insert("end".into(), zoned_json(end));
+    }
+    if let Some(all_day) = fields.is_all_day {
+        map.insert("isAllDay".into(), json!(all_day));
+    }
+    if let Some(location) = &fields.location {
+        map.insert("location".into(), json!({ "displayName": location }));
+    }
+    if let Some(body) = &fields.body_html {
+        map.insert(
+            "body".into(),
+            json!({ "contentType": "html", "content": body }),
+        );
+    }
+    if let Some(attendees) = &fields.attendees {
+        let list: Vec<Value> = attendees
+            .iter()
+            .map(|a| {
+                json!({
+                    "emailAddress": { "name": a.name.as_deref().unwrap_or_default(), "address": a.address },
+                    "type": a.kind.as_deref().unwrap_or("required"),
+                })
+            })
+            .collect();
+        map.insert("attendees".into(), Value::Array(list));
+    }
+    if let Some(show_as) = &fields.show_as {
+        map.insert("showAs".into(), json!(show_as));
+    }
+    if let Some(sensitivity) = &fields.sensitivity {
+        map.insert("sensitivity".into(), json!(sensitivity));
+    }
+    if let Some(on) = fields.is_reminder_on {
+        map.insert("isReminderOn".into(), json!(on));
+    }
+    if let Some(minutes) = fields.reminder_minutes {
+        map.insert("reminderMinutesBeforeStart".into(), json!(minutes));
+    }
+    if let (Some(recurrence), Some(start)) = (recurrence, &fields.start)
+        && let Some(value) = recurrence_json(recurrence, start)
+    {
+        map.insert("recurrence".into(), value);
+    }
+    if let Some(id) = transaction_id {
+        map.insert("transactionId".into(), json!(id));
+    }
+    Value::Object(map)
+}
+
+fn zoned_json(time: &ZonedTime) -> Value {
+    json!({ "dateTime": time.date_time, "timeZone": time.time_zone })
+}
+
+/// Muster und Zeitraum einer Serie, ausgehend vom ersten Termin. `None`,
+/// wenn dessen Datum unlesbar ist.
+fn recurrence_json(recurrence: &Recurrence, start: &ZonedTime) -> Option<Value> {
+    let date = start.date_time.get(..10)?;
+    let (year, month, day) = parse_date(date)?;
+    let interval = recurrence.interval.max(1);
+    let pattern = match recurrence.kind {
+        RecurrenceKind::Daily => json!({ "type": "daily", "interval": interval }),
+        RecurrenceKind::Weekly => json!({
+            "type": "weekly",
+            "interval": interval,
+            "daysOfWeek": [weekday(year, month, day)],
+            "firstDayOfWeek": "monday",
+        }),
+        RecurrenceKind::Monthly => json!({
+            "type": "absoluteMonthly",
+            "interval": interval,
+            "dayOfMonth": day,
+        }),
+        RecurrenceKind::Yearly => json!({
+            "type": "absoluteYearly",
+            "interval": interval,
+            "dayOfMonth": day,
+            "month": month,
+        }),
+    };
+    let range = match &recurrence.until {
+        Some(until) => json!({
+            "type": "endDate",
+            "startDate": date,
+            "endDate": until,
+            "recurrenceTimeZone": start.time_zone,
+        }),
+        None => json!({
+            "type": "noEnd",
+            "startDate": date,
+            "recurrenceTimeZone": start.time_zone,
+        }),
+    };
+    Some(json!({ "pattern": pattern, "range": range }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -367,5 +514,134 @@ mod tests {
         assert!(t("2026-03-29 01:30:00", Some("UTC")).is_err());
         assert!(t("2026-03-29T01:30:00+01:00", Some("UTC")).is_err());
         assert!(t("gestern", Some("UTC")).is_err());
+    }
+
+    #[test]
+    fn create_payload_has_zone_recurrence_and_transaction_id() {
+        let fields = EventFields {
+            subject: Some("Jour fixe".into()),
+            start: Some(ZonedTime {
+                date_time: "2027-03-15T09:00:00".into(),
+                time_zone: "Europe/Berlin".into(),
+            }),
+            end: Some(ZonedTime {
+                date_time: "2027-03-15T09:30:00".into(),
+                time_zone: "Europe/Berlin".into(),
+            }),
+            is_all_day: Some(false),
+            location: Some("Raum Rhein".into()),
+            body_html: Some("<p>Agenda</p>".into()),
+            attendees: Some(vec![Attendee {
+                name: Some("Jana Köhler".into()),
+                address: Some("jana.koehler@example.org".into()),
+                kind: Some("optional".into()),
+                response: None,
+            }]),
+            show_as: Some("busy".into()),
+            sensitivity: Some("private".into()),
+            is_reminder_on: Some(true),
+            reminder_minutes: Some(15),
+        };
+        let recurrence = Recurrence {
+            kind: RecurrenceKind::Weekly,
+            interval: 2,
+            until: Some("2027-12-31".into()),
+        };
+        let payload = event_payload(&fields, Some(&recurrence), Some("op-1"));
+        assert_eq!(
+            payload,
+            json!({
+                "subject": "Jour fixe",
+                "start": { "dateTime": "2027-03-15T09:00:00", "timeZone": "Europe/Berlin" },
+                "end": { "dateTime": "2027-03-15T09:30:00", "timeZone": "Europe/Berlin" },
+                "isAllDay": false,
+                "location": { "displayName": "Raum Rhein" },
+                "body": { "contentType": "html", "content": "<p>Agenda</p>" },
+                "attendees": [{
+                    "emailAddress": { "name": "Jana Köhler", "address": "jana.koehler@example.org" },
+                    "type": "optional"
+                }],
+                "showAs": "busy",
+                "sensitivity": "private",
+                "isReminderOn": true,
+                "reminderMinutesBeforeStart": 15,
+                "recurrence": {
+                    "pattern": {
+                        "type": "weekly", "interval": 2,
+                        "daysOfWeek": ["monday"], "firstDayOfWeek": "monday"
+                    },
+                    "range": {
+                        "type": "endDate", "startDate": "2027-03-15", "endDate": "2027-12-31",
+                        "recurrenceTimeZone": "Europe/Berlin"
+                    }
+                },
+                "transactionId": "op-1"
+            })
+        );
+    }
+
+    #[test]
+    fn patch_payload_has_only_changed_fields() {
+        let fields = EventFields {
+            location: Some(String::new()),
+            is_reminder_on: Some(false),
+            ..EventFields::default()
+        };
+        assert_eq!(
+            event_payload(&fields, None, None),
+            json!({ "location": { "displayName": "" }, "isReminderOn": false })
+        );
+    }
+
+    #[test]
+    fn monthly_and_yearly_patterns_follow_the_start_date() {
+        let start = ZonedTime {
+            date_time: "2028-02-29T00:00:00".into(),
+            time_zone: "Europe/Berlin".into(),
+        };
+        let pattern = |kind| {
+            recurrence_json(
+                &Recurrence {
+                    kind,
+                    interval: 1,
+                    until: None,
+                },
+                &start,
+            )
+            .unwrap()["pattern"]
+                .clone()
+        };
+        assert_eq!(
+            pattern(RecurrenceKind::Monthly),
+            json!({ "type": "absoluteMonthly", "interval": 1, "dayOfMonth": 29 })
+        );
+        assert_eq!(
+            pattern(RecurrenceKind::Yearly),
+            json!({ "type": "absoluteYearly", "interval": 1, "dayOfMonth": 29, "month": 2 })
+        );
+        assert_eq!(
+            pattern(RecurrenceKind::Daily),
+            json!({ "type": "daily", "interval": 1 })
+        );
+        let range = recurrence_json(
+            &Recurrence {
+                kind: RecurrenceKind::Daily,
+                interval: 1,
+                until: None,
+            },
+            &start,
+        )
+        .unwrap()["range"]
+            .clone();
+        assert_eq!(range["type"], "noEnd");
+    }
+
+    #[test]
+    fn reads_master_times_in_requested_zone() {
+        let body = include_str!("../../fixtures/graph/event_master_berlin.json");
+        let (start, end) = parse_event_times(body).unwrap();
+        assert_eq!(start.date_time, "2027-03-15T09:00:00");
+        assert_eq!(start.time_zone, "Europe/Berlin");
+        assert_eq!(end.date_time, "2027-03-15T09:30:00");
     }
 }

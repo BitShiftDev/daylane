@@ -1,6 +1,7 @@
 import { Component, OnInit, computed, inject, viewChild } from "@angular/core";
 import { CalendarOptions, FullCalendarComponent, FullCalendarModule } from "@fullcalendar/angular";
 import dayGridPlugin from "@fullcalendar/angular/daygrid";
+import interactionPlugin from "@fullcalendar/angular/interaction";
 import classicTheme from "@fullcalendar/angular/themes/classic";
 import timeGridPlugin from "@fullcalendar/angular/timegrid";
 import deLocale from "fullcalendar/locales/de";
@@ -9,9 +10,12 @@ import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
 import { SessionStore } from "../account/session-store";
 import { MailApi } from "../mail/mail-api";
+import { EditScope } from "./calendar-api";
 import { calendarColor, timeZoneLabel } from "./calendar-format";
 import { CalendarStore, CalendarView } from "./calendar-store";
-import { EventDetailPanel } from "./event-detail";
+import { EventDetailPanel, ResponseRequest } from "./event-detail";
+import { EventForm } from "./event-form";
+import { nextFullHour } from "./event-form-model";
 import { MiniMonth } from "./mini-month";
 
 /** Knöpfe zum Umschalten der Ansicht. */
@@ -21,14 +25,23 @@ const VIEW_BUTTONS: { view: CalendarView; label: string }[] = [
   { view: "dayGridMonth", label: "Monat" },
 ];
 
+/** Beschriftung einer wartenden oder abgelehnten Änderung. */
+const CHANGE_LABELS: Record<string, string> = {
+  create: "Anlegen",
+  update: "Ändern",
+  delete: "Löschen",
+  respond: "Antworten",
+};
+
 /**
  * Kalenderansicht: Seitenleiste mit Mini-Monat und Kalenderliste, Tag-,
  * Wochen- oder Monatsansicht (FullCalendar) und rechts die Details des
- * gewählten Termins. Nur lesend; Termine anlegen folgt.
+ * gewählten Termins oder das Formular für einen neuen bzw. geänderten.
+ * Einen Zeitraum im Raster aufziehen legt dort einen Termin an.
  */
 @Component({
   selector: "app-calendar-shell",
-  imports: [FullCalendarModule, Icon, MiniMonth, EventDetailPanel],
+  imports: [FullCalendarModule, Icon, MiniMonth, EventDetailPanel, EventForm],
   templateUrl: "./calendar-shell.html",
   styleUrl: "./calendar-shell.css",
 })
@@ -47,7 +60,7 @@ export class CalendarShell implements OnInit {
 
   /** Einstellungen für FullCalendar; die Termine kommen getrennt über `[events]`. */
   protected readonly options: CalendarOptions = {
-    plugins: [classicTheme, dayGridPlugin, timeGridPlugin],
+    plugins: [classicTheme, dayGridPlugin, timeGridPlugin, interactionPlugin],
     locale: deLocale,
     timeZone: "local",
     initialView: this.store.view(),
@@ -63,8 +76,19 @@ export class CalendarShell implements OnInit {
       timeGridDay: { titleFormat: { weekday: "long", day: "numeric", month: "long", year: "numeric" } },
       timeGridWeek: { titleFormat: { day: "numeric", month: "long", year: "numeric" } },
     },
+    selectable: true,
+    selectMirror: true,
+    // Nur leere Zeiträume aufziehen; ein Klick auf einen Termin wählt ihn.
+    selectMinDistance: 4,
+    select: (info) => {
+      info.view.calendar.unselect();
+      if (this.store.editableCalendars().length > 0) {
+        this.store.startCreate(info.start, info.end, info.allDay);
+      }
+    },
     eventClick: (info) => {
       info.jsEvent.preventDefault();
+      this.store.closeEditor();
       this.store.select(info.event.id);
     },
     datesSet: (info) =>
@@ -80,6 +104,22 @@ export class CalendarShell implements OnInit {
   protected readonly highlight = computed(() => {
     const range = this.store.range();
     return range && this.store.view() !== "dayGridMonth" ? range : null;
+  });
+
+  protected readonly changeLabels = CHANGE_LABELS;
+
+  /** Eigene Termine in beschreibbaren Kalendern lassen sich ändern und löschen. */
+  protected readonly canEdit = computed(() => {
+    const event = this.store.selectedEvent();
+    const calendar = this.store.selectedCalendar();
+    return Boolean(event && calendar?.canEdit && event.isOrganizer && !event.isCancelled);
+  });
+
+  /** Auf Einladungen anderer lässt sich antworten, solange sie nicht abgesagt sind. */
+  protected readonly canRespond = computed(() => {
+    const event = this.store.selectedEvent();
+    const calendar = this.store.selectedCalendar();
+    return Boolean(event && calendar?.canEdit && !event.isOrganizer && !event.isCancelled);
   });
 
   ngOnInit(): void {
@@ -107,6 +147,36 @@ export class CalendarShell implements OnInit {
 
   protected goTo(date: Date): void {
     this.calendar()?.getApi().gotoDate(date);
+  }
+
+  /** Neuer Termin zur nächsten vollen Stunde, eine Stunde lang. */
+  protected newEvent(): void {
+    const start = nextFullHour();
+    this.store.startCreate(start, new Date(start.getTime() + 3_600_000), false);
+  }
+
+  protected edit(scope: EditScope): void {
+    this.store.startEdit(scope);
+  }
+
+  protected remove(scope: EditScope): void {
+    const event = this.store.selectedEvent();
+    if (event) {
+      void this.store.deleteEvent(event.id, scope);
+    }
+  }
+
+  protected respond(request: ResponseRequest): void {
+    const event = this.store.selectedEvent();
+    if (event) {
+      void this.store.respond(
+        event.id,
+        request.scope,
+        request.response,
+        request.comment,
+        request.sendResponse,
+      );
+    }
   }
 
   protected async openLink(url: string): Promise<void> {

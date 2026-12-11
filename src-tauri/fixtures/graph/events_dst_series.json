@@ -1,0 +1,198 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#Collection(event)",
+  "@odata.nextLink": "https://graph.microsoft.com/v1.0/me/calendarView/delta?$skiptoken=dst-p2",
+  "value": [
+    {
+      "@odata.etag": "W/\"DwAAABYAAAD-occ-0315\"",
+      "id": "occ-0315",
+      "type": "occurrence",
+      "seriesMasterId": "series-jour-fixe",
+      "subject": "Jour fixe",
+      "bodyPreview": "",
+      "body": {
+        "contentType": "text",
+        "content": ""
+      },
+      "start": {
+        "dateTime": "2027-03-15T08:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-03-15T08:30:00.0000000",
+        "timeZone": "UTC"
+      },
+      "originalStartTimeZone": "W. Europe Standard Time",
+      "originalEndTimeZone": "W. Europe Standard Time",
+      "isAllDay": false,
+      "isCancelled": false,
+      "isOrganizer": true,
+      "responseRequested": true,
+      "showAs": "busy",
+      "sensitivity": "normal",
+      "isReminderOn": true,
+      "reminderMinutesBeforeStart": 15,
+      "hasAttachments": false,
+      "categories": [],
+      "isOnlineMeeting": false,
+      "onlineMeeting": null,
+      "location": {
+        "displayName": "Raum Rhein"
+      },
+      "responseStatus": {
+        "response": "organizer",
+        "time": "0001-01-01T00:00:00Z"
+      },
+      "organizer": {
+        "emailAddress": {
+          "name": "Alex Neumann",
+          "address": "alex.neumann@example.org"
+        }
+      },
+      "attendees": []
+    },
+    {
+      "@odata.etag": "W/\"DwAAABYAAAD-occ-0322\"",
+      "id": "occ-0322",
+      "type": "occurrence",
+      "seriesMasterId": "series-jour-fixe",
+      "subject": "Jour fixe",
+      "bodyPreview": "",
+      "body": {
+        "contentType": "text",
+        "content": ""
+      },
+      "start": {
+        "dateTime": "2027-03-22T08:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-03-22T08:30:00.0000000",
+        "timeZone": "UTC"
+      },
+      "originalStartTimeZone": "W. Europe Standard Time",
+      "originalEndTimeZone": "W. Europe Standard Time",
+      "isAllDay": false,
+      "isCancelled": false,
+      "isOrganizer": true,
+      "responseRequested": true,
+      "showAs": "busy",
+      "sensitivity": "normal",
+      "isReminderOn": true,
+      "reminderMinutesBeforeStart": 15,
+      "hasAttachments": false,
+      "categories": [],
+      "isOnlineMeeting": false,
+      "onlineMeeting": null,
+      "location": {
+        "displayName": "Raum Rhein"
+      },
+      "responseStatus": {
+        "response": "organizer",
+        "time": "0001-01-01T00:00:00Z"
+      },
+      "organizer": {
+        "emailAddress": {
+          "name": "Alex Neumann",
+          "address": "alex.neumann@example.org"
+        }
+      },
+      "attendees": []
+    },
+    {
+      "@odata.etag": "W/\"DwAAABYAAAD-occ-0329\"",
+      "id": "occ-0329",
+      "type": "occurrence",
+      "seriesMasterId": "series-jour-fixe",
+      "subject": "Jour fixe",
+      "bodyPreview": "",
+      "body": {
+        "contentType": "text",
+        "content": ""
+      },
+      "start": {
+        "dateTime": "2027-03-29T07:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-03-29T07:30:00.0000000",
+        "timeZone": "UTC"
+      },
+      "originalStartTimeZone": "W. Europe Standard Time",
+      "originalEndTimeZone": "W. Europe Standard Time",
+      "isAllDay": false,
+      "isCancelled": false,
+      "isOrganizer": true,
+      "responseRequested": true,
+      "showAs": "busy",
+      "sensitivity": "normal",
+      "isReminderOn": true,
+      "reminderMinutesBeforeStart": 15,
+      "hasAttachments": false,
+      "categories": [],
+      "isOnlineMeeting": false,
+      "onlineMeeting": null,
+      "location": {
+        "displayName": "Raum Rhein"
+      },
+      "responseStatus": {
+        "response": "organizer",
+        "time": "0001-01-01T00:00:00Z"
+      },
+      "organizer": {
+        "emailAddress": {
+          "name": "Alex Neumann",
+          "address": "alex.neumann@example.org"
+        }
+      },
+      "attendees": []
+    },
+    {
+      "@odata.etag": "W/\"DwAAABYAAAD-occ-0405\"",
+      "id": "occ-0405",
+      "type": "occurrence",
+      "seriesMasterId": "series-jour-fixe",
+      "subject": "Jour fixe",
+      "bodyPreview": "",
+      "body": {
+        "contentType": "text",
+        "content": ""
+      },
+      "start": {
+        "dateTime": "2027-04-05T07:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-04-05T07:30:00.0000000",
+        "timeZone": "UTC"
+      },
+      "originalStartTimeZone": "W. Europe Standard Time",
+      "originalEndTimeZone": "W. Europe Standard Time",
+      "isAllDay": false,
+      "isCancelled": false,
+      "isOrganizer": true,
+      "responseRequested": true,
+      "showAs": "busy",
+      "sensitivity": "normal",
+      "isReminderOn": true,
+      "reminderMinutesBeforeStart": 15,
+      "hasAttachments": false,
+      "categories": [],
+      "isOnlineMeeting": false,
+      "onlineMeeting": null,
+      "location": {
+        "displayName": "Raum Rhein"
+      },
+      "responseStatus": {
+        "response": "organizer",
+        "time": "0001-01-01T00:00:00Z"
+      },
+      "organizer": {
+        "emailAddress": {
+          "name": "Alex Neumann",
+          "address": "alex.neumann@example.org"
+        }
+      },
+      "attendees": []
+    }
+  ]
+}

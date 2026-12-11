@@ -10,7 +10,8 @@
 //! mit der letzten Seite. Bricht ein Lauf ab, beginnt der nächste beim zuletzt
 //! gespeicherten Delta-Link und verarbeitet manche Änderungen ein zweites Mal.
 //!
-//! Eigene Aktionen laufen über die Outbox (`outbox`).
+//! Eigene Mails laufen über die Outbox (`outbox`), andere eigene Änderungen
+//! (zurzeit Termine) über die allgemeine Outbox (`pending_op`).
 
 pub mod calendar;
 #[cfg(test)]
@@ -18,11 +19,15 @@ mod calendar_tests;
 pub mod outbox;
 #[cfg(test)]
 mod outbox_tests;
+pub mod pending;
+#[cfg(test)]
+mod pending_tests;
 #[cfg(test)]
 mod tests;
 
 pub use calendar::{sync_calendar_list, sync_events, window_around};
 pub use outbox::{OutboxReport, process_outbox};
+pub use pending::{PendingReport, process_pending_ops};
 
 use std::collections::HashSet;
 use std::future::Future;
