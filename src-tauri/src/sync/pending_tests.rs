@@ -304,6 +304,75 @@ async fn offline_changes_wait_in_order() {
 }
 
 #[tokio::test]
+async fn later_change_does_not_overtake_one_still_waiting() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    let a = existing(&db, &provider, "evt-a", "A").await;
+    let b = existing(&db, &provider, "evt-b", "B").await;
+    let (change, local) = subject_change("A2");
+    queue_update(
+        &db,
+        ACCOUNT,
+        "op-1",
+        &a,
+        EditScope::Occurrence,
+        change,
+        None,
+        local,
+    )
+    .await
+    .unwrap();
+    provider.fault(
+        "update_event",
+        Fault::Fail(ProviderError::Network("offline".into())),
+    );
+    let report = process_pending_ops(&db, &provider, ACCOUNT).await.unwrap();
+    assert_eq!(report.deferred, 1);
+
+    // Während op-1 seine Wartezeit abwartet, kommen weitere Änderungen dazu.
+    let a = stored(&db, "evt-a").await.unwrap();
+    let (change, local) = subject_change("A3");
+    queue_update(
+        &db,
+        ACCOUNT,
+        "op-2",
+        &a,
+        EditScope::Occurrence,
+        change,
+        None,
+        local,
+    )
+    .await
+    .unwrap();
+    queue_delete(&db, ACCOUNT, "op-3", &b, EditScope::Occurrence)
+        .await
+        .unwrap();
+
+    // Das Netz ist wieder da, die Wartezeit von op-1 aber noch nicht um:
+    // A bleibt unberührt, B ist davon unabhängig.
+    let report = process_pending_ops(&db, &provider, ACCOUNT).await.unwrap();
+    assert_eq!(report.done, 1);
+    assert_eq!(provider.count("update_event"), 1);
+    assert!(provider.remote_event("evt-b").is_none());
+    let left: Vec<_> = ops(&db).await.into_iter().map(|o| o.id).collect();
+    assert_eq!(left, ["op-1", "op-2"]);
+
+    // Ist op-1 fällig, gehen beide in ihrer Reihenfolge; es gilt die letzte.
+    db::requeue_op(&db, ACCOUNT, "op-1").await.unwrap();
+    let report = process_pending_ops(&db, &provider, ACCOUNT).await.unwrap();
+    assert_eq!(report.done, 2);
+    assert_eq!(
+        provider
+            .remote_event("evt-a")
+            .unwrap()
+            .fields
+            .subject
+            .as_deref(),
+        Some("A3")
+    );
+}
+
+#[tokio::test]
 async fn rejected_change_blocks_only_its_event() {
     let db = setup().await;
     let provider = ScriptedProvider::default();
