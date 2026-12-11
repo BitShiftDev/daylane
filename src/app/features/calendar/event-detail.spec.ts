@@ -19,6 +19,7 @@ function event(overrides: Partial<EventSummary> = {}): EventSummary {
     isOnlineMeeting: true,
     isOrganizer: false,
     isPrivate: false,
+    isPending: false,
     ...overrides,
   };
 }
@@ -100,6 +101,106 @@ describe("EventDetailPanel", () => {
       inputs: { event: event(), detailError: { kind: "notFound", message: "weg" } },
     });
     expect(screen.getByRole("alert").textContent).toContain("Diesen Termin gibt es nicht mehr.");
+  });
+});
+
+describe("EventDetailPanel – Aktionen", () => {
+  it("antwortet auf ein Vorkommen oder die ganze Serie, mit Kommentar", async () => {
+    const respond = vi.fn();
+    const { fixture } = await render(EventDetailPanel, {
+      inputs: { event: event(), detail: DETAIL, canRespond: true },
+      on: { respond },
+    });
+
+    screen.getByRole("button", { name: "Mit Vorbehalt" }).click();
+    fixture.detectChanges();
+    const form = screen.getByRole("form", { name: "Antwort" });
+    expect(within(form).getByLabelText(/Antwort an Jana Köhler senden/)).toHaveProperty("checked", true);
+    within(form).getByLabelText("Ganze Serie").click();
+    const comment = within(form).getByLabelText("Kommentar (optional)") as HTMLTextAreaElement;
+    comment.value = "  Komme später  ";
+    comment.dispatchEvent(new Event("input"));
+    within(form).getByRole("button", { name: "Mit Vorbehalt" }).click();
+    fixture.detectChanges();
+
+    expect(respond).toHaveBeenCalledWith({
+      scope: "series",
+      response: "tentativelyAccept",
+      comment: "Komme später",
+      sendResponse: true,
+    });
+    expect(screen.queryByRole("form", { name: "Antwort" })).toBeNull();
+  });
+
+  it("markiert die eigene Antwort und bietet ohne Recht keine an", async () => {
+    const { rerender } = await render(EventDetailPanel, {
+      inputs: { event: event({ responseStatus: "accepted" }), detail: DETAIL, canRespond: true },
+    });
+    expect(screen.getByRole("button", { name: "Zusagen" }).getAttribute("aria-pressed")).toBe("true");
+    await rerender({ inputs: { event: event(), detail: DETAIL, canRespond: false } });
+    expect(screen.queryByRole("button", { name: "Zusagen" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Bearbeiten" })).toBeNull();
+  });
+
+  it("bearbeitet einzelne Termine direkt", async () => {
+    const edit = vi.fn();
+    await render(EventDetailPanel, {
+      inputs: { event: event({ isRecurring: false, isOrganizer: true }), canEdit: true },
+      on: { edit },
+    });
+    screen.getByRole("button", { name: "Bearbeiten" }).click();
+    expect(edit).toHaveBeenCalledWith("occurrence");
+  });
+
+  it("fragt bei Serien, was bearbeitet werden soll", async () => {
+    const edit = vi.fn();
+    const { fixture } = await render(EventDetailPanel, {
+      inputs: { event: event({ isOrganizer: true }), canEdit: true },
+      on: { edit },
+    });
+    screen.getByRole("button", { name: "Bearbeiten" }).click();
+    fixture.detectChanges();
+    expect(edit).not.toHaveBeenCalled();
+    expect(screen.getByText("Diesen Termin oder die ganze Serie bearbeiten?")).toBeTruthy();
+    screen.getByRole("button", { name: "Ganze Serie" }).click();
+    expect(edit).toHaveBeenCalledWith("series");
+  });
+
+  it("fragt vor dem Löschen und nennt die Absage an Teilnehmende", async () => {
+    const remove = vi.fn();
+    const { fixture } = await render(EventDetailPanel, {
+      inputs: {
+        event: event({ isRecurring: false, isOrganizer: true, responseStatus: "organizer" }),
+        detail: DETAIL,
+        canEdit: true,
+      },
+      on: { remove },
+    });
+    screen.getByRole("button", { name: "Löschen" }).click();
+    fixture.detectChanges();
+    const step = screen.getByRole("group", { name: "Löschen bestätigen" });
+    expect(step.textContent).toContain("Die Teilnehmenden bekommen eine Absage.");
+    within(step).getByRole("button", { name: "Abbrechen" }).click();
+    fixture.detectChanges();
+    expect(remove).not.toHaveBeenCalled();
+
+    screen.getByRole("button", { name: "Löschen" }).click();
+    fixture.detectChanges();
+    within(screen.getByRole("group", { name: "Löschen bestätigen" }))
+      .getByRole("button", { name: "Löschen" })
+      .click();
+    expect(remove).toHaveBeenCalledWith("occurrence");
+  });
+
+  it("zeigt wartende Änderungen und Fehler der letzten Aktion", async () => {
+    await render(EventDetailPanel, {
+      inputs: {
+        event: event({ isPending: true }),
+        actionError: { kind: "invalid", message: "Nur wer eingeladen hat, kann den Termin ändern." },
+      },
+    });
+    expect(screen.getByRole("status").textContent).toContain("Wird mit Microsoft abgeglichen");
+    expect(screen.getByRole("alert").textContent).toContain("Nur wer eingeladen hat");
   });
 });
 

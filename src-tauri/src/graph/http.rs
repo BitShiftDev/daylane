@@ -15,8 +15,9 @@ use url::Url;
 use super::{Provider, ProviderError, classify_error, json};
 use crate::auth::AccessTokens;
 use crate::model::{
-    Account, Calendar, ComposeKind, DraftContent, Event, MailFolder, Message, MessageBody, Next,
-    Page, RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow, UploadProgress,
+    Account, Calendar, ComposeKind, DraftContent, Event, EventFields, EventResponse, MailFolder,
+    Message, MessageBody, Next, Page, Recurrence, RemoteAttachment, RemoteDraft,
+    RemoteDraftContent, TimeWindow, UploadProgress, ZonedTime,
 };
 
 const PREFER_IMMUTABLE_ID: &str = r#"IdType="ImmutableId""#;
@@ -535,6 +536,95 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         };
         json::parse_events_list_page(&self.get_events(url).await?, calendar_id)
     }
+
+    async fn create_event(
+        &self,
+        calendar_id: &str,
+        fields: &EventFields,
+        recurrence: Option<&Recurrence>,
+        transaction_id: &str,
+    ) -> Result<Event, ProviderError> {
+        let url = api_url(&self.base, &["me", "calendars", calendar_id, "events"]);
+        let payload = json::event_payload(fields, recurrence, Some(transaction_id));
+        let response = self
+            .send_with(Method::POST, url, Some(&payload), &[PREFER_UTC])
+            .await?;
+        json::parse_event(&read_body(response).await?, calendar_id)
+    }
+
+    async fn update_event(
+        &self,
+        event_id: &str,
+        calendar_id: &str,
+        fields: &EventFields,
+    ) -> Result<Option<Event>, ProviderError> {
+        let url = api_url(&self.base, &["me", "events", event_id]);
+        let payload = json::event_payload(fields, None, None);
+        let response = self
+            .send_with(Method::PATCH, url, Some(&payload), &[PREFER_UTC])
+            .await?;
+        unless_missing(read_body(response).await)?
+            .map(|body| json::parse_event(&body, calendar_id))
+            .transpose()
+    }
+
+    async fn delete_event(&self, event_id: &str) -> Result<(), ProviderError> {
+        let url = api_url(&self.base, &["me", "events", event_id]);
+        match self.request(Method::DELETE, url, None).await {
+            Ok(_) | Err(ProviderError::Http { status: 404, .. }) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
+    async fn respond_to_event(
+        &self,
+        event_id: &str,
+        response: EventResponse,
+        comment: Option<&str>,
+        send_response: bool,
+    ) -> Result<bool, ProviderError> {
+        let url = api_url(&self.base, &["me", "events", event_id, response.action()]);
+        let payload = json!({
+            "comment": comment.unwrap_or_default(),
+            "sendResponse": send_response,
+        });
+        match self.request(Method::POST, url, Some(&payload)).await {
+            Ok(_) => Ok(true),
+            Err(ProviderError::Http { status: 404, .. }) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    async fn event_times(
+        &self,
+        event_id: &str,
+        time_zone: &str,
+    ) -> Result<Option<(ZonedTime, ZonedTime)>, ProviderError> {
+        if !is_time_zone_name(time_zone) {
+            return Err(ProviderError::InvalidResponse(format!(
+                "Ungültige Zeitzone: {time_zone}"
+            )));
+        }
+        let mut url = api_url(&self.base, &["me", "events", event_id]);
+        url.query_pairs_mut().append_pair("$select", "start,end");
+        let prefer = format!(r#"outlook.timezone="{time_zone}""#);
+        let response = self
+            .send_with(Method::GET, url, None, &[prefer.as_str()])
+            .await?;
+        unless_missing(read_body(response).await)?
+            .map(|body| json::parse_event_times(&body))
+            .transpose()
+    }
+}
+
+/// Name einer Zeitzone wie `Europe/Berlin` oder `W. Europe Standard Time`;
+/// nichts, was aus der `Prefer`-Angabe ausbrechen könnte.
+pub fn is_time_zone_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '+' | ' ' | '.'))
 }
 
 /// Suchbegriff für `$search`: in Anführungszeichen, ohne eigene

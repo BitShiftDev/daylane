@@ -293,3 +293,174 @@ impl TimeWindow {
         self.start.get(..7).unwrap_or(&self.start)
     }
 }
+
+// ---------- Termine schreiben ----------
+
+/// Ortszeit samt Zeitzone, wie der Anbieter sie für neue oder geänderte
+/// Termine bekommt. Nur so bleiben Serien bei der Zeitumstellung auf ihrer
+/// Uhrzeit. `date_time` ist `YYYY-MM-DDTHH:MM:SS`, `time_zone` ein IANA-Name
+/// wie `Europe/Berlin`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ZonedTime {
+    pub date_time: String,
+    pub time_zone: String,
+}
+
+/// Wiederholung eines neuen Termins, ausgehend von seinem Beginn: täglich,
+/// wöchentlich am selben Wochentag, monatlich am selben Tag, jährlich am
+/// selben Datum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RecurrenceKind {
+    Daily,
+    Weekly,
+    Monthly,
+    Yearly,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Recurrence {
+    pub kind: RecurrenceKind,
+    /// Jeder wievielte Tag, jede wievielte Woche usw.; mindestens 1.
+    pub interval: u32,
+    /// Letzter möglicher Tag `YYYY-MM-DD`; ohne endet die Serie nicht.
+    pub until: Option<String>,
+}
+
+/// Felder eines Termins beim Anlegen oder Ändern. `None` heißt beim Ändern
+/// „unverändert“ und beim Anlegen „Vorgabe des Anbieters“.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventFields {
+    pub subject: Option<String>,
+    pub start: Option<ZonedTime>,
+    pub end: Option<ZonedTime>,
+    pub is_all_day: Option<bool>,
+    /// Leer entfernt den Ort.
+    pub location: Option<String>,
+    pub body_html: Option<String>,
+    /// Teilnehmende mit `kind` `required` oder `optional`; eine Änderung
+    /// verschickt Einladungen bzw. Absagen.
+    pub attendees: Option<Vec<Attendee>>,
+    pub show_as: Option<String>,
+    pub sensitivity: Option<String>,
+    pub is_reminder_on: Option<bool>,
+    pub reminder_minutes: Option<i64>,
+}
+
+impl EventFields {
+    pub fn is_empty(&self) -> bool {
+        *self == EventFields::default()
+    }
+
+    /// Übernimmt die gesetzten Felder von `change`.
+    pub fn merge(&mut self, change: &EventFields) {
+        macro_rules! take {
+            ($($field:ident),*) => {
+                $(if change.$field.is_some() { self.$field = change.$field.clone(); })*
+            };
+        }
+        take!(
+            subject,
+            start,
+            end,
+            is_all_day,
+            location,
+            body_html,
+            attendees,
+            show_as,
+            sensitivity,
+            is_reminder_on,
+            reminder_minutes
+        );
+    }
+}
+
+/// Was eine Änderung an einem Serientermin betrifft.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EditScope {
+    /// Nur dieser Termin bzw. dieses Vorkommen.
+    Occurrence,
+    /// Die ganze Serie.
+    Series,
+}
+
+/// Neue Uhrzeit einer ganzen Serie: Beginn um `start_delta_minutes`
+/// verschoben, Dauer `duration_minutes`. Das Datum der Serie bleibt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeriesTime {
+    pub start_delta_minutes: i64,
+    pub duration_minutes: i64,
+    /// Zeitzone, in der die Uhrzeit gilt (IANA-Name der Oberfläche).
+    pub time_zone: String,
+}
+
+/// Antwort auf eine Einladung.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EventResponse {
+    Accept,
+    TentativelyAccept,
+    Decline,
+}
+
+impl EventResponse {
+    /// Aktion bei Graph (`/events/{id}/accept` usw.).
+    pub fn action(self) -> &'static str {
+        match self {
+            EventResponse::Accept => "accept",
+            EventResponse::TentativelyAccept => "tentativelyAccept",
+            EventResponse::Decline => "decline",
+        }
+    }
+
+    /// Eigener Antwortstatus danach, wie ihn der Anbieter nennt.
+    pub fn status(self) -> &'static str {
+        match self {
+            EventResponse::Accept => "accepted",
+            EventResponse::TentativelyAccept => "tentativelyAccepted",
+            EventResponse::Decline => "declined",
+        }
+    }
+}
+
+/// Eine eigene Änderung an einem Termin, wie sie in der allgemeinen Outbox
+/// (`pending_op`) wartet. Das Ziel (Termin, Vorkommen oder Serie) steht
+/// neben der Änderung, nicht in ihr.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+pub enum EventOp {
+    #[serde(rename_all = "camelCase")]
+    Create {
+        calendar_id: String,
+        fields: EventFields,
+        recurrence: Option<Recurrence>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Update {
+        fields: EventFields,
+        series_time: Option<SeriesTime>,
+    },
+    Delete,
+    #[serde(rename_all = "camelCase")]
+    Respond {
+        response: EventResponse,
+        comment: Option<String>,
+        send_response: bool,
+    },
+}
+
+impl EventOp {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            EventOp::Create { .. } => "create",
+            EventOp::Update { .. } => "update",
+            EventOp::Delete => "delete",
+            EventOp::Respond { .. } => "respond",
+        }
+    }
+}

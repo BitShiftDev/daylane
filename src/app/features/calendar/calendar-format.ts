@@ -76,6 +76,9 @@ export function toCalendarEntry(event: EventSummary, color: string): CalendarEnt
   if (event.showAs === "free") {
     classNames.push("dl-free");
   }
+  if (event.isPending) {
+    classNames.push("dl-saving");
+  }
   const title = event.subject?.trim() || "(Ohne Titel)";
   return {
     id: event.id,

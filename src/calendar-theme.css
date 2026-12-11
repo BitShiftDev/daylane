@@ -42,3 +42,9 @@
 .dl-free {
   opacity: 0.75;
 }
+
+/* Eigene Änderung wartet noch auf den Anbieter. */
+.dl-saving {
+  font-style: italic;
+  opacity: 0.8;
+}

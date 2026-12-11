@@ -272,7 +272,12 @@ pub async fn event_ids_in_calendar(
     calendar_id: &str,
 ) -> sqlx::Result<HashSet<String>> {
     let ids: Vec<String> =
-        sqlx::query_scalar("SELECT id FROM event WHERE account_id = ? AND calendar_id = ?")
+        // Neue Termine, die es beim Anbieter noch nicht gibt, fehlen bei ihm
+        // naturgemäß; ein Vollabgleich darf sie nicht aussortieren.
+        sqlx::query_scalar(
+            "SELECT id FROM event
+             WHERE account_id = ? AND calendar_id = ? AND substr(id, 1, 6) <> 'local:'",
+        )
             .bind(account_id)
             .bind(calendar_id)
             .fetch_all(&mut *conn)
@@ -316,6 +321,91 @@ pub async fn get_event(db: &Db, account_id: &str, event_id: &str) -> sqlx::Resul
     .fetch_optional(db)
     .await?;
     row.as_ref().map(event_from_row).transpose()
+}
+
+/// Löscht einen Termin, gleich in welchem Kalender.
+pub async fn delete_event(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    event_id: &str,
+) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM event WHERE account_id = ? AND id = ?")
+        .bind(account_id)
+        .bind(event_id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// Löscht alle gespeicherten Vorkommen und Ausnahmen einer Serie.
+pub async fn delete_series(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    series_master_id: &str,
+) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM event WHERE account_id = ? AND series_master_id = ?")
+        .bind(account_id)
+        .bind(series_master_id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// Wendet eine Änderung lokal auf alle Vorkommen einer Serie an. Nur die
+/// Felder von `change`, die `Some` sind, ändern sich. Mit `shift` beginnt
+/// jedes Vorkommen um so viele Minuten verschoben und dauert so lange; das
+/// ist eine Näherung, bis der Abgleich die Serie vom Anbieter bringt.
+pub async fn update_series_local(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    series_master_id: &str,
+    change: &Event,
+    shift: Option<(i64, i64)>,
+) -> sqlx::Result<()> {
+    let body = change.body.as_ref();
+    sqlx::query(
+        "UPDATE event SET
+             subject            = COALESCE(?, subject),
+             location           = COALESCE(?, location),
+             body_type          = COALESCE(?, body_type),
+             body_content       = COALESCE(?, body_content),
+             attendees          = COALESCE(?, attendees),
+             show_as            = COALESCE(?, show_as),
+             sensitivity        = COALESCE(?, sensitivity),
+             is_reminder_on     = COALESCE(?, is_reminder_on),
+             reminder_minutes   = COALESCE(?, reminder_minutes),
+             response_status    = COALESCE(?, response_status)
+         WHERE account_id = ? AND series_master_id = ?",
+    )
+    .bind(&change.subject)
+    .bind(&change.location)
+    .bind(body.map(|b| b.content_type.as_str()))
+    .bind(body.map(|b| b.content.as_str()))
+    .bind(to_json(&change.attendees))
+    .bind(&change.show_as)
+    .bind(&change.sensitivity)
+    .bind(change.is_reminder_on)
+    .bind(change.reminder_minutes)
+    .bind(&change.response_status)
+    .bind(account_id)
+    .bind(series_master_id)
+    .execute(&mut *conn)
+    .await?;
+    if let Some((delta, duration)) = shift {
+        sqlx::query(
+            "UPDATE event SET
+                 start_at = strftime('%Y-%m-%dT%H:%M:%SZ', start_at, ?1),
+                 end_at   = strftime('%Y-%m-%dT%H:%M:%SZ', start_at, ?1, ?2)
+             WHERE account_id = ?3 AND series_master_id = ?4 AND start_at IS NOT NULL",
+        )
+        .bind(format!("{delta:+} minutes"))
+        .bind(format!("{duration:+} minutes"))
+        .bind(account_id)
+        .bind(series_master_id)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
 }
 
 fn event_from_row(r: &sqlx::sqlite::SqliteRow) -> sqlx::Result<Event> {

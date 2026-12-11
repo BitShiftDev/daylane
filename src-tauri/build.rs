@@ -33,6 +33,13 @@ fn main() {
             "calendars",
             "calendar_events",
             "event_detail",
+            "create_event",
+            "update_event",
+            "delete_event",
+            "respond_to_event",
+            "calendar_changes",
+            "retry_calendar_change",
+            "discard_calendar_change",
         ]),
     ))
     .expect("Tauri-Build");

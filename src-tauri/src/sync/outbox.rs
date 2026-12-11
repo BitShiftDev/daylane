@@ -459,13 +459,13 @@ async fn resolve_uncertain_send<P: Provider>(
     }
 }
 
-enum Retry {
+pub(super) enum Retry {
     /// Später erneut versuchen; ohne Angabe mit wachsender Wartezeit.
     Later(Option<Duration>),
     Never,
 }
 
-fn classify(error: &ProviderError) -> Retry {
+pub(super) fn classify(error: &ProviderError) -> Retry {
     match error {
         ProviderError::Throttled { retry_after } => Retry::Later(Some(*retry_after)),
         ProviderError::Network(_) | ProviderError::Auth(_) | ProviderError::Reset => {
@@ -478,7 +478,7 @@ fn classify(error: &ProviderError) -> Retry {
     }
 }
 
-fn backoff(attempts: i64) -> Duration {
+pub(super) fn backoff(attempts: i64) -> Duration {
     let factor = 1u32 << attempts.clamp(0, 10);
     FIRST_BACKOFF.saturating_mul(factor).min(MAX_BACKOFF)
 }

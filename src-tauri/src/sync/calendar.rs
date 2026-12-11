@@ -15,6 +15,7 @@ use std::collections::HashSet;
 use sqlx::SqliteConnection;
 
 use super::{SyncError, SyncReport, Target, run, with_retry};
+use crate::civil::civil_from_days;
 use crate::db::{self, Db};
 use crate::graph::{Provider, ProviderError};
 use crate::model::{Calendar, Event, Page, TimeWindow};
@@ -41,21 +42,6 @@ pub fn window_around(unix_seconds: i64) -> TimeWindow {
         start: first(-MONTHS_BACK),
         end: first(MONTHS_AHEAD),
     }
-}
-
-/// Tage seit 1970-01-01 → (Jahr, Monat 1–12, Tag 1–31) im gregorianischen Kalender.
-/// Nach Howard Hinnant, „chrono-Compatible Low-Level Date Algorithms“.
-fn civil_from_days(days: i64) -> (i64, i64, i64) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    (year, month, day)
 }
 
 /// Gleicht die Kalenderliste ab. Kalender, die der Anbieter nicht mehr
@@ -125,6 +111,28 @@ pub async fn sync_events<P: Provider>(
     }
 }
 
+/// Speichert einen Termin vom Anbieter, außer es steht eine eigene Änderung
+/// an ihm oder seiner Serie aus: Die gilt lokal schon und soll nicht vom
+/// älteren Stand des Anbieters überschrieben werden. Nach der Änderung
+/// meldet der Anbieter den Termin ohnehin erneut.
+async fn upsert_unless_pending(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    event: &Event,
+) -> sqlx::Result<()> {
+    if db::event_has_pending_op(
+        conn,
+        account_id,
+        &event.id,
+        event.series_master_id.as_deref(),
+    )
+    .await?
+    {
+        return Ok(());
+    }
+    db::upsert_event(conn, account_id, event).await
+}
+
 struct EventsDelta<'a, P> {
     provider: &'a P,
     account_id: &'a str,
@@ -150,7 +158,7 @@ impl<P: Provider> Target for EventsDelta<'_, P> {
             .await
     }
     async fn upsert(&self, conn: &mut SqliteConnection, item: &Event) -> sqlx::Result<()> {
-        db::upsert_event(conn, self.account_id, item).await
+        upsert_unless_pending(conn, self.account_id, item).await
     }
     async fn remove(&self, conn: &mut SqliteConnection, id: &str) -> sqlx::Result<()> {
         db::delete_event_in_calendar(conn, self.account_id, self.calendar_id, id).await
@@ -186,7 +194,7 @@ impl<P: Provider> Target for EventsList<'_, P> {
             .await
     }
     async fn upsert(&self, conn: &mut SqliteConnection, item: &Event) -> sqlx::Result<()> {
-        db::upsert_event(conn, self.account_id, item).await
+        upsert_unless_pending(conn, self.account_id, item).await
     }
     async fn remove(&self, conn: &mut SqliteConnection, id: &str) -> sqlx::Result<()> {
         db::delete_event_in_calendar(conn, self.account_id, self.calendar_id, id).await
@@ -208,15 +216,6 @@ mod tests {
             days += 1;
         }
         days * 86_400
-    }
-
-    #[test]
-    fn converts_days_to_dates() {
-        assert_eq!(civil_from_days(0), (1970, 1, 1));
-        assert_eq!(civil_from_days(-1), (1969, 12, 31));
-        assert_eq!(civil_from_days(20_798), (2026, 12, 11));
-        // Schalttag
-        assert_eq!(civil_from_days(19_782), (2024, 2, 29));
     }
 
     #[test]

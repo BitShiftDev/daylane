@@ -14,8 +14,10 @@ use crate::model::{Account, BodyType, MailFolder, Message, MessageBody, Recipien
 
 mod calendar;
 mod outbox;
+mod pending;
 pub use calendar::*;
 pub use outbox::*;
+pub use pending::*;
 
 pub type Db = SqlitePool;
 

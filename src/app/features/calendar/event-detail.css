@@ -161,3 +161,68 @@ dd {
   background: var(--error-bg);
   color: var(--error-fg);
 }
+
+.saving {
+  margin: 0;
+  font-size: 0.9em;
+  font-style: italic;
+}
+
+.respond,
+.actions,
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.respond button,
+.actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.respond button.chosen {
+  background: var(--selected-bg);
+  color: var(--selected-fg);
+  border-color: var(--selected-fg);
+}
+
+.step {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.step p {
+  margin: 0;
+}
+
+.step fieldset {
+  display: flex;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.step textarea {
+  font: inherit;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: inherit;
+  resize: vertical;
+}
+
+button.danger {
+  background: var(--error-bg);
+  color: var(--error-fg);
+  border-color: var(--error-fg);
+}

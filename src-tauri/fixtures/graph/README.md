@@ -28,3 +28,7 @@ Vor dem Einchecken persönliche Daten entfernen.
 | `events_resync.json` | Neuabgleich: nur noch der ganztägige Termin |
 | `birthdays_view.json` | Geburtstagskalender über `calendarView` ohne Delta, eine Seite ohne Link |
 | `birthdays_view_empty.json` | Geburtstagskalender ohne Termine im Zeitraum |
+| `events_dst_series.json` | Wöchentliche Serie montags 9 Uhr Berliner Zeit über die Umstellung auf Sommerzeit, Seite 1 von 2: im Winter 08:00Z, im Sommer 07:00Z |
+| `events_dst_series_delta.json` | Seite 2 von 2: Ausnahme (11 Uhr statt 9 Uhr), Termin aus New York in UTC, abgesagtes Vorkommen am Tag der Umstellung |
+| `event_created.json` | Antwort auf das Anlegen eines Termins (`POST /calendars/{id}/events`) in UTC |
+| `event_master_berlin.json` | Serienvorlage mit Beginn und Ende in Berliner Ortszeit (`Prefer: outlook.timezone`) |

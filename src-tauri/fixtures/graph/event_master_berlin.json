@@ -1,0 +1,7 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#users('alex')/events(start,end)/$entity",
+  "@odata.etag": "W/\"DwAAABYAAAD-master\"",
+  "id": "series-jour-fixe",
+  "start": { "dateTime": "2027-03-15T09:00:00.0000000", "timeZone": "Europe/Berlin" },
+  "end": { "dateTime": "2027-03-15T09:30:00.0000000", "timeZone": "Europe/Berlin" }
+}

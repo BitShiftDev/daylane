@@ -1,0 +1,181 @@
+<form
+  [formRoot]="f"
+  (keydown.control.enter)="saveNow($event)"
+  (keydown.escape)="close()"
+  aria-labelledby="event-form-title"
+>
+  <header>
+    <h2 id="event-form-title">{{ heading() }}</h2>
+    <button type="button" class="quiet" (click)="close()">
+      <dl-icon name="close" [size]="18" label="Abbrechen" />
+    </button>
+  </header>
+
+  @if (isSeries()) {
+    <p class="muted note">
+      Die Änderung gilt für alle Termine der Serie. Bei der Zeit lassen sich nur
+      Uhrzeit und Dauer ändern, nicht der Tag.
+    </p>
+  }
+
+  <div class="fields">
+    <label for="event-subject">Titel</label>
+    <input
+      id="event-subject"
+      #subjectField
+      type="text"
+      placeholder="(Ohne Titel)"
+      [formField]="f.subject"
+    />
+
+    @if (isCreate() && calendars().length > 1) {
+      <label for="event-calendar">Kalender</label>
+      <select id="event-calendar" [formField]="f.calendarId">
+        @for (calendar of calendars(); track calendar.id) {
+          <option [value]="calendar.id">{{ calendar.name || "(Ohne Namen)" }}</option>
+        }
+      </select>
+    }
+
+    <span></span>
+    <label class="check">
+      <input type="checkbox" [formField]="f.allDay" />
+      Ganztägig
+    </label>
+
+    <label for="event-start-date">Beginn</label>
+    <div class="when">
+      <input id="event-start-date" type="date" [formField]="f.startDate" />
+      @if (!model().allDay) {
+        <input type="time" aria-label="Uhrzeit Beginn" [formField]="f.startTime" />
+      }
+    </div>
+
+    <label for="event-end-date">Ende</label>
+    <div class="when">
+      <input
+        id="event-end-date"
+        type="date"
+        [formField]="f.endDate"
+        aria-describedby="event-time-error"
+      />
+      @if (!model().allDay) {
+        <input
+          type="time"
+          aria-label="Uhrzeit Ende"
+          [formField]="f.endTime"
+          [attr.aria-invalid]="f.endTime().invalid()"
+          aria-describedby="event-time-error"
+        />
+      }
+    </div>
+    <p id="event-time-error" class="field-error" [hidden]="!f.endTime().invalid()">
+      @for (error of f.endTime().errors(); track error.kind) {
+        {{ error.message }}
+      }
+    </p>
+
+    @if (isCreate()) {
+      <label for="event-repeat">Wiederholung</label>
+      <div class="when">
+        <select id="event-repeat" [formField]="f.repeat">
+          @for (option of repeatOptions(); track option.value) {
+            <option [value]="option.value">{{ option.label }}</option>
+          }
+        </select>
+        @if (model().repeat !== "none") {
+          <label class="inline" for="event-repeat-until">bis</label>
+          <input
+            id="event-repeat-until"
+            type="date"
+            [formField]="f.repeatUntil"
+            [attr.aria-invalid]="f.repeatUntil().invalid()"
+            aria-describedby="event-until-error"
+          />
+        }
+      </div>
+      <p id="event-until-error" class="field-error" [hidden]="!f.repeatUntil().invalid()">
+        @for (error of f.repeatUntil().errors(); track error.kind) {
+          {{ error.message }}
+        }
+      </p>
+    }
+
+    <label for="event-location">Ort</label>
+    <input id="event-location" type="text" [formField]="f.location" />
+
+    <label for="event-required">Teilnehmende</label>
+    <input
+      id="event-required"
+      type="text"
+      autocomplete="off"
+      placeholder="Adressen, durch Komma getrennt"
+      [formField]="f.required"
+      [attr.aria-invalid]="f.required().touched() && f.required().invalid()"
+      aria-describedby="event-required-error"
+    />
+    <p
+      id="event-required-error"
+      class="field-error"
+      [hidden]="!(f.required().touched() && f.required().invalid())"
+    >
+      @for (error of f.required().errors(); track error.kind) {
+        {{ error.message }}
+      }
+    </p>
+
+    <label for="event-optional">Optional</label>
+    <input
+      id="event-optional"
+      type="text"
+      autocomplete="off"
+      [formField]="f.optional"
+      [attr.aria-invalid]="f.optional().touched() && f.optional().invalid()"
+      aria-describedby="event-optional-error"
+    />
+    <p
+      id="event-optional-error"
+      class="field-error"
+      [hidden]="!(f.optional().touched() && f.optional().invalid())"
+    >
+      @for (error of f.optional().errors(); track error.kind) {
+        {{ error.message }}
+      }
+    </p>
+
+    <label for="event-show-as">Anzeigen als</label>
+    <select id="event-show-as" [formField]="f.showAs">
+      @for (option of showAsOptions; track option.value) {
+        <option [value]="option.value">{{ option.label }}</option>
+      }
+    </select>
+
+    <label for="event-reminder">Erinnerung</label>
+    <select id="event-reminder" [formField]="f.reminder">
+      @for (option of reminderOptions(); track option.value) {
+        <option [value]="option.value">{{ option.label }}</option>
+      }
+    </select>
+
+    <span></span>
+    <label class="check">
+      <input type="checkbox" [formField]="f.isPrivate" />
+      Privat
+    </label>
+  </div>
+
+  <app-mail-editor [formField]="f.body" label="Beschreibung" />
+
+  @if (inviteNote(); as note) {
+    <p class="muted note">{{ note }}</p>
+  }
+  @if (saveError(); as error) {
+    <p class="notice error" role="alert">{{ describeError(error) }}</p>
+  }
+
+  <footer>
+    <button type="submit" class="primary" [disabled]="f().submitting()">Speichern</button>
+    <span class="muted hint">Strg+Enter</span>
+    <button type="button" class="quiet" (click)="close()">Abbrechen</button>
+  </footer>
+</form>

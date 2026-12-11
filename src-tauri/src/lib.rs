@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod civil;
 pub mod commands;
 pub mod db;
 pub mod graph;
@@ -62,6 +63,13 @@ pub fn run() {
             commands::calendars,
             commands::calendar_events,
             commands::event_detail,
+            commands::create_event,
+            commands::update_event,
+            commands::delete_event,
+            commands::respond_to_event,
+            commands::calendar_changes,
+            commands::retry_calendar_change,
+            commands::discard_calendar_change,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

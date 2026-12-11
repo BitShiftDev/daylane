@@ -1,0 +1,152 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-height: 0;
+  height: 100%;
+  padding: 0.9rem 1.25rem 1rem;
+  overflow-y: auto;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+header button {
+  display: inline-flex;
+  padding: 0.3rem;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+}
+
+.fields > label {
+  color: var(--muted);
+}
+
+.fields > label.check,
+label.inline {
+  color: inherit;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.fields > input,
+.fields > select {
+  width: 100%;
+}
+
+.when input[type="date"],
+.when select {
+  flex: 1 1 8.5rem;
+}
+
+.when input[type="time"] {
+  flex: 0 1 6.5rem;
+}
+
+input,
+select {
+  font: inherit;
+  min-width: 0;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: inherit;
+}
+
+input[type="checkbox"] {
+  padding: 0;
+}
+
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+input:disabled {
+  color: var(--muted);
+  background: var(--surface);
+}
+
+input[aria-invalid="true"] {
+  border-color: var(--error-fg);
+}
+
+.field-error {
+  grid-column: 2;
+  margin: 0;
+  color: var(--error-fg);
+  font-size: 0.9em;
+}
+
+.field-error[hidden] {
+  display: none;
+}
+
+app-mail-editor {
+  flex: 1;
+  min-height: 9rem;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.note {
+  margin: 0;
+  font-size: 0.9em;
+}
+
+.notice {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+}
+
+.error {
+  background: var(--error-bg);
+  color: var(--error-fg);
+}
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.hint {
+  font-size: 0.85em;
+}

@@ -28,6 +28,7 @@
   font-size: 1.1rem;
 }
 
+.new,
 .sync {
   display: flex;
   align-items: center;
@@ -173,4 +174,8 @@
 .detail {
   width: 22rem;
   border-left: 1px solid var(--line);
+}
+
+app-event-form.detail {
+  width: 26rem;
 }

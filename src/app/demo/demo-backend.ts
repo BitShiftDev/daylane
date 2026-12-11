@@ -2,7 +2,12 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 
 import type { AuthStatus } from "../features/account/account-api";
-import type { CalendarEvents, CalendarSyncSummary } from "../features/calendar/calendar-api";
+import type {
+  CalendarSyncSummary,
+  EditScope,
+  EventInput,
+  EventResponse,
+} from "../features/calendar/calendar-api";
 import {
   readAttachmentPayload,
   type AttachmentItem,
@@ -30,7 +35,8 @@ import {
   DEMO_MESSAGES,
   DEMO_REMOTE_DRAFTS,
 } from "./demo-data";
-import { DEMO_CALENDARS, demoEventDetail, demoEvents } from "./demo-calendar";
+import { DEMO_CALENDARS } from "./demo-calendar";
+import { DemoCalendarBackend } from "./demo-calendar-backend";
 
 /** So lange „sendet“ die Demo eine Mail aus der Outbox. */
 const SEND_DELAY_MS = 2500;
@@ -59,11 +65,13 @@ export class DemoBackend {
   private readonly outbox: (OutboxItem & { mail: OutgoingMail; attachments: number })[] = [];
   private readonly drafts = new Map<string, DemoDraft>();
   private nextId = 1;
+  private readonly calendar: DemoCalendarBackend;
 
   private constructor(variant: string | null) {
     this.signedIn = variant !== "abgemeldet" && variant !== "ohne-client-id";
     this.configured = variant !== "ohne-client-id";
     this.offline = variant === "offline";
+    this.calendar = new DemoCalendarBackend(this.offline);
   }
 
   static install(variant: string | null): DemoBackend {
@@ -141,9 +149,31 @@ export class DemoBackend {
       case "calendars":
         return DEMO_CALENDARS;
       case "calendar_events":
-        return this.calendarEvents(args["start"] as string, args["end"] as string);
+        return this.calendar.calendarEvents(args["start"] as string, args["end"] as string);
       case "event_detail":
-        return demoEventDetail(args["eventId"] as string);
+        return this.calendar.eventDetail(args["eventId"] as string);
+      case "create_event":
+        return this.calendar.createEvent(args["event"] as EventInput);
+      case "update_event":
+        return this.calendar.updateEvent(
+          args["eventId"] as string,
+          args["scope"] as EditScope,
+          args["event"] as EventInput,
+        );
+      case "delete_event":
+        return this.calendar.deleteEvent(args["eventId"] as string, args["scope"] as EditScope);
+      case "respond_to_event":
+        return this.calendar.respondToEvent(
+          args["eventId"] as string,
+          args["scope"] as EditScope,
+          args["response"] as EventResponse,
+        );
+      case "calendar_changes":
+        return this.calendar.calendarChanges();
+      case "retry_calendar_change":
+        return this.calendar.retry(args["id"] as string);
+      case "discard_calendar_change":
+        return this.calendar.discard(args["id"] as string);
       default:
         throw new Error(`Demo kennt das Kommando ${cmd} nicht`);
     }
@@ -165,26 +195,6 @@ export class DemoBackend {
           message: "Demo im Offline-Modus",
         } satisfies CommandError)
       : value;
-  }
-
-  private readonly events = demoEvents();
-
-  /** Termine, die `[start, end)` berühren; Zeitraum des Abgleichs wie im Kern. */
-  private calendarEvents(start: string, end: string): CalendarEvents {
-    const from = new Date(start).getTime();
-    const until = new Date(end).getTime();
-    const now = new Date();
-    const first = (months: number) =>
-      new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + months, 1))
-        .toISOString()
-        .replace(/\.\d{3}Z$/, "Z");
-    return {
-      events: this.events
-        .filter((e) => new Date(e.start).getTime() < until && new Date(e.end).getTime() > from)
-        .sort((a, b) => a.start.localeCompare(b.start)),
-      syncedFrom: first(-3),
-      syncedUntil: first(13),
-    };
   }
 
   private folders(): FolderSummary[] {

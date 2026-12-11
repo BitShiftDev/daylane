@@ -68,6 +68,7 @@ function event(partial: Partial<EventSummary> & Pick<EventSummary, "id" | "subje
     isOnlineMeeting: false,
     isOrganizer: true,
     isPrivate: false,
+    isPending: false,
     ...partial,
   };
 }

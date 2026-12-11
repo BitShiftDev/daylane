@@ -42,6 +42,8 @@ pub struct AppState {
     outbox_lock: Mutex<()>,
     /// Verhindert, dass zwei Kalenderabgleiche gleichzeitig laufen.
     calendar_lock: Mutex<()>,
+    /// Verhindert, dass die allgemeine Outbox doppelt abgearbeitet wird.
+    pending_lock: Mutex<()>,
     /// Wann Kalenderliste und weitere Kalender zuletzt abgeglichen wurden.
     other_calendars_synced: std::sync::Mutex<Option<std::time::Instant>>,
 }
@@ -76,6 +78,7 @@ impl AppState {
             prefetch_lock: Mutex::new(()),
             outbox_lock: Mutex::new(()),
             calendar_lock: Mutex::new(()),
+            pending_lock: Mutex::new(()),
             other_calendars_synced: std::sync::Mutex::new(None),
         })
     }
@@ -275,6 +278,7 @@ pub fn cancel_sign_in(state: State<'_, AppState>) {
 pub async fn sign_out(state: State<'_, AppState>) -> CommandResult<()> {
     let _sync = state.sync_lock.lock().await;
     let _calendar = state.calendar_lock.lock().await;
+    let _pending = state.pending_lock.lock().await;
     let mut current = state.session.write().await;
     if let Some(session) = current.take() {
         session.forget().await?;
@@ -394,7 +398,8 @@ fn spawn_prefetch(app: AppHandle) {
 }
 
 /// Fragt in festen Abständen Posteingang, gesendete Elemente und den
-/// Standardkalender ab (weitere Kalender seltener), solange die App läuft, und
+/// Standardkalender ab (weitere Kalender seltener) und schickt eigene
+/// Änderungen an Terminen, solange die App läuft, und
 /// meldet die Ergebnisse der Oberfläche als Ereignisse. Ohne Anmeldung ruht der Abruf.
 pub async fn auto_sync(app: AppHandle) {
     let mut ticks = tokio::time::interval(AUTO_SYNC_INTERVAL);
@@ -418,11 +423,9 @@ pub async fn auto_sync(app: AppHandle) {
             Err(e) if e.kind == ErrorKind::SignedOut => continue,
             Err(e) => app.emit(MAIL_SYNC_FAILED_EVENT, e),
         };
-        let _ = match state.sync_calendar_now(false).await {
-            Ok(summary) => app.emit(CALENDAR_SYNCED_EVENT, summary),
-            Err(e) if e.kind == ErrorKind::SignedOut => continue,
-            Err(e) => app.emit(CALENDAR_SYNC_FAILED_EVENT, e),
-        };
+        // Eigene Änderungen an Terminen zuerst, damit der Abgleich sie mitbringt.
+        let changed = process_calendar_changes(&app).await;
+        emit_sync(&app, state.sync_calendar_now(false, &changed).await);
     }
 }
 

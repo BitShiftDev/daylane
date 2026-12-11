@@ -39,6 +39,10 @@ Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
   die laufende Woche, darunter eine offene Einladung („Abstimmung
   Projektplan“), eine Absage, einen privaten und einen ganztägigen Termin.
   Die Beispieldaten liegen in `src/app/demo/demo-calendar.ts`.
+- Termine lassen sich anlegen (Knopf oder Zeitraum im Raster aufziehen),
+  ändern, löschen und beantworten; Änderungen stehen kurz als „Wird mit
+  Microsoft abgeglichen …“ da. Einen Termin mit `abgelehnt` im Titel lehnt
+  die Demo beim ersten Versuch ab; mit `?demo=offline` warten Änderungen.
 
 Weitere Zustände über den Parameter `demo`:
 
@@ -162,8 +166,47 @@ den Bereich. Der Kalender zeigt Tag, Woche oder Monat (FullCalendar), links
 einen Monatsüberblick und die Kalender des Kontos zum Ein- und Ausblenden,
 rechts die Details des gewählten Termins: Zeit, Ort, Serie, eigene Antwort,
 Teilnehmende mit ihren Antworten, Räume, Erinnerung, Besprechungslink und
-Beschreibung (abgesichert wie Mail-HTML). Termine anlegen, ändern und auf
-Einladungen antworten folgt.
+Beschreibung (abgesichert wie Mail-HTML).
+
+### Termine schreiben
+
+„Neuer Termin“ oder ein im Raster aufgezogener Zeitraum öffnet rechts das
+Formular: Titel, Kalender, Beginn und Ende (ganztägig oder mit Uhrzeit),
+Wiederholung, Ort, Teilnehmende (erforderlich und optional), Anzeigen als,
+Erinnerung, Privat und Beschreibung (Editor wie bei Mails). Ändert sich der
+Beginn, wandert das Ende mit. Eigene Termine lassen sich bearbeiten und
+löschen; bei Serien fragt die App, ob die Änderung für diesen Termin oder
+die ganze Serie gilt. Auf Einladungen anderer antwortet man mit Zusagen,
+Mit Vorbehalt oder Absagen, mit Kommentar und wahlweise ohne Antwort an den
+Organisator.
+
+- **Zeitzonen:** Beginn und Ende gehen als Ortszeit samt IANA-Zone der App
+  (`Europe/Berlin`) an Graph, damit Serien bei der Zeitumstellung auf ihrer
+  Uhrzeit bleiben. Die UTC-Zeiten für die lokale Kopie rechnet die
+  Oberfläche aus (`src/app/features/calendar/calendar-time.ts`). Eine
+  Uhrzeit, die es am Tag der Umstellung nicht gibt (2:30 Uhr), rückt nach
+  hinten; eine doppelte gilt beim ersten Mal.
+- **Serien:** Ein geändertes Vorkommen wird beim Anbieter zur Ausnahme. Für
+  die ganze Serie lassen sich Titel, Ort, Teilnehmende usw. sowie Uhrzeit
+  und Dauer ändern, nicht der Tag: Der Kern holt Beginn und Ende der
+  Serienvorlage in der Zone der App und verschiebt sie. Vorkommen rechnet
+  die App nicht selbst aus; bis der Abgleich sie bringt, sind lokal alle um
+  dieselbe Zeit verschoben.
+- **Allgemeine Outbox:** Jede Änderung wirkt sofort lokal und wartet in der
+  Tabelle `pending_op`, bis Graph sie angenommen hat
+  (`src-tauri/src/sync/pending.rs`), in der Reihenfolge, in der sie entstand.
+  Neue Termine tragen lokal `local:<ID>`; Graph bekommt die ID als
+  `transactionId`, sodass ein wiederholter Versuch nach verlorener Antwort
+  keinen zweiten Termin anlegt. Ändern vor dem ersten Versuch fließt ins
+  Anlegen ein, Löschen vor dem ersten Versuch braucht gar keinen Aufruf.
+  Solange eine Änderung aussteht, überschreibt der Abgleich den Termin
+  nicht. Offline warten Änderungen wie Mails (30 s bis 30 min, bei `429`
+  laut `Retry-After`); lehnt Graph eine ab, steht sie über dem Kalender mit
+  „Erneut versuchen“ und „Verwerfen“, und spätere Änderungen am selben Termin
+  warten. Verwerfen gleicht den Kalender danach vollständig neu ab.
+- Nur Kalender mit Schreibrecht nehmen neue Termine; Termine anderer lassen
+  sich nur beantworten. Erinnerungen werden gespeichert, aber noch nicht
+  gemeldet (Phase 4).
 
 Abgeglichen wird ein fester Zeitraum: vom Ersten des Monats drei Monate
 zurück bis zum Ende der nächsten zwölf Monate (`src-tauri/src/sync/calendar.rs`).
@@ -225,7 +268,10 @@ npm test -- --watch=false
 Rust: Anmeldung und Graph-Client werden gegen nachgebaute Server (wiremock)
 getestet, Sync und Parser gegen die Testdaten in `src-tauri/fixtures/graph`,
 auch für Kalender (Delta, Neuabgleich, verschobener Zeitraum, Kalender ohne
-Delta).
+Delta) und eigene Änderungen an Terminen (verlorene Antwort, offline,
+Ablehnung, Serien). Feste Testfälle für Sommerzeit, Serienausnahmen und
+fremde Zeitzonen: `events_dst_series*.json` im Rust-Kern,
+`calendar-time.spec.ts` und `event-form-model.spec.ts` in der Oberfläche.
 
 Angular: Vitest mit jsdom und Angular Testing Library, Testdateien als
 `*.spec.ts` neben dem Quelltext. Die Rust-Kommandos und ihre Ereignisse ersetzt

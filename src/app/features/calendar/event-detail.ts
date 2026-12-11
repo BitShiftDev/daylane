@@ -1,9 +1,16 @@
-import { Component, computed, input, output } from "@angular/core";
+import { Component, computed, input, linkedSignal, output, signal } from "@angular/core";
 
 import { CommandError, describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
 import { MailBody } from "../mail/mail-body";
-import { Attendee, CalendarSummary, EventDetail, EventSummary } from "./calendar-api";
+import {
+  Attendee,
+  CalendarSummary,
+  EditScope,
+  EventDetail,
+  EventResponse,
+  EventSummary,
+} from "./calendar-api";
 import {
   calendarColor,
   describeReminder,
@@ -20,7 +27,28 @@ export function initials(name: string | null, address: string | null): string {
   return letters.toUpperCase();
 }
 
-/** Details eines Termins im rechten Bereich der Kalenderansicht. */
+/** Antwort auf eine Einladung, wie der Detailbereich sie meldet. */
+export interface ResponseRequest {
+  scope: EditScope;
+  response: EventResponse;
+  comment: string | null;
+  sendResponse: boolean;
+}
+
+/** Laufender Schritt einer Aktion im Detailbereich. */
+type Step = { kind: "edit" } | { kind: "delete" } | { kind: "respond"; response: EventResponse };
+
+const RESPONSES: { response: EventResponse; status: string; label: string; icon: "check" | "question" | "close" }[] = [
+  { response: "accept", status: "accepted", label: "Zusagen", icon: "check" },
+  { response: "tentativelyAccept", status: "tentativelyAccepted", label: "Mit Vorbehalt", icon: "question" },
+  { response: "decline", status: "declined", label: "Absagen", icon: "close" },
+];
+
+/**
+ * Details eines Termins im rechten Bereich der Kalenderansicht, mit
+ * Bearbeiten und Löschen für eigene Termine und den Antworten auf Einladungen.
+ * Bei Serien fragt jede Aktion, ob sie für diesen Termin oder die ganze Serie gilt.
+ */
 @Component({
   selector: "app-event-detail",
   imports: [Icon, MailBody],
@@ -32,8 +60,98 @@ export class EventDetailPanel {
   readonly calendar = input<CalendarSummary | null>(null);
   readonly detail = input<EventDetail | null>(null);
   readonly detailError = input<CommandError | null>(null);
+  /** Der Termin lässt sich bearbeiten und löschen (eigener Termin, Kalender beschreibbar). */
+  readonly canEdit = input(false);
+  /** Auf die Einladung lässt sich antworten. */
+  readonly canRespond = input(false);
+  /** Fehler der letzten Aktion (löschen, antworten). */
+  readonly actionError = input<CommandError | null>(null);
   readonly closed = output<void>();
   readonly linkOpened = output<string>();
+  readonly edit = output<EditScope>();
+  readonly remove = output<EditScope>();
+  readonly respond = output<ResponseRequest>();
+
+  protected readonly responses = RESPONSES;
+
+  /** Begonnene Aktion; ein anderer Termin bricht sie ab. */
+  protected readonly step = linkedSignal<string, Step | null>({
+    source: () => this.event().id,
+    computation: () => null,
+  });
+  protected readonly comment = signal("");
+  protected readonly sendResponse = signal(true);
+  protected readonly respondScope = signal<EditScope>("occurrence");
+
+  /** Organisator für „Antwort an … senden“. */
+  protected readonly organizerName = computed(() => {
+    const organizer = this.detail()?.organizer;
+    return organizer?.name || organizer?.address || "den Organisator";
+  });
+
+  /** Absage an Teilnehmende beim Löschen einer eigenen Besprechung. */
+  protected readonly deleteNote = computed(() =>
+    this.event().isOrganizer && this.people().length > 0
+      ? "Die Teilnehmenden bekommen eine Absage."
+      : null,
+  );
+
+  protected readonly pendingResponse = computed(() => {
+    const step = this.step();
+    return step?.kind === "respond" ? RESPONSES.find((r) => r.response === step.response)! : null;
+  });
+
+  protected beginEdit(): void {
+    if (this.event().isRecurring) {
+      this.step.set({ kind: "edit" });
+    } else {
+      this.edit.emit("occurrence");
+    }
+  }
+
+  protected beginDelete(): void {
+    this.step.set({ kind: "delete" });
+  }
+
+  protected beginRespond(response: EventResponse): void {
+    this.comment.set("");
+    this.sendResponse.set(this.detail()?.responseRequested ?? true);
+    this.respondScope.set("occurrence");
+    this.step.set({ kind: "respond", response });
+  }
+
+  protected cancel(): void {
+    this.step.set(null);
+  }
+
+  protected chooseEdit(scope: EditScope): void {
+    this.step.set(null);
+    this.edit.emit(scope);
+  }
+
+  protected confirmDelete(scope: EditScope): void {
+    this.step.set(null);
+    this.remove.emit(scope);
+  }
+
+  protected sendRespond(event: Event): void {
+    event.preventDefault();
+    const step = this.step();
+    if (step?.kind !== "respond") {
+      return;
+    }
+    this.step.set(null);
+    this.respond.emit({
+      scope: this.event().isRecurring ? this.respondScope() : "occurrence",
+      response: step.response,
+      comment: this.comment().trim() || null,
+      sendResponse: this.sendResponse(),
+    });
+  }
+
+  protected commentInput(event: Event): void {
+    this.comment.set((event.target as HTMLTextAreaElement).value);
+  }
 
   protected readonly describeError = describeError;
   protected readonly responseLabel = responseLabel;

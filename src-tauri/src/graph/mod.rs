@@ -12,8 +12,9 @@ use std::future::Future;
 use std::time::Duration;
 
 use crate::model::{
-    Calendar, ComposeKind, DraftContent, Event, MailFolder, Message, MessageBody, Page,
-    RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow, UploadProgress,
+    Calendar, ComposeKind, DraftContent, Event, EventFields, EventResponse, MailFolder, Message,
+    MessageBody, Page, Recurrence, RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow,
+    UploadProgress, ZonedTime,
 };
 
 /// Wartezeit bei Drosselung, wenn der Server keine `Retry-After`-Angabe macht.
@@ -196,6 +197,50 @@ pub trait Provider: Sync {
         window: &TimeWindow,
         cursor: Option<&str>,
     ) -> impl Future<Output = Result<Page<Event>, ProviderError>> + Send;
+
+    /// Legt einen Termin (mit `recurrence` eine Serie) im Kalender an und gibt
+    /// ihn zurück, bei Serien die Vorlage. Mit derselben `transaction_id`
+    /// entsteht auch bei einem zweiten Versuch nur ein Termin.
+    fn create_event(
+        &self,
+        calendar_id: &str,
+        fields: &EventFields,
+        recurrence: Option<&Recurrence>,
+        transaction_id: &str,
+    ) -> impl Future<Output = Result<Event, ProviderError>> + Send;
+
+    /// Ändert die gesetzten Felder eines Termins, Vorkommens oder einer Serie
+    /// und gibt den Termin danach zurück. `None`, wenn es ihn nicht mehr gibt.
+    fn update_event(
+        &self,
+        event_id: &str,
+        calendar_id: &str,
+        fields: &EventFields,
+    ) -> impl Future<Output = Result<Option<Event>, ProviderError>> + Send;
+
+    /// Löscht einen Termin, ein Vorkommen oder eine Serie; der Organisator
+    /// sagt damit allen ab. Fehlt der Termin schon, ist das kein Fehler.
+    fn delete_event(
+        &self,
+        event_id: &str,
+    ) -> impl Future<Output = Result<(), ProviderError>> + Send;
+
+    /// Antwortet auf eine Einladung. `false`, wenn es den Termin nicht mehr gibt.
+    fn respond_to_event(
+        &self,
+        event_id: &str,
+        response: EventResponse,
+        comment: Option<&str>,
+        send_response: bool,
+    ) -> impl Future<Output = Result<bool, ProviderError>> + Send;
+
+    /// Beginn und Ende eines Termins (etwa einer Serienvorlage) als Ortszeit
+    /// in `time_zone`. `None`, wenn es ihn nicht mehr gibt.
+    fn event_times(
+        &self,
+        event_id: &str,
+        time_zone: &str,
+    ) -> impl Future<Output = Result<Option<(ZonedTime, ZonedTime)>, ProviderError>> + Send;
 }
 
 /// Dateien unter dieser Größe gehen in einem Aufruf an den Anbieter, größere
