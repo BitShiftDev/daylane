@@ -19,6 +19,16 @@ fn main() {
             "outbox_items",
             "retry_outbox_item",
             "discard_outbox_item",
+            "save_draft",
+            "drafts",
+            "open_draft",
+            "adopt_draft",
+            "add_attachment",
+            "remove_attachment",
+            "message_attachments",
+            "save_attachment",
+            "open_saved_file",
+            "search_messages",
         ]),
     ))
     .expect("Tauri-Build");

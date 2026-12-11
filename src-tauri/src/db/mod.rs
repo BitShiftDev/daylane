@@ -684,21 +684,112 @@ pub async fn store_message_body(
     body: &MessageBody,
 ) -> sqlx::Result<bool> {
     let result = sqlx::query(
-        "INSERT INTO message_body (account_id, message_id, content_type, content)
-         SELECT ?1, ?2, ?3, ?4
+        "INSERT INTO message_body (account_id, message_id, content_type, content, search_text)
+         SELECT ?1, ?2, ?3, ?4, ?5
          WHERE EXISTS (SELECT 1 FROM message WHERE account_id = ?1 AND id = ?2)
          ON CONFLICT (account_id, message_id) DO UPDATE SET
              content_type = excluded.content_type,
              content      = excluded.content,
+             search_text  = excluded.search_text,
              fetched_at   = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
     )
     .bind(account_id)
     .bind(message_id)
     .bind(body.content_type.as_str())
     .bind(&body.content)
+    .bind(search_text(body))
     .execute(db)
     .await?;
     Ok(result.rows_affected() > 0)
+}
+
+/// Reiner Text eines Mailtexts für die Volltextsuche.
+pub fn search_text(body: &MessageBody) -> String {
+    match body.content_type {
+        BodyType::Html => crate::text::html_to_text(&body.content),
+        BodyType::Text => crate::text::collapse_whitespace(&body.content),
+    }
+}
+
+/// Ergänzt den Suchtext für Texte, die vor der Volltextsuche gespeichert
+/// wurden. Gibt die Zahl der ergänzten Texte zurück.
+pub async fn backfill_search_text(db: &Db) -> sqlx::Result<usize> {
+    let mut done = 0;
+    loop {
+        let rows = sqlx::query(
+            "SELECT account_id, message_id, content_type, content FROM message_body
+             WHERE search_text IS NULL LIMIT 100",
+        )
+        .fetch_all(db)
+        .await?;
+        if rows.is_empty() {
+            return Ok(done);
+        }
+        let mut tx = db.begin().await?;
+        for r in &rows {
+            let content_type: String = r.try_get("content_type")?;
+            let body = MessageBody {
+                content_type: BodyType::parse(&content_type).unwrap_or(BodyType::Text),
+                content: r.try_get("content")?,
+            };
+            sqlx::query(
+                "UPDATE message_body SET search_text = ? WHERE account_id = ? AND message_id = ?",
+            )
+            .bind(search_text(&body))
+            .bind(r.try_get::<String, _>("account_id")?)
+            .bind(r.try_get::<String, _>("message_id")?)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        done += rows.len();
+    }
+}
+
+// ---------- Suche ----------
+
+/// Abfrage für die Volltextsuche aus einer Eingabe: Jedes Wort muss
+/// vorkommen, auch als Wortanfang. `None`, wenn nichts zu suchen bleibt.
+pub fn fts_query(input: &str) -> Option<String> {
+    let terms: Vec<String> = input
+        .split_whitespace()
+        .map(|word| word.replace('"', ""))
+        .filter(|word| word.chars().any(char::is_alphanumeric))
+        .map(|word| format!("\"{word}\"*"))
+        .collect();
+    (!terms.is_empty()).then(|| terms.join(" "))
+}
+
+/// Mails, die zur Abfrage `query` (siehe `fts_query`) passen, neueste zuerst.
+pub async fn search_messages(
+    db: &Db,
+    account_id: &str,
+    query: &str,
+    limit: i64,
+) -> sqlx::Result<Vec<Message>> {
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        message_columns!(),
+        " FROM message
+         WHERE account_id = ?
+           AND rowid IN (SELECT rowid FROM message_search WHERE message_search MATCH ?)
+         ORDER BY received_at DESC, id DESC LIMIT ?"
+    ))
+    .bind(account_id)
+    .bind(query)
+    .bind(limit)
+    .fetch_all(db)
+    .await?;
+    rows.iter().map(message_from_row).collect()
+}
+
+/// Speichert Mails, etwa Suchtreffer vom Anbieter, in einer Transaktion.
+pub async fn upsert_messages(db: &Db, account_id: &str, messages: &[Message]) -> sqlx::Result<()> {
+    let mut tx = db.begin().await?;
+    for message in messages {
+        upsert_message(&mut tx, account_id, message).await?;
+    }
+    tx.commit().await
 }
 
 /// Die neuesten Mails eines Ordners, deren Text noch nicht gespeichert ist.
@@ -1015,6 +1106,150 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn fts_query_quotes_every_word_as_prefix() {
+        assert_eq!(
+            fts_query("  anna  Plan "),
+            Some(r#""anna"* "Plan"*"#.into())
+        );
+        assert_eq!(
+            fts_query(r#"a"b OR -x"#),
+            Some(r#""ab"* "OR"* "-x"*"#.into())
+        );
+        assert_eq!(fts_query(" \" - "), None);
+    }
+
+    #[tokio::test]
+    async fn search_finds_subject_sender_recipients_and_stored_text() {
+        let db = with_conversations().await;
+        let mut conn = db.acquire().await.unwrap();
+        let mail = Message {
+            id: "x1".into(),
+            folder_id: "inbox".into(),
+            subject: Some("Angebot Büromöbel".into()),
+            from: Some(Recipient {
+                name: Some("Jörg Krämer".into()),
+                address: Some("joerg@moebel.example".into()),
+            }),
+            to_recipients: Some(vec![Recipient {
+                name: Some("Alex".into()),
+                address: Some("alex@example.org".into()),
+            }]),
+            received_at: Some("2026-12-05T08:00:00Z".into()),
+            ..Message::default()
+        };
+        upsert_message(&mut conn, "acc-1", &mail).await.unwrap();
+        drop(conn);
+        let found = |q: &str| {
+            let db = db.clone();
+            let q = q.to_owned();
+            async move {
+                let query = fts_query(&q).unwrap();
+                ids(&search_messages(&db, "acc-1", &query, 50).await.unwrap())
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            }
+        };
+
+        assert_eq!(found("bueromoebel").await, Vec::<String>::new());
+        assert_eq!(found("büro").await, ["x1"], "Wortanfang");
+        assert_eq!(found("buromobel").await, ["x1"], "ohne Umlaute");
+        assert_eq!(found("joerg").await, ["x1"], "Absenderadresse");
+        assert_eq!(found("Kramer").await, ["x1"], "Absendername ohne Umlaut");
+        assert_eq!(found("alex angebot").await, ["x1"], "Empfänger und Betreff");
+        assert!(found("Tischplatte").await.is_empty());
+
+        store_message_body(
+            &db,
+            "acc-1",
+            "x1",
+            &MessageBody {
+                content_type: BodyType::Html,
+                content: "<p>Die <b>Tischplatte</b> kommt im Januar.</p>".into(),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            found("tischplatte januar").await,
+            ["x1"],
+            "gespeicherter Text"
+        );
+
+        // Eine Änderung aus dem Abgleich behält den Text im Suchindex.
+        let mut conn = db.acquire().await.unwrap();
+        let read = Message {
+            id: "x1".into(),
+            folder_id: "inbox".into(),
+            is_read: Some(true),
+            ..Message::default()
+        };
+        upsert_message(&mut conn, "acc-1", &read).await.unwrap();
+        delete_message_in_folder(&mut conn, "acc-1", "inbox", "a1")
+            .await
+            .unwrap();
+        drop(conn);
+        assert_eq!(found("tischplatte").await, ["x1"]);
+        assert_eq!(
+            found("betreff").await,
+            ["b-trash", "b1", "a3", "a2", "solo"],
+            "gelöschte Mail nicht mehr im Index"
+        );
+    }
+
+    #[tokio::test]
+    async fn removing_account_also_empties_search_index_and_attachments() {
+        let db = with_conversations().await;
+        store_message_body(
+            &db,
+            "acc-1",
+            "a1",
+            &MessageBody {
+                content_type: BodyType::Text,
+                content: "vertraulich".into(),
+            },
+        )
+        .await
+        .unwrap();
+        let draft = crate::model::DraftContent {
+            subject: "Entwurf".into(),
+            to: vec![],
+            cc: vec![],
+            bcc: vec![],
+            body_html: String::new(),
+        };
+        save_draft(
+            &db,
+            "acc-1",
+            "d-1",
+            crate::model::ComposeKind::New,
+            None,
+            &draft,
+        )
+        .await
+        .unwrap();
+        add_attachment(&db, "acc-1", "d-1", "a-1", "x.txt", "text/plain", b"geheim")
+            .await
+            .unwrap();
+        let count = |sql: &'static str| {
+            let db = db.clone();
+            async move {
+                sqlx::query_scalar::<_, i64>(sql)
+                    .fetch_one(&db)
+                    .await
+                    .unwrap()
+            }
+        };
+        assert!(count("SELECT count(*) FROM message_search").await > 0);
+
+        remove_account(&db, "acc-1").await.unwrap();
+
+        assert_eq!(count("SELECT count(*) FROM message_search").await, 0);
+        assert_eq!(count("SELECT count(*) FROM outbox_attachment").await, 0);
+        assert_eq!(count("SELECT count(*) FROM message_body").await, 0);
     }
 
     #[tokio::test]

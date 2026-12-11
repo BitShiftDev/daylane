@@ -12,7 +12,8 @@ use std::future::Future;
 use std::time::Duration;
 
 use crate::model::{
-    ComposeKind, DraftContent, MailFolder, Message, MessageBody, Page, RemoteDraft,
+    ComposeKind, DraftContent, MailFolder, Message, MessageBody, Page, RemoteAttachment,
+    RemoteDraft, RemoteDraftContent, UploadProgress,
 };
 
 /// Wartezeit bei Drosselung, wenn der Server keine `Retry-After`-Angabe macht.
@@ -108,7 +109,81 @@ pub trait Provider: Sync {
         &self,
         message_id: &str,
     ) -> impl Future<Output = Result<(), ProviderError>> + Send;
+
+    /// Betreff, Empfänger und Text eines Entwurfs, etwa um einen in Outlook
+    /// angefangenen weiterzubearbeiten. `None`, wenn es ihn nicht mehr gibt.
+    fn draft_content(
+        &self,
+        message_id: &str,
+    ) -> impl Future<Output = Result<Option<RemoteDraftContent>, ProviderError>> + Send;
+
+    /// Anhänge einer Mail ohne Inhalt. `None`, wenn es die Mail nicht mehr gibt.
+    fn list_attachments(
+        &self,
+        message_id: &str,
+    ) -> impl Future<Output = Result<Option<Vec<RemoteAttachment>>, ProviderError>> + Send;
+
+    /// Inhalt eines Anhangs; bei angehängten Mails im MIME-Format.
+    /// `None`, wenn es Mail oder Anhang nicht mehr gibt.
+    fn attachment_content(
+        &self,
+        message_id: &str,
+        attachment_id: &str,
+    ) -> impl Future<Output = Result<Option<Vec<u8>>, ProviderError>> + Send;
+
+    /// Hängt eine kleine Datei (unter `SMALL_ATTACHMENT_LIMIT`) in einem Aufruf
+    /// an einen Entwurf. Gibt die ID des Anhangs zurück; `None`, wenn es den
+    /// Entwurf nicht mehr gibt.
+    fn add_attachment(
+        &self,
+        draft_id: &str,
+        name: &str,
+        content_type: &str,
+        content: &[u8],
+    ) -> impl Future<Output = Result<Option<String>, ProviderError>> + Send;
+
+    /// Beginnt den Upload einer großen Datei in Teilen und gibt die Adresse
+    /// für die Teile zurück; `None`, wenn es den Entwurf nicht mehr gibt.
+    fn create_upload_session(
+        &self,
+        draft_id: &str,
+        name: &str,
+        content_type: &str,
+        size: u64,
+    ) -> impl Future<Output = Result<Option<String>, ProviderError>> + Send;
+
+    /// Schickt den Teil ab `offset` an die Adresse aus `create_upload_session`.
+    fn upload_chunk(
+        &self,
+        upload_url: &str,
+        offset: u64,
+        total: u64,
+        chunk: &[u8],
+    ) -> impl Future<Output = Result<UploadProgress, ProviderError>> + Send;
+
+    /// Entfernt einen Anhang von einem Entwurf; fehlt er schon, ist das kein Fehler.
+    fn delete_attachment(
+        &self,
+        draft_id: &str,
+        attachment_id: &str,
+    ) -> impl Future<Output = Result<(), ProviderError>> + Send;
+
+    /// Sucht im ganzen Postfach. Die Mails tragen den Ordner, in dem sie liegen.
+    fn search_messages(
+        &self,
+        query: &str,
+    ) -> impl Future<Output = Result<Vec<Message>, ProviderError>> + Send;
 }
+
+/// Dateien unter dieser Größe gehen in einem Aufruf an den Anbieter, größere
+/// in Teilen. Graph nennt 3 MB als Grenze.
+pub const SMALL_ATTACHMENT_LIMIT: u64 = 3_000_000;
+
+/// Größte Datei, die Graph als Anhang annimmt.
+pub const MAX_ATTACHMENT_SIZE: u64 = 150 * 1024 * 1024;
+
+/// Größe der Teile beim Upload; Graph verlangt ein Vielfaches von 320 KiB.
+pub const UPLOAD_CHUNK_SIZE: u64 = 12 * 320 * 1024;
 
 /// Ordnet eine Fehlerantwort von Graph einem `ProviderError` zu.
 ///

@@ -4,6 +4,7 @@ pub mod db;
 pub mod graph;
 pub mod model;
 pub mod sync;
+pub mod text;
 
 use tauri::Manager;
 
@@ -26,6 +27,7 @@ pub fn run() {
                 Ok::<_, Box<dyn std::error::Error>>(commands::AppState::load(db, config_dir).await?)
             })?;
             app.manage(state);
+            tauri::async_runtime::spawn(commands::backfill_search(app.handle().clone()));
             tauri::async_runtime::spawn(commands::auto_sync(app.handle().clone()));
             Ok(())
         })
@@ -46,6 +48,16 @@ pub fn run() {
             commands::outbox_items,
             commands::retry_outbox_item,
             commands::discard_outbox_item,
+            commands::save_draft,
+            commands::drafts,
+            commands::open_draft,
+            commands::adopt_draft,
+            commands::add_attachment,
+            commands::remove_attachment,
+            commands::message_attachments,
+            commands::save_attachment,
+            commands::open_saved_file,
+            commands::search_messages,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

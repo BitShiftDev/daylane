@@ -465,3 +465,177 @@ async fn deleting_missing_message_is_fine() {
         .await;
     client(&server, &["t"]).delete_message("weg").await.unwrap();
 }
+
+#[tokio::test]
+async fn attaches_small_file_as_base64() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1.0/me/messages/draft-1/attachments"))
+        .and(body_json(json::small_attachment_payload(
+            "Notiz.txt",
+            "text/plain",
+            b"Hallo",
+        )))
+        .respond_with(
+            ResponseTemplate::new(201).set_body_json(serde_json::json!({ "id": "att-1" })),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1.0/me/messages/weg/attachments"))
+        .respond_with(not_found())
+        .mount(&server)
+        .await;
+    let graph = client(&server, &["t"]);
+    assert_eq!(
+        graph
+            .add_attachment("draft-1", "Notiz.txt", "text/plain", b"Hallo")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("att-1")
+    );
+    assert_eq!(
+        graph
+            .add_attachment("weg", "Notiz.txt", "text/plain", b"Hallo")
+            .await
+            .unwrap(),
+        None
+    );
+}
+
+#[tokio::test]
+async fn uploads_large_file_in_chunks_without_token() {
+    let server = MockServer::start().await;
+    let upload_url = format!("{}/upload/session-1?token=geheim", server.uri());
+    Mock::given(method("POST"))
+        .and(path(
+            "/v1.0/me/messages/draft-1/attachments/createUploadSession",
+        ))
+        .and(body_json(json::upload_session_payload("Plan.pdf", 10)))
+        .respond_with(
+            ResponseTemplate::new(201)
+                .set_body_json(serde_json::json!({ "uploadUrl": upload_url })),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/upload/session-1"))
+        .and(header("content-range", "bytes 0-5/10"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({ "nextExpectedRanges": ["6-"] })),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/upload/session-1"))
+        .and(header("content-range", "bytes 6-9/10"))
+        .respond_with(ResponseTemplate::new(201).insert_header(
+            "location",
+            "https://outlook.office.com/api/v2.0/Users('u')/Messages('draft-1')/Attachments('AAMk=')",
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let graph = client(&server, &["t"]);
+
+    let url = graph
+        .create_upload_session("draft-1", "Plan.pdf", "application/pdf", 10)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        graph.upload_chunk(&url, 0, 10, b"012345").await.unwrap(),
+        UploadProgress::More { next_offset: 6 }
+    );
+    assert_eq!(
+        graph.upload_chunk(&url, 6, 10, b"6789").await.unwrap(),
+        UploadProgress::Done {
+            attachment_id: Some("AAMk=".into())
+        }
+    );
+
+    let requests = server.received_requests().await.unwrap();
+    for put in requests.iter().filter(|r| r.method.as_str() == "PUT") {
+        assert!(
+            !put.headers.contains_key("authorization"),
+            "Token geht nicht an die Upload-Adresse"
+        );
+    }
+}
+
+#[tokio::test]
+async fn upload_chunk_rejects_unencrypted_address() {
+    let graph = GraphClient::new(
+        http_client(),
+        Url::parse("https://graph.example/v1.0/").unwrap(),
+        Tokens::new(&["t"]),
+    );
+    let err = graph
+        .upload_chunk("http://upload.example/s", 0, 1, b"x")
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ProviderError::InvalidResponse(_)));
+}
+
+#[tokio::test]
+async fn lists_and_downloads_attachments() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/messages/msg-1/attachments"))
+        .and(query_param("$select", "id,name,contentType,size,isInline"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "value": [{
+                "@odata.type": "#microsoft.graph.fileAttachment",
+                "id": "a-1", "name": "Plan.pdf", "contentType": "application/pdf",
+                "size": 1234, "isInline": false
+            }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/messages/msg-1/attachments/a-1/$value"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![0u8, 159, 146, 150]))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/messages/weg/attachments"))
+        .respond_with(not_found())
+        .mount(&server)
+        .await;
+    let graph = client(&server, &["t"]);
+
+    let list = graph.list_attachments("msg-1").await.unwrap().unwrap();
+    assert_eq!(list[0].name, "Plan.pdf");
+    assert_eq!(
+        graph.attachment_content("msg-1", "a-1").await.unwrap(),
+        Some(vec![0u8, 159, 146, 150]),
+        "Bytes unverändert, auch wenn sie kein UTF-8 sind"
+    );
+    assert_eq!(graph.list_attachments("weg").await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn searches_whole_mailbox_with_quoted_term() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/messages"))
+        .and(query_param("$search", "\"Angebot Möbel\""))
+        .and(query_param("$top", "50"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "value": [{ "id": "m-1", "parentFolderId": "archive", "subject": "Angebot Möbel" }]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let found = client(&server, &["t"])
+        .search_messages(" Angebot \"Möbel")
+        .await
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].folder_id, "archive");
+}

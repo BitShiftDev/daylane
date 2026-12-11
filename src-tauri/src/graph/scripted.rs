@@ -12,7 +12,8 @@ use std::sync::Mutex;
 
 use super::{Provider, ProviderError, json};
 use crate::model::{
-    BodyType, ComposeKind, DraftContent, MailFolder, Message, MessageBody, Page, RemoteDraft,
+    AttachmentKind, BodyType, ComposeKind, DraftContent, MailFolder, Message, MessageBody, Page,
+    RemoteAttachment, RemoteDraft, RemoteDraftContent, UploadProgress,
 };
 
 pub enum Step {
@@ -38,6 +39,25 @@ pub struct RemoteMail {
     pub content: Option<DraftContent>,
     pub body_html: String,
     pub is_draft: bool,
+    /// Anhänge als (ID, Name, Inhalt).
+    pub attachments: Vec<(String, String, Vec<u8>)>,
+}
+
+impl RemoteMail {
+    pub fn attachment_names(&self) -> Vec<&str> {
+        self.attachments
+            .iter()
+            .map(|(_, n, _)| n.as_str())
+            .collect()
+    }
+}
+
+/// Ein laufender Upload in Teilen.
+struct Upload {
+    draft_id: String,
+    name: String,
+    size: u64,
+    received: Vec<u8>,
 }
 
 /// Text, mit dem der Anbieter Antworten und Weiterleitungen anlegt.
@@ -55,6 +75,10 @@ pub struct ScriptedProvider {
     bodies: Mutex<HashMap<String, VecDeque<Step>>>,
     /// Standardordner (`inbox` usw.) und ihre IDs; fehlende gibt es nicht.
     roles: Mutex<HashMap<String, String>>,
+    /// Laufende Uploads je Adresse.
+    uploads: Mutex<HashMap<String, Upload>>,
+    /// Antworten auf Suchen, der Reihe nach.
+    searches: Mutex<VecDeque<Result<Vec<Message>, ProviderError>>>,
     /// (Bestand, Cursor) jeder Anfrage in Aufrufreihenfolge.
     pub calls: Mutex<Vec<(String, Option<String>)>>,
 }
@@ -94,8 +118,22 @@ impl ScriptedProvider {
         self
     }
 
+    /// Antwort auf die nächste Suche.
+    pub fn search(&self, result: Result<Vec<Message>, ProviderError>) -> &Self {
+        self.searches.lock().unwrap().push_back(result);
+        self
+    }
+
+    /// Legt eine Mail ins Postfach, etwa einen in Outlook angefangenen Entwurf.
+    pub fn put(&self, id: &str, mail: RemoteMail) -> &Self {
+        self.mailbox.lock().unwrap().insert(id.to_owned(), mail);
+        self
+    }
+
     /// Stört den nächsten Aufruf von `operation` (`create_draft`,
-    /// `find_by_marker`, `update_draft`, `send_draft`, `draft_body`).
+    /// `find_by_marker`, `update_draft`, `send_draft`, `draft_body`,
+    /// `add_attachment`, `create_upload_session`, `upload_chunk`,
+    /// `delete_attachment`, `list_attachments`).
     pub fn fault(&self, operation: &str, fault: Fault) -> &Self {
         self.faults
             .lock()
@@ -270,6 +308,7 @@ impl Provider for ScriptedProvider {
                     content: None,
                     body_html,
                     is_draft: true,
+                    attachments: Vec::new(),
                 },
             );
             id
@@ -334,4 +373,186 @@ impl Provider for ScriptedProvider {
             mailbox.remove(message_id);
         }))
     }
+
+    fn draft_content(
+        &self,
+        message_id: &str,
+    ) -> impl Future<Output = Result<Option<RemoteDraftContent>, ProviderError>> + Send {
+        ready(self.outbox_call("draft_content", |mailbox| {
+            mailbox.get(message_id).map(|m| {
+                let content = m.content.clone().unwrap_or(DraftContent {
+                    subject: String::new(),
+                    to: vec![],
+                    cc: vec![],
+                    bcc: vec![],
+                    body_html: String::new(),
+                });
+                RemoteDraftContent {
+                    subject: Some(content.subject),
+                    to: content.to,
+                    cc: content.cc,
+                    bcc: content.bcc,
+                    body: MessageBody {
+                        content_type: BodyType::Html,
+                        content: m.body_html.clone(),
+                    },
+                    is_draft: m.is_draft,
+                }
+            })
+        }))
+    }
+
+    fn list_attachments(
+        &self,
+        message_id: &str,
+    ) -> impl Future<Output = Result<Option<Vec<RemoteAttachment>>, ProviderError>> + Send {
+        ready(self.outbox_call("list_attachments", |mailbox| {
+            mailbox.get(message_id).map(|m| {
+                m.attachments
+                    .iter()
+                    .map(|(id, name, content)| RemoteAttachment {
+                        id: id.clone(),
+                        name: name.clone(),
+                        content_type: None,
+                        // Wie Graph: etwas mehr als der Inhalt.
+                        size: content.len() as i64 + 200,
+                        is_inline: false,
+                        kind: AttachmentKind::File,
+                    })
+                    .collect()
+            })
+        }))
+    }
+
+    fn attachment_content(
+        &self,
+        message_id: &str,
+        attachment_id: &str,
+    ) -> impl Future<Output = Result<Option<Vec<u8>>, ProviderError>> + Send {
+        ready(self.outbox_call("attachment_content", |mailbox| {
+            mailbox.get(message_id).and_then(|m| {
+                m.attachments
+                    .iter()
+                    .find(|(id, _, _)| id == attachment_id)
+                    .map(|(_, _, content)| content.clone())
+            })
+        }))
+    }
+
+    fn add_attachment(
+        &self,
+        draft_id: &str,
+        name: &str,
+        _content_type: &str,
+        content: &[u8],
+    ) -> impl Future<Output = Result<Option<String>, ProviderError>> + Send {
+        ready(self.outbox_call("add_attachment", |mailbox| {
+            mailbox
+                .get_mut(draft_id)
+                .filter(|m| m.is_draft)
+                .map(|m| attach(m, name, content.to_vec()))
+        }))
+    }
+
+    fn create_upload_session(
+        &self,
+        draft_id: &str,
+        name: &str,
+        _content_type: &str,
+        size: u64,
+    ) -> impl Future<Output = Result<Option<String>, ProviderError>> + Send {
+        let exists = self
+            .mailbox
+            .lock()
+            .unwrap()
+            .get(draft_id)
+            .is_some_and(|m| m.is_draft);
+        ready(self.outbox_call("create_upload_session", |_| {
+            exists.then(|| {
+                let mut uploads = self.uploads.lock().unwrap();
+                let url = format!("https://upload.example/{}", uploads.len() + 1);
+                uploads.insert(
+                    url.clone(),
+                    Upload {
+                        draft_id: draft_id.to_owned(),
+                        name: name.to_owned(),
+                        size,
+                        received: Vec::new(),
+                    },
+                );
+                url
+            })
+        }))
+    }
+
+    fn upload_chunk(
+        &self,
+        upload_url: &str,
+        offset: u64,
+        total: u64,
+        chunk: &[u8],
+    ) -> impl Future<Output = Result<UploadProgress, ProviderError>> + Send {
+        let result = self.outbox_call("upload_chunk", |mailbox| {
+            let mut uploads = self.uploads.lock().unwrap();
+            let Some(upload) = uploads.get_mut(upload_url) else {
+                return Err(ProviderError::Http {
+                    status: 404,
+                    code: "itemNotFound".into(),
+                    message: "Upload-Sitzung abgelaufen".into(),
+                });
+            };
+            assert_eq!(upload.size, total, "Gesamtgröße bleibt gleich");
+            assert_eq!(upload.received.len() as u64, offset, "Teile lückenlos");
+            upload.received.extend_from_slice(chunk);
+            if (upload.received.len() as u64) < upload.size {
+                return Ok(UploadProgress::More {
+                    next_offset: upload.received.len() as u64,
+                });
+            }
+            let upload = uploads.remove(upload_url).expect("eben gefunden");
+            let id = mailbox
+                .get_mut(&upload.draft_id)
+                .map(|m| attach(m, &upload.name, upload.received));
+            Ok(UploadProgress::Done { attachment_id: id })
+        });
+        ready(result.and_then(|r| r))
+    }
+
+    fn delete_attachment(
+        &self,
+        draft_id: &str,
+        attachment_id: &str,
+    ) -> impl Future<Output = Result<(), ProviderError>> + Send {
+        ready(self.outbox_call("delete_attachment", |mailbox| {
+            if let Some(m) = mailbox.get_mut(draft_id) {
+                m.attachments.retain(|(id, _, _)| id != attachment_id);
+            }
+        }))
+    }
+
+    fn search_messages(
+        &self,
+        query: &str,
+    ) -> impl Future<Output = Result<Vec<Message>, ProviderError>> + Send {
+        self.record(format!("search:{query}"), None);
+        ready(
+            self.searches
+                .lock()
+                .unwrap()
+                .pop_front()
+                .expect("keine Suchantwort vorgesehen"),
+        )
+    }
+}
+
+/// Hängt `content` an und gibt die neue ID zurück.
+fn attach(mail: &mut RemoteMail, name: &str, content: Vec<u8>) -> String {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+    let id = format!(
+        "att-{}",
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
+    mail.attachments
+        .push((id.clone(), name.to_owned(), content));
+    id
 }

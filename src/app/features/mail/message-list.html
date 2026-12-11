@@ -1,5 +1,5 @@
 @if (rows().length === 0) {
-  <p class="empty">Keine Mails in diesem Ordner.</p>
+  <p class="empty">{{ emptyText() }}</p>
 } @else {
   <cdk-virtual-scroll-viewport
     [itemSize]="rowHeight"
@@ -20,6 +20,12 @@
         >
           <span class="from">{{ row.from }}</span>
           <span class="meta">
+            @if (row.folder) {
+              <span class="folder">{{ row.folder }}</span>
+            }
+            @if (row.isDraft) {
+              <dl-icon name="draft" [size]="14" label="Entwurf" />
+            }
             @if (row.count) {
               <span class="count">{{ row.count }}<span class="visually-hidden"> Mails</span></span>
             }

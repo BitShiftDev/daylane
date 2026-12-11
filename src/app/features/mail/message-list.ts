@@ -33,6 +33,9 @@ export class MessageList {
   readonly selectedKey = input<string | null>(null);
   /** Bezugszeitpunkt für „heute“; im Test fest vorgegeben. */
   readonly now = input<Date>(new Date());
+  /** Namen der Ordner je ID; gesetzt, zeigt jede Zeile ihren Ordner (Suchtreffer). */
+  readonly folderNames = input<ReadonlyMap<string, string> | null>(null);
+  readonly emptyText = input("Keine Mails in diesem Ordner.");
   /** `key` der angeklickten Zeile. */
   readonly selected = output<string>();
 
@@ -41,6 +44,7 @@ export class MessageList {
 
   protected readonly rows = computed(() => {
     const now = this.now();
+    const folders = this.folderNames();
     return this.entries().map((e) => {
       const m = e.latest;
       const subject = e.messageCount > 1 ? conversationSubject(m.subject) : m.subject;
@@ -53,6 +57,8 @@ export class MessageList {
         from: m.fromName || m.fromAddress || "Unbekannter Absender",
         subject: subject || "(kein Betreff)",
         preview: m.preview ?? "",
+        folder: folders ? (folders.get(m.folderId) ?? null) : null,
+        isDraft: !!e.draft,
         receivedAt: m.receivedAt,
         received: receivedLabel(m.receivedAt, now),
       };

@@ -3,7 +3,8 @@ use std::time::Duration;
 use super::outbox::insert_above_quote;
 use super::*;
 use crate::db::{OutboxEntry, OutboxStatus};
-use crate::graph::scripted::{Fault, ScriptedProvider, server_quote};
+use crate::graph::UPLOAD_CHUNK_SIZE;
+use crate::graph::scripted::{Fault, RemoteMail, ScriptedProvider, server_quote};
 use crate::model::{ComposeKind, DraftContent, Recipient};
 
 const ACCOUNT: &str = "acc-1";
@@ -269,5 +270,370 @@ fn own_text_goes_first_without_body_tag() {
     assert_eq!(
         insert_above_quote("<p>Neu</p>", "<bodyguard>Alt</bodyguard>"),
         "<div><p>Neu</p></div><bodyguard>Alt</bodyguard>"
+    );
+}
+
+// ---------- Entwürfe ----------
+
+async fn save(db: &Db, id: &str, kind: ComposeKind, source: Option<&str>, content: &DraftContent) {
+    db::save_draft(db, ACCOUNT, id, kind, source, content)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn draft_is_stored_at_provider_but_not_sent() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    save(&db, "d-1", ComposeKind::New, None, &content("Angebot")).await;
+
+    let report = process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+
+    assert_eq!(report.drafts_uploaded, 1);
+    assert!(!report.changed(), "Postausgang unverändert");
+    assert!(provider.sent().is_empty());
+    let drafts = provider.drafts();
+    assert_eq!(drafts.len(), 1);
+    assert_eq!(drafts[0].content, Some(content("Angebot")));
+    assert_eq!(drafts[0].marker.as_deref(), Some("d-1"));
+    assert!(
+        db::list_outbox(&db, ACCOUNT).await.unwrap().is_empty(),
+        "nicht im Postausgang"
+    );
+
+    // Ohne Änderung kein zweiter Upload.
+    process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+    assert_eq!(provider.count("update_draft"), 1);
+}
+
+#[tokio::test]
+async fn draft_leaves_out_half_typed_addresses() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    let mut half = content("Angebot");
+    half.cc = vec![Recipient {
+        name: None,
+        address: Some("ben@exa".into()),
+    }];
+    save(&db, "d-1", ComposeKind::New, None, &half).await;
+
+    process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+
+    let uploaded = provider.drafts()[0].content.clone().unwrap();
+    assert_eq!(uploaded.to, content("Angebot").to);
+    assert!(uploaded.cc.is_empty());
+}
+
+#[tokio::test]
+async fn edited_reply_draft_updates_the_same_draft_and_is_sent_from_it() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    save(
+        &db,
+        "d-1",
+        ComposeKind::Reply,
+        Some("msg-1"),
+        &content("AW: Plan"),
+    )
+    .await;
+    process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+
+    let mut edited = content("AW: Plan");
+    edited.body_html = "<p>Hallo Anna, passt.</p>".into();
+    save(&db, "d-1", ComposeKind::Reply, Some("msg-1"), &edited).await;
+    process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+    assert_eq!(provider.count("update_draft"), 2);
+    assert!(provider.drafts()[0].body_html.contains("passt."));
+
+    assert!(db::queue_draft(&db, ACCOUNT, "d-1", &edited).await.unwrap());
+    let report = process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+
+    assert_eq!(report.sent, 1);
+    assert_eq!(provider.count("create_draft"), 1, "derselbe Entwurf");
+    let sent = provider.sent();
+    assert_eq!(
+        sent[0].body_html,
+        "<html><body><div><p>Hallo Anna, passt.</p></div><hr><p>Zitat von msg-1</p></body></html>"
+    );
+    assert!(provider.drafts().is_empty());
+}
+
+#[tokio::test]
+async fn slow_upload_does_not_hide_a_newer_edit() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    save(&db, "d-1", ComposeKind::New, None, &content("Erster Stand")).await;
+    let first = entry(&db, "d-1").await;
+    // Während des Uploads von Stand 1 wird weitergetippt.
+    save(
+        &db,
+        "d-1",
+        ComposeKind::New,
+        None,
+        &content("Zweiter Stand"),
+    )
+    .await;
+    db::set_draft_uploaded(&db, ACCOUNT, "d-1", first.revision, None)
+        .await
+        .unwrap();
+
+    assert_eq!(db::dirty_drafts(&db, ACCOUNT).await.unwrap().len(), 1);
+    process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+    assert_eq!(
+        provider.drafts()[0].content.as_ref().unwrap().subject,
+        "Zweiter Stand"
+    );
+}
+
+#[tokio::test]
+async fn offline_draft_waits_and_is_uploaded_later() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    provider.fault("create_draft", Fault::Fail(network()));
+    save(&db, "d-1", ComposeKind::New, None, &content("Angebot")).await;
+
+    let report = process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+    assert_eq!(report.drafts_uploaded, 0);
+    assert_eq!(db::dirty_drafts(&db, ACCOUNT).await.unwrap().len(), 1);
+
+    assert_eq!(
+        process_outbox(&db, &provider, ACCOUNT)
+            .await
+            .unwrap()
+            .drafts_uploaded,
+        1
+    );
+    assert_eq!(provider.drafts().len(), 1);
+}
+
+#[tokio::test]
+async fn adopted_draft_from_outlook_is_sent_without_new_draft() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    provider.put(
+        "foreign-1",
+        RemoteMail {
+            kind: ComposeKind::New,
+            source_id: None,
+            marker: None,
+            content: None,
+            body_html: "<p>In Outlook angefangen</p>".into(),
+            is_draft: true,
+            attachments: vec![("att-x".into(), "Vertrag.pdf".into(), b"%PDF".to_vec())],
+        },
+    );
+    let mut adopted = content("Vertrag");
+    adopted.body_html = "<p>In Outlook angefangen</p>".into();
+    db::adopt_draft(&db, ACCOUNT, "d-1", "foreign-1", &adopted)
+        .await
+        .unwrap();
+    assert!(
+        db::dirty_drafts(&db, ACCOUNT).await.unwrap().is_empty(),
+        "gilt als hochgeladen"
+    );
+
+    adopted.body_html = "<p>In Daylane fertig</p>".into();
+    assert!(
+        db::queue_draft(&db, ACCOUNT, "d-1", &adopted)
+            .await
+            .unwrap()
+    );
+    process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+
+    assert_eq!(provider.count("create_draft"), 0);
+    let sent = provider.sent();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].body_html, "<p>In Daylane fertig</p>");
+    assert_eq!(
+        sent[0].attachment_names(),
+        ["Vertrag.pdf"],
+        "Anhang aus Outlook bleibt"
+    );
+}
+
+// ---------- Anhänge ----------
+
+async fn attach(db: &Db, outbox_id: &str, id: &str, name: &str, content: &[u8]) {
+    assert!(
+        db::add_attachment(db, ACCOUNT, outbox_id, id, name, "application/pdf", content)
+            .await
+            .unwrap()
+    );
+}
+
+/// Inhalt, der sich über mehrere Teile beim Upload erstreckt.
+fn large_file() -> Vec<u8> {
+    (0..UPLOAD_CHUNK_SIZE * 2 + 1000)
+        .map(|i| (i % 251) as u8)
+        .collect()
+}
+
+#[tokio::test]
+async fn small_and_large_attachments_reach_the_draft_before_sending() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    save(&db, "d-1", ComposeKind::New, None, &content("Unterlagen")).await;
+    attach(&db, "d-1", "a-1", "Notiz.txt", b"klein").await;
+    attach(&db, "d-1", "a-2", "Plan.pdf", &large_file()).await;
+    assert!(
+        db::queue_draft(&db, ACCOUNT, "d-1", &content("Unterlagen"))
+            .await
+            .unwrap()
+    );
+
+    let report = process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+
+    assert_eq!(report.sent, 1);
+    assert_eq!(provider.count("add_attachment"), 1);
+    assert_eq!(provider.count("create_upload_session"), 1);
+    assert_eq!(provider.count("upload_chunk"), 3);
+    let sent = &provider.sent()[0];
+    assert_eq!(sent.attachment_names(), ["Notiz.txt", "Plan.pdf"]);
+    assert_eq!(sent.attachments[0].2, b"klein");
+    assert_eq!(sent.attachments[1].2, large_file());
+    // Mit der Mail verschwinden auch ihre Anhänge aus der Datenbank.
+    assert!(
+        db::outbox_attachments(&db, ACCOUNT, "d-1")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn lost_answer_to_attachment_upload_does_not_attach_twice() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    provider.fault("add_attachment", Fault::LoseResponse);
+    save(&db, "d-1", ComposeKind::New, None, &content("Unterlagen")).await;
+    attach(&db, "d-1", "a-1", "Notiz.txt", b"klein").await;
+    assert!(
+        db::queue_draft(&db, ACCOUNT, "d-1", &content("Unterlagen"))
+            .await
+            .unwrap()
+    );
+
+    assert_eq!(
+        process_outbox(&db, &provider, ACCOUNT)
+            .await
+            .unwrap()
+            .deferred,
+        1
+    );
+    retry_now(&db, "d-1").await;
+    assert_eq!(
+        process_outbox(&db, &provider, ACCOUNT).await.unwrap().sent,
+        1
+    );
+
+    assert_eq!(provider.count("add_attachment"), 1);
+    assert_eq!(provider.sent()[0].attachment_names(), ["Notiz.txt"]);
+}
+
+#[tokio::test]
+async fn failed_chunk_starts_the_upload_again() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    save(&db, "d-1", ComposeKind::New, None, &content("Unterlagen")).await;
+    attach(&db, "d-1", "a-1", "Plan.pdf", &large_file()).await;
+    provider.fault("upload_chunk", Fault::Fail(network()));
+    assert!(
+        db::queue_draft(&db, ACCOUNT, "d-1", &content("Unterlagen"))
+            .await
+            .unwrap()
+    );
+
+    // Erster Teil scheitert: beim nächsten Versuch beginnt der Upload neu.
+    process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+    assert!(provider.drafts()[0].attachments.is_empty());
+    retry_now(&db, "d-1").await;
+    assert_eq!(
+        process_outbox(&db, &provider, ACCOUNT).await.unwrap().sent,
+        1
+    );
+
+    assert_eq!(provider.count("create_upload_session"), 2);
+    assert_eq!(provider.sent()[0].attachments.len(), 1);
+}
+
+#[tokio::test]
+async fn removed_attachment_is_deleted_from_the_draft() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    save(&db, "d-1", ComposeKind::New, None, &content("Unterlagen")).await;
+    attach(&db, "d-1", "a-1", "Alt.pdf", b"alt").await;
+    attach(&db, "d-1", "a-2", "Neu.pdf", b"neu").await;
+    process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+    assert_eq!(provider.drafts()[0].attachments.len(), 2);
+
+    db::remove_attachment(&db, ACCOUNT, "d-1", "a-1")
+        .await
+        .unwrap();
+    process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+
+    assert_eq!(provider.drafts()[0].attachment_names(), ["Neu.pdf"]);
+    let left = db::outbox_attachments(&db, ACCOUNT, "d-1").await.unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].name, "Neu.pdf");
+}
+
+#[tokio::test]
+async fn attachment_not_yet_uploaded_is_simply_dropped() {
+    let db = setup().await;
+    save(&db, "d-1", ComposeKind::New, None, &content("Unterlagen")).await;
+    attach(&db, "d-1", "a-1", "Alt.pdf", b"alt").await;
+
+    db::remove_attachment(&db, ACCOUNT, "d-1", "a-1")
+        .await
+        .unwrap();
+
+    assert!(
+        db::outbox_attachments(&db, ACCOUNT, "d-1")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn attachments_are_uploaded_again_when_the_draft_was_deleted() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    save(&db, "d-1", ComposeKind::New, None, &content("Unterlagen")).await;
+    attach(&db, "d-1", "a-1", "Notiz.txt", b"klein").await;
+    process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+    let first = entry(&db, "d-1").await.remote_draft_id.unwrap();
+    provider.mailbox.lock().unwrap().remove(&first);
+
+    assert!(
+        db::queue_draft(&db, ACCOUNT, "d-1", &content("Unterlagen"))
+            .await
+            .unwrap()
+    );
+    process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+    retry_now(&db, "d-1").await;
+    assert_eq!(
+        process_outbox(&db, &provider, ACCOUNT).await.unwrap().sent,
+        1
+    );
+
+    assert_eq!(provider.sent()[0].attachment_names(), ["Notiz.txt"]);
+    assert_eq!(provider.count("add_attachment"), 2);
+}
+
+#[tokio::test]
+async fn attachments_only_go_to_drafts() {
+    let db = setup().await;
+    queue(&db, "out-1", ComposeKind::New, None).await;
+    assert!(
+        !db::add_attachment(&db, ACCOUNT, "out-1", "a-1", "x", "text/plain", b"x")
+            .await
+            .unwrap(),
+        "schon unterwegs"
+    );
+    assert!(
+        !db::add_attachment(&db, ACCOUNT, "fehlt", "a-1", "x", "text/plain", b"x")
+            .await
+            .unwrap()
     );
 }

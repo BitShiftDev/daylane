@@ -1,6 +1,6 @@
 import { Component, OnInit, computed, inject } from "@angular/core";
 
-import { describeError } from "../../shared/command-error";
+import { CommandError, describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
 import { SessionStore } from "../account/session-store";
 import { ComposeForm } from "./compose-form";
@@ -36,6 +36,28 @@ export class MailShell implements OnInit {
     }
     return error.kind === "notFound" ? "Diese Mail gibt es nicht mehr." : describeError(error);
   });
+
+  /** Ordnernamen je ID, damit Suchtreffer zeigen, wo sie liegen. */
+  protected readonly folderNames = computed(
+    () =>
+      new Map(
+        (this.store.folders.hasValue() ? this.store.folders.value() : []).map((f) => [
+          f.id,
+          f.name,
+        ]),
+      ),
+  );
+
+  protected draftProblem(error: CommandError): string {
+    switch (error.kind) {
+      case "network":
+        return "Der Entwurf liegt nur beim Anbieter und lässt sich offline nicht öffnen.";
+      case "notFound":
+        return "Diesen Entwurf gibt es nicht mehr.";
+      default:
+        return describeError(error);
+    }
+  }
 
   protected composeFor(request: ComposeRequest): void {
     this.compose.openFor(request.kind, request.message, request.detail);

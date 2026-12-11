@@ -1,0 +1,55 @@
+:host {
+  display: block;
+  padding: 0 0.9rem 0.6rem;
+}
+
+ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 100%;
+  padding: 0.2rem 0.3rem 0.2rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 0.9em;
+}
+
+.name {
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+button {
+  display: inline-flex;
+  white-space: nowrap;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.15rem 0.4rem;
+  font-size: 0.95em;
+}
+
+.problem,
+.notice {
+  margin: 0.4rem 0 0;
+  font-size: 0.9em;
+}
+
+.notice {
+  color: var(--error-fg);
+}

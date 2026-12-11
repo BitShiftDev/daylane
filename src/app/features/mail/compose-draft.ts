@@ -1,4 +1,11 @@
-import { ComposeKind, MessageDetail, MessageSummary, Recipient } from "./mail-api";
+import {
+  AttachmentItem,
+  ComposeKind,
+  DraftDetail,
+  MessageDetail,
+  MessageSummary,
+  Recipient,
+} from "./mail-api";
 import { formatRecipients } from "./recipients";
 
 /** Vorbelegung des Verfassen-Formulars. Empfänger als Zeile, wie man sie tippt. */
@@ -6,12 +13,20 @@ export interface ComposeDraft {
   /** Neu je geöffnetem Formular, damit ein neues Formular frisch beginnt. */
   id: number;
   kind: ComposeKind;
-  /** Bezugsmail bei Antworten und Weiterleitungen. */
+  /** Gespeicherter Entwurf, den das Formular weiterbearbeitet; `null` bei einem neuen. */
+  outboxId: string | null;
+  /** Bezugsmail bei Antworten und Weiterleitungen, soweit sie lokal liegt. */
   source: MessageSummary | null;
+  sourceMessageId: string | null;
   to: string;
   cc: string;
   bcc: string;
   subject: string;
+  /** Eigener Text als HTML; leer bei einem neuen Formular. */
+  body: string;
+  attachments: AttachmentItem[];
+  /** Am Entwurf beim Anbieter hängen Dateien, die nur dort liegen. */
+  hasRemoteAttachments: boolean;
 }
 
 /** Vorsilben, wie sie Outlook auf Deutsch setzt. */
@@ -74,7 +89,38 @@ export function replyRecipients(
 let nextId = 1;
 
 export function newDraft(): ComposeDraft {
-  return { id: nextId++, kind: "new", source: null, to: "", cc: "", bcc: "", subject: "" };
+  return {
+    id: nextId++,
+    kind: "new",
+    outboxId: null,
+    source: null,
+    sourceMessageId: null,
+    to: "",
+    cc: "",
+    bcc: "",
+    subject: "",
+    body: "",
+    attachments: [],
+    hasRemoteAttachments: false,
+  };
+}
+
+/** Ein gespeicherter Entwurf zum Weiterbearbeiten. */
+export function draftFromDetail(detail: DraftDetail): ComposeDraft {
+  return {
+    ...newDraft(),
+    kind: detail.kind,
+    outboxId: detail.id,
+    source: detail.source,
+    sourceMessageId: detail.sourceMessageId,
+    to: formatRecipients(detail.to),
+    cc: formatRecipients(detail.cc),
+    bcc: formatRecipients(detail.bcc),
+    subject: detail.subject,
+    body: detail.bodyHtml,
+    attachments: detail.attachments,
+    hasRemoteAttachments: detail.hasRemoteAttachments,
+  };
 }
 
 /** Antwort oder Weiterleitung zu `source`; `detail` liefert die übrigen Empfänger. */
@@ -89,6 +135,7 @@ export function draftFor(
       ...newDraft(),
       kind,
       source,
+      sourceMessageId: source.id,
       subject: forwardSubject(source.subject),
     };
   }
@@ -97,6 +144,7 @@ export function draftFor(
     ...newDraft(),
     kind,
     source,
+    sourceMessageId: source.id,
     to: formatRecipients(to),
     cc: formatRecipients(cc),
     subject: replySubject(source.subject),

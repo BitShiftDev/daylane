@@ -17,6 +17,7 @@ use crate::db::{self, Db};
 use crate::graph::ProviderError;
 use crate::graph::http::GraphClient;
 use crate::model::{Account, ComposeKind, DraftContent, Message, MessageBody, Recipient};
+use crate::sync::outbox::is_plausible_address;
 use crate::sync::{self, SyncError};
 
 const INBOX: &str = "inbox";
@@ -603,6 +604,14 @@ pub async fn message_detail(
     })
 }
 
+mod attachments;
+mod drafts;
+mod search;
+
+pub use attachments::*;
+pub use drafts::*;
+pub use search::*;
+
 // ---------- Outbox ----------
 
 /// Ereignis, wenn sich die Outbox verändert hat (gesendet, verschoben, abgelehnt).
@@ -612,6 +621,9 @@ pub const OUTBOX_CHANGED_EVENT: &str = "outbox-changed";
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OutgoingMail {
+    /// Entwurf, aus dem die Mail entstanden ist; seine Anhänge gehen mit.
+    #[serde(default)]
+    id: Option<String>,
     kind: ComposeKind,
     /// Bezugsmail bei Antworten und Weiterleitungen.
     source_message_id: Option<String>,
@@ -642,26 +654,6 @@ impl OutgoingMail {
             (ComposeKind::New, _) | (_, Some(_)) => Ok(()),
             _ => invalid("Antworten und Weiterleitungen brauchen eine Bezugsmail."),
         }
-    }
-}
-
-/// Nur eine grobe Prüfung; ob es die Adresse gibt, weiß erst der Anbieter.
-fn is_plausible_address(address: Option<&str>) -> bool {
-    let Some(address) = address else {
-        return false;
-    };
-    match address.split_once('@') {
-        Some((local, domain)) => {
-            !local.is_empty()
-                && domain.contains('.')
-                && !domain.starts_with('.')
-                && !domain.ends_with('.')
-                && !address
-                    .chars()
-                    .any(|c| c.is_whitespace() || c == '<' || c == '>')
-                && !domain.contains('@')
-        }
-        None => false,
     }
 }
 
@@ -696,7 +688,7 @@ impl From<db::OutboxEntry> for OutboxItem {
             subject: e.content.subject,
             to: e.content.to,
             status: match e.status {
-                db::OutboxStatus::Queued => OutboxItemStatus::Queued,
+                db::OutboxStatus::Queued | db::OutboxStatus::Draft => OutboxItemStatus::Queued,
                 db::OutboxStatus::Failed => OutboxItemStatus::Failed,
             },
             attempts: e.attempts,
@@ -744,7 +736,6 @@ pub async fn queue_mail(
     mail.validate()?;
     let session = state.session().await?;
     let account_id = session.account_id();
-    let id = auth::pkce::random_token();
     let content = DraftContent {
         subject: mail.subject.trim().to_owned(),
         to: mail.to,
@@ -752,15 +743,27 @@ pub async fn queue_mail(
         bcc: mail.bcc,
         body_html: mail.body_html,
     };
-    db::insert_outbox(
-        &state.db,
-        account_id,
-        &id,
-        mail.kind,
-        mail.source_message_id.as_deref(),
-        &content,
-    )
-    .await?;
+    let from_draft = match &mail.id {
+        Some(id) => db::queue_draft(&state.db, account_id, id, &content).await?,
+        None => false,
+    };
+    let id = match (from_draft, mail.id) {
+        (true, Some(id)) => id,
+        // Ohne (noch vorhandenen) Entwurf entsteht die Mail neu.
+        _ => {
+            let id = auth::pkce::random_token();
+            db::insert_outbox(
+                &state.db,
+                account_id,
+                &id,
+                mail.kind,
+                mail.source_message_id.as_deref(),
+                &content,
+            )
+            .await?;
+            id
+        }
+    };
     let entry = db::get_outbox(&state.db, account_id, &id)
         .await?
         .ok_or_else(|| CommandError::new(ErrorKind::Other, "Outbox-Eintrag fehlt"))?;
@@ -794,8 +797,9 @@ pub async fn retry_outbox_item(
     Ok(())
 }
 
-/// Nimmt eine Mail aus der Outbox. Ihr Entwurf beim Anbieter wird gelöscht,
-/// solange noch nicht gesendet wurde; offline bleibt er im Entwurfsordner.
+/// Nimmt eine Mail oder einen Entwurf aus der Outbox. Der Entwurf beim
+/// Anbieter wird gelöscht, solange noch nicht gesendet wurde; offline bleibt
+/// er im Entwurfsordner.
 #[tauri::command]
 pub async fn discard_outbox_item(state: State<'_, AppState>, id: String) -> CommandResult<()> {
     let _outbox = state.outbox_lock.lock().await;
@@ -812,6 +816,12 @@ pub async fn discard_outbox_item(state: State<'_, AppState>, id: String) -> Comm
         let _ = state.graph(&session).delete_message(draft_id).await;
     }
     db::delete_outbox(&state.db, account_id, &id).await?;
+    if entry.status == db::OutboxStatus::Draft
+        && let Some(draft_id) = entry.remote_draft_id.as_deref()
+    {
+        // Sonst stünde der Entwurf bis zum nächsten Abgleich noch im Ordner.
+        db::delete_message(&state.db, account_id, draft_id).await?;
+    }
     Ok(())
 }
 
@@ -846,6 +856,7 @@ mod tests {
 
     fn mail(kind: ComposeKind, to: &[&str]) -> OutgoingMail {
         OutgoingMail {
+            id: None,
             kind,
             source_message_id: None,
             subject: "Hallo".into(),

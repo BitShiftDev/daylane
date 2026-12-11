@@ -47,6 +47,12 @@ export class MockCommands {
     return this;
   }
 
+  /** Kommando antwortet je nach Argumenten. */
+  handles(cmd: string, handler: Handler): this {
+    this.handlers.set(cmd, handler);
+    return this;
+  }
+
   /** Kommando schlägt mit `error` fehl, wie ein `Err` aus Rust. */
   fails(cmd: string, error: CommandError): this {
     this.handlers.set(cmd, () => Promise.reject(error));

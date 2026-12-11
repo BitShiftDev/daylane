@@ -8,9 +8,12 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use super::ProviderError;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
+
 use crate::model::{
-    BodyType, Change, DraftContent, MailFolder, Message, MessageBody, Next, Page, Recipient,
-    RemoteDraft,
+    AttachmentKind, BodyType, Change, DraftContent, MailFolder, Message, MessageBody, Next, Page,
+    Recipient, RemoteAttachment, RemoteDraft, RemoteDraftContent, UploadProgress,
 };
 
 #[derive(Deserialize)]
@@ -38,6 +41,7 @@ struct GraphMailFolder {
 #[serde(rename_all = "camelCase")]
 struct GraphMessage {
     id: String,
+    parent_folder_id: Option<String>,
     conversation_id: Option<String>,
     internet_message_id: Option<String>,
     subject: Option<String>,
@@ -127,9 +131,31 @@ pub fn parse_mail_folders_page(body: &str) -> Result<Page<MailFolder>, ProviderE
 /// `folder_id` ist der Ordner, dessen Delta abgefragt wurde. Er gilt statt
 /// `parentFolderId`, weil eine Seite nur Mails dieses Ordners beschreibt.
 pub fn parse_messages_page(body: &str, folder_id: &str) -> Result<Page<Message>, ProviderError> {
-    parse_page(body, |m: GraphMessage| Message {
+    parse_page(body, |m: GraphMessage| message(m, folder_id.to_owned()))
+}
+
+/// Treffer einer Suche im ganzen Postfach; jede Mail trägt ihren Ordner.
+/// Treffer ohne Ordner werden übergangen.
+pub fn parse_search_results(body: &str) -> Result<Vec<Message>, ProviderError> {
+    #[derive(Deserialize)]
+    struct List {
+        value: Vec<GraphMessage>,
+    }
+    let list: List = serde_json::from_str(body).map_err(invalid)?;
+    Ok(list
+        .value
+        .into_iter()
+        .filter_map(|m| {
+            let folder_id = m.parent_folder_id.clone()?;
+            Some(message(m, folder_id))
+        })
+        .collect())
+}
+
+fn message(m: GraphMessage, folder_id: String) -> Message {
+    Message {
         id: m.id,
-        folder_id: folder_id.to_owned(),
+        folder_id,
         conversation_id: m.conversation_id,
         internet_message_id: m.internet_message_id,
         subject: m.subject,
@@ -145,22 +171,176 @@ pub fn parse_messages_page(body: &str, folder_id: &str) -> Result<Page<Message>,
         importance: m.importance,
         flag_status: m.flag.and_then(|f| f.flag_status),
         categories: m.categories,
-    })
+    }
 }
 
 /// Liest den Text aus `{"body": {"contentType": "html", "content": "…"}}`.
 pub fn parse_message_body(body: &str) -> Result<MessageBody, ProviderError> {
     let envelope: GraphBodyEnvelope = serde_json::from_str(body).map_err(invalid)?;
-    let content_type = BodyType::parse(&envelope.body.content_type).ok_or_else(|| {
-        ProviderError::InvalidResponse(format!(
-            "Unbekanntes Textformat: {}",
-            envelope.body.content_type
-        ))
+    message_body(envelope.body)
+}
+
+fn message_body(body: GraphBody) -> Result<MessageBody, ProviderError> {
+    let content_type = BodyType::parse(&body.content_type).ok_or_else(|| {
+        ProviderError::InvalidResponse(format!("Unbekanntes Textformat: {}", body.content_type))
     })?;
     Ok(MessageBody {
         content_type,
-        content: envelope.body.content,
+        content: body.content,
     })
+}
+
+/// Betreff, Empfänger und Text eines Entwurfs.
+pub fn parse_draft_content(body: &str) -> Result<RemoteDraftContent, ProviderError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Draft {
+        subject: Option<String>,
+        #[serde(default)]
+        to_recipients: Vec<GraphRecipient>,
+        #[serde(default)]
+        cc_recipients: Vec<GraphRecipient>,
+        #[serde(default)]
+        bcc_recipients: Vec<GraphRecipient>,
+        body: GraphBody,
+        #[serde(default)]
+        is_draft: bool,
+    }
+    let draft: Draft = serde_json::from_str(body).map_err(invalid)?;
+    let list = |l: Vec<GraphRecipient>| l.into_iter().map(Recipient::from).collect();
+    Ok(RemoteDraftContent {
+        subject: draft.subject,
+        to: list(draft.to_recipients),
+        cc: list(draft.cc_recipients),
+        bcc: list(draft.bcc_recipients),
+        body: message_body(draft.body)?,
+        is_draft: draft.is_draft,
+    })
+}
+
+/// Anhänge aus `{"value": [{"@odata.type": "#microsoft.graph.fileAttachment", …}]}`.
+pub fn parse_attachments(body: &str) -> Result<Vec<RemoteAttachment>, ProviderError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Raw {
+        #[serde(rename = "@odata.type", default)]
+        odata_type: String,
+        id: String,
+        name: Option<String>,
+        content_type: Option<String>,
+        #[serde(default)]
+        size: i64,
+        #[serde(default)]
+        is_inline: bool,
+    }
+    #[derive(Deserialize)]
+    struct List {
+        value: Vec<Raw>,
+    }
+    let list: List = serde_json::from_str(body).map_err(invalid)?;
+    Ok(list
+        .value
+        .into_iter()
+        .map(|a| RemoteAttachment {
+            kind: match a.odata_type.as_str() {
+                "#microsoft.graph.itemAttachment" => AttachmentKind::Item,
+                "#microsoft.graph.referenceAttachment" => AttachmentKind::Reference,
+                _ => AttachmentKind::File,
+            },
+            id: a.id,
+            name: a
+                .name
+                .filter(|n| !n.trim().is_empty())
+                .unwrap_or_else(|| "Anhang".into()),
+            content_type: a.content_type.filter(|t| !t.is_empty()),
+            size: a.size,
+            is_inline: a.is_inline,
+        })
+        .collect())
+}
+
+/// Inhalt für eine kleine Datei als Anhang, Base64-kodiert.
+pub fn small_attachment_payload(
+    name: &str,
+    content_type: &str,
+    content: &[u8],
+) -> serde_json::Value {
+    serde_json::json!({
+        "@odata.type": "#microsoft.graph.fileAttachment",
+        "name": name,
+        "contentType": content_type,
+        "contentBytes": BASE64.encode(content),
+    })
+}
+
+/// Inhalt für den Beginn eines Uploads in Teilen.
+pub fn upload_session_payload(name: &str, size: u64) -> serde_json::Value {
+    serde_json::json!({
+        "AttachmentItem": {
+            "attachmentType": "file",
+            "name": name,
+            "size": size,
+        }
+    })
+}
+
+/// Adresse für die Teile aus der Antwort auf `createUploadSession`.
+pub fn parse_upload_url(body: &str) -> Result<String, ProviderError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Session {
+        upload_url: String,
+    }
+    serde_json::from_str::<Session>(body)
+        .map(|s| s.upload_url)
+        .map_err(invalid)
+}
+
+/// Nächster erwarteter Teil aus `{"nextExpectedRanges": ["327680-"]}`.
+pub fn parse_next_offset(body: &str) -> Result<u64, ProviderError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Progress {
+        #[serde(default)]
+        next_expected_ranges: Vec<String>,
+    }
+    let progress: Progress = serde_json::from_str(body).map_err(invalid)?;
+    progress
+        .next_expected_ranges
+        .first()
+        .and_then(|range| range.split('-').next())
+        .and_then(|start| start.trim().parse().ok())
+        .ok_or_else(|| ProviderError::InvalidResponse("Upload ohne nächsten Bereich".into()))
+}
+
+/// ID des Anhangs aus dem `Location`-Header am Ende eines Uploads,
+/// etwa `…/Messages('m')/Attachments('AAMk=')`.
+pub fn attachment_id_from_location(location: &str) -> Option<String> {
+    let start = location.rfind("Attachments('")? + "Attachments('".len();
+    let end = location[start..].find("')")? + start;
+    let id = &location[start..end];
+    (!id.is_empty()).then(|| id.replace("''", "'"))
+}
+
+/// Fortschritt eines Uploads: 200/202 mit nächstem Bereich, 201 am Ende.
+pub fn upload_progress(
+    status: u16,
+    location: Option<&str>,
+    body: &str,
+) -> Result<UploadProgress, ProviderError> {
+    if status == 201 {
+        return Ok(UploadProgress::Done {
+            attachment_id: location.and_then(attachment_id_from_location),
+        });
+    }
+    // Manche Server melden das Ende mit 200 und ohne nächsten Bereich.
+    match parse_next_offset(body) {
+        Ok(next_offset) => Ok(UploadProgress::More { next_offset }),
+        Err(_) if status == 200 => Ok(UploadProgress::Done {
+            attachment_id: None,
+        }),
+        Err(e) => Err(e),
+    }
 }
 
 /// Liest die Treffer einer Suche nach markierten Entwürfen.
@@ -367,6 +547,106 @@ mod tests {
                 "singleValueExtendedProperties": [{ "id": "x", "value": "m" }],
             })
         );
+    }
+
+    #[test]
+    fn search_results_carry_their_folder() {
+        let found = parse_search_results(
+            r#"{"value":[
+                {"id":"m-1","parentFolderId":"f-archive","subject":"Plan"},
+                {"id":"m-2","subject":"ohne Ordner"}
+            ]}"#,
+        )
+        .unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            (found[0].id.as_str(), found[0].folder_id.as_str()),
+            ("m-1", "f-archive")
+        );
+        assert_eq!(found[0].subject.as_deref(), Some("Plan"));
+    }
+
+    #[test]
+    fn parses_attachment_kinds() {
+        let list = parse_attachments(
+            r##"{"value":[
+                {"@odata.type":"#microsoft.graph.fileAttachment","id":"a-1","name":"Plan.pdf",
+                 "contentType":"application/pdf","size":1200,"isInline":false},
+                {"@odata.type":"#microsoft.graph.itemAttachment","id":"a-2","name":"Weitergeleitet",
+                 "contentType":null,"size":5000,"isInline":false},
+                {"@odata.type":"#microsoft.graph.referenceAttachment","id":"a-3","name":"",
+                 "size":0,"isInline":false},
+                {"@odata.type":"#microsoft.graph.fileAttachment","id":"a-4","name":"logo.png",
+                 "contentType":"image/png","size":300,"isInline":true}
+            ]}"##,
+        )
+        .unwrap();
+        let kinds: Vec<_> = list
+            .iter()
+            .map(|a| (a.id.as_str(), a.kind, a.is_inline))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                ("a-1", AttachmentKind::File, false),
+                ("a-2", AttachmentKind::Item, false),
+                ("a-3", AttachmentKind::Reference, false),
+                ("a-4", AttachmentKind::File, true),
+            ]
+        );
+        assert_eq!(list[2].name, "Anhang", "leerer Name bekommt einen Ersatz");
+        assert_eq!(list[1].content_type, None);
+    }
+
+    #[test]
+    fn small_attachment_is_base64() {
+        let payload = small_attachment_payload("a.txt", "text/plain", b"Hallo");
+        assert_eq!(payload["contentBytes"], "SGFsbG8=");
+        assert_eq!(payload["@odata.type"], "#microsoft.graph.fileAttachment");
+    }
+
+    #[test]
+    fn upload_progress_reads_next_range_and_end() {
+        assert_eq!(
+            upload_progress(200, None, r#"{"nextExpectedRanges":["3932160-"]}"#).unwrap(),
+            UploadProgress::More {
+                next_offset: 3_932_160
+            }
+        );
+        assert_eq!(
+            upload_progress(
+                201,
+                Some("https://outlook.office.com/api/v2.0/Users('u')/Messages('m')/Attachments('AAMk=')"),
+                ""
+            )
+            .unwrap(),
+            UploadProgress::Done {
+                attachment_id: Some("AAMk=".into())
+            }
+        );
+        assert_eq!(
+            upload_progress(201, None, "").unwrap(),
+            UploadProgress::Done {
+                attachment_id: None
+            }
+        );
+    }
+
+    #[test]
+    fn parses_foreign_draft() {
+        let draft = parse_draft_content(
+            r#"{"subject":"Angebot","isDraft":true,
+                "toRecipients":[{"emailAddress":{"name":"Anna","address":"anna@example.org"}}],
+                "bccRecipients":[{"emailAddress":{"address":"ben@example.org"}}],
+                "body":{"contentType":"html","content":"<p>Hallo</p>"}}"#,
+        )
+        .unwrap();
+        assert_eq!(draft.subject.as_deref(), Some("Angebot"));
+        assert_eq!(draft.to.len(), 1);
+        assert!(draft.cc.is_empty());
+        assert_eq!(draft.bcc[0].address.as_deref(), Some("ben@example.org"));
+        assert_eq!(draft.body.content, "<p>Hallo</p>");
+        assert!(draft.is_draft);
     }
 
     #[test]

@@ -56,22 +56,56 @@
 </aside>
 
 <section class="list" aria-labelledby="folder-title">
+  <div class="search" role="search">
+    <dl-icon name="search" [size]="16" />
+    <input
+      #searchField
+      type="search"
+      placeholder="Mails durchsuchen"
+      aria-label="Mails durchsuchen"
+      [value]="store.searchText()"
+      (input)="store.search(searchField.value)"
+      (keydown.escape)="store.clearSearch()"
+    />
+    @if (store.searchText()) {
+      <button type="button" class="quiet" (click)="store.clearSearch()">
+        <dl-icon name="close" [size]="16" label="Suche beenden" />
+      </button>
+    }
+  </div>
   <header>
-    <h2 id="folder-title">{{ store.selectedFolder()?.name ?? "Mail" }}</h2>
-    <button
-      type="button"
-      class="quiet group-toggle"
-      title="Nach Konversation gruppieren"
-      [attr.aria-pressed]="store.threaded()"
-      (click)="store.setThreaded(!store.threaded())"
-    >
-      <dl-icon name="conversation" [size]="18" label="Nach Konversation gruppieren" />
-    </button>
-    @if (store.lastSync(); as sync) {
-      <span class="muted sync-status" role="status">
-        {{ sync.messagesChanged }} Änderungen an Mails,
-        {{ sync.foldersChanged }} an Ordnern
-      </span>
+    @if (store.searching()) {
+      <h2 id="folder-title">Suche: „{{ store.query() }}“</h2>
+      @if (store.searchStatus(); as search) {
+        <span class="muted sync-status" role="status">
+          @if (!search.done) {
+            Lokale Treffer; suche auch beim Anbieter …
+          } @else if (search.serverError) {
+            Nur lokal gesucht: {{ describeError(search.serverError) }}
+          } @else {
+            {{ store.listEntries()?.length ?? 0 }} Treffer in allen Ordnern
+          }
+        </span>
+      }
+    } @else {
+      <h2 id="folder-title">{{ store.selectedFolder()?.name ?? "Mail" }}</h2>
+      @if (!store.inDrafts()) {
+        <button
+          type="button"
+          class="quiet group-toggle"
+          title="Nach Konversation gruppieren"
+          [attr.aria-pressed]="store.threaded()"
+          (click)="store.setThreaded(!store.threaded())"
+        >
+          <dl-icon name="conversation" [size]="18" label="Nach Konversation gruppieren" />
+        </button>
+      }
+      @if (store.lastSync(); as sync) {
+        <span class="muted sync-status" role="status">
+          {{ sync.messagesChanged }} Änderungen an Mails,
+          {{ sync.foldersChanged }} an Ordnern
+        </span>
+      }
     }
   </header>
 
@@ -91,14 +125,25 @@
     </div>
   }
 
+  @if (compose.openError(); as error) {
+    <div class="notice error" role="alert">
+      <p>{{ draftProblem(error) }}</p>
+      <button type="button" class="quiet" (click)="compose.dismissOpenError()">
+        <dl-icon name="close" [size]="16" label="Meldung schließen" />
+      </button>
+    </div>
+  }
+
   <div class="messages">
-    @if (store.entries.hasValue()) {
+    @if (store.listEntries(); as entries) {
       <app-message-list
-        [entries]="store.entries.value()"
+        [entries]="entries"
         [selectedKey]="store.selectedKey()"
+        [folderNames]="store.searching() ? folderNames() : null"
+        [emptyText]="store.searching() ? 'Keine Treffer.' : 'Keine Mails in diesem Ordner.'"
         (selected)="store.selectEntry($event)"
       />
-    } @else if (store.entries.error()) {
+    } @else if (!store.searching() && store.entries.error()) {
       <p class="muted pad">Mails konnten nicht gelesen werden.</p>
     }
   </div>
@@ -116,7 +161,7 @@
   } @else if (store.threadMessages(); as messages) {
     <app-conversation-view
       [messages]="messages"
-      [folderId]="store.selectedFolderId()"
+      [folderId]="store.threadFolderId()"
       [folders]="store.folders.hasValue() ? store.folders.value() : []"
       (linkOpened)="store.openLink($event)"
       (composed)="composeFor($event)"
