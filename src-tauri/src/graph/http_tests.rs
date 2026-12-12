@@ -1078,3 +1078,184 @@ async fn reads_series_times_in_local_zone() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn syncs_contact_folders_and_contacts_end_to_end() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/contactFolders"))
+        .and(query_param("$select", CONTACT_FOLDER_FIELDS))
+        .respond_with(fixture(&server, "contact_folders"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/contacts"))
+        .and(query_param("$top", "1"))
+        .and(query_param("$select", "parentFolderId"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "value": [{ "id": "ct-jana", "parentFolderId": "cf-default" }]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/contactFolders/cf-default/contacts/delta"))
+        .and(query_param("$select", CONTACT_FIELDS))
+        .respond_with(fixture(&server, "contacts_initial_1"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/contactFolders/cf-default/contacts/delta"))
+        .and(query_param("$skiptoken", "contacts-p2"))
+        .respond_with(fixture(&server, "contacts_initial_2"))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let db = db::open_in_memory().await;
+    db::upsert_account(&db, ACCOUNT, "alex@example.org", None)
+        .await
+        .unwrap();
+    let graph = client(&server, &["t"]);
+    sync::sync_contact_folders(&db, &graph, ACCOUNT)
+        .await
+        .unwrap();
+    let folders = db::list_contact_folders(&db, ACCOUNT).await.unwrap();
+    let ids: Vec<_> = folders
+        .iter()
+        .map(|f| (f.id.as_str(), f.is_default))
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            ("cf-default", true),
+            ("cf-colleagues", false),
+            ("cf-family", false)
+        ]
+    );
+
+    sync::sync_contacts(&db, &graph, ACCOUNT, &folders[0])
+        .await
+        .unwrap();
+
+    assert_eq!(
+        db::list_contacts(&db, ACCOUNT, None).await.unwrap().len(),
+        3
+    );
+    assert_eq!(
+        db::delta_link(&db, ACCOUNT, &db::contacts_resource("cf-default"))
+            .await
+            .unwrap(),
+        Some(format!(
+            "{}/v1.0/me/contactFolders/cf-default/contacts/delta?$deltatoken=contacts-1",
+            server.uri()
+        ))
+    );
+}
+
+#[tokio::test]
+async fn default_contact_folder_comes_from_subfolders_when_it_is_empty() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/contactFolders"))
+        .respond_with(fixture(&server, "contact_folders"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/contacts"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "value": [] })))
+        .mount(&server)
+        .await;
+
+    let folders = client(&server, &["t"]).contact_folders().await.unwrap();
+
+    let ids: Vec<_> = folders
+        .iter()
+        .map(|f| (f.id.as_str(), f.is_default))
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            ("cf-default", true),
+            ("cf-colleagues", false),
+            ("cf-family", false)
+        ]
+    );
+}
+
+#[tokio::test]
+async fn listed_folder_can_be_the_default_one() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/contactFolders"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "value": [
+                { "id": "cf-root", "displayName": "Kontakte", "parentFolderId": "cf-top" },
+                { "id": "cf-sub", "displayName": "Verein", "parentFolderId": "cf-root" }
+            ]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/contacts"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "value": [{ "id": "ct-1", "parentFolderId": "cf-root" }]
+        })))
+        .mount(&server)
+        .await;
+
+    let folders = client(&server, &["t"]).contact_folders().await.unwrap();
+
+    let ids: Vec<_> = folders
+        .iter()
+        .map(|f| (f.id.as_str(), f.is_default))
+        .collect();
+    assert_eq!(ids, [("cf-root", true), ("cf-sub", false)]);
+}
+
+#[tokio::test]
+async fn no_contacts_and_no_folders_means_no_default_folder() {
+    let server = MockServer::start().await;
+    for p in ["/v1.0/me/contactFolders", "/v1.0/me/contacts"] {
+        Mock::given(method("GET"))
+            .and(path(p))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({ "value": [] })),
+            )
+            .mount(&server)
+            .await;
+    }
+
+    assert!(
+        client(&server, &["t"])
+            .contact_folders()
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn expired_contacts_delta_link_means_reset() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/contactFolders/cf-default/contacts/delta"))
+        .respond_with(ResponseTemplate::new(410).set_body_json(serde_json::json!({
+            "error": { "code": "SyncStateNotFound", "message": "The sync state is invalid." }
+        })))
+        .mount(&server)
+        .await;
+    let link = format!(
+        "{}/v1.0/me/contactFolders/cf-default/contacts/delta?$deltatoken=old",
+        server.uri()
+    );
+
+    let err = client(&server, &["t"])
+        .contacts_delta("cf-default", Some(&link))
+        .await
+        .unwrap_err();
+
+    assert!(matches!(err, ProviderError::Reset));
+}

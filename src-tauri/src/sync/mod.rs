@@ -10,12 +10,17 @@
 //! mit der letzten Seite. Bricht ein Lauf ab, beginnt der nächste beim zuletzt
 //! gespeicherten Delta-Link und verarbeitet manche Änderungen ein zweites Mal.
 //!
+//! Kontakte gleichen sich je Ordner per Delta ab (`contacts`).
+//!
 //! Eigene Mails laufen über die Outbox (`outbox`), andere eigene Änderungen
 //! (Termine und Mail-Aktionen) über die allgemeine Outbox (`pending_op`).
 
 pub mod calendar;
 #[cfg(test)]
 mod calendar_tests;
+pub mod contacts;
+#[cfg(test)]
+mod contacts_tests;
 pub mod mail_ops;
 #[cfg(test)]
 mod mail_ops_tests;
@@ -29,6 +34,7 @@ mod pending_tests;
 mod tests;
 
 pub use calendar::{sync_calendar_list, sync_events, window_around};
+pub use contacts::{sync_contact_folders, sync_contacts};
 pub use outbox::{OutboxReport, process_outbox};
 pub use pending::{PendingReport, process_pending_ops};
 

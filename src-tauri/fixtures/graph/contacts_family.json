@@ -1,0 +1,24 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#Collection(contact)",
+  "@odata.deltaLink": "https://graph.microsoft.com/v1.0/me/contactFolders/cf-family/contacts/delta?$deltatoken=family-1",
+  "value": [
+    {
+      "id": "ct-oma",
+      "changeKey": "EQAAABYAAAB1",
+      "lastModifiedDateTime": "2026-08-01T12:00:00Z",
+      "parentFolderId": "cf-family",
+      "displayName": "Oma Ilse",
+      "givenName": "Ilse",
+      "surname": "Neumann",
+      "emailAddresses": [],
+      "homePhones": ["0511 223344"],
+      "homeAddress": {
+        "street": "Lindenweg 3",
+        "city": "Hannover",
+        "postalCode": "30159",
+        "countryOrRegion": "Deutschland"
+      },
+      "birthday": "1941-02-07T00:00:00Z"
+    }
+  ]
+}

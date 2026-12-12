@@ -1,0 +1,33 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#Collection(contact)",
+  "@odata.deltaLink": "https://graph.microsoft.com/v1.0/me/contactFolders/cf-default/contacts/delta?$deltatoken=contacts-2",
+  "value": [
+    {
+      "@odata.etag": "W/\"EQAAABYAAAA4\"",
+      "id": "ct-jana",
+      "changeKey": "EQAAABYAAAA4",
+      "lastModifiedDateTime": "2026-12-10T10:05:00Z",
+      "jobTitle": "Teamleitung Einkauf",
+      "mobilePhone": null,
+      "homePhones": null,
+      "businessAddress": null
+    },
+    { "id": "ct-tom", "@removed": { "reason": "deleted" } },
+    {
+      "@odata.etag": "W/\"EQAAABYAAAA5\"",
+      "id": "ct-sam",
+      "changeKey": "EQAAABYAAAA5",
+      "lastModifiedDateTime": "2026-12-10T10:06:00Z",
+      "parentFolderId": "cf-default",
+      "displayName": "Sam Yilmaz",
+      "givenName": "Sam",
+      "surname": "Yilmaz",
+      "emailAddresses": [
+        { "name": "Sam Yilmaz", "address": "sam.yilmaz@example.org" }
+      ],
+      "businessPhones": [],
+      "homePhones": [],
+      "categories": []
+    }
+  ]
+}

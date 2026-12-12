@@ -1,0 +1,18 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#Collection(contact)",
+  "@odata.deltaLink": "https://graph.microsoft.com/v1.0/me/contactFolders/cf-default/contacts/delta?$deltatoken=contacts-3",
+  "value": [
+    {
+      "id": "ct-sam",
+      "changeKey": "EQAAABYAAAA5",
+      "lastModifiedDateTime": "2026-12-10T10:06:00Z",
+      "parentFolderId": "cf-default",
+      "displayName": "Sam Yilmaz",
+      "givenName": "Sam",
+      "surname": "Yilmaz",
+      "emailAddresses": [
+        { "name": "Sam Yilmaz", "address": "sam.yilmaz@example.org" }
+      ]
+    }
+  ]
+}

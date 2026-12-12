@@ -15,9 +15,9 @@ use url::Url;
 use super::{Provider, ProviderError, classify_error, json};
 use crate::auth::AccessTokens;
 use crate::model::{
-    Account, Calendar, ComposeKind, DraftContent, Event, EventFields, EventResponse, MailFolder,
-    Message, MessageBody, MessageFlags, Next, Page, Recurrence, RemoteAttachment, RemoteDraft,
-    RemoteDraftContent, TimeWindow, UploadProgress, ZonedTime,
+    Account, Calendar, ComposeKind, Contact, ContactFolder, DraftContent, Event, EventFields,
+    EventResponse, MailFolder, Message, MessageBody, MessageFlags, Next, Page, Recurrence,
+    RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow, UploadProgress, ZonedTime,
 };
 
 const PREFER_IMMUTABLE_ID: &str = r#"IdType="ImmutableId""#;
@@ -41,6 +41,14 @@ const EVENT_FIELDS: &str = "type,seriesMasterId,subject,bodyPreview,body,start,e
     location,organizer,attendees,responseStatus,responseRequested,isOrganizer,isCancelled,\
     showAs,sensitivity,isOnlineMeeting,onlineMeeting,categories,isReminderOn,\
     reminderMinutesBeforeStart,hasAttachments";
+const CONTACT_FOLDER_FIELDS: &str = "id,displayName,parentFolderId";
+/// Felder für `contacts/delta`; Graph nimmt `$select` nur in der ersten
+/// Anfrage und trägt es in die Links ein.
+const CONTACT_FIELDS: &str = "parentFolderId,displayName,givenName,middleName,surname,nickName,\
+    title,generation,fileAs,emailAddresses,imAddresses,businessPhones,homePhones,mobilePhone,\
+    companyName,department,jobTitle,officeLocation,profession,manager,assistantName,spouseName,\
+    businessHomePage,businessAddress,homeAddress,otherAddress,birthday,personalNotes,categories,\
+    changeKey,lastModifiedDateTime";
 /// So viele Treffer holt eine Suche beim Anbieter.
 const SEARCH_LIMIT: &str = "50";
 
@@ -647,6 +655,75 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         unless_missing(read_body(response).await)?
             .map(|body| json::parse_event_times(&body))
             .transpose()
+    }
+
+    /// Graph nennt unter `/me/contactFolders` nur die Ordner im
+    /// Standardordner, ohne ihn selbst. Seine ID ergibt sich aus einem
+    /// Kontakt darin (`/me/contacts` liest den Standardordner), sonst aus dem
+    /// übergeordneten Ordner der genannten.
+    async fn contact_folders(&self) -> Result<Vec<ContactFolder>, ProviderError> {
+        let mut url = api_url(&self.base, &["me", "contactFolders"]);
+        url.query_pairs_mut()
+            .append_pair("$select", CONTACT_FOLDER_FIELDS);
+        let mut folders = Vec::new();
+        loop {
+            let page = json::parse_contact_folders_page(&self.get(url).await?)?;
+            folders.extend(page.changes.into_iter().filter_map(|c| match c {
+                crate::model::Change::Upsert(f) => Some(f),
+                crate::model::Change::Removed { .. } => None,
+            }));
+            match page.next {
+                Next::More(next) => url = parse_link(&next)?,
+                Next::Done(_) => break,
+            }
+        }
+
+        let mut url = api_url(&self.base, &["me", "contacts"]);
+        url.query_pairs_mut()
+            .append_pair("$top", "1")
+            .append_pair("$select", "parentFolderId");
+        let from_contact = json::parse_contact_parents(&self.get(url).await?)?
+            .into_iter()
+            .next();
+        let default_id = from_contact.or_else(|| {
+            folders
+                .iter()
+                .filter_map(|f| f.parent_id.clone())
+                .find(|parent| !folders.iter().any(|f| &f.id == parent))
+        });
+        if let Some(id) = default_id {
+            match folders.iter_mut().find(|f| f.id == id) {
+                Some(folder) => folder.is_default = true,
+                None => folders.insert(
+                    0,
+                    ContactFolder {
+                        id,
+                        is_default: true,
+                        ..ContactFolder::default()
+                    },
+                ),
+            }
+        }
+        Ok(folders)
+    }
+
+    async fn contacts_delta(
+        &self,
+        folder_id: &str,
+        cursor: Option<&str>,
+    ) -> Result<Page<Contact>, ProviderError> {
+        let url = match cursor {
+            Some(link) => parse_link(link)?,
+            None => {
+                let mut url = api_url(
+                    &self.base,
+                    &["me", "contactFolders", folder_id, "contacts", "delta"],
+                );
+                url.query_pairs_mut().append_pair("$select", CONTACT_FIELDS);
+                url
+            }
+        };
+        json::parse_contacts_page(&self.get(url).await?, folder_id)
     }
 }
 

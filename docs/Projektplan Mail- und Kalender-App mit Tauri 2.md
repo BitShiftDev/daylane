@@ -32,7 +32,7 @@ Die Angular-Oberfläche zeigt nur an, was der Rust-Kern aus der lokalen Datenban
 | Icons | Eigenes, selbst gezeichnetes SVG-Set als kleines Icon-Framework (siehe unten) |
 | HTTP und Datenbank | `reqwest`, `sqlx` mit SQLite |
 | Token-Ablage | `keyring`-Crate (Secret Service) |
-| Typen zwischen Rust und TS | `tauri-specta` |
+| Typen zwischen Rust und TS | Von Hand gepflegt (`tauri-specta` gestrichen, siehe offene Entscheidungen) |
 | Tauri-Plugins | single-instance, notification, opener, updater |
 
 Projektstruktur: `src/app/features/{mail,calendar,contacts}` für Angular, `src-tauri/src/{auth,graph,sync,db,commands}` für Rust. Ein Trait `Provider` kapselt Graph, damit IMAP und CalDAV später danebenpassen.
@@ -167,12 +167,16 @@ Vorab: Der Rest von Phase 3 ist erledigt (Stand oben), bis auf Erinnerungen und 
 | 8 Tastenkürzel | `ShortcutService`, Übersicht mit `?`, Kürzel ähnlich Outlook | 10–15 |
 | 9 Feinschliff | Dunkles Design, leere Zustände, Fokus und Orca, Test unter GNOME und KDE, Abgleich mit dem Umfang für 1.0 | 15–25 |
 
-**Stand Phase 4 (11.12.2026)**
+**Stand Phase 4 (12.12.2026)**
 
 - [x] Schritt 1 Mail-Aktionen: Gelesen/Ungelesen (auch beim Öffnen), Kennzeichnen, Verschieben, Archivieren, Löschen (endgültig nur in „Gelöschte Elemente“, mit Rückfrage) über `pending_op` mit `entity = 'mail'`; Aktionsleiste über dem Lesebereich, abgelehnte Änderungen in der Seitenleiste, Demo-Modus
 - Abweichung von den Regeln unten: Der Graph-Client schickt schon seit Phase 1 `Prefer: IdType="ImmutableId"`, eine verschobene Mail behält also ihre ID und wird lokal einfach umgehängt. Bekommt sie doch eine neue (Antwort von `move`), wird sie ersetzt und spätere Änderungen gelten der neuen ID.
 - [ ] Mit echtem Konto prüfen: `move` mit unveränderlicher ID, `PATCH` mit `flag`, `DELETE` in „Gelöschte Elemente“ (landet in „Wiederherstellbare Elemente“), 404 bei fehlendem Zielordner
 - [ ] Mehrfachauswahl in der Liste und Tastenkürzel für die Aktionen (kommen mit Schritt 8)
+- [x] Schritt 2 Kontakte abgleichen: Tabellen `contact_folder` und `contact`, FTS5-Index `contact_search` (mit Präfix-Index für Vorschläge), Ordnerliste vollständig je Lauf, `contacts/delta` je Ordner, Fixtures und Tests (Duplikate, Abbruch, `410`, `429`, verschobener Kontakt), Abgleich im Hintergrund alle 15 Minuten
+- Abweichung: Graph nennt den Standardordner „Kontakte“ nicht unter `/me/contactFolders`. Seine ID kommt aus `/me/contacts?$top=1&$select=parentFolderId`, sonst aus `parentFolderId` der Unterordner. Ohne beides (keine Kontakte, keine Unterordner) wird nichts abgeglichen, bis der erste Kontakt da ist. Unterordner von Unterordnern holt die App nicht.
+- Abweichung: Beim Kontakt-Delta heißt `null` „geleert“, ein fehlendes Feld „unverändert“; der Upsert behält nur fehlende Felder.
+- [ ] Mit echtem Konto prüfen: Fehlt der Standardordner wirklich in `/me/contactFolders` (Geschäfts- und privates Konto)? Liefert `contacts/delta` vollständige Kontakte oder nur geänderte Felder, und kommt ein geleertes Feld als `null`? `@removed` beim Verschieben zwischen Ordnern, `$select` im Delta
 
 **Regeln für die Umsetzung**
 
@@ -188,7 +192,7 @@ Vorab: Der Rest von Phase 3 ist erledigt (Stand oben), bis auf Erinnerungen und 
 **Offene Entscheidungen**
 
 - [ ] `People.Read` (und eventuell `User.ReadBasic.All`) mit in den Antrag an die IT aufnehmen. Empfehlung: `People.Read` ja, im Code optional halten.
-- [ ] `tauri-specta` vor Schritt 2 einführen oder aus dem Stack streichen.
+- [x] `tauri-specta` aus dem Stack gestrichen (12.12.2026): Die Typen zwischen Rust und TypeScript werden weiter von Hand gepflegt.
 - [x] Phase 3 mit dem Schreiben von Terminen und der allgemeinen Outbox vor Phase 4 abschließen (erledigt am 11.12.2026).
 - [ ] Spike: Öffnet ein Klick auf eine Benachrichtigung unter GNOME und KDE die Mail (Plugin oder `notify-rust` mit Actions)?
 - [ ] Weiterlaufen bei geschlossenem Fenster: Tray-Symbol (unter GNOME nur mit Erweiterung) oder Rückkehr über einen zweiten Start.

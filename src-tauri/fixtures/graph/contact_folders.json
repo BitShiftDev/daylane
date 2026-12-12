@@ -1,0 +1,7 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#users('alex')/contactFolders(id,displayName,parentFolderId)",
+  "value": [
+    { "id": "cf-colleagues", "displayName": "Kollegen", "parentFolderId": "cf-default" },
+    { "id": "cf-family", "displayName": "Familie", "parentFolderId": "cf-default" }
+  ]
+}

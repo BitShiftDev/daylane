@@ -270,6 +270,27 @@ Zeitzone des Systems angezeigt; ganztägige Termine bleiben auf ihren Tagen.
 - **Kalenderliste:** ebenfalls ohne Delta, vollständig im selben Takt.
   Verschwundene Kalender werden samt Terminen entfernt.
 
+## Kontakte
+
+Die Kontakte werden bisher nur abgeglichen; Liste, Suche und Details in der
+Oberfläche folgen (Phase 4, Schritt 3). Im Hintergrund läuft der Abgleich
+höchstens alle 15 Minuten, der erste eine Minute nach dem Start
+(`src-tauri/src/sync/contacts.rs`).
+
+- **Kontaktordner:** Graph nennt unter `/me/contactFolders` nur die Ordner im
+  Standardordner „Kontakte“, nicht ihn selbst. Seine ID ergibt sich aus
+  einem Kontakt darin (`/me/contacts?$top=1`), sonst aus dem übergeordneten
+  Ordner der genannten. Die Liste kommt bei jedem Lauf vollständig;
+  verschwundene Ordner werden samt Kontakten und Sync-Stand entfernt.
+- **Kontakte:** `contactFolders/{id}/contacts/delta` je Ordner, Delta-Link
+  unter `contacts:<Ordner>`. Bei `410` beginnt ein Neuabgleich, bei `429`
+  gilt `Retry-After`. Anders als bei Mails unterscheidet der Parser ein
+  fehlendes Feld (bleibt) von `null` (beim Anbieter geleert), damit
+  gelöschte Telefonnummern oder Anschriften auch lokal verschwinden.
+- **Suche:** Volltextindex `contact_search` (FTS5 mit Präfix-Index für
+  Adressvorschläge) über Namen, Mailadressen, Firma, Abteilung, Position und
+  Telefonnummern; Umlaute und Akzente zählen nicht (`Renee` findet `Renée`).
+
 ## Suche
 
 Das Suchfeld über der Mailliste sucht in allen Ordnern, 300 ms nach der
@@ -315,7 +336,8 @@ auch für Kalender (Delta, Neuabgleich, verschobener Zeitraum, Kalender ohne
 Delta) und eigene Änderungen an Terminen (verlorene Antwort, offline,
 Ablehnung, Serien) und Mail-Aktionen (`mail_ops_tests.rs`: lokal zuerst,
 Ersetzen, Abgleich während einer Änderung, neue ID beim Verschieben,
-offline, Ablehnung, Verwerfen). Feste Testfälle für Sommerzeit, Serienausnahmen und
+offline, Ablehnung, Verwerfen) und Kontakte (`contacts_tests.rs`: Ordner,
+geleerte Felder, Duplikate, Abbruch, `410`, `429`, verschobener Kontakt). Feste Testfälle für Sommerzeit, Serienausnahmen und
 fremde Zeitzonen: `events_dst_series*.json` im Rust-Kern,
 `calendar-time.spec.ts` und `event-form-model.spec.ts` in der Oberfläche.
 

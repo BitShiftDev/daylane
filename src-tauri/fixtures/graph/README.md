@@ -32,3 +32,10 @@ Vor dem Einchecken persönliche Daten entfernen.
 | `events_dst_series_delta.json` | Seite 2 von 2: Ausnahme (11 Uhr statt 9 Uhr), Termin aus New York in UTC, abgesagtes Vorkommen am Tag der Umstellung |
 | `event_created.json` | Antwort auf das Anlegen eines Termins (`POST /calendars/{id}/events`) in UTC |
 | `event_master_berlin.json` | Serienvorlage mit Beginn und Ende in Berliner Ortszeit (`Prefer: outlook.timezone`) |
+| `contact_folders.json` | Kontaktordner unter dem Standardordner `cf-default`: Kollegen, Familie (Liste ohne Delta, ohne Link) |
+| `contact_folders_without_family.json` | Familie entfernt, Kollegen umbenannt |
+| `contacts_initial_1.json` | Erstabgleich Standardordner (`contacts/delta`), Seite 1 von 2: Jana (vollständig, zwei Adressen, Anschrift, Geburtstag), Tom |
+| `contacts_initial_2.json` | Seite 2 von 2: Dr. Renée Müller (Umlaute und Akzent für die Suche) |
+| `contacts_delta_1.json` | Jana: Position geändert, Mobilnummer, private Nummern und Geschäftsanschrift geleert (`null`); Tom entfernt; Sam neu |
+| `contacts_resync.json` | Neuabgleich nach 410: nur noch Sam |
+| `contacts_family.json` | Ordner Familie: Oma Ilse ohne Mailadresse, mit Privatanschrift |

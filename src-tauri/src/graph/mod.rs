@@ -12,9 +12,9 @@ use std::future::Future;
 use std::time::Duration;
 
 use crate::model::{
-    Calendar, ComposeKind, DraftContent, Event, EventFields, EventResponse, MailFolder, Message,
-    MessageBody, MessageFlags, Page, Recurrence, RemoteAttachment, RemoteDraft, RemoteDraftContent,
-    TimeWindow, UploadProgress, ZonedTime,
+    Calendar, ComposeKind, Contact, ContactFolder, DraftContent, Event, EventFields, EventResponse,
+    MailFolder, Message, MessageBody, MessageFlags, Page, Recurrence, RemoteAttachment,
+    RemoteDraft, RemoteDraftContent, TimeWindow, UploadProgress, ZonedTime,
 };
 
 /// Wartezeit bei Drosselung, wenn der Server keine `Retry-After`-Angabe macht.
@@ -265,6 +265,20 @@ pub trait Provider: Sync {
         event_id: &str,
         time_zone: &str,
     ) -> impl Future<Output = Result<Option<(ZonedTime, ZonedTime)>, ProviderError>> + Send;
+
+    /// Alle Kontaktordner des Kontos, vollständig. Der Standardordner trägt
+    /// `is_default`; lässt er sich nicht ermitteln (keine Unterordner, keine
+    /// Kontakte), fehlt er.
+    fn contact_folders(
+        &self,
+    ) -> impl Future<Output = Result<Vec<ContactFolder>, ProviderError>> + Send;
+
+    /// Delta-Abgleich der Kontakte im Ordner `folder_id`.
+    fn contacts_delta(
+        &self,
+        folder_id: &str,
+        cursor: Option<&str>,
+    ) -> impl Future<Output = Result<Page<Contact>, ProviderError>> + Send;
 }
 
 /// Dateien unter dieser Größe gehen in einem Aufruf an den Anbieter, größere
