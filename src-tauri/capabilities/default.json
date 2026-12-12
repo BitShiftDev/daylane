@@ -41,6 +41,10 @@
     "allow-respond-to-event",
     "allow-calendar-changes",
     "allow-retry-calendar-change",
-    "allow-discard-calendar-change"
+    "allow-discard-calendar-change",
+    "allow-apply-mail-action",
+    "allow-mail-changes",
+    "allow-retry-mail-change",
+    "allow-discard-mail-change"
   ]
 }

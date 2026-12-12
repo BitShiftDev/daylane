@@ -11,11 +11,14 @@
 //! gespeicherten Delta-Link und verarbeitet manche Änderungen ein zweites Mal.
 //!
 //! Eigene Mails laufen über die Outbox (`outbox`), andere eigene Änderungen
-//! (zurzeit Termine) über die allgemeine Outbox (`pending_op`).
+//! (Termine und Mail-Aktionen) über die allgemeine Outbox (`pending_op`).
 
 pub mod calendar;
 #[cfg(test)]
 mod calendar_tests;
+pub mod mail_ops;
+#[cfg(test)]
+mod mail_ops_tests;
 pub mod outbox;
 #[cfg(test)]
 mod outbox_tests;
@@ -246,11 +249,12 @@ impl<P: Provider> Target for Messages<'_, P> {
     async fn fetch(&self, cursor: Option<&str>) -> Result<Page<Message>, ProviderError> {
         self.provider.messages_delta(self.folder_id, cursor).await
     }
+    /// Eigene Änderungen, die noch ausstehen, überschreibt der Abgleich nicht.
     async fn upsert(&self, conn: &mut SqliteConnection, item: &Message) -> sqlx::Result<()> {
-        db::upsert_message(conn, self.account_id, item).await
+        db::upsert_synced_message(conn, self.account_id, item).await
     }
     async fn remove(&self, conn: &mut SqliteConnection, id: &str) -> sqlx::Result<()> {
-        db::delete_message_in_folder(conn, self.account_id, self.folder_id, id).await
+        db::delete_synced_message_in_folder(conn, self.account_id, self.folder_id, id).await
     }
     async fn known_ids(&self, conn: &mut SqliteConnection) -> sqlx::Result<HashSet<String>> {
         db::message_ids_in_folder(conn, self.account_id, self.folder_id).await

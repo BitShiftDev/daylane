@@ -179,6 +179,17 @@ export const ICONS = {
     path("M9.5 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-.9.8-.9 1.4v.6"),
     line(12, 17, 12, 17.01),
   ],
+
+  // ---------- Phase 4: Mail-Aktionen ----------
+  "mail-open": [
+    path("M3 10.5 12 4l9 6.5V19a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"),
+    polyline("3.5 11 12 16 20.5 11"),
+  ],
+  "folder-move": [
+    path("M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"),
+    line(8, 13.5, 15.5, 13.5),
+    polyline("12.5 10.5 15.5 13.5 12.5 16.5"),
+  ],
 } as const satisfies Record<string, readonly Shape[]>;
 
 /** Erlaubte Icon-Namen; ein Tippfehler fällt schon beim Build auf. */

@@ -12,8 +12,8 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 
 use crate::model::{
-    AttachmentKind, BodyType, Change, DraftContent, MailFolder, Message, MessageBody, Next, Page,
-    Recipient, RemoteAttachment, RemoteDraft, RemoteDraftContent, UploadProgress,
+    AttachmentKind, BodyType, Change, DraftContent, MailFolder, Message, MessageBody, MessageFlags,
+    Next, Page, Recipient, RemoteAttachment, RemoteDraft, RemoteDraftContent, UploadProgress,
 };
 
 #[derive(Deserialize)]
@@ -152,6 +152,30 @@ pub fn parse_search_results(body: &str) -> Result<Vec<Message>, ProviderError> {
             Some(message(m, folder_id))
         })
         .collect())
+}
+
+/// Eine einzelne Mail samt Ordner, etwa nach einer Änderung oder dem
+/// Verschieben. Ohne `parentFolderId` ist die Antwort unbrauchbar.
+pub fn parse_message(body: &str) -> Result<Message, ProviderError> {
+    let m: GraphMessage = serde_json::from_str(body).map_err(invalid)?;
+    let folder_id = m
+        .parent_folder_id
+        .clone()
+        .ok_or_else(|| ProviderError::InvalidResponse("Mail ohne Ordner".into()))?;
+    Ok(message(m, folder_id))
+}
+
+/// Inhalt für `PATCH /me/messages/{id}`: nur die gesetzten Felder.
+pub fn message_flags_payload(flags: &MessageFlags) -> serde_json::Value {
+    let mut payload = serde_json::Map::new();
+    if let Some(is_read) = flags.is_read {
+        payload.insert("isRead".into(), is_read.into());
+    }
+    if let Some(flagged) = flags.flagged {
+        let status = if flagged { "flagged" } else { "notFlagged" };
+        payload.insert("flag".into(), serde_json::json!({ "flagStatus": status }));
+    }
+    payload.into()
 }
 
 fn message(m: GraphMessage, folder_id: String) -> Message {

@@ -399,7 +399,7 @@ fn spawn_prefetch(app: AppHandle) {
 
 /// Fragt in festen Abständen Posteingang, gesendete Elemente und den
 /// Standardkalender ab (weitere Kalender seltener) und schickt eigene
-/// Änderungen an Terminen, solange die App läuft, und
+/// Mails sowie Änderungen an Mails und Terminen, solange die App läuft, und
 /// meldet die Ergebnisse der Oberfläche als Ereignisse. Ohne Anmeldung ruht der Abruf.
 pub async fn auto_sync(app: AppHandle) {
     let mut ticks = tokio::time::interval(AUTO_SYNC_INTERVAL);
@@ -413,6 +413,8 @@ pub async fn auto_sync(app: AppHandle) {
             continue;
         }
         process_outbox(&app).await;
+        // Eigene Änderungen an Mails und Terminen zuerst, damit der Abgleich sie mitbringt.
+        let changed = process_pending_changes(&app).await;
         // Schlägt das Senden fehl, gibt es kein Fenster mehr; der Abgleich zählt trotzdem.
         let _ = match state.sync_mail_now().await {
             Ok(summary) => {
@@ -423,8 +425,6 @@ pub async fn auto_sync(app: AppHandle) {
             Err(e) if e.kind == ErrorKind::SignedOut => continue,
             Err(e) => app.emit(MAIL_SYNC_FAILED_EVENT, e),
         };
-        // Eigene Änderungen an Terminen zuerst, damit der Abgleich sie mitbringt.
-        let changed = process_calendar_changes(&app).await;
         emit_sync(&app, state.sync_calendar_now(false, &changed).await);
     }
 }
@@ -622,11 +622,13 @@ pub async fn message_detail(
 mod attachments;
 mod calendar;
 mod drafts;
+mod mail_actions;
 mod search;
 
 pub use attachments::*;
 pub use calendar::*;
 pub use drafts::*;
+pub use mail_actions::*;
 pub use search::*;
 
 // ---------- Outbox ----------

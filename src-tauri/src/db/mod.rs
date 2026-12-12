@@ -502,12 +502,156 @@ pub async fn get_message(
 
 /// Löscht eine Mail unabhängig vom Ordner, etwa wenn der Anbieter sie nicht mehr kennt.
 pub async fn delete_message(db: &Db, account_id: &str, message_id: &str) -> sqlx::Result<()> {
+    delete_message_anywhere(&mut *db.acquire().await?, account_id, message_id).await
+}
+
+/// Wie `delete_message`, auf einer Verbindung (etwa in einer Transaktion).
+pub async fn delete_message_anywhere(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message_id: &str,
+) -> sqlx::Result<()> {
     sqlx::query("DELETE FROM message WHERE account_id = ? AND id = ?")
         .bind(account_id)
         .bind(message_id)
-        .execute(db)
+        .execute(&mut *conn)
         .await?;
     Ok(())
+}
+
+// ---------- Eigene Änderungen an Mails ----------
+
+/// Mails, die der Anbieter als ungelesen führt. Ohne Angabe gilt eine Mail als gelesen.
+fn is_unread(message: &Message) -> bool {
+    message.is_read == Some(false)
+}
+
+/// Passt die Zähler eines Ordners an, bis der nächste Ordnerabgleich die
+/// Werte des Anbieters bringt.
+async fn adjust_folder_counts(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    folder_id: &str,
+    total: i64,
+    unread: i64,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE mail_folder SET
+             total_count  = MAX(0, COALESCE(total_count, 0) + ?),
+             unread_count = MAX(0, COALESCE(unread_count, 0) + ?)
+         WHERE account_id = ? AND id = ?",
+    )
+    .bind(total)
+    .bind(unread)
+    .bind(account_id)
+    .bind(folder_id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Markiert eine Mail lokal als gelesen oder ungelesen.
+pub async fn set_message_read(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message: &Message,
+    is_read: bool,
+) -> sqlx::Result<()> {
+    sqlx::query("UPDATE message SET is_read = ? WHERE account_id = ? AND id = ?")
+        .bind(is_read)
+        .bind(account_id)
+        .bind(&message.id)
+        .execute(&mut *conn)
+        .await?;
+    let unread = i64::from(!is_read) - i64::from(is_unread(message));
+    adjust_folder_counts(conn, account_id, &message.folder_id, 0, unread).await
+}
+
+/// Kennzeichnet eine Mail lokal oder nimmt die Kennzeichnung weg.
+pub async fn set_message_flag(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message_id: &str,
+    flagged: bool,
+) -> sqlx::Result<()> {
+    sqlx::query("UPDATE message SET flag_status = ? WHERE account_id = ? AND id = ?")
+        .bind(if flagged { "flagged" } else { "notFlagged" })
+        .bind(account_id)
+        .bind(message_id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// Legt eine Mail lokal in einen anderen Ordner.
+pub async fn set_message_folder(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message: &Message,
+    folder_id: &str,
+) -> sqlx::Result<()> {
+    sqlx::query("UPDATE message SET folder_id = ? WHERE account_id = ? AND id = ?")
+        .bind(folder_id)
+        .bind(account_id)
+        .bind(&message.id)
+        .execute(&mut *conn)
+        .await?;
+    let unread = i64::from(is_unread(message));
+    adjust_folder_counts(conn, account_id, &message.folder_id, -1, -unread).await?;
+    adjust_folder_counts(conn, account_id, folder_id, 1, unread).await
+}
+
+/// Entfernt eine Mail lokal, die endgültig gelöscht wird.
+pub async fn remove_message_locally(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message: &Message,
+) -> sqlx::Result<()> {
+    delete_message_anywhere(conn, account_id, &message.id).await?;
+    let unread = i64::from(is_unread(message));
+    adjust_folder_counts(conn, account_id, &message.folder_id, -1, -unread).await
+}
+
+/// Speichert eine Mail vom Anbieter (Abgleich, Suche, Antwort auf eine
+/// Änderung), ohne eigene Änderungen zu überschreiben, die noch ausstehen:
+/// Wird sie verschoben oder gelöscht, bleibt sie unverändert; sonst behalten
+/// „gelesen“ und Kennzeichnung ihren lokalen Wert, wenn sich dort etwas ändert.
+pub async fn upsert_synced_message(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message: &Message,
+) -> sqlx::Result<()> {
+    let pending = pending_mail_kinds(conn, account_id, &message.id).await?;
+    if pending.contains("move") || pending.contains("delete") {
+        return Ok(());
+    }
+    let mut message = message.clone();
+    if pending.contains("read") {
+        message.is_read = None;
+    }
+    if pending.contains("flag") {
+        message.flag_status = None;
+    }
+    upsert_message(conn, account_id, &message).await
+}
+
+/// Wie `delete_message_in_folder`, außer an der Mail steht eine eigene
+/// Änderung aus. So entfernt ein Vollabgleich keine Mail, die gerade erst
+/// lokal in den Ordner verschoben wurde; ist sie wirklich weg, merkt das die
+/// Änderung selbst.
+pub async fn delete_synced_message_in_folder(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    folder_id: &str,
+    message_id: &str,
+) -> sqlx::Result<()> {
+    if !pending_mail_kinds(conn, account_id, message_id)
+        .await?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    delete_message_in_folder(conn, account_id, folder_id, message_id).await
 }
 
 // ---------- Konversationen ----------
@@ -787,11 +931,12 @@ pub async fn search_messages(
     rows.iter().map(message_from_row).collect()
 }
 
-/// Speichert Mails, etwa Suchtreffer vom Anbieter, in einer Transaktion.
+/// Speichert Mails, etwa Suchtreffer vom Anbieter, in einer Transaktion;
+/// ausstehende eigene Änderungen bleiben (siehe `upsert_synced_message`).
 pub async fn upsert_messages(db: &Db, account_id: &str, messages: &[Message]) -> sqlx::Result<()> {
     let mut tx = db.begin().await?;
     for message in messages {
-        upsert_message(&mut tx, account_id, message).await?;
+        upsert_synced_message(&mut tx, account_id, message).await?;
     }
     tx.commit().await
 }

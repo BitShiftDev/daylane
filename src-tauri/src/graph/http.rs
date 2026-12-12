@@ -16,7 +16,7 @@ use super::{Provider, ProviderError, classify_error, json};
 use crate::auth::AccessTokens;
 use crate::model::{
     Account, Calendar, ComposeKind, DraftContent, Event, EventFields, EventResponse, MailFolder,
-    Message, MessageBody, Next, Page, Recurrence, RemoteAttachment, RemoteDraft,
+    Message, MessageBody, MessageFlags, Next, Page, Recurrence, RemoteAttachment, RemoteDraft,
     RemoteDraftContent, TimeWindow, UploadProgress, ZonedTime,
 };
 
@@ -303,6 +303,39 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
             Ok(_) | Err(ProviderError::Http { status: 404, .. }) => Ok(()),
             Err(e) => Err(e),
         }
+    }
+
+    async fn get_message(&self, message_id: &str) -> Result<Option<Message>, ProviderError> {
+        let mut url = api_url(&self.base, &["me", "messages", message_id]);
+        url.query_pairs_mut().append_pair("$select", SEARCH_FIELDS);
+        unless_missing(self.get(url).await)?
+            .map(|body| json::parse_message(&body))
+            .transpose()
+    }
+
+    async fn update_message(
+        &self,
+        message_id: &str,
+        flags: &MessageFlags,
+    ) -> Result<Option<Message>, ProviderError> {
+        let url = api_url(&self.base, &["me", "messages", message_id]);
+        let payload = json::message_flags_payload(flags);
+        unless_missing(self.request(Method::PATCH, url, Some(&payload)).await)?
+            .map(|body| json::parse_message(&body))
+            .transpose()
+    }
+
+    /// Zielordner dürfen auch Standardnamen wie `deleteditems` sein.
+    async fn move_message(
+        &self,
+        message_id: &str,
+        destination_id: &str,
+    ) -> Result<Option<Message>, ProviderError> {
+        let url = api_url(&self.base, &["me", "messages", message_id, "move"]);
+        let payload = json!({ "destinationId": destination_id });
+        unless_missing(self.request(Method::POST, url, Some(&payload)).await)?
+            .map(|body| json::parse_message(&body))
+            .transpose()
     }
 
     async fn draft_content(

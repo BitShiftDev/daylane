@@ -5,6 +5,7 @@ import type { Account, AuthStatus } from "../features/account/account-api";
 import type {
   ConversationSummary,
   FolderSummary,
+  MailChange,
   MessageDetail,
   MessageSummary,
   OutboxItem,
@@ -182,6 +183,22 @@ export function outboxItem(overrides: Partial<OutboxItem> = {}): OutboxItem {
     status: "queued",
     attempts: 0,
     lastError: null,
+    createdAt: "2026-12-10T09:00:00.000Z",
+    nextAttemptAt: "2026-12-10T09:00:00.000Z",
+    ...overrides,
+  };
+}
+
+export function mailChange(overrides: Partial<MailChange> = {}): MailChange {
+  return {
+    id: "change-1",
+    action: "move",
+    folderName: "Projekte",
+    folderRole: null,
+    subject: "Abstimmung Projektplan Q1",
+    status: "failed",
+    attempts: 1,
+    lastError: "HTTP 403 (ErrorAccessDenied): Access is denied.",
     createdAt: "2026-12-10T09:00:00.000Z",
     nextAttemptAt: "2026-12-10T09:00:00.000Z",
     ...overrides,

@@ -40,6 +40,10 @@ fn main() {
             "calendar_changes",
             "retry_calendar_change",
             "discard_calendar_change",
+            "apply_mail_action",
+            "mail_changes",
+            "retry_mail_change",
+            "discard_mail_change",
         ]),
     ))
     .expect("Tauri-Build");
