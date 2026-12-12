@@ -35,6 +35,15 @@
     <p class="notice error" role="alert">{{ describeError(error) }}</p>
   }
 
+  @if (actions.failedChanges().length > 0 || actions.deferredChanges() > 0) {
+    <app-mail-changes-panel
+      [failed]="actions.failedChanges()"
+      [deferred]="actions.deferredChanges()"
+      (retried)="actions.retry($event)"
+      (discarded)="actions.discard($event)"
+    />
+  }
+
   @if (session.account(); as account) {
     <footer class="account">
       <span class="who">
@@ -125,6 +134,15 @@
     </div>
   }
 
+  @if (actions.error(); as error) {
+    <div class="notice error" role="alert">
+      <p>{{ describeError(error) }}</p>
+      <button type="button" class="quiet" (click)="actions.dismissError()">
+        <dl-icon name="close" [size]="16" label="Meldung schließen" />
+      </button>
+    </div>
+  }
+
   @if (compose.openError(); as error) {
     <div class="notice error" role="alert">
       <p>{{ draftProblem(error) }}</p>
@@ -141,7 +159,7 @@
         [selectedKey]="store.selectedKey()"
         [folderNames]="store.searching() ? folderNames() : null"
         [emptyText]="store.searching() ? 'Keine Treffer.' : 'Keine Mails in diesem Ordner.'"
-        (selected)="store.selectEntry($event)"
+        (selected)="actions.open($event)"
       />
     } @else if (!store.searching() && store.entries.error()) {
       <p class="muted pad">Mails konnten nicht gelesen werden.</p>
@@ -159,6 +177,14 @@
       <button type="button" (click)="store.thread.reload()">Erneut versuchen</button>
     </div>
   } @else if (store.threadMessages(); as messages) {
+    @if (store.selectedEntry(); as entry) {
+      <app-mail-toolbar
+        [entry]="entry"
+        [folderId]="store.threadFolderId()"
+        [folders]="store.folders.hasValue() ? store.folders.value() : []"
+        (acted)="actions.apply($event)"
+      />
+    }
     <app-conversation-view
       [messages]="messages"
       [folderId]="store.threadFolderId()"

@@ -70,6 +70,10 @@ pub fn run() {
             commands::calendar_changes,
             commands::retry_calendar_change,
             commands::discard_calendar_change,
+            commands::apply_mail_action,
+            commands::mail_changes,
+            commands::retry_mail_change,
+            commands::discard_mail_change,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

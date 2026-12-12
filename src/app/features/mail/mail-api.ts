@@ -171,6 +171,34 @@ export interface SavedFile {
   canOpen: boolean;
 }
 
+/** Eine Mail-Aktion, Spiegel von `MailAction` in Rust. */
+export type MailAction =
+  | { action: "markRead" }
+  | { action: "markUnread" }
+  | { action: "flag" }
+  | { action: "unflag" }
+  | { action: "archive" }
+  | { action: "delete" }
+  | { action: "move"; folderId: string };
+
+/** Was eine wartende Änderung an einer Mail tut; `delete` heißt endgültig löschen. */
+export type MailChangeAction = "markRead" | "markUnread" | "flag" | "unflag" | "move" | "delete";
+
+/** Eine eigene Änderung an einer Mail, die noch nicht beim Anbieter ist. */
+export interface MailChange {
+  id: string;
+  action: MailChangeAction;
+  /** Zielordner beim Verschieben. */
+  folderName: string | null;
+  folderRole: FolderRole | null;
+  subject: string;
+  status: OutboxStatus;
+  attempts: number;
+  lastError: string | null;
+  createdAt: string;
+  nextAttemptAt: string;
+}
+
 /** Größte Datei, die Graph als Anhang annimmt; Spiegel von `MAX_ATTACHMENT_SIZE`. */
 export const MAX_ATTACHMENT_SIZE = 150 * 1024 * 1024;
 
@@ -323,5 +351,30 @@ export class MailApi {
   /** Mails zu `query` aus allen Ordnern; mit `includeServer` auch beim Anbieter gesucht. */
   searchMessages(query: string, includeServer: boolean): Promise<MessageSummary[]> {
     return invoke("search_messages", { query, includeServer });
+  }
+
+  /**
+   * Wendet eine Aktion an; mit `wholeConversations` steht jede ID für ihre
+   * Konversation im Ordner `folderId`. Gibt die Zahl der geänderten Mails zurück.
+   */
+  applyMailAction(
+    folderId: string,
+    messageIds: string[],
+    wholeConversations: boolean,
+    action: MailAction,
+  ): Promise<number> {
+    return invoke("apply_mail_action", { folderId, messageIds, wholeConversations, action });
+  }
+
+  mailChanges(): Promise<MailChange[]> {
+    return invoke("mail_changes");
+  }
+
+  retryMailChange(id: string): Promise<void> {
+    return invoke("retry_mail_change", { id });
+  }
+
+  discardMailChange(id: string): Promise<void> {
+    return invoke("discard_mail_change", { id });
   }
 }

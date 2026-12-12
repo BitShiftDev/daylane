@@ -1,12 +1,13 @@
-//! Allgemeine Outbox `pending_op`: eigene Änderungen außer Mails, die lokal
-//! schon gelten und auf den Anbieter warten. Zurzeit nur Termine.
+//! Allgemeine Outbox `pending_op`: eigene Änderungen an Terminen und Mails
+//! (außer dem Senden), die lokal schon gelten und auf den Anbieter warten.
+//! Die Spalte `entity` sagt, ob `payload` ein `EventOp` oder ein `MailOp` ist.
 
 use std::collections::HashSet;
 
 use sqlx::{Row, SqliteConnection};
 
 use super::Db;
-use crate::model::EventOp;
+use crate::model::{EventOp, MailOp, PendingChange};
 
 /// Präfix der IDs von Terminen, die es beim Anbieter noch nicht gibt.
 pub const LOCAL_PREFIX: &str = "local:";
@@ -30,7 +31,7 @@ pub struct PendingOp {
     pub target_id: String,
     pub calendar_id: Option<String>,
     pub label: String,
-    pub op: EventOp,
+    pub op: PendingChange,
     pub started: bool,
     pub status: PendingStatus,
     pub attempts: i64,
@@ -39,33 +40,42 @@ pub struct PendingOp {
     pub created_at: String,
 }
 
-/// Neue Änderung an einem Termin.
-pub struct NewEventOp<'a> {
+/// Neue Änderung an einem Termin oder einer Mail.
+pub struct NewPendingOp<'a> {
     pub id: &'a str,
     pub target_id: &'a str,
+    /// Bei Terminen der Kalender, der danach abgeglichen wird.
     pub calendar_id: Option<&'a str>,
     pub label: &'a str,
-    pub op: &'a EventOp,
+    pub op: &'a PendingChange,
 }
 
-fn payload(op: &EventOp) -> String {
+fn to_payload<T: serde::Serialize>(op: &T) -> String {
     serde_json::to_string(op).expect("Serialisierung einfacher Typen schlägt nicht fehl")
+}
+
+fn payload(op: &PendingChange) -> String {
+    match op {
+        PendingChange::Event(op) => to_payload(op),
+        PendingChange::Mail(op) => to_payload(op),
+    }
 }
 
 /// Hängt eine Änderung hinten an.
 pub async fn insert_pending_op(
     conn: &mut SqliteConnection,
     account_id: &str,
-    new: &NewEventOp<'_>,
+    new: &NewPendingOp<'_>,
 ) -> sqlx::Result<()> {
     sqlx::query(
         "INSERT INTO pending_op
              (account_id, id, seq, entity, kind, target_id, calendar_id, label, payload)
          VALUES (?1, ?2, (SELECT COALESCE(MAX(seq), 0) + 1 FROM pending_op WHERE account_id = ?1),
-                 'event', ?3, ?4, ?5, ?6, ?7)",
+                 ?3, ?4, ?5, ?6, ?7, ?8)",
     )
     .bind(account_id)
     .bind(new.id)
+    .bind(new.op.entity())
     .bind(new.op.kind())
     .bind(new.target_id)
     .bind(new.calendar_id)
@@ -78,20 +88,26 @@ pub async fn insert_pending_op(
 
 macro_rules! pending_columns {
     () => {
-        "id, target_id, calendar_id, label, payload, started, status, attempts, next_attempt_at,
-         last_error, created_at"
+        "id, entity, target_id, calendar_id, label, payload, started, status, attempts,
+         next_attempt_at, last_error, created_at"
     };
 }
 
 fn op_from_row(r: &sqlx::sqlite::SqliteRow) -> sqlx::Result<PendingOp> {
     let payload: String = r.try_get("payload")?;
+    let entity: String = r.try_get("entity")?;
+    let decode = |e: serde_json::Error| sqlx::Error::Decode(Box::new(e));
+    let op = match entity.as_str() {
+        "mail" => PendingChange::Mail(serde_json::from_str(&payload).map_err(decode)?),
+        _ => PendingChange::Event(serde_json::from_str(&payload).map_err(decode)?),
+    };
     let status: String = r.try_get("status")?;
     Ok(PendingOp {
         id: r.try_get("id")?,
         target_id: r.try_get("target_id")?,
         calendar_id: r.try_get("calendar_id")?,
         label: r.try_get("label")?,
-        op: serde_json::from_str(&payload).map_err(|e| sqlx::Error::Decode(Box::new(e)))?,
+        op,
         started: r.try_get("started")?,
         status: if status == "failed" {
             PendingStatus::Failed
@@ -181,13 +197,76 @@ pub async fn merge_into_unstarted_create(
         "UPDATE pending_op SET payload = ?, label = ?
          WHERE account_id = ? AND target_id = ? AND kind = 'create' AND started = 0",
     )
-    .bind(payload(op))
+    .bind(to_payload(op))
     .bind(label)
     .bind(account_id)
     .bind(target_id)
     .execute(&mut *conn)
     .await?;
     Ok(result.rows_affected() > 0)
+}
+
+/// Arten (`read`, `flag`, `move`, `delete`) der Änderungen, die an der Mail
+/// `message_id` ausstehen, auch abgelehnter.
+pub async fn pending_mail_kinds(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message_id: &str,
+) -> sqlx::Result<HashSet<String>> {
+    let kinds: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT kind FROM pending_op
+         WHERE account_id = ? AND entity = 'mail' AND target_id = ?",
+    )
+    .bind(account_id)
+    .bind(message_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(kinds.into_iter().collect())
+}
+
+/// Ersetzt eine wartende, noch nicht gesendete Änderung derselben Art an
+/// der Mail `target_id`, etwa „gelesen“ durch „ungelesen“ oder das Ziel
+/// einer Verschiebung. `false`, wenn es keine gibt; dann folgt die Änderung
+/// als eigene.
+pub async fn replace_unstarted_mail_op(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    target_id: &str,
+    op: &MailOp,
+    label: &str,
+) -> sqlx::Result<bool> {
+    let result = sqlx::query(
+        "UPDATE pending_op SET payload = ?, label = ?
+         WHERE account_id = ? AND entity = 'mail' AND target_id = ? AND kind = ?
+           AND started = 0 AND status = 'queued'",
+    )
+    .bind(to_payload(op))
+    .bind(label)
+    .bind(account_id)
+    .bind(target_id)
+    .bind(op.kind())
+    .execute(&mut *conn)
+    .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Entfernt die wartenden, noch nicht gesendeten Änderungen an einer Mail,
+/// etwa bevor sie endgültig gelöscht wird.
+pub async fn drop_unstarted_mail_ops(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    target_id: &str,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "DELETE FROM pending_op
+         WHERE account_id = ? AND entity = 'mail' AND target_id = ?
+           AND started = 0 AND status = 'queued'",
+    )
+    .bind(account_id)
+    .bind(target_id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
 }
 
 /// Entfernt alle Änderungen an `target_id`, wenn das Anlegen noch nicht
@@ -380,12 +459,12 @@ mod tests {
         insert_pending_op(
             &mut conn,
             ACCOUNT,
-            &NewEventOp {
+            &NewPendingOp {
                 id,
                 target_id: target,
                 calendar_id: Some("cal-1"),
                 label: "Termin",
-                op,
+                op: &PendingChange::Event(op.clone()),
             },
         )
         .await
@@ -405,7 +484,7 @@ mod tests {
         let ops = due_pending_ops(&db, ACCOUNT).await.unwrap();
         let ids: Vec<_> = ops.iter().map(|o| o.id.as_str()).collect();
         assert_eq!(ids, ["op-b", "op-a"]);
-        assert_eq!(ops[1].op, respond);
+        assert_eq!(ops[1].op, PendingChange::Event(respond));
         assert_eq!(ops[0].status, PendingStatus::Queued);
     }
 
@@ -442,7 +521,7 @@ mod tests {
         );
         drop(conn);
         let op = get_pending_op(&db, ACCOUNT, "op-1").await.unwrap().unwrap();
-        assert_eq!(op.op, changed);
+        assert_eq!(op.op, PendingChange::Event(changed));
         assert_eq!(op.label, "Geändert");
     }
 

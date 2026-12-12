@@ -466,6 +466,163 @@ async fn deleting_missing_message_is_fine() {
     client(&server, &["t"]).delete_message("weg").await.unwrap();
 }
 
+/// Eine Mail, wie Graph sie nach PATCH, `move` oder GET zurückgibt.
+fn graph_message(id: &str, folder: &str, is_read: bool, flag: &str) -> serde_json::Value {
+    serde_json::json!({
+        "id": id,
+        "parentFolderId": folder,
+        "conversationId": "conv-1",
+        "subject": "Angebot",
+        "isRead": is_read,
+        "flag": { "flagStatus": flag },
+        "receivedDateTime": "2026-12-10T08:00:00Z"
+    })
+}
+
+#[tokio::test]
+async fn marks_mail_read_and_flagged_with_only_the_changed_fields() {
+    let server = MockServer::start().await;
+    Mock::given(method("PATCH"))
+        .and(path("/v1.0/me/messages/msg-1"))
+        .and(body_json(serde_json::json!({ "isRead": true })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(graph_message(
+            "msg-1",
+            "inbox-id",
+            true,
+            "notFlagged",
+        )))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path("/v1.0/me/messages/msg-1"))
+        .and(body_json(
+            serde_json::json!({ "flag": { "flagStatus": "flagged" } }),
+        ))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(graph_message("msg-1", "inbox-id", true, "flagged")),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path("/v1.0/me/messages/weg"))
+        .respond_with(not_found())
+        .mount(&server)
+        .await;
+    let graph = client(&server, &["t"]);
+
+    let read = graph
+        .update_message(
+            "msg-1",
+            &MessageFlags {
+                is_read: Some(true),
+                flagged: None,
+            },
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (read.folder_id.as_str(), read.is_read),
+        ("inbox-id", Some(true))
+    );
+
+    let flagged = graph
+        .update_message(
+            "msg-1",
+            &MessageFlags {
+                is_read: None,
+                flagged: Some(true),
+            },
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(flagged.flag_status.as_deref(), Some("flagged"));
+
+    let gone = graph
+        .update_message("weg", &MessageFlags::default())
+        .await
+        .unwrap();
+    assert_eq!(gone, None);
+}
+
+#[tokio::test]
+async fn moves_mail_and_returns_it_in_the_destination() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1.0/me/messages/msg-1/move"))
+        .and(body_json(
+            serde_json::json!({ "destinationId": "archive-id" }),
+        ))
+        .and(header("prefer", r#"IdType="ImmutableId""#))
+        .respond_with(ResponseTemplate::new(201).set_body_json(graph_message(
+            "msg-1",
+            "archive-id",
+            true,
+            "notFlagged",
+        )))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1.0/me/messages/weg/move"))
+        .respond_with(not_found())
+        .mount(&server)
+        .await;
+    let graph = client(&server, &["t"]);
+
+    let moved = graph
+        .move_message("msg-1", "archive-id")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (moved.id.as_str(), moved.folder_id.as_str()),
+        ("msg-1", "archive-id")
+    );
+    assert_eq!(graph.move_message("weg", "archive-id").await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn fetches_single_mail_with_its_folder() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/messages/msg-1"))
+        .and(query_param("$select", SEARCH_FIELDS))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(graph_message("msg-1", "inbox-id", false, "flagged")),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/messages/weg"))
+        .respond_with(not_found())
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/messages/ohne-ordner"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({ "id": "ohne-ordner" })),
+        )
+        .mount(&server)
+        .await;
+    let graph = client(&server, &["t"]);
+
+    let mail = graph.get_message("msg-1").await.unwrap().unwrap();
+    assert_eq!(mail.folder_id, "inbox-id");
+    assert_eq!(mail.is_read, Some(false));
+    assert_eq!(graph.get_message("weg").await.unwrap(), None);
+    assert!(matches!(
+        graph.get_message("ohne-ordner").await,
+        Err(ProviderError::InvalidResponse(_))
+    ));
+}
+
 #[tokio::test]
 async fn attaches_small_file_as_base64() {
     let server = MockServer::start().await;

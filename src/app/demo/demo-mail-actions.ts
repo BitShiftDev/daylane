@@ -1,0 +1,207 @@
+import { emit } from "@tauri-apps/api/event";
+
+import type {
+  FolderSummary,
+  MailAction,
+  MailChange,
+  MailChangeAction,
+  MessageSummary,
+} from "../features/mail/mail-api";
+import { MAIL_CHANGES_EVENT } from "../features/mail/mail-store";
+import type { CommandError } from "../shared/command-error";
+import { DEMO_FOLDERS } from "./demo-data";
+
+/** So lange braucht die Demo, bis der „Anbieter“ eine Änderung annimmt. */
+const APPLY_DELAY_MS = 1200;
+/** In diesen Ordner lässt die Demo nichts verschieben, wie Graph ohne Berechtigung. */
+export const DEMO_REJECTING_FOLDER = "news-id";
+
+/** Eine wartende Änderung samt dem Stand der Mail davor, für „Verwerfen“. */
+interface DemoChange extends MailChange {
+  before: MessageSummary;
+  destination: string | null;
+}
+
+/**
+ * Mail-Aktionen im Demo-Modus, angelehnt an `src-tauri/src/sync/mail_ops.rs`:
+ * Sie wirken sofort, stehen kurz als wartende Änderung da und sind nach
+ * `APPLY_DELAY_MS` „beim Anbieter“. Offline warten sie; Verschieben nach
+ * „Newsletter“ lehnt die Demo ab.
+ */
+export class DemoMailActions {
+  private readonly changes: DemoChange[] = [];
+  private nextId = 1;
+
+  /** `messages` ist die Liste der Demo; Aktionen ändern sie an Ort und Stelle. */
+  constructor(
+    private readonly messages: MessageSummary[],
+    private readonly offline: boolean,
+  ) {}
+
+  apply(
+    folderId: string,
+    messageIds: string[],
+    wholeConversations: boolean,
+    action: MailAction,
+  ): number | Promise<never> {
+    const affected = this.affected(folderId, messageIds, wholeConversations, action);
+    if (affected.length === 0 && messageIds.length > 0) {
+      return reject("notFound", "Die Mail gibt es nicht mehr.");
+    }
+    const role = (r: FolderSummary["role"]) => DEMO_FOLDERS.find((f) => f.role === r)?.id ?? null;
+    let destination: string | null = null;
+    if (action.action === "archive") {
+      destination = role("archive");
+    } else if (action.action === "delete") {
+      destination = role("deleteditems");
+    } else if (action.action === "move") {
+      destination = action.folderId;
+    }
+    let changed = 0;
+    for (const message of affected) {
+      if (this.applyOne(message, action, destination)) {
+        changed++;
+      }
+    }
+    return changed;
+  }
+
+  list(): MailChange[] {
+    return this.changes.map(({ before: _before, destination: _destination, ...change }) => change);
+  }
+
+  retry(id: string): null {
+    const change = this.changes.find((c) => c.id === id);
+    if (change) {
+      change.status = "queued";
+      this.schedule(change, true);
+    }
+    return null;
+  }
+
+  /** Verwirft eine Änderung; die Mail bekommt ihren Stand davor zurück. */
+  discard(id: string): null {
+    const index = this.changes.findIndex((c) => c.id === id);
+    if (index === -1) {
+      return null;
+    }
+    const [change] = this.changes.splice(index, 1);
+    const at = this.messages.findIndex((m) => m.id === change.before.id);
+    if (at === -1) {
+      this.messages.push(change.before);
+    } else {
+      this.messages[at] = change.before;
+    }
+    return null;
+  }
+
+  /** Dieselbe Auswahl wie `mail_ops::affected_messages` im Rust-Kern. */
+  private affected(
+    folderId: string,
+    ids: string[],
+    whole: boolean,
+    action: MailAction,
+  ): MessageSummary[] {
+    const removes = ["archive", "delete", "move"].includes(action.action);
+    const expand = whole && action.action !== "markUnread" && action.action !== "flag";
+    const found = new Map<string, MessageSummary>();
+    for (const id of ids) {
+      const message = this.messages.find((m) => m.id === id);
+      if (!message) {
+        continue;
+      }
+      const thread =
+        expand && message.conversationId
+          ? this.messages.filter((m) => m.conversationId === message.conversationId)
+          : [message];
+      for (const m of thread) {
+        if (!removes || m.folderId === folderId || m.id === id) {
+          found.set(m.id, m);
+        }
+      }
+    }
+    return [...found.values()];
+  }
+
+  private applyOne(
+    message: MessageSummary,
+    action: MailAction,
+    destination: string | null,
+  ): boolean {
+    let next: MessageSummary | null = { ...message };
+    let kind: MailChangeAction;
+    switch (action.action) {
+      case "markRead":
+      case "markUnread":
+        next.isRead = action.action === "markRead";
+        kind = action.action;
+        break;
+      case "flag":
+      case "unflag":
+        next.isFlagged = action.action === "flag";
+        kind = action.action;
+        break;
+      default:
+        if (action.action === "delete" && message.folderId === destination) {
+          next = null;
+          kind = "delete";
+        } else {
+          next.folderId = destination ?? message.folderId;
+          kind = "move";
+        }
+    }
+    if (next && JSON.stringify(next) === JSON.stringify(message)) {
+      return false;
+    }
+    const at = this.messages.findIndex((m) => m.id === message.id);
+    if (next) {
+      this.messages[at] = next;
+    } else {
+      this.messages.splice(at, 1);
+    }
+    const target = DEMO_FOLDERS.find((f) => f.id === destination);
+    const now = new Date().toISOString();
+    const change: DemoChange = {
+      id: `demo-change-${this.nextId++}`,
+      action: kind,
+      folderName: kind === "move" ? (target?.name ?? null) : null,
+      folderRole: kind === "move" ? (target?.role ?? null) : null,
+      subject: message.subject ?? "",
+      status: "queued",
+      attempts: 0,
+      lastError: null,
+      createdAt: now,
+      nextAttemptAt: now,
+      before: message,
+      destination: kind === "move" ? destination : null,
+    };
+    this.changes.push(change);
+    this.schedule(change, false);
+    return true;
+  }
+
+  /** Nach kurzer Zeit angenommen, abgelehnt oder (offline) weiter wartend. */
+  private schedule(change: DemoChange, retried: boolean): void {
+    setTimeout(() => {
+      if (!this.changes.includes(change)) {
+        return;
+      }
+      if (this.offline) {
+        change.attempts += 1;
+        change.lastError = "Netzwerkfehler: Demo im Offline-Modus";
+      } else if (change.destination === DEMO_REJECTING_FOLDER && !retried) {
+        change.status = "failed";
+        change.attempts += 1;
+        change.lastError =
+          "HTTP 403 (ErrorAccessDenied): In „Newsletter“ darf die Demo nichts verschieben.";
+      } else {
+        this.changes.splice(this.changes.indexOf(change), 1);
+      }
+      void emit(MAIL_CHANGES_EVENT, null);
+    }, APPLY_DELAY_MS);
+  }
+}
+
+function reject(kind: CommandError["kind"], message: string): Promise<never> {
+  return Promise.reject<never>({ kind, message } satisfies CommandError);
+}

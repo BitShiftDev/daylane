@@ -464,3 +464,98 @@ impl EventOp {
         }
     }
 }
+
+// ---------- Mail-Aktionen ----------
+
+/// Eine eigene Änderung an einer Mail, wie sie in der allgemeinen Outbox
+/// (`pending_op`) wartet. Die Mail steht neben der Änderung, nicht in ihr.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+pub enum MailOp {
+    /// Gelesen oder ungelesen.
+    #[serde(rename_all = "camelCase")]
+    SetRead { is_read: bool },
+    /// Gekennzeichnet oder nicht.
+    #[serde(rename_all = "camelCase")]
+    SetFlag { flagged: bool },
+    /// In einen anderen Ordner, auch nach „Archiv“ oder „Gelöschte Elemente“.
+    #[serde(rename_all = "camelCase")]
+    Move { destination_id: String },
+    /// Endgültig löschen; nur für Mails in „Gelöschte Elemente“.
+    Delete,
+}
+
+impl MailOp {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            MailOp::SetRead { .. } => "read",
+            MailOp::SetFlag { .. } => "flag",
+            MailOp::Move { .. } => "move",
+            MailOp::Delete => "delete",
+        }
+    }
+}
+
+/// Felder einer Mail, die eine Änderung setzt; `None` heißt unverändert.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MessageFlags {
+    pub is_read: Option<bool>,
+    pub flagged: Option<bool>,
+}
+
+/// Eine Änderung in der allgemeinen Outbox: an einem Termin oder einer Mail.
+// Änderungen leben nur kurz und einzeln; Boxen lohnt sich nicht.
+#[allow(clippy::large_enum_variant)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PendingChange {
+    Event(EventOp),
+    Mail(MailOp),
+}
+
+impl PendingChange {
+    /// Wert der Spalte `entity`.
+    pub fn entity(&self) -> &'static str {
+        match self {
+            PendingChange::Event(_) => "event",
+            PendingChange::Mail(_) => "mail",
+        }
+    }
+
+    /// Wert der Spalte `kind`.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            PendingChange::Event(op) => op.kind(),
+            PendingChange::Mail(op) => op.kind(),
+        }
+    }
+}
+
+impl From<EventOp> for PendingChange {
+    fn from(op: EventOp) -> Self {
+        PendingChange::Event(op)
+    }
+}
+
+impl From<MailOp> for PendingChange {
+    fn from(op: MailOp) -> Self {
+        PendingChange::Mail(op)
+    }
+}
+
+/// Eine Mail-Aktion, wie die Oberfläche sie auslöst.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
+pub enum MailAction {
+    MarkRead,
+    MarkUnread,
+    Flag,
+    Unflag,
+    /// In den Archivordner verschieben.
+    Archive,
+    /// Nach „Gelöschte Elemente“ verschieben; dort endgültig löschen.
+    Delete,
+    #[serde(rename_all = "camelCase")]
+    Move {
+        folder_id: String,
+    },
+}

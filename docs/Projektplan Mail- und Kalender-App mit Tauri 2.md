@@ -167,6 +167,13 @@ Vorab: Der Rest von Phase 3 ist erledigt (Stand oben), bis auf Erinnerungen und 
 | 8 Tastenkürzel | `ShortcutService`, Übersicht mit `?`, Kürzel ähnlich Outlook | 10–15 |
 | 9 Feinschliff | Dunkles Design, leere Zustände, Fokus und Orca, Test unter GNOME und KDE, Abgleich mit dem Umfang für 1.0 | 15–25 |
 
+**Stand Phase 4 (11.12.2026)**
+
+- [x] Schritt 1 Mail-Aktionen: Gelesen/Ungelesen (auch beim Öffnen), Kennzeichnen, Verschieben, Archivieren, Löschen (endgültig nur in „Gelöschte Elemente“, mit Rückfrage) über `pending_op` mit `entity = 'mail'`; Aktionsleiste über dem Lesebereich, abgelehnte Änderungen in der Seitenleiste, Demo-Modus
+- Abweichung von den Regeln unten: Der Graph-Client schickt schon seit Phase 1 `Prefer: IdType="ImmutableId"`, eine verschobene Mail behält also ihre ID und wird lokal einfach umgehängt. Bekommt sie doch eine neue (Antwort von `move`), wird sie ersetzt und spätere Änderungen gelten der neuen ID.
+- [ ] Mit echtem Konto prüfen: `move` mit unveränderlicher ID, `PATCH` mit `flag`, `DELETE` in „Gelöschte Elemente“ (landet in „Wiederherstellbare Elemente“), 404 bei fehlendem Zielordner
+- [ ] Mehrfachauswahl in der Liste und Tastenkürzel für die Aktionen (kommen mit Schritt 8)
+
 **Regeln für die Umsetzung**
 
 - Aktionen wirken lokal sofort. Ein Delta-Upsert überschreibt keine Felder, für die noch eine Änderung aussteht.

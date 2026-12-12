@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use crate::model::{
     Calendar, ComposeKind, DraftContent, Event, EventFields, EventResponse, MailFolder, Message,
-    MessageBody, Page, Recurrence, RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow,
-    UploadProgress, ZonedTime,
+    MessageBody, MessageFlags, Page, Recurrence, RemoteAttachment, RemoteDraft, RemoteDraftContent,
+    TimeWindow, UploadProgress, ZonedTime,
 };
 
 /// Wartezeit bei Drosselung, wenn der Server keine `Retry-After`-Angabe macht.
@@ -110,6 +110,30 @@ pub trait Provider: Sync {
         &self,
         message_id: &str,
     ) -> impl Future<Output = Result<(), ProviderError>> + Send;
+
+    /// Eine Mail samt dem Ordner, in dem sie liegt. `None`, wenn es sie nicht
+    /// mehr gibt.
+    fn get_message(
+        &self,
+        message_id: &str,
+    ) -> impl Future<Output = Result<Option<Message>, ProviderError>> + Send;
+
+    /// Setzt „gelesen“ bzw. die Kennzeichnung einer Mail und gibt sie danach
+    /// samt Ordner zurück. `None`, wenn es die Mail nicht mehr gibt.
+    fn update_message(
+        &self,
+        message_id: &str,
+        flags: &MessageFlags,
+    ) -> impl Future<Output = Result<Option<Message>, ProviderError>> + Send;
+
+    /// Verschiebt eine Mail in den Ordner `destination_id` und gibt sie dort
+    /// zurück; ihre ID kann sich dabei ändern. `None`, wenn der Anbieter die
+    /// Mail oder den Zielordner nicht (mehr) kennt.
+    fn move_message(
+        &self,
+        message_id: &str,
+        destination_id: &str,
+    ) -> impl Future<Output = Result<Option<Message>, ProviderError>> + Send;
 
     /// Betreff, Empfänger und Text eines Entwurfs, etwa um einen in Outlook
     /// angefangenen weiterzubearbeiten. `None`, wenn es ihn nicht mehr gibt.

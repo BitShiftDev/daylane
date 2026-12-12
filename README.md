@@ -39,6 +39,12 @@ Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
   die laufende Woche, darunter eine offene Einladung („Abstimmung
   Projektplan“), eine Absage, einen privaten und einen ganztägigen Termin.
   Die Beispieldaten liegen in `src/app/demo/demo-calendar.ts`.
+- Über dem Lesebereich stehen Archivieren, Löschen, Verschieben,
+  Gelesen/Ungelesen und Kennzeichnen; eine ungelesene Mail gilt beim
+  Öffnen als gelesen. Änderungen stehen kurz als wartend da; Verschieben
+  nach „Newsletter“ lehnt die Demo ab, so lassen sich „Erneut versuchen“
+  und „Verwerfen“ prüfen. In „Gelöschte Elemente“ wird nach Rückfrage
+  endgültig gelöscht.
 - Termine lassen sich anlegen (Knopf oder Zeitraum im Raster aufziehen),
   ändern, löschen und beantworten; Änderungen stehen kurz als „Wird mit
   Microsoft abgeglichen …“ da. Einen Termin mit `abgelehnt` im Titel lehnt
@@ -159,6 +165,44 @@ die Mail mit wachsendem Abstand (30 s bis 30 min), bei `429` so lange wie
 `Retry-After` sagt. Lehnt Graph die Mail ab (4xx), steht sie im Postausgang
 der Seitenleiste mit der Meldung, bis man sie erneut versucht oder verwirft.
 
+## Mail-Aktionen
+
+Über dem Lesebereich stehen für die gewählte Zeile Archivieren, Löschen,
+Verschieben (Ordnerauswahl), Als gelesen/ungelesen markieren und
+Kennzeichnen. Eine ungelesene Konversation gilt beim Öffnen als gelesen.
+
+- **Konversationen:** In der gruppierten Liste gilt eine Aktion der
+  Konversation, gesehen aus dem gewählten Ordner: Gelesen und
+  „Kennzeichnung entfernen“ für alle ihre Mails, Ungelesen und Kennzeichnen
+  nur für die neueste, Verschieben, Archivieren und Löschen für ihre Mails
+  in diesem Ordner (die eigene Antwort bleibt in „Gesendete Elemente“). In
+  der ungruppierten Liste und in Suchtreffern gilt sie der einzelnen Mail
+  (`src-tauri/src/sync/mail_ops.rs`).
+- **Löschen** verschiebt nach „Gelöschte Elemente“; nur dort wird nach
+  einer Rückfrage endgültig gelöscht. Archivieren gibt es nur, wenn das
+  Postfach einen Archivordner hat.
+- **Allgemeine Outbox:** Jede Aktion wirkt sofort lokal, samt den Zählern
+  der Ordner, und wartet je Mail in `pending_op` (Spalte `entity` =
+  `mail`), bis Graph sie angenommen hat: `PATCH` für Gelesen und
+  Kennzeichnung, `move` für Verschieben, `DELETE` nur in „Gelöschte
+  Elemente“. Eine noch nicht gesendete Änderung derselben Art an derselben
+  Mail wird ersetzt statt ergänzt: zweimal umschalten ergibt einen Aufruf,
+  zweimal verschieben nur den zum letzten Ziel. Danach gilt die Mail so, wie
+  Graph sie zurückgibt; bekommt sie beim Verschieben doch eine neue ID,
+  gelten spätere Änderungen der neuen. Gibt es sie nicht mehr, verschwindet
+  sie auch lokal.
+- **Abgleich:** Solange an einer Mail eine Änderung aussteht, überschreibt
+  der Abgleich „gelesen“ bzw. die Kennzeichnung nicht, eine verschobene oder
+  gelöschte Mail gar nicht; die übrigen Felder kommen wie gewohnt. Ein
+  Vollabgleich entfernt keine Mail, die gerade erst lokal in den Ordner
+  verschoben wurde. Dasselbe gilt für Treffer der Suche beim Anbieter.
+- Offline warten Aktionen wie Termine (30 s bis 30 min, bei `429` laut
+  `Retry-After`) und werden mit jedem Abruf vor dem Abgleich verschickt.
+  Lehnt Graph eine ab, steht sie links unter „Nicht ausgeführt“ mit
+  „Erneut versuchen“ und „Verwerfen“; spätere Änderungen an derselben Mail
+  warten. Verwerfen holt die Mail beim Anbieter neu, damit lokal wieder
+  sein Stand gilt.
+
 ## Kalender
 
 Die Leiste links schaltet zwischen Mail und Kalender um; die App merkt sich
@@ -269,7 +313,9 @@ Rust: Anmeldung und Graph-Client werden gegen nachgebaute Server (wiremock)
 getestet, Sync und Parser gegen die Testdaten in `src-tauri/fixtures/graph`,
 auch für Kalender (Delta, Neuabgleich, verschobener Zeitraum, Kalender ohne
 Delta) und eigene Änderungen an Terminen (verlorene Antwort, offline,
-Ablehnung, Serien). Feste Testfälle für Sommerzeit, Serienausnahmen und
+Ablehnung, Serien) und Mail-Aktionen (`mail_ops_tests.rs`: lokal zuerst,
+Ersetzen, Abgleich während einer Änderung, neue ID beim Verschieben,
+offline, Ablehnung, Verwerfen). Feste Testfälle für Sommerzeit, Serienausnahmen und
 fremde Zeitzonen: `events_dst_series*.json` im Rust-Kern,
 `calendar-time.spec.ts` und `event-form-model.spec.ts` in der Oberfläche.
 

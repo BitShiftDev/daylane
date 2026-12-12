@@ -16,6 +16,7 @@ import {
   type DraftInput,
   type DraftItem,
   type FolderSummary,
+  type MailAction,
   type MessageDetail,
   type MessageSummary,
   type OutboxItem,
@@ -37,6 +38,7 @@ import {
 } from "./demo-data";
 import { DEMO_CALENDARS } from "./demo-calendar";
 import { DemoCalendarBackend } from "./demo-calendar-backend";
+import { DemoMailActions } from "./demo-mail-actions";
 
 /** So lange „sendet“ die Demo eine Mail aus der Outbox. */
 const SEND_DELAY_MS = 2500;
@@ -66,12 +68,14 @@ export class DemoBackend {
   private readonly drafts = new Map<string, DemoDraft>();
   private nextId = 1;
   private readonly calendar: DemoCalendarBackend;
+  private readonly actions: DemoMailActions;
 
   private constructor(variant: string | null) {
     this.signedIn = variant !== "abgemeldet" && variant !== "ohne-client-id";
     this.configured = variant !== "ohne-client-id";
     this.offline = variant === "offline";
     this.calendar = new DemoCalendarBackend(this.offline);
+    this.actions = new DemoMailActions(this.messages, this.offline);
   }
 
   static install(variant: string | null): DemoBackend {
@@ -174,6 +178,19 @@ export class DemoBackend {
         return this.calendar.retry(args["id"] as string);
       case "discard_calendar_change":
         return this.calendar.discard(args["id"] as string);
+      case "apply_mail_action":
+        return this.actions.apply(
+          args["folderId"] as string,
+          args["messageIds"] as string[],
+          args["wholeConversations"] as boolean,
+          args["action"] as MailAction,
+        );
+      case "mail_changes":
+        return this.actions.list();
+      case "retry_mail_change":
+        return this.actions.retry(args["id"] as string);
+      case "discard_mail_change":
+        return this.actions.discard(args["id"] as string);
       default:
         throw new Error(`Demo kennt das Kommando ${cmd} nicht`);
     }

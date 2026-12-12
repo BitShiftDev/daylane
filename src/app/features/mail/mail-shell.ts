@@ -7,7 +7,10 @@ import { ComposeForm } from "./compose-form";
 import { ComposeStore } from "./compose-store";
 import { ConversationView } from "./conversation-view";
 import { FolderList } from "./folder-list";
+import { MailActionsStore } from "./mail-actions-store";
+import { MailChangesPanel } from "./mail-changes-panel";
 import { MailStore } from "./mail-store";
+import { MailToolbar } from "./mail-toolbar";
 import { MessageList } from "./message-list";
 import { OutboxPanel } from "./outbox-panel";
 import { OutboxStore } from "./outbox-store";
@@ -16,7 +19,16 @@ import { ComposeRequest } from "./thread-message";
 /** Mailansicht: Ordnerleiste, Mailliste und Lesebereich mit dem Verlauf. */
 @Component({
   selector: "app-mail-shell",
-  imports: [FolderList, MessageList, ConversationView, ComposeForm, OutboxPanel, Icon],
+  imports: [
+    FolderList,
+    MessageList,
+    ConversationView,
+    ComposeForm,
+    OutboxPanel,
+    MailChangesPanel,
+    MailToolbar,
+    Icon,
+  ],
   templateUrl: "./mail-shell.html",
   styleUrl: "./mail-shell.css",
 })
@@ -25,6 +37,7 @@ export class MailShell implements OnInit {
   protected readonly session = inject(SessionStore);
   protected readonly compose = inject(ComposeStore);
   protected readonly outbox = inject(OutboxStore);
+  protected readonly actions = inject(MailActionsStore);
 
   protected readonly describeError = describeError;
 

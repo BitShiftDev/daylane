@@ -16,6 +16,7 @@ import {
   ConversationSummary,
   DraftItem,
   FolderSummary,
+  MailAction,
   MailApi,
   MessageSummary,
   SyncSummary,
@@ -27,6 +28,8 @@ export const FOLDER_MESSAGE_LIMIT = 2000;
 /** Ereignisse des Abrufs im Hintergrund, Spiegel der Konstanten in `src-tauri/src/commands`. */
 export const MAIL_SYNCED_EVENT = "mail-synced";
 export const MAIL_SYNC_FAILED_EVENT = "mail-sync-failed";
+/** Eigene Änderungen an Mails haben sich verändert; Spiegel von `MAIL_CHANGES_EVENT`. */
+export const MAIL_CHANGES_EVENT = "mail-changes";
 
 /** Ob die Liste nach Konversationen gruppiert; gemerkt im `localStorage`. */
 export const THREADED_STORAGE_KEY = "daylane.mail.threaded";
@@ -331,6 +334,8 @@ export class MailStore {
       listen<CommandError>(MAIL_SYNC_FAILED_EVENT, (event) =>
         this.onBackgroundSyncFailed(event.payload),
       ),
+      // Angenommene Änderungen bringen den Stand des Anbieters, verworfene den alten.
+      listen(MAIL_CHANGES_EVENT, () => this.refresh()),
     ];
     inject(DestroyRef).onDestroy(() => {
       for (const listener of listeners) {
@@ -421,6 +426,50 @@ export class MailStore {
       this.folders.reload();
       this.reloadMail();
     }
+  }
+
+  /** Ordner, Liste und Verlauf neu lesen, etwa nach einer Mail-Aktion. */
+  refresh(): void {
+    this.folders.reload();
+    this.reloadMail();
+  }
+
+  /** Zeile nach `key`, sonst die davor; `null`, wenn es keine andere gibt. */
+  neighbour(key: string): MailListEntry | null {
+    const entries = this.listEntries() ?? [];
+    const index = entries.findIndex((e) => e.key === key);
+    if (index === -1) {
+      return null;
+    }
+    return entries[index + 1] ?? entries[index - 1] ?? null;
+  }
+
+  /**
+   * Übernimmt eine Aktion in die Treffer der Suche beim Anbieter, die sonst
+   * bis zur nächsten Suche ihren alten Stand zeigten. Verschobene und
+   * gelöschte Mails verschwinden aus den Treffern.
+   */
+  patchSearchResults(messageId: string, action: MailAction): void {
+    if (!this.serverResults.hasValue()) {
+      return;
+    }
+    this.serverResults.value.update((results) =>
+      results.flatMap((m) => {
+        if (m.id !== messageId) {
+          return [m];
+        }
+        switch (action.action) {
+          case "markRead":
+          case "markUnread":
+            return [{ ...m, isRead: action.action === "markRead" }];
+          case "flag":
+          case "unflag":
+            return [{ ...m, isFlagged: action.action === "flag" }];
+          default:
+            return [];
+        }
+      }),
+    );
   }
 
   /** Liste und Verlauf neu lesen; beide behalten bis dahin ihren Stand. */

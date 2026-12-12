@@ -13,8 +13,8 @@ use std::sync::Mutex;
 use super::{Provider, ProviderError, json};
 use crate::model::{
     AttachmentKind, BodyType, Calendar, Change, ComposeKind, DraftContent, Event, EventFields,
-    EventResponse, MailFolder, Message, MessageBody, Page, Recurrence, RemoteAttachment,
-    RemoteDraft, RemoteDraftContent, TimeWindow, UploadProgress, ZonedTime,
+    EventResponse, MailFolder, Message, MessageBody, MessageFlags, Page, Recurrence,
+    RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow, UploadProgress, ZonedTime,
 };
 
 pub enum Step {
@@ -139,6 +139,11 @@ pub struct ScriptedProvider {
     pub remote_events: Mutex<BTreeMap<String, RemoteEvent>>,
     /// Zeitraum jeder Terminabfrage ohne Cursor, in Aufrufreihenfolge.
     pub windows: Mutex<Vec<TimeWindow>>,
+    /// Nachgebautes Postfach für Mail-Aktionen (Markieren, Verschieben, Löschen).
+    pub remote_messages: Mutex<BTreeMap<String, Message>>,
+    /// Verschieben vergibt eine neue ID (`<ID>-moved`) wie Graph ohne
+    /// unveränderliche IDs.
+    pub moves_change_id: std::sync::atomic::AtomicBool,
     /// (Bestand, Cursor) jeder Anfrage in Aufrufreihenfolge.
     pub calls: Mutex<Vec<(String, Option<String>)>>,
 }
@@ -242,6 +247,42 @@ impl ScriptedProvider {
 
     pub fn remote_event(&self, id: &str) -> Option<RemoteEvent> {
         self.remote_events.lock().unwrap().get(id).cloned()
+    }
+
+    /// Legt eine Mail in das nachgebaute Postfach für Mail-Aktionen.
+    pub fn put_message(&self, message: Message) -> &Self {
+        self.remote_messages
+            .lock()
+            .unwrap()
+            .insert(message.id.clone(), message);
+        self
+    }
+
+    pub fn remote_message(&self, id: &str) -> Option<Message> {
+        self.remote_messages.lock().unwrap().get(id).cloned()
+    }
+
+    /// Wie `outbox_call`, für das Postfach der Mail-Aktionen.
+    fn message_call<T>(
+        &self,
+        operation: &str,
+        apply: impl FnOnce(&mut BTreeMap<String, Message>) -> T,
+    ) -> Result<T, ProviderError> {
+        self.record(operation.to_owned(), None);
+        let fault = self
+            .faults
+            .lock()
+            .unwrap()
+            .get_mut(operation)
+            .and_then(VecDeque::pop_front);
+        match fault {
+            Some(Fault::Fail(e)) => Err(e),
+            Some(Fault::LoseResponse) => {
+                apply(&mut self.remote_messages.lock().unwrap());
+                Err(ProviderError::Network("Verbindung abgebrochen".into()))
+            }
+            None => Ok(apply(&mut self.remote_messages.lock().unwrap())),
+        }
     }
 
     /// Wie `outbox_call`, für den nachgebauten Kalender.
@@ -494,6 +535,57 @@ impl Provider for ScriptedProvider {
     ) -> impl Future<Output = Result<(), ProviderError>> + Send {
         ready(self.outbox_call("delete_message", |mailbox| {
             mailbox.remove(message_id);
+            self.remote_messages.lock().unwrap().remove(message_id);
+        }))
+    }
+
+    fn get_message(
+        &self,
+        message_id: &str,
+    ) -> impl Future<Output = Result<Option<Message>, ProviderError>> + Send {
+        ready(self.message_call("get_message", |messages| messages.get(message_id).cloned()))
+    }
+
+    fn update_message(
+        &self,
+        message_id: &str,
+        flags: &MessageFlags,
+    ) -> impl Future<Output = Result<Option<Message>, ProviderError>> + Send {
+        ready(self.message_call("update_message", |messages| {
+            let message = messages.get_mut(message_id)?;
+            if let Some(is_read) = flags.is_read {
+                message.is_read = Some(is_read);
+            }
+            if let Some(flagged) = flags.flagged {
+                message.flag_status = Some(if flagged { "flagged" } else { "notFlagged" }.into());
+            }
+            Some(message.clone())
+        }))
+    }
+
+    fn move_message(
+        &self,
+        message_id: &str,
+        destination_id: &str,
+    ) -> impl Future<Output = Result<Option<Message>, ProviderError>> + Send {
+        let new_id = if self
+            .moves_change_id
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            format!("{message_id}-moved")
+        } else {
+            message_id.to_owned()
+        };
+        ready(self.message_call("move_message", |messages| {
+            // Einen Zielordner, dessen ID mit `fehlt` beginnt, gibt es nicht.
+            if destination_id.starts_with("fehlt") {
+                return None;
+            }
+            let mut message = messages.remove(message_id)?;
+            message.id = new_id.clone();
+            message.folder_id = destination_id.to_owned();
+            messages.insert(new_id, message.clone());
+            Some(message)
         }))
     }
 

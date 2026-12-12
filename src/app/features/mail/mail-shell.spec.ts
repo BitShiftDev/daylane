@@ -32,7 +32,9 @@ describe("MailShell", () => {
       .returns("sync_folder", 0)
       .returns("sync_mail", { foldersChanged: 5, messagesChanged: 3 })
       .returns("message_detail", detail())
-      .returns("outbox_items", []);
+      .returns("outbox_items", [])
+      .returns("mail_changes", [])
+      .returns("apply_mail_action", 1);
   });
 
   afterEach(() => commands.clear());

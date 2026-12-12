@@ -1,5 +1,6 @@
-//! Allgemeine Outbox (`pending_op`): eigene Änderungen an Terminen erst lokal
-//! anwenden, dann mit Wiederholung an den Anbieter schicken.
+//! Allgemeine Outbox (`pending_op`): eigene Änderungen an Terminen und Mails
+//! erst lokal anwenden, dann mit Wiederholung an den Anbieter schicken. Was
+//! nur Mails betrifft, steht in `mail_ops`.
 //!
 //! - Abgearbeitet wird in der Reihenfolge der Änderungen. Ist der Anbieter
 //!   nicht erreichbar oder drosselt er, warten alle übrigen auf den nächsten Lauf.
@@ -17,12 +18,14 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use super::mail_ops;
 use super::outbox::{Retry, backoff, classify};
 use crate::civil::{format_wall, parse_wall};
-use crate::db::{self, Db, LOCAL_PREFIX, NewEventOp, PendingOp};
+use crate::db::{self, Db, LOCAL_PREFIX, NewPendingOp, PendingOp};
 use crate::graph::{Provider, ProviderError};
 use crate::model::{
-    EditScope, Event, EventFields, EventOp, EventResponse, Recurrence, SeriesTime, ZonedTime,
+    EditScope, Event, EventFields, EventOp, EventResponse, PendingChange, Recurrence, SeriesTime,
+    ZonedTime,
 };
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -35,6 +38,10 @@ pub struct PendingReport {
     pub failed: usize,
     /// Kalender mit angenommenen Änderungen; sie sollten neu abgeglichen werden.
     pub calendars: BTreeSet<String>,
+    /// Änderungen an Terminen wurden angenommen, verschoben oder abgelehnt.
+    pub events_changed: bool,
+    /// Änderungen an Mails wurden angenommen, verschoben oder abgelehnt.
+    pub mail_changed: bool,
 }
 
 impl PendingReport {
@@ -43,7 +50,7 @@ impl PendingReport {
     }
 }
 
-enum Step {
+pub(super) enum Step {
     Provider(ProviderError),
     Db(sqlx::Error),
 }
@@ -75,7 +82,8 @@ pub async fn process_pending_ops<P: Provider>(
     // Hinter einer Änderung, die nicht fällig ist (abgelehnt oder noch in
     // ihrer Wartezeit), warten alle späteren am selben Termin.
     let mut blocked: HashSet<String> = HashSet::new();
-    // Neue Termine, die in diesem Lauf beim Anbieter angelegt wurden.
+    // Neue Termine, die in diesem Lauf beim Anbieter angelegt wurden, und
+    // Mails, die beim Verschieben eine neue ID bekamen.
     let mut created: HashMap<String, String> = HashMap::new();
 
     for op in db::list_pending_ops(db, account_id).await? {
@@ -87,12 +95,24 @@ pub async fn process_pending_ops<P: Provider>(
             blocked.insert(target);
             continue;
         }
-        let is_create = matches!(op.op, EventOp::Create { .. });
+        let is_create = matches!(op.op, PendingChange::Event(EventOp::Create { .. }));
         if blocked.contains(&target) || (target.starts_with(LOCAL_PREFIX) && !is_create) {
             blocked.insert(target);
             continue;
         }
-        match apply(db, provider, account_id, &op, &target).await {
+        match &op.op {
+            PendingChange::Event(_) => report.events_changed = true,
+            PendingChange::Mail(_) => report.mail_changed = true,
+        }
+        let result = match &op.op {
+            PendingChange::Event(event_op) => {
+                apply(db, provider, account_id, &op, event_op, &target).await
+            }
+            PendingChange::Mail(mail_op) => {
+                mail_ops::apply(db, provider, account_id, &op, mail_op, &target).await
+            }
+        };
+        match result {
             Ok(new_id) => {
                 if let Some(new_id) = new_id {
                     created.insert(op.target_id.clone(), new_id);
@@ -126,16 +146,17 @@ pub async fn process_pending_ops<P: Provider>(
     Ok(report)
 }
 
-/// Schickt eine Änderung an den Anbieter und übernimmt das Ergebnis. Gibt
-/// bei neuen Terminen deren ID beim Anbieter zurück.
+/// Schickt eine Änderung an einem Termin an den Anbieter und übernimmt das
+/// Ergebnis. Gibt bei neuen Terminen deren ID beim Anbieter zurück.
 async fn apply<P: Provider>(
     db: &Db,
     provider: &P,
     account_id: &str,
     op: &PendingOp,
+    event_op: &EventOp,
     target: &str,
 ) -> Result<Option<String>, Step> {
-    match &op.op {
+    match event_op {
         EventOp::Create { .. } => create(db, provider, account_id, op).await.map(Some),
         EventOp::Update {
             fields,
@@ -216,11 +237,11 @@ async fn create<P: Provider>(
         .await?
         .map(|o| o.op)
         .unwrap_or_else(|| op.op.clone());
-    let EventOp::Create {
+    let PendingChange::Event(EventOp::Create {
         calendar_id,
         fields,
         recurrence,
-    } = current
+    }) = current
     else {
         return Err(Step::Provider(ProviderError::InvalidResponse(
             "Anlegen ohne Inhalt".into(),
@@ -313,12 +334,12 @@ pub async fn queue_create(
     db::insert_pending_op(
         &mut tx,
         account_id,
-        &NewEventOp {
+        &NewPendingOp {
             id: op_id,
             target_id: &target,
             calendar_id: Some(calendar_id),
             label: &label,
-            op: &op,
+            op: &PendingChange::Event(op),
         },
     )
     .await?;
@@ -375,11 +396,11 @@ pub async fn queue_update(
 
     if target.starts_with(LOCAL_PREFIX)
         && let Some(create) = db::create_op_for_target(&mut tx, account_id, &target).await?
-        && let EventOp::Create {
+        && let PendingChange::Event(EventOp::Create {
             calendar_id,
             fields: mut created,
             recurrence,
-        } = create.op
+        }) = create.op
     {
         created.merge(&fields);
         let merged = EventOp::Create {
@@ -399,12 +420,12 @@ pub async fn queue_update(
     db::insert_pending_op(
         &mut tx,
         account_id,
-        &NewEventOp {
+        &NewPendingOp {
             id: op_id,
             target_id: &target,
             calendar_id: Some(&event.calendar_id),
             label: &label,
-            op: &op,
+            op: &PendingChange::Event(op),
         },
     )
     .await?;
@@ -439,12 +460,12 @@ pub async fn queue_delete(
     db::insert_pending_op(
         &mut tx,
         account_id,
-        &NewEventOp {
+        &NewPendingOp {
             id: op_id,
             target_id: &target,
             calendar_id: Some(&event.calendar_id),
             label: event.subject.as_deref().unwrap_or_default(),
-            op: &EventOp::Delete,
+            op: &PendingChange::Event(EventOp::Delete),
         },
     )
     .await?;
@@ -483,31 +504,35 @@ pub async fn queue_respond(
     db::insert_pending_op(
         &mut tx,
         account_id,
-        &NewEventOp {
+        &NewPendingOp {
             id: op_id,
             target_id: &target,
             calendar_id: Some(&event.calendar_id),
             label: event.subject.as_deref().unwrap_or_default(),
-            op: &EventOp::Respond {
+            op: &PendingChange::Event(EventOp::Respond {
                 response,
                 comment,
                 send_response,
-            },
+            }),
         },
     )
     .await?;
     tx.commit().await
 }
 
-/// Verwirft eine wartende oder abgelehnte Änderung. Ein neuer Termin
+/// Verwirft eine wartende oder abgelehnte Änderung an einem Termin. Ein neuer Termin
 /// verschwindet samt allen Änderungen an ihm. Gibt den Kalender zurück, der
 /// neu abgeglichen werden muss, damit lokal wieder der Stand des Anbieters gilt.
 pub async fn discard_op(db: &Db, account_id: &str, op_id: &str) -> sqlx::Result<Option<String>> {
     let Some(op) = db::get_pending_op(db, account_id, op_id).await? else {
         return Ok(None);
     };
+    // Mail-Aktionen verwirft `mail_ops::discard`.
+    if !matches!(op.op, PendingChange::Event(_)) {
+        return Ok(None);
+    }
     let mut tx = db.begin().await?;
-    if matches!(op.op, EventOp::Create { .. }) {
+    if matches!(op.op, PendingChange::Event(EventOp::Create { .. })) {
         db::delete_event(&mut tx, account_id, &op.target_id).await?;
         db::delete_ops_for_target(&mut tx, account_id, &op.target_id).await?;
     } else {

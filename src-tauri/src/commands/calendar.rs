@@ -14,7 +14,7 @@ use crate::graph::ProviderError;
 use crate::graph::http::is_time_zone_name;
 use crate::model::{
     Attendee, BodyType, Calendar, EditScope, Event, EventFields, EventResponse, MessageBody,
-    Recipient, Recurrence, SeriesTime, ZonedTime,
+    PendingChange, Recipient, Recurrence, SeriesTime, ZonedTime,
 };
 use crate::sync::outbox::is_plausible_address;
 use crate::sync::pending::{self as pending, LocalChange};
@@ -567,7 +567,7 @@ pub async fn create_event(
         local,
     )
     .await?;
-    spawn_calendar_changes(app);
+    spawn_pending_changes(app);
     Ok(db::local_event_id(&op_id))
 }
 
@@ -758,7 +758,7 @@ pub async fn update_event(
         local,
     )
     .await?;
-    spawn_calendar_changes(app);
+    spawn_pending_changes(app);
     Ok(())
 }
 
@@ -783,7 +783,7 @@ pub async fn delete_event(
         scope,
     )
     .await?;
-    spawn_calendar_changes(app);
+    spawn_pending_changes(app);
     Ok(())
 }
 
@@ -820,7 +820,7 @@ pub async fn respond_to_event(
         send_response,
     )
     .await?;
-    spawn_calendar_changes(app);
+    spawn_pending_changes(app);
     Ok(())
 }
 
@@ -856,6 +856,7 @@ pub async fn calendar_changes(state: State<'_, AppState>) -> CommandResult<Vec<C
     let ops = db::list_pending_ops(&state.db, session.account_id()).await?;
     Ok(ops
         .into_iter()
+        .filter(|op| matches!(op.op, PendingChange::Event(_)))
         .map(|op| CalendarChange {
             kind: op.op.kind(),
             id: op.id,
@@ -886,7 +887,7 @@ pub async fn retry_calendar_change(
             "Die Änderung wartet nicht mehr.",
         ));
     }
-    spawn_calendar_changes(app);
+    spawn_pending_changes(app);
     Ok(())
 }
 
@@ -919,7 +920,7 @@ pub async fn discard_calendar_change(
 }
 
 impl AppState {
-    /// Schickt die fälligen eigenen Änderungen an Terminen an den Anbieter.
+    /// Schickt die fälligen eigenen Änderungen an Terminen und Mails an den Anbieter.
     pub(super) async fn process_pending_now(&self) -> CommandResult<PendingReport> {
         let _pending = self.pending_lock.lock().await;
         let session = self.session().await?;
@@ -939,23 +940,28 @@ pub(super) fn emit_sync(app: &AppHandle, result: CommandResult<CalendarSyncSumma
     };
 }
 
-/// Schickt eigene Änderungen an den Anbieter und gleicht danach die
-/// betroffenen Kalender ab, damit Serien und Antworten vom Anbieter kommen.
-/// Gibt die Kalender zurück, die abgeglichen werden sollten.
-pub(super) async fn process_calendar_changes(app: &AppHandle) -> BTreeSet<String> {
+/// Schickt eigene Änderungen an Terminen und Mails an den Anbieter und
+/// meldet der Oberfläche, wo sich etwas getan hat. Gibt die Kalender zurück,
+/// die danach abgeglichen werden sollten, damit Serien und Antworten vom
+/// Anbieter kommen.
+pub(super) async fn process_pending_changes(app: &AppHandle) -> BTreeSet<String> {
     let state = app.state::<AppState>();
     let Ok(report) = state.process_pending_now().await else {
         return BTreeSet::new();
     };
-    if report.changed() {
+    if report.events_changed {
         let _ = app.emit(CALENDAR_CHANGES_EVENT, ());
+    }
+    if report.mail_changed {
+        let _ = app.emit(super::MAIL_CHANGES_EVENT, ());
     }
     report.calendars
 }
 
-fn spawn_calendar_changes(app: AppHandle) {
+/// Arbeitet die allgemeine Outbox sofort ab, etwa nach einer neuen Änderung.
+pub(super) fn spawn_pending_changes(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        let calendars = process_calendar_changes(&app).await;
+        let calendars = process_pending_changes(&app).await;
         if !calendars.is_empty() {
             let state = app.state::<AppState>();
             emit_sync(&app, state.sync_calendar_now(false, &calendars).await);
