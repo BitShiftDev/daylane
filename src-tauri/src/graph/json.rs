@@ -487,6 +487,10 @@ fn invalid(e: serde_json::Error) -> ProviderError {
 mod calendar;
 pub use calendar::*;
 
+#[path = "json_contacts.rs"]
+mod contacts;
+pub use contacts::*;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -12,9 +12,10 @@ use std::sync::Mutex;
 
 use super::{Provider, ProviderError, json};
 use crate::model::{
-    AttachmentKind, BodyType, Calendar, Change, ComposeKind, DraftContent, Event, EventFields,
-    EventResponse, MailFolder, Message, MessageBody, MessageFlags, Page, Recurrence,
-    RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow, UploadProgress, ZonedTime,
+    AttachmentKind, BodyType, Calendar, Change, ComposeKind, Contact, ContactFolder, DraftContent,
+    Event, EventFields, EventResponse, MailFolder, Message, MessageBody, MessageFlags, Page,
+    Recurrence, RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow, UploadProgress,
+    ZonedTime,
 };
 
 pub enum Step {
@@ -144,6 +145,12 @@ pub struct ScriptedProvider {
     /// Verschieben vergibt eine neue ID (`<ID>-moved`) wie Graph ohne
     /// unveränderliche IDs.
     pub moves_change_id: std::sync::atomic::AtomicBool,
+    /// Antworten auf Abfragen der Kontaktordner (Graph-JSON), der Reihe nach.
+    contact_folders: Mutex<VecDeque<Step>>,
+    /// ID des Standardordners für Kontakte; ohne fehlt er in der Liste.
+    default_contact_folder: Mutex<Option<String>>,
+    /// Seiten aus `contacts/delta` je Kontaktordner.
+    contacts: Mutex<HashMap<String, VecDeque<Step>>>,
     /// (Bestand, Cursor) jeder Anfrage in Aufrufreihenfolge.
     pub calls: Mutex<Vec<(String, Option<String>)>>,
 }
@@ -197,6 +204,29 @@ impl ScriptedProvider {
             .lock()
             .unwrap()
             .entry(calendar_id.to_owned())
+            .or_default()
+            .extend(steps);
+        self
+    }
+
+    /// Antworten auf Abfragen der Kontaktordner; `default_id` ist der
+    /// Standardordner, den Graph nicht mitnennt.
+    pub fn contact_folders(
+        &self,
+        default_id: Option<&str>,
+        steps: impl IntoIterator<Item = Step>,
+    ) -> &Self {
+        *self.default_contact_folder.lock().unwrap() = default_id.map(str::to_owned);
+        self.contact_folders.lock().unwrap().extend(steps);
+        self
+    }
+
+    /// Seiten des Delta-Abgleichs im Kontaktordner `folder_id`.
+    pub fn contacts(&self, folder_id: &str, steps: impl IntoIterator<Item = Step>) -> &Self {
+        self.contacts
+            .lock()
+            .unwrap()
+            .entry(folder_id.to_owned())
             .or_default()
             .extend(steps);
         self
@@ -919,6 +949,62 @@ impl Provider for ScriptedProvider {
             };
             Some((zoned(&event.fields.start)?, zoned(&event.fields.end)?))
         }))
+    }
+
+    fn contact_folders(
+        &self,
+    ) -> impl Future<Output = Result<Vec<ContactFolder>, ProviderError>> + Send {
+        self.record("contact_folders".into(), None);
+        let step = self
+            .contact_folders
+            .lock()
+            .unwrap()
+            .pop_front()
+            .expect("keine Antwort auf Kontaktordner mehr vorgesehen");
+        let default_id = self.default_contact_folder.lock().unwrap().clone();
+        ready(match step {
+            Step::Page(body) => json::parse_contact_folders_page(body).map(|page| {
+                let mut folders: Vec<ContactFolder> = page
+                    .changes
+                    .into_iter()
+                    .filter_map(|c| match c {
+                        Change::Upsert(f) => Some(f),
+                        Change::Removed { .. } => None,
+                    })
+                    .collect();
+                if let Some(id) = default_id {
+                    folders.insert(
+                        0,
+                        ContactFolder {
+                            id,
+                            is_default: true,
+                            ..ContactFolder::default()
+                        },
+                    );
+                }
+                folders
+            }),
+            Step::Fail(err) => Err(err),
+        })
+    }
+
+    fn contacts_delta(
+        &self,
+        folder_id: &str,
+        cursor: Option<&str>,
+    ) -> impl Future<Output = Result<Page<Contact>, ProviderError>> + Send {
+        self.record(format!("contacts:{folder_id}"), cursor);
+        let step = self
+            .contacts
+            .lock()
+            .unwrap()
+            .get_mut(folder_id)
+            .and_then(VecDeque::pop_front)
+            .unwrap_or_else(|| panic!("keine Kontakt-Antwort mehr für {folder_id} vorgesehen"));
+        ready(match step {
+            Step::Page(body) => json::parse_contacts_page(body, folder_id),
+            Step::Fail(err) => Err(err),
+        })
     }
 }
 

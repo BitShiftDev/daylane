@@ -1,0 +1,28 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#Collection(contact)",
+  "@odata.deltaLink": "https://graph.microsoft.com/v1.0/me/contactFolders/cf-default/contacts/delta?$deltatoken=contacts-1",
+  "value": [
+    {
+      "@odata.etag": "W/\"EQAAABYAAAA3\"",
+      "id": "ct-mueller",
+      "changeKey": "EQAAABYAAAA3",
+      "lastModifiedDateTime": "2026-09-30T08:00:00Z",
+      "parentFolderId": "cf-default",
+      "displayName": "Dr. Renée Müller",
+      "givenName": "Renée",
+      "surname": "Müller",
+      "title": "Dr.",
+      "fileAs": "Müller, Renée",
+      "emailAddresses": [
+        { "name": "Renée Müller", "address": "r.mueller@praxis.example.de" }
+      ],
+      "businessPhones": ["0221 998877"],
+      "homePhones": [],
+      "mobilePhone": "",
+      "companyName": "Praxis am Ring",
+      "jobTitle": "Ärztin",
+      "birthday": null,
+      "categories": []
+    }
+  ]
+}

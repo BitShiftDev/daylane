@@ -46,6 +46,10 @@ pub struct AppState {
     pending_lock: Mutex<()>,
     /// Wann Kalenderliste und weitere Kalender zuletzt abgeglichen wurden.
     other_calendars_synced: std::sync::Mutex<Option<std::time::Instant>>,
+    /// Verhindert, dass zwei Kontaktabgleiche gleichzeitig laufen.
+    contacts_lock: Mutex<()>,
+    /// Wann die Kontakte zuletzt abgeglichen wurden.
+    contacts_synced: std::sync::Mutex<Option<std::time::Instant>>,
 }
 
 impl AppState {
@@ -80,6 +84,8 @@ impl AppState {
             calendar_lock: Mutex::new(()),
             pending_lock: Mutex::new(()),
             other_calendars_synced: std::sync::Mutex::new(None),
+            contacts_lock: Mutex::new(()),
+            contacts_synced: std::sync::Mutex::new(None),
         })
     }
 
@@ -279,10 +285,16 @@ pub async fn sign_out(state: State<'_, AppState>) -> CommandResult<()> {
     let _sync = state.sync_lock.lock().await;
     let _calendar = state.calendar_lock.lock().await;
     let _pending = state.pending_lock.lock().await;
+    let _contacts = state.contacts_lock.lock().await;
     let mut current = state.session.write().await;
     if let Some(session) = current.take() {
         session.forget().await?;
         db::remove_account(&state.db, session.account_id()).await?;
+        // Ein neues Konto beginnt mit einem vollständigen Abgleich.
+        *state
+            .contacts_synced
+            .lock()
+            .expect("Sperre nicht vergiftet") = None;
     }
     Ok(())
 }
@@ -398,7 +410,7 @@ fn spawn_prefetch(app: AppHandle) {
 }
 
 /// Fragt in festen Abständen Posteingang, gesendete Elemente und den
-/// Standardkalender ab (weitere Kalender seltener) und schickt eigene
+/// Standardkalender ab (weitere Kalender und Kontakte seltener) und schickt eigene
 /// Mails sowie Änderungen an Mails und Terminen, solange die App läuft, und
 /// meldet die Ergebnisse der Oberfläche als Ereignisse. Ohne Anmeldung ruht der Abruf.
 pub async fn auto_sync(app: AppHandle) {
@@ -426,6 +438,7 @@ pub async fn auto_sync(app: AppHandle) {
             Err(e) => app.emit(MAIL_SYNC_FAILED_EVENT, e),
         };
         emit_sync(&app, state.sync_calendar_now(false, &changed).await);
+        sync_contacts_if_due(&app).await;
     }
 }
 
@@ -621,12 +634,14 @@ pub async fn message_detail(
 
 mod attachments;
 mod calendar;
+mod contacts;
 mod drafts;
 mod mail_actions;
 mod search;
 
 pub use attachments::*;
 pub use calendar::*;
+pub use contacts::*;
 pub use drafts::*;
 pub use mail_actions::*;
 pub use search::*;

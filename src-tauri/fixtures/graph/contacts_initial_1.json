@@ -1,0 +1,70 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#Collection(contact)",
+  "@odata.nextLink": "https://graph.microsoft.com/v1.0/me/contactFolders/cf-default/contacts/delta?$skiptoken=contacts-p2",
+  "value": [
+    {
+      "@odata.etag": "W/\"EQAAABYAAAA1\"",
+      "id": "ct-jana",
+      "changeKey": "EQAAABYAAAA1",
+      "lastModifiedDateTime": "2026-11-02T09:14:00Z",
+      "parentFolderId": "cf-default",
+      "displayName": "Jana Ortmann",
+      "givenName": "Jana",
+      "middleName": null,
+      "surname": "Ortmann",
+      "nickName": null,
+      "title": null,
+      "generation": null,
+      "fileAs": "Ortmann, Jana",
+      "emailAddresses": [
+        { "name": "Jana Ortmann", "address": "jana.ortmann@example.org" },
+        { "name": "", "address": "jana@example.net" }
+      ],
+      "imAddresses": [],
+      "businessPhones": ["+49 30 1234567"],
+      "homePhones": ["+49 30 7654321"],
+      "mobilePhone": "+49 170 1234567",
+      "companyName": "Nordlicht Handel GmbH",
+      "department": "Einkauf",
+      "jobTitle": "Referentin Einkauf",
+      "officeLocation": "Haus B, 2. OG",
+      "profession": null,
+      "manager": null,
+      "assistantName": null,
+      "spouseName": null,
+      "businessHomePage": "https://nordlicht.example.org",
+      "businessAddress": {
+        "street": "Invalidenstraße 12",
+        "city": "Berlin",
+        "state": "",
+        "countryOrRegion": "Deutschland",
+        "postalCode": "10115"
+      },
+      "homeAddress": {},
+      "otherAddress": {},
+      "birthday": "1988-04-23T11:59:00Z",
+      "personalNotes": "Lieber anrufen als mailen.",
+      "categories": ["Lieferanten"]
+    },
+    {
+      "@odata.etag": "W/\"EQAAABYAAAA2\"",
+      "id": "ct-tom",
+      "changeKey": "EQAAABYAAAA2",
+      "lastModifiedDateTime": "2026-10-15T16:40:00Z",
+      "parentFolderId": "cf-default",
+      "displayName": "Tom Becker",
+      "givenName": "Tom",
+      "surname": "Becker",
+      "fileAs": "Becker, Tom",
+      "emailAddresses": [
+        { "name": "Tom Becker", "address": "tom.becker@example.com" }
+      ],
+      "businessPhones": [],
+      "homePhones": [],
+      "mobilePhone": null,
+      "companyName": null,
+      "birthday": null,
+      "categories": []
+    }
+  ]
+}

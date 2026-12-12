@@ -559,3 +559,87 @@ pub enum MailAction {
         folder_id: String,
     },
 }
+
+/// Ein Kontaktordner, etwa der Standardordner „Kontakte“ oder ein eigener.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ContactFolder {
+    pub id: String,
+    pub parent_id: Option<String>,
+    pub display_name: Option<String>,
+    pub is_default: bool,
+}
+
+/// Postanschrift eines Kontakts.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PostalAddress {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub street: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub postal_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub city: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub country_or_region: Option<String>,
+}
+
+impl PostalAddress {
+    /// Keine Angabe enthält Text.
+    pub fn is_empty(&self) -> bool {
+        [
+            &self.street,
+            &self.postal_code,
+            &self.city,
+            &self.state,
+            &self.country_or_region,
+        ]
+        .iter()
+        .all(|f| f.as_deref().is_none_or(|v| v.trim().is_empty()))
+    }
+}
+
+/// Ein Kontakt.
+///
+/// Vom Anbieter gilt wie überall: `None` heißt „nicht geliefert“. Hat der
+/// Anbieter ein Feld geleert, steht dort ein leerer Wert (`Some("")`, leere
+/// Liste, leere Anschrift). Aus der Datenbank gelesen heißt `None` „kein Wert“.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Contact {
+    pub id: String,
+    /// Ordner, in dem der Kontakt laut dem abgleichenden Bestand liegt.
+    pub folder_id: String,
+    pub display_name: Option<String>,
+    pub given_name: Option<String>,
+    pub middle_name: Option<String>,
+    pub surname: Option<String>,
+    pub nick_name: Option<String>,
+    pub title: Option<String>,
+    pub generation: Option<String>,
+    pub file_as: Option<String>,
+    pub email_addresses: Option<Vec<Recipient>>,
+    pub im_addresses: Option<Vec<String>>,
+    pub business_phones: Option<Vec<String>>,
+    pub home_phones: Option<Vec<String>>,
+    pub mobile_phone: Option<String>,
+    pub company_name: Option<String>,
+    pub department: Option<String>,
+    pub job_title: Option<String>,
+    pub office_location: Option<String>,
+    pub profession: Option<String>,
+    pub manager: Option<String>,
+    pub assistant_name: Option<String>,
+    pub spouse_name: Option<String>,
+    pub business_home_page: Option<String>,
+    pub business_address: Option<PostalAddress>,
+    pub home_address: Option<PostalAddress>,
+    pub other_address: Option<PostalAddress>,
+    /// Geburtstag als `YYYY-MM-DD`.
+    pub birthday: Option<String>,
+    pub personal_notes: Option<String>,
+    pub categories: Option<Vec<String>>,
+    pub change_key: Option<String>,
+    /// Letzte Änderung beim Anbieter, UTC.
+    pub modified_at: Option<String>,
+}
