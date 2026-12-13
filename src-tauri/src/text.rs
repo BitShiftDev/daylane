@@ -163,9 +163,48 @@ pub fn preview(text: &str, max: usize) -> String {
     }
 }
 
+/// Kleinbuchstaben ohne Akzente, zum Vergleichen von Namen und Adressen
+/// beim Tippen: „Renée Müller“ wird zu „renee muller“, wie es auch der
+/// Volltextindex (`remove_diacritics 2`) sieht. Deckt die lateinischen
+/// Buchstaben Europas ab; andere Zeichen bleiben, wie sie sind.
+pub fn fold(text: &str) -> String {
+    text.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'à'..='å' | 'ā' | 'ă' | 'ą' => 'a',
+            'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => 'c',
+            'ď' | 'đ' => 'd',
+            'è'..='ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => 'e',
+            'ĝ' | 'ğ' | 'ġ' | 'ģ' => 'g',
+            'ĥ' | 'ħ' => 'h',
+            'ì'..='ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' => 'i',
+            'ĵ' => 'j',
+            'ķ' => 'k',
+            'ĺ' | 'ļ' | 'ľ' | 'ŀ' | 'ł' => 'l',
+            'ñ' | 'ń' | 'ņ' | 'ň' => 'n',
+            'ò'..='ö' | 'ø' | 'ō' | 'ŏ' | 'ő' => 'o',
+            'ŕ' | 'ŗ' | 'ř' => 'r',
+            'ś' | 'ŝ' | 'ş' | 'š' => 's',
+            'ţ' | 'ť' | 'ŧ' => 't',
+            'ù'..='ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => 'u',
+            'ŵ' => 'w',
+            'ý' | 'ÿ' | 'ŷ' => 'y',
+            'ź' | 'ż' | 'ž' => 'z',
+            other => other,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fold_drops_case_and_accents() {
+        assert_eq!(fold("Renée MÜLLER"), "renee muller");
+        assert_eq!(fold("Łukasz Wójcik-Šťastný"), "lukasz wojcik-stastny");
+        assert_eq!(fold("Straße 3"), "straße 3");
+    }
 
     #[test]
     fn strips_tags_and_invisible_parts() {

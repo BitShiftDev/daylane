@@ -14,8 +14,8 @@ use super::{Provider, ProviderError, json};
 use crate::model::{
     AttachmentKind, BodyType, Calendar, Change, ComposeKind, Contact, ContactFolder, DraftContent,
     Event, EventFields, EventResponse, MailFolder, Message, MessageBody, MessageFlags, Page,
-    Recurrence, RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow, UploadProgress,
-    ZonedTime,
+    Recipient, Recurrence, RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow,
+    UploadProgress, ZonedTime,
 };
 
 pub enum Step {
@@ -1005,6 +1005,14 @@ impl Provider for ScriptedProvider {
             Step::Page(body) => json::parse_contacts_page(body, folder_id),
             Step::Fail(err) => Err(err),
         })
+    }
+
+    fn search_people(
+        &self,
+        query: &str,
+    ) -> impl Future<Output = Result<Vec<Recipient>, ProviderError>> + Send {
+        self.record(format!("people:{query}"), None);
+        ready(Ok(Vec::new()))
     }
 }
 

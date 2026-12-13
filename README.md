@@ -55,6 +55,9 @@ Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
   Wort als Wortanfang (`mul` findet „Müller“). „Mail schreiben“ wechselt in
   die Mail und öffnet eine neue Mail an den Kontakt. Die Beispieldaten
   liegen in `src/app/demo/demo-contacts.ts`.
+- In den Empfängerzeilen einer neuen Mail schlägt die Demo Kontakte und
+  Korrespondenten vor (`an`, `ca`), mit `le` auch Personen „vom Anbieter“
+  (`src/app/demo/demo-suggestions.ts`).
 
 Weitere Zustände über den Parameter `demo`:
 
@@ -85,6 +88,12 @@ Daylane braucht die Client-ID einer App-Registrierung in Microsoft Entra
 Domain). Die Umgebungsvariablen `DAYLANE_CLIENT_ID` und `DAYLANE_TENANT` haben
 Vorrang vor der Datei. Ohne Client-ID startet die App und zeigt diesen Hinweis.
 
+Optional schaltet `"people": true` (oder `DAYLANE_PEOPLE=1`) Adressvorschläge
+aus `/me/people` ein. Die App fragt dann zusätzlich `People.Read` an; wer den
+Schalter nachträglich setzt, muss sich neu anmelden, weil das gespeicherte
+Token die Berechtigung nicht enthält. Verweigert der Anbieter den Zugriff
+(401/403), fragt die App bis zum nächsten Start nicht mehr.
+
 Das Refresh-Token liegt im Schlüsselbund (Secret Service), das Access-Token nur
 im Speicher. Abmelden löscht beides und alle Daten des Kontos aus der Datenbank.
 
@@ -109,6 +118,37 @@ ihre Texte werden erst beim Aufklappen geladen.
 „Neue Mail“, „Antworten“, „Allen antworten“ und „Weiterleiten“ öffnen das
 Formular im Lesebereich; der Text entsteht im Editor (Tiptap, nur einfache
 Formatierungen, Links nur mit `http`, `https` und `mailto`). Strg+Enter sendet.
+
+### Adressvorschläge
+
+An, Cc und Bcc sind Comboboxen (`@angular/aria`): Zum Empfänger am Cursor
+erscheinen nach 120 ms bis zu acht Vorschläge. Pfeiltasten wählen, Enter oder
+ein Klick setzt `Name <Adresse>, ` an die Stelle des Getippten, Escape
+schließt die Liste. Enter allein sendet nie. Adressen, die schon in der Zeile
+stehen, werden nicht noch einmal vorgeschlagen. Das Symbol zeigt die
+Herkunft: Kontakt, aus den eigenen Mails oder vom Anbieter.
+
+`suggest_recipients` (`src-tauri/src/commands/recipients.rs`) arbeitet nur
+mit der lokalen Datenbank und geht offline:
+
+- **Kontakte:** `contact_search` nur über Namen und Mailadressen, je
+  Mailadresse ein Vorschlag; passt nur eine Adresse eines Kontakts, nur sie.
+- **Korrespondenten:** aus den neuesten 1000 Mails, deren Absender oder
+  Empfänger im Index `message_search` passen. Bei eigenen Mails (Absender ist
+  das Konto) zählen An und Cc, bei empfangenen der Absender; Entwürfe zählen
+  nicht. Absender wie `noreply@…` oder `mailer-daemon@…` kommen nur, wenn man
+  ihnen selbst geschrieben hat. Eigens gespeichert wird nichts.
+- **Passt:** Jedes getippte Wort beginnt ein Wort aus Name oder Adresse, ohne
+  Rücksicht auf Großschreibung und Akzente; der Anfang der ganzen Adresse
+  (`a.berger@fi`) passt auch.
+- **Reihenfolge:** Kontakt 20 Punkte, jede eigene Mail an die Adresse 10,
+  jede empfangene 1 (je höchstens 20 Mails), bei Gleichstand die neuere
+  Mail, dann der Name.
+
+`suggest_people` fragt `/me/people?$search=` (zehn Personen) und nur mit dem
+Schalter `people` (siehe „Anmeldung einrichten“). Die Oberfläche hängt diese
+Vorschläge 350 ms nach der letzten Eingabe hinter die lokalen; offline oder
+ohne Berechtigung bleibt es bei den lokalen.
 
 ### Entwürfe
 
@@ -357,7 +397,9 @@ Delta) und eigene Änderungen an Terminen (verlorene Antwort, offline,
 Ablehnung, Serien) und Mail-Aktionen (`mail_ops_tests.rs`: lokal zuerst,
 Ersetzen, Abgleich während einer Änderung, neue ID beim Verschieben,
 offline, Ablehnung, Verwerfen) und Kontakte (`contacts_tests.rs`: Ordner,
-geleerte Felder, Duplikate, Abbruch, `410`, `429`, verschobener Kontakt). Feste Testfälle für Sommerzeit, Serienausnahmen und
+geleerte Felder, Duplikate, Abbruch, `410`, `429`, verschobener Kontakt) und
+Adressvorschläge (`db/recipients.rs`, `commands/recipients.rs`: eigene und
+empfangene Mails, Akzente, Reihenfolge, automatische Absender). Feste Testfälle für Sommerzeit, Serienausnahmen und
 fremde Zeitzonen: `events_dst_series*.json` im Rust-Kern,
 `calendar-time.spec.ts` und `event-form-model.spec.ts` in der Oberfläche.
 

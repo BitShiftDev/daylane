@@ -328,6 +328,32 @@ pub async fn search_contacts(
     rows.iter().map(contact_from_row).collect()
 }
 
+/// Kontakte für Adressvorschläge: nur Name und Mailadressen zählen, nicht
+/// Firma oder Telefonnummer. `query` wie bei `search_contacts`.
+pub async fn suggest_contacts(
+    db: &Db,
+    account_id: &str,
+    query: &str,
+    limit: i64,
+) -> sqlx::Result<Vec<Contact>> {
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        contact_columns!(),
+        " FROM contact
+         WHERE account_id = ?1
+           AND email_addresses IS NOT NULL AND email_addresses NOT IN ('', '[]')
+           AND rowid IN (SELECT rowid FROM contact_search WHERE contact_search MATCH ?2)",
+        contact_order!(),
+        " LIMIT ?3"
+    ))
+    .bind(account_id)
+    .bind(format!("{{name emails}} : ({query})"))
+    .bind(limit)
+    .fetch_all(db)
+    .await?;
+    rows.iter().map(contact_from_row).collect()
+}
+
 fn contact_from_row(r: &SqliteRow) -> sqlx::Result<Contact> {
     let text = |column: &str| -> sqlx::Result<Option<String>> {
         Ok(r.try_get::<Option<String>, _>(column)?
@@ -570,7 +596,9 @@ mod tests {
         let query = fts_query("müller").unwrap();
         let ids = |list: Vec<Contact>| list.into_iter().map(|c| c.id).collect::<Vec<_>>();
         assert_eq!(
-            ids(search_contacts(&db, ACCOUNT, None, &query, 20).await.unwrap()),
+            ids(search_contacts(&db, ACCOUNT, None, &query, 20)
+                .await
+                .unwrap()),
             ["ct-1", "ct-2"]
         );
         assert_eq!(

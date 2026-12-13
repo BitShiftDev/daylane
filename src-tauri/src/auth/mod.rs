@@ -224,7 +224,7 @@ fn authorize_url(config: &AuthConfig, redirect_uri: &str, challenge: &str, state
         .append_pair("response_type", "code")
         .append_pair("response_mode", "query")
         .append_pair("redirect_uri", redirect_uri)
-        .append_pair("scope", config::SCOPES)
+        .append_pair("scope", &config.scopes())
         .append_pair("state", state)
         .append_pair("code_challenge", challenge)
         .append_pair("code_challenge_method", "S256")

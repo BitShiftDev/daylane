@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use crate::model::{
     Calendar, ComposeKind, Contact, ContactFolder, DraftContent, Event, EventFields, EventResponse,
-    MailFolder, Message, MessageBody, MessageFlags, Page, Recurrence, RemoteAttachment,
+    MailFolder, Message, MessageBody, MessageFlags, Page, Recipient, Recurrence, RemoteAttachment,
     RemoteDraft, RemoteDraftContent, TimeWindow, UploadProgress, ZonedTime,
 };
 
@@ -279,6 +279,13 @@ pub trait Provider: Sync {
         folder_id: &str,
         cursor: Option<&str>,
     ) -> impl Future<Output = Result<Page<Contact>, ProviderError>> + Send;
+
+    /// Personen, mit denen das Konto zu tun hat (Graph: `/me/people`), die
+    /// zu `query` passen; je Mailadresse ein Empfänger, relevanteste zuerst.
+    fn search_people(
+        &self,
+        query: &str,
+    ) -> impl Future<Output = Result<Vec<Recipient>, ProviderError>> + Send;
 }
 
 /// Dateien unter dieser Größe gehen in einem Aufruf an den Anbieter, größere

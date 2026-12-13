@@ -50,6 +50,8 @@ pub struct AppState {
     contacts_lock: Mutex<()>,
     /// Wann die Kontakte zuletzt abgeglichen wurden.
     contacts_synced: std::sync::Mutex<Option<std::time::Instant>>,
+    /// Der Anbieter hat `/me/people` verweigert; bis zum nächsten Start nicht mehr fragen.
+    people_denied: std::sync::atomic::AtomicBool,
 }
 
 impl AppState {
@@ -86,6 +88,7 @@ impl AppState {
             other_calendars_synced: std::sync::Mutex::new(None),
             contacts_lock: Mutex::new(()),
             contacts_synced: std::sync::Mutex::new(None),
+            people_denied: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -637,6 +640,7 @@ mod calendar;
 mod contacts;
 mod drafts;
 mod mail_actions;
+mod recipients;
 mod search;
 
 pub use attachments::*;
@@ -644,6 +648,7 @@ pub use calendar::*;
 pub use contacts::*;
 pub use drafts::*;
 pub use mail_actions::*;
+pub use recipients::*;
 pub use search::*;
 
 // ---------- Outbox ----------

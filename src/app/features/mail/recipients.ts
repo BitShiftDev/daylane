@@ -77,3 +77,77 @@ function parseRecipient(part: string): Recipient | null {
   const name = angled?.[1].trim().replace(/^"(.*)"$/, "$1").trim() || null;
   return { name, address };
 }
+
+/** Der Empfänger, an dem der Cursor steht: Lage in der Zeile und getippter Text. */
+export interface RecipientSegment {
+  /** Erstes Zeichen des Empfängers, nach Trenner und Leerraum. */
+  start: number;
+  /** Erstes Zeichen nach dem Empfänger: der nächste Trenner oder das Zeilenende. */
+  end: number;
+  /** Getippter Text bis zum Cursor, ohne Leerraum am Rand. */
+  text: string;
+}
+
+/**
+ * Sucht in einer Empfängerzeile den Empfänger, an dem der Cursor (`caret`)
+ * steht. Trenner wie bei `parseRecipients`: Komma und Semikolon außerhalb
+ * von Anführungszeichen und spitzen Klammern.
+ */
+export function recipientSegment(line: string, caret: number): RecipientSegment {
+  const at = Math.max(0, Math.min(caret, line.length));
+  let start = 0;
+  let end = line.length;
+  let quoted = false;
+  let angled = false;
+  for (let i = 0; i < line.length; i++) {
+    const char = line[i];
+    if (char === '"' && !angled) {
+      quoted = !quoted;
+    } else if (char === "<" && !quoted) {
+      angled = true;
+    } else if (char === ">" && !quoted) {
+      angled = false;
+    } else if ((char === "," || char === ";") && !quoted && !angled) {
+      if (i < at) {
+        start = i + 1;
+      } else {
+        end = i;
+        break;
+      }
+    }
+  }
+  while (start < at && /\s/.test(line[start])) {
+    start++;
+  }
+  return { start, end, text: line.slice(start, at).trim() };
+}
+
+/**
+ * Setzt `recipient` an die Stelle von `segment` und hängt einen Trenner an,
+ * damit gleich der nächste Empfänger folgen kann. Gibt die neue Zeile und
+ * die Cursorposition dahinter zurück.
+ */
+export function insertRecipient(
+  line: string,
+  segment: RecipientSegment,
+  recipient: Recipient,
+): { line: string; caret: number } {
+  const before = line.slice(0, segment.start);
+  const after = line.slice(segment.end).replace(/^[\s,;]*/, "");
+  const lead = before.length > 0 && !/\s$/.test(before) ? " " : "";
+  const inserted = `${before}${lead}${formatRecipients([recipient])}, `;
+  return {
+    line: after ? `${inserted}${after}` : inserted,
+    caret: inserted.length,
+  };
+}
+
+/** Kleingeschriebene Adressen der Zeile außer der an `segment`, für Vorschläge ohne Doppelte. */
+export function otherAddresses(line: string, segment: RecipientSegment): Set<string> {
+  const rest = `${line.slice(0, segment.start)},${line.slice(segment.end)}`;
+  return new Set(
+    parseRecipients(rest)
+      .recipients.map((r) => r.address?.toLowerCase())
+      .filter((a): a is string => !!a),
+  );
+}

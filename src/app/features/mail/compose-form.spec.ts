@@ -11,6 +11,7 @@ import {
   status,
 } from "../../testing/mock-commands";
 import { AccountHome } from "../account/account-home";
+import { SUGGEST_DELAY_MS } from "./recipient-field";
 import { OUTBOX_CHANGED_EVENT } from "./outbox-store";
 
 async function renderShell() {
@@ -20,8 +21,10 @@ async function renderShell() {
   return result;
 }
 
+/** Empfängerzeilen sind Comboboxen, der Betreff ein einfaches Textfeld. */
 function field(name: string): HTMLInputElement {
-  return screen.getByRole("textbox", { name }) as HTMLInputElement;
+  const role = name === "Betreff" ? "textbox" : "combobox";
+  return screen.getByRole(role, { name }) as HTMLInputElement;
 }
 
 function type(input: HTMLInputElement, value: string): void {
@@ -44,7 +47,9 @@ describe("Mail schreiben", () => {
       .returns("message_detail", detail())
       .returns("outbox_items", [])
       .returns("mail_changes", [])
-      .returns("apply_mail_action", 1);
+      .returns("apply_mail_action", 1)
+      .returns("suggest_recipients", [])
+      .returns("suggest_people", []);
   });
 
   afterEach(() => commands.clear());
@@ -103,6 +108,39 @@ describe("Mail schreiben", () => {
     expect(screen.getByText("Keine gültige Mailadresse: anna")).toBeTruthy();
     expect(field("An").getAttribute("aria-invalid")).toBe("true");
     expect(commands.count("queue_mail")).toBe(0);
+  });
+
+  it("übernimmt einen Adressvorschlag in die Empfängerzeile und sendet an ihn", async () => {
+    commands
+      .handles("suggest_recipients", ({ query }) =>
+        query === "ann"
+          ? [{ name: "Anna Berger", address: "anna.berger@example.org", source: "contact" }]
+          : [],
+      )
+      .returns("queue_mail", outboxItem());
+    const { fixture } = await renderShell();
+    screen.getByRole("button", { name: "Neue Mail" }).click();
+    await fixture.whenStable();
+
+    const to = field("An");
+    to.focus();
+    to.value = "ann";
+    to.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    await fixture.whenStable();
+    await new Promise((r) => setTimeout(r, SUGGEST_DELAY_MS + 30));
+    await fixture.whenStable();
+    screen.getByRole("option", { name: /Anna Berger/ }).click();
+    await fixture.whenStable();
+    expect(to.value).toBe("Anna Berger <anna.berger@example.org>, ");
+
+    type(field("Betreff"), "Kurze Frage");
+    screen.getByRole("button", { name: "Senden" }).click();
+    await fixture.whenStable();
+
+    expect(commands.calls.find((c) => c.cmd === "queue_mail")?.args["mail"]).toMatchObject({
+      to: [{ name: "Anna Berger", address: "anna.berger@example.org" }],
+      subject: "Kurze Frage",
+    });
   });
 
   it("antwortet mit Absender und Betreff aus der Mail", async () => {

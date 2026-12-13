@@ -128,6 +128,41 @@ pub fn parse_contact_parents(body: &str) -> Result<Vec<String>, ProviderError> {
         .collect())
 }
 
+/// Personen aus `/me/people`, je Mailadresse ein Empfänger mit dem
+/// Anzeigenamen der Person, in der Reihenfolge der Relevanz laut Graph.
+pub fn parse_people(body: &str) -> Result<Vec<Recipient>, ProviderError> {
+    #[derive(Deserialize)]
+    struct Address {
+        address: Option<String>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Person {
+        display_name: Option<String>,
+        #[serde(default)]
+        scored_email_addresses: Vec<Address>,
+    }
+    #[derive(Deserialize)]
+    struct List {
+        value: Vec<Person>,
+    }
+    let list: List = serde_json::from_str(body).map_err(invalid)?;
+    Ok(list
+        .value
+        .into_iter()
+        .flat_map(|p| {
+            let name = p.display_name.filter(|n| !n.trim().is_empty());
+            p.scored_email_addresses
+                .into_iter()
+                .filter_map(|a| a.address.filter(|a| !a.trim().is_empty()))
+                .map(move |address| Recipient {
+                    name: name.clone(),
+                    address: Some(address),
+                })
+        })
+        .collect())
+}
+
 /// Delta-Seite der Kontakte eines Ordners. `folder_id` gilt statt
 /// `parentFolderId`, weil eine Seite nur Kontakte dieses Ordners beschreibt.
 pub fn parse_contacts_page(body: &str, folder_id: &str) -> Result<Page<Contact>, ProviderError> {
@@ -285,6 +320,31 @@ mod tests {
         assert_eq!(birthday_date("1988-04-23"), "1988-04-23");
         assert_eq!(birthday_date("kein Datum"), "");
         assert_eq!(birthday_date(""), "");
+    }
+
+    #[test]
+    fn people_become_one_recipient_per_address() {
+        let body = r#"{"value":[
+            {"displayName":"Lea Brandt","scoredEmailAddresses":[
+                {"address":"lea.brandt@example.com","relevanceScore":8},
+                {"address":"","relevanceScore":1}]},
+            {"displayName":" ","scoredEmailAddresses":[{"address":"raum-3@example.com"}]},
+            {"displayName":"Ohne Adresse"}
+        ]}"#;
+        let found = parse_people(body).unwrap();
+        assert_eq!(
+            found,
+            vec![
+                Recipient {
+                    name: Some("Lea Brandt".into()),
+                    address: Some("lea.brandt@example.com".into()),
+                },
+                Recipient {
+                    name: None,
+                    address: Some("raum-3@example.com".into()),
+                },
+            ]
+        );
     }
 
     #[test]

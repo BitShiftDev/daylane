@@ -24,8 +24,10 @@ async function renderShell() {
   return result;
 }
 
+/** Empfängerzeilen sind Comboboxen, der Betreff ein einfaches Textfeld. */
 function field(name: string): HTMLInputElement {
-  return screen.getByRole("textbox", { name }) as HTMLInputElement;
+  const role = name === "Betreff" ? "textbox" : "combobox";
+  return screen.getByRole(role, { name }) as HTMLInputElement;
 }
 
 function type(input: HTMLInputElement, value: string): void {
@@ -87,6 +89,8 @@ describe("Entwürfe", () => {
       .returns("sync_mail", { foldersChanged: 0, messagesChanged: 0 })
       .returns("message_detail", detail())
       .returns("outbox_items", [])
+      .returns("suggest_recipients", [])
+      .returns("suggest_people", [])
       .returns("mail_changes", [])
       .returns("apply_mail_action", 1)
       .returns("drafts", [])

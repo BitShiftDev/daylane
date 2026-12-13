@@ -78,6 +78,8 @@ pub fn run() {
             commands::contact_folders,
             commands::contacts,
             commands::contact_detail,
+            commands::suggest_recipients,
+            commands::suggest_people,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

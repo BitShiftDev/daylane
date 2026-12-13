@@ -9,14 +9,11 @@
   <div class="fields">
     <label for="compose-to">An</label>
     <div class="field">
-      <input
-        id="compose-to"
+      <app-recipient-field
         #toField
-        type="text"
-        autocomplete="off"
+        inputId="compose-to"
+        describedBy="compose-to-error"
         [formField]="f.to"
-        [attr.aria-invalid]="f.to().touched() && f.to().invalid()"
-        aria-describedby="compose-to-error"
       />
       @if (!showBcc()) {
         <button type="button" class="quiet small" (click)="showBcc.set(true)">Bcc</button>
@@ -29,14 +26,7 @@
     </p>
 
     <label for="compose-cc">Cc</label>
-    <input
-      id="compose-cc"
-      type="text"
-      autocomplete="off"
-      [formField]="f.cc"
-      [attr.aria-invalid]="f.cc().touched() && f.cc().invalid()"
-      aria-describedby="compose-cc-error"
-    />
+    <app-recipient-field inputId="compose-cc" describedBy="compose-cc-error" [formField]="f.cc" />
     <p id="compose-cc-error" class="field-error" [hidden]="!(f.cc().touched() && f.cc().invalid())">
       @for (error of f.cc().errors(); track error.kind) {
         {{ error.message }}
@@ -45,13 +35,10 @@
 
     @if (showBcc()) {
       <label for="compose-bcc">Bcc</label>
-      <input
-        id="compose-bcc"
-        type="text"
-        autocomplete="off"
+      <app-recipient-field
+        inputId="compose-bcc"
+        describedBy="compose-bcc-error"
         [formField]="f.bcc"
-        [attr.aria-invalid]="f.bcc().touched() && f.bcc().invalid()"
-        aria-describedby="compose-bcc-error"
       />
       <p
         id="compose-bcc-error"

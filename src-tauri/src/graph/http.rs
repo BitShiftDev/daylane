@@ -16,8 +16,9 @@ use super::{Provider, ProviderError, classify_error, json};
 use crate::auth::AccessTokens;
 use crate::model::{
     Account, Calendar, ComposeKind, Contact, ContactFolder, DraftContent, Event, EventFields,
-    EventResponse, MailFolder, Message, MessageBody, MessageFlags, Next, Page, Recurrence,
-    RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow, UploadProgress, ZonedTime,
+    EventResponse, MailFolder, Message, MessageBody, MessageFlags, Next, Page, Recipient,
+    Recurrence, RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow, UploadProgress,
+    ZonedTime,
 };
 
 const PREFER_IMMUTABLE_ID: &str = r#"IdType="ImmutableId""#;
@@ -51,6 +52,8 @@ const CONTACT_FIELDS: &str = "parentFolderId,displayName,givenName,middleName,su
     changeKey,lastModifiedDateTime";
 /// So viele Treffer holt eine Suche beim Anbieter.
 const SEARCH_LIMIT: &str = "50";
+/// So viele Personen liefert `/me/people` je Anfrage höchstens.
+const PEOPLE_LIMIT: &str = "10";
 
 pub struct GraphClient<T> {
     http: reqwest::Client,
@@ -724,6 +727,15 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
             }
         };
         json::parse_contacts_page(&self.get(url).await?, folder_id)
+    }
+
+    async fn search_people(&self, query: &str) -> Result<Vec<Recipient>, ProviderError> {
+        let mut url = api_url(&self.base, &["me", "people"]);
+        url.query_pairs_mut()
+            .append_pair("$search", &search_term(query))
+            .append_pair("$select", "displayName,scoredEmailAddresses")
+            .append_pair("$top", PEOPLE_LIMIT);
+        json::parse_people(&self.get(url).await?)
     }
 }
 
