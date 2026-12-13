@@ -7,14 +7,15 @@ import {
   MockCommands,
   conversation,
   message,
+  settingsState,
   status,
 } from "../../testing/mock-commands";
+import { SettingsStore } from "../settings/settings-store";
 import {
   FOLDER_MESSAGE_LIMIT,
   MAIL_SYNCED_EVENT,
   MAIL_SYNC_FAILED_EVENT,
   MailStore,
-  THREADED_STORAGE_KEY,
 } from "./mail-store";
 
 /** Anfrage, Antwort aus Gesendet und Rückfrage in einer Konversation. */
@@ -111,11 +112,12 @@ describe("MailStore", () => {
     expect(keys(store)).toEqual(["a", "b"]);
     expect(store.entries.value()?.map((e) => e.unreadCount)).toEqual([1, 0]);
     expect(store.selectedKey()).toBeNull();
-    expect(localStorage.getItem(THREADED_STORAGE_KEY)).toBe("false");
+    expect(commands.savedSettings()?.mail.threaded).toBe(false);
   });
 
   it("startet ungruppiert, wenn das zuletzt so gewählt war", async () => {
-    localStorage.setItem(THREADED_STORAGE_KEY, "false");
+    commands.returns("settings", settingsState({ mail: { threaded: false } }));
+    await TestBed.inject(SettingsStore).load();
     signedIn();
 
     const store = await createStore();

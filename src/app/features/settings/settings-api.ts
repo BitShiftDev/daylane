@@ -1,0 +1,87 @@
+import { Service } from "@angular/core";
+import { invoke } from "@tauri-apps/api/core";
+
+/** Spiegel der Rust-Typen in `src-tauri/src/settings.rs` und `commands/settings.rs`. */
+export type WorkArea = "mail" | "calendar" | "contacts";
+export type StartArea = "last" | WorkArea;
+export type Theme = "system" | "light" | "dark";
+/** Ansichten, Namen wie in FullCalendar. */
+export type CalendarView = "timeGridDay" | "timeGridWeek" | "dayGridMonth";
+
+export interface Settings {
+  general: {
+    startArea: StartArea;
+    /** Zuletzt geöffneter Bereich, für `startArea: "last"`. */
+    lastArea: WorkArea;
+    theme: Theme;
+  };
+  mail: {
+    threaded: boolean;
+    markReadOnOpen: boolean;
+  };
+  calendar: {
+    view: CalendarView;
+    hiddenCalendars: string[];
+    /** Erster Tag der Woche, 0 = Sonntag bis 6 = Samstag. */
+    firstDay: number;
+    /** Uhrzeit, bis zu der Tag und Woche beim Öffnen rollen, in Minuten nach Mitternacht. */
+    dayStartMinutes: number;
+    /** Minuten vor Beginn; `null` ohne Erinnerung. */
+    defaultReminder: number | null;
+    defaultAllDayReminder: number | null;
+  };
+  notifications: {
+    newMail: boolean;
+    reminders: boolean;
+  };
+  background: {
+    syncIntervalSecs: number;
+  };
+}
+
+/** Wie die Anmeldung eingerichtet ist (`config.json`); nur zur Anzeige. */
+export interface SetupInfo {
+  settingsPath: string;
+  configPath: string;
+  clientId: string | null;
+  tenant: string | null;
+  people: boolean;
+}
+
+export interface SettingsState {
+  settings: Settings;
+  /** Noch keine `settings.json`: Werte aus dem `localStorage` einmalig übernehmen. */
+  fresh: boolean;
+  /** Warum die Datei beim Start nicht gelesen werden konnte. */
+  problem: string | null;
+  setup: SetupInfo;
+}
+
+/** Vorgaben, gleich denen im Rust-Kern; gelten, bis die Datei gelesen ist. */
+export const DEFAULT_SETTINGS: Settings = {
+  general: { startArea: "last", lastArea: "mail", theme: "system" },
+  mail: { threaded: true, markReadOnOpen: true },
+  calendar: {
+    view: "timeGridWeek",
+    hiddenCalendars: [],
+    firstDay: 1,
+    dayStartMinutes: 7 * 60 + 30,
+    defaultReminder: 15,
+    defaultAllDayReminder: 24 * 60,
+  },
+  notifications: { newMail: true, reminders: true },
+  background: { syncIntervalSecs: 60 },
+};
+
+/** Tauri-Kommandos für die Einstellungen. */
+@Service()
+export class SettingsApi {
+  settings(): Promise<SettingsState> {
+    return invoke("settings");
+  }
+
+  /** Speichert alles auf einmal; zurück kommt, was gilt (zurechtgerückt). */
+  update(settings: Settings): Promise<Settings> {
+    return invoke("update_settings", { settings });
+  }
+}

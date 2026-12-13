@@ -10,25 +10,33 @@ interface Day {
   inRange: boolean;
 }
 
-const WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+/** Kurznamen ab Sonntag, wie `Date.getDay()` zählt. */
+const WEEKDAYS = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+
+/** Kurznamen der Wochentage ab `firstDay` (0 = Sonntag). */
+export function weekdayLabels(firstDay: number): string[] {
+  return WEEKDAYS.map((_, i) => WEEKDAYS[(firstDay + i) % 7]);
+}
 
 function startOfDay(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
 /**
- * Wochen eines Monats ab Montag; Tage anderer Monate bleiben leer.
- * `rangeStart` bis ausschließlich `rangeEnd` wird hervorgehoben.
+ * Wochen eines Monats ab `firstDay` (0 = Sonntag, Vorgabe Montag); Tage
+ * anderer Monate bleiben leer. `rangeStart` bis ausschließlich `rangeEnd`
+ * wird hervorgehoben.
  */
 export function monthGrid(
   month: Date,
   today: Date,
   rangeStart: Date | null,
   rangeEnd: Date | null,
+  firstDay = 1,
 ): (Day | null)[][] {
   const first = new Date(month.getFullYear(), month.getMonth(), 1);
   const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
-  const offset = (first.getDay() + 6) % 7;
+  const offset = (first.getDay() - firstDay + 7) % 7;
   const cells: (Day | null)[] = Array.from({ length: offset }, () => null);
   const todayKey = startOfDay(today).getTime();
   for (let n = 1; n <= days; n++) {
@@ -67,7 +75,7 @@ export function monthGrid(
     <table aria-labelledby="mini-month-title">
       <thead>
         <tr>
-          @for (day of weekdays; track day) {
+          @for (day of weekdays(); track day) {
             <th scope="col">{{ day }}</th>
           }
         </tr>
@@ -104,9 +112,11 @@ export class MiniMonth {
   readonly rangeStart = input<Date | null>(null);
   readonly rangeEnd = input<Date | null>(null);
   readonly today = input<Date>(new Date());
+  /** Erster Tag der Woche, 0 = Sonntag. */
+  readonly firstDay = input(1);
   readonly picked = output<Date>();
 
-  protected readonly weekdays = WEEKDAYS;
+  protected readonly weekdays = computed(() => weekdayLabels(this.firstDay()));
 
   /** Gezeigter Monat; blättern geht unabhängig, bis die Hauptansicht wechselt. */
   protected readonly month = linkedSignal(() => {
@@ -119,7 +129,7 @@ export class MiniMonth {
   );
 
   protected readonly weeks = computed(() =>
-    monthGrid(this.month(), this.today(), this.rangeStart(), this.rangeEnd()),
+    monthGrid(this.month(), this.today(), this.rangeStart(), this.rangeEnd(), this.firstDay()),
   );
 
   protected shift(months: number): void {

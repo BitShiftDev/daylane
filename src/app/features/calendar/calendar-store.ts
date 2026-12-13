@@ -12,6 +12,8 @@ import { listen } from "@tauri-apps/api/event";
 import { CommandError, toCommandError } from "../../shared/command-error";
 import { SessionStore } from "../account/session-store";
 import { resourceError } from "../mail/mail-store";
+import { CalendarView } from "../settings/settings-api";
+import { SettingsStore } from "../settings/settings-store";
 import {
   CalendarApi,
   CalendarChange,
@@ -32,13 +34,7 @@ export const CALENDAR_SYNC_FAILED_EVENT = "calendar-sync-failed";
 /** Eigene Änderungen an Terminen haben sich verändert (angenommen, verschoben, abgelehnt). */
 export const CALENDAR_CHANGES_EVENT = "calendar-changes";
 
-/** Ausgeblendete Kalender und gewählte Ansicht; gemerkt im `localStorage`. */
-export const HIDDEN_CALENDARS_KEY = "daylane.calendar.hidden";
-export const CALENDAR_VIEW_KEY = "daylane.calendar.view";
-
-/** Ansichten, Namen wie in FullCalendar. */
-export type CalendarView = "timeGridDay" | "timeGridWeek" | "dayGridMonth";
-const VIEWS: readonly CalendarView[] = ["timeGridDay", "timeGridWeek", "dayGridMonth"];
+export type { CalendarView };
 
 /** Angezeigter Zeitraum, wie FullCalendar ihn meldet. */
 export interface VisibleRange {
@@ -63,6 +59,7 @@ export type EventEditor =
 export class CalendarStore {
   private readonly api = inject(CalendarApi);
   private readonly session = inject(SessionStore);
+  private readonly settings = inject(SettingsStore);
 
   readonly calendars = resource({
     params: () => this.session.account()?.id,
@@ -73,9 +70,10 @@ export class CalendarStore {
     this.calendars.hasValue() ? this.calendars.value() : [],
   );
 
-  private readonly hiddenState = signal<ReadonlySet<string>>(readHidden());
-  /** IDs der ausgeblendeten Kalender. */
-  readonly hidden = this.hiddenState.asReadonly();
+  /** IDs der ausgeblendeten Kalender; gemerkt in den Einstellungen. */
+  readonly hidden = computed<ReadonlySet<string>>(
+    () => new Set(this.settings.settings().calendar.hiddenCalendars),
+  );
 
   /** Kalender, in denen sich Termine anlegen lassen; der Standardkalender zuerst. */
   readonly editableCalendars = computed(() => this.calendarList().filter((c) => c.canEdit));
@@ -85,8 +83,8 @@ export class CalendarStore {
     () => new Map(this.calendarList().map((c) => [c.id, calendarColor(c)])),
   );
 
-  private readonly viewState = signal<CalendarView>(readView());
-  readonly view = this.viewState.asReadonly();
+  /** Gewählte Ansicht; gemerkt in den Einstellungen. */
+  readonly view = computed(() => this.settings.settings().calendar.view);
 
   private readonly rangeState = signal<VisibleRange | null>(null);
   readonly range = this.rangeState.asReadonly();
@@ -108,7 +106,7 @@ export class CalendarStore {
 
   /** Einträge für FullCalendar: nur sichtbare Kalender, in deren Farbe. */
   readonly entries = computed<CalendarEntry[]>(() => {
-    const hidden = this.hiddenState();
+    const hidden = this.hidden();
     const colors = this.colors();
     return (this.loaded()?.events ?? [])
       .filter((e) => !hidden.has(e.calendarId) && colors.has(e.calendarId))
@@ -239,17 +237,15 @@ export class CalendarStore {
   }
 
   setView(view: CalendarView): void {
-    this.viewState.set(view);
-    store(CALENDAR_VIEW_KEY, view);
+    this.settings.update("calendar", { view });
   }
 
   toggleCalendar(id: string): void {
-    const hidden = new Set(this.hiddenState());
+    const hidden = new Set(this.hidden());
     if (!hidden.delete(id)) {
       hidden.add(id);
     }
-    this.hiddenState.set(hidden);
-    store(HIDDEN_CALENDARS_KEY, JSON.stringify([...hidden]));
+    this.settings.update("calendar", { hiddenCalendars: [...hidden].sort() });
     if (hidden.has(id) && this.selectedEvent()?.calendarId === id) {
       this.selectedId.set(null);
     }
@@ -364,31 +360,5 @@ export class CalendarStore {
       this.events.reload();
       this.detail.reload();
     }
-  }
-}
-
-function readHidden(): ReadonlySet<string> {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(HIDDEN_CALENDARS_KEY) ?? "[]");
-    return new Set(Array.isArray(parsed) ? parsed.filter((v) => typeof v === "string") : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function readView(): CalendarView {
-  try {
-    const stored = localStorage.getItem(CALENDAR_VIEW_KEY);
-    return VIEWS.find((v) => v === stored) ?? "timeGridWeek";
-  } catch {
-    return "timeGridWeek";
-  }
-}
-
-function store(key: string, value: string): void {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // Ohne Speicher gilt die Wahl nur bis zum Neustart.
   }
 }

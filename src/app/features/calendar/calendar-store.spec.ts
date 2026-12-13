@@ -1,15 +1,14 @@
 import { ApplicationRef } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 
-import { ACCOUNT, MockCommands, status } from "../../testing/mock-commands";
+import { ACCOUNT, MockCommands, settingsState, status } from "../../testing/mock-commands";
+import { SettingsStore } from "../settings/settings-store";
 import type { CalendarEvents, CalendarSummary, EventSummary } from "./calendar-api";
 import {
   CALENDAR_CHANGES_EVENT,
   CALENDAR_SYNCED_EVENT,
   CALENDAR_SYNC_FAILED_EVENT,
-  CALENDAR_VIEW_KEY,
   CalendarStore,
-  HIDDEN_CALENDARS_KEY,
   VisibleRange,
 } from "./calendar-store";
 
@@ -127,15 +126,20 @@ describe("CalendarStore", () => {
     store.toggleCalendar("cal-birthdays");
 
     expect(store.entries().map((e) => e.id)).toEqual(["evt-1"]);
-    expect(JSON.parse(localStorage.getItem(HIDDEN_CALENDARS_KEY)!)).toEqual(["cal-birthdays"]);
+    await vi.waitFor(() =>
+      expect(commands.savedSettings()?.calendar.hiddenCalendars).toEqual(["cal-birthdays"]),
+    );
 
     store.toggleCalendar("cal-birthdays");
     expect(store.entries()).toHaveLength(2);
   });
 
   it("liest ausgeblendete Kalender und Ansicht beim Start", async () => {
-    localStorage.setItem(HIDDEN_CALENDARS_KEY, JSON.stringify(["cal-default"]));
-    localStorage.setItem(CALENDAR_VIEW_KEY, "dayGridMonth");
+    commands.returns(
+      "settings",
+      settingsState({ calendar: { hiddenCalendars: ["cal-default"], view: "dayGridMonth" } }),
+    );
+    await TestBed.inject(SettingsStore).load();
     const store = await createStore();
     store.setRange(WEEK);
     await settle();
@@ -144,12 +148,12 @@ describe("CalendarStore", () => {
     expect(store.entries().map((e) => e.id)).toEqual(["birthday"]);
   });
 
-  it("nimmt unbekannte gespeicherte Ansichten nicht an", async () => {
-    localStorage.setItem(CALENDAR_VIEW_KEY, "listYear");
+  it("beginnt mit der Woche und merkt sich die gewählte Ansicht", async () => {
     const store = await createStore();
     expect(store.view()).toBe("timeGridWeek");
     store.setView("timeGridDay");
-    expect(localStorage.getItem(CALENDAR_VIEW_KEY)).toBe("timeGridDay");
+    expect(store.view()).toBe("timeGridDay");
+    await vi.waitFor(() => expect(commands.savedSettings()?.calendar.view).toBe("timeGridDay"));
   });
 
   it("wählt einen Termin, lädt seine Details und vergisst ihn beim Ausblenden seines Kalenders", async () => {

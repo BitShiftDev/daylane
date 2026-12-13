@@ -1,0 +1,384 @@
+//! Einstellungen der App in `settings.json`, neben `config.json` im
+//! Konfigurationsordner.
+//!
+//! Anders als die Datenbank überlebt die Datei das Abmelden. Die Oberfläche
+//! liest und schreibt sie über die Kommandos in `commands/settings.rs`; der
+//! Rust-Kern liest daraus, was er selbst braucht (Abstand der Abrufe, später
+//! Benachrichtigungen).
+//!
+//! Fehlende Felder bekommen ihre Vorgabe, unbekannte werden ignoriert, und
+//! unsinnige Werte rückt `normalize` zurecht. Ist die Datei gar nicht lesbar,
+//! wird sie als `settings.json.bak` beiseitegelegt und mit Vorgaben begonnen.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+pub const SETTINGS_FILE: &str = "settings.json";
+const BACKUP_SUFFIX: &str = ".bak";
+
+/// Abstand der Abrufe im Hintergrund: Vorgabe und erlaubter Bereich (Sekunden).
+pub const DEFAULT_SYNC_INTERVAL_SECS: u32 = 60;
+const MIN_SYNC_INTERVAL_SECS: u32 = 60;
+const MAX_SYNC_INTERVAL_SECS: u32 = 60 * 60;
+
+/// Längste Erinnerung, die Outlook anbietet: vier Wochen vorher.
+const MAX_REMINDER_MINUTES: u32 = 4 * 7 * 24 * 60;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub general: GeneralSettings,
+    pub mail: MailSettings,
+    pub calendar: CalendarSettings,
+    pub notifications: NotificationSettings,
+    pub background: BackgroundSettings,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Area {
+    #[default]
+    Mail,
+    Calendar,
+    Contacts,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum StartArea {
+    /// Der zuletzt geöffnete Bereich.
+    #[default]
+    Last,
+    Mail,
+    Calendar,
+    Contacts,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Theme {
+    /// Folgt dem Design des Systems.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GeneralSettings {
+    pub start_area: StartArea,
+    /// Zuletzt geöffneter Bereich, für `StartArea::Last`.
+    pub last_area: Area,
+    pub theme: Theme,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MailSettings {
+    /// Liste nach Konversationen gruppieren.
+    pub threaded: bool,
+    /// Eine ungelesene Mail beim Öffnen als gelesen markieren.
+    pub mark_read_on_open: bool,
+}
+
+impl Default for MailSettings {
+    fn default() -> Self {
+        Self {
+            threaded: true,
+            mark_read_on_open: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum CalendarView {
+    #[serde(rename = "timeGridDay")]
+    Day,
+    #[default]
+    #[serde(rename = "timeGridWeek")]
+    Week,
+    #[serde(rename = "dayGridMonth")]
+    Month,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CalendarSettings {
+    /// Zuletzt gewählte Ansicht, Namen wie in FullCalendar.
+    pub view: CalendarView,
+    /// Ausgeblendete Kalender (IDs beim Anbieter).
+    pub hidden_calendars: Vec<String>,
+    /// Erster Tag der Woche, 0 = Sonntag bis 6 = Samstag.
+    pub first_day: u8,
+    /// Bis zu dieser Uhrzeit (Minuten nach Mitternacht) rollen Tag und Woche beim Öffnen.
+    pub day_start_minutes: u16,
+    /// Erinnerung neuer Termine in Minuten vorher; `None` ohne Erinnerung.
+    pub default_reminder: Option<u32>,
+    /// Erinnerung neuer ganztägiger Termine.
+    pub default_all_day_reminder: Option<u32>,
+}
+
+impl Default for CalendarSettings {
+    fn default() -> Self {
+        Self {
+            view: CalendarView::default(),
+            hidden_calendars: Vec::new(),
+            first_day: 1,
+            day_start_minutes: 7 * 60 + 30,
+            default_reminder: Some(15),
+            default_all_day_reminder: Some(24 * 60),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NotificationSettings {
+    /// Neue Mails im Posteingang melden.
+    pub new_mail: bool,
+    /// Erinnerungen an Termine melden.
+    pub reminders: bool,
+}
+
+impl Default for NotificationSettings {
+    fn default() -> Self {
+        Self {
+            new_mail: true,
+            reminders: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BackgroundSettings {
+    /// Abstand der Abrufe im Hintergrund in Sekunden.
+    pub sync_interval_secs: u32,
+}
+
+impl Default for BackgroundSettings {
+    fn default() -> Self {
+        Self {
+            sync_interval_secs: DEFAULT_SYNC_INTERVAL_SECS,
+        }
+    }
+}
+
+impl Settings {
+    /// Rückt Werte außerhalb ihres Bereichs zurecht, statt sie abzulehnen.
+    pub fn normalize(mut self) -> Self {
+        let calendar = &mut self.calendar;
+        if calendar.first_day > 6 {
+            calendar.first_day = CalendarSettings::default().first_day;
+        }
+        if calendar.day_start_minutes >= 24 * 60 {
+            calendar.day_start_minutes = CalendarSettings::default().day_start_minutes;
+        }
+        for minutes in [
+            &mut calendar.default_reminder,
+            &mut calendar.default_all_day_reminder,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            *minutes = (*minutes).min(MAX_REMINDER_MINUTES);
+        }
+        calendar.hidden_calendars.retain(|id| !id.is_empty());
+        calendar.hidden_calendars.sort();
+        calendar.hidden_calendars.dedup();
+
+        self.background.sync_interval_secs = self
+            .background
+            .sync_interval_secs
+            .clamp(MIN_SYNC_INTERVAL_SECS, MAX_SYNC_INTERVAL_SECS);
+        self
+    }
+
+    pub fn sync_interval(&self) -> Duration {
+        Duration::from_secs(self.background.sync_interval_secs.into())
+    }
+}
+
+/// Ergebnis des Lesens beim Start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Loaded {
+    pub settings: Settings,
+    /// Die Datei gab es noch nicht; die Oberfläche übernimmt dann einmalig
+    /// ihre Werte aus dem `localStorage`.
+    pub fresh: bool,
+    /// Warum die vorhandene Datei nicht gelesen werden konnte.
+    pub problem: Option<String>,
+}
+
+/// Liest `settings.json`. Eine unlesbare Datei wird beiseitegelegt, damit das
+/// nächste Speichern sie nicht stillschweigend überschreibt.
+pub fn load(path: &Path) -> Loaded {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Loaded {
+                settings: Settings::default(),
+                fresh: true,
+                problem: None,
+            };
+        }
+        Err(e) => {
+            return Loaded {
+                settings: Settings::default(),
+                fresh: false,
+                problem: Some(format!("Einstellungen nicht lesbar: {e}")),
+            };
+        }
+    };
+    match serde_json::from_str::<Settings>(&text) {
+        Ok(settings) => Loaded {
+            settings: settings.normalize(),
+            fresh: false,
+            problem: None,
+        },
+        Err(e) => {
+            let backup = backup_path(path);
+            let kept = std::fs::rename(path, &backup).is_ok();
+            let mut problem =
+                format!("Einstellungen waren fehlerhaft ({e}) und wurden zurückgesetzt");
+            if kept {
+                problem.push_str(&format!(
+                    "; die alte Datei liegt unter {}",
+                    backup.display()
+                ));
+            }
+            Loaded {
+                settings: Settings::default(),
+                fresh: false,
+                problem: Some(problem),
+            }
+        }
+    }
+}
+
+/// Schreibt die Einstellungen über eine temporäre Datei, damit ein Absturz
+/// keine halbe Datei hinterlässt.
+pub fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut text = serde_json::to_string_pretty(settings).map_err(std::io::Error::other)?;
+    text.push('\n');
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(&temp, text)?;
+    std::fs::rename(&temp, path)
+}
+
+fn backup_path(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(BACKUP_SUFFIX);
+    PathBuf::from(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("daylane-settings-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn missing_file_is_fresh_with_defaults() {
+        let dir = temp_dir("missing");
+        let loaded = load(&dir.join(SETTINGS_FILE));
+        assert!(loaded.fresh);
+        assert_eq!(loaded.problem, None);
+        assert_eq!(loaded.settings, Settings::default());
+        assert_eq!(loaded.settings.sync_interval(), Duration::from_secs(60));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn partial_file_keeps_defaults_and_ignores_unknown_fields() {
+        let dir = temp_dir("partial");
+        let path = dir.join(SETTINGS_FILE);
+        std::fs::write(
+            &path,
+            r#"{"mail": {"threaded": false}, "calendar": {"view": "dayGridMonth"}, "spaeter": 1}"#,
+        )
+        .unwrap();
+        let loaded = load(&path);
+        assert!(!loaded.fresh);
+        assert_eq!(loaded.problem, None);
+        assert!(!loaded.settings.mail.threaded);
+        assert!(loaded.settings.mail.mark_read_on_open);
+        assert_eq!(loaded.settings.calendar.view, CalendarView::Month);
+        assert_eq!(loaded.settings.calendar.default_reminder, Some(15));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn broken_file_is_set_aside() {
+        let dir = temp_dir("broken");
+        let path = dir.join(SETTINGS_FILE);
+        std::fs::write(&path, r#"{"mail": {"threaded": "ja"}}"#).unwrap();
+        let loaded = load(&path);
+        assert!(!loaded.fresh);
+        assert_eq!(loaded.settings, Settings::default());
+        assert!(loaded.problem.unwrap().contains("settings.json.bak"));
+        assert!(!path.exists());
+        assert!(dir.join("settings.json.bak").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn save_and_load_round_trip() {
+        let dir = temp_dir("roundtrip");
+        let path = dir.join("sub").join(SETTINGS_FILE);
+        let mut settings = Settings::default();
+        settings.general.start_area = StartArea::Calendar;
+        settings.general.last_area = Area::Contacts;
+        settings.general.theme = Theme::Dark;
+        settings.calendar.hidden_calendars = vec!["cal-2".into()];
+        settings.calendar.default_reminder = None;
+        settings.notifications.new_mail = false;
+        settings.background.sync_interval_secs = 300;
+        save(&path, &settings).unwrap();
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains(r#""startArea": "calendar""#), "{text}");
+        assert!(text.contains(r#""syncIntervalSecs": 300"#), "{text}");
+        assert!(text.contains(r#""defaultReminder": null"#), "{text}");
+
+        let loaded = load(&path);
+        assert_eq!(loaded.settings, settings);
+        assert!(!dir.join("sub").join("settings.json.tmp").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn normalize_clamps_values() {
+        let mut settings = Settings::default();
+        settings.calendar.first_day = 9;
+        settings.calendar.day_start_minutes = 24 * 60;
+        settings.calendar.default_reminder = Some(1_000_000);
+        settings.calendar.hidden_calendars = vec!["b".into(), "".into(), "a".into(), "b".into()];
+        settings.background.sync_interval_secs = 5;
+        let settings = settings.normalize();
+        assert_eq!(settings.calendar.first_day, 1);
+        assert_eq!(settings.calendar.day_start_minutes, 450);
+        assert_eq!(
+            settings.calendar.default_reminder,
+            Some(MAX_REMINDER_MINUTES)
+        );
+        assert_eq!(settings.calendar.hidden_calendars, ["a", "b"]);
+        assert_eq!(settings.background.sync_interval_secs, 60);
+
+        let mut slow = Settings::default();
+        slow.background.sync_interval_secs = 24 * 60 * 60;
+        assert_eq!(slow.normalize().sync_interval(), Duration::from_secs(3600));
+    }
+}

@@ -1,0 +1,92 @@
+//! Einstellungen für die Oberfläche: lesen und speichern (`settings.json`),
+//! dazu, was die Seite „Einstellungen“ unter „Konto“ über die Einrichtung zeigt.
+
+use serde::Serialize;
+use tauri::State;
+
+use super::{AppState, CommandError, CommandResult, ErrorKind};
+use crate::settings::{self, Loaded, Settings};
+
+/// Einstellungen im Speicher, samt dem, was beim Start beim Lesen auffiel.
+pub(super) struct SettingsSlot {
+    pub(super) settings: Settings,
+    /// Es gibt noch keine Datei; gilt bis zum ersten Speichern.
+    fresh: bool,
+    problem: Option<String>,
+}
+
+impl From<Loaded> for SettingsSlot {
+    fn from(loaded: Loaded) -> Self {
+        Self {
+            settings: loaded.settings,
+            fresh: loaded.fresh,
+            problem: loaded.problem,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsState {
+    settings: Settings,
+    /// Noch keine `settings.json`: Die Oberfläche übernimmt einmalig ihre
+    /// Werte aus dem `localStorage` und speichert sie.
+    fresh: bool,
+    /// Warum die Datei beim Start nicht gelesen werden konnte.
+    problem: Option<String>,
+    setup: SetupInfo,
+}
+
+/// Wie die Anmeldung eingerichtet ist; ändern lässt sich das nur in
+/// `config.json` oder über Umgebungsvariablen.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupInfo {
+    settings_path: String,
+    config_path: String,
+    client_id: Option<String>,
+    tenant: Option<String>,
+    /// Vorschläge aus `/me/people` sind eingeschaltet.
+    people: bool,
+}
+
+#[tauri::command]
+pub fn settings(state: State<'_, AppState>) -> SettingsState {
+    let slot = state.settings.read().expect("Sperre nicht vergiftet");
+    let config = state.config.as_ref().ok();
+    SettingsState {
+        settings: slot.settings.clone(),
+        fresh: slot.fresh,
+        problem: slot.problem.clone(),
+        setup: SetupInfo {
+            settings_path: state.settings_path.display().to_string(),
+            config_path: state.config_path.display().to_string(),
+            client_id: config.map(|c| c.client_id.clone()),
+            tenant: config.map(|c| c.tenant.clone()),
+            people: config.is_some_and(|c| c.people),
+        },
+    }
+}
+
+/// Speichert alle Einstellungen auf einmal und liefert sie so zurück, wie sie
+/// gelten: Werte außerhalb ihres Bereichs werden zurechtgerückt.
+#[tauri::command]
+pub fn update_settings(state: State<'_, AppState>, settings: Settings) -> CommandResult<Settings> {
+    let settings = settings.normalize();
+    let mut slot = state.settings.write().expect("Sperre nicht vergiftet");
+    settings::save(&state.settings_path, &settings).map_err(|e| {
+        CommandError::new(
+            ErrorKind::Other,
+            format!("Einstellungen nicht gespeichert: {e}"),
+        )
+    })?;
+    let interval_changed = slot.settings.sync_interval() != settings.sync_interval();
+    slot.settings = settings.clone();
+    slot.fresh = false;
+    slot.problem = None;
+    drop(slot);
+    if interval_changed {
+        state.settings_changed.notify_one();
+    }
+    Ok(settings)
+}

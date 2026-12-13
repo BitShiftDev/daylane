@@ -1,0 +1,257 @@
+<aside class="sidebar">
+  <h1 class="brand">Einstellungen</h1>
+  <nav aria-label="Abschnitte der Einstellungen">
+    <ul>
+      @for (section of sections; track section.id) {
+        <li>
+          <button type="button" class="quiet section-link" (click)="jumpTo(section.id)">
+            {{ section.label }}
+          </button>
+        </li>
+      }
+    </ul>
+  </nav>
+</aside>
+
+<main class="content">
+  @if (store.problem(); as problem) {
+    <p class="notice error" role="alert">{{ problem }}</p>
+  }
+  @if (store.error(); as error) {
+    <div class="notice error" role="alert">
+      <p>{{ describeError(error) }}</p>
+      <button type="button" class="quiet" (click)="store.dismissError()">
+        <dl-icon name="close" [size]="16" label="Meldung schließen" />
+      </button>
+    </div>
+  }
+
+  <section id="settings-account" aria-labelledby="settings-account-title">
+    <h2 id="settings-account-title">Konto</h2>
+    @if (session.account(); as account) {
+      <div class="account">
+        <span class="who">
+          <span>{{ account.displayName ?? account.email }}</span>
+          @if (account.displayName) {
+            <span class="muted">{{ account.email }}</span>
+          }
+        </span>
+        <button
+          type="button"
+          (click)="confirmingSignOut.set(true)"
+          [disabled]="confirmingSignOut() || session.busy() !== 'idle'"
+        >
+          <dl-icon name="sign-out" [size]="16" />
+          Abmelden
+        </button>
+      </div>
+      @if (confirmingSignOut()) {
+        <div class="step" role="group" aria-label="Abmelden bestätigen">
+          <p>
+            Abmelden entfernt das Konto und alle auf diesem Rechner gespeicherten
+            Mails, Termine und Kontakte, auch noch nicht gesendete Mails und
+            Änderungen. Beim Anbieter bleibt alles erhalten, und die
+            Einstellungen bleiben auch.
+          </p>
+          <div class="buttons">
+            <button type="button" class="danger" (click)="signOut()">Abmelden</button>
+            <button type="button" class="quiet" (click)="confirmingSignOut.set(false)">
+              Abbrechen
+            </button>
+          </div>
+        </div>
+      }
+    }
+
+    @if (store.setup(); as setup) {
+      <dl class="facts">
+        <dt>Client-ID</dt>
+        <dd><code>{{ setup.clientId ?? "nicht eingerichtet" }}</code></dd>
+        <dt>Tenant</dt>
+        <dd><code>{{ setup.tenant ?? "–" }}</code></dd>
+        <dt>Vorschläge vom Anbieter</dt>
+        <dd>{{ setup.people ? "Ein (People.Read)" : "Aus" }}</dd>
+        <dt>Anmeldung</dt>
+        <dd><code class="path">{{ setup.configPath }}</code></dd>
+        <dt>Einstellungen</dt>
+        <dd><code class="path">{{ setup.settingsPath }}</code></dd>
+      </dl>
+      <p class="muted hint">
+        Client-ID, Tenant und die Vorschläge vom Anbieter (<code>"people": true</code>)
+        stehen in der Datei für die Anmeldung und gelten nach einem Neustart.
+        Die Vorschläge brauchen danach eine neue Anmeldung.
+      </p>
+    }
+  </section>
+
+  <section id="settings-general" aria-labelledby="settings-general-title">
+    <h2 id="settings-general-title">Allgemein</h2>
+    <div class="fields">
+      <label for="settings-start-area">Beim Start öffnen</label>
+      <select
+        id="settings-start-area"
+        #startArea
+        (change)="setStartArea(startArea.value)"
+      >
+        @for (option of startAreas; track option.value) {
+          <option [value]="option.value" [selected]="option.value === settings().general.startArea">
+            {{ option.label }}
+          </option>
+        }
+      </select>
+
+      <label for="settings-theme">Design</label>
+      <select id="settings-theme" #theme (change)="setTheme(theme.value)">
+        @for (option of themes; track option.value) {
+          <option [value]="option.value" [selected]="option.value === settings().general.theme">
+            {{ option.label }}
+          </option>
+        }
+      </select>
+    </div>
+  </section>
+
+  <section id="settings-mail" aria-labelledby="settings-mail-title">
+    <h2 id="settings-mail-title">Mail</h2>
+    <label class="check">
+      <input
+        type="checkbox"
+        #threaded
+        [checked]="settings().mail.threaded"
+        (change)="setMail('threaded', threaded.checked)"
+      />
+      Mailliste nach Konversationen gruppieren
+    </label>
+    <label class="check">
+      <input
+        type="checkbox"
+        #markRead
+        [checked]="settings().mail.markReadOnOpen"
+        (change)="setMail('markReadOnOpen', markRead.checked)"
+      />
+      Ungelesene Mails beim Öffnen als gelesen markieren
+    </label>
+    <p class="muted hint">
+      Ohne diese Einstellung bleibt eine Mail ungelesen, bis du sie über
+      „Gelesen“ in der Leiste über dem Lesebereich markierst.
+    </p>
+  </section>
+
+  <section id="settings-calendar" aria-labelledby="settings-calendar-title">
+    <h2 id="settings-calendar-title">Kalender</h2>
+    <div class="fields">
+      <label for="settings-first-day">Woche beginnt am</label>
+      <select
+        id="settings-first-day"
+        #firstDay
+        (change)="setCalendarNumber('firstDay', firstDay.value)"
+      >
+        @for (option of firstDays; track option.value) {
+          <option [value]="option.value" [selected]="option.value === settings().calendar.firstDay">
+            {{ option.label }}
+          </option>
+        }
+      </select>
+
+      <label for="settings-day-start">Tag und Woche zeigen ab</label>
+      <select
+        id="settings-day-start"
+        #dayStart
+        (change)="setCalendarNumber('dayStartMinutes', dayStart.value)"
+      >
+        @for (option of dayStarts(); track option.value) {
+          <option
+            [value]="option.value"
+            [selected]="option.value === settings().calendar.dayStartMinutes"
+          >
+            {{ option.label }}
+          </option>
+        }
+      </select>
+
+      <label for="settings-reminder">Erinnerung für neue Termine</label>
+      <select
+        id="settings-reminder"
+        #reminder
+        (change)="setReminder('defaultReminder', reminder.value)"
+      >
+        @for (option of reminders(); track option.value) {
+          <option
+            [value]="option.value"
+            [selected]="option.value === reminderValue(settings().calendar.defaultReminder)"
+          >
+            {{ option.label }}
+          </option>
+        }
+      </select>
+
+      <label for="settings-all-day-reminder">… für ganztägige Termine</label>
+      <select
+        id="settings-all-day-reminder"
+        #allDayReminder
+        (change)="setReminder('defaultAllDayReminder', allDayReminder.value)"
+      >
+        @for (option of reminders(); track option.value) {
+          <option
+            [value]="option.value"
+            [selected]="option.value === reminderValue(settings().calendar.defaultAllDayReminder)"
+          >
+            {{ option.label }}
+          </option>
+        }
+      </select>
+    </div>
+  </section>
+
+  <section id="settings-notifications" aria-labelledby="settings-notifications-title">
+    <h2 id="settings-notifications-title">Benachrichtigungen</h2>
+    <label class="check">
+      <input
+        type="checkbox"
+        #newMail
+        [checked]="settings().notifications.newMail"
+        (change)="setNotification('newMail', newMail.checked)"
+      />
+      Neue Mails im Posteingang melden
+    </label>
+    <label class="check">
+      <input
+        type="checkbox"
+        #remindersBox
+        [checked]="settings().notifications.reminders"
+        (change)="setNotification('reminders', remindersBox.checked)"
+      />
+      An Termine erinnern
+    </label>
+    <p class="muted hint">
+      Noch ohne Wirkung: Benachrichtigungen zeigt Daylane erst mit einer der
+      nächsten Versionen an. Die Wahl bleibt bis dahin gespeichert.
+    </p>
+  </section>
+
+  <section id="settings-background" aria-labelledby="settings-background-title">
+    <h2 id="settings-background-title">Hintergrund</h2>
+    <div class="fields">
+      <label for="settings-sync-interval">Neue Mails abrufen</label>
+      <select
+        id="settings-sync-interval"
+        #syncInterval
+        (change)="setSyncInterval(syncInterval.value)"
+      >
+        @for (option of syncIntervals(); track option.value) {
+          <option
+            [value]="option.value"
+            [selected]="option.value === settings().background.syncIntervalSecs"
+          >
+            {{ option.label }}
+          </option>
+        }
+      </select>
+    </div>
+    <p class="muted hint">
+      Microsoft meldet neue Mails nicht von sich aus, deshalb fragt Daylane
+      regelmäßig nach. Dabei gehen auch wartende Mails und Änderungen hinaus.
+      Weitere Kalender und die Kontakte gleicht Daylane seltener ab.
+    </p>
+  </section>
+</main>

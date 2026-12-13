@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 
 import { CommandError, toCommandError } from "../../shared/command-error";
 import { SessionStore } from "../account/session-store";
+import { SettingsStore } from "../settings/settings-store";
 import { MailAction, MailApi, MailChange } from "./mail-api";
 import { MAIL_CHANGES_EVENT, MailListEntry, MailStore } from "./mail-store";
 
@@ -21,6 +22,7 @@ export class MailActionsStore {
   private readonly api = inject(MailApi);
   private readonly mail = inject(MailStore);
   private readonly session = inject(SessionStore);
+  private readonly settings = inject(SettingsStore);
 
   /** Änderungen an Mails, die noch nicht beim Anbieter sind. */
   readonly changes = resource({
@@ -53,12 +55,14 @@ export class MailActionsStore {
 
   /**
    * Öffnet eine Zeile im Lesebereich. Eine ungelesene Konversation bzw. Mail
-   * gilt damit als gelesen; Entwürfe öffnen sich im Formular.
+   * gilt damit als gelesen, sofern die Einstellungen das nicht abschalten;
+   * Entwürfe öffnen sich im Formular.
    */
   open(key: string): void {
     this.mail.selectEntry(key);
     const entry = this.mail.selectedEntry();
-    if (entry && !entry.draft && entry.unreadCount > 0) {
+    const markRead = this.settings.settings().mail.markReadOnOpen;
+    if (markRead && entry && !entry.draft && entry.unreadCount > 0) {
       void this.apply({ action: "markRead" }, entry);
     }
   }

@@ -213,6 +213,19 @@ export const ICONS = {
     path("M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18z"),
   ],
   tag: [path("M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"), circle(7.5, 7.5, 1.5)],
+
+  // ---------- Phase 4: Einstellungen ----------
+  settings: [
+    line(3, 6, 12, 6),
+    circle(15, 6, 2.5),
+    line(17.5, 6, 21, 6),
+    line(3, 12, 6.5, 12),
+    circle(9, 12, 2.5),
+    line(11.5, 12, 21, 12),
+    line(3, 18, 14, 18),
+    circle(16.5, 18, 2.5),
+    line(19, 18, 21, 18),
+  ],
 } as const satisfies Record<string, readonly Shape[]>;
 
 /** Erlaubte Icon-Namen; ein Tippfehler fällt schon beim Build auf. */

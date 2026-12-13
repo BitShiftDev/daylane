@@ -61,6 +61,9 @@ Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
 - In den Empfängerzeilen einer neuen Mail schlägt die Demo Kontakte und
   Korrespondenten vor (`an`, `ca`), mit `le` auch Personen „vom Anbieter“
   (`src/app/demo/demo-suggestions.ts`).
+- Die Einstellungen (unterstes Symbol in der Leiste) merkt sich die Demo als
+  Einzige über ein Neuladen hinweg, im `localStorage` unter
+  `daylane.demo.settings`; löschen setzt sie zurück.
 
 Weitere Zustände über den Parameter `demo`:
 
@@ -98,7 +101,8 @@ Token die Berechtigung nicht enthält. Verweigert der Anbieter den Zugriff
 (401/403), fragt die App bis zum nächsten Start nicht mehr.
 
 Das Refresh-Token liegt im Schlüsselbund (Secret Service), das Access-Token nur
-im Speicher. Abmelden löscht beides und alle Daten des Kontos aus der Datenbank.
+im Speicher. Abmelden löscht beides und alle Daten des Kontos aus der Datenbank;
+die Einstellungen bleiben.
 
 ## Abruf und Anzeige
 
@@ -393,6 +397,38 @@ nach; der Kontakt landet beim Anbieter in „Gelöschte Elemente“.
   lehnt Graph eine ab, steht sie über der Liste mit „Erneut versuchen“ und
   „Verwerfen“. Verwerfen holt den Kontakt beim Anbieter neu.
 
+## Einstellungen
+
+Das unterste Symbol der Leiste links öffnet die Einstellungen. Jede Änderung
+wirkt sofort; gespeichert wird in
+`~/.config/io.github.BitShiftDev.daylane/settings.json` neben `config.json`,
+damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
+
+| Abschnitt | Was sich einstellen lässt |
+| --- | --- |
+| Konto | Angemeldetes Konto, Abmelden (mit Rückfrage); zeigt Client-ID, Tenant, Vorschläge vom Anbieter und die Pfade der beiden Dateien |
+| Allgemein | Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte), Design (wie im System, hell, dunkel) |
+| Mail | Nach Konversationen gruppieren, ungelesene Mails beim Öffnen als gelesen markieren |
+| Kalender | Erster Tag der Woche, ab wann Tag und Woche gezeigt werden, Erinnerung neuer Termine und ganztägiger Termine |
+| Benachrichtigungen | Neue Mails, Erinnerungen (gespeichert, wirken mit den Benachrichtigungen) |
+| Hintergrund | Abstand der Abrufe, eine Minute bis eine Stunde |
+
+Daneben stehen in der Datei, was die Oberfläche sich merkt: zuletzt
+genutzter Bereich, Ansicht des Kalenders und ausgeblendete Kalender.
+
+- Fehlende Felder bekommen ihre Vorgabe, unbekannte werden ignoriert, Werte
+  außerhalb ihres Bereichs rückt der Kern zurecht (etwa Abrufe höchstens
+  einmal pro Minute). Ist die Datei nicht lesbar, legt der Kern sie als
+  `settings.json.bak` beiseite, beginnt mit Vorgaben und sagt das auf der
+  Seite.
+- Gibt es noch keine Datei, übernimmt die Oberfläche einmalig, was sie sich
+  bisher im `localStorage` gemerkt hat (Bereich, Gruppierung, Ansicht,
+  ausgeblendete Kalender), speichert es und löscht die alten Schlüssel.
+- Ein geänderter Abrufabstand gilt sofort: Die Wartezeit beginnt mit dem
+  neuen Abstand von vorn.
+- Client-ID, Tenant und `people` bleiben in `config.json` (siehe
+  „Anmeldung einrichten“); die Seite zeigt sie nur an.
+
 ## Suche
 
 Das Suchfeld über der Mailliste sucht in allen Ordnern, 300 ms nach der
@@ -443,7 +479,9 @@ geleerte Felder, Duplikate, Abbruch, `410`, `429`, verschobener Kontakt;
 `contact_ops_tests.rs`: lokal zuerst, Zusammenfassen, verlorene Antwort beim
 Anlegen, Abgleich während einer Änderung, offline, Ablehnung, Verwerfen) und
 Adressvorschläge (`db/recipients.rs`, `commands/recipients.rs`: eigene und
-empfangene Mails, Akzente, Reihenfolge, automatische Absender). Feste Testfälle für Sommerzeit, Serienausnahmen und
+empfangene Mails, Akzente, Reihenfolge, automatische Absender) und
+Einstellungen (`settings.rs`: fehlende, unbekannte und kaputte Datei,
+Zurechtrücken). Feste Testfälle für Sommerzeit, Serienausnahmen und
 fremde Zeitzonen: `events_dst_series*.json` im Rust-Kern,
 `calendar-time.spec.ts` und `event-form-model.spec.ts` in der Oberfläche.
 

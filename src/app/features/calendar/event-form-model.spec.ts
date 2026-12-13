@@ -77,6 +77,18 @@ describe("initialModel", () => {
     });
   });
 
+  it("nimmt die eingestellten Erinnerungen", () => {
+    const create = (allDay: boolean): EventEditor => ({
+      mode: "create",
+      start: new Date("2027-04-05T07:00:00Z"),
+      end: new Date("2027-04-05T08:00:00Z"),
+      allDay,
+    });
+    const reminders = { reminder: 30, allDayReminder: null };
+    expect(initialModel(create(false), "", BERLIN, reminders).reminder).toBe("30");
+    expect(initialModel(create(true), "", BERLIN, reminders).reminder).toBe("none");
+  });
+
   it("macht aus einer ganztägigen Auswahl Tage einschließlich", () => {
     const model = initialModel(
       {

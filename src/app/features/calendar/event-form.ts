@@ -17,12 +17,14 @@ import { CommandError, describeError, toCommandError } from "../../shared/comman
 import { Icon } from "../../shared/icons/icon";
 import { MailEditor } from "../mail/mail-editor";
 import { parseRecipients } from "../mail/recipients";
+import { SettingsStore } from "../settings/settings-store";
 import { describeReminder } from "./calendar-format";
 import { CalendarStore, EventEditor } from "./calendar-store";
 import { addDays, splitWall, systemTimeZone } from "./calendar-time";
 import {
   EventFormModel,
   REMINDER_OPTIONS,
+  ReminderDefaults,
   SHOW_AS_OPTIONS,
   formTimes,
   initialModel,
@@ -53,6 +55,7 @@ function recipientError(line: string) {
 })
 export class EventForm {
   private readonly store = inject(CalendarStore);
+  private readonly settings = inject(SettingsStore);
 
   readonly editor = input.required<EventEditor>();
   /** Zeitzone für Beginn und Ende; Vorgabe ist die des Systems. */
@@ -68,8 +71,19 @@ export class EventForm {
     () => this.calendars().find((c) => c.isDefault)?.id ?? this.calendars()[0]?.id ?? "",
   );
 
+  /** Erinnerungen neuer Termine aus den Einstellungen. */
+  private readonly reminderDefaults = computed<ReminderDefaults>(() => {
+    const calendar = this.settings.settings().calendar;
+    return { reminder: calendar.defaultReminder, allDayReminder: calendar.defaultAllDayReminder };
+  });
+
   protected readonly model = linkedSignal<EventFormModel>(() =>
-    initialModel(this.editor(), untracked(this.defaultCalendarId), this.timeZone()),
+    initialModel(
+      this.editor(),
+      untracked(this.defaultCalendarId),
+      this.timeZone(),
+      untracked(this.reminderDefaults),
+    ),
   );
   /** Beschreibung beim Öffnen, um Änderungen daran zu erkennen. */
   private readonly initialBody = computed(() =>

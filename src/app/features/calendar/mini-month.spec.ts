@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/angular";
 
-import { MiniMonth, monthGrid } from "./mini-month";
+import { MiniMonth, monthGrid, weekdayLabels } from "./mini-month";
 
 describe("monthGrid", () => {
   it("beginnt die Woche am Montag und lässt fremde Tage leer", () => {
@@ -10,6 +10,13 @@ describe("monthGrid", () => {
     expect(weeks[0][1]?.label).toBe(1);
     expect(weeks.at(-1)?.filter(Boolean).at(-1)?.label).toBe(31);
     expect(weeks.every((w) => w.length === 7)).toBe(true);
+  });
+
+  it("beginnt die Woche auf Wunsch am Sonntag", () => {
+    const weeks = monthGrid(new Date(2026, 11, 1), new Date(2026, 11, 11), null, null, 0);
+    expect(weeks[0].slice(0, 3).map((d) => d?.label ?? null)).toEqual([null, null, 1]);
+    expect(weekdayLabels(0)).toEqual(["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"]);
+    expect(weekdayLabels(6)[0]).toBe("Sa");
   });
 
   it("markiert heute und den sichtbaren Zeitraum", () => {
