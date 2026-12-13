@@ -26,6 +26,7 @@ Die Angular-Oberfläche zeigt nur an, was der Rust-Kern aus der lokalen Datenban
 | Zustand | Signals in Services mit `@Service()` |
 | Formulare | Signal Forms |
 | Lange Listen | CDK Virtual Scroll mit fester Zeilenhöhe |
+| Combobox und Listen mit Tastatur | `@angular/aria` (seit Phase 4, Schritt 4) |
 | Mail-Editor | Tiptap Core in eigener Komponente |
 | HTML-Mails | DOMPurify und iframe mit `sandbox` |
 | Kalenderansicht | FullCalendar mit [Angular-Adapter](https://fullcalendar.io/docs/angular) (freie Standard-Module) |
@@ -180,6 +181,10 @@ Vorab: Der Rest von Phase 3 ist erledigt (Stand oben), bis auf Erinnerungen und 
 - [x] Schritt 3 Kontakte anzeigen (13.12.2026): dritter Bereich in der Leiste mit Ordnern und Anzahl, Liste (alle oder je Ordner, Virtual Scroll), Suche über `contact_search` im gewählten Ordner, Details mit Mail, Telefon, Arbeit, Webseite, Anschriften, Geburtstag, Kategorien und Notizen; „Mail schreiben“ wechselt in die Mail. Kommandos `sync_contacts`, `contact_folders`, `contacts`, `contact_detail`; Demo-Daten und Icons (`phone`, `building`, `cake`, `globe`, `tag`)
 - Abweichung: Der Bereich wechselt über einen `WorkspaceStore` statt lokal im `Workspace`, damit andere Bereiche (Kontakt → neue Mail) umschalten können.
 - [ ] Mit echtem Konto prüfen: Name des Standardordners (kommt er wirklich ohne Namen?), Platzhalterjahr bei Geburtstagen ohne Jahr, Webseiten ohne Schema
+- [x] Schritt 4 Adressvorschläge (13.12.2026): `suggest_recipients` aus Kontakten (`contact_search` nur über Name und Mailadressen) und Korrespondenten (Empfänger eigener, Absender empfangener Mails aus `message_search`), Rangfolge nach Kontakt und Häufigkeit, automatische Absender nur nach eigener Mail; `suggest_people` über `/me/people` hinter dem Schalter `people` in `config.json` (fragt dann `People.Read` an). An, Cc und Bcc als Combobox mit `@angular/aria`, Demo-Daten
+- Abweichung: Korrespondenten stehen in keiner eigenen Tabelle; die Abfrage liest die passenden Mails aus dem Volltextindex (höchstens 1000). So bleibt nichts zu pflegen, und gelöschte Mails fallen von selbst heraus.
+- Abweichung: Die Empfängerzeilen bleiben Text (`Name <Adresse>, …`) statt Chips, damit Entwürfe, Prüfung und Einfügen unverändert funktionieren. Enter ohne offene Liste sendet nicht mehr (Strg+Enter bleibt).
+- [ ] Mit echtem Konto prüfen: `/me/people` mit `$search` (Geschäfts- und privates Konto), Antwort ohne `People.Read` (403?), Geschwindigkeit der Korrespondenten-Abfrage bei großem Postfach
 
 **Regeln für die Umsetzung**
 
@@ -194,7 +199,7 @@ Vorab: Der Rest von Phase 3 ist erledigt (Stand oben), bis auf Erinnerungen und 
 
 **Offene Entscheidungen**
 
-- [ ] `People.Read` (und eventuell `User.ReadBasic.All`) mit in den Antrag an die IT aufnehmen. Empfehlung: `People.Read` ja, im Code optional halten.
+- [ ] `People.Read` (und eventuell `User.ReadBasic.All`) mit in den Antrag an die IT aufnehmen. Empfehlung: `People.Read` ja, im Code optional halten. (Im Code optional seit 13.12.2026: Schalter `people` in `config.json`.)
 - [x] `tauri-specta` aus dem Stack gestrichen (12.12.2026): Die Typen zwischen Rust und TypeScript werden weiter von Hand gepflegt.
 - [x] Phase 3 mit dem Schreiben von Terminen und der allgemeinen Outbox vor Phase 4 abschließen (erledigt am 11.12.2026).
 - [ ] Spike: Öffnet ein Klick auf eine Benachrichtigung unter GNOME und KDE die Mail (Plugin oder `notify-rust` mit Actions)?

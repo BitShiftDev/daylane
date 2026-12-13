@@ -40,6 +40,7 @@ import { DEMO_CALENDARS } from "./demo-calendar";
 import { DemoCalendarBackend } from "./demo-calendar-backend";
 import { DemoContacts } from "./demo-contacts";
 import { DemoMailActions } from "./demo-mail-actions";
+import { demoPeople, demoSuggestions } from "./demo-suggestions";
 
 /** So lange „sendet“ die Demo eine Mail aus der Outbox. */
 const SEND_DELAY_MS = 2500;
@@ -205,6 +206,19 @@ export class DemoBackend {
         );
       case "contact_detail":
         return this.contacts.detail(args["contactId"] as string);
+      case "suggest_recipients":
+        return demoSuggestions(
+          args["query"] as string,
+          (args["limit"] as number | undefined) ?? 8,
+          DEMO_ACCOUNT.email,
+          this.messages,
+          DEMO_DETAILS,
+          this.outbox.flatMap((o) => [...o.mail.to, ...o.mail.cc, ...o.mail.bcc]),
+        );
+      case "suggest_people":
+        return this.online(
+          demoPeople(args["query"] as string, (args["limit"] as number | undefined) ?? 8),
+        );
       default:
         throw new Error(`Demo kennt das Kommando ${cmd} nicht`);
     }

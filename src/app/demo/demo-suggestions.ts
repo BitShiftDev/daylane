@@ -1,0 +1,76 @@
+import type { MessageDetail, MessageSummary, Recipient } from "../features/mail/mail-api";
+import type { RecipientSuggestion } from "../features/mail/suggestions-api";
+import { DEMO_CONTACTS, normalize } from "./demo-contacts";
+
+/** Erfundene Personen „vom Anbieter“, damit die Demo alle Herkünfte zeigt. */
+const DEMO_PEOPLE: Recipient[] = [
+  { name: "Lea Brandt", address: "lea.brandt@example.com" },
+  { name: "Leon Albers", address: "leon.albers@example.com" },
+  { name: "Besprechungsraum Elbe", address: "raum.elbe@example.com" },
+];
+
+/** Jedes getippte Wort beginnt ein Wort aus Name oder Adresse, wie im Rust-Kern. */
+function matches(query: string, texts: (string | null)[]): boolean {
+  const typed = normalize(query).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const words = normalize(texts.filter(Boolean).join(" "))
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+  return typed.length > 0 && typed.every((t) => words.some((w) => w.startsWith(t)));
+}
+
+/**
+ * Adressvorschläge der Demo, vereinfacht wie `src-tauri/src/commands/recipients.rs`:
+ * erst Kontakte, dann Empfänger eigener Mails, dann Absender; ohne die eigene Adresse.
+ */
+export function demoSuggestions(
+  query: string,
+  limit: number,
+  own: string,
+  messages: readonly MessageSummary[],
+  details: Readonly<Record<string, MessageDetail>>,
+  sent: readonly Recipient[],
+): RecipientSuggestion[] {
+  const found = new Map<string, RecipientSuggestion & { score: number }>();
+  const add = (r: Recipient, source: RecipientSuggestion["source"], score: number) => {
+    const address = r.address?.trim();
+    const key = address?.toLowerCase();
+    if (!address || !key || key === own.toLowerCase() || !matches(query, [r.name, address])) {
+      return;
+    }
+    const known = found.get(key);
+    if (known) {
+      known.score += score;
+    } else {
+      found.set(key, { name: r.name, address, source, score });
+    }
+  };
+  for (const c of DEMO_CONTACTS) {
+    for (const e of c.emailAddresses) {
+      add({ name: c.name ?? e.name, address: e.address }, "contact", 20);
+    }
+  }
+  for (const r of sent) {
+    add(r, "recent", 10);
+  }
+  for (const m of messages) {
+    if (m.fromAddress?.toLowerCase() === own.toLowerCase()) {
+      const detail = details[m.id];
+      for (const r of [...(detail?.toRecipients ?? []), ...(detail?.ccRecipients ?? [])]) {
+        add(r, "recent", 10);
+      }
+    } else if (m.fromAddress) {
+      add({ name: m.fromName, address: m.fromAddress }, "recent", 1);
+    }
+  }
+  return [...found.values()]
+    .sort((a, b) => b.score - a.score || (a.name ?? a.address).localeCompare(b.name ?? b.address))
+    .slice(0, limit)
+    .map(({ name, address, source }) => ({ name, address, source }));
+}
+
+/** „Vom Anbieter“: feste Personen, die zur Eingabe passen. */
+export function demoPeople(query: string, limit: number): RecipientSuggestion[] {
+  return DEMO_PEOPLE.filter((p) => matches(query, [p.name, p.address]))
+    .slice(0, limit)
+    .map((p) => ({ name: p.name, address: p.address ?? "", source: "directory" }));
+}

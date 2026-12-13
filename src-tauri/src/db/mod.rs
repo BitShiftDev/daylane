@@ -16,10 +16,12 @@ mod calendar;
 mod contacts;
 mod outbox;
 mod pending;
+mod recipients;
 pub use calendar::*;
 pub use contacts::*;
 pub use outbox::*;
 pub use pending::*;
+pub use recipients::*;
 
 pub type Db = SqlitePool;
 

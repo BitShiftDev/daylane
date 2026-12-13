@@ -49,6 +49,8 @@
     "allow-sync-contacts",
     "allow-contact-folders",
     "allow-contacts",
-    "allow-contact-detail"
+    "allow-contact-detail",
+    "allow-suggest-recipients",
+    "allow-suggest-people"
   ]
 }

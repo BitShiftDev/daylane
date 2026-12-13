@@ -1,0 +1,55 @@
+<input
+  #field
+  ngCombobox
+  #combobox="ngCombobox"
+  type="text"
+  autocomplete="off"
+  spellcheck="false"
+  [id]="inputId()"
+  [(value)]="value"
+  [(expanded)]="expanded"
+  [attr.aria-invalid]="touched() && invalid()"
+  [attr.aria-describedby]="describedBy()"
+  (input)="trackCaret()"
+  (click)="trackCaret()"
+  (keyup.arrowleft)="trackCaret()"
+  (keyup.arrowright)="trackCaret()"
+  (keyup.home)="trackCaret()"
+  (keyup.end)="trackCaret()"
+  (keydown.enter)="keepForm($event)"
+  (focus)="entered()"
+  (blur)="left()"
+/>
+
+<ng-template ngComboboxPopup [combobox]="combobox">
+  <!-- mousedown ohne Fokuswechsel: sonst schließt die Liste vor dem Klick. -->
+  <div
+    ngComboboxWidget
+    ngListbox
+    #listbox="ngListbox"
+    class="suggestions"
+    focusMode="activedescendant"
+    selectionMode="explicit"
+    aria-label="Adressvorschläge"
+    [activeDescendant]="listbox.activeDescendant()"
+    [value]="selection()"
+    (valueChange)="pick($event)"
+    (mousedown)="$event.preventDefault()"
+  >
+    @for (s of options(); track s.address) {
+      <div
+        ngOption
+        class="option"
+        [value]="s.address"
+        [label]="s.name ?? s.address"
+        [attr.aria-label]="optionLabel(s)"
+      >
+        <dl-icon class="source" [name]="sourceIcons[s.source]" [size]="16" />
+        <span class="name">{{ s.name ?? s.address }}</span>
+        @if (s.name) {
+          <span class="address">{{ s.address }}</span>
+        }
+      </div>
+    }
+  </div>
+</ng-template>

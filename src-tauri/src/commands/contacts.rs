@@ -269,7 +269,7 @@ pub async fn contact_detail(
 }
 
 /// Name, unter dem ein Kontakt in Liste und Details steht.
-fn contact_name(c: &Contact) -> Option<String> {
+pub(super) fn contact_name(c: &Contact) -> Option<String> {
     let filled = |v: &Option<String>| {
         v.as_deref()
             .map(str::trim)

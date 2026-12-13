@@ -798,6 +798,31 @@ async fn searches_whole_mailbox_with_quoted_term() {
 }
 
 #[tokio::test]
+async fn searches_people_with_quoted_term() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/people"))
+        .and(query_param("$search", "\"lea b\""))
+        .and(query_param("$select", "displayName,scoredEmailAddresses"))
+        .and(query_param("$top", "10"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "value": [{
+                "displayName": "Lea Brandt",
+                "scoredEmailAddresses": [{ "address": "lea.brandt@example.com" }]
+            }]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let found = client(&server, &["t"])
+        .search_people(" lea  b")
+        .await
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].address.as_deref(), Some("lea.brandt@example.com"));
+}
+
+#[tokio::test]
 async fn syncs_calendars_and_events_in_utc() {
     let server = MockServer::start().await;
     let in_utc = || {

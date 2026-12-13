@@ -248,6 +248,6 @@ function searchWords(c: ContactDetail): string[] {
     .filter(Boolean);
 }
 
-function normalize(text: string): string {
+export function normalize(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("de");
 }

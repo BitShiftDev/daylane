@@ -1,0 +1,76 @@
+:host {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+input {
+  flex: 1;
+  font: inherit;
+  min-width: 0;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: inherit;
+}
+
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+input[aria-invalid="true"] {
+  border-color: var(--error-fg);
+}
+
+.suggestions {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  left: 0;
+  right: 0;
+  z-index: 10;
+  max-height: 18rem;
+  overflow-y: auto;
+  padding: 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.16);
+}
+
+.option {
+  display: grid;
+  grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.option[data-active="true"] {
+  background: var(--selected-bg);
+  color: var(--selected-fg);
+}
+
+.source {
+  color: var(--muted);
+}
+
+.option[data-active="true"] .source,
+.option[data-active="true"] .address {
+  color: inherit;
+}
+
+.name,
+.address {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.address {
+  color: var(--muted);
+  font-size: 0.9em;
+}

@@ -8,6 +8,10 @@
 //! 1. Umgebungsvariablen `DAYLANE_CLIENT_ID` und `DAYLANE_TENANT`
 //! 2. `config.json` im Konfigurationsordner der App:
 //!    `{ "clientId": "…", "tenant": "common" }`
+//!
+//! Optional: `"people": true` (oder `DAYLANE_PEOPLE=1`) fragt zusätzlich
+//! `People.Read` an, damit Adressvorschläge auch `/me/people` nutzen. Ohne
+//! den Schalter bleibt die Anfrage bei den Berechtigungen aus dem Projektplan.
 
 use std::path::Path;
 
@@ -23,6 +27,9 @@ const GRAPH_BASE: &str = "https://graph.microsoft.com/v1.0/";
 pub const SCOPES: &str =
     "offline_access User.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite Contacts.ReadWrite";
 
+/// Zusätzliche Berechtigung für Vorschläge aus `/me/people`, nur mit Schalter.
+pub const PEOPLE_SCOPE: &str = "People.Read";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthConfig {
     pub client_id: String,
@@ -31,6 +38,8 @@ pub struct AuthConfig {
     pub login_base: Url,
     /// Graph-Basisadresse mit abschließendem `/`. Nur Tests setzen hier etwas anderes ein.
     pub graph_base: Url,
+    /// Vorschläge aus `/me/people`; fragt dafür `People.Read` an.
+    pub people: bool,
 }
 
 #[derive(Debug, Clone, thiserror::Error, PartialEq, Eq)]
@@ -50,6 +59,7 @@ pub enum ConfigError {
 struct FileConfig {
     client_id: Option<String>,
     tenant: Option<String>,
+    people: Option<bool>,
 }
 
 impl AuthConfig {
@@ -68,6 +78,7 @@ impl AuthConfig {
             tenant: tenant.to_owned(),
             login_base: Url::parse(LOGIN_HOST).expect("feste Adresse"),
             graph_base: Url::parse(GRAPH_BASE).expect("feste Adresse"),
+            people: false,
         })
     }
 
@@ -88,7 +99,23 @@ impl AuthConfig {
             .or(file.client_id)
             .ok_or(ConfigError::Missing)?;
         let tenant = env("DAYLANE_TENANT").or(file.tenant);
-        Self::new(&client_id, tenant.as_deref())
+        let people = match env("DAYLANE_PEOPLE") {
+            Some(v) => matches!(v.trim(), "1" | "true" | "yes" | "ja"),
+            None => file.people.unwrap_or(false),
+        };
+        Ok(Self {
+            people,
+            ..Self::new(&client_id, tenant.as_deref())?
+        })
+    }
+
+    /// Berechtigungen, die Anmeldung und Erneuern anfragen.
+    pub fn scopes(&self) -> String {
+        if self.people {
+            format!("{SCOPES} {PEOPLE_SCOPE}")
+        } else {
+            SCOPES.to_owned()
+        }
     }
 
     pub fn authorize_endpoint(&self) -> Url {
@@ -193,6 +220,17 @@ mod tests {
                 (config.client_id.as_str(), config.tenant.as_str()),
                 (ID, "consumers")
             );
+
+            assert!(!config.people);
+            assert_eq!(config.scopes(), SCOPES);
+
+            if std::env::var_os("DAYLANE_PEOPLE").is_none() {
+                std::fs::write(&path, format!(r#"{{"clientId": "{ID}", "people": true}}"#))
+                    .unwrap();
+                let config = AuthConfig::load(&dir).unwrap();
+                assert!(config.people);
+                assert_eq!(config.scopes(), format!("{SCOPES} People.Read"));
+            }
 
             std::fs::write(&path, r#"{"clientID": "x"}"#).unwrap();
             assert!(matches!(

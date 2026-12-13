@@ -23,6 +23,7 @@ import { formatSize } from "./file-size";
 import { AttachmentItem, MAX_ATTACHMENT_SIZE, MailApi, Recipient } from "./mail-api";
 import { MailEditor } from "./mail-editor";
 import { OutboxStore } from "./outbox-store";
+import { RecipientField } from "./recipient-field";
 import { parseRecipients } from "./recipients";
 
 /** So lange nach der letzten Eingabe wird der Entwurf gespeichert. */
@@ -67,7 +68,7 @@ function recipientError(line: string) {
  */
 @Component({
   selector: "app-compose-form",
-  imports: [FormField, FormRoot, MailEditor, Icon],
+  imports: [FormField, FormRoot, MailEditor, RecipientField, Icon],
   templateUrl: "./compose-form.html",
   styleUrl: "./compose-form.css",
   host: {
@@ -86,7 +87,7 @@ export class ComposeForm {
   /** Gesendet (in der Outbox), verworfen oder als Entwurf geschlossen. */
   readonly closed = output<void>();
 
-  private readonly toField = viewChild<ElementRef<HTMLInputElement>>("toField");
+  private readonly toField = viewChild<RecipientField>("toField");
   private readonly fileInput = viewChild<ElementRef<HTMLInputElement>>("fileInput");
   private readonly editor = viewChild(MailEditor);
 
@@ -408,7 +409,7 @@ export class ComposeForm {
     if (this.draft().to) {
       this.editor()?.focus();
     } else {
-      this.toField()?.nativeElement.focus();
+      this.toField()?.focus();
     }
   }
 }

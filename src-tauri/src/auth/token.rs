@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 
 use super::AuthError;
-use super::config::{AuthConfig, SCOPES};
+use super::config::AuthConfig;
 
 /// Access-Token gilt etwas kürzer als angegeben, damit es nicht unterwegs abläuft.
 const EXPIRY_MARGIN: Duration = Duration::from_secs(5 * 60);
@@ -41,6 +41,7 @@ pub async fn exchange_code(
     verifier: &str,
     redirect_uri: &str,
 ) -> Result<Tokens, AuthError> {
+    let scopes = config.scopes();
     post(
         http,
         config,
@@ -50,7 +51,7 @@ pub async fn exchange_code(
             ("code", code),
             ("redirect_uri", redirect_uri),
             ("code_verifier", verifier),
-            ("scope", SCOPES),
+            ("scope", scopes.as_str()),
         ],
     )
     .await
@@ -61,6 +62,7 @@ pub async fn refresh(
     config: &AuthConfig,
     refresh_token: &str,
 ) -> Result<Tokens, AuthError> {
+    let scopes = config.scopes();
     post(
         http,
         config,
@@ -68,7 +70,7 @@ pub async fn refresh(
             ("client_id", config.client_id.as_str()),
             ("grant_type", "refresh_token"),
             ("refresh_token", refresh_token),
-            ("scope", SCOPES),
+            ("scope", scopes.as_str()),
         ],
     )
     .await

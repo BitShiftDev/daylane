@@ -48,6 +48,8 @@ fn main() {
             "contact_folders",
             "contacts",
             "contact_detail",
+            "suggest_recipients",
+            "suggest_people",
         ]),
     ))
     .expect("Tauri-Build");

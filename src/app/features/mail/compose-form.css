@@ -102,7 +102,7 @@ header button {
   gap: 0.4rem;
 }
 
-.field input {
+.field app-recipient-field {
   flex: 1;
 }
 
