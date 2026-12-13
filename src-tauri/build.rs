@@ -56,6 +56,8 @@ fn main() {
             "discard_contact_change",
             "suggest_recipients",
             "suggest_people",
+            "settings",
+            "update_settings",
         ]),
     ))
     .expect("Tauri-Build");

@@ -11,6 +11,7 @@ import { listen } from "@tauri-apps/api/event";
 
 import { CommandError, toCommandError } from "../../shared/command-error";
 import { SessionStore } from "../account/session-store";
+import { SettingsStore } from "../settings/settings-store";
 import { ComposeStore } from "./compose-store";
 import {
   ConversationSummary,
@@ -30,9 +31,6 @@ export const MAIL_SYNCED_EVENT = "mail-synced";
 export const MAIL_SYNC_FAILED_EVENT = "mail-sync-failed";
 /** Eigene Änderungen an Mails haben sich verändert; Spiegel von `MAIL_CHANGES_EVENT`. */
 export const MAIL_CHANGES_EVENT = "mail-changes";
-
-/** Ob die Liste nach Konversationen gruppiert; gemerkt im `localStorage`. */
-export const THREADED_STORAGE_KEY = "daylane.mail.threaded";
 
 /** Eine Zeile der Mailliste: eine Konversation oder, ungruppiert, eine einzelne Mail. */
 export interface MailListEntry {
@@ -141,6 +139,7 @@ export class MailStore {
   private readonly api = inject(MailApi);
   private readonly session = inject(SessionStore);
   private readonly compose = inject(ComposeStore);
+  private readonly settings = inject(SettingsStore);
 
   readonly folders = resource({
     params: () => this.session.account()?.id,
@@ -167,9 +166,8 @@ export class MailStore {
     () => this.folderList().find((f) => f.id === this.selectedFolderId()) ?? null,
   );
 
-  private readonly threadedState = signal(readThreaded());
-  /** Liste nach Konversationen gruppiert (Standard) oder jede Mail einzeln. */
-  readonly threaded = this.threadedState.asReadonly();
+  /** Liste nach Konversationen gruppiert (Standard) oder jede Mail einzeln; aus den Einstellungen. */
+  readonly threaded = computed(() => this.settings.settings().mail.threaded);
 
   /** Der Entwurfsordner ist gewählt; er zeigt jede Mail einzeln und die lokalen Entwürfe. */
   readonly inDrafts = computed(() => this.selectedFolder()?.role === "drafts");
@@ -402,12 +400,7 @@ export class MailStore {
 
   /** Gruppiert die Liste nach Konversationen oder zeigt jede Mail einzeln. */
   setThreaded(threaded: boolean): void {
-    this.threadedState.set(threaded);
-    try {
-      localStorage.setItem(THREADED_STORAGE_KEY, String(threaded));
-    } catch {
-      // Ohne Speicher gilt die Wahl nur bis zum Neustart.
-    }
+    this.settings.update("mail", { threaded });
   }
 
   /** Öffnet einen Link aus einer Mail im Systembrowser. */
@@ -505,14 +498,6 @@ export class MailStore {
     } finally {
       this.pending.update((n) => n - 1);
     }
-  }
-}
-
-function readThreaded(): boolean {
-  try {
-    return localStorage.getItem(THREADED_STORAGE_KEY) !== "false";
-  } catch {
-    return true;
   }
 }
 

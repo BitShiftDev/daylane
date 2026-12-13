@@ -16,6 +16,11 @@ import type {
   OutboxItem,
 } from "../features/mail/mail-api";
 import type { MailListEntry } from "../features/mail/mail-store";
+import {
+  DEFAULT_SETTINGS,
+  type Settings,
+  type SettingsState,
+} from "../features/settings/settings-api";
 import type { CommandError } from "../shared/command-error";
 
 /** Antwort auf ein Kommando: Wert, Fehler oder eine Funktion der Argumente. */
@@ -40,6 +45,9 @@ export class MockCommands {
       }
       return handler(args);
     }, { shouldMockEvents: true });
+    // Fast jede Ansicht liest oder schreibt Einstellungen; Tests überschreiben das bei Bedarf.
+    this.returns("settings", settingsState());
+    this.handles("update_settings", (args) => args["settings"]);
   }
 
   /** Ereignis, wie es der Rust-Kern sendet. */
@@ -73,6 +81,13 @@ export class MockCommands {
     return { resolve: (value) => resolve(value) };
   }
 
+  /** Einstellungen aus dem letzten Aufruf von `update_settings`. */
+  savedSettings(): Settings | undefined {
+    return this.calls.filter((c) => c.cmd === "update_settings").at(-1)?.args["settings"] as
+      | Settings
+      | undefined;
+  }
+
   count(cmd: string): number {
     return this.calls.filter((c) => c.cmd === cmd).length;
   }
@@ -94,6 +109,32 @@ export function status(overrides: Partial<AuthStatus> = {}): AuthStatus {
     configured: true,
     problem: null,
     configPath: "/home/test/.config/io.github.BitShiftDev.daylane/config.json",
+    ...overrides,
+  };
+}
+
+/** Antwort von `settings`; `settings` überschreibt einzelne Abschnitte. */
+export function settingsState(
+  settings: { [K in keyof Settings]?: Partial<Settings[K]> } = {},
+  overrides: Partial<Omit<SettingsState, "settings">> = {},
+): SettingsState {
+  return {
+    settings: {
+      general: { ...DEFAULT_SETTINGS.general, ...settings.general },
+      mail: { ...DEFAULT_SETTINGS.mail, ...settings.mail },
+      calendar: { ...DEFAULT_SETTINGS.calendar, ...settings.calendar },
+      notifications: { ...DEFAULT_SETTINGS.notifications, ...settings.notifications },
+      background: { ...DEFAULT_SETTINGS.background, ...settings.background },
+    },
+    fresh: false,
+    problem: null,
+    setup: {
+      settingsPath: "/home/test/.config/io.github.BitShiftDev.daylane/settings.json",
+      configPath: "/home/test/.config/io.github.BitShiftDev.daylane/config.json",
+      clientId: "0b6f2c1e-1d2a-4c3b-9e8f-123456789abc",
+      tenant: "common",
+      people: false,
+    },
     ...overrides,
   };
 }

@@ -4,22 +4,24 @@ import { Icon } from "../../shared/icons/icon";
 import { CalendarShell } from "../calendar/calendar-shell";
 import { ContactsShell } from "../contacts/contacts-shell";
 import { MailShell } from "../mail/mail-shell";
+import { SettingsPage } from "../settings/settings-page";
 import { Area, WorkspaceStore } from "./workspace-store";
 
-const AREAS: { area: Area; label: string; icon: "mail" | "calendar" | "contacts" }[] = [
+const AREAS: { area: Area; label: string; icon: "mail" | "calendar" | "contacts" | "settings" }[] = [
   { area: "mail", label: "Mail", icon: "mail" },
   { area: "calendar", label: "Kalender", icon: "calendar" },
   { area: "contacts", label: "Kontakte", icon: "contacts" },
+  { area: "settings", label: "Einstellungen", icon: "settings" },
 ];
 
 /**
  * Angemeldeter Arbeitsbereich: schmale Leiste zum Umschalten und daneben Mail,
- * Kalender oder Kontakte. Der Kalender (mit FullCalendar) wird erst beim
+ * Kalender, Kontakte oder die Einstellungen (unten in der Leiste). Der Kalender (mit FullCalendar) wird erst beim
  * ersten Öffnen geladen, damit der Start schnell bleibt.
  */
 @Component({
   selector: "app-workspace",
-  imports: [Icon, MailShell, CalendarShell, ContactsShell],
+  imports: [Icon, MailShell, CalendarShell, ContactsShell, SettingsPage],
   template: `
     <nav class="rail" aria-label="Bereiche">
       @for (item of areas; track item.area) {
@@ -27,6 +29,7 @@ const AREAS: { area: Area; label: string; icon: "mail" | "calendar" | "contacts"
           type="button"
           class="quiet"
           [class.active]="area() === item.area"
+          [class.bottom]="item.area === 'settings'"
           [attr.aria-current]="area() === item.area ? 'page' : null"
           [title]="item.label"
           (click)="workspace.select(item.area)"
@@ -50,6 +53,9 @@ const AREAS: { area: Area; label: string; icon: "mail" | "calendar" | "contacts"
         @case ("contacts") {
           <app-contacts-shell />
         }
+        @case ("settings") {
+          <app-settings-page />
+        }
       }
     </div>
   `,
@@ -72,6 +78,9 @@ const AREAS: { area: Area; label: string; icon: "mail" | "calendar" | "contacts"
       padding: 0.55rem;
       border-radius: 8px;
       color: var(--muted);
+    }
+    .rail button.bottom {
+      margin-top: auto;
     }
     .rail button.active {
       background: var(--selected-bg);

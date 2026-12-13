@@ -51,10 +51,19 @@ export const REMINDER_OPTIONS: { value: string; label: string }[] = [
   { value: "10080", label: "1 Woche vorher" },
 ];
 
-/** Vorgabe für neue Termine, wie in Outlook. */
-export const DEFAULT_REMINDER = "15";
-/** Vorgabe für neue ganztägige Termine: am Vortag. */
-export const DEFAULT_ALL_DAY_REMINDER = "1440";
+/** Erinnerungen neuer Termine in Minuten vorher; `null` ohne Erinnerung. */
+export interface ReminderDefaults {
+  reminder: number | null;
+  allDayReminder: number | null;
+}
+
+/** Vorgaben wie in Outlook: 15 Minuten vorher, ganztägig am Vortag; einstellbar. */
+export const DEFAULT_REMINDERS: ReminderDefaults = { reminder: 15, allDayReminder: 1440 };
+
+/** Erinnerung als Wert der Auswahl im Formular. */
+export function reminderValue(minutes: number | null | undefined): string {
+  return minutes === null || minutes === undefined ? "none" : String(minutes);
+}
 
 const WEEKDAYS = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
 const MONTHS = [
@@ -105,6 +114,7 @@ export function initialModel(
   editor: EventEditor,
   defaultCalendarId: string,
   timeZone: string,
+  reminders: ReminderDefaults = DEFAULT_REMINDERS,
 ): EventFormModel {
   if (editor.mode === "create") {
     const start = splitWall(editor.start, timeZone);
@@ -123,7 +133,7 @@ export function initialModel(
       optional: "",
       showAs: editor.allDay ? "free" : "busy",
       isPrivate: false,
-      reminder: editor.allDay ? DEFAULT_ALL_DAY_REMINDER : DEFAULT_REMINDER,
+      reminder: reminderValue(editor.allDay ? reminders.allDayReminder : reminders.reminder),
       repeat: "none",
       repeatUntil: "",
       body: "",
@@ -166,7 +176,7 @@ export function initialModel(
     optional: line(true),
     showAs: event.showAs && event.showAs !== "unknown" ? event.showAs : "busy",
     isPrivate: event.isPrivate,
-    reminder: reminder === null || reminder === undefined ? "none" : String(reminder),
+    reminder: reminderValue(reminder),
     repeat: "none",
     repeatUntil: "",
     body: bodyToHtml(detail?.body ?? null),

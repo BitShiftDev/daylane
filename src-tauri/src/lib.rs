@@ -4,6 +4,7 @@ pub mod commands;
 pub mod db;
 pub mod graph;
 pub mod model;
+pub mod settings;
 pub mod sync;
 pub mod text;
 
@@ -86,6 +87,8 @@ pub fn run() {
             commands::discard_contact_change,
             commands::suggest_recipients,
             commands::suggest_people,
+            commands::settings,
+            commands::update_settings,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -3,6 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 
 import type { AuthStatus } from "../features/account/account-api";
 import type { ContactInput } from "../features/contacts/contacts-api";
+import type { Settings } from "../features/settings/settings-api";
 import type {
   CalendarSyncSummary,
   EditScope,
@@ -41,6 +42,7 @@ import { DEMO_CALENDARS } from "./demo-calendar";
 import { DemoCalendarBackend } from "./demo-calendar-backend";
 import { DemoContacts } from "./demo-contacts";
 import { DemoMailActions } from "./demo-mail-actions";
+import { DemoSettings } from "./demo-settings";
 import { demoPeople, demoSuggestions } from "./demo-suggestions";
 
 /** So lange „sendet“ die Demo eine Mail aus der Outbox. */
@@ -73,6 +75,7 @@ export class DemoBackend {
   private readonly calendar: DemoCalendarBackend;
   private readonly actions: DemoMailActions;
   private readonly contacts: DemoContacts;
+  private readonly settings: DemoSettings;
 
   private constructor(variant: string | null) {
     this.signedIn = variant !== "abgemeldet" && variant !== "ohne-client-id";
@@ -81,6 +84,7 @@ export class DemoBackend {
     this.calendar = new DemoCalendarBackend(this.offline);
     this.actions = new DemoMailActions(this.messages, this.offline);
     this.contacts = new DemoContacts(this.offline);
+    this.settings = new DemoSettings(this.configured);
   }
 
   static install(variant: string | null): DemoBackend {
@@ -232,6 +236,10 @@ export class DemoBackend {
         return this.online(
           demoPeople(args["query"] as string, (args["limit"] as number | undefined) ?? 8),
         );
+      case "settings":
+        return this.settings.state();
+      case "update_settings":
+        return this.settings.update(args["settings"] as Settings);
       default:
         throw new Error(`Demo kennt das Kommando ${cmd} nicht`);
     }

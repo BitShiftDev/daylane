@@ -13,7 +13,6 @@ import {
   status,
 } from "../../testing/mock-commands";
 import { Workspace } from "./workspace";
-import { AREA_STORAGE_KEY } from "./workspace-store";
 
 describe("Workspace", () => {
   let commands: MockCommands;
@@ -52,15 +51,8 @@ describe("Workspace", () => {
 
     expect(await screen.findByRole("heading", { name: "Meine Kalender" })).toBeTruthy();
     expect(screen.queryByRole("navigation", { name: "Ordner" })).toBeNull();
-    expect(localStorage.getItem(AREA_STORAGE_KEY)).toBe("calendar");
+    expect(commands.savedSettings()?.general.lastArea).toBe("calendar");
     expect(commands.count("sync_calendar")).toBe(1);
-  });
-
-  it("öffnet den zuletzt gewählten Bereich", async () => {
-    localStorage.setItem(AREA_STORAGE_KEY, "calendar");
-    await render(Workspace, { deferBlockBehavior: DeferBlockBehavior.Playthrough });
-    expect(await screen.findByRole("heading", { name: "Meine Kalender" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Kalender" }).getAttribute("aria-current")).toBe("page");
   });
 
   it("öffnet aus den Kontakten eine neue Mail im Mailbereich", async () => {
@@ -73,8 +65,17 @@ describe("Workspace", () => {
 
     expect(await screen.findByRole("navigation", { name: "Ordner" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Mail" }).getAttribute("aria-current")).toBe("page");
-    expect(localStorage.getItem(AREA_STORAGE_KEY)).toBe("mail");
+    expect(commands.savedSettings()?.general.lastArea).toBe("mail");
     const to = (await screen.findByLabelText(/^An/)) as HTMLInputElement;
     expect(to.value).toBe("Anna Berger <anna.berger@example.org>");
+  });
+
+  it("öffnet die Einstellungen, ohne sie als letzten Bereich zu merken", async () => {
+    await render(Workspace, { deferBlockBehavior: DeferBlockBehavior.Playthrough });
+    screen.getByRole("button", { name: "Einstellungen" }).click();
+
+    expect(await screen.findByRole("heading", { name: "Konto" })).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "Ordner" })).toBeNull();
+    expect(commands.count("update_settings")).toBe(0);
   });
 });

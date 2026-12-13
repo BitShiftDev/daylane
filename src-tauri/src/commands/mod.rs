@@ -5,7 +5,6 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -17,6 +16,7 @@ use crate::db::{self, Db};
 use crate::graph::ProviderError;
 use crate::graph::http::GraphClient;
 use crate::model::{Account, ComposeKind, DraftContent, Message, MessageBody, Recipient};
+use crate::settings::Settings;
 use crate::sync::outbox::is_plausible_address;
 use crate::sync::{self, SyncError};
 
@@ -52,6 +52,11 @@ pub struct AppState {
     contacts_synced: std::sync::Mutex<Option<std::time::Instant>>,
     /// Der Anbieter hat `/me/people` verweigert; bis zum nächsten Start nicht mehr fragen.
     people_denied: std::sync::atomic::AtomicBool,
+    /// Einstellungen aus `settings.json`; siehe `commands/settings.rs`.
+    settings: std::sync::RwLock<SettingsSlot>,
+    settings_path: PathBuf,
+    /// Weckt den Abruf im Hintergrund, wenn sich seine Einstellungen geändert haben.
+    settings_changed: tokio::sync::Notify,
 }
 
 impl AppState {
@@ -59,6 +64,8 @@ impl AppState {
     /// Netzwerkzugriff wiederhergestellt; das Token holt erst der erste Abgleich.
     pub async fn load(db: Db, config_dir: PathBuf) -> Result<Self, sqlx::Error> {
         let config = AuthConfig::load(&config_dir);
+        let settings_path = config_dir.join(crate::settings::SETTINGS_FILE);
+        let settings = SettingsSlot::from(crate::settings::load(&settings_path));
         let store = KeyringStore::init()
             .map(Arc::new)
             .map_err(|e| e.to_string());
@@ -89,6 +96,9 @@ impl AppState {
             contacts_lock: Mutex::new(()),
             contacts_synced: std::sync::Mutex::new(None),
             people_denied: std::sync::atomic::AtomicBool::new(false),
+            settings: std::sync::RwLock::new(settings),
+            settings_path,
+            settings_changed: tokio::sync::Notify::new(),
         })
     }
 
@@ -98,6 +108,15 @@ impl AppState {
             .await
             .clone()
             .ok_or_else(|| CommandError::new(ErrorKind::SignedOut, "Nicht angemeldet"))
+    }
+
+    /// Die geltenden Einstellungen.
+    pub fn settings(&self) -> Settings {
+        self.settings
+            .read()
+            .expect("Sperre nicht vergiftet")
+            .settings
+            .clone()
     }
 }
 
@@ -388,10 +407,6 @@ impl AppState {
 /// Gesendeten genügen weniger; sie werden vor allem in Konversationen gelesen.
 const PREFETCH_BODIES: [(&str, i64); 2] = [(INBOX, 50), (SENT_ITEMS, 20)];
 
-/// Abstand der Abrufe im Hintergrund. Ohne eigenen Server gibt es keine
-/// Push-Nachrichten von Graph, deshalb wird regelmäßig gefragt.
-pub const AUTO_SYNC_INTERVAL: Duration = Duration::from_secs(60);
-
 /// Ereignis nach jedem Abruf im Hintergrund, mit `SyncSummary`.
 pub const MAIL_SYNCED_EVENT: &str = "mail-synced";
 /// Ereignis nach einem fehlgeschlagenen Abruf im Hintergrund, mit `CommandError`.
@@ -412,18 +427,22 @@ fn spawn_prefetch(app: AppHandle) {
     });
 }
 
-/// Fragt in festen Abständen Posteingang, gesendete Elemente und den
+/// Fragt in regelmäßigen Abständen Posteingang, gesendete Elemente und den
 /// Standardkalender ab (weitere Kalender und Kontakte seltener) und schickt eigene
 /// Mails sowie Änderungen an Mails und Terminen, solange die App läuft, und
 /// meldet die Ergebnisse der Oberfläche als Ereignisse. Ohne Anmeldung ruht der Abruf.
+///
+/// Ohne eigenen Server gibt es keine Push-Nachrichten von Graph, deshalb wird
+/// gefragt; den Abstand bestimmen die Einstellungen. Ändert er sich, beginnt
+/// die Wartezeit mit dem neuen Abstand von vorn. Den Abruf beim Start übernimmt
+/// die Oberfläche.
 pub async fn auto_sync(app: AppHandle) {
-    let mut ticks = tokio::time::interval(AUTO_SYNC_INTERVAL);
-    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    // Der erste Takt kommt sofort; den Abruf beim Start übernimmt die Oberfläche.
-    ticks.tick().await;
     loop {
-        ticks.tick().await;
         let state = app.state::<AppState>();
+        tokio::select! {
+            () = tokio::time::sleep(state.settings().sync_interval()) => {}
+            () = state.settings_changed.notified() => continue,
+        }
         if state.session.read().await.is_none() {
             continue;
         }
@@ -642,6 +661,7 @@ mod drafts;
 mod mail_actions;
 mod recipients;
 mod search;
+mod settings;
 
 pub use attachments::*;
 pub use calendar::*;
@@ -650,6 +670,7 @@ pub use drafts::*;
 pub use mail_actions::*;
 pub use recipients::*;
 pub use search::*;
+pub use settings::*;
 
 // ---------- Outbox ----------
 

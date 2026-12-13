@@ -57,6 +57,8 @@
     "allow-retry-contact-change",
     "allow-discard-contact-change",
     "allow-suggest-recipients",
-    "allow-suggest-people"
+    "allow-suggest-people",
+    "allow-settings",
+    "allow-update-settings"
   ]
 }

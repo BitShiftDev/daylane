@@ -1,34 +1,32 @@
-import { Service, signal } from "@angular/core";
+import { Service, inject, signal } from "@angular/core";
+
+import { WorkArea } from "../settings/settings-api";
+import { SettingsStore } from "../settings/settings-store";
 
 /** Bereiche der App, zwischen denen die Leiste links umschaltet. */
-export type Area = "mail" | "calendar" | "contacts";
+export type Area = WorkArea | "settings";
 
-const AREAS: readonly Area[] = ["mail", "calendar", "contacts"];
-
-/** Zuletzt gewählter Bereich; gemerkt im `localStorage`. */
-export const AREA_STORAGE_KEY = "daylane.area";
-
-/** Welcher Bereich offen ist; Bereiche wechseln auch untereinander (Kontakt → neue Mail). */
+/**
+ * Welcher Bereich offen ist; Bereiche wechseln auch untereinander (Kontakt →
+ * neue Mail). Mail, Kalender und Kontakte merken sich die Einstellungen als
+ * zuletzt genutzten Bereich, die Einstellungsseite nicht.
+ */
 @Service()
 export class WorkspaceStore {
-  private readonly areaState = signal<Area>(readArea());
+  private readonly settings = inject(SettingsStore);
+
+  private readonly areaState = signal<Area>(this.startArea());
   readonly area = this.areaState.asReadonly();
 
   select(area: Area): void {
     this.areaState.set(area);
-    try {
-      localStorage.setItem(AREA_STORAGE_KEY, area);
-    } catch {
-      // Ohne Speicher gilt die Wahl nur bis zum Neustart.
+    if (area !== "settings") {
+      this.settings.update("general", { lastArea: area });
     }
   }
-}
 
-function readArea(): Area {
-  try {
-    const stored = localStorage.getItem(AREA_STORAGE_KEY);
-    return AREAS.find((a) => a === stored) ?? "mail";
-  } catch {
-    return "mail";
+  private startArea(): WorkArea {
+    const { startArea, lastArea } = this.settings.settings().general;
+    return startArea === "last" ? lastArea : startArea;
   }
 }

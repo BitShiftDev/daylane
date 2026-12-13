@@ -10,6 +10,7 @@ import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
 import { SessionStore } from "../account/session-store";
 import { MailApi } from "../mail/mail-api";
+import { SettingsStore } from "../settings/settings-store";
 import { EditScope } from "./calendar-api";
 import { calendarColor, timeZoneLabel } from "./calendar-format";
 import { CalendarStore, CalendarView } from "./calendar-store";
@@ -56,6 +57,10 @@ export class CalendarShell implements OnInit {
   protected readonly timeZone = timeZoneLabel();
   protected readonly today = new Date();
 
+  /** Gilt für diese Ansicht; geändert wird auf der Einstellungsseite, also in einem anderen Bereich. */
+  private readonly calendarSettings = inject(SettingsStore).settings().calendar;
+  protected readonly firstDay = this.calendarSettings.firstDay;
+
   private readonly calendar = viewChild(FullCalendarComponent);
 
   /** Einstellungen für FullCalendar; die Termine kommen getrennt über `[events]`. */
@@ -65,10 +70,10 @@ export class CalendarShell implements OnInit {
     timeZone: "local",
     initialView: this.store.view(),
     headerToolbar: false,
-    firstDay: 1,
+    firstDay: this.firstDay,
     height: "100%",
     nowIndicator: true,
-    scrollTime: "07:30:00",
+    scrollTime: scrollTime(this.calendarSettings.dayStartMinutes),
     dayMaxEvents: true,
     eventTimeFormat: { hour: "2-digit", minute: "2-digit" },
     slotHeaderFormat: { hour: "2-digit", minute: "2-digit" },
@@ -186,4 +191,10 @@ export class CalendarShell implements OnInit {
       // Ungültige Links lehnt der Kern ab; nichts weiter zu tun.
     }
   }
+}
+
+/** Minuten nach Mitternacht als Uhrzeit für FullCalendar, etwa `07:30:00`. */
+export function scrollTime(minutes: number): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}:00`;
 }
