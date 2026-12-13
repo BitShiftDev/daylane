@@ -44,6 +44,10 @@ fn main() {
             "mail_changes",
             "retry_mail_change",
             "discard_mail_change",
+            "sync_contacts",
+            "contact_folders",
+            "contacts",
+            "contact_detail",
         ]),
     ))
     .expect("Tauri-Build");

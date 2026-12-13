@@ -2,7 +2,7 @@
 //! gelieferte Felder (`None`) behalten ihren bisherigen Wert, geleerte
 //! werden als leere Zeichenkette bzw. leere Liste gespeichert.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use sqlx::sqlite::SqliteRow;
 use sqlx::{Row, SqliteConnection};
@@ -289,11 +289,24 @@ pub async fn get_contact(
     row.as_ref().map(contact_from_row).transpose()
 }
 
+/// Zahl der Kontakte je Ordner; Ordner ohne Kontakte fehlen.
+pub async fn contact_counts(db: &Db, account_id: &str) -> sqlx::Result<HashMap<String, i64>> {
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT folder_id, count(*) FROM contact WHERE account_id = ? GROUP BY folder_id",
+    )
+    .bind(account_id)
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
 /// Kontakte, die zur Abfrage `query` (siehe `super::fts_query`) passen, in
-/// Name, Adressen, Firma oder Telefonnummern; nach Namen sortiert.
+/// Name, Adressen, Firma oder Telefonnummern; nach Namen sortiert. Mit
+/// `folder_id` nur die eines Ordners.
 pub async fn search_contacts(
     db: &Db,
     account_id: &str,
+    folder_id: Option<&str>,
     query: &str,
     limit: i64,
 ) -> sqlx::Result<Vec<Contact>> {
@@ -301,12 +314,13 @@ pub async fn search_contacts(
         "SELECT ",
         contact_columns!(),
         " FROM contact
-         WHERE account_id = ?
-           AND rowid IN (SELECT rowid FROM contact_search WHERE contact_search MATCH ?)",
+         WHERE account_id = ?1 AND (?2 IS NULL OR folder_id = ?2)
+           AND rowid IN (SELECT rowid FROM contact_search WHERE contact_search MATCH ?3)",
         contact_order!(),
-        " LIMIT ?"
+        " LIMIT ?4"
     ))
     .bind(account_id)
+    .bind(folder_id)
     .bind(query)
     .bind(limit)
     .fetch_all(db)
@@ -405,7 +419,7 @@ mod tests {
     }
 
     async fn search(db: &Db, input: &str) -> Vec<String> {
-        search_contacts(db, ACCOUNT, &fts_query(input).unwrap(), 20)
+        search_contacts(db, ACCOUNT, None, &fts_query(input).unwrap(), 20)
             .await
             .unwrap()
             .into_iter()
@@ -537,6 +551,38 @@ mod tests {
                 .unwrap()),
             ["ct-c", "ct-a"]
         );
+    }
+
+    #[tokio::test]
+    async fn search_and_counts_per_folder() {
+        let db = setup().await;
+        put(&db, &renee()).await;
+        put(
+            &db,
+            &Contact {
+                id: "ct-2".into(),
+                folder_id: "cf-family".into(),
+                display_name: Some("Renate Müller".into()),
+                ..Contact::default()
+            },
+        )
+        .await;
+        let query = fts_query("müller").unwrap();
+        let ids = |list: Vec<Contact>| list.into_iter().map(|c| c.id).collect::<Vec<_>>();
+        assert_eq!(
+            ids(search_contacts(&db, ACCOUNT, None, &query, 20).await.unwrap()),
+            ["ct-1", "ct-2"]
+        );
+        assert_eq!(
+            ids(search_contacts(&db, ACCOUNT, Some("cf-family"), &query, 20)
+                .await
+                .unwrap()),
+            ["ct-2"]
+        );
+        let counts = contact_counts(&db, ACCOUNT).await.unwrap();
+        assert_eq!(counts.get("cf-default"), Some(&1));
+        assert_eq!(counts.get("cf-family"), Some(&1));
+        assert_eq!(counts.len(), 2);
     }
 
     #[tokio::test]

@@ -1,0 +1,129 @@
+import {
+  CdkFixedSizeVirtualScroll,
+  CdkVirtualForOf,
+  CdkVirtualScrollViewport,
+} from "@angular/cdk/scrolling";
+import { Component, computed, input, output } from "@angular/core";
+
+import { UNNAMED_CONTACT, avatarHue, initials, secondaryLine } from "./contact-format";
+import { ContactSummary } from "./contacts-api";
+
+/** Zeilenhöhe in Pixeln; Virtual Scroll braucht sie fest. */
+export const CONTACT_ROW_HEIGHT = 56;
+
+/** Kontaktliste mit Namensbild, Name und Mailadresse bzw. Firma; rendert nur die sichtbaren Zeilen. */
+@Component({
+  selector: "app-contact-list",
+  imports: [CdkVirtualScrollViewport, CdkFixedSizeVirtualScroll, CdkVirtualForOf],
+  template: `
+    @if (rows().length === 0) {
+      <p class="empty">{{ emptyText() }}</p>
+    } @else {
+      <cdk-virtual-scroll-viewport [itemSize]="rowHeight" minBufferPx="600" maxBufferPx="1200">
+        <ul>
+          <li *cdkVirtualFor="let row of rows(); trackBy: trackById" [style.height.px]="rowHeight">
+            <button
+              type="button"
+              [class.selected]="row.id === selectedId()"
+              [attr.aria-current]="row.id === selectedId() ? 'true' : null"
+              (click)="selected.emit(row.id)"
+            >
+              <span class="avatar" [style.--hue]="row.hue" aria-hidden="true">{{ row.initials }}</span>
+              <span class="name">{{ row.name }}</span>
+              @if (row.secondary) {
+                <span class="secondary">{{ row.secondary }}</span>
+              }
+            </button>
+          </li>
+        </ul>
+      </cdk-virtual-scroll-viewport>
+    }
+  `,
+  styles: `
+    :host {
+      display: block;
+      height: 100%;
+    }
+    cdk-virtual-scroll-viewport {
+      height: 100%;
+    }
+    ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    li {
+      box-sizing: border-box;
+      border-bottom: 1px solid var(--line);
+    }
+    button {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-rows: auto auto;
+      align-content: center;
+      column-gap: 0.7rem;
+      width: 100%;
+      height: 100%;
+      padding: 0.4rem 0.9rem;
+      border: none;
+      border-radius: 0;
+      background: none;
+      text-align: left;
+    }
+    button:hover {
+      background: var(--surface);
+    }
+    button.selected {
+      background: var(--selected-bg);
+    }
+    .avatar {
+      grid-row: 1 / 3;
+      display: grid;
+      place-items: center;
+      width: 2.2rem;
+      height: 2.2rem;
+      border-radius: 50%;
+      background: light-dark(hsl(var(--hue) 55% 88%), hsl(var(--hue) 30% 30%));
+      color: light-dark(hsl(var(--hue) 50% 25%), hsl(var(--hue) 60% 88%));
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+    .name,
+    .secondary {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .name {
+      font-weight: 600;
+    }
+    .secondary {
+      color: var(--muted);
+      font-size: 0.9em;
+    }
+    .empty {
+      padding: 1rem;
+      color: var(--muted);
+    }
+  `,
+})
+export class ContactList {
+  readonly contacts = input.required<ContactSummary[]>();
+  readonly selectedId = input<string | null>(null);
+  readonly emptyText = input("Keine Kontakte in diesem Ordner.");
+  /** ID des angeklickten Kontakts. */
+  readonly selected = output<string>();
+
+  protected readonly rowHeight = CONTACT_ROW_HEIGHT;
+  protected readonly trackById = (_: number, row: { id: string }) => row.id;
+
+  protected readonly rows = computed(() =>
+    this.contacts().map((c) => ({
+      id: c.id,
+      name: c.name ?? UNNAMED_CONTACT,
+      initials: initials(c.name),
+      hue: avatarHue(c.id),
+      secondary: secondaryLine(c),
+    })),
+  );
+}

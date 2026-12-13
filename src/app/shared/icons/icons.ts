@@ -190,6 +190,29 @@ export const ICONS = {
     line(8, 13.5, 15.5, 13.5),
     polyline("12.5 10.5 15.5 13.5 12.5 16.5"),
   ],
+
+  // ---------- Phase 4: Kontakte ----------
+  phone: [rect(7, 2, 10, 20, 2), line(11, 18, 13, 18)],
+  building: [
+    path("M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"),
+    path("M16 9h2a2 2 0 0 1 2 2v10"),
+    line(2, 21, 22, 21),
+    line(8, 8, 12, 8),
+    line(8, 12, 12, 12),
+    line(8, 16, 12, 16),
+  ],
+  cake: [
+    rect(3, 10, 18, 11, 2),
+    path("M3 14.5c1.5 1 3 1 4.5 0s3-1 4.5 0 3 1 4.5 0 3-1 4.5 0"),
+    line(12, 6.5, 12, 10),
+    path("M12 2.5c.9 1.1 1.2 2 0 3-1.2-1-.9-1.9 0-3z"),
+  ],
+  globe: [
+    circle(12, 12, 9),
+    line(3, 12, 21, 12),
+    path("M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18z"),
+  ],
+  tag: [path("M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"), circle(7.5, 7.5, 1.5)],
 } as const satisfies Record<string, readonly Shape[]>;
 
 /** Erlaubte Icon-Namen; ein Tippfehler fällt schon beim Build auf. */

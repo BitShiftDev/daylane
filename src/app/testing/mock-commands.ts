@@ -3,6 +3,11 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 
 import type { Account, AuthStatus } from "../features/account/account-api";
 import type {
+  ContactDetail,
+  ContactFolderSummary,
+  ContactSummary,
+} from "../features/contacts/contacts-api";
+import type {
   ConversationSummary,
   FolderSummary,
   MailChange,
@@ -201,6 +206,60 @@ export function mailChange(overrides: Partial<MailChange> = {}): MailChange {
     lastError: "HTTP 403 (ErrorAccessDenied): Access is denied.",
     createdAt: "2026-12-10T09:00:00.000Z",
     nextAttemptAt: "2026-12-10T09:00:00.000Z",
+    ...overrides,
+  };
+}
+
+/** Standardordner (ohne Namen, wie von Graph) und ein eigener Ordner. */
+export const CONTACT_FOLDERS: ContactFolderSummary[] = [
+  { id: "cf-default", name: null, isDefault: true, contactCount: 2 },
+  { id: "cf-family", name: "Familie", isDefault: false, contactCount: 1 },
+];
+
+export function contactSummary(overrides: Partial<ContactSummary> = {}): ContactSummary {
+  return {
+    id: "ct-anna",
+    folderId: "cf-default",
+    name: "Anna Berger",
+    email: "anna.berger@example.org",
+    companyName: "Nordlicht Planung GmbH",
+    jobTitle: "Projektleiterin",
+    ...overrides,
+  };
+}
+
+export function contactDetail(overrides: Partial<ContactDetail> = {}): ContactDetail {
+  return {
+    id: "ct-anna",
+    folderId: "cf-default",
+    name: "Anna Berger",
+    givenName: "Anna",
+    middleName: null,
+    surname: "Berger",
+    nickName: null,
+    title: null,
+    generation: null,
+    emailAddresses: [{ name: "Anna Berger", address: "anna.berger@example.org" }],
+    imAddresses: [],
+    businessPhones: ["+49 30 1234567-12"],
+    homePhones: [],
+    mobilePhone: "+49 171 5550123",
+    companyName: "Nordlicht Planung GmbH",
+    department: "Projektleitung",
+    jobTitle: "Projektleiterin",
+    officeLocation: null,
+    profession: null,
+    manager: null,
+    assistantName: null,
+    spouseName: null,
+    businessHomePage: null,
+    businessAddress: null,
+    homeAddress: null,
+    otherAddress: null,
+    birthday: null,
+    personalNotes: null,
+    categories: [],
+    modifiedAt: "2026-11-20T10:00:00Z",
     ...overrides,
   };
 }

@@ -3,7 +3,15 @@ import { Service, computed, inject, signal } from "@angular/core";
 import { CommandError, toCommandError } from "../../shared/command-error";
 import { SessionStore } from "../account/session-store";
 import { ComposeDraft, draftFor, draftFromDetail, newDraft } from "./compose-draft";
-import { ComposeKind, DraftDetail, MailApi, MessageDetail, MessageSummary } from "./mail-api";
+import {
+  ComposeKind,
+  DraftDetail,
+  MailApi,
+  MessageDetail,
+  MessageSummary,
+  Recipient,
+} from "./mail-api";
+import { formatRecipients } from "./recipients";
 
 /** Das offene Verfassen-Formular. Es ersetzt den Lesebereich, bis es gesendet oder verworfen ist. */
 @Service()
@@ -30,6 +38,12 @@ export class ComposeStore {
   openNew(): void {
     this.openErrorState.set(null);
     this.draftState.set(newDraft());
+  }
+
+  /** Neue Mail an `to`, etwa aus den Kontakten. */
+  openNewTo(to: readonly Recipient[]): void {
+    this.openErrorState.set(null);
+    this.draftState.set({ ...newDraft(), to: formatRecipients(to) });
   }
 
   /** Antwort oder Weiterleitung; `detail` liefert die Empfänger für „Allen antworten“. */

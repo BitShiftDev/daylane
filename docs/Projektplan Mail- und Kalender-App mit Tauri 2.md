@@ -177,6 +177,9 @@ Vorab: Der Rest von Phase 3 ist erledigt (Stand oben), bis auf Erinnerungen und 
 - Abweichung: Graph nennt den Standardordner „Kontakte“ nicht unter `/me/contactFolders`. Seine ID kommt aus `/me/contacts?$top=1&$select=parentFolderId`, sonst aus `parentFolderId` der Unterordner. Ohne beides (keine Kontakte, keine Unterordner) wird nichts abgeglichen, bis der erste Kontakt da ist. Unterordner von Unterordnern holt die App nicht.
 - Abweichung: Beim Kontakt-Delta heißt `null` „geleert“, ein fehlendes Feld „unverändert“; der Upsert behält nur fehlende Felder.
 - [ ] Mit echtem Konto prüfen: Fehlt der Standardordner wirklich in `/me/contactFolders` (Geschäfts- und privates Konto)? Liefert `contacts/delta` vollständige Kontakte oder nur geänderte Felder, und kommt ein geleertes Feld als `null`? `@removed` beim Verschieben zwischen Ordnern, `$select` im Delta
+- [x] Schritt 3 Kontakte anzeigen (13.12.2026): dritter Bereich in der Leiste mit Ordnern und Anzahl, Liste (alle oder je Ordner, Virtual Scroll), Suche über `contact_search` im gewählten Ordner, Details mit Mail, Telefon, Arbeit, Webseite, Anschriften, Geburtstag, Kategorien und Notizen; „Mail schreiben“ wechselt in die Mail. Kommandos `sync_contacts`, `contact_folders`, `contacts`, `contact_detail`; Demo-Daten und Icons (`phone`, `building`, `cake`, `globe`, `tag`)
+- Abweichung: Der Bereich wechselt über einen `WorkspaceStore` statt lokal im `Workspace`, damit andere Bereiche (Kontakt → neue Mail) umschalten können.
+- [ ] Mit echtem Konto prüfen: Name des Standardordners (kommt er wirklich ohne Namen?), Platzhalterjahr bei Geburtstagen ohne Jahr, Webseiten ohne Schema
 
 **Regeln für die Umsetzung**
 

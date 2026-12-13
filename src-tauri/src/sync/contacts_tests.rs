@@ -57,7 +57,7 @@ async fn synced_default(db: &Db, provider: &ScriptedProvider) {
 }
 
 async fn search(db: &Db, input: &str) -> Vec<String> {
-    db::search_contacts(db, ACCOUNT, &db::fts_query(input).unwrap(), 20)
+    db::search_contacts(db, ACCOUNT, None, &db::fts_query(input).unwrap(), 20)
         .await
         .unwrap()
         .into_iter()

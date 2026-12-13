@@ -1,28 +1,25 @@
-import { Component, signal } from "@angular/core";
+import { Component, inject } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
 import { CalendarShell } from "../calendar/calendar-shell";
+import { ContactsShell } from "../contacts/contacts-shell";
 import { MailShell } from "../mail/mail-shell";
+import { Area, WorkspaceStore } from "./workspace-store";
 
-/** Bereiche der App, zwischen denen die Leiste links umschaltet. */
-export type Area = "mail" | "calendar";
-
-/** Zuletzt gewählter Bereich; gemerkt im `localStorage`. */
-export const AREA_STORAGE_KEY = "daylane.area";
-
-const AREAS: { area: Area; label: string; icon: "mail" | "calendar" }[] = [
+const AREAS: { area: Area; label: string; icon: "mail" | "calendar" | "contacts" }[] = [
   { area: "mail", label: "Mail", icon: "mail" },
   { area: "calendar", label: "Kalender", icon: "calendar" },
+  { area: "contacts", label: "Kontakte", icon: "contacts" },
 ];
 
 /**
- * Angemeldeter Arbeitsbereich: schmale Leiste zum Umschalten und daneben Mail
- * oder Kalender. Der Kalender (mit FullCalendar) wird erst beim ersten Öffnen
- * geladen, damit der Start schnell bleibt.
+ * Angemeldeter Arbeitsbereich: schmale Leiste zum Umschalten und daneben Mail,
+ * Kalender oder Kontakte. Der Kalender (mit FullCalendar) wird erst beim
+ * ersten Öffnen geladen, damit der Start schnell bleibt.
  */
 @Component({
   selector: "app-workspace",
-  imports: [Icon, MailShell, CalendarShell],
+  imports: [Icon, MailShell, CalendarShell, ContactsShell],
   template: `
     <nav class="rail" aria-label="Bereiche">
       @for (item of areas; track item.area) {
@@ -32,7 +29,7 @@ const AREAS: { area: Area; label: string; icon: "mail" | "calendar" }[] = [
           [class.active]="area() === item.area"
           [attr.aria-current]="area() === item.area ? 'page' : null"
           [title]="item.label"
-          (click)="select(item.area)"
+          (click)="workspace.select(item.area)"
         >
           <dl-icon [name]="item.icon" [size]="22" [label]="item.label" />
         </button>
@@ -49,6 +46,9 @@ const AREAS: { area: Area; label: string; icon: "mail" | "calendar" }[] = [
           } @loading (minimum 0ms) {
             <p class="loading">Kalender wird geladen …</p>
           }
+        }
+        @case ("contacts") {
+          <app-contacts-shell />
         }
       }
     </div>
@@ -88,23 +88,7 @@ const AREAS: { area: Area; label: string; icon: "mail" | "calendar" }[] = [
   `,
 })
 export class Workspace {
+  protected readonly workspace = inject(WorkspaceStore);
   protected readonly areas = AREAS;
-  protected readonly area = signal<Area>(readArea());
-
-  protected select(area: Area): void {
-    this.area.set(area);
-    try {
-      localStorage.setItem(AREA_STORAGE_KEY, area);
-    } catch {
-      // Ohne Speicher gilt die Wahl nur bis zum Neustart.
-    }
-  }
-}
-
-function readArea(): Area {
-  try {
-    return localStorage.getItem(AREA_STORAGE_KEY) === "calendar" ? "calendar" : "mail";
-  } catch {
-    return "mail";
-  }
+  protected readonly area = this.workspace.area;
 }
