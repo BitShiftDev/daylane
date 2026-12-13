@@ -59,11 +59,50 @@ h3 {
   color: var(--muted);
 }
 
-.write {
+.actions,
+.buttons {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  align-self: flex-start;
+  gap: 0.4rem;
+}
+
+.actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.write {
   gap: 0.5rem;
+}
+
+.status {
+  align-self: flex-start;
+  margin: 0;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.85em;
+}
+
+.status.pending {
+  background: light-dark(#fdf1d9, #3b3018);
+  color: light-dark(#7a4f00, #f5cf83);
+}
+
+.step {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-width: 40rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.step p {
+  margin: 0;
 }
 
 .facts {
@@ -138,4 +177,10 @@ address {
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+button.danger {
+  background: var(--error-bg);
+  color: var(--error-fg);
+  border-color: var(--error-fg);
 }

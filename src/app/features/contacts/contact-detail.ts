@@ -1,4 +1,4 @@
-import { Component, computed, input, output } from "@angular/core";
+import { Component, computed, input, linkedSignal, output } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
 import { Recipient } from "../mail/mail-api";
@@ -23,7 +23,8 @@ interface LabeledValue {
 /**
  * Details eines Kontakts im rechten Bereich: Name und Position, Mailadressen
  * (ein Klick schreibt eine Mail), Telefonnummern, Arbeit, Anschriften,
- * Persönliches, Kategorien und Notizen. Leere Abschnitte fehlen.
+ * Persönliches, Kategorien und Notizen. Leere Abschnitte fehlen. Bearbeiten
+ * öffnet das Formular, Löschen fragt vorher nach.
  */
 @Component({
   selector: "app-contact-detail",
@@ -40,6 +41,16 @@ export class ContactDetailPanel {
   readonly compose = output<Recipient>();
   /** Webseite im Systembrowser öffnen. */
   readonly linkOpened = output<string>();
+  /** Formular für diesen Kontakt öffnen. */
+  readonly edit = output<void>();
+  /** Kontakt löschen, nach der Rückfrage. */
+  readonly remove = output<void>();
+
+  /** Rückfrage vor dem Löschen; ein anderer Kontakt hebt sie auf. */
+  protected readonly confirming = linkedSignal({
+    source: () => this.contact().id,
+    computation: () => false,
+  });
 
   protected readonly name = computed(() => this.contact().name ?? UNNAMED_CONTACT);
   protected readonly initials = computed(() => initials(this.contact().name));
@@ -98,6 +109,11 @@ export class ContactDetailPanel {
   });
 
   protected readonly birthday = computed(() => birthdayLabel(this.contact().birthday));
+
+  protected confirmRemove(): void {
+    this.confirming.set(false);
+    this.remove.emit();
+  }
 
   protected writeTo(recipient: Recipient): void {
     this.compose.emit({ name: recipient.name || this.contact().name, address: recipient.address });

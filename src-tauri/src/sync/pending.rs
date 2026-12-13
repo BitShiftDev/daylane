@@ -1,6 +1,7 @@
-//! Allgemeine Outbox (`pending_op`): eigene Änderungen an Terminen und Mails
-//! erst lokal anwenden, dann mit Wiederholung an den Anbieter schicken. Was
-//! nur Mails betrifft, steht in `mail_ops`.
+//! Allgemeine Outbox (`pending_op`): eigene Änderungen an Terminen, Mails
+//! und Kontakten erst lokal anwenden, dann mit Wiederholung an den Anbieter
+//! schicken. Was nur Mails betrifft, steht in `mail_ops`, was nur Kontakte
+//! betrifft, in `contact_ops`.
 //!
 //! - Abgearbeitet wird in der Reihenfolge der Änderungen. Ist der Anbieter
 //!   nicht erreichbar oder drosselt er, warten alle übrigen auf den nächsten Lauf.
@@ -18,8 +19,8 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use super::mail_ops;
 use super::outbox::{Retry, backoff, classify};
+use super::{contact_ops, mail_ops};
 use crate::civil::{format_wall, parse_wall};
 use crate::db::{self, Db, LOCAL_PREFIX, NewPendingOp, PendingOp};
 use crate::graph::{Provider, ProviderError};
@@ -42,6 +43,10 @@ pub struct PendingReport {
     pub events_changed: bool,
     /// Änderungen an Mails wurden angenommen, verschoben oder abgelehnt.
     pub mail_changed: bool,
+    /// Änderungen an Kontakten wurden angenommen, verschoben oder abgelehnt.
+    pub contacts_changed: bool,
+    /// Neue Kontakte, die beim Anbieter angelegt wurden: (lokale ID, neue ID).
+    pub created_contacts: Vec<(String, String)>,
 }
 
 impl PendingReport {
@@ -95,7 +100,7 @@ pub async fn process_pending_ops<P: Provider>(
             blocked.insert(target);
             continue;
         }
-        let is_create = matches!(op.op, PendingChange::Event(EventOp::Create { .. }));
+        let is_create = op.op.kind() == "create";
         if blocked.contains(&target) || (target.starts_with(LOCAL_PREFIX) && !is_create) {
             blocked.insert(target);
             continue;
@@ -103,6 +108,7 @@ pub async fn process_pending_ops<P: Provider>(
         match &op.op {
             PendingChange::Event(_) => report.events_changed = true,
             PendingChange::Mail(_) => report.mail_changed = true,
+            PendingChange::Contact(_) => report.contacts_changed = true,
         }
         let result = match &op.op {
             PendingChange::Event(event_op) => {
@@ -111,10 +117,18 @@ pub async fn process_pending_ops<P: Provider>(
             PendingChange::Mail(mail_op) => {
                 mail_ops::apply(db, provider, account_id, &op, mail_op, &target).await
             }
+            PendingChange::Contact(contact_op) => {
+                contact_ops::apply(db, provider, account_id, &op, contact_op, &target).await
+            }
         };
         match result {
             Ok(new_id) => {
                 if let Some(new_id) = new_id {
+                    if matches!(op.op, PendingChange::Contact(_)) {
+                        report
+                            .created_contacts
+                            .push((op.target_id.clone(), new_id.clone()));
+                    }
                     created.insert(op.target_id.clone(), new_id);
                 }
                 report.done += 1;
@@ -408,7 +422,15 @@ pub async fn queue_update(
             fields: created,
             recurrence,
         };
-        if db::merge_into_unstarted_create(&mut tx, account_id, &target, &merged, &label).await? {
+        if db::merge_into_unstarted_create(
+            &mut tx,
+            account_id,
+            &target,
+            &PendingChange::Event(merged),
+            &label,
+        )
+        .await?
+        {
             return tx.commit().await;
         }
     }

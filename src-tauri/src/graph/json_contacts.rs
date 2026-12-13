@@ -6,10 +6,11 @@
 //! ein Upsert soll sie dann nicht behalten.
 
 use serde::{Deserialize, Deserializer};
+use serde_json::{Map, Value, json};
 
 use super::{GraphEmailAddress, invalid, parse_list_page, parse_page};
 use crate::graph::ProviderError;
-use crate::model::{Contact, ContactFolder, Page, PostalAddress, Recipient};
+use crate::model::{Contact, ContactFields, ContactFolder, Page, PostalAddress, Recipient};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,6 +36,9 @@ where
 #[serde(rename_all = "camelCase")]
 struct GraphContact {
     id: String,
+    /// Nur bei einzeln abgefragten Kontakten von Bedeutung; im Delta gilt
+    /// der abgefragte Ordner.
+    parent_folder_id: Option<String>,
     #[serde(default, deserialize_with = "present")]
     display_name: Option<String>,
     #[serde(default, deserialize_with = "present")]
@@ -167,6 +171,123 @@ pub fn parse_people(body: &str) -> Result<Vec<Recipient>, ProviderError> {
 /// `parentFolderId`, weil eine Seite nur Kontakte dieses Ordners beschreibt.
 pub fn parse_contacts_page(body: &str, folder_id: &str) -> Result<Page<Contact>, ProviderError> {
     parse_page(body, |c: GraphContact| Ok(contact(c, folder_id)))
+}
+
+/// Ein einzelner Kontakt, etwa die Antwort auf Anlegen oder Ändern. Er liegt
+/// im Ordner `parentFolderId`, ohne Angabe in `folder_id`.
+pub fn parse_contact(body: &str, folder_id: &str) -> Result<Contact, ProviderError> {
+    let c: GraphContact = serde_json::from_str(body).map_err(invalid)?;
+    let folder = c
+        .parent_folder_id
+        .clone()
+        .filter(|f| !f.is_empty())
+        .unwrap_or_else(|| folder_id.to_owned());
+    Ok(contact(c, &folder))
+}
+
+/// Kontakte aus einer Liste wie `/me/contacts?$filter=…`, ohne Folgeseiten.
+pub fn parse_contact_list(body: &str, folder_id: &str) -> Result<Vec<Contact>, ProviderError> {
+    #[derive(Deserialize)]
+    struct List {
+        value: Vec<Value>,
+    }
+    let list: List = serde_json::from_str(body).map_err(invalid)?;
+    list.value
+        .into_iter()
+        .map(|item| parse_contact(&item.to_string(), folder_id))
+        .collect()
+}
+
+/// Inhalt für `POST …/contacts` und `PATCH /me/contacts/{id}`: nur die
+/// gesetzten Felder. Geleerte Texte gehen als `null`, geleerte Anschriften
+/// mit leeren Teilen, damit der Anbieter sie wirklich entfernt.
+pub fn contact_payload(fields: &ContactFields) -> Value {
+    let mut map = Map::new();
+    let text = |value: &str| {
+        let value = value.trim();
+        if value.is_empty() {
+            Value::Null
+        } else {
+            Value::String(value.to_owned())
+        }
+    };
+    macro_rules! texts {
+        ($($field:ident => $name:literal),* $(,)?) => {
+            $(if let Some(value) = &fields.$field {
+                map.insert($name.into(), text(value));
+            })*
+        };
+    }
+    texts!(
+        display_name => "displayName",
+        given_name => "givenName",
+        middle_name => "middleName",
+        surname => "surname",
+        title => "title",
+        mobile_phone => "mobilePhone",
+        company_name => "companyName",
+        department => "department",
+        job_title => "jobTitle",
+        business_home_page => "businessHomePage",
+        personal_notes => "personalNotes",
+    );
+    if let Some(list) = &fields.email_addresses {
+        let list: Vec<Value> = list
+            .iter()
+            .filter_map(|r| {
+                let address = r.address.as_deref()?.trim();
+                (!address.is_empty()).then(|| {
+                    json!({
+                        "address": address,
+                        "name": r.name.as_deref().map(str::trim).filter(|n| !n.is_empty()).unwrap_or(address),
+                    })
+                })
+            })
+            .collect();
+        map.insert("emailAddresses".into(), Value::Array(list));
+    }
+    for (name, list) in [
+        ("businessPhones", &fields.business_phones),
+        ("homePhones", &fields.home_phones),
+    ] {
+        if let Some(list) = list {
+            let phones: Vec<&str> = list
+                .iter()
+                .map(|p| p.trim())
+                .filter(|p| !p.is_empty())
+                .collect();
+            map.insert(name.into(), json!(phones));
+        }
+    }
+    for (name, address) in [
+        ("businessAddress", &fields.business_address),
+        ("homeAddress", &fields.home_address),
+    ] {
+        if let Some(a) = address {
+            let part =
+                |v: &Option<String>| v.as_deref().map(str::trim).unwrap_or_default().to_owned();
+            map.insert(
+                name.into(),
+                json!({
+                    "street": part(&a.street),
+                    "postalCode": part(&a.postal_code),
+                    "city": part(&a.city),
+                    "state": part(&a.state),
+                    "countryOrRegion": part(&a.country_or_region),
+                }),
+            );
+        }
+    }
+    if let Some(birthday) = &fields.birthday {
+        // Mittag UTC: Das Datum bleibt in allen Zeitzonen dasselbe.
+        let value = if crate::civil::parse_date(birthday).is_some() {
+            Value::String(format!("{birthday}T12:00:00Z"))
+        } else {
+            Value::Null
+        };
+        map.insert("birthday".into(), value);
+    }
+    Value::Object(map)
 }
 
 fn contact(c: GraphContact, folder_id: &str) -> Contact {
@@ -352,5 +473,69 @@ mod tests {
         let body = r#"{"value":[{"id":"ct-1","parentFolderId":"cf-default"},{"id":"ct-2"}]}"#;
         assert_eq!(parse_contact_parents(body).unwrap(), ["cf-default"]);
         assert!(parse_contact_parents(r#"{"value":[]}"#).unwrap().is_empty());
+    }
+
+    #[test]
+    fn single_contact_lives_in_its_parent_folder() {
+        let body = r#"{"id":"ct-9","parentFolderId":"cf-family","displayName":"Lena Koch",
+            "emailAddresses":[{"name":"Lena","address":" lena@example.org "}],"birthday":null}"#;
+        let c = parse_contact(body, "cf-default").unwrap();
+        assert_eq!(c.folder_id, "cf-family");
+        assert_eq!(c.display_name.as_deref(), Some("Lena Koch"));
+        assert_eq!(c.birthday.as_deref(), Some(""));
+        assert_eq!(
+            c.email_addresses.unwrap()[0].address.as_deref(),
+            Some("lena@example.org")
+        );
+        let without = parse_contact(r#"{"id":"ct-9"}"#, "cf-default").unwrap();
+        assert_eq!(without.folder_id, "cf-default");
+        let list =
+            parse_contact_list(r#"{"value":[{"id":"ct-1"},{"id":"ct-2"}]}"#, "cf-x").unwrap();
+        assert_eq!(list.len(), 2);
+    }
+
+    #[test]
+    fn payload_contains_only_set_fields_and_clears_with_null() {
+        let fields = ContactFields {
+            display_name: Some("Lena Koch".into()),
+            mobile_phone: Some(" ".into()),
+            email_addresses: Some(vec![
+                Recipient {
+                    name: None,
+                    address: Some("lena@example.org".into()),
+                },
+                Recipient {
+                    name: Some("leer".into()),
+                    address: Some(" ".into()),
+                },
+            ]),
+            business_phones: Some(vec!["030 1234".into(), "".into()]),
+            home_address: Some(PostalAddress {
+                city: Some("Köln".into()),
+                ..PostalAddress::default()
+            }),
+            birthday: Some("1990-02-28".into()),
+            personal_notes: Some(String::new()),
+            ..ContactFields::default()
+        };
+        let payload = contact_payload(&fields);
+        assert_eq!(
+            payload,
+            json!({
+                "displayName": "Lena Koch",
+                "mobilePhone": null,
+                "personalNotes": null,
+                "emailAddresses": [{"address": "lena@example.org", "name": "lena@example.org"}],
+                "businessPhones": ["030 1234"],
+                "homeAddress": {"street": "", "postalCode": "", "city": "Köln", "state": "", "countryOrRegion": ""},
+                "birthday": "1990-02-28T12:00:00Z",
+            })
+        );
+        let cleared = contact_payload(&ContactFields {
+            birthday: Some(String::new()),
+            ..ContactFields::default()
+        });
+        assert_eq!(cleared, json!({ "birthday": null }));
+        assert_eq!(contact_payload(&ContactFields::default()), json!({}));
     }
 }

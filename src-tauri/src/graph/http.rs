@@ -15,10 +15,10 @@ use url::Url;
 use super::{Provider, ProviderError, classify_error, json};
 use crate::auth::AccessTokens;
 use crate::model::{
-    Account, Calendar, ComposeKind, Contact, ContactFolder, DraftContent, Event, EventFields,
-    EventResponse, MailFolder, Message, MessageBody, MessageFlags, Next, Page, Recipient,
-    Recurrence, RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow, UploadProgress,
-    ZonedTime,
+    Account, Calendar, ComposeKind, Contact, ContactFields, ContactFolder, DraftContent, Event,
+    EventFields, EventResponse, MailFolder, Message, MessageBody, MessageFlags, Next, Page,
+    Recipient, Recurrence, RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow,
+    UploadProgress, ZonedTime,
 };
 
 const PREFER_IMMUTABLE_ID: &str = r#"IdType="ImmutableId""#;
@@ -273,13 +273,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
     async fn find_by_marker(&self, marker: &str) -> Result<Vec<RemoteDraft>, ProviderError> {
         let mut url = api_url(&self.base, &["me", "messages"]);
         url.query_pairs_mut()
-            .append_pair(
-                "$filter",
-                &format!(
-                    "singleValueExtendedProperties/Any(ep: ep/id eq '{MARKER_PROPERTY}' and ep/value eq '{}')",
-                    marker.replace('\'', "''")
-                ),
-            )
+            .append_pair("$filter", &marker_filter(marker))
             .append_pair("$select", "id,isDraft");
         json::parse_remote_drafts(&self.get(url).await?)
     }
@@ -729,6 +723,63 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         json::parse_contacts_page(&self.get(url).await?, folder_id)
     }
 
+    async fn create_contact(
+        &self,
+        folder_id: Option<&str>,
+        fields: &ContactFields,
+        marker: &str,
+    ) -> Result<Contact, ProviderError> {
+        let url = contacts_url(&self.base, folder_id);
+        let mut payload = json::contact_payload(fields);
+        payload["singleValueExtendedProperties"] = json!([marker_property(marker)]);
+        let body = self.request(Method::POST, url, Some(&payload)).await?;
+        json::parse_contact(&body, folder_id.unwrap_or_default())
+    }
+
+    async fn find_contact_by_marker(
+        &self,
+        folder_id: Option<&str>,
+        marker: &str,
+    ) -> Result<Option<Contact>, ProviderError> {
+        let mut url = contacts_url(&self.base, folder_id);
+        url.query_pairs_mut()
+            .append_pair("$filter", &marker_filter(marker))
+            .append_pair("$select", CONTACT_FIELDS);
+        Ok(
+            json::parse_contact_list(&self.get(url).await?, folder_id.unwrap_or_default())?
+                .into_iter()
+                .next(),
+        )
+    }
+
+    async fn update_contact(
+        &self,
+        contact_id: &str,
+        fields: &ContactFields,
+    ) -> Result<Option<Contact>, ProviderError> {
+        let url = api_url(&self.base, &["me", "contacts", contact_id]);
+        let payload = json::contact_payload(fields);
+        unless_missing(self.request(Method::PATCH, url, Some(&payload)).await)?
+            .map(|body| json::parse_contact(&body, ""))
+            .transpose()
+    }
+
+    async fn delete_contact(&self, contact_id: &str) -> Result<(), ProviderError> {
+        let url = api_url(&self.base, &["me", "contacts", contact_id]);
+        match self.request(Method::DELETE, url, None).await {
+            Ok(_) | Err(ProviderError::Http { status: 404, .. }) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
+    async fn get_contact(&self, contact_id: &str) -> Result<Option<Contact>, ProviderError> {
+        let mut url = api_url(&self.base, &["me", "contacts", contact_id]);
+        url.query_pairs_mut().append_pair("$select", CONTACT_FIELDS);
+        unless_missing(self.get(url).await)?
+            .map(|body| json::parse_contact(&body, ""))
+            .transpose()
+    }
+
     async fn search_people(&self, query: &str) -> Result<Vec<Recipient>, ProviderError> {
         let mut url = api_url(&self.base, &["me", "people"]);
         url.query_pairs_mut()
@@ -768,6 +819,22 @@ const MARKER_PROPERTY: &str = "String {5d2f8a61-3c47-4b9e-a0d8-7e1b6c94f2a3} Nam
 
 fn marker_property(marker: &str) -> serde_json::Value {
     json!({ "id": MARKER_PROPERTY, "value": marker })
+}
+
+/// `$filter`, das Einträge mit der Markierung `marker` findet.
+fn marker_filter(marker: &str) -> String {
+    format!(
+        "singleValueExtendedProperties/Any(ep: ep/id eq '{MARKER_PROPERTY}' and ep/value eq '{}')",
+        marker.replace('\'', "''")
+    )
+}
+
+/// Kontakte eines Ordners; ohne Ordner die des Standardordners (`/me/contacts`).
+fn contacts_url(base: &Url, folder_id: Option<&str>) -> Url {
+    match folder_id {
+        Some(folder) => api_url(base, &["me", "contactFolders", folder, "contacts"]),
+        None => api_url(base, &["me", "contacts"]),
+    }
 }
 
 /// Profil des angemeldeten Kontos. Bei privaten Konten fehlt `mail` oft,

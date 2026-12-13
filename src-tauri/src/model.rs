@@ -503,13 +503,15 @@ pub struct MessageFlags {
     pub flagged: Option<bool>,
 }
 
-/// Eine Änderung in der allgemeinen Outbox: an einem Termin oder einer Mail.
+/// Eine Änderung in der allgemeinen Outbox: an einem Termin, einer Mail
+/// oder einem Kontakt.
 // Änderungen leben nur kurz und einzeln; Boxen lohnt sich nicht.
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PendingChange {
     Event(EventOp),
     Mail(MailOp),
+    Contact(ContactOp),
 }
 
 impl PendingChange {
@@ -518,6 +520,7 @@ impl PendingChange {
         match self {
             PendingChange::Event(_) => "event",
             PendingChange::Mail(_) => "mail",
+            PendingChange::Contact(_) => "contact",
         }
     }
 
@@ -526,6 +529,7 @@ impl PendingChange {
         match self {
             PendingChange::Event(op) => op.kind(),
             PendingChange::Mail(op) => op.kind(),
+            PendingChange::Contact(op) => op.kind(),
         }
     }
 }
@@ -642,4 +646,141 @@ pub struct Contact {
     pub change_key: Option<String>,
     /// Letzte Änderung beim Anbieter, UTC.
     pub modified_at: Option<String>,
+}
+
+// ---------- Eigene Änderungen an Kontakten ----------
+
+/// Felder eines Kontakts, die eine eigene Änderung setzt. `None` heißt
+/// unverändert, ein leerer Wert (leere Zeichenkette, leere Liste, leere
+/// Anschrift) heißt geleert. Was das Formular nicht kennt (Spitzname,
+/// Kategorien usw.), bleibt beim Anbieter, wie es ist.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContactFields {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub given_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub middle_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surname: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email_addresses: Option<Vec<Recipient>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub business_phones: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_phones: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mobile_phone: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub company_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub department: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub business_home_page: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub business_address: Option<PostalAddress>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_address: Option<PostalAddress>,
+    /// `YYYY-MM-DD`; leer heißt: kein Geburtstag.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub birthday: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub personal_notes: Option<String>,
+}
+
+macro_rules! contact_fields {
+    ($m:ident) => {
+        $m!(
+            display_name,
+            given_name,
+            middle_name,
+            surname,
+            title,
+            email_addresses,
+            business_phones,
+            home_phones,
+            mobile_phone,
+            company_name,
+            department,
+            job_title,
+            business_home_page,
+            business_address,
+            home_address,
+            birthday,
+            personal_notes
+        )
+    };
+}
+
+impl ContactFields {
+    pub fn is_empty(&self) -> bool {
+        *self == ContactFields::default()
+    }
+
+    /// Übernimmt die gesetzten Felder von `change`.
+    pub fn merge(&mut self, change: &ContactFields) {
+        macro_rules! take {
+            ($($field:ident),*) => {
+                $(if change.$field.is_some() { self.$field = change.$field.clone(); })*
+            };
+        }
+        contact_fields!(take);
+    }
+
+    /// Der Kontakt `id` mit diesen Feldern, für einen Upsert in die lokale
+    /// Datenbank: Nicht gesetzte Felder bleiben dort, wie sie sind.
+    pub fn to_contact(&self, id: &str, folder_id: &str) -> Contact {
+        let mut contact = Contact {
+            id: id.to_owned(),
+            folder_id: folder_id.to_owned(),
+            ..Contact::default()
+        };
+        macro_rules! put {
+            ($($field:ident),*) => {
+                $(contact.$field = self.$field.clone();)*
+            };
+        }
+        contact_fields!(put);
+        contact
+    }
+}
+
+/// Eine eigene Änderung an einem Kontakt, wie sie in der allgemeinen Outbox
+/// (`pending_op`) wartet. Der Kontakt steht neben der Änderung, nicht in ihr.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+pub enum ContactOp {
+    /// Neuer Kontakt im Ordner `folder_id`; ohne im Standardordner, auch
+    /// wenn dessen ID noch nicht bekannt ist.
+    #[serde(rename_all = "camelCase")]
+    Create {
+        folder_id: Option<String>,
+        fields: ContactFields,
+    },
+    #[serde(rename_all = "camelCase")]
+    Update { fields: ContactFields },
+    /// Landet beim Anbieter in „Gelöschte Elemente“.
+    Delete,
+}
+
+impl ContactOp {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            ContactOp::Create { .. } => "create",
+            ContactOp::Update { .. } => "update",
+            ContactOp::Delete => "delete",
+        }
+    }
+}
+
+impl From<ContactOp> for PendingChange {
+    fn from(op: ContactOp) -> Self {
+        PendingChange::Contact(op)
+    }
 }

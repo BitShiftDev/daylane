@@ -940,7 +940,7 @@ pub(super) fn emit_sync(app: &AppHandle, result: CommandResult<CalendarSyncSumma
     };
 }
 
-/// Schickt eigene Änderungen an Terminen und Mails an den Anbieter und
+/// Schickt eigene Änderungen an Terminen, Mails und Kontakten an den Anbieter und
 /// meldet der Oberfläche, wo sich etwas getan hat. Gibt die Kalender zurück,
 /// die danach abgeglichen werden sollten, damit Serien und Antworten vom
 /// Anbieter kommen.
@@ -954,6 +954,10 @@ pub(super) async fn process_pending_changes(app: &AppHandle) -> BTreeSet<String>
     }
     if report.mail_changed {
         let _ = app.emit(super::MAIL_CHANGES_EVENT, ());
+    }
+    if report.contacts_changed {
+        let summary = super::ContactChangesSummary::new(&report.created_contacts);
+        let _ = app.emit(super::CONTACT_CHANGES_EVENT, summary);
     }
     report.calendars
 }

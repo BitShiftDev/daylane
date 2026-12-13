@@ -260,6 +260,8 @@ export function contactDetail(overrides: Partial<ContactDetail> = {}): ContactDe
     personalNotes: null,
     categories: [],
     modifiedAt: "2026-11-20T10:00:00Z",
+    displayName: "Anna Berger",
+    isPending: false,
     ...overrides,
   };
 }

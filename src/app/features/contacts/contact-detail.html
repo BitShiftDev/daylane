@@ -17,11 +17,35 @@
   </div>
 </div>
 
-@if (primaryRecipient(); as recipient) {
-  <button type="button" class="primary write" (click)="compose.emit(recipient)">
-    <dl-icon name="compose" [size]="18" />
-    Mail schreiben
+@if (contact().isPending) {
+  <p class="status pending" role="status">Wird mit Microsoft abgeglichen …</p>
+}
+
+<div class="actions">
+  @if (primaryRecipient(); as recipient) {
+    <button type="button" class="primary write" (click)="compose.emit(recipient)">
+      <dl-icon name="compose" [size]="18" />
+      Mail schreiben
+    </button>
+  }
+  <button type="button" (click)="edit.emit()">
+    <dl-icon name="draft" [size]="16" />
+    Bearbeiten
   </button>
+  <button type="button" (click)="confirming.set(true)" [disabled]="confirming()">
+    <dl-icon name="trash" [size]="16" />
+    Löschen
+  </button>
+</div>
+
+@if (confirming()) {
+  <div class="step" role="group" aria-label="Löschen bestätigen">
+    <p>„{{ name() }}“ löschen? Der Kontakt landet beim Anbieter in „Gelöschte Elemente“.</p>
+    <div class="buttons">
+      <button type="button" class="danger" (click)="confirmRemove()">Löschen</button>
+      <button type="button" class="quiet" (click)="confirming.set(false)">Abbrechen</button>
+    </div>
+  </div>
 }
 
 <dl class="facts">

@@ -238,6 +238,34 @@ pub async fn delete_contact_in_folder(
     Ok(())
 }
 
+/// Löscht einen Kontakt, gleich in welchem Ordner er liegt.
+pub async fn delete_contact(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    contact_id: &str,
+) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM contact WHERE account_id = ? AND id = ?")
+        .bind(account_id)
+        .bind(contact_id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+pub async fn contact_folder_exists(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    folder_id: &str,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM contact_folder WHERE account_id = ? AND id = ?)",
+    )
+    .bind(account_id)
+    .bind(folder_id)
+    .fetch_one(&mut *conn)
+    .await
+}
+
 pub async fn contact_ids_in_folder(
     conn: &mut SqliteConnection,
     account_id: &str,

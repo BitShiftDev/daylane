@@ -1,18 +1,19 @@
-//! Allgemeine Outbox `pending_op`: eigene Änderungen an Terminen und Mails
-//! (außer dem Senden), die lokal schon gelten und auf den Anbieter warten.
-//! Die Spalte `entity` sagt, ob `payload` ein `EventOp` oder ein `MailOp` ist.
+//! Allgemeine Outbox `pending_op`: eigene Änderungen an Terminen, Mails
+//! (außer dem Senden) und Kontakten, die lokal schon gelten und auf den
+//! Anbieter warten. Die Spalte `entity` sagt, ob `payload` ein `EventOp`,
+//! ein `MailOp` oder ein `ContactOp` ist.
 
 use std::collections::HashSet;
 
 use sqlx::{Row, SqliteConnection};
 
 use super::Db;
-use crate::model::{EventOp, MailOp, PendingChange};
+use crate::model::{MailOp, PendingChange};
 
-/// Präfix der IDs von Terminen, die es beim Anbieter noch nicht gibt.
+/// Präfix der IDs von Terminen und Kontakten, die es beim Anbieter noch nicht gibt.
 pub const LOCAL_PREFIX: &str = "local:";
 
-/// Lokale ID eines neuen Termins zur Änderung `op_id`.
+/// Lokale ID eines neuen Termins oder Kontakts zur Änderung `op_id`.
 pub fn local_event_id(op_id: &str) -> String {
     format!("{LOCAL_PREFIX}{op_id}")
 }
@@ -58,6 +59,7 @@ fn payload(op: &PendingChange) -> String {
     match op {
         PendingChange::Event(op) => to_payload(op),
         PendingChange::Mail(op) => to_payload(op),
+        PendingChange::Contact(op) => to_payload(op),
     }
 }
 
@@ -99,6 +101,7 @@ fn op_from_row(r: &sqlx::sqlite::SqliteRow) -> sqlx::Result<PendingOp> {
     let decode = |e: serde_json::Error| sqlx::Error::Decode(Box::new(e));
     let op = match entity.as_str() {
         "mail" => PendingChange::Mail(serde_json::from_str(&payload).map_err(decode)?),
+        "contact" => PendingChange::Contact(serde_json::from_str(&payload).map_err(decode)?),
         _ => PendingChange::Event(serde_json::from_str(&payload).map_err(decode)?),
     };
     let status: String = r.try_get("status")?;
@@ -183,6 +186,22 @@ pub async fn event_has_pending_op(
     .await
 }
 
+/// Steht für `target_id` (Termin, Mail oder Kontakt) eine Änderung aus,
+/// auch eine abgelehnte?
+pub async fn has_pending_op(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    target_id: &str,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM pending_op WHERE account_id = ? AND target_id = ?)",
+    )
+    .bind(account_id)
+    .bind(target_id)
+    .fetch_one(&mut *conn)
+    .await
+}
+
 /// Ersetzt den Inhalt des noch nicht gesendeten Anlegens von `target_id`.
 /// `false`, wenn es keins gibt oder es schon unterwegs war; dann muss die
 /// Änderung als eigene folgen.
@@ -190,14 +209,14 @@ pub async fn merge_into_unstarted_create(
     conn: &mut SqliteConnection,
     account_id: &str,
     target_id: &str,
-    op: &EventOp,
+    op: &PendingChange,
     label: &str,
 ) -> sqlx::Result<bool> {
     let result = sqlx::query(
         "UPDATE pending_op SET payload = ?, label = ?
          WHERE account_id = ? AND target_id = ? AND kind = 'create' AND started = 0",
     )
-    .bind(to_payload(op))
+    .bind(payload(op))
     .bind(label)
     .bind(account_id)
     .bind(target_id)
@@ -264,6 +283,74 @@ pub async fn drop_unstarted_mail_ops(
     )
     .bind(account_id)
     .bind(target_id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Die letzte wartende, noch nicht gesendete Änderung `kind` an
+/// `target_id`, in die sich eine weitere Änderung derselben Art einfügen
+/// lässt. Nur, wenn danach keine andere Änderung an `target_id` folgt.
+pub async fn last_unstarted_op(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    target_id: &str,
+    kind: &str,
+) -> sqlx::Result<Option<PendingOp>> {
+    let row = sqlx::query(concat!(
+        "SELECT ",
+        pending_columns!(),
+        " FROM pending_op
+         WHERE account_id = ?1 AND target_id = ?2 AND kind = ?3
+           AND started = 0 AND status = 'queued'
+           AND seq = (SELECT MAX(seq) FROM pending_op WHERE account_id = ?1 AND target_id = ?2)"
+    ))
+    .bind(account_id)
+    .bind(target_id)
+    .bind(kind)
+    .fetch_optional(&mut *conn)
+    .await?;
+    row.as_ref().map(op_from_row).transpose()
+}
+
+/// Ersetzt Inhalt und Beschriftung einer Änderung, die noch nicht unterwegs
+/// ist. `false`, wenn sie inzwischen gesendet wurde.
+pub async fn replace_unstarted_op(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    id: &str,
+    op: &PendingChange,
+    label: &str,
+) -> sqlx::Result<bool> {
+    let result = sqlx::query(
+        "UPDATE pending_op SET payload = ?, label = ?
+         WHERE account_id = ? AND id = ? AND started = 0 AND status = 'queued'",
+    )
+    .bind(payload(op))
+    .bind(label)
+    .bind(account_id)
+    .bind(id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Entfernt die wartenden, noch nicht gesendeten Änderungen `kind` an
+/// `target_id`, etwa Änderungen an einem Kontakt, der gelöscht wird.
+pub async fn drop_unstarted_ops_of_kind(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    target_id: &str,
+    kind: &str,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "DELETE FROM pending_op
+         WHERE account_id = ? AND target_id = ? AND kind = ?
+           AND started = 0 AND status = 'queued'",
+    )
+    .bind(account_id)
+    .bind(target_id)
+    .bind(kind)
     .execute(&mut *conn)
     .await?;
     Ok(())
@@ -431,7 +518,7 @@ pub async fn retarget_ops(
 mod tests {
     use super::*;
     use crate::db::{open_in_memory, upsert_account};
-    use crate::model::{EventFields, EventResponse};
+    use crate::model::{EventFields, EventOp, EventResponse};
 
     const ACCOUNT: &str = "acc-1";
 
@@ -502,17 +589,29 @@ mod tests {
             recurrence: None,
         };
         assert!(
-            merge_into_unstarted_create(&mut conn, ACCOUNT, "local:op-1", &changed, "Geändert")
-                .await
-                .unwrap()
+            merge_into_unstarted_create(
+                &mut conn,
+                ACCOUNT,
+                "local:op-1",
+                &PendingChange::Event(changed.clone()),
+                "Geändert"
+            )
+            .await
+            .unwrap()
         );
         drop(conn);
         mark_op_started(&db, ACCOUNT, "op-1").await.unwrap();
         let mut conn = db.acquire().await.unwrap();
         assert!(
-            !merge_into_unstarted_create(&mut conn, ACCOUNT, "local:op-1", &create(), "x")
-                .await
-                .unwrap()
+            !merge_into_unstarted_create(
+                &mut conn,
+                ACCOUNT,
+                "local:op-1",
+                &PendingChange::Event(create()),
+                "x"
+            )
+            .await
+            .unwrap()
         );
         assert!(
             !drop_unstarted_target(&mut conn, ACCOUNT, "local:op-1")
