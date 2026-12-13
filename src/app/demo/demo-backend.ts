@@ -38,6 +38,7 @@ import {
 } from "./demo-data";
 import { DEMO_CALENDARS } from "./demo-calendar";
 import { DemoCalendarBackend } from "./demo-calendar-backend";
+import { DemoContacts } from "./demo-contacts";
 import { DemoMailActions } from "./demo-mail-actions";
 
 /** So lange „sendet“ die Demo eine Mail aus der Outbox. */
@@ -69,6 +70,7 @@ export class DemoBackend {
   private nextId = 1;
   private readonly calendar: DemoCalendarBackend;
   private readonly actions: DemoMailActions;
+  private readonly contacts: DemoContacts;
 
   private constructor(variant: string | null) {
     this.signedIn = variant !== "abgemeldet" && variant !== "ohne-client-id";
@@ -76,6 +78,7 @@ export class DemoBackend {
     this.offline = variant === "offline";
     this.calendar = new DemoCalendarBackend(this.offline);
     this.actions = new DemoMailActions(this.messages, this.offline);
+    this.contacts = new DemoContacts(this.offline);
   }
 
   static install(variant: string | null): DemoBackend {
@@ -191,6 +194,17 @@ export class DemoBackend {
         return this.actions.retry(args["id"] as string);
       case "discard_mail_change":
         return this.actions.discard(args["id"] as string);
+      case "sync_contacts":
+        return this.contacts.sync();
+      case "contact_folders":
+        return this.contacts.folders();
+      case "contacts":
+        return this.contacts.contacts(
+          args["folderId"] as string | null,
+          args["query"] as string | null,
+        );
+      case "contact_detail":
+        return this.contacts.detail(args["contactId"] as string);
       default:
         throw new Error(`Demo kennt das Kommando ${cmd} nicht`);
     }

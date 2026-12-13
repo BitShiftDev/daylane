@@ -45,6 +45,10 @@
     "allow-apply-mail-action",
     "allow-mail-changes",
     "allow-retry-mail-change",
-    "allow-discard-mail-change"
+    "allow-discard-mail-change",
+    "allow-sync-contacts",
+    "allow-contact-folders",
+    "allow-contacts",
+    "allow-contact-detail"
   ]
 }

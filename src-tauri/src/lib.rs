@@ -74,6 +74,10 @@ pub fn run() {
             commands::mail_changes,
             commands::retry_mail_change,
             commands::discard_mail_change,
+            commands::sync_contacts,
+            commands::contact_folders,
+            commands::contacts,
+            commands::contact_detail,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

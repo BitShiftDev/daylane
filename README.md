@@ -49,6 +49,12 @@ Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
   ändern, löschen und beantworten; Änderungen stehen kurz als „Wird mit
   Microsoft abgeglichen …“ da. Einen Termin mit `abgelehnt` im Titel lehnt
   die Demo beim ersten Versuch ab; mit `?demo=offline` warten Änderungen.
+- Die Kontakte (drittes Symbol in der Leiste) liegen im Standardordner
+  „Kontakte“ und im Ordner „Familie“, darunter ein Kontakt nur mit Firma
+  und ein Geburtstag ohne Jahr („Max Neumann“). Die Suche verlangt jedes
+  Wort als Wortanfang (`mul` findet „Müller“). „Mail schreiben“ wechselt in
+  die Mail und öffnet eine neue Mail an den Kontakt. Die Beispieldaten
+  liegen in `src/app/demo/demo-contacts.ts`.
 
 Weitere Zustände über den Parameter `demo`:
 
@@ -272,10 +278,17 @@ Zeitzone des Systems angezeigt; ganztägige Termine bleiben auf ihren Tagen.
 
 ## Kontakte
 
-Die Kontakte werden bisher nur abgeglichen; Liste, Suche und Details in der
-Oberfläche folgen (Phase 4, Schritt 3). Im Hintergrund läuft der Abgleich
-höchstens alle 15 Minuten, der erste eine Minute nach dem Start
-(`src-tauri/src/sync/contacts.rs`).
+Der Kontaktbereich (drittes Symbol in der Leiste) zeigt links die
+Kontaktordner mit Anzahl, daneben die Liste (alle Kontakte oder die eines
+Ordners) und rechts die Details: Mailadressen, Telefonnummern, Arbeit,
+Webseite, Anschriften, Geburtstag, Kategorien und Notizen. Ein Klick auf eine
+Mailadresse oder „Mail schreiben“ öffnet eine neue Mail an den Kontakt.
+Alles kommt aus der lokalen Datenbank und geht auch offline; bearbeiten
+lassen sich Kontakte noch nicht (Phase 4, Schritt 5).
+
+Beim Öffnen des Bereichs und über „Abgleichen“ wird sofort abgeglichen
+(`sync_contacts`), im Hintergrund höchstens alle 15 Minuten, der erste eine
+Minute nach dem Start (`src-tauri/src/sync/contacts.rs`).
 
 - **Kontaktordner:** Graph nennt unter `/me/contactFolders` nur die Ordner im
   Standardordner „Kontakte“, nicht ihn selbst. Seine ID ergibt sich aus
@@ -290,6 +303,13 @@ höchstens alle 15 Minuten, der erste eine Minute nach dem Start
 - **Suche:** Volltextindex `contact_search` (FTS5 mit Präfix-Index für
   Adressvorschläge) über Namen, Mailadressen, Firma, Abteilung, Position und
   Telefonnummern; Umlaute und Akzente zählen nicht (`Renee` findet `Renée`).
+  Das Suchfeld über der Liste sucht 200 ms nach der letzten Eingabe im
+  gewählten Ordner, jedes Wort auch als Wortanfang. Anschriften und Notizen
+  stehen nicht im Index.
+- **Name:** Anzeigename, sonst Vor-, zweiter und Nachname, „Speichern
+  unter“, Firma oder die erste Mailadresse. Den Standardordner liefert Graph
+  ohne Namen; die App nennt ihn „Kontakte“. Ein Geburtstag mit Jahr vor 1800
+  gilt als „ohne Jahr“ (Outlook speichert dafür etwa 1604).
 
 ## Suche
 

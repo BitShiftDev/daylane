@@ -1,0 +1,115 @@
+<aside class="sidebar">
+  <p class="brand">Daylane</p>
+  <button type="button" class="sync" (click)="store.syncAll()" [disabled]="store.syncing()">
+    <dl-icon name="refresh" [size]="18" />
+    {{ store.syncing() ? "Wird abgeglichen …" : "Abgleichen" }}
+  </button>
+
+  <nav aria-label="Kontaktordner">
+    <ul>
+      <li>
+        <button
+          type="button"
+          class="folder"
+          [class.selected]="store.selectedFolderId() === null"
+          [attr.aria-current]="store.selectedFolderId() === null ? 'true' : null"
+          (click)="store.selectFolder(null)"
+        >
+          <dl-icon name="contacts" [size]="18" />
+          <span class="name">Alle Kontakte</span>
+          <span class="count">{{ store.totalCount() }}</span>
+        </button>
+      </li>
+      @if (store.folders.hasValue()) {
+        @for (folder of store.folders.value(); track folder.id) {
+          <li>
+            <button
+              type="button"
+              class="folder"
+              [class.selected]="store.selectedFolderId() === folder.id"
+              [attr.aria-current]="store.selectedFolderId() === folder.id ? 'true' : null"
+              (click)="store.selectFolder(folder.id)"
+            >
+              <dl-icon name="folder" [size]="18" />
+              <span class="name">{{ folderName(folder) }}</span>
+              <span class="count">{{ folder.contactCount }}</span>
+            </button>
+          </li>
+        }
+      }
+    </ul>
+  </nav>
+</aside>
+
+<section class="list" aria-labelledby="contacts-title">
+  <div class="search" role="search">
+    <dl-icon name="search" [size]="16" />
+    <input
+      #searchField
+      type="search"
+      placeholder="Kontakte durchsuchen"
+      aria-label="Kontakte durchsuchen"
+      [value]="store.searchText()"
+      (input)="store.search(searchField.value)"
+      (keydown.escape)="store.clearSearch()"
+    />
+    @if (store.searchText()) {
+      <button type="button" class="quiet" (click)="store.clearSearch()">
+        <dl-icon name="close" [size]="16" label="Suche beenden" />
+      </button>
+    }
+  </div>
+  <header>
+    <h2 id="contacts-title">
+      {{ store.searching() ? "Suche: „" + store.query() + "“" : title() }}
+    </h2>
+    @if (countText(); as countText) {
+      <span class="muted" role="status">{{ countText }}</span>
+    }
+  </header>
+
+  @if (store.error(); as error) {
+    <div class="notice error" role="alert">
+      <p>{{ describeError(error) }}</p>
+      @if (error.kind === "reauthRequired") {
+        <button type="button" (click)="session.signIn()">Erneut anmelden</button>
+      }
+      <button type="button" class="quiet" (click)="store.dismissError()">
+        <dl-icon name="close" [size]="16" label="Meldung schließen" />
+      </button>
+    </div>
+  }
+
+  @if (store.list(); as list) {
+    <app-contact-list
+      class="rows"
+      [contacts]="list"
+      [selectedId]="store.selectedId()"
+      [emptyText]="emptyText()"
+      (selected)="store.select($event)"
+    />
+  } @else if (store.listError(); as error) {
+    <p class="notice error" role="alert">{{ describeError(error) }}</p>
+  }
+</section>
+
+<section class="detail" aria-label="Kontaktdetails">
+  @if (store.selectedId()) {
+    @if (store.detail.hasValue()) {
+      <app-contact-detail
+        [contact]="store.detail.value()"
+        [folderName]="detailFolderName()"
+        (closed)="store.select(null)"
+        (compose)="writeMail($event)"
+        (linkOpened)="openLink($event)"
+      />
+    } @else if (store.detailError(); as error) {
+      <p class="placeholder">{{ describeError(error) }}</p>
+    }
+  } @else {
+    <p class="placeholder">
+      <dl-icon name="contacts" [size]="48" />
+      Wähle einen Kontakt aus.
+    </p>
+  }
+</section>

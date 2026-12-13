@@ -1,0 +1,91 @@
+import { Component, OnInit, computed, inject } from "@angular/core";
+
+import { describeError } from "../../shared/command-error";
+import { Icon } from "../../shared/icons/icon";
+import { SessionStore } from "../account/session-store";
+import { ComposeStore } from "../mail/compose-store";
+import { MailApi, Recipient } from "../mail/mail-api";
+import { WorkspaceStore } from "../workspace/workspace-store";
+import { ContactDetailPanel } from "./contact-detail";
+import { folderName } from "./contact-format";
+import { ContactList } from "./contact-list";
+import { ContactsStore } from "./contacts-store";
+
+/**
+ * Kontaktbereich: Seitenleiste mit den Kontaktordnern, daneben die Liste mit
+ * Suche und rechts die Details des gewählten Kontakts. „Mail schreiben“
+ * wechselt in die Mail und öffnet dort eine neue Mail an den Kontakt.
+ */
+@Component({
+  selector: "app-contacts-shell",
+  imports: [Icon, ContactList, ContactDetailPanel],
+  templateUrl: "./contacts-shell.html",
+  styleUrl: "./contacts-shell.css",
+})
+export class ContactsShell implements OnInit {
+  protected readonly store = inject(ContactsStore);
+  protected readonly session = inject(SessionStore);
+  private readonly compose = inject(ComposeStore);
+  private readonly workspace = inject(WorkspaceStore);
+  private readonly mailApi = inject(MailApi);
+
+  protected readonly describeError = describeError;
+  protected readonly folderName = folderName;
+
+  protected readonly title = computed(() => {
+    const folder = this.store.selectedFolder();
+    return folder ? folderName(folder) : "Alle Kontakte";
+  });
+
+  /** Zeile unter der Überschrift: Zahl der Kontakte bzw. Treffer. */
+  protected readonly countText = computed(() => {
+    const list = this.store.list();
+    if (!list) {
+      return null;
+    }
+    if (this.store.searching()) {
+      return list.length === 1 ? "1 Treffer" : `${list.length} Treffer`;
+    }
+    return list.length === 1 ? "1 Kontakt" : `${list.length} Kontakte`;
+  });
+
+  protected readonly emptyText = computed(() => {
+    if (this.store.searching()) {
+      return "Keine Treffer.";
+    }
+    if (this.store.syncing() && !this.store.lastSync()) {
+      return "Kontakte werden abgeglichen …";
+    }
+    return this.store.selectedFolder()
+      ? "Keine Kontakte in diesem Ordner."
+      : "Noch keine Kontakte abgeglichen.";
+  });
+
+  /** Ordnername für die Details, nur wenn es mehr als einen Ordner gibt. */
+  protected readonly detailFolderName = computed(() => {
+    const detail = this.store.detail.hasValue() ? this.store.detail.value() : null;
+    const folders = this.store.folders.hasValue() ? this.store.folders.value() : [];
+    const folder = folders.find((f) => f.id === detail?.folderId);
+    return folder && folders.length > 1 ? folderName(folder) : null;
+  });
+
+  ngOnInit(): void {
+    if (!this.store.lastSync()) {
+      void this.store.syncAll();
+    }
+  }
+
+  /** Wechselt in die Mail und öffnet eine neue Mail an `recipient`. */
+  protected writeMail(recipient: Recipient): void {
+    this.compose.openNewTo([recipient]);
+    this.workspace.select("mail");
+  }
+
+  protected async openLink(url: string): Promise<void> {
+    try {
+      await this.mailApi.openLink(url);
+    } catch {
+      // Ungültige Links lehnt der Kern ab; nichts weiter zu tun.
+    }
+  }
+}
