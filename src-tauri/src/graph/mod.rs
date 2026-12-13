@@ -12,9 +12,9 @@ use std::future::Future;
 use std::time::Duration;
 
 use crate::model::{
-    Calendar, ComposeKind, Contact, ContactFolder, DraftContent, Event, EventFields, EventResponse,
-    MailFolder, Message, MessageBody, MessageFlags, Page, Recipient, Recurrence, RemoteAttachment,
-    RemoteDraft, RemoteDraftContent, TimeWindow, UploadProgress, ZonedTime,
+    Calendar, ComposeKind, Contact, ContactFields, ContactFolder, DraftContent, Event, EventFields,
+    EventResponse, MailFolder, Message, MessageBody, MessageFlags, Page, Recipient, Recurrence,
+    RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow, UploadProgress, ZonedTime,
 };
 
 /// Wartezeit bei Drosselung, wenn der Server keine `Retry-After`-Angabe macht.
@@ -279,6 +279,45 @@ pub trait Provider: Sync {
         folder_id: &str,
         cursor: Option<&str>,
     ) -> impl Future<Output = Result<Page<Contact>, ProviderError>> + Send;
+
+    /// Legt einen Kontakt an, im Ordner `folder_id` oder ohne im
+    /// Standardordner, und gibt ihn zurück. `marker` kennzeichnet ihn, damit
+    /// `find_contact_by_marker` ihn nach verlorener Antwort wiederfindet.
+    fn create_contact(
+        &self,
+        folder_id: Option<&str>,
+        fields: &ContactFields,
+        marker: &str,
+    ) -> impl Future<Output = Result<Contact, ProviderError>> + Send;
+
+    /// Der Kontakt mit der Markierung `marker` im Ordner `folder_id` (ohne:
+    /// im Standardordner), falls ein früherer Versuch ihn schon angelegt hat.
+    fn find_contact_by_marker(
+        &self,
+        folder_id: Option<&str>,
+        marker: &str,
+    ) -> impl Future<Output = Result<Option<Contact>, ProviderError>> + Send;
+
+    /// Ändert die gesetzten Felder eines Kontakts und gibt ihn danach zurück.
+    /// `None`, wenn es ihn nicht mehr gibt.
+    fn update_contact(
+        &self,
+        contact_id: &str,
+        fields: &ContactFields,
+    ) -> impl Future<Output = Result<Option<Contact>, ProviderError>> + Send;
+
+    /// Löscht einen Kontakt (er landet in „Gelöschte Elemente“). Fehlt er
+    /// schon, ist das kein Fehler.
+    fn delete_contact(
+        &self,
+        contact_id: &str,
+    ) -> impl Future<Output = Result<(), ProviderError>> + Send;
+
+    /// Ein Kontakt, wie er beim Anbieter steht; `None`, wenn es ihn nicht gibt.
+    fn get_contact(
+        &self,
+        contact_id: &str,
+    ) -> impl Future<Output = Result<Option<Contact>, ProviderError>> + Send;
 
     /// Personen, mit denen das Konto zu tun hat (Graph: `/me/people`), die
     /// zu `query` passen; je Mailadresse ein Empfänger, relevanteste zuerst.

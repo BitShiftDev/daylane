@@ -7,18 +7,20 @@ import { ComposeStore } from "../mail/compose-store";
 import { MailApi, Recipient } from "../mail/mail-api";
 import { WorkspaceStore } from "../workspace/workspace-store";
 import { ContactDetailPanel } from "./contact-detail";
+import { ContactForm } from "./contact-form";
 import { folderName } from "./contact-format";
 import { ContactList } from "./contact-list";
 import { ContactsStore } from "./contacts-store";
 
 /**
  * Kontaktbereich: Seitenleiste mit den Kontaktordnern, daneben die Liste mit
- * Suche und rechts die Details des gewählten Kontakts. „Mail schreiben“
- * wechselt in die Mail und öffnet dort eine neue Mail an den Kontakt.
+ * Suche und rechts die Details des gewählten Kontakts oder das Formular.
+ * „Mail schreiben“ wechselt in die Mail und öffnet dort eine neue Mail an
+ * den Kontakt. Abgelehnte Änderungen stehen über der Liste.
  */
 @Component({
   selector: "app-contacts-shell",
-  imports: [Icon, ContactList, ContactDetailPanel],
+  imports: [Icon, ContactList, ContactDetailPanel, ContactForm],
   templateUrl: "./contacts-shell.html",
   styleUrl: "./contacts-shell.css",
 })
@@ -31,6 +33,11 @@ export class ContactsShell implements OnInit {
 
   protected readonly describeError = describeError;
   protected readonly folderName = folderName;
+  protected readonly changeLabels = {
+    create: "Anlegen",
+    update: "Änderung",
+    delete: "Löschen",
+  } as const;
 
   protected readonly title = computed(() => {
     const folder = this.store.selectedFolder();

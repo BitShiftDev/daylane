@@ -37,6 +37,8 @@ export interface ContactDetail {
   id: string;
   folderId: string;
   name: string | null;
+  /** Anzeigename, wie er beim Anbieter steht; `name` ist der beste Ersatz. */
+  displayName: string | null;
   givenName: string | null;
   middleName: string | null;
   surname: string | null;
@@ -65,11 +67,59 @@ export interface ContactDetail {
   personalNotes: string | null;
   categories: string[];
   modifiedAt: string | null;
+  /** Eine eigene Änderung wartet noch auf den Anbieter. */
+  isPending: boolean;
 }
 
 export interface ContactsSyncSummary {
   foldersChanged: number;
   contactsChanged: number;
+}
+
+/** Werte des Kontaktformulars; leere Felder heißen „kein Wert“. */
+export interface ContactInput {
+  /** Nur beim Anlegen: Zielordner; `null` ist der Standardordner. */
+  folderId: string | null;
+  /** Leer: aus den Namensteilen, sonst Firma oder Mailadresse. */
+  displayName: string;
+  title: string;
+  givenName: string;
+  middleName: string;
+  surname: string;
+  /** Höchstens drei. */
+  emailAddresses: string[];
+  mobilePhone: string;
+  /** Je höchstens zwei. */
+  businessPhones: string[];
+  homePhones: string[];
+  companyName: string;
+  department: string;
+  jobTitle: string;
+  businessHomePage: string;
+  businessAddress: PostalAddress;
+  homeAddress: PostalAddress;
+  /** `YYYY-MM-DD` oder leer. */
+  birthday: string;
+  personalNotes: string;
+}
+
+/** Eine eigene Änderung an einem Kontakt, die noch nicht beim Anbieter ist. */
+export interface ContactChange {
+  id: string;
+  contactId: string;
+  kind: "create" | "update" | "delete";
+  name: string;
+  status: "queued" | "failed";
+  attempts: number;
+  lastError: string | null;
+  createdAt: string;
+  nextAttemptAt: string;
+}
+
+/** Inhalt des Ereignisses `contact-changes`. */
+export interface ContactChangesSummary {
+  /** Neue Kontakte, die der Anbieter angelegt hat: lokale und neue ID. */
+  created: { localId: string; id: string }[];
 }
 
 /** Zugriff auf die Kontakt-Kommandos des Rust-Kerns. */
@@ -91,5 +141,32 @@ export class ContactsApi {
 
   contactDetail(contactId: string): Promise<ContactDetail> {
     return invoke("contact_detail", { contactId });
+  }
+
+  /** Legt einen Kontakt an; gibt seine lokale ID zurück. */
+  createContact(contact: ContactInput): Promise<string> {
+    return invoke("create_contact", { contact });
+  }
+
+  updateContact(contactId: string, contact: ContactInput): Promise<void> {
+    return invoke("update_contact", { contactId, contact });
+  }
+
+  deleteContact(contactId: string): Promise<void> {
+    return invoke("delete_contact", { contactId });
+  }
+
+  /** Eigene Änderungen, die noch nicht beim Anbieter sind, älteste zuerst. */
+  contactChanges(): Promise<ContactChange[]> {
+    return invoke("contact_changes");
+  }
+
+  retryContactChange(id: string): Promise<void> {
+    return invoke("retry_contact_change", { id });
+  }
+
+  /** Verwirft eine Änderung; danach gilt wieder der Stand des Anbieters. */
+  discardContactChange(id: string): Promise<void> {
+    return invoke("discard_contact_change", { id });
   }
 }

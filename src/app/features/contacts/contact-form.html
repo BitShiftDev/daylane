@@ -1,0 +1,186 @@
+<form
+  [formRoot]="f"
+  (keydown.control.enter)="saveNow($event)"
+  (keydown.escape)="close()"
+  aria-labelledby="contact-form-title"
+>
+  <header>
+    <h2 id="contact-form-title">{{ heading() }}</h2>
+    <button type="button" class="quiet" (click)="close()">
+      <dl-icon name="close" [size]="18" label="Abbrechen" />
+    </button>
+  </header>
+
+  <fieldset class="fields">
+    <legend>Name</legend>
+    <label for="contact-given-name">Vorname</label>
+    <input id="contact-given-name" #firstField type="text" autocomplete="off" [formField]="f.givenName" />
+
+    <label for="contact-middle-name">Zweiter Vorname</label>
+    <input id="contact-middle-name" type="text" autocomplete="off" [formField]="f.middleName" />
+
+    <label for="contact-surname">Nachname</label>
+    <input id="contact-surname" type="text" autocomplete="off" [formField]="f.surname" />
+
+    <label for="contact-title">Titel</label>
+    <input id="contact-title" type="text" autocomplete="off" placeholder="z. B. Dr." [formField]="f.title" />
+
+    <label for="contact-display-name">Anzeigename</label>
+    <input
+      id="contact-display-name"
+      type="text"
+      autocomplete="off"
+      [placeholder]="automaticName() || '(aus dem Namen)'"
+      [formField]="f.displayName"
+      [attr.aria-invalid]="f.displayName().touched() && f.displayName().invalid()"
+      aria-describedby="contact-name-error"
+    />
+    <p
+      id="contact-name-error"
+      class="field-error"
+      [hidden]="!(f.displayName().touched() && f.displayName().invalid())"
+    >
+      @for (error of f.displayName().errors(); track error.kind) {
+        {{ error.message }}
+      }
+    </p>
+
+    @if (isCreate() && folders().length > 1) {
+      <label for="contact-folder">Ordner</label>
+      <select id="contact-folder" [formField]="f.folderId">
+        @for (folder of folders(); track folder.id) {
+          <option [value]="folder.isDefault ? '' : folder.id">{{ folderName(folder) }}</option>
+        }
+      </select>
+    }
+  </fieldset>
+
+  <fieldset class="fields">
+    <legend>Mail und Telefon</legend>
+    <label for="contact-email-1">Mail</label>
+    <input
+      id="contact-email-1"
+      type="email"
+      autocomplete="off"
+      [formField]="f.email1"
+      [attr.aria-invalid]="f.email1().touched() && f.email1().invalid()"
+      aria-describedby="contact-email-1-error"
+    />
+    <p id="contact-email-1-error" class="field-error" [hidden]="!(f.email1().touched() && f.email1().invalid())">
+      @for (error of f.email1().errors(); track error.kind) {
+        {{ error.message }}
+      }
+    </p>
+    @if (showEmail2()) {
+      <label for="contact-email-2">Mail 2</label>
+      <input
+        id="contact-email-2"
+        type="email"
+        autocomplete="off"
+        [formField]="f.email2"
+        [attr.aria-invalid]="f.email2().touched() && f.email2().invalid()"
+        aria-describedby="contact-email-2-error"
+      />
+      <p id="contact-email-2-error" class="field-error" [hidden]="!(f.email2().touched() && f.email2().invalid())">
+        @for (error of f.email2().errors(); track error.kind) {
+          {{ error.message }}
+        }
+      </p>
+    }
+    @if (showEmail3()) {
+      <label for="contact-email-3">Mail 3</label>
+      <input
+        id="contact-email-3"
+        type="email"
+        autocomplete="off"
+        [formField]="f.email3"
+        [attr.aria-invalid]="f.email3().touched() && f.email3().invalid()"
+        aria-describedby="contact-email-3-error"
+      />
+      <p id="contact-email-3-error" class="field-error" [hidden]="!(f.email3().touched() && f.email3().invalid())">
+        @for (error of f.email3().errors(); track error.kind) {
+          {{ error.message }}
+        }
+      </p>
+    }
+
+    <label for="contact-mobile">Mobil</label>
+    <input id="contact-mobile" type="tel" autocomplete="off" [formField]="f.mobilePhone" />
+
+    <label for="contact-business-1">Geschäftlich</label>
+    <input id="contact-business-1" type="tel" autocomplete="off" [formField]="f.businessPhone1" />
+    @if (showBusiness2()) {
+      <label for="contact-business-2">Geschäftlich 2</label>
+      <input id="contact-business-2" type="tel" autocomplete="off" [formField]="f.businessPhone2" />
+    }
+
+    <label for="contact-home-1">Privat</label>
+    <input id="contact-home-1" type="tel" autocomplete="off" [formField]="f.homePhone1" />
+    @if (showHome2()) {
+      <label for="contact-home-2">Privat 2</label>
+      <input id="contact-home-2" type="tel" autocomplete="off" [formField]="f.homePhone2" />
+    }
+  </fieldset>
+
+  <fieldset class="fields">
+    <legend>Arbeit</legend>
+    <label for="contact-company">Firma</label>
+    <input id="contact-company" type="text" autocomplete="off" [formField]="f.companyName" />
+
+    <label for="contact-department">Abteilung</label>
+    <input id="contact-department" type="text" autocomplete="off" [formField]="f.department" />
+
+    <label for="contact-job-title">Position</label>
+    <input id="contact-job-title" type="text" autocomplete="off" [formField]="f.jobTitle" />
+
+    <label for="contact-website">Webseite</label>
+    <input id="contact-website" type="url" autocomplete="off" [formField]="f.businessHomePage" />
+  </fieldset>
+
+  @for (kind of addressKinds; track kind.key) {
+    <fieldset class="fields">
+      <legend>Anschrift {{ kind.label }}</legend>
+      @let a = kind.key === "business" ? f.businessAddress : f.homeAddress;
+      <label [for]="'contact-' + kind.key + '-street'">Straße</label>
+      <input [id]="'contact-' + kind.key + '-street'" type="text" autocomplete="off" [formField]="a.street" />
+
+      <label [for]="'contact-' + kind.key + '-postal-code'">PLZ und Ort</label>
+      <div class="pair">
+        <input
+          [id]="'contact-' + kind.key + '-postal-code'"
+          class="postal-code"
+          type="text"
+          autocomplete="off"
+          [attr.aria-label]="'Postleitzahl ' + kind.label"
+          [formField]="a.postalCode"
+        />
+        <input type="text" autocomplete="off" [attr.aria-label]="'Ort ' + kind.label" [formField]="a.city" />
+      </div>
+
+      <label [for]="'contact-' + kind.key + '-state'">Bundesland</label>
+      <input [id]="'contact-' + kind.key + '-state'" type="text" autocomplete="off" [formField]="a.state" />
+
+      <label [for]="'contact-' + kind.key + '-country'">Land</label>
+      <input [id]="'contact-' + kind.key + '-country'" type="text" autocomplete="off" [formField]="a.countryOrRegion" />
+    </fieldset>
+  }
+
+  <fieldset class="fields">
+    <legend>Persönlich</legend>
+    <label for="contact-birthday">Geburtstag</label>
+    <input id="contact-birthday" type="date" [formField]="f.birthday" />
+
+    <label for="contact-notes">Notizen</label>
+    <textarea id="contact-notes" rows="4" [formField]="f.personalNotes"></textarea>
+  </fieldset>
+
+  @if (saveError(); as error) {
+    <p class="notice error" role="alert">{{ describeError(error) }}</p>
+  }
+
+  <footer>
+    <button type="submit" class="primary" [disabled]="f().submitting()">Speichern</button>
+    <span class="muted hint">Strg+Enter</span>
+    <button type="button" class="quiet" (click)="close()">Abbrechen</button>
+  </footer>
+</form>

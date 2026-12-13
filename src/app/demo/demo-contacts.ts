@@ -1,10 +1,20 @@
+import { emit } from "@tauri-apps/api/event";
+
 import type {
+  ContactChange,
+  ContactChangesSummary,
   ContactDetail,
   ContactFolderSummary,
+  ContactInput,
   ContactSummary,
   ContactsSyncSummary,
+  PostalAddress,
 } from "../features/contacts/contacts-api";
+import { CONTACT_CHANGES_EVENT } from "../features/contacts/contacts-store";
 import type { CommandError } from "../shared/command-error";
+
+/** So lange „übermittelt“ die Demo eine Änderung an einem Kontakt. */
+const APPLY_DELAY_MS = 1200;
 
 /** Erfundene Kontaktordner; den Standardordner liefert Graph ohne Namen. */
 const FOLDERS: Omit<ContactFolderSummary, "contactCount">[] = [
@@ -43,6 +53,8 @@ function contact(overrides: Partial<ContactDetail> & Pick<ContactDetail, "id">):
     personalNotes: null,
     categories: [],
     modifiedAt: "2026-11-20T10:00:00Z",
+    isPending: false,
+    displayName: overrides.name ?? null,
     ...overrides,
   };
 }
@@ -174,13 +186,140 @@ export const DEMO_CONTACTS: ContactDetail[] = [
   }),
 ];
 
+/** Eine wartende Änderung samt Zustand davor, damit „Verwerfen“ ihn wiederherstellt. */
+type DemoChange = ContactChange & { before: ContactDetail | null };
+
 /**
  * Kontakte des Demo-Modus: Ordner, Liste, Suche und Details wie die
  * Kommandos in `src-tauri/src/commands/contacts.rs`. Die Suche verlangt wie
  * der Volltextindex jedes Wort als Wortanfang; Umlaute zählen nicht.
+ *
+ * Anlegen, Ändern und Löschen wirken sofort, warten kurz als „Wird mit
+ * Microsoft abgeglichen …“ und gelten dann als angenommen; neue Kontakte
+ * bekommen dabei ihre ID „beim Anbieter“. Einen Namen mit „abgelehnt“ lehnt
+ * die Demo beim ersten Versuch ab; offline bleiben Änderungen liegen.
  */
 export class DemoContacts {
+  private readonly changes: DemoChange[] = [];
+  private nextId = 1;
+
   constructor(private readonly offline: boolean) {}
+
+  create(input: ContactInput): string {
+    const id = `local:demo-${this.nextId++}`;
+    const folderId = input.folderId ?? "demo-cf-default";
+    const created = { ...applyInput(contact({ id, folderId }), input), isPending: true };
+    DEMO_CONTACTS.push(created);
+    this.queue("create", created, null);
+    return id;
+  }
+
+  update(contactId: string, input: ContactInput): void {
+    const index = DEMO_CONTACTS.findIndex((c) => c.id === contactId);
+    if (index < 0) {
+      throw notFound();
+    }
+    const before = DEMO_CONTACTS[index];
+    DEMO_CONTACTS[index] = { ...applyInput(before, input), isPending: true };
+    this.queue("update", DEMO_CONTACTS[index], before);
+  }
+
+  delete(contactId: string): void {
+    const index = DEMO_CONTACTS.findIndex((c) => c.id === contactId);
+    if (index < 0) {
+      throw notFound();
+    }
+    const [before] = DEMO_CONTACTS.splice(index, 1);
+    // Ein neuer Kontakt, der noch wartet, verschwindet ohne Aufruf.
+    const unsent = this.changes.findIndex((c) => c.contactId === contactId && c.kind === "create");
+    if (unsent >= 0 && this.changes[unsent].attempts === 0) {
+      this.changes.splice(unsent, 1);
+      return;
+    }
+    this.queue("delete", before, before);
+  }
+
+  list(): ContactChange[] {
+    return this.changes.map(({ before: _before, ...change }) => change);
+  }
+
+  retry(id: string): void {
+    const change = this.changes.find((c) => c.id === id);
+    if (!change) {
+      throw { kind: "notFound", message: "Die Änderung wartet nicht mehr." } satisfies CommandError;
+    }
+    change.status = "queued";
+    change.lastError = null;
+    this.later(change.id);
+  }
+
+  discard(id: string): void {
+    const index = this.changes.findIndex((c) => c.id === id);
+    if (index < 0) {
+      return;
+    }
+    const [change] = this.changes.splice(index, 1);
+    const current = DEMO_CONTACTS.findIndex((c) => c.id === change.contactId);
+    if (current >= 0) {
+      DEMO_CONTACTS.splice(current, 1);
+    }
+    if (change.before) {
+      DEMO_CONTACTS.push({ ...change.before, isPending: false });
+    }
+  }
+
+  private queue(kind: ContactChange["kind"], c: ContactDetail, before: ContactDetail | null): void {
+    const now = new Date().toISOString();
+    const change: DemoChange = {
+      id: `demo-contact-change-${this.nextId++}`,
+      contactId: c.id,
+      kind,
+      name: summary(c).name ?? "",
+      status: "queued",
+      attempts: 0,
+      lastError: null,
+      createdAt: now,
+      nextAttemptAt: now,
+      before,
+    };
+    this.changes.push(change);
+    this.later(change.id);
+  }
+
+  /** Übermittelt eine Änderung nach kurzer Zeit, außer offline. */
+  private later(id: string): void {
+    if (this.offline) {
+      return;
+    }
+    setTimeout(() => {
+      const change = this.changes.find((c) => c.id === id);
+      if (!change || change.status !== "queued") {
+        return;
+      }
+      change.attempts += 1;
+      const summaryOut: ContactChangesSummary = { created: [] };
+      if (change.name.includes("abgelehnt") && change.attempts === 1) {
+        change.status = "failed";
+        change.lastError =
+          "HTTP 400 (ErrorInvalidRequest): Die Demo lehnt Kontakte mit „abgelehnt“ im Namen ab.";
+      } else {
+        this.changes.splice(this.changes.indexOf(change), 1);
+        const stored = DEMO_CONTACTS.find((c) => c.id === change.contactId);
+        if (stored && change.kind === "create") {
+          const newId = `demo-ct-new-${this.nextId++}`;
+          summaryOut.created.push({ localId: stored.id, id: newId });
+          for (const later of this.changes.filter((c) => c.contactId === stored.id)) {
+            later.contactId = newId;
+          }
+          stored.id = newId;
+        }
+        if (stored && !this.changes.some((c) => c.contactId === stored.id)) {
+          stored.isPending = false;
+        }
+      }
+      void emit(CONTACT_CHANGES_EVENT, summaryOut);
+    }, APPLY_DELAY_MS);
+  }
 
   sync(): ContactsSyncSummary | Promise<never> {
     return this.offline
@@ -205,11 +344,46 @@ export class DemoContacts {
 
   detail(contactId: string): ContactDetail | Promise<never> {
     const found = DEMO_CONTACTS.find((c) => c.id === contactId);
-    return (
-      found ??
-      Promise.reject<never>({ kind: "notFound", message: "Den Kontakt gibt es nicht mehr." } satisfies CommandError)
-    );
+    return found ?? Promise.reject<never>(notFound());
   }
+}
+
+function notFound(): CommandError {
+  return { kind: "notFound", message: "Den Kontakt gibt es nicht mehr." };
+}
+
+/** Werte des Formulars auf einen Kontakt übertragen, wie der Kern es lokal tut. */
+function applyInput(c: ContactDetail, input: ContactInput): ContactDetail {
+  const text = (v: string) => v.trim() || null;
+  const address = (a: PostalAddress) => (Object.values(a).some((v) => v?.trim()) ? a : null);
+  const names = [input.givenName, input.middleName, input.surname].map((p) => p.trim()).filter(Boolean);
+  const displayName =
+    text(input.displayName) ??
+    (names.join(" ") || text(input.companyName) || input.emailAddresses[0] || null);
+  return {
+    ...c,
+    name: displayName,
+    displayName,
+    title: text(input.title),
+    givenName: text(input.givenName),
+    middleName: text(input.middleName),
+    surname: text(input.surname),
+    emailAddresses: input.emailAddresses.map((address) => ({
+      name: c.emailAddresses.find((e) => e.address === address)?.name ?? displayName,
+      address,
+    })),
+    mobilePhone: text(input.mobilePhone),
+    businessPhones: input.businessPhones,
+    homePhones: input.homePhones,
+    companyName: text(input.companyName),
+    department: text(input.department),
+    jobTitle: text(input.jobTitle),
+    businessHomePage: text(input.businessHomePage),
+    businessAddress: address(input.businessAddress),
+    homeAddress: address(input.homeAddress),
+    birthday: text(input.birthday),
+    personalNotes: text(input.personalNotes),
+  };
 }
 
 function summary(c: ContactDetail): ContactSummary {

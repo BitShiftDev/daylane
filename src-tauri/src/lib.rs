@@ -78,6 +78,12 @@ pub fn run() {
             commands::contact_folders,
             commands::contacts,
             commands::contact_detail,
+            commands::create_contact,
+            commands::update_contact,
+            commands::delete_contact,
+            commands::contact_changes,
+            commands::retry_contact_change,
+            commands::discard_contact_change,
             commands::suggest_recipients,
             commands::suggest_people,
         ])

@@ -1284,3 +1284,118 @@ async fn expired_contacts_delta_link_means_reset() {
 
     assert!(matches!(err, ProviderError::Reset));
 }
+
+#[tokio::test]
+async fn creates_contact_with_marker_in_folder_or_default_folder() {
+    let server = MockServer::start().await;
+    let expected = serde_json::json!({
+        "displayName": "Lena Koch",
+        "surname": "Koch",
+        "singleValueExtendedProperties": [marker_json("op-1")]
+    });
+    for route in [
+        "/v1.0/me/contactFolders/cf-family/contacts",
+        "/v1.0/me/contacts",
+    ] {
+        Mock::given(method("POST"))
+            .and(path(route))
+            .and(body_json(expected.clone()))
+            .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({
+                "id": "ct-new",
+                "parentFolderId": "cf-real",
+                "displayName": "Lena Koch",
+                "surname": "Koch"
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let fields = crate::model::ContactFields {
+        display_name: Some("Lena Koch".into()),
+        surname: Some("Koch".into()),
+        ..Default::default()
+    };
+    let graph = client(&server, &["t"]);
+    let in_folder = graph
+        .create_contact(Some("cf-family"), &fields, "op-1")
+        .await
+        .unwrap();
+    assert_eq!(in_folder.id, "ct-new");
+    assert_eq!(in_folder.folder_id, "cf-real");
+    let in_default = graph.create_contact(None, &fields, "op-1").await.unwrap();
+    assert_eq!(in_default.surname.as_deref(), Some("Koch"));
+}
+
+#[tokio::test]
+async fn finds_contact_by_marker_in_default_folder() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/contacts"))
+        .and(query_param(
+            "$filter",
+            format!(
+                "singleValueExtendedProperties/Any(ep: ep/id eq '{MARKER_PROPERTY}' and ep/value eq 'op-1')"
+            ),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "value": [{ "id": "ct-new", "parentFolderId": "cf-default", "displayName": "Lena Koch" }]
+        })))
+        .mount(&server)
+        .await;
+    let found = client(&server, &["t"])
+        .find_contact_by_marker(None, "op-1")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.id, "ct-new");
+    assert_eq!(found.folder_id, "cf-default");
+}
+
+#[tokio::test]
+async fn updates_deletes_and_reads_contacts_and_tolerates_missing_ones() {
+    let server = MockServer::start().await;
+    Mock::given(method("PATCH"))
+        .and(path("/v1.0/me/contacts/ct-1"))
+        .and(body_json(serde_json::json!({ "jobTitle": null })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "ct-1", "parentFolderId": "cf-default", "jobTitle": null
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    for verb in ["PATCH", "DELETE", "GET"] {
+        Mock::given(method(verb))
+            .and(path("/v1.0/me/contacts/gone"))
+            .respond_with(not_found())
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("DELETE"))
+        .and(path("/v1.0/me/contacts/ct-1"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let graph = client(&server, &["t"]);
+    let cleared = crate::model::ContactFields {
+        job_title: Some(String::new()),
+        ..Default::default()
+    };
+    let updated = graph
+        .update_contact("ct-1", &cleared)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(updated.job_title.as_deref(), Some(""));
+    assert_eq!(updated.folder_id, "cf-default");
+    assert!(
+        graph
+            .update_contact("gone", &cleared)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    graph.delete_contact("ct-1").await.unwrap();
+    graph.delete_contact("gone").await.unwrap();
+    assert!(graph.get_contact("gone").await.unwrap().is_none());
+}

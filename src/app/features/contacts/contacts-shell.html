@@ -1,5 +1,9 @@
 <aside class="sidebar">
   <p class="brand">Daylane</p>
+  <button type="button" class="primary new" (click)="store.startCreate()">
+    <dl-icon name="plus" [size]="18" />
+    Neuer Kontakt
+  </button>
   <button type="button" class="sync" (click)="store.syncAll()" [disabled]="store.syncing()">
     <dl-icon name="refresh" [size]="18" />
     {{ store.syncing() ? "Wird abgeglichen …" : "Abgleichen" }}
@@ -80,6 +84,31 @@
     </div>
   }
 
+  @for (change of store.failedChanges(); track change.id) {
+    <div class="notice error" role="alert">
+      <p>
+        {{ changeLabels[change.kind] }} von „{{ change.name || "(Ohne Namen)" }}“ abgelehnt:
+        {{ change.lastError }}
+      </p>
+      <button type="button" (click)="store.retryChange(change.id)">Erneut versuchen</button>
+      <button type="button" class="quiet" (click)="store.discardChange(change.id)">Verwerfen</button>
+    </div>
+  }
+  @if (store.deferredChanges() > 0) {
+    <p class="notice info" role="status">
+      {{ store.deferredChanges() === 1 ? "Eine Änderung wartet" : store.deferredChanges() + " Änderungen warten" }}
+      auf die Verbindung zu Microsoft.
+    </p>
+  }
+  @if (store.actionError(); as error) {
+    <div class="notice error" role="alert">
+      <p>{{ describeError(error) }}</p>
+      <button type="button" class="quiet" (click)="store.dismissActionError()">
+        <dl-icon name="close" [size]="16" label="Meldung schließen" />
+      </button>
+    </div>
+  }
+
   @if (store.list(); as list) {
     <app-contact-list
       class="rows"
@@ -94,7 +123,9 @@
 </section>
 
 <section class="detail" aria-label="Kontaktdetails">
-  @if (store.selectedId()) {
+  @if (store.editor(); as editor) {
+    <app-contact-form [editor]="editor" />
+  } @else if (store.selectedId()) {
     @if (store.detail.hasValue()) {
       <app-contact-detail
         [contact]="store.detail.value()"
@@ -102,6 +133,8 @@
         (closed)="store.select(null)"
         (compose)="writeMail($event)"
         (linkOpened)="openLink($event)"
+        (edit)="store.startEdit()"
+        (remove)="store.deleteContact(store.detail.value().id)"
       />
     } @else if (store.detailError(); as error) {
       <p class="placeholder">{{ describeError(error) }}</p>

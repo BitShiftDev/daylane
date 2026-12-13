@@ -50,6 +50,12 @@
     "allow-contact-folders",
     "allow-contacts",
     "allow-contact-detail",
+    "allow-create-contact",
+    "allow-update-contact",
+    "allow-delete-contact",
+    "allow-contact-changes",
+    "allow-retry-contact-change",
+    "allow-discard-contact-change",
     "allow-suggest-recipients",
     "allow-suggest-people"
   ]

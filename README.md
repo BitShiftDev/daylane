@@ -53,8 +53,11 @@ Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
   „Kontakte“ und im Ordner „Familie“, darunter ein Kontakt nur mit Firma
   und ein Geburtstag ohne Jahr („Max Neumann“). Die Suche verlangt jedes
   Wort als Wortanfang (`mul` findet „Müller“). „Mail schreiben“ wechselt in
-  die Mail und öffnet eine neue Mail an den Kontakt. Die Beispieldaten
-  liegen in `src/app/demo/demo-contacts.ts`.
+  die Mail und öffnet eine neue Mail an den Kontakt. Kontakte lassen sich
+  anlegen („Neuer Kontakt“), bearbeiten und löschen; Änderungen stehen kurz
+  als „Wird mit Microsoft abgeglichen …“ da. Einen Namen mit `abgelehnt`
+  lehnt die Demo beim ersten Versuch ab. Die Beispieldaten liegen in
+  `src/app/demo/demo-contacts.ts`.
 - In den Empfängerzeilen einer neuen Mail schlägt die Demo Kontakte und
   Korrespondenten vor (`an`, `ca`), mit `le` auch Personen „vom Anbieter“
   (`src/app/demo/demo-suggestions.ts`).
@@ -323,8 +326,7 @@ Kontaktordner mit Anzahl, daneben die Liste (alle Kontakte oder die eines
 Ordners) und rechts die Details: Mailadressen, Telefonnummern, Arbeit,
 Webseite, Anschriften, Geburtstag, Kategorien und Notizen. Ein Klick auf eine
 Mailadresse oder „Mail schreiben“ öffnet eine neue Mail an den Kontakt.
-Alles kommt aus der lokalen Datenbank und geht auch offline; bearbeiten
-lassen sich Kontakte noch nicht (Phase 4, Schritt 5).
+Alles kommt aus der lokalen Datenbank und geht auch offline.
 
 Beim Öffnen des Bereichs und über „Abgleichen“ wird sofort abgeglichen
 (`sync_contacts`), im Hintergrund höchstens alle 15 Minuten, der erste eine
@@ -350,6 +352,46 @@ Minute nach dem Start (`src-tauri/src/sync/contacts.rs`).
   unter“, Firma oder die erste Mailadresse. Den Standardordner liefert Graph
   ohne Namen; die App nennt ihn „Kontakte“. Ein Geburtstag mit Jahr vor 1800
   gilt als „ohne Jahr“ (Outlook speichert dafür etwa 1604).
+
+### Kontakte bearbeiten
+
+„Neuer Kontakt“ (im gewählten Ordner, sonst im Standardordner) und
+„Bearbeiten“ öffnen rechts das Formular: Name mit Titel und Anzeigename,
+bis zu drei Mailadressen, Mobil, je zwei Nummern geschäftlich und privat
+(mehr nimmt Exchange nicht), Firma, Abteilung, Position, Webseite, eine
+geschäftliche und eine private Anschrift, Geburtstag und Notizen. Ein leerer
+Anzeigename ergibt sich aus Vor-, zweitem und Nachnamen, sonst aus Firma
+oder Mailadresse; entspricht er beim Bearbeiten schon dem Namen, folgt er
+ihm weiter. Was das Formular nicht kennt (Spitzname, Kategorien, Büro,
+weitere Anschrift usw.), bleibt beim Anbieter unverändert. „Löschen“ fragt
+nach; der Kontakt landet beim Anbieter in „Gelöschte Elemente“.
+
+- **Nur Änderungen:** Der Kern vergleicht die Eingabe mit dem gespeicherten
+  Kontakt (`src-tauri/src/commands/contacts.rs`) und schickt nur geänderte
+  Felder; geleerte gehen als `null`, geleerte Anschriften mit leeren Teilen.
+  Eine Mailadresse behält ihren Namen, außer er war der alte Anzeigename.
+- **Allgemeine Outbox:** Wie bei Terminen und Mail-Aktionen wirkt jede
+  Änderung sofort lokal und wartet in `pending_op` (`entity` = `contact`),
+  bis Graph sie angenommen hat (`src-tauri/src/sync/contact_ops.rs`). Neue
+  Kontakte tragen lokal `local:<ID>`; Auswahl und Formular folgen ihnen zur
+  ID beim Anbieter. Ändern vor dem ersten Versuch fließt ins Anlegen bzw. in
+  die noch wartende Änderung ein, Löschen eines noch nicht angelegten
+  Kontakts braucht keinen Aufruf.
+- **Keine doppelten Kontakte:** Graph kennt bei Kontakten keine
+  `transactionId`. Jeder neue Kontakt trägt deshalb dieselbe MAPI-Eigenschaft
+  wie die Entwürfe der Outbox mit der ID der Änderung; ging die Antwort
+  verloren, findet der nächste Versuch ihn darüber wieder.
+- **Abgleich:** Solange eine Änderung aussteht, überschreibt der Abgleich
+  den Kontakt nicht, und ein Vollabgleich entfernt keinen neuen Kontakt, den
+  der Anbieter noch nicht kennt. Danach gilt der Kontakt, wie Graph ihn
+  zurückgibt (bei Konflikten gewinnt die letzte Änderung); gibt es ihn
+  nicht mehr (404), verschwindet er auch lokal.
+- Ist der Standardordner noch unbekannt (Konto ohne Kontakte und
+  Unterordner), geht der erste Kontakt an `/me/contacts`; seine Antwort
+  verrät die ID des Standardordners.
+- Offline warten Änderungen (30 s bis 30 min, bei `429` laut `Retry-After`);
+  lehnt Graph eine ab, steht sie über der Liste mit „Erneut versuchen“ und
+  „Verwerfen“. Verwerfen holt den Kontakt beim Anbieter neu.
 
 ## Suche
 
@@ -397,7 +439,9 @@ Delta) und eigene Änderungen an Terminen (verlorene Antwort, offline,
 Ablehnung, Serien) und Mail-Aktionen (`mail_ops_tests.rs`: lokal zuerst,
 Ersetzen, Abgleich während einer Änderung, neue ID beim Verschieben,
 offline, Ablehnung, Verwerfen) und Kontakte (`contacts_tests.rs`: Ordner,
-geleerte Felder, Duplikate, Abbruch, `410`, `429`, verschobener Kontakt) und
+geleerte Felder, Duplikate, Abbruch, `410`, `429`, verschobener Kontakt;
+`contact_ops_tests.rs`: lokal zuerst, Zusammenfassen, verlorene Antwort beim
+Anlegen, Abgleich während einer Änderung, offline, Ablehnung, Verwerfen) und
 Adressvorschläge (`db/recipients.rs`, `commands/recipients.rs`: eigene und
 empfangene Mails, Akzente, Reihenfolge, automatische Absender). Feste Testfälle für Sommerzeit, Serienausnahmen und
 fremde Zeitzonen: `events_dst_series*.json` im Rust-Kern,

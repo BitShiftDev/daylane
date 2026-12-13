@@ -2,6 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 
 import type { AuthStatus } from "../features/account/account-api";
+import type { ContactInput } from "../features/contacts/contacts-api";
 import type {
   CalendarSyncSummary,
   EditScope,
@@ -206,6 +207,18 @@ export class DemoBackend {
         );
       case "contact_detail":
         return this.contacts.detail(args["contactId"] as string);
+      case "create_contact":
+        return this.contacts.create(args["contact"] as ContactInput);
+      case "update_contact":
+        return this.contacts.update(args["contactId"] as string, args["contact"] as ContactInput);
+      case "delete_contact":
+        return this.contacts.delete(args["contactId"] as string);
+      case "contact_changes":
+        return this.contacts.list();
+      case "retry_contact_change":
+        return this.contacts.retry(args["id"] as string);
+      case "discard_contact_change":
+        return this.contacts.discard(args["id"] as string);
       case "suggest_recipients":
         return demoSuggestions(
           args["query"] as string,

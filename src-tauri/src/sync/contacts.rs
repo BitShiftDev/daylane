@@ -3,8 +3,10 @@
 //! - Die Ordnerliste kommt bei jedem Lauf vollständig, wie bei den Kalendern;
 //!   es sind wenige Ordner, und so fällt auch ein gelöschter Ordner auf.
 //! - Die Kontakte jedes Ordners werden per `contacts/delta` abgeglichen.
-//! - Bei Konflikten gewinnt die letzte Änderung; eigene Änderungen kommen
-//!   erst mit dem Bearbeiten von Kontakten (Phase 4, Schritt 5).
+//! - Bei Konflikten gewinnt die letzte Änderung: Solange eine eigene
+//!   Änderung an einem Kontakt aussteht (`contact_ops`), überschreibt der
+//!   Abgleich ihn nicht, und ein Vollabgleich entfernt keinen neuen Kontakt,
+//!   den der Anbieter noch nicht kennt. Danach gilt der Stand des Anbieters.
 
 use std::collections::HashSet;
 
@@ -84,12 +86,19 @@ impl<P: Provider> Target for Contacts<'_, P> {
         self.provider.contacts_delta(self.folder_id, cursor).await
     }
     async fn upsert(&self, conn: &mut SqliteConnection, item: &Contact) -> sqlx::Result<()> {
+        if db::has_pending_op(conn, self.account_id, &item.id).await? {
+            return Ok(());
+        }
         db::upsert_contact(conn, self.account_id, item).await
     }
     async fn remove(&self, conn: &mut SqliteConnection, id: &str) -> sqlx::Result<()> {
         db::delete_contact_in_folder(conn, self.account_id, self.folder_id, id).await
     }
+    /// Ohne Kontakte mit ausstehenden Änderungen: Neue kennt der Anbieter
+    /// noch nicht, und die übrigen klärt die Änderung selbst.
     async fn known_ids(&self, conn: &mut SqliteConnection) -> sqlx::Result<HashSet<String>> {
-        db::contact_ids_in_folder(conn, self.account_id, self.folder_id).await
+        let pending = db::pending_targets(conn, self.account_id).await?;
+        let ids = db::contact_ids_in_folder(conn, self.account_id, self.folder_id).await?;
+        Ok(ids.difference(&pending).cloned().collect())
     }
 }

@@ -12,10 +12,10 @@ use std::sync::Mutex;
 
 use super::{Provider, ProviderError, json};
 use crate::model::{
-    AttachmentKind, BodyType, Calendar, Change, ComposeKind, Contact, ContactFolder, DraftContent,
-    Event, EventFields, EventResponse, MailFolder, Message, MessageBody, MessageFlags, Page,
-    Recipient, Recurrence, RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow,
-    UploadProgress, ZonedTime,
+    AttachmentKind, BodyType, Calendar, Change, ComposeKind, Contact, ContactFields, ContactFolder,
+    DraftContent, Event, EventFields, EventResponse, MailFolder, Message, MessageBody,
+    MessageFlags, Page, Recipient, Recurrence, RemoteAttachment, RemoteDraft, RemoteDraftContent,
+    TimeWindow, UploadProgress, ZonedTime,
 };
 
 pub enum Step {
@@ -104,6 +104,20 @@ impl RemoteEvent {
     }
 }
 
+/// Ein Kontakt im nachgebauten Kontaktbestand.
+#[derive(Debug, Clone, Default)]
+pub struct RemoteContact {
+    pub folder_id: String,
+    pub fields: ContactFields,
+    pub marker: Option<String>,
+}
+
+impl RemoteContact {
+    fn as_contact(&self, id: &str) -> Contact {
+        self.fields.to_contact(id, &self.folder_id)
+    }
+}
+
 /// Ein laufender Upload in Teilen.
 struct Upload {
     draft_id: String,
@@ -151,6 +165,8 @@ pub struct ScriptedProvider {
     default_contact_folder: Mutex<Option<String>>,
     /// Seiten aus `contacts/delta` je Kontaktordner.
     contacts: Mutex<HashMap<String, VecDeque<Step>>>,
+    /// Nachgebauter Kontaktbestand für eigene Änderungen an Kontakten.
+    pub remote_contacts: Mutex<BTreeMap<String, RemoteContact>>,
     /// (Bestand, Cursor) jeder Anfrage in Aufrufreihenfolge.
     pub calls: Mutex<Vec<(String, Option<String>)>>,
 }
@@ -277,6 +293,42 @@ impl ScriptedProvider {
 
     pub fn remote_event(&self, id: &str) -> Option<RemoteEvent> {
         self.remote_events.lock().unwrap().get(id).cloned()
+    }
+
+    /// Legt einen Kontakt in den nachgebauten Kontaktbestand.
+    pub fn put_contact(&self, id: &str, contact: RemoteContact) -> &Self {
+        self.remote_contacts
+            .lock()
+            .unwrap()
+            .insert(id.to_owned(), contact);
+        self
+    }
+
+    pub fn remote_contact(&self, id: &str) -> Option<RemoteContact> {
+        self.remote_contacts.lock().unwrap().get(id).cloned()
+    }
+
+    /// Wie `outbox_call`, für den nachgebauten Kontaktbestand.
+    fn contact_call<T>(
+        &self,
+        operation: &str,
+        apply: impl FnOnce(&mut BTreeMap<String, RemoteContact>) -> T,
+    ) -> Result<T, ProviderError> {
+        self.record(operation.to_owned(), None);
+        let fault = self
+            .faults
+            .lock()
+            .unwrap()
+            .get_mut(operation)
+            .and_then(VecDeque::pop_front);
+        match fault {
+            Some(Fault::Fail(e)) => Err(e),
+            Some(Fault::LoseResponse) => {
+                apply(&mut self.remote_contacts.lock().unwrap());
+                Err(ProviderError::Network("Verbindung abgebrochen".into()))
+            }
+            None => Ok(apply(&mut self.remote_contacts.lock().unwrap())),
+        }
     }
 
     /// Legt eine Mail in das nachgebaute Postfach für Mail-Aktionen.
@@ -1005,6 +1057,80 @@ impl Provider for ScriptedProvider {
             Step::Page(body) => json::parse_contacts_page(body, folder_id),
             Step::Fail(err) => Err(err),
         })
+    }
+
+    fn create_contact(
+        &self,
+        folder_id: Option<&str>,
+        fields: &ContactFields,
+        marker: &str,
+    ) -> impl Future<Output = Result<Contact, ProviderError>> + Send {
+        let folder = folder_id
+            .map(str::to_owned)
+            .or_else(|| self.default_contact_folder.lock().unwrap().clone())
+            .unwrap_or_else(|| "cf-default".into());
+        ready(self.contact_call("create_contact", |contacts| {
+            let id = (1..)
+                .map(|n| format!("ct-new-{n}"))
+                .find(|id| !contacts.contains_key(id))
+                .expect("freie ID");
+            let contact = RemoteContact {
+                folder_id: folder,
+                fields: fields.clone(),
+                marker: Some(marker.to_owned()),
+            };
+            let created = contact.as_contact(&id);
+            contacts.insert(id, contact);
+            created
+        }))
+    }
+
+    fn find_contact_by_marker(
+        &self,
+        folder_id: Option<&str>,
+        marker: &str,
+    ) -> impl Future<Output = Result<Option<Contact>, ProviderError>> + Send {
+        let folder = folder_id
+            .map(str::to_owned)
+            .or_else(|| self.default_contact_folder.lock().unwrap().clone())
+            .unwrap_or_else(|| "cf-default".into());
+        ready(self.contact_call("find_contact_by_marker", |contacts| {
+            contacts
+                .iter()
+                .find(|(_, c)| c.folder_id == folder && c.marker.as_deref() == Some(marker))
+                .map(|(id, c)| c.as_contact(id))
+        }))
+    }
+
+    fn update_contact(
+        &self,
+        contact_id: &str,
+        fields: &ContactFields,
+    ) -> impl Future<Output = Result<Option<Contact>, ProviderError>> + Send {
+        ready(self.contact_call("update_contact", |contacts| {
+            contacts.get_mut(contact_id).map(|contact| {
+                contact.fields.merge(fields);
+                contact.as_contact(contact_id)
+            })
+        }))
+    }
+
+    fn delete_contact(
+        &self,
+        contact_id: &str,
+    ) -> impl Future<Output = Result<(), ProviderError>> + Send {
+        ready(self.contact_call("delete_contact", |contacts| {
+            contacts.remove(contact_id);
+        }))
+    }
+
+    fn get_contact(
+        &self,
+        contact_id: &str,
+    ) -> impl Future<Output = Result<Option<Contact>, ProviderError>> + Send {
+        ready(self.contact_call("get_contact", |contacts| {
+            contacts.get(contact_id).map(|c| c.as_contact(contact_id))
+        }))
     }
 
     fn search_people(

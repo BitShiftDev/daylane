@@ -1,0 +1,148 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-height: 0;
+  height: 100%;
+  padding: 0.9rem 1.25rem 1rem;
+  overflow-y: auto;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+header button {
+  display: inline-flex;
+  padding: 0.3rem;
+}
+
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+legend {
+  grid-column: 1 / -1;
+  margin-bottom: 0.4rem;
+  padding: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+}
+
+.fields > label {
+  color: var(--muted);
+}
+
+.fields > input,
+.fields > select,
+.fields > textarea {
+  width: 100%;
+}
+
+.pair {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.pair input {
+  flex: 1 1 auto;
+}
+
+.pair .postal-code {
+  flex: 0 1 6rem;
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+  min-width: 0;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: inherit;
+}
+
+textarea {
+  resize: vertical;
+  align-self: stretch;
+}
+
+.fields > label[for="contact-notes"] {
+  align-self: start;
+  padding-top: 0.35rem;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+input[aria-invalid="true"] {
+  border-color: var(--error-fg);
+}
+
+.field-error {
+  grid-column: 2;
+  margin: 0;
+  color: var(--error-fg);
+  font-size: 0.9em;
+}
+
+.field-error[hidden] {
+  display: none;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.notice {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+}
+
+.error {
+  background: var(--error-bg);
+  color: var(--error-fg);
+}
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.hint {
+  font-size: 0.85em;
+}

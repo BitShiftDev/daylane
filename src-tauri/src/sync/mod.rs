@@ -13,11 +13,14 @@
 //! Kontakte gleichen sich je Ordner per Delta ab (`contacts`).
 //!
 //! Eigene Mails laufen über die Outbox (`outbox`), andere eigene Änderungen
-//! (Termine und Mail-Aktionen) über die allgemeine Outbox (`pending_op`).
+//! (Termine, Mail-Aktionen und Kontakte) über die allgemeine Outbox (`pending_op`).
 
 pub mod calendar;
 #[cfg(test)]
 mod calendar_tests;
+pub mod contact_ops;
+#[cfg(test)]
+mod contact_ops_tests;
 pub mod contacts;
 #[cfg(test)]
 mod contacts_tests;

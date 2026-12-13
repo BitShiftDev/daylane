@@ -185,6 +185,10 @@ Vorab: Der Rest von Phase 3 ist erledigt (Stand oben), bis auf Erinnerungen und 
 - Abweichung: Korrespondenten stehen in keiner eigenen Tabelle; die Abfrage liest die passenden Mails aus dem Volltextindex (höchstens 1000). So bleibt nichts zu pflegen, und gelöschte Mails fallen von selbst heraus.
 - Abweichung: Die Empfängerzeilen bleiben Text (`Name <Adresse>, …`) statt Chips, damit Entwürfe, Prüfung und Einfügen unverändert funktionieren. Enter ohne offene Liste sendet nicht mehr (Strg+Enter bleibt).
 - [ ] Mit echtem Konto prüfen: `/me/people` mit `$search` (Geschäfts- und privates Konto), Antwort ohne `People.Read` (403?), Geschwindigkeit der Korrespondenten-Abfrage bei großem Postfach
+- [x] Schritt 5 Kontakte bearbeiten (13.12.2026): Anlegen (im gewählten Ordner, sonst im Standardordner), Ändern und Löschen über `pending_op` mit `entity = 'contact'`; Formular mit Signal Forms (Name, Anzeigename, drei Mailadressen, Mobil, je zwei Nummern geschäftlich und privat, Arbeit, Webseite, zwei Anschriften, Geburtstag, Notizen); nur geänderte Felder gehen an Graph, Unbekanntes bleibt; abgelehnte Änderungen mit „Erneut versuchen“ und „Verwerfen“; Demo-Daten und Tests
+- Abweichung: Graph kennt bei Kontakten keine `transactionId`. Neue Kontakte tragen stattdessen die MAPI-Eigenschaft der Outbox (`DaylaneOutboxId`) mit der ID der Änderung; nach verlorener Antwort sucht der nächste Versuch per `$filter` danach.
+- Abweichung: Ist der Standardordner unbekannt, geht der Kontakt an `/me/contacts`, und die Antwort (`parentFolderId`) trägt den Standardordner nach. Auch bei bekanntem Standardordner wird dorthin über `/me/contacts` angelegt.
+- [ ] Mit echtem Konto prüfen: `singleValueExtendedProperties` beim Anlegen und `$filter` darauf unter `/me/contacts` und `/me/contactFolders/{id}/contacts`, `null` zum Leeren von Texten, Anschrift mit leeren Teilen zum Leeren, Geburtstag als `T12:00:00Z` (bleibt der Tag in Outlook gleich?), `displayName` beim Ändern von Vor- und Nachname, `DELETE` landet in „Gelöschte Elemente“
 
 **Regeln für die Umsetzung**
 

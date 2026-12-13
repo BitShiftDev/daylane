@@ -1,0 +1,123 @@
+import {
+  Component,
+  ElementRef,
+  afterNextRender,
+  computed,
+  inject,
+  input,
+  linkedSignal,
+  signal,
+  viewChild,
+} from "@angular/core";
+import { FormField, FormRoot, form, submit, validate } from "@angular/forms/signals";
+
+import { CommandError, describeError, toCommandError } from "../../shared/command-error";
+import { Icon } from "../../shared/icons/icon";
+import { folderName } from "./contact-format";
+import {
+  ContactEditor,
+  ContactFormModel,
+  automaticDisplayName,
+  emailError,
+  initialModel,
+  toContactInput,
+} from "./contact-form-model";
+import { ContactsStore } from "./contacts-store";
+
+/**
+ * Formular für einen neuen Kontakt oder die Änderung eines vorhandenen:
+ * Name, bis zu drei Mailadressen, Telefonnummern, Arbeit, Webseite, zwei
+ * Anschriften, Geburtstag und Notizen. Was es nicht kennt (Spitzname,
+ * Kategorien usw.), bleibt beim Anbieter unverändert. Speichern legt die
+ * Änderung in die allgemeine Outbox; der Kontakt steht sofort in der Liste.
+ */
+@Component({
+  selector: "app-contact-form",
+  imports: [FormField, FormRoot, Icon],
+  templateUrl: "./contact-form.html",
+  styleUrl: "./contact-form.css",
+})
+export class ContactForm {
+  private readonly store = inject(ContactsStore);
+
+  readonly editor = input.required<ContactEditor>();
+
+  private readonly firstField = viewChild<ElementRef<HTMLInputElement>>("firstField");
+
+  protected readonly describeError = describeError;
+  protected readonly folderName = folderName;
+
+  protected readonly model = linkedSignal<ContactFormModel>(() => initialModel(this.editor()));
+
+  protected readonly isCreate = computed(() => this.editor().mode === "create");
+  protected readonly heading = computed(() => (this.isCreate() ? "Neuer Kontakt" : "Kontakt bearbeiten"));
+  protected readonly folders = computed(() =>
+    this.store.folders.hasValue() ? this.store.folders.value() : [],
+  );
+
+  /** Vorschlag im leeren Feld „Anzeigename“. */
+  protected readonly automaticName = computed(() => automaticDisplayName(this.model()));
+
+  /** Weitere Mailadressen und Nummern erscheinen, sobald die vorige da ist. */
+  protected readonly showEmail2 = computed(() => !!(this.model().email1 || this.model().email2));
+  protected readonly showEmail3 = computed(() => !!(this.model().email2 || this.model().email3));
+  protected readonly showBusiness2 = computed(
+    () => !!(this.model().businessPhone1 || this.model().businessPhone2),
+  );
+  protected readonly showHome2 = computed(() => !!(this.model().homePhone1 || this.model().homePhone2));
+
+  protected readonly addressKinds = [
+    { key: "business", label: "geschäftlich" },
+    { key: "home", label: "privat" },
+  ] as const;
+
+  protected readonly saveError = signal<CommandError | null>(null);
+
+  protected readonly f = form(
+    this.model,
+    (p) => {
+      for (const field of [p.email1, p.email2, p.email3]) {
+        validate(field, ({ value }) => {
+          const message = emailError(value());
+          return message ? { kind: "email", message } : undefined;
+        });
+      }
+      validate(p.displayName, ({ value }) =>
+        value().trim() || this.automaticName()
+          ? undefined
+          : { kind: "name", message: "Bitte einen Namen, eine Firma oder eine Mailadresse angeben." },
+      );
+    },
+    { submission: { action: async () => this.save() } },
+  );
+
+  constructor() {
+    afterNextRender(() => this.firstField()?.nativeElement.focus());
+  }
+
+  /** Strg+Enter speichert. */
+  protected saveNow(event: Event): void {
+    event.preventDefault();
+    void submit(this.f);
+  }
+
+  protected close(): void {
+    this.store.closeEditor();
+  }
+
+  private async save(): Promise<undefined> {
+    this.saveError.set(null);
+    const editor = this.editor();
+    const input = toContactInput(this.model(), editor.mode);
+    try {
+      if (editor.mode === "create") {
+        await this.store.createContact(input);
+      } else {
+        await this.store.updateContact(editor.contact.id, input);
+      }
+    } catch (error) {
+      this.saveError.set(toCommandError(error));
+    }
+    return undefined;
+  }
+}
