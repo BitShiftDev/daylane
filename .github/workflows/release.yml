@@ -1,0 +1,77 @@
+name: Release
+
+# Entwurf eines GitHub-Releases mit Linux-Paketen (.deb, .rpm, AppImage).
+# Auslöser: Tag v* (z. B. v0.1.0), der zur Version in package.json,
+# src-tauri/Cargo.toml und src-tauri/tauri.conf.json passen muss.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Tag und Version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Versionen vergleichen
+        env:
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          want="${TAG#v}"
+          npm_v=$(node -p "require('./package.json').version")
+          tauri_v=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          cargo_v=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -n1)
+          echo "Tag $want · package.json $npm_v · tauri.conf.json $tauri_v · Cargo.toml $cargo_v"
+          for v in "$npm_v" "$tauri_v" "$cargo_v"; do
+            if [ "$v" != "$want" ]; then
+              echo "::error::Version $v passt nicht zum Tag $TAG"
+              exit 1
+            fi
+          done
+
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Pakete (Linux x64)
+    needs: [version, ci]
+    permissions:
+      contents: write
+    # 24.04 statt latest: ältere glibc, damit die Pakete auf mehr Distributionen laufen.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Linux-Abhängigkeiten
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      # beforeBuildCommand (npm run build) baut das Frontend.
+      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Daylane ${{ github.ref_name }}
+          generateReleaseNotes: true
+          releaseDraft: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
