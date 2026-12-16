@@ -126,7 +126,7 @@ Zuerst muss feststehen, dass das Zielkonto die App überhaupt zulässt.
 - [x] App in Microsoft Entra registrieren (16.12.2026, eigener Tenant; die Client-ID ist vorhanden und steht lokal in `config.json`, nicht im Repository)
 - [x] Projekt mit `npm create tauri-app@latest` anlegen (Angular, TypeScript)
 - [x] Login-Prototyp bauen (PKCE, Keyring, Graph-Client; getestet gegen nachgebaute Server)
-- [ ] Login mit echtem Konto testen
+- [x] Login mit echtem Konto testen (16.12.2026)
 
 **Stand Phase 2 (11.12.2026)**
 

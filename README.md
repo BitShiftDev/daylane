@@ -104,6 +104,11 @@ Daylane braucht die Client-ID einer App-Registrierung in Microsoft Entra
 Domain). Die Umgebungsvariablen `DAYLANE_CLIENT_ID` und `DAYLANE_TENANT` haben
 Vorrang vor der Datei. Ohne Client-ID startet die App und zeigt diesen Hinweis.
 
+Release-Pakete bringen die Client-ID aus der Repository-Variable
+`DAYLANE_CLIENT_ID` mit, dort ist keine `config.json` nötig. Umgebungsvariable
+und Datei haben auch davor Vorrang. Wer selbst baut, setzt `DAYLANE_CLIENT_ID`
+beim Bauen oder nutzt die Datei.
+
 Optional schaltet `"people": true` (oder `DAYLANE_PEOPLE=1`) Adressvorschläge
 aus `/me/people` ein. Die App fragt dann zusätzlich `People.Read` an; wer den
 Schalter nachträglich setzt, muss sich neu anmelden, weil das gespeicherte

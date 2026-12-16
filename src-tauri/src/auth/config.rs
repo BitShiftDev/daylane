@@ -1,13 +1,15 @@
 //! Einstellungen für die Anmeldung: Client-ID und Tenant der App-Registrierung.
 //!
-//! Beides ist bewusst nicht fest eingebaut. Für die Entwicklung genügt eine eigene
+//! Im Quelltext steht beides nicht. Für die Entwicklung genügt eine eigene
 //! Registrierung für „beliebige Entra-Tenants und private Konten“; später kann die
 //! Firmen-IT diese per Admin-Zustimmung freigeben oder eine eigene eintragen.
+//! Release-Pakete bringen eine Client-ID mit, die beim Bauen gesetzt wird.
 //!
 //! Quelle, in dieser Reihenfolge:
 //! 1. Umgebungsvariablen `DAYLANE_CLIENT_ID` und `DAYLANE_TENANT`
 //! 2. `config.json` im Konfigurationsordner der App:
 //!    `{ "clientId": "…", "tenant": "common" }`
+//! 3. Nur für die Client-ID: `DAYLANE_CLIENT_ID` zur Bauzeit
 //!
 //! Optional: `"people": true` (oder `DAYLANE_PEOPLE=1`) fragt zusätzlich
 //! `People.Read` an, damit Adressvorschläge auch `/me/people` nutzen. Ohne
@@ -84,6 +86,10 @@ impl AuthConfig {
 
     /// Liest die Einstellungen aus Umgebung und `config.json` in `config_dir`.
     pub fn load(config_dir: &Path) -> Result<Self, ConfigError> {
+        Self::load_with(config_dir, option_env!("DAYLANE_CLIENT_ID"))
+    }
+
+    fn load_with(config_dir: &Path, built_in: Option<&str>) -> Result<Self, ConfigError> {
         let file = match std::fs::read_to_string(config_dir.join(CONFIG_FILE)) {
             Ok(text) => serde_json::from_str::<FileConfig>(&text)
                 .map_err(|e| ConfigError::Unreadable(e.to_string()))?,
@@ -97,6 +103,8 @@ impl AuthConfig {
         };
         let client_id = env("DAYLANE_CLIENT_ID")
             .or(file.client_id)
+            // Ohne gesetzte Repository-Variable übergibt der Workflow einen leeren Wert.
+            .or_else(|| built_in.filter(|v| !v.trim().is_empty()).map(str::to_owned))
             .ok_or(ConfigError::Missing)?;
         let tenant = env("DAYLANE_TENANT").or(file.tenant);
         let people = match env("DAYLANE_PEOPLE") {
@@ -208,7 +216,15 @@ mod tests {
 
         // Umgebungsvariablen haben Vorrang; der Test gilt nur, wenn sie nicht gesetzt sind.
         if std::env::var_os("DAYLANE_CLIENT_ID").is_none() {
-            assert_eq!(AuthConfig::load(&dir), Err(ConfigError::Missing));
+            for built_in in [None, Some("")] {
+                assert_eq!(
+                    AuthConfig::load_with(&dir, built_in),
+                    Err(ConfigError::Missing)
+                );
+            }
+            let built_in = "11111111-2222-3333-4444-555555555555";
+            let config = AuthConfig::load_with(&dir, Some(built_in)).unwrap();
+            assert_eq!(config.client_id, built_in);
 
             std::fs::write(
                 &path,
@@ -223,6 +239,10 @@ mod tests {
 
             assert!(!config.people);
             assert_eq!(config.scopes(), SCOPES);
+
+            // Die Datei hat Vorrang vor der eingebauten ID.
+            let config = AuthConfig::load_with(&dir, Some(built_in)).unwrap();
+            assert_eq!(config.client_id, ID);
 
             if std::env::var_os("DAYLANE_PEOPLE").is_none() {
                 std::fs::write(&path, format!(r#"{{"clientId": "{ID}", "people": true}}"#))

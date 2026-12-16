@@ -69,6 +69,8 @@ jobs:
       - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Wird ins Paket eingebaut; config.json hat Vorrang.
+          DAYLANE_CLIENT_ID: ${{ vars.DAYLANE_CLIENT_ID }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: Daylane ${{ github.ref_name }}
