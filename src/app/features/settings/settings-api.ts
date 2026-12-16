@@ -36,6 +36,8 @@ export interface Settings {
   };
   background: {
     syncIntervalSecs: number;
+    /** Schließen versteckt das Fenster nur; ein zweiter Start holt es zurück. */
+    keepRunning: boolean;
   };
 }
 
@@ -70,7 +72,7 @@ export const DEFAULT_SETTINGS: Settings = {
     defaultAllDayReminder: 24 * 60,
   },
   notifications: { newMail: true, reminders: true },
-  background: { syncIntervalSecs: 60 },
+  background: { syncIntervalSecs: 60, keepRunning: false },
 };
 
 /** Tauri-Kommandos für die Einstellungen. */
@@ -83,5 +85,10 @@ export class SettingsApi {
   /** Speichert alles auf einmal; zurück kommt, was gilt (zurechtgerückt). */
   update(settings: Settings): Promise<Settings> {
     return invoke("update_settings", { settings });
+  }
+
+  /** Beendet die App, auch wenn sie bei geschlossenem Fenster weiterliefe. */
+  quit(): Promise<void> {
+    return invoke("quit");
   }
 }

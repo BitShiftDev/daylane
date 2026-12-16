@@ -224,8 +224,9 @@
       An Termine erinnern
     </label>
     <p class="muted hint">
-      Noch ohne Wirkung: Benachrichtigungen zeigt Daylane erst mit einer der
-      nächsten Versionen an. Die Wahl bleibt bis dahin gespeichert.
+      Neue Mails meldet Daylane nur, solange das Fenster nicht im Vordergrund
+      ist, ab vier auf einmal in einer Meldung. Ein Klick auf die Meldung
+      öffnet die Mail oder den Termin.
     </p>
   </section>
 
@@ -253,5 +254,22 @@
       regelmäßig nach. Dabei gehen auch wartende Mails und Änderungen hinaus.
       Weitere Kalender und die Kontakte gleicht Daylane seltener ab.
     </p>
+    <label class="check">
+      <input
+        type="checkbox"
+        #keepRunning
+        [checked]="settings().background.keepRunning"
+        (change)="setKeepRunning(keepRunning.checked)"
+      />
+      Bei geschlossenem Fenster weiterlaufen
+    </label>
+    <p class="muted hint">
+      Dann ruft Daylane auch ohne Fenster Mails ab und erinnert an Termine.
+      Ein erneuter Start von Daylane oder ein Klick auf eine Meldung holt das
+      Fenster zurück.
+    </p>
+    <div class="buttons">
+      <button type="button" (click)="quit()">Daylane beenden</button>
+    </div>
   </section>
 </main>

@@ -34,7 +34,8 @@ Die Angular-Oberfläche zeigt nur an, was der Rust-Kern aus der lokalen Datenban
 | HTTP und Datenbank | `reqwest`, `sqlx` mit SQLite |
 | Token-Ablage | `keyring`-Crate (Secret Service) |
 | Typen zwischen Rust und TS | Von Hand gepflegt (`tauri-specta` gestrichen, siehe offene Entscheidungen) |
-| Tauri-Plugins | single-instance, notification, opener, updater |
+| Tauri-Plugins | single-instance, opener, updater |
+| Benachrichtigungen | Direkt über D-Bus (`org.freedesktop.Notifications`) mit `zbus`, statt Plugin notification (seit Phase 4, Schritt 7) |
 
 Projektstruktur: `src/app/features/{mail,calendar,contacts}` für Angular, `src-tauri/src/{auth,graph,sync,db,commands}` für Rust. Ein Trait `Provider` kapselt Graph, damit IMAP und CalDAV später danebenpassen.
 
@@ -147,7 +148,7 @@ Zuerst muss feststehen, dass das Zielkonto die App überhaupt zulässt.
 - [x] Termine anlegen, ändern, löschen über die allgemeine Outbox `pending_op` (wirkt sofort lokal, `transactionId` gegen doppelte Termine, Ablehnung mit „Erneut versuchen“ und „Verwerfen“)
 - [x] Auf Einladungen antworten (Zusagen, Mit Vorbehalt, Absagen), mit Kommentar und wahlweise ohne Antwort an den Organisator
 - [x] Serien: ganze Serie oder einzelnes Vorkommen bearbeiten, löschen und beantworten; neue Serien täglich, wöchentlich, monatlich, jährlich
-- [ ] Erinnerungen als Benachrichtigung (kommt mit Phase 4, Schritt 7; einstellen lassen sie sich schon)
+- [x] Erinnerungen als Benachrichtigung (mit Phase 4, Schritt 7 am 16.12.2026)
 - [x] Testfälle Sommerzeit, Serienausnahmen, fremde Zeitzonen (Rust und Angular)
 - [ ] Mit echtem Konto prüfen: IANA-Zeitzonen in `start`/`end` und in `Prefer: outlook.timezone`, `transactionId`, Absage an Teilnehmende beim Löschen, neue Uhrzeit einer Serie über ihre Vorlage, Datums- und Zeitfelder in WebKitGTK
 - [ ] Abgleich mit Outlook (Abschlusskriterium Phase 3)
@@ -195,6 +196,12 @@ Vorab: Der Rest von Phase 3 ist erledigt (Stand oben), bis auf Erinnerungen und 
 - Abweichung: Client-ID, Tenant und `people` bleiben in `config.json` und sind auf der Seite nur zu sehen. Ändern über die Oberfläche hieße die Datei schreiben, neu anmelden und Berechtigungen neu anfragen; das lohnt sich erst mit mehreren Konten.
 - Abweichung: Eine unlesbare `settings.json` wird als `settings.json.bak` beiseitegelegt statt überschrieben; die App startet dann mit Vorgaben und meldet das auf der Seite.
 - [ ] In der Tauri-App prüfen: `settings.json` entsteht beim ersten Start mit den Werten aus dem `localStorage` von WebKitGTK, Abrufabstand wirkt (Log), Design hell/dunkel unter GNOME und KDE
+- [x] Schritt 7 Benachrichtigungen (16.12.2026): Modul `src-tauri/src/notify/` (was gemeldet wird) und `commands/notifications.rs` (ob und wohin). Neue Mails: Der Abgleich des Posteingangs merkt sich neu eingefügte Mails (`sync_messages_tracking_new`, leer bei Vollabgleich), gemeldet werden die noch ungelesenen, nur ohne Fensterfokus, bis drei einzeln, ab vier als Sammelmeldung. Erinnerungen: Takt alle 30 s über `reminder_candidates`, Tabelle `reminder_notified` (Migration 0009, Beginn im Schlüssel), verpasste der letzten 15 Minuten nachgeholt, ganztägige ab Mitternacht Ortszeit (`jiff`). Klick führt über das Ereignis `notification-opened` zur Mail (samt „gelesen beim Öffnen“), zum Posteingang oder zum Termin an seinem Tag. `tauri-plugin-single-instance`; Einstellung „Bei geschlossenem Fenster weiterlaufen“ und Kommando `quit`. Tests in Rust und Angular, Demo-Modus
+- Abweichung: Kein Plugin notification und kein `notify-rust`. Das Plugin kennt unter Linux keine Klicks; `notify-rust` 4.19 bringt zbus 6 als zweite Version mit, öffnet je Meldung eine Verbindung und ruft intern `unwrap()` auf, was mit `panic = "abort"` die App beenden könnte. Stattdessen spricht `notify/desktop.rs` den Dienst mit dem vorhandenen zbus 5 an: eine Verbindung, Fähigkeiten `actions` und `body-markup` werden abgefragt, Signale `ActionInvoked`, `NotificationClosed` und `ActivationToken`.
+- Abweichung: Erinnerungen werden erst als gemeldet vermerkt, dann angezeigt. Scheitert die Anzeige, fehlt eine Erinnerung, statt alle 30 Sekunden zu wiederholen.
+- Abweichung: Ein Klick auf eine Erinnerung lässt ein offenes Terminformular offen (nichts Eingegebenes geht verloren); ein Mail-Entwurf schließt sich wie beim Klick in die Liste und bleibt gespeichert.
+- [ ] Unter GNOME und KDE (Wayland) prüfen: Erscheinen die Meldungen mit Symbol und Zuordnung zur App (`desktop-entry` „Daylane“ passt zur `.desktop`-Datei der Pakete?), führt ein Klick zur Mail bzw. zum Termin, holt das Aktivierungstoken das Fenster wirklich nach vorn (`gtk_window_set_startup_id` vor `present`), Sammelmeldung bei vier Mails, Erinnerung nach Ruhezustand nachgeholt
+- [ ] Unter GNOME und KDE prüfen: Zweiter Start holt das versteckte Fenster nach vorn (ohne Token zeigt GNOME eventuell nur „Daylane ist bereit“), Schließen mit und ohne „Weiterlaufen“, „Daylane beenden“
 
 **Regeln für die Umsetzung**
 
@@ -212,5 +219,5 @@ Vorab: Der Rest von Phase 3 ist erledigt (Stand oben), bis auf Erinnerungen und 
 - [ ] `People.Read` (und eventuell `User.ReadBasic.All`) mit in den Antrag an die IT aufnehmen. Empfehlung: `People.Read` ja, im Code optional halten. (Im Code optional seit 13.12.2026: Schalter `people` in `config.json`.)
 - [x] `tauri-specta` aus dem Stack gestrichen (12.12.2026): Die Typen zwischen Rust und TypeScript werden weiter von Hand gepflegt.
 - [x] Phase 3 mit dem Schreiben von Terminen und der allgemeinen Outbox vor Phase 4 abschließen (erledigt am 11.12.2026).
-- [ ] Spike: Öffnet ein Klick auf eine Benachrichtigung unter GNOME und KDE die Mail (Plugin oder `notify-rust` mit Actions)?
-- [ ] Weiterlaufen bei geschlossenem Fenster: Tray-Symbol (unter GNOME nur mit Erweiterung) oder Rückkehr über einen zweiten Start.
+- [x] Spike Klick auf Benachrichtigungen (16.12.2026): weder Plugin noch `notify-rust`, sondern eigene Anbindung an `org.freedesktop.Notifications` mit zbus 5 und der Aktion `default` (siehe Stand Schritt 7). Der Test unter GNOME und KDE steht noch aus.
+- [x] Weiterlaufen bei geschlossenem Fenster (16.12.2026): Rückkehr über einen zweiten Start oder einen Klick auf eine Meldung, ohne Tray-Symbol; abschaltbar und standardmäßig aus. Ein Tray-Symbol kann später dazukommen.

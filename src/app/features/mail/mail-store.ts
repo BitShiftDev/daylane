@@ -383,6 +383,27 @@ export class MailStore {
     this.selectedKey.set(key);
   }
 
+  /**
+   * Öffnet eine Mail aus einer Benachrichtigung: beendet die Suche, wählt
+   * ihren Ordner und ihre Zeile (in Konversationen die ihrer Konversation)
+   * und liest die Liste neu, damit die gerade abgeglichene Mail darin steht.
+   */
+  openMessage(folderId: string, messageId: string, conversationId: string | null): void {
+    this.compose.close();
+    this.openFolder(folderId);
+    const key = this.threaded() ? (conversationId ?? `#${messageId}`) : messageId;
+    // Erst die geänderte Quelle auswerten lassen; sonst höbe sie die Wahl gleich wieder auf.
+    this.selectedKey();
+    this.selectedKey.set(key);
+  }
+
+  /** Zeigt einen Ordner aus einer Sammelmeldung, ohne Suche und neu gelesen. */
+  openFolder(folderId: string): void {
+    this.clearSearch();
+    this.selectedFolderId.set(folderId);
+    this.refresh();
+  }
+
   /** Sucht nach kurzer Pause; ein leerer Begriff beendet die Suche sofort. */
   search(text: string): void {
     this.searchInput.set(text);

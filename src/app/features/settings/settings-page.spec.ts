@@ -84,6 +84,17 @@ describe("SettingsPage", () => {
     expect(saved.notifications.reminders).toBe(false);
   });
 
+  it("läuft auf Wunsch bei geschlossenem Fenster weiter und lässt sich beenden", async () => {
+    commands.returns("quit", null);
+    await renderPage();
+
+    (screen.getByLabelText(/Bei geschlossenem Fenster weiterlaufen/) as HTMLInputElement).click();
+    await vi.waitFor(() => expect(commands.savedSettings()?.background.keepRunning).toBe(true));
+
+    screen.getByRole("button", { name: "Daylane beenden" }).click();
+    await vi.waitFor(() => expect(commands.count("quit")).toBe(1));
+  });
+
   it("meldet sich erst nach Rückfrage ab", async () => {
     await renderPage();
     await screen.findByText(ACCOUNT.displayName!);

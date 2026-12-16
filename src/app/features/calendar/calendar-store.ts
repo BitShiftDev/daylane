@@ -256,6 +256,28 @@ export class CalendarStore {
     this.actionErrorState.set(null);
   }
 
+  private readonly focusState = signal<string | null>(null);
+  /**
+   * Tag, zu dem die Ansicht springen soll, wie FullCalendar ihn versteht
+   * (`YYYY-MM-DD` oder UTC-Zeit); die Ansicht holt ihn mit `focusReached` ab.
+   */
+  readonly focusDate = this.focusState.asReadonly();
+
+  /**
+   * Öffnet einen Termin aus einer Erinnerung: Die Ansicht springt zu seinem
+   * Tag, und der Termin ist gewählt. Ein offenes Formular bleibt offen, damit
+   * nichts Eingegebenes verloren geht.
+   */
+  openEvent(eventId: string, start: string, allDay: boolean): void {
+    this.select(eventId);
+    // Ganztägige beginnen um Mitternacht in UTC; der Tag zählt, nicht die Uhrzeit.
+    this.focusState.set(allDay ? start.slice(0, 10) : start);
+  }
+
+  focusReached(): void {
+    this.focusState.set(null);
+  }
+
   /** Öffnet das Formular für einen neuen Termin im Zeitraum `[start, end)`. */
   startCreate(start: Date, end: Date, allDay: boolean): void {
     this.select(null);

@@ -317,8 +317,8 @@ Organisator.
   „Erneut versuchen“ und „Verwerfen“, und spätere Änderungen am selben Termin
   warten. Verwerfen gleicht den Kalender danach vollständig neu ab.
 - Nur Kalender mit Schreibrecht nehmen neue Termine; Termine anderer lassen
-  sich nur beantworten. Erinnerungen werden gespeichert, aber noch nicht
-  gemeldet (Phase 4).
+  sich nur beantworten. An Erinnerungen meldet sich Daylane mit einer
+  Benachrichtigung (siehe „Benachrichtigungen“).
 
 Abgeglichen wird ein fester Zeitraum: vom Ersten des Monats drei Monate
 zurück bis zum Ende der nächsten zwölf Monate (`src-tauri/src/sync/calendar.rs`).
@@ -425,8 +425,8 @@ damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
 | Allgemein | Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte), Design (wie im System, hell, dunkel) |
 | Mail | Nach Konversationen gruppieren, ungelesene Mails beim Öffnen als gelesen markieren |
 | Kalender | Erster Tag der Woche, ab wann Tag und Woche gezeigt werden, Erinnerung neuer Termine und ganztägiger Termine |
-| Benachrichtigungen | Neue Mails, Erinnerungen (gespeichert, wirken mit den Benachrichtigungen) |
-| Hintergrund | Abstand der Abrufe, eine Minute bis eine Stunde |
+| Benachrichtigungen | Neue Mails, Erinnerungen an Termine |
+| Hintergrund | Abstand der Abrufe (eine Minute bis eine Stunde), bei geschlossenem Fenster weiterlaufen, Daylane beenden |
 
 Daneben stehen in der Datei, was die Oberfläche sich merkt: zuletzt
 genutzter Bereich, Ansicht des Kalenders und ausgeblendete Kalender.
@@ -443,6 +443,38 @@ genutzter Bereich, Ansicht des Kalenders und ausgeblendete Kalender.
   neuen Abstand von vorn.
 - Client-ID, Tenant und `people` bleiben in `config.json` (siehe
   „Anmeldung einrichten“); die Seite zeigt sie nur an.
+
+## Benachrichtigungen
+
+Meldungen zeigt der Rust-Kern direkt über `org.freedesktop.Notifications` auf
+dem Sitzungsbus (`src-tauri/src/notify/`), ohne Notification-Plugin: Nur so
+kommt ein Klick auf die Meldung zurück. Ein Klick holt das Fenster nach vorn
+und öffnet die Mail, den Posteingang oder den Termin. Das Aktivierungstoken des
+Servers geht an GTK, damit Wayland das Fenster nach vorn lässt. Fehlt der
+Dienst, bleiben Meldungen stumm, und die Konsole sagt das einmal.
+
+- **Neue Mails:** Nur Mails, die ein Abgleich neu in den Posteingang
+  eingefügt hat und die dann noch ungelesen sind, nie beim ersten Abgleich
+  oder einem Neuabgleich nach `410`. Nur ohne Fensterfokus (also auch bei
+  verstecktem oder minimiertem Fenster). Bis drei Mails je eine Meldung mit
+  Absender, Betreff und Vorschau, ab vier eine Sammelmeldung („5 neue Mails,
+  von Anna, Ben, Carla und 2 weiteren“). Texte aus Mails werden maskiert,
+  falls der Server Markup kennt.
+- **Erinnerungen:** Ein Takt alle 30 Sekunden sieht in der Datenbank nach
+  Terminen mit fälliger Erinnerung (`start - reminder_minutes`), auch offline.
+  Verpasste der letzten 15 Minuten werden nachgeholt, ältere nicht. Ganztägige
+  Termine zählen ab Mitternacht in der Zeitzone des Systems. Abgesagte und
+  selbst abgelehnte Termine erinnern nicht. Gemeldete stehen in
+  `reminder_notified`, mit dem Beginn im Schlüssel: Ein verschobener Termin
+  erinnert neu. Die Meldung sagt, wann es losgeht („Beginnt in 15 Minuten ·
+  10:00–10:30“) und wo.
+- **Ein Fenster:** Ein zweiter Start (`tauri-plugin-single-instance`) holt nur
+  das laufende Fenster nach vorn.
+- **Weiterlaufen:** Mit „Bei geschlossenem Fenster weiterlaufen“ versteckt
+  Schließen das Fenster nur; Abruf, Meldungen und Erinnerungen laufen weiter.
+  Zurück kommt es über einen zweiten Start oder einen Klick auf eine Meldung,
+  beendet wird über „Daylane beenden“ in den Einstellungen. Ein Symbol im
+  Infobereich gibt es nicht (GNOME zeigt solche nur mit Erweiterung).
 
 ## Suche
 

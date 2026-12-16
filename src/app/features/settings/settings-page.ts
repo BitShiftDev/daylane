@@ -5,7 +5,7 @@ import { Icon } from "../../shared/icons/icon";
 import { SessionStore } from "../account/session-store";
 import { describeReminder } from "../calendar/calendar-format";
 import { REMINDER_OPTIONS, reminderValue } from "../calendar/event-form-model";
-import { Settings, StartArea, Theme } from "./settings-api";
+import { Settings, SettingsApi, StartArea, Theme } from "./settings-api";
 import { SettingsStore } from "./settings-store";
 
 interface Option<T> {
@@ -80,6 +80,7 @@ function withCurrent<T>(options: Option<T>[], current: T, label: (value: T) => s
 export class SettingsPage {
   protected readonly store = inject(SettingsStore);
   protected readonly session = inject(SessionStore);
+  private readonly api = inject(SettingsApi);
 
   protected readonly describeError = describeError;
   protected readonly sections = SECTIONS;
@@ -156,6 +157,14 @@ export class SettingsPage {
     if (Number.isInteger(secs)) {
       this.store.update("background", { syncIntervalSecs: secs });
     }
+  }
+
+  protected setKeepRunning(keepRunning: boolean): void {
+    this.store.update("background", { keepRunning });
+  }
+
+  protected quit(): void {
+    void this.api.quit();
   }
 
   protected async signOut(): Promise<void> {

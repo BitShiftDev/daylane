@@ -465,6 +465,51 @@ pub async fn message_ids_in_folder(
     Ok(ids.into_iter().collect())
 }
 
+/// Gibt es die Mail lokal schon, gleich in welchem Ordner?
+pub async fn message_exists(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message_id: &str,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar::<_, i64>("SELECT 1 FROM message WHERE account_id = ? AND id = ?")
+        .bind(account_id)
+        .bind(message_id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map(|found| found.is_some())
+}
+
+/// Die Mails unter `ids`, die noch ungelesen im Ordner liegen und keine
+/// Entwürfe sind, neueste zuerst. Für Benachrichtigungen über neue Mails.
+pub async fn unread_messages_in_folder(
+    db: &Db,
+    account_id: &str,
+    folder_id: &str,
+    ids: &[String],
+) -> sqlx::Result<Vec<Message>> {
+    let mut found = Vec::new();
+    // SQLite kennt keine Listen als Parameter; die Mengen sind klein.
+    for id in ids {
+        let row = sqlx::query(concat!(
+            "SELECT ",
+            message_columns!(),
+            " FROM message
+             WHERE account_id = ? AND folder_id = ? AND id = ?
+               AND is_read = 0 AND COALESCE(is_draft, 0) = 0"
+        ))
+        .bind(account_id)
+        .bind(folder_id)
+        .bind(id)
+        .fetch_optional(db)
+        .await?;
+        if let Some(row) = row {
+            found.push(message_from_row(&row)?);
+        }
+    }
+    found.sort_by(|a, b| b.received_at.cmp(&a.received_at));
+    Ok(found)
+}
+
 /// Mails eines Ordners, neueste zuerst.
 pub async fn list_messages(
     db: &Db,

@@ -240,6 +240,9 @@ export class DemoBackend {
         return this.settings.state();
       case "update_settings":
         return this.settings.update(args["settings"] as Settings);
+      case "quit":
+        // Im Browser gibt es nichts zu beenden.
+        return null;
       default:
         throw new Error(`Demo kennt das Kommando ${cmd} nicht`);
     }

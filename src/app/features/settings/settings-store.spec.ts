@@ -60,7 +60,7 @@ describe("SettingsStore", () => {
       (args) =>
         new Promise<Settings>((resolve) => {
           const sent = args["settings"] as Settings;
-          answers.push(() => resolve({ ...sent, background: { syncIntervalSecs: 60 } }));
+          answers.push(() => resolve({ ...sent, background: { ...sent.background, syncIntervalSecs: 60 } }));
         }),
     );
     const store = TestBed.inject(SettingsStore);

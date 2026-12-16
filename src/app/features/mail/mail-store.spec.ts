@@ -165,6 +165,53 @@ describe("MailStore", () => {
     expect(store.selectedKey()).toBeNull();
   });
 
+  describe("aus einer Benachrichtigung", () => {
+    it("öffnet die Konversation der Mail im Posteingang und beendet die Suche", async () => {
+      signedIn().returns("sync_folder", 0).returns("search_messages", []).returns("drafts", []);
+      const store = await createStore();
+      await store.selectFolder("archive-id");
+      store.search("Zahlen");
+      await vi.waitFor(() => expect(store.searching()).toBe(true));
+      const reads = commands.count("folder_conversations");
+
+      store.openMessage("inbox-id", "msg-1", "conv-1");
+      await settle();
+
+      expect(store.searching()).toBe(false);
+      expect(store.searchText()).toBe("");
+      expect(store.selectedFolderId()).toBe("inbox-id");
+      expect(store.selectedKey()).toBe("conv-1");
+      expect(store.selectedEntry()?.latest.id).toBe("msg-1");
+      expect(commands.count("folder_conversations")).toBeGreaterThan(reads);
+    });
+
+    it("wählt ungruppiert die Mail selbst, ohne Konversation ihren eigenen Schlüssel", async () => {
+      signedIn();
+      const store = await createStore();
+      store.openMessage("inbox-id", "msg-1", null);
+      expect(store.selectedKey()).toBe("#msg-1");
+
+      TestBed.inject(SettingsStore).update("mail", { threaded: false });
+      store.openMessage("inbox-id", "msg-1", "conv-1");
+      await settle();
+      expect(store.selectedKey()).toBe("msg-1");
+      expect(store.selectedEntry()?.latest.id).toBe("msg-1");
+    });
+
+    it("zeigt nach einer Sammelmeldung den Ordner ohne Auswahl", async () => {
+      signedIn().returns("sync_folder", 0);
+      const store = await createStore();
+      await store.selectFolder("archive-id");
+      store.selectEntry("conv-1");
+
+      store.openFolder("inbox-id");
+      await settle();
+
+      expect(store.selectedFolderId()).toBe("inbox-id");
+      expect(store.selectedKey()).toBeNull();
+    });
+  });
+
   it("ruft beim Abrufen Ordner, Posteingang, Gesendete und den gewählten Ordner ab", async () => {
     signedIn()
       .returns("sync_folder", 0)
