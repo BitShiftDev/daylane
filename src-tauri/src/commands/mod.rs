@@ -333,6 +333,22 @@ pub struct SyncSummary {
     messages_changed: usize,
 }
 
+/// Ergebnis von `sync_mail_now`: was die Oberfläche erfährt, und welche Mails
+/// neu im Posteingang liegen (für Benachrichtigungen).
+struct MailSync {
+    summary: SyncSummary,
+    /// Posteingang und die Mails, die dieser Abgleich neu angelegt hat.
+    new_in_inbox: Option<(String, Vec<String>)>,
+}
+
+impl MailSync {
+    async fn notify(&self, app: &AppHandle) {
+        if let Some((inbox_id, ids)) = &self.new_in_inbox {
+            notify_new_mail(app, inbox_id, ids).await;
+        }
+    }
+}
+
 impl AppState {
     fn graph(&self, session: &Arc<KeyringSession>) -> GraphClient<Arc<KeyringSession>> {
         GraphClient::new(
@@ -347,7 +363,7 @@ impl AppState {
     /// Gleicht die Ordnerliste, den Posteingang und die gesendeten Elemente ab.
     /// Die Rollen der Standardordner werden nur neu erfragt, wenn sich Ordner geändert haben
     /// oder noch kein Posteingang bekannt ist.
-    async fn sync_mail_now(&self) -> CommandResult<SyncSummary> {
+    async fn sync_mail_now(&self) -> CommandResult<MailSync> {
         let _sync = self.sync_lock.lock().await;
         let session = self.session().await?;
         let account_id = session.account_id().to_owned();
@@ -363,14 +379,24 @@ impl AppState {
         // Ohne Gesendete fehlten in Konversationen die eigenen Antworten.
         let sent_id = db::well_known_folder(&self.db, &account_id, SENT_ITEMS).await?;
         let mut messages_changed = 0;
-        for folder_id in [inbox_id, sent_id].into_iter().flatten() {
-            let report = sync::sync_messages(&self.db, &graph, &account_id, &folder_id).await?;
+        let mut new_in_inbox = None;
+        if let Some(inbox_id) = inbox_id {
+            let (report, inserted) =
+                sync::sync_messages_tracking_new(&self.db, &graph, &account_id, &inbox_id).await?;
+            messages_changed += report.upserted + report.removed;
+            new_in_inbox = Some((inbox_id, inserted));
+        }
+        if let Some(sent_id) = sent_id {
+            let report = sync::sync_messages(&self.db, &graph, &account_id, &sent_id).await?;
             messages_changed += report.upserted + report.removed;
         }
 
-        Ok(SyncSummary {
-            folders_changed,
-            messages_changed,
+        Ok(MailSync {
+            summary: SyncSummary {
+                folders_changed,
+                messages_changed,
+            },
+            new_in_inbox,
         })
     }
 
@@ -416,9 +442,10 @@ pub const MAIL_SYNC_FAILED_EVENT: &str = "mail-sync-failed";
 /// lädt danach im Hintergrund die Texte der neuesten Mails.
 #[tauri::command]
 pub async fn sync_mail(app: AppHandle, state: State<'_, AppState>) -> CommandResult<SyncSummary> {
-    let summary = state.sync_mail_now().await?;
+    let sync = state.sync_mail_now().await?;
+    sync.notify(&app).await;
     spawn_prefetch(app);
-    Ok(summary)
+    Ok(sync.summary)
 }
 
 fn spawn_prefetch(app: AppHandle) {
@@ -451,9 +478,10 @@ pub async fn auto_sync(app: AppHandle) {
         let changed = process_pending_changes(&app).await;
         // Schlägt das Senden fehl, gibt es kein Fenster mehr; der Abgleich zählt trotzdem.
         let _ = match state.sync_mail_now().await {
-            Ok(summary) => {
+            Ok(sync) => {
+                sync.notify(&app).await;
                 spawn_prefetch(app.clone());
-                app.emit(MAIL_SYNCED_EVENT, summary)
+                app.emit(MAIL_SYNCED_EVENT, sync.summary)
             }
             // Zwischen Prüfung und Abruf abgemeldet: nichts zu melden.
             Err(e) if e.kind == ErrorKind::SignedOut => continue,
@@ -659,6 +687,7 @@ mod calendar;
 mod contacts;
 mod drafts;
 mod mail_actions;
+mod notifications;
 mod recipients;
 mod search;
 mod settings;
@@ -668,6 +697,7 @@ pub use calendar::*;
 pub use contacts::*;
 pub use drafts::*;
 pub use mail_actions::*;
+pub use notifications::*;
 pub use recipients::*;
 pub use search::*;
 pub use settings::*;

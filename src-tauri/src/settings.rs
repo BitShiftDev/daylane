@@ -3,8 +3,8 @@
 //!
 //! Anders als die Datenbank überlebt die Datei das Abmelden. Die Oberfläche
 //! liest und schreibt sie über die Kommandos in `commands/settings.rs`; der
-//! Rust-Kern liest daraus, was er selbst braucht (Abstand der Abrufe, später
-//! Benachrichtigungen).
+//! Rust-Kern liest daraus, was er selbst braucht (Abstand der Abrufe,
+//! Benachrichtigungen, Weiterlaufen bei geschlossenem Fenster).
 //!
 //! Fehlende Felder bekommen ihre Vorgabe, unbekannte werden ignoriert, und
 //! unsinnige Werte rückt `normalize` zurecht. Ist die Datei gar nicht lesbar,
@@ -157,12 +157,16 @@ impl Default for NotificationSettings {
 pub struct BackgroundSettings {
     /// Abstand der Abrufe im Hintergrund in Sekunden.
     pub sync_interval_secs: u32,
+    /// Schließen versteckt das Fenster nur; Abruf, Benachrichtigungen und
+    /// Erinnerungen laufen weiter. Ein zweiter Start holt das Fenster zurück.
+    pub keep_running: bool,
 }
 
 impl Default for BackgroundSettings {
     fn default() -> Self {
         Self {
             sync_interval_secs: DEFAULT_SYNC_INTERVAL_SECS,
+            keep_running: false,
         }
     }
 }
@@ -346,11 +350,13 @@ mod tests {
         settings.calendar.default_reminder = None;
         settings.notifications.new_mail = false;
         settings.background.sync_interval_secs = 300;
+        settings.background.keep_running = true;
         save(&path, &settings).unwrap();
 
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains(r#""startArea": "calendar""#), "{text}");
         assert!(text.contains(r#""syncIntervalSecs": 300"#), "{text}");
+        assert!(text.contains(r#""keepRunning": true"#), "{text}");
         assert!(text.contains(r#""defaultReminder": null"#), "{text}");
 
         let loaded = load(&path);

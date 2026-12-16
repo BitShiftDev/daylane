@@ -94,15 +94,40 @@ pub async fn sync_messages<P: Provider>(
     account_id: &str,
     folder_id: &str,
 ) -> Result<SyncReport, SyncError> {
-    run(
-        db,
-        &Messages {
-            provider,
-            account_id,
-            folder_id,
-        },
+    Ok(
+        sync_messages_tracking_new(db, provider, account_id, folder_id)
+            .await?
+            .0,
     )
-    .await
+}
+
+/// Wie `sync_messages`, liefert dazu die IDs der Mails, die dieser Lauf neu
+/// angelegt hat, in der Reihenfolge des Anbieters. Ein Vollabgleich (erster
+/// Lauf oder Neuabgleich) liefert keine: Dann ist alles „neu“, aber nichts
+/// davon eine neue Mail. Bricht der Lauf ab, gehen die IDs der schon
+/// gespeicherten Seiten verloren; der nächste Lauf kennt die Mails dann.
+pub async fn sync_messages_tracking_new<P: Provider>(
+    db: &Db,
+    provider: &P,
+    account_id: &str,
+    folder_id: &str,
+) -> Result<(SyncReport, Vec<String>), SyncError> {
+    let target = Messages {
+        provider,
+        account_id,
+        folder_id,
+        inserted: std::sync::Mutex::new(Vec::new()),
+    };
+    let report = run(db, &target).await?;
+    let inserted = if report.full {
+        Vec::new()
+    } else {
+        target
+            .inserted
+            .into_inner()
+            .expect("Sperre nicht vergiftet")
+    };
+    Ok((report, inserted))
 }
 
 /// Standardordner, deren Rolle die Oberfläche kennt (Symbol, Reihenfolge).
@@ -241,6 +266,8 @@ struct Messages<'a, P> {
     provider: &'a P,
     account_id: &'a str,
     folder_id: &'a str,
+    /// Mails, die es lokal vorher nicht gab.
+    inserted: std::sync::Mutex<Vec<String>>,
 }
 
 impl<P: Provider> Target for Messages<'_, P> {
@@ -260,7 +287,15 @@ impl<P: Provider> Target for Messages<'_, P> {
     }
     /// Eigene Änderungen, die noch ausstehen, überschreibt der Abgleich nicht.
     async fn upsert(&self, conn: &mut SqliteConnection, item: &Message) -> sqlx::Result<()> {
-        db::upsert_synced_message(conn, self.account_id, item).await
+        let known = db::message_exists(conn, self.account_id, &item.id).await?;
+        db::upsert_synced_message(conn, self.account_id, item).await?;
+        if !known {
+            self.inserted
+                .lock()
+                .expect("Sperre nicht vergiftet")
+                .push(item.id.clone());
+        }
+        Ok(())
     }
     async fn remove(&self, conn: &mut SqliteConnection, id: &str) -> sqlx::Result<()> {
         db::delete_synced_message_in_folder(conn, self.account_id, self.folder_id, id).await

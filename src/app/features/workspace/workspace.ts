@@ -5,6 +5,7 @@ import { CalendarShell } from "../calendar/calendar-shell";
 import { ContactsShell } from "../contacts/contacts-shell";
 import { MailShell } from "../mail/mail-shell";
 import { SettingsPage } from "../settings/settings-page";
+import { NotificationRouter } from "./notification-router";
 import { Area, WorkspaceStore } from "./workspace-store";
 
 const AREAS: { area: Area; label: string; icon: "mail" | "calendar" | "contacts" | "settings" }[] = [
@@ -98,6 +99,8 @@ const AREAS: { area: Area; label: string; icon: "mail" | "calendar" | "contacts"
 })
 export class Workspace {
   protected readonly workspace = inject(WorkspaceStore);
+  /** Hört ab jetzt auf Klicks auf Meldungen. */
+  private readonly notifications = inject(NotificationRouter);
   protected readonly areas = AREAS;
   protected readonly area = this.workspace.area;
 }

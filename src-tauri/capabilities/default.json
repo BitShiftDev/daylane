@@ -59,6 +59,7 @@
     "allow-suggest-recipients",
     "allow-suggest-people",
     "allow-settings",
-    "allow-update-settings"
+    "allow-update-settings",
+    "allow-quit"
   ]
 }

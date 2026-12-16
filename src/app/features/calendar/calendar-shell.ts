@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, viewChild } from "@angular/core";
+import { Component, OnInit, computed, effect, inject, untracked, viewChild } from "@angular/core";
 import { CalendarOptions, FullCalendarComponent, FullCalendarModule } from "@fullcalendar/angular";
 import dayGridPlugin from "@fullcalendar/angular/daygrid";
 import interactionPlugin from "@fullcalendar/angular/interaction";
@@ -69,6 +69,8 @@ export class CalendarShell implements OnInit {
     locale: deLocale,
     timeZone: "local",
     initialView: this.store.view(),
+    // Aus einer Erinnerung geöffnet: gleich beim Tag des Termins beginnen.
+    initialDate: this.store.focusDate() ?? undefined,
     headerToolbar: false,
     firstDay: this.firstDay,
     height: "100%",
@@ -127,7 +129,25 @@ export class CalendarShell implements OnInit {
     return Boolean(event && calendar?.canEdit && !event.isOrganizer && !event.isCancelled);
   });
 
+  constructor() {
+    // Ist der Kalender schon offen, springt er zum Tag eines Termins aus einer
+    // Erinnerung. Beim Öffnen übernimmt das `initialDate`.
+    effect(() => {
+      const date = this.store.focusDate();
+      const api = this.calendar()?.getApi();
+      if (date && api) {
+        untracked(() => {
+          api.gotoDate(date);
+          this.store.focusReached();
+        });
+      }
+    });
+  }
+
   ngOnInit(): void {
+    if (this.store.focusDate()) {
+      this.store.focusReached();
+    }
     if (!this.store.lastSync()) {
       void this.store.syncAll();
     }

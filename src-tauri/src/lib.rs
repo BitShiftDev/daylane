@@ -4,6 +4,7 @@ pub mod commands;
 pub mod db;
 pub mod graph;
 pub mod model;
+pub mod notify;
 pub mod settings;
 pub mod sync;
 pub mod text;
@@ -13,6 +14,10 @@ use tauri::Manager;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Als Erstes: Ein zweiter Start holt nur das laufende Fenster nach vorn.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            commands::show_main_window(app, None);
+        }))
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
@@ -29,10 +34,13 @@ pub fn run() {
                 Ok::<_, Box<dyn std::error::Error>>(commands::AppState::load(db, config_dir).await?)
             })?;
             app.manage(state);
+            app.manage(commands::notifier(app.handle()));
             tauri::async_runtime::spawn(commands::backfill_search(app.handle().clone()));
             tauri::async_runtime::spawn(commands::auto_sync(app.handle().clone()));
+            tauri::async_runtime::spawn(commands::remind(app.handle().clone()));
             Ok(())
         })
+        .on_window_event(commands::on_window_event)
         .invoke_handler(tauri::generate_handler![
             commands::auth_status,
             commands::sign_in,
@@ -89,6 +97,7 @@ pub fn run() {
             commands::suggest_people,
             commands::settings,
             commands::update_settings,
+            commands::quit,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -1,0 +1,79 @@
+import { DestroyRef, Injector, Service, effect, inject, untracked } from "@angular/core";
+import { listen } from "@tauri-apps/api/event";
+
+import { CalendarStore } from "../calendar/calendar-store";
+import { MailActionsStore } from "../mail/mail-actions-store";
+import { MailStore } from "../mail/mail-store";
+import { WorkspaceStore } from "./workspace-store";
+
+/** Ein Klick auf eine Meldung; Spiegel von `NOTIFICATION_OPENED_EVENT` in `commands/notifications.rs`. */
+export const NOTIFICATION_OPENED_EVENT = "notification-opened";
+
+/** Wohin eine Meldung führt; Spiegel von `notify::Target`. */
+export type NotificationTarget =
+  | { kind: "message"; folderId: string; messageId: string; conversationId: string | null }
+  | { kind: "folder"; folderId: string }
+  | { kind: "event"; eventId: string; start: string; allDay: boolean };
+
+/**
+ * Führt nach einem Klick auf eine Meldung zur Mail, zum Ordner oder zum
+ * Termin. Das Fenster holt der Rust-Kern schon nach vorn.
+ */
+@Service()
+export class NotificationRouter {
+  private readonly workspace = inject(WorkspaceStore);
+  private readonly mail = inject(MailStore);
+  private readonly actions = inject(MailActionsStore);
+  /** Den Kalender erst bei Bedarf, damit der Start ihn nicht mitlädt. */
+  private readonly injector = inject(Injector);
+
+  constructor() {
+    const listener = listen<NotificationTarget>(NOTIFICATION_OPENED_EVENT, (event) =>
+      this.open(event.payload),
+    );
+    inject(DestroyRef).onDestroy(() => {
+      void listener.then((unlisten) => unlisten()).catch(() => undefined);
+    });
+  }
+
+  open(target: NotificationTarget): void {
+    switch (target.kind) {
+      case "message":
+        this.workspace.select("mail");
+        this.mail.openMessage(target.folderId, target.messageId, target.conversationId);
+        this.openWhenListed();
+        break;
+      case "folder":
+        this.workspace.select("mail");
+        this.mail.openFolder(target.folderId);
+        break;
+      case "event":
+        this.injector.get(CalendarStore).openEvent(target.eventId, target.start, target.allDay);
+        this.workspace.select("calendar");
+        break;
+    }
+  }
+
+  /**
+   * Öffnet die gewählte Zeile wie ein Klick in die Liste (also auch „gelesen
+   * beim Öffnen“), sobald die Liste des Ordners sie enthält. Wählt jemand
+   * vorher etwas anderes, bleibt es dabei.
+   */
+  private openWhenListed(): void {
+    const key = this.mail.selectedKey();
+    if (!key) {
+      return;
+    }
+    const watcher = effect(
+      () => {
+        if (this.mail.selectedKey() !== key) {
+          watcher.destroy();
+        } else if (this.mail.selectedEntry()) {
+          untracked(() => this.actions.open(key));
+          watcher.destroy();
+        }
+      },
+      { injector: this.injector },
+    );
+  }
+}

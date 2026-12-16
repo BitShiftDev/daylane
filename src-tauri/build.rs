@@ -1,4 +1,13 @@
 fn main() {
+    // Linux und andere freie Unix-Desktops: Benachrichtigungen über D-Bus
+    // (`notify/desktop.rs`), passend zu den Abhängigkeiten in `Cargo.toml`.
+    println!("cargo::rustc-check-cfg=cfg(desktop_notifications)");
+    let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let unix = std::env::var_os("CARGO_CFG_UNIX").is_some();
+    if unix && !matches!(os.as_str(), "macos" | "ios" | "android") {
+        println!("cargo::rustc-cfg=desktop_notifications");
+    }
+
     // Eigene Kommandos bekommen Berechtigungen (`allow-<kommando>`), damit die
     // Capabilities festlegen können, welche die Oberfläche aufrufen darf.
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
@@ -58,6 +67,7 @@ fn main() {
             "suggest_people",
             "settings",
             "update_settings",
+            "quit",
         ]),
     ))
     .expect("Tauri-Build");

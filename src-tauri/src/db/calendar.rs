@@ -323,6 +323,69 @@ pub async fn get_event(db: &Db, account_id: &str, event_id: &str) -> sqlx::Resul
     row.as_ref().map(event_from_row).transpose()
 }
 
+// ---------- Erinnerungen ----------
+
+/// Termine mit Erinnerung, die in `[start, end)` beginnen und für diesen
+/// Beginn noch nicht gemeldet wurden. Abgesagte und selbst abgelehnte
+/// Termine erinnern nicht. Ob eine Erinnerung fällig ist, entscheidet der
+/// Aufrufer (ganztägige Termine beginnen in Ortszeit).
+pub async fn reminder_candidates(
+    db: &Db,
+    account_id: &str,
+    start: &str,
+    end: &str,
+) -> sqlx::Result<Vec<Event>> {
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        event_columns!(),
+        " FROM event e
+         WHERE account_id = ?1 AND start_at >= ?2 AND start_at < ?3
+           AND is_reminder_on = 1 AND reminder_minutes IS NOT NULL
+           AND COALESCE(is_cancelled, 0) = 0
+           AND COALESCE(response_status, '') <> 'declined'
+           AND NOT EXISTS (
+               SELECT 1 FROM reminder_notified r
+               WHERE r.account_id = e.account_id AND r.event_id = e.id
+                 AND r.start_at = e.start_at)
+         ORDER BY start_at, id"
+    ))
+    .bind(account_id)
+    .bind(start)
+    .bind(end)
+    .fetch_all(db)
+    .await?;
+    rows.iter().map(event_from_row).collect()
+}
+
+/// Merkt sich, dass die Erinnerung des Termins mit diesem Beginn gemeldet ist.
+pub async fn mark_reminder_notified(
+    db: &Db,
+    account_id: &str,
+    event_id: &str,
+    start: &str,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO reminder_notified (account_id, event_id, start_at) VALUES (?, ?, ?)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(account_id)
+    .bind(event_id)
+    .bind(start)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Vergisst gemeldete Erinnerungen an Termine, die vor `before` begannen.
+pub async fn prune_reminder_notified(db: &Db, account_id: &str, before: &str) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM reminder_notified WHERE account_id = ? AND start_at < ?")
+        .bind(account_id)
+        .bind(before)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// Löscht einen Termin, gleich in welchem Kalender.
 pub async fn delete_event(
     conn: &mut SqliteConnection,
@@ -475,6 +538,86 @@ mod tests {
             end: Some(end.into()),
             ..Event::default()
         }
+    }
+
+    #[tokio::test]
+    async fn reminder_candidates_skip_cancelled_declined_and_notified() {
+        let db = setup().await;
+        let mut conn = db.acquire().await.unwrap();
+        let with_reminder = |id: &str, start: &str| Event {
+            is_reminder_on: Some(true),
+            reminder_minutes: Some(15),
+            ..event(id, start, start)
+        };
+        let events = [
+            with_reminder("due", "2026-12-17T09:00:00Z"),
+            Event {
+                is_reminder_on: Some(false),
+                ..with_reminder("off", "2026-12-17T09:00:00Z")
+            },
+            Event {
+                reminder_minutes: None,
+                ..with_reminder("no-minutes", "2026-12-17T09:00:00Z")
+            },
+            Event {
+                is_cancelled: Some(true),
+                ..with_reminder("cancelled", "2026-12-17T09:00:00Z")
+            },
+            Event {
+                response_status: Some("declined".into()),
+                ..with_reminder("declined", "2026-12-17T09:00:00Z")
+            },
+            with_reminder("notified", "2026-12-17T09:00:00Z"),
+            with_reminder("later", "2026-12-18T09:00:00Z"),
+        ];
+        for e in &events {
+            upsert_event(&mut conn, ACCOUNT, e).await.unwrap();
+        }
+        drop(conn);
+        mark_reminder_notified(&db, ACCOUNT, "notified", "2026-12-17T09:00:00Z")
+            .await
+            .unwrap();
+        // Doppelt merken schadet nicht.
+        mark_reminder_notified(&db, ACCOUNT, "notified", "2026-12-17T09:00:00Z")
+            .await
+            .unwrap();
+
+        let ids = |found: Vec<Event>| found.into_iter().map(|e| e.id).collect::<Vec<_>>();
+        let found =
+            reminder_candidates(&db, ACCOUNT, "2026-12-17T00:00:00Z", "2026-12-18T00:00:00Z")
+                .await
+                .unwrap();
+        assert_eq!(ids(found), ["due"]);
+
+        // Verschoben: Der neue Beginn meldet sich wieder.
+        let mut conn = db.acquire().await.unwrap();
+        upsert_event(
+            &mut conn,
+            ACCOUNT,
+            &with_reminder("notified", "2026-12-17T10:00:00Z"),
+        )
+        .await
+        .unwrap();
+        drop(conn);
+        let found =
+            reminder_candidates(&db, ACCOUNT, "2026-12-17T00:00:00Z", "2026-12-18T00:00:00Z")
+                .await
+                .unwrap();
+        assert_eq!(ids(found), ["due", "notified"]);
+
+        // Alte Einträge werden vergessen, neuere bleiben.
+        mark_reminder_notified(&db, ACCOUNT, "due", "2026-12-17T09:00:00Z")
+            .await
+            .unwrap();
+        prune_reminder_notified(&db, ACCOUNT, "2026-12-17T09:30:00Z")
+            .await
+            .unwrap();
+        let left: Vec<String> =
+            sqlx::query_scalar("SELECT event_id FROM reminder_notified ORDER BY event_id")
+                .fetch_all(&db)
+                .await
+                .unwrap();
+        assert!(left.is_empty(), "{left:?}");
     }
 
     #[tokio::test]

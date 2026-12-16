@@ -560,3 +560,77 @@ async fn change_to_a_draft_discards_its_stored_body() {
             .is_some()
     );
 }
+
+#[tokio::test]
+async fn only_incremental_runs_report_new_messages() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    provider.messages(
+        "inbox",
+        [
+            Step::Page(INBOX_INITIAL_1),
+            Step::Page(INBOX_INITIAL_2),
+            Step::Page(INBOX_DELTA_1),
+            Step::Page(INBOX_DELTA_1),
+            Step::Fail(ProviderError::Reset),
+            Step::Page(INBOX_RESYNC),
+        ],
+    );
+
+    // Erster Lauf: alles ist neu angelegt, aber nichts davon eine neue Mail.
+    let (report, inserted) = sync_messages_tracking_new(&db, &provider, ACCOUNT, "inbox")
+        .await
+        .unwrap();
+    assert!(report.full);
+    assert!(inserted.is_empty());
+
+    // Delta: msg-1 geändert, msg-2 entfernt, msg-4 neu.
+    let (report, inserted) = sync_messages_tracking_new(&db, &provider, ACCOUNT, "inbox")
+        .await
+        .unwrap();
+    assert!(!report.full);
+    assert_eq!(inserted, ["msg-4"]);
+
+    // Dasselbe noch einmal: Nichts ist mehr neu.
+    let (_, inserted) = sync_messages_tracking_new(&db, &provider, ACCOUNT, "inbox")
+        .await
+        .unwrap();
+    assert!(inserted.is_empty());
+
+    // Neuabgleich nach `410`: wieder keine neuen Mails.
+    let (report, inserted) = sync_messages_tracking_new(&db, &provider, ACCOUNT, "inbox")
+        .await
+        .unwrap();
+    assert!(report.full);
+    assert!(inserted.is_empty());
+}
+
+#[tokio::test]
+async fn unread_messages_in_folder_skips_read_moved_and_unknown() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    synced_inbox(&db, &provider).await;
+
+    let ids: Vec<String> = ["msg-1", "msg-2", "msg-3", "msg-9"]
+        .map(String::from)
+        .to_vec();
+    let unread = db::unread_messages_in_folder(&db, ACCOUNT, "inbox", &ids)
+        .await
+        .unwrap();
+    let mut found: Vec<&str> = unread.iter().map(|m| m.id.as_str()).collect();
+    found.sort();
+    // msg-2 ist gelesen, msg-9 gibt es nicht.
+    assert_eq!(found, ["msg-1", "msg-3"]);
+    assert!(
+        unread
+            .windows(2)
+            .all(|w| w[0].received_at >= w[1].received_at),
+        "neueste zuerst"
+    );
+    assert!(
+        db::unread_messages_in_folder(&db, ACCOUNT, "archive", &ids)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
