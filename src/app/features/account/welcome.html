@@ -1,0 +1,114 @@
+<app-welcome-hero />
+
+<main class="panel">
+  @let s = status();
+  @if (!s.configured) {
+    <section class="card setup" aria-labelledby="setup-title">
+      <p class="eyebrow">Einrichtung</p>
+      <h2 id="setup-title">Client-ID fehlt</h2>
+      <p class="lead">
+        Daylane braucht die Client-ID einer App-Registrierung in Microsoft
+        Entra. So richtest du sie ein:
+      </p>
+      <ol class="steps">
+        <li>
+          <span class="step-mark">1</span>
+          <div>Client-ID aus der App-Registrierung in Microsoft Entra kopieren.</div>
+        </li>
+        <li>
+          <span class="step-mark">2</span>
+          <div>
+            In diese Datei eintragen:
+            <code class="path">{{ s.configPath }}</code>
+            <pre>{{ configExample }}</pre>
+          </div>
+        </li>
+        <li>
+          <span class="step-mark">3</span>
+          <div>Daylane neu starten.</div>
+        </li>
+      </ol>
+      <p class="note">
+        Alternativ über die Umgebungsvariablen <code>DAYLANE_CLIENT_ID</code>
+        und <code>DAYLANE_TENANT</code>.
+      </p>
+      @if (s.problem) {
+        <p class="note">Grund: {{ s.problem }}</p>
+      }
+    </section>
+  } @else {
+    <section class="card" aria-labelledby="sign-in-title">
+      <p class="eyebrow">Willkommen</p>
+      <h2 id="sign-in-title">Anmelden</h2>
+
+      @if (store.busy() === "signingIn") {
+        <div class="waiting" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <div>
+            <strong>Warte auf Microsoft …</strong>
+            <p>
+              Im Browser hat sich die Anmeldeseite von Microsoft geöffnet. Nach
+              der Anmeldung geht es hier automatisch weiter.
+            </p>
+          </div>
+        </div>
+        <ol class="steps">
+          <li class="done">
+            <span class="step-mark"><dl-icon name="check" [size]="14" /></span>
+            Anmeldeseite im Browser geöffnet
+          </li>
+          <li class="current" aria-current="step">
+            <span class="step-mark">2</span>
+            Bei Microsoft anmelden und Zugriff erlauben
+          </li>
+          <li>
+            <span class="step-mark">3</span>
+            Zurück zu Daylane – das geht von selbst
+          </li>
+        </ol>
+        <button type="button" class="cancel" (click)="store.cancelSignIn()">
+          Abbrechen
+        </button>
+      } @else {
+        <p class="lead">
+          Melde dich mit deinem Microsoft-Konto an, um Mail, Kalender und
+          Kontakte zu laden.
+        </p>
+        <button
+          type="button"
+          class="ms-button"
+          (click)="store.signIn()"
+          [disabled]="s.problem !== null"
+        >
+          <svg viewBox="0 0 21 21" width="20" height="20" aria-hidden="true">
+            <rect x="1" y="1" width="9" height="9" fill="#f25022" />
+            <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+            <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
+            <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
+          </svg>
+          Mit Microsoft anmelden
+        </button>
+        @if (s.problem) {
+          <p class="warning">
+            <dl-icon name="question" [size]="18" />
+            <span>{{ s.problem }}</span>
+          </p>
+        }
+
+        <ul class="assurances">
+          <li>
+            <dl-icon name="globe" [size]="18" />
+            Die Anmeldung läuft in deinem Browser, direkt bei Microsoft.
+          </li>
+          <li>
+            <dl-icon name="lock" [size]="18" />
+            Daylane sieht dein Passwort nie. Zugangsschlüssel liegen im
+            Schlüsselbund deines Systems.
+          </li>
+        </ul>
+      }
+    </section>
+  }
+
+  <p class="footnote">Daylane ist Open Source unter der GPL-3.0.</p>
+</main>

@@ -1,0 +1,25 @@
+import { Component, inject, input } from "@angular/core";
+
+import { Icon } from "../../shared/icons/icon";
+import { AuthStatus } from "./account-api";
+import { SessionStore } from "./session-store";
+import { WelcomeHero } from "./welcome-hero";
+
+/** Startseite ohne Konto: Einrichtung der Client-ID oder Anmeldung. */
+@Component({
+  selector: "app-welcome",
+  imports: [Icon, WelcomeHero],
+  templateUrl: "./welcome.html",
+  styleUrl: "./welcome.css",
+})
+export class Welcome {
+  protected readonly store = inject(SessionStore);
+
+  readonly status = input.required<AuthStatus>();
+
+  protected readonly configExample = JSON.stringify(
+    { clientId: "00000000-0000-0000-0000-000000000000", tenant: "common" },
+    null,
+    2,
+  );
+}

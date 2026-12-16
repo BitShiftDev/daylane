@@ -1,0 +1,157 @@
+/* Bewusst in beiden Farbschemata dunkel: Das ist die Markenfläche. */
+:host {
+  --hero-text: #f4f7fb;
+  --hero-soft: rgb(244 247 251 / 0.68);
+  --brand-teal: #3fd6e4;
+  --brand-yellow: #ffc94d;
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2.5rem;
+  padding: 2.5rem 3rem;
+  overflow: hidden;
+  color: var(--hero-text);
+  background:
+    radial-gradient(120% 80% at 0% 0%, #1b3a5c, transparent 60%),
+    linear-gradient(160deg, #0f1c2e, #0b1320 60%, #111a2b);
+}
+
+.glow {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(80px);
+  pointer-events: none;
+}
+
+.glow-a {
+  width: 24rem;
+  height: 24rem;
+  left: -8rem;
+  bottom: -9rem;
+  background: #1ec8d8;
+  opacity: 0.45;
+}
+
+.glow-b {
+  width: 18rem;
+  height: 18rem;
+  right: -6rem;
+  top: -6rem;
+  background: #ffbe3b;
+  opacity: 0.3;
+}
+
+.brand,
+.pitch,
+.features {
+  position: relative;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.pitch {
+  margin-top: auto;
+}
+
+.claim {
+  margin: 0 0 1rem;
+  max-width: 28rem;
+  font-size: clamp(1.9rem, 3.2vw, 2.7rem);
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+}
+
+.claim span {
+  display: block;
+  background: linear-gradient(90deg, var(--brand-teal), var(--brand-yellow));
+  background-clip: text;
+  color: transparent;
+}
+
+.sub {
+  margin: 0;
+  max-width: 30rem;
+  color: var(--hero-soft);
+  font-size: 1.07rem;
+  line-height: 1.55;
+}
+
+.features {
+  display: grid;
+  gap: 0.7rem;
+  max-width: 30rem;
+  margin: 0 0 auto;
+  padding: 0;
+  list-style: none;
+}
+
+.features li {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid rgb(255 255 255 / 0.08);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.05);
+  backdrop-filter: blur(8px);
+  color: var(--hero-soft);
+}
+
+.features strong {
+  display: block;
+  color: var(--hero-text);
+  font-weight: 600;
+}
+
+.feature-icon {
+  display: grid;
+  place-items: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  flex: none;
+  border-radius: 10px;
+  background: rgb(63 214 228 / 0.14);
+  color: var(--brand-teal);
+}
+
+li:nth-child(2) .feature-icon {
+  background: rgb(255 201 77 / 0.14);
+  color: var(--brand-yellow);
+}
+
+li:nth-child(3) .feature-icon {
+  background: rgb(170 150 255 / 0.16);
+  color: #bcb0ff;
+}
+
+@media (max-width: 860px) {
+  :host {
+    gap: 1rem;
+    padding: 1.5rem;
+  }
+
+  .pitch {
+    margin-top: 0;
+  }
+
+  .claim {
+    font-size: 1.6rem;
+  }
+
+  .features {
+    display: none;
+  }
+}
