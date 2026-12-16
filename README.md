@@ -3,6 +3,16 @@
 Desktop-Client für Linux mit Mail, Kalender und Kontakten eines Microsoft-365-Kontos.
 Gebaut mit Tauri 2 (Rust) und Angular 22.
 
+![Posteingang mit geöffneter Konversation](docs/screenshots/mail.png)
+
+| Kalender mit Einladung | Kontakte |
+| --- | --- |
+| ![Wochenansicht mit geöffneter Einladung](docs/screenshots/calendar.png) | ![Kontaktliste mit den Details eines Kontakts](docs/screenshots/contacts.png) |
+| **Neue Mail mit Adressvorschlägen** | **Dunkles Design** |
+| ![Schreibformular mit Adressvorschlag](docs/screenshots/compose.png) | ![Mail mit Anhängen im dunklen Design](docs/screenshots/mail-dark.png) |
+
+<sub>Alle Bilder stammen aus dem Demo-Modus mit erfundenen Daten.</sub>
+
 ## Entwickeln
 
 ```bash
