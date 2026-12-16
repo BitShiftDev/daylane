@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # Release ruft diesen Workflow vor dem Bauen auf.
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # Auf main jeden Lauf zu Ende bringen, in PRs nur den neuesten.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: 26
+
+jobs:
+  frontend:
+    name: Angular
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Build (production)
+        run: npm run build
+      - name: Build (Demo)
+        run: npx ng build --configuration production,demo --output-path "$RUNNER_TEMP/demo"
+      - name: Typprüfung der Tests
+        run: npm run typecheck
+      - name: Tests
+        run: npm test -- --watch=false
+
+  rust:
+    name: Rust-Kern
+    # Wie im Release: 24.04, damit Cache und Systembibliotheken übereinstimmen.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy, rustfmt
+      # Formatierung braucht weder Systembibliotheken noch Frontend: zuerst und schnell.
+      - name: cargo fmt
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      - name: Linux-Abhängigkeiten
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+          # Nur main schreibt den Cache; PRs lesen ihn. Spart Platz im 10-GB-Kontingent.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      # generate_context! bettet das Frontend ein, daher muss es vorher gebaut sein.
+      - name: Frontend bauen
+        run: npm run build
+      - name: cargo clippy
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+      - name: cargo test
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked

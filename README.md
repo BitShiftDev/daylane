@@ -489,6 +489,28 @@ Angular: Vitest mit jsdom und Angular Testing Library, Testdateien als
 `*.spec.ts` neben dem Quelltext. Die Rust-Kommandos und ihre Ereignisse ersetzt
 `src/app/testing/mock-commands.ts` über `mockIPC` von Tauri.
 `mail-html.spec.ts` enthält die Sammlung bösartiger und kaputter Mails.
+`npm run typecheck` prüft die Typen der Testdateien.
+
+## CI und Releases
+
+`.github/workflows/ci.yml` läuft bei jedem Push auf `main` und in jedem Pull
+Request, in zwei parallelen Jobs auf Ubuntu 24.04:
+
+- Angular: Build (production und Demo), `npm run typecheck`, `npm test`
+- Rust: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`
+  (beide mit `--locked`, `Cargo.lock` muss also aktuell sein)
+
+Ein Release entsteht aus einem Tag:
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+`release.yml` prüft, dass der Tag zur Version in `package.json`,
+`src-tauri/Cargo.toml` und `src-tauri/tauri.conf.json` passt, lässt die CI
+laufen und legt einen Release-Entwurf mit `.deb`, `.rpm` und AppImage an.
+Tags mit Bindestrich (`v0.2.0-beta.1`) werden Vorabversionen. Dependabot
+schlägt wöchentlich Updates für npm und Cargo vor, monatlich für Actions.
 
 ## Aufbau
 
