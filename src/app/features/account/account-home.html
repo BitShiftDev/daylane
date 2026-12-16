@@ -15,51 +15,7 @@
   @if (status.account) {
     <app-workspace />
   } @else {
-    <main class="welcome">
-      <h1>Daylane</h1>
-      @if (!status.configured) {
-        <section class="card">
-          <h2>Client-ID fehlt</h2>
-          <p>
-            Daylane braucht die Client-ID einer App-Registrierung in Microsoft
-            Entra. Trage sie in diese Datei ein und starte Daylane neu:
-          </p>
-          <code class="path">{{ status.configPath }}</code>
-          <pre>{{ configExample }}</pre>
-          <p class="muted">
-            Alternativ über die Umgebungsvariablen <code>DAYLANE_CLIENT_ID</code>
-            und <code>DAYLANE_TENANT</code>.
-          </p>
-          @if (status.problem) {
-            <p class="muted">Grund: {{ status.problem }}</p>
-          }
-        </section>
-      } @else {
-        <section class="card">
-          <h2>Anmelden</h2>
-          @if (store.busy() === "signingIn") {
-            <p>
-              Im Browser hat sich die Anmeldeseite von Microsoft geöffnet. Nach
-              der Anmeldung geht es hier automatisch weiter.
-            </p>
-            <button type="button" (click)="store.cancelSignIn()">Abbrechen</button>
-          } @else {
-            <p>Melde dich mit deinem Microsoft-Konto an.</p>
-            <button
-              type="button"
-              class="primary"
-              (click)="store.signIn()"
-              [disabled]="status.problem !== null"
-            >
-              Mit Microsoft anmelden
-            </button>
-            @if (status.problem) {
-              <p class="muted">{{ status.problem }}</p>
-            }
-          }
-        </section>
-      }
-    </main>
+    <app-welcome [status]="status" />
   }
 } @else if (store.status.error()) {
   <p class="notice error" role="alert">Status konnte nicht gelesen werden.</p>

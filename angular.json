@@ -28,6 +28,11 @@
                 "glob": "**/*",
                 "input": "src/assets",
                 "output": "assets"
+              },
+              {
+                "glob": "128x128@2x.png",
+                "input": "src-tauri/icons",
+                "output": "assets"
               }
             ],
             "styles": [

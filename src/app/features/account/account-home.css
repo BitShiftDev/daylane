@@ -4,49 +4,10 @@
   height: 100%;
 }
 
-app-workspace {
+app-workspace,
+app-welcome {
   flex: 1;
   min-height: 0;
-}
-
-.welcome {
-  width: 100%;
-  max-width: 40rem;
-  margin: 0 auto;
-  padding: 2rem 1.5rem;
-  box-sizing: border-box;
-}
-
-h1 {
-  margin: 0 0 1.5rem;
-  font-size: 1.4rem;
-}
-
-h2 {
-  margin: 0 0 0.75rem;
-  font-size: 1.1rem;
-}
-
-.muted {
-  color: var(--muted);
-}
-
-.card {
-  padding: 1.25rem 1.5rem;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-
-.path {
-  display: block;
-  margin: 0.5rem 0;
-  word-break: break-all;
-}
-
-pre {
-  padding: 0.75rem;
-  background: var(--surface);
-  border-radius: 6px;
 }
 
 .notice {
