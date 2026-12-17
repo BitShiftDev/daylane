@@ -5,6 +5,11 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
+## [0.1.0] – 2026-12-17
+
+Erste Version: Mail, Kalender und Kontakte eines Microsoft-365-Kontos mit
+Offline-Kopie, Outbox, Suche, Benachrichtigungen und Einstellungen.
+
 ### Hinzugefügt
 
 - Lokale Datenbank mit SQLCipher verschlüsselt (AES-256); der Schlüssel liegt
@@ -22,8 +27,5 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
   `docs/funktionen.md`, Projektplan und Mockup nach `docs/planung/`
 - Alle GitHub Actions auf Commit-SHA gepinnt
 
-## [0.1.0]
-
-Erste Version (noch nicht veröffentlicht): Mail, Kalender und Kontakte eines
-Microsoft-365-Kontos mit Offline-Kopie, Outbox, Suche, Benachrichtigungen und
-Einstellungen.
+[Unveröffentlicht]: https://github.com/BitShiftDev/daylane/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/BitShiftDev/daylane/releases/tag/v0.1.0
