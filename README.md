@@ -1,7 +1,8 @@
 # Daylane
 
-Desktop-Client für Linux mit Mail, Kalender und Kontakten eines Microsoft-365-Kontos.
-Gebaut mit Tauri 2 (Rust) und Angular 22.
+Desktop-Client für Linux mit Mail, Kalender und Kontakten eines
+Microsoft-365-Kontos. Gebaut mit Tauri 2 (Rust) und Angular 22, lizenziert
+unter GPL-3.0-or-later.
 
 ![Posteingang mit geöffneter Konversation](docs/screenshots/mail.png)
 
@@ -13,561 +14,68 @@ Gebaut mit Tauri 2 (Rust) und Angular 22.
 
 <sub>Alle Bilder stammen aus dem Demo-Modus mit erfundenen Daten.</sub>
 
-## Entwickeln
+## Was Daylane kann
+
+- **Mail:** Ordner, Konversationen, Lesen mit abgesicherter HTML-Anzeige,
+  Schreiben, Antworten, Weiterleiten, Entwürfe, Anhänge, lokale Suche und
+  Suche beim Anbieter, Archivieren, Verschieben, Kennzeichnen
+- **Kalender:** Tag, Woche, Monat; Termine anlegen, ändern, löschen,
+  Einladungen beantworten, Serien, Erinnerungen
+- **Kontakte:** Ordner, Suche, Anlegen, Bearbeiten, Löschen,
+  Adressvorschläge beim Schreiben
+- **Offline:** Abgeglichene Daten bleiben lesbar; Änderungen warten in einer
+  Outbox und gehen nach, sobald die Verbindung zurück ist
+- **Verschlüsselt:** Die lokale Kopie liegt in einer mit SQLCipher
+  verschlüsselten Datenbank, Schlüssel und Tokens im Schlüsselbund
+- **Kein eigener Server, keine Telemetrie:** Daylane spricht nur mit
+  Microsoft Entra ID (Anmeldung) und Microsoft Graph
+
+## Installation
+
+Release-Pakete (`.deb`, `.rpm`, AppImage für x86-64) stehen unter
+[Releases](https://github.com/BitShiftDev/daylane/releases), jeweils mit
+SHA256-Prüfsummen, SBOM und Herkunftsnachweis. Prüfen vor der Installation:
 
 ```bash
-npm install
-npm run tauri dev
+sha256sum -c SHA256SUMS.txt --ignore-missing
+gh attestation verify Daylane_0.1.0_amd64.deb --repo BitShiftDev/daylane
 ```
 
-## Oberfläche ohne Client-ID prüfen
+Voraussetzungen, Entra-App-Registrierung, Konfiguration und Speicherorte
+beschreibt [docs/betrieb.md](docs/betrieb.md).
 
-Für die Oberfläche allein braucht es weder Client-ID noch Microsoft-Konto:
-Der Demo-Modus startet nur die Angular-Oberfläche im Browser und ersetzt den
-Rust-Kern durch Beispieldaten im Speicher.
+## Schnellstart für Entwickler
 
 ```bash
-npm run start:demo
+npm ci
+npm run tauri dev       # App mit Rust-Kern, braucht eine Client-ID
+npm run start:demo      # nur Oberfläche mit erfundenen Daten, http://localhost:1420
 ```
 
-Dann <http://localhost:1420> im Browser öffnen. Ordner, Mails und
-Konversationen sind erfunden; nach einem Neuladen ist alles wieder im
-Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
+Build, Tests, Demo-Modus und Release-Ablauf stehen in
+[docs/entwicklung.md](docs/entwicklung.md).
 
-- Gesendete Mails stehen kurz im Postausgang und landen nach etwa zwei
-  Sekunden in „Gesendete Elemente“ bzw. in ihrer Konversation.
-- Eine Empfängeradresse, die `abgelehnt` enthält (etwa
-  `test@abgelehnt.example.org`), lehnt die Demo ab wie Graph. So lassen sich
-  „Erneut versuchen“ und „Verwerfen“ prüfen.
-- Unter „Entwürfe“ liegt ein Entwurf, der „in Outlook angefangen“ wurde; ein
-  Klick übernimmt ihn ins Formular. Eigene Entwürfe erscheinen dort ebenfalls.
-- „Rechnung Dezember“ und „Abstimmung Projektplan Q1“ haben Anhänge;
-  „Speichern“ lädt in der Demo eine kleine Textdatei herunter.
-- Die Suche findet Betreff, Absender und Vorschau; die Suche „beim Anbieter“
-  antwortet nach einer kurzen Pause (mit `?demo=offline` gar nicht).
-- Der Kalender (Symbol in der Leiste links) zeigt erfundene Termine rund um
-  die laufende Woche, darunter eine offene Einladung („Abstimmung
-  Projektplan“), eine Absage, einen privaten und einen ganztägigen Termin.
-  Die Beispieldaten liegen in `src/app/demo/demo-calendar.ts`.
-- Über dem Lesebereich stehen Archivieren, Löschen, Verschieben,
-  Gelesen/Ungelesen und Kennzeichnen; eine ungelesene Mail gilt beim
-  Öffnen als gelesen. Änderungen stehen kurz als wartend da; Verschieben
-  nach „Newsletter“ lehnt die Demo ab, so lassen sich „Erneut versuchen“
-  und „Verwerfen“ prüfen. In „Gelöschte Elemente“ wird nach Rückfrage
-  endgültig gelöscht.
-- Termine lassen sich anlegen (Knopf oder Zeitraum im Raster aufziehen),
-  ändern, löschen und beantworten; Änderungen stehen kurz als „Wird mit
-  Microsoft abgeglichen …“ da. Einen Termin mit `abgelehnt` im Titel lehnt
-  die Demo beim ersten Versuch ab; mit `?demo=offline` warten Änderungen.
-- Die Kontakte (drittes Symbol in der Leiste) liegen im Standardordner
-  „Kontakte“ und im Ordner „Familie“, darunter ein Kontakt nur mit Firma
-  und ein Geburtstag ohne Jahr („Max Neumann“). Die Suche verlangt jedes
-  Wort als Wortanfang (`mul` findet „Müller“). „Mail schreiben“ wechselt in
-  die Mail und öffnet eine neue Mail an den Kontakt. Kontakte lassen sich
-  anlegen („Neuer Kontakt“), bearbeiten und löschen; Änderungen stehen kurz
-  als „Wird mit Microsoft abgeglichen …“ da. Einen Namen mit `abgelehnt`
-  lehnt die Demo beim ersten Versuch ab. Die Beispieldaten liegen in
-  `src/app/demo/demo-contacts.ts`.
-- In den Empfängerzeilen einer neuen Mail schlägt die Demo Kontakte und
-  Korrespondenten vor (`an`, `ca`), mit `le` auch Personen „vom Anbieter“
-  (`src/app/demo/demo-suggestions.ts`).
-- Die Einstellungen (unterstes Symbol in der Leiste) merkt sich die Demo als
-  Einzige über ein Neuladen hinweg, im `localStorage` unter
-  `daylane.demo.settings`; löschen setzt sie zurück.
+## Dokumentation
 
-Weitere Zustände über den Parameter `demo`:
-
-| Adresse | Zeigt |
+| Dokument | Inhalt |
 | --- | --- |
-| `http://localhost:1420/?demo=abgemeldet` | Anmeldeseite |
-| `http://localhost:1420/?demo=ohne-client-id` | Hinweis auf die fehlende Client-ID |
-| `http://localhost:1420/?demo=offline` | Abruf ohne Verbindung; gesendete Mails warten im Postausgang |
-
-Der Demo-Modus steckt nur in diesem Build (`demo` in `angular.json` ersetzt
-`src/app/demo/demo-mode.ts` durch `demo-mode.enabled.ts`); `npm run tauri dev`
-und Release-Builds enthalten ihn nicht. Die Beispieldaten liegen in
-`src/app/demo/demo-data.ts`. Was der echte Rust-Kern tut (Sync, Outbox,
-Graph), prüft die Demo nicht, dafür gibt es die Tests unten.
-
-## Anmeldung einrichten
-
-Daylane braucht die Client-ID einer App-Registrierung in Microsoft Entra
-(öffentlicher Client, Plattform „Mobile und Desktop“, Redirect-URI
-`http://localhost`). Eingetragen wird sie in
-`~/.config/io.github.BitShiftDev.daylane/config.json`:
-
-```json
-{ "clientId": "00000000-0000-0000-0000-000000000000", "tenant": "common" }
-```
-
-`tenant` ist optional (`common`, `organizations`, `consumers`, Tenant-ID oder
-Domain). Die Umgebungsvariablen `DAYLANE_CLIENT_ID` und `DAYLANE_TENANT` haben
-Vorrang vor der Datei. Ohne Client-ID startet die App und zeigt diesen Hinweis.
-
-Release-Pakete bringen die Client-ID aus der Repository-Variable
-`DAYLANE_CLIENT_ID` mit, dort ist keine `config.json` nötig. Umgebungsvariable
-und Datei haben auch davor Vorrang. Wer selbst baut, setzt `DAYLANE_CLIENT_ID`
-beim Bauen oder nutzt die Datei.
-
-Optional schaltet `"people": true` (oder `DAYLANE_PEOPLE=1`) Adressvorschläge
-aus `/me/people` ein. Die App fragt dann zusätzlich `People.Read` an; wer den
-Schalter nachträglich setzt, muss sich neu anmelden, weil das gespeicherte
-Token die Berechtigung nicht enthält. Verweigert der Anbieter den Zugriff
-(401/403), fragt die App bis zum nächsten Start nicht mehr.
-
-Das Refresh-Token liegt im Schlüsselbund (Secret Service), das Access-Token nur
-im Speicher. Abmelden löscht beides und alle Daten des Kontos aus der Datenbank;
-die Einstellungen bleiben.
-
-## Abruf und Anzeige
-
-Solange die App läuft, fragt sie Ordner, Posteingang und gesendete Elemente
-jede Minute ab; neue Mails erscheinen ohne Klick. Die Texte der 50 neuesten
-Mails im Posteingang und der 20 neuesten gesendeten werden danach vorab
-gespeichert und sind offline lesbar, alle anderen werden beim Öffnen geholt und
-ebenfalls gespeichert.
-
-Die Mailliste fasst Mails nach Konversation zusammen (`conversationId` von
-Graph); der Knopf neben dem Ordnernamen schaltet auf einzelne Mails um. Eine
-Zeile steht für die neueste Mail der Konversation im Ordner und zählt alle
-Mails der Konversation aus den abgeglichenen Ordnern, ohne Gelöschte und Junk
-(außer man sieht gerade einen dieser Ordner an). Der Lesebereich zeigt den
-Verlauf, älteste Mail oben; aufgeklappt sind die neueste und die ungelesenen,
-ihre Texte werden erst beim Aufklappen geladen.
-
-## Schreiben und Senden
-
-„Neue Mail“, „Antworten“, „Allen antworten“ und „Weiterleiten“ öffnen das
-Formular im Lesebereich; der Text entsteht im Editor (Tiptap, nur einfache
-Formatierungen, Links nur mit `http`, `https` und `mailto`). Strg+Enter sendet.
-
-### Adressvorschläge
-
-An, Cc und Bcc sind Comboboxen (`@angular/aria`): Zum Empfänger am Cursor
-erscheinen nach 120 ms bis zu acht Vorschläge. Pfeiltasten wählen, Enter oder
-ein Klick setzt `Name <Adresse>, ` an die Stelle des Getippten, Escape
-schließt die Liste. Enter allein sendet nie. Adressen, die schon in der Zeile
-stehen, werden nicht noch einmal vorgeschlagen. Das Symbol zeigt die
-Herkunft: Kontakt, aus den eigenen Mails oder vom Anbieter.
-
-`suggest_recipients` (`src-tauri/src/commands/recipients.rs`) arbeitet nur
-mit der lokalen Datenbank und geht offline:
-
-- **Kontakte:** `contact_search` nur über Namen und Mailadressen, je
-  Mailadresse ein Vorschlag; passt nur eine Adresse eines Kontakts, nur sie.
-- **Korrespondenten:** aus den neuesten 1000 Mails, deren Absender oder
-  Empfänger im Index `message_search` passen. Bei eigenen Mails (Absender ist
-  das Konto) zählen An und Cc, bei empfangenen der Absender; Entwürfe zählen
-  nicht. Absender wie `noreply@…` oder `mailer-daemon@…` kommen nur, wenn man
-  ihnen selbst geschrieben hat. Eigens gespeichert wird nichts.
-- **Passt:** Jedes getippte Wort beginnt ein Wort aus Name oder Adresse, ohne
-  Rücksicht auf Großschreibung und Akzente; der Anfang der ganzen Adresse
-  (`a.berger@fi`) passt auch.
-- **Reihenfolge:** Kontakt 20 Punkte, jede eigene Mail an die Adresse 10,
-  jede empfangene 1 (je höchstens 20 Mails), bei Gleichstand die neuere
-  Mail, dann der Name.
-
-`suggest_people` fragt `/me/people?$search=` (zehn Personen) und nur mit dem
-Schalter `people` (siehe „Anmeldung einrichten“). Die Oberfläche hängt diese
-Vorschläge 350 ms nach der letzten Eingabe hinter die lokalen; offline oder
-ohne Berechtigung bleibt es bei den lokalen.
-
-### Entwürfe
-
-Was man im Formular tippt, wird 1,5 Sekunden nach der letzten Eingabe lokal
-als Entwurf gespeichert, ebenso beim Schließen (×) und wenn ein anderes
-Formular oder eine Mail das Formular verdrängt. „Verwerfen“ löscht den
-Entwurf, auch beim Anbieter. Ein Entwurf ist eine Mail in der Outbox mit
-Status `draft`: Der Abruf im Hintergrund legt ihn beim Anbieter als Entwurf ab
-und aktualisiert ihn nach jeder Änderung (`revision` gegen
-`uploaded_revision`), verschickt ihn aber erst nach „Senden“. Halb getippte
-Adressen bleiben lokal erhalten und gehen erst mit, wenn sie gültig sind.
-
-Der Ordner „Entwürfe“ zeigt zuerst die lokalen Entwürfe, dann die beim
-Anbieter; ein schon hochgeladener steht nur einmal da. Ein Klick öffnet den
-Entwurf im Formular. Ein in Outlook angefangener Entwurf wird dabei beim
-Anbieter geholt und als lokaler übernommen; sein Text kommt ganz in den
-Editor, der nur einfache Formatierungen kennt, und Anhänge, die schon am
-Entwurf hängen, gehen beim Senden mit.
-
-### Anhänge
-
-„Datei anhängen“ oder Dateien auf das Formular ziehen. Die Datei kommt roh
-(ohne JSON) über IPC in den Rust-Kern und liegt bis zum Senden als BLOB in der
-Tabelle `outbox_attachment`; Abmelden löscht sie mit allem anderen. Vor dem
-Senden gehen die Anhänge an den Entwurf beim Anbieter: unter 3 MB in einem
-Aufruf, größere in Teilen von 3,75 MB über eine Upload-Sitzung (höchstens
-150 MB je Datei). Die Upload-Adresse liegt außerhalb von Graph und bekommt
-kein Token. Ging die Antwort auf einen Upload verloren, ordnet der nächste
-Versuch den schon angekommenen Anhang über seinen Namen zu, statt ihn doppelt
-anzuhängen. Entfernte Anhänge werden beim Anbieter gelöscht.
-
-Anhänge empfangener Mails stehen über dem Text, ohne eingebettete Bilder. Die
-Liste und der Inhalt kommen beim Anbieter (offline nicht verfügbar).
-„Speichern“ legt die Datei im Download-Ordner ab, ohne Vorhandenes zu
-überschreiben; angehängte Mails werden `.eml`. Danach lässt sie sich im
-Dateimanager zeigen. „Öffnen“ mit dem Standardprogramm gibt es nur für
-Dokumente, Bilder, Text und Ähnliches, nicht für Skripte, `.desktop`-Dateien
-oder Programme.
-
-### Outbox
-
-Senden legt die Mail zuerst lokal in die Outbox (Tabelle `outbox`). Von dort
-geht sie im Hintergrund an Graph, sofort und danach mit jedem Abruf, bis der
-Anbieter sie angenommen hat (`src-tauri/src/sync/outbox.rs`):
-
-1. Entwurf anlegen: neue Mails mit `POST /me/messages`, Antworten und
-   Weiterleitungen mit `createReply`, `createReplyAll` bzw. `createForward`.
-   So setzt Exchange Zitat, Verweise und bei Weiterleitungen die Anhänge.
-   Ein schon gespeicherter Entwurf wird weiterverwendet.
-2. Den eigenen Text über das Zitat setzen und den Entwurf vollständig
-   schreiben (Betreff, Empfänger, Text). Jeder Entwurf trägt eine eigene
-   MAPI-Eigenschaft mit der Outbox-ID.
-3. Anhänge hochladen bzw. entfernte löschen (siehe oben).
-4. Senden mit `POST /me/messages/{id}/send`.
-
-Jeder Schritt wird gespeichert. Geht eine Antwort verloren (offline, App
-beendet), findet der nächste Versuch den Entwurf über die Markierung wieder,
-statt einen zweiten anzulegen oder doppelt zu senden. Ohne Verbindung wartet
-die Mail mit wachsendem Abstand (30 s bis 30 min), bei `429` so lange wie
-`Retry-After` sagt. Lehnt Graph die Mail ab (4xx), steht sie im Postausgang
-der Seitenleiste mit der Meldung, bis man sie erneut versucht oder verwirft.
-
-## Mail-Aktionen
-
-Über dem Lesebereich stehen für die gewählte Zeile Archivieren, Löschen,
-Verschieben (Ordnerauswahl), Als gelesen/ungelesen markieren und
-Kennzeichnen. Eine ungelesene Konversation gilt beim Öffnen als gelesen.
-
-- **Konversationen:** In der gruppierten Liste gilt eine Aktion der
-  Konversation, gesehen aus dem gewählten Ordner: Gelesen und
-  „Kennzeichnung entfernen“ für alle ihre Mails, Ungelesen und Kennzeichnen
-  nur für die neueste, Verschieben, Archivieren und Löschen für ihre Mails
-  in diesem Ordner (die eigene Antwort bleibt in „Gesendete Elemente“). In
-  der ungruppierten Liste und in Suchtreffern gilt sie der einzelnen Mail
-  (`src-tauri/src/sync/mail_ops.rs`).
-- **Löschen** verschiebt nach „Gelöschte Elemente“; nur dort wird nach
-  einer Rückfrage endgültig gelöscht. Archivieren gibt es nur, wenn das
-  Postfach einen Archivordner hat.
-- **Allgemeine Outbox:** Jede Aktion wirkt sofort lokal, samt den Zählern
-  der Ordner, und wartet je Mail in `pending_op` (Spalte `entity` =
-  `mail`), bis Graph sie angenommen hat: `PATCH` für Gelesen und
-  Kennzeichnung, `move` für Verschieben, `DELETE` nur in „Gelöschte
-  Elemente“. Eine noch nicht gesendete Änderung derselben Art an derselben
-  Mail wird ersetzt statt ergänzt: zweimal umschalten ergibt einen Aufruf,
-  zweimal verschieben nur den zum letzten Ziel. Danach gilt die Mail so, wie
-  Graph sie zurückgibt; bekommt sie beim Verschieben doch eine neue ID,
-  gelten spätere Änderungen der neuen. Gibt es sie nicht mehr, verschwindet
-  sie auch lokal.
-- **Abgleich:** Solange an einer Mail eine Änderung aussteht, überschreibt
-  der Abgleich „gelesen“ bzw. die Kennzeichnung nicht, eine verschobene oder
-  gelöschte Mail gar nicht; die übrigen Felder kommen wie gewohnt. Ein
-  Vollabgleich entfernt keine Mail, die gerade erst lokal in den Ordner
-  verschoben wurde. Dasselbe gilt für Treffer der Suche beim Anbieter.
-- Offline warten Aktionen wie Termine (30 s bis 30 min, bei `429` laut
-  `Retry-After`) und werden mit jedem Abruf vor dem Abgleich verschickt.
-  Lehnt Graph eine ab, steht sie links unter „Nicht ausgeführt“ mit
-  „Erneut versuchen“ und „Verwerfen“; spätere Änderungen an derselben Mail
-  warten. Verwerfen holt die Mail beim Anbieter neu, damit lokal wieder
-  sein Stand gilt.
-
-## Kalender
-
-Die Leiste links schaltet zwischen Mail und Kalender um; die App merkt sich
-den Bereich. Der Kalender zeigt Tag, Woche oder Monat (FullCalendar), links
-einen Monatsüberblick und die Kalender des Kontos zum Ein- und Ausblenden,
-rechts die Details des gewählten Termins: Zeit, Ort, Serie, eigene Antwort,
-Teilnehmende mit ihren Antworten, Räume, Erinnerung, Besprechungslink und
-Beschreibung (abgesichert wie Mail-HTML).
-
-### Termine schreiben
-
-„Neuer Termin“ oder ein im Raster aufgezogener Zeitraum öffnet rechts das
-Formular: Titel, Kalender, Beginn und Ende (ganztägig oder mit Uhrzeit),
-Wiederholung, Ort, Teilnehmende (erforderlich und optional), Anzeigen als,
-Erinnerung, Privat und Beschreibung (Editor wie bei Mails). Ändert sich der
-Beginn, wandert das Ende mit. Eigene Termine lassen sich bearbeiten und
-löschen; bei Serien fragt die App, ob die Änderung für diesen Termin oder
-die ganze Serie gilt. Auf Einladungen anderer antwortet man mit Zusagen,
-Mit Vorbehalt oder Absagen, mit Kommentar und wahlweise ohne Antwort an den
-Organisator.
-
-- **Zeitzonen:** Beginn und Ende gehen als Ortszeit samt IANA-Zone der App
-  (`Europe/Berlin`) an Graph, damit Serien bei der Zeitumstellung auf ihrer
-  Uhrzeit bleiben. Die UTC-Zeiten für die lokale Kopie rechnet die
-  Oberfläche aus (`src/app/features/calendar/calendar-time.ts`). Eine
-  Uhrzeit, die es am Tag der Umstellung nicht gibt (2:30 Uhr), rückt nach
-  hinten; eine doppelte gilt beim ersten Mal.
-- **Serien:** Ein geändertes Vorkommen wird beim Anbieter zur Ausnahme. Für
-  die ganze Serie lassen sich Titel, Ort, Teilnehmende usw. sowie Uhrzeit
-  und Dauer ändern, nicht der Tag: Der Kern holt Beginn und Ende der
-  Serienvorlage in der Zone der App und verschiebt sie. Vorkommen rechnet
-  die App nicht selbst aus; bis der Abgleich sie bringt, sind lokal alle um
-  dieselbe Zeit verschoben.
-- **Allgemeine Outbox:** Jede Änderung wirkt sofort lokal und wartet in der
-  Tabelle `pending_op`, bis Graph sie angenommen hat
-  (`src-tauri/src/sync/pending.rs`), in der Reihenfolge, in der sie entstand.
-  Neue Termine tragen lokal `local:<ID>`; Graph bekommt die ID als
-  `transactionId`, sodass ein wiederholter Versuch nach verlorener Antwort
-  keinen zweiten Termin anlegt. Ändern vor dem ersten Versuch fließt ins
-  Anlegen ein, Löschen vor dem ersten Versuch braucht gar keinen Aufruf.
-  Solange eine Änderung aussteht, überschreibt der Abgleich den Termin
-  nicht. Offline warten Änderungen wie Mails (30 s bis 30 min, bei `429`
-  laut `Retry-After`); lehnt Graph eine ab, steht sie über dem Kalender mit
-  „Erneut versuchen“ und „Verwerfen“, und spätere Änderungen am selben Termin
-  warten. Verwerfen gleicht den Kalender danach vollständig neu ab.
-- Nur Kalender mit Schreibrecht nehmen neue Termine; Termine anderer lassen
-  sich nur beantworten. An Erinnerungen meldet sich Daylane mit einer
-  Benachrichtigung (siehe „Benachrichtigungen“).
-
-Abgeglichen wird ein fester Zeitraum: vom Ersten des Monats drei Monate
-zurück bis zum Ende der nächsten zwölf Monate (`src-tauri/src/sync/calendar.rs`).
-Mit dem Monatswechsel verschiebt er sich. Graph löst Serien darin zu
-einzelnen Vorkommen auf; die App rechnet Wiederholungen nicht selbst aus.
-Zeiten kommen in UTC (`Prefer: outlook.timezone="UTC"`) und werden in der
-Zeitzone des Systems angezeigt; ganztägige Termine bleiben auf ihren Tagen.
-
-- **Standardkalender:** `calendarView/delta`. Der Delta-Link gilt nur für den
-  Zeitraum, mit dem der Abgleich begann, und wird je Zeitraum gespeichert
-  (`events:<Kalender>:<Monat>`). Verschiebt sich der Zeitraum, beginnt ein
-  Vollabgleich, der alles außerhalb entfernt. Abgefragt wird jede Minute.
-- **Weitere Kalender** (Geburtstage, Feiertage, abonnierte): Graph v1.0 kennt
-  für sie kein Delta. Sie werden über `calendarView` vollständig geholt, im
-  Hintergrund höchstens alle 15 Minuten, und bei „Abgleichen“ sofort. Ein
-  freigegebener Kalender ohne Zugriff (403/404) hält die übrigen nicht auf.
-- **Kalenderliste:** ebenfalls ohne Delta, vollständig im selben Takt.
-  Verschwundene Kalender werden samt Terminen entfernt.
-
-## Kontakte
-
-Der Kontaktbereich (drittes Symbol in der Leiste) zeigt links die
-Kontaktordner mit Anzahl, daneben die Liste (alle Kontakte oder die eines
-Ordners) und rechts die Details: Mailadressen, Telefonnummern, Arbeit,
-Webseite, Anschriften, Geburtstag, Kategorien und Notizen. Ein Klick auf eine
-Mailadresse oder „Mail schreiben“ öffnet eine neue Mail an den Kontakt.
-Alles kommt aus der lokalen Datenbank und geht auch offline.
-
-Beim Öffnen des Bereichs und über „Abgleichen“ wird sofort abgeglichen
-(`sync_contacts`), im Hintergrund höchstens alle 15 Minuten, der erste eine
-Minute nach dem Start (`src-tauri/src/sync/contacts.rs`).
-
-- **Kontaktordner:** Graph nennt unter `/me/contactFolders` nur die Ordner im
-  Standardordner „Kontakte“, nicht ihn selbst. Seine ID ergibt sich aus
-  einem Kontakt darin (`/me/contacts?$top=1`), sonst aus dem übergeordneten
-  Ordner der genannten. Die Liste kommt bei jedem Lauf vollständig;
-  verschwundene Ordner werden samt Kontakten und Sync-Stand entfernt.
-- **Kontakte:** `contactFolders/{id}/contacts/delta` je Ordner, Delta-Link
-  unter `contacts:<Ordner>`. Bei `410` beginnt ein Neuabgleich, bei `429`
-  gilt `Retry-After`. Anders als bei Mails unterscheidet der Parser ein
-  fehlendes Feld (bleibt) von `null` (beim Anbieter geleert), damit
-  gelöschte Telefonnummern oder Anschriften auch lokal verschwinden.
-- **Suche:** Volltextindex `contact_search` (FTS5 mit Präfix-Index für
-  Adressvorschläge) über Namen, Mailadressen, Firma, Abteilung, Position und
-  Telefonnummern; Umlaute und Akzente zählen nicht (`Renee` findet `Renée`).
-  Das Suchfeld über der Liste sucht 200 ms nach der letzten Eingabe im
-  gewählten Ordner, jedes Wort auch als Wortanfang. Anschriften und Notizen
-  stehen nicht im Index.
-- **Name:** Anzeigename, sonst Vor-, zweiter und Nachname, „Speichern
-  unter“, Firma oder die erste Mailadresse. Den Standardordner liefert Graph
-  ohne Namen; die App nennt ihn „Kontakte“. Ein Geburtstag mit Jahr vor 1800
-  gilt als „ohne Jahr“ (Outlook speichert dafür etwa 1604).
-
-### Kontakte bearbeiten
-
-„Neuer Kontakt“ (im gewählten Ordner, sonst im Standardordner) und
-„Bearbeiten“ öffnen rechts das Formular: Name mit Titel und Anzeigename,
-bis zu drei Mailadressen, Mobil, je zwei Nummern geschäftlich und privat
-(mehr nimmt Exchange nicht), Firma, Abteilung, Position, Webseite, eine
-geschäftliche und eine private Anschrift, Geburtstag und Notizen. Ein leerer
-Anzeigename ergibt sich aus Vor-, zweitem und Nachnamen, sonst aus Firma
-oder Mailadresse; entspricht er beim Bearbeiten schon dem Namen, folgt er
-ihm weiter. Was das Formular nicht kennt (Spitzname, Kategorien, Büro,
-weitere Anschrift usw.), bleibt beim Anbieter unverändert. „Löschen“ fragt
-nach; der Kontakt landet beim Anbieter in „Gelöschte Elemente“.
-
-- **Nur Änderungen:** Der Kern vergleicht die Eingabe mit dem gespeicherten
-  Kontakt (`src-tauri/src/commands/contacts.rs`) und schickt nur geänderte
-  Felder; geleerte gehen als `null`, geleerte Anschriften mit leeren Teilen.
-  Eine Mailadresse behält ihren Namen, außer er war der alte Anzeigename.
-- **Allgemeine Outbox:** Wie bei Terminen und Mail-Aktionen wirkt jede
-  Änderung sofort lokal und wartet in `pending_op` (`entity` = `contact`),
-  bis Graph sie angenommen hat (`src-tauri/src/sync/contact_ops.rs`). Neue
-  Kontakte tragen lokal `local:<ID>`; Auswahl und Formular folgen ihnen zur
-  ID beim Anbieter. Ändern vor dem ersten Versuch fließt ins Anlegen bzw. in
-  die noch wartende Änderung ein, Löschen eines noch nicht angelegten
-  Kontakts braucht keinen Aufruf.
-- **Keine doppelten Kontakte:** Graph kennt bei Kontakten keine
-  `transactionId`. Jeder neue Kontakt trägt deshalb dieselbe MAPI-Eigenschaft
-  wie die Entwürfe der Outbox mit der ID der Änderung; ging die Antwort
-  verloren, findet der nächste Versuch ihn darüber wieder.
-- **Abgleich:** Solange eine Änderung aussteht, überschreibt der Abgleich
-  den Kontakt nicht, und ein Vollabgleich entfernt keinen neuen Kontakt, den
-  der Anbieter noch nicht kennt. Danach gilt der Kontakt, wie Graph ihn
-  zurückgibt (bei Konflikten gewinnt die letzte Änderung); gibt es ihn
-  nicht mehr (404), verschwindet er auch lokal.
-- Ist der Standardordner noch unbekannt (Konto ohne Kontakte und
-  Unterordner), geht der erste Kontakt an `/me/contacts`; seine Antwort
-  verrät die ID des Standardordners.
-- Offline warten Änderungen (30 s bis 30 min, bei `429` laut `Retry-After`);
-  lehnt Graph eine ab, steht sie über der Liste mit „Erneut versuchen“ und
-  „Verwerfen“. Verwerfen holt den Kontakt beim Anbieter neu.
-
-## Einstellungen
-
-Das unterste Symbol der Leiste links öffnet die Einstellungen. Jede Änderung
-wirkt sofort; gespeichert wird in
-`~/.config/io.github.BitShiftDev.daylane/settings.json` neben `config.json`,
-damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
-
-| Abschnitt | Was sich einstellen lässt |
-| --- | --- |
-| Konto | Angemeldetes Konto, Abmelden (mit Rückfrage); zeigt Client-ID, Tenant, Vorschläge vom Anbieter und die Pfade der beiden Dateien |
-| Allgemein | Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte), Design (wie im System, hell, dunkel) |
-| Mail | Nach Konversationen gruppieren, ungelesene Mails beim Öffnen als gelesen markieren |
-| Kalender | Erster Tag der Woche, ab wann Tag und Woche gezeigt werden, Erinnerung neuer Termine und ganztägiger Termine |
-| Benachrichtigungen | Neue Mails, Erinnerungen an Termine |
-| Hintergrund | Abstand der Abrufe (eine Minute bis eine Stunde), bei geschlossenem Fenster weiterlaufen, Daylane beenden |
-
-Daneben stehen in der Datei, was die Oberfläche sich merkt: zuletzt
-genutzter Bereich, Ansicht des Kalenders und ausgeblendete Kalender.
-
-- Fehlende Felder bekommen ihre Vorgabe, unbekannte werden ignoriert, Werte
-  außerhalb ihres Bereichs rückt der Kern zurecht (etwa Abrufe höchstens
-  einmal pro Minute). Ist die Datei nicht lesbar, legt der Kern sie als
-  `settings.json.bak` beiseite, beginnt mit Vorgaben und sagt das auf der
-  Seite.
-- Gibt es noch keine Datei, übernimmt die Oberfläche einmalig, was sie sich
-  bisher im `localStorage` gemerkt hat (Bereich, Gruppierung, Ansicht,
-  ausgeblendete Kalender), speichert es und löscht die alten Schlüssel.
-- Ein geänderter Abrufabstand gilt sofort: Die Wartezeit beginnt mit dem
-  neuen Abstand von vorn.
-- Client-ID, Tenant und `people` bleiben in `config.json` (siehe
-  „Anmeldung einrichten“); die Seite zeigt sie nur an.
-
-## Benachrichtigungen
-
-Meldungen zeigt der Rust-Kern direkt über `org.freedesktop.Notifications` auf
-dem Sitzungsbus (`src-tauri/src/notify/`), ohne Notification-Plugin: Nur so
-kommt ein Klick auf die Meldung zurück. Ein Klick holt das Fenster nach vorn
-und öffnet die Mail, den Posteingang oder den Termin. Das Aktivierungstoken des
-Servers geht an GTK, damit Wayland das Fenster nach vorn lässt. Fehlt der
-Dienst, bleiben Meldungen stumm, und die Konsole sagt das einmal.
-
-- **Neue Mails:** Nur Mails, die ein Abgleich neu in den Posteingang
-  eingefügt hat und die dann noch ungelesen sind, nie beim ersten Abgleich
-  oder einem Neuabgleich nach `410`. Nur ohne Fensterfokus (also auch bei
-  verstecktem oder minimiertem Fenster). Bis drei Mails je eine Meldung mit
-  Absender, Betreff und Vorschau, ab vier eine Sammelmeldung („5 neue Mails,
-  von Anna, Ben, Carla und 2 weiteren“). Texte aus Mails werden maskiert,
-  falls der Server Markup kennt.
-- **Erinnerungen:** Ein Takt alle 30 Sekunden sieht in der Datenbank nach
-  Terminen mit fälliger Erinnerung (`start - reminder_minutes`), auch offline.
-  Verpasste der letzten 15 Minuten werden nachgeholt, ältere nicht. Ganztägige
-  Termine zählen ab Mitternacht in der Zeitzone des Systems. Abgesagte und
-  selbst abgelehnte Termine erinnern nicht. Gemeldete stehen in
-  `reminder_notified`, mit dem Beginn im Schlüssel: Ein verschobener Termin
-  erinnert neu. Die Meldung sagt, wann es losgeht („Beginnt in 15 Minuten ·
-  10:00–10:30“) und wo.
-- **Ein Fenster:** Ein zweiter Start (`tauri-plugin-single-instance`) holt nur
-  das laufende Fenster nach vorn.
-- **Weiterlaufen:** Mit „Bei geschlossenem Fenster weiterlaufen“ versteckt
-  Schließen das Fenster nur; Abruf, Meldungen und Erinnerungen laufen weiter.
-  Zurück kommt es über einen zweiten Start oder einen Klick auf eine Meldung,
-  beendet wird über „Daylane beenden“ in den Einstellungen. Ein Symbol im
-  Infobereich gibt es nicht (GNOME zeigt solche nur mit Erweiterung).
-
-## Suche
-
-Das Suchfeld über der Mailliste sucht in allen Ordnern, 300 ms nach der
-letzten Eingabe. Zuerst lokal: Ein Volltextindex (SQLite FTS5, Tabelle
-`message_search`) enthält Betreff, Absender, Empfänger, Vorschau und den Text
-aller gespeicherten Mails; jedes Wort muss vorkommen, auch als Wortanfang,
-Umlaute und Akzente zählen nicht (`Kramer` findet `Krämer`). Trigger halten den
-Index bei jedem Abgleich aktuell. Gleichzeitig fragt die Suche den Anbieter
-(`$search`, bis zu 50 Treffer), der das ganze Postfach samt aller Texte kennt.
-Seine Treffer werden gespeichert und mit den lokalen zusammengeführt. Offline
-bleibt es bei den lokalen Treffern, und die Liste sagt das. Jeder Treffer
-zeigt seinen Ordner; Escape oder ein Ordnerwechsel beendet die Suche.
-
-## Anzeige von Mails
-
-Mail-HTML ist fremder Inhalt und wird dreifach abgesichert:
-
-- DOMPurify entfernt Skripte, Ereignis-Attribute, Formulare, Frames und
-  alles, was nachlädt (`src/app/features/mail/mail-html.ts`).
-- Angezeigt wird in einem iframe mit `sandbox="allow-same-origin"`, also ohne
-  Skripte, Formulare, Popups und Navigation. `allow-same-origin` dient nur dazu,
-  Klicks auf Links abzufangen.
-- Das Mail-Dokument hat eine eigene Content Security Policy
-  (`default-src 'none'`). Externe Bilder lädt es erst nach Klick auf
-  „Bilder laden“, und nur über https.
-
-Links öffnet das Kommando `open_link` im Systembrowser, aber nur für `http`,
-`https` und `mailto`.
-
-## Tests
-
-```bash
-cd src-tauri && cargo test
-```
-
-```bash
-npm test -- --watch=false
-```
-
-Rust: Anmeldung und Graph-Client werden gegen nachgebaute Server (wiremock)
-getestet, Sync und Parser gegen die Testdaten in `src-tauri/fixtures/graph`,
-auch für Kalender (Delta, Neuabgleich, verschobener Zeitraum, Kalender ohne
-Delta) und eigene Änderungen an Terminen (verlorene Antwort, offline,
-Ablehnung, Serien) und Mail-Aktionen (`mail_ops_tests.rs`: lokal zuerst,
-Ersetzen, Abgleich während einer Änderung, neue ID beim Verschieben,
-offline, Ablehnung, Verwerfen) und Kontakte (`contacts_tests.rs`: Ordner,
-geleerte Felder, Duplikate, Abbruch, `410`, `429`, verschobener Kontakt;
-`contact_ops_tests.rs`: lokal zuerst, Zusammenfassen, verlorene Antwort beim
-Anlegen, Abgleich während einer Änderung, offline, Ablehnung, Verwerfen) und
-Adressvorschläge (`db/recipients.rs`, `commands/recipients.rs`: eigene und
-empfangene Mails, Akzente, Reihenfolge, automatische Absender) und
-Einstellungen (`settings.rs`: fehlende, unbekannte und kaputte Datei,
-Zurechtrücken). Feste Testfälle für Sommerzeit, Serienausnahmen und
-fremde Zeitzonen: `events_dst_series*.json` im Rust-Kern,
-`calendar-time.spec.ts` und `event-form-model.spec.ts` in der Oberfläche.
-
-Angular: Vitest mit jsdom und Angular Testing Library, Testdateien als
-`*.spec.ts` neben dem Quelltext. Die Rust-Kommandos und ihre Ereignisse ersetzt
-`src/app/testing/mock-commands.ts` über `mockIPC` von Tauri.
-`mail-html.spec.ts` enthält die Sammlung bösartiger und kaputter Mails.
-`npm run typecheck` prüft die Typen der Testdateien.
-
-## CI und Releases
-
-`.github/workflows/ci.yml` läuft bei jedem Push auf `main` und in jedem Pull
-Request, in zwei parallelen Jobs auf Ubuntu 24.04:
-
-- Angular: Build (production und Demo), `npm run typecheck`, `npm test`
-- Rust: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`
-  (beide mit `--locked`, `Cargo.lock` muss also aktuell sein)
-
-Ein Release entsteht aus einem Tag:
-
-```bash
-git tag v0.1.0 && git push origin v0.1.0
-```
-
-`release.yml` prüft, dass der Tag zur Version in `package.json`,
-`src-tauri/Cargo.toml` und `src-tauri/tauri.conf.json` passt, lässt die CI
-laufen und legt einen Release-Entwurf mit `.deb`, `.rpm` und AppImage an.
-Tags mit Bindestrich (`v0.2.0-beta.1`) werden Vorabversionen. Dependabot
-schlägt wöchentlich Updates für npm und Cargo vor, monatlich für Actions.
-
-## Aufbau
-
-- `src/app/features/{mail,calendar,contacts}`: Angular-Oberfläche je Bereich,
-  `src/app/features/workspace` schaltet zwischen ihnen um
-- `src/app/shared/icons`: eigenes Icon-Set (`icons.ts`) und `<dl-icon name="…" />`;
-  im Entwicklungsmodus zeigt `/dev/icons` alle Icons in allen Größen
-- `src-tauri/src/{auth,graph,sync,db,commands}`: Rust-Kern (Anmeldung, Graph-Client, Sync, SQLite, Tauri-Kommandos)
-
-Projektplan und Mockup liegen in `docs/`.
+| [docs/architektur.md](docs/architektur.md) | Komponenten, Datenflüsse, Vertrauensgrenzen |
+| [docs/betrieb.md](docs/betrieb.md) | Installation, Entra-Registrierung, Konfiguration, Speicherorte, Deinstallation |
+| [docs/sicherheitskonzept.md](docs/sicherheitskonzept.md) | Bedrohungsmodell, Schutzmaßnahmen, Restrisiken, Prüfwerkzeuge |
+| [docs/datenschutz.md](docs/datenschutz.md) | Verarbeitete Daten, Speicherung, Löschung, technische und organisatorische Maßnahmen |
+| [docs/funktionen.md](docs/funktionen.md) | Abruf, Outbox, Kalender, Kontakte, Suche im Detail |
+| [docs/entwicklung.md](docs/entwicklung.md) | Entwickeln, Tests, CI, Releases |
+| [SECURITY.md](SECURITY.md) | Sicherheitslücken melden |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Mitarbeiten |
+| [CHANGELOG.md](CHANGELOG.md) | Änderungen je Version |
+
+Projektplan und Mockup aus der Entstehung liegen in
+[docs/planung/](docs/planung/).
+
+## Sicherheit
+
+Sicherheitslücken bitte nicht als öffentliches Issue melden, sondern wie in
+[SECURITY.md](SECURITY.md) beschrieben über die private Meldung bei GitHub.
 
 ## Lizenz
 
@@ -580,3 +88,6 @@ Daylane wird in der Hoffnung verbreitet, dass es nützlich ist, aber OHNE JEDE
 GEWÄHRLEISTUNG, sogar ohne die implizite Gewährleistung der MARKTREIFE oder der
 EIGNUNG FÜR EINEN BESTIMMTEN ZWECK. Den vollständigen Lizenztext enthält
 [`LICENSE`](LICENSE).
+
+Daylane ist kein Produkt von Microsoft und steht in keiner Verbindung zu
+Microsoft. Microsoft 365, Outlook und Entra sind Marken von Microsoft.

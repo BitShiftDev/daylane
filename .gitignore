@@ -40,3 +40,6 @@ testem.log
 # System files
 .DS_Store
 Thumbs.db
+
+# SBOM aus lokalen Läufen (siehe docs/entwicklung.md)
+/sbom

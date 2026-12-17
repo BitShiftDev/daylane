@@ -1,0 +1,51 @@
+# Regeln für die Rust-Abhängigkeiten, geprüft von `cargo deny check`
+# (siehe .github/workflows/security.yml und docs/sicherheitskonzept.md).
+
+[graph]
+# Nur das Ziel, für das Pakete gebaut werden.
+targets = ["x86_64-unknown-linux-gnu"]
+
+[advisories]
+# Bekannte Schwachstellen schlagen immer fehl. "unmaintained" nur für
+# direkte Abhängigkeiten: Gemeldet sind derzeit nur transitive Crates ohne
+# Ersatz (chrono, zbus_names, zvariant, zvariant_derive; die letzten drei über
+# zbus). `cargo audit` zeigt sie weiter als Warnung an.
+unmaintained = "workspace"
+yanked = "deny"
+ignore = []
+
+[licenses]
+# Nur Lizenzen, die mit GPL-3.0-or-later vereinbar sind.
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "GPL-3.0-or-later",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+# SQLCipher bringt den Quelltext von SQLite (Public Domain mit „Blessing“)
+# und libtomcrypt (WTFPL) mit; beide sind freizügig und GPL-verträglich.
+[[licenses.exceptions]]
+crate = "sqlcipher-src"
+allow = ["blessing", "WTFPL"]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
