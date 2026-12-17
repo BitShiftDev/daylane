@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Versionen vergleichen
         env:
           TAG: ${{ github.ref_name }}
@@ -47,16 +47,19 @@ jobs:
     needs: [version, ci]
     permissions:
       contents: write
+      # Herkunftsnachweis (Artifact Attestation) signieren und speichern.
+      id-token: write
+      attestations: write
     # 24.04 statt latest: ältere glibc, damit die Pakete auf mehr Distributionen laufen.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Linux-Abhängigkeiten
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -67,6 +70,7 @@ jobs:
       - run: npm ci
       # beforeBuildCommand (npm run build) baut das Frontend.
       - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
+        id: tauri
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Wird ins Paket eingebaut; config.json hat Vorrang.
@@ -77,3 +81,33 @@ jobs:
           generateReleaseNotes: true
           releaseDraft: true
           prerelease: ${{ contains(github.ref_name, '-') }}
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-cyclonedx
+      - name: Prüfsummen und SBOM
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/extra"
+          cd src-tauri/target/release/bundle
+          sha256sum deb/*.deb rpm/*.rpm appimage/*.AppImage \
+            | sed 's#  [^ ]*/#  #' > "$RUNNER_TEMP/extra/SHA256SUMS.txt"
+          cat "$RUNNER_TEMP/extra/SHA256SUMS.txt"
+          cd "$GITHUB_WORKSPACE"
+          npx --yes @cyclonedx/cyclonedx-npm@7.0.1 --package-lock-only --omit dev \
+            --output-format JSON --output-file "$RUNNER_TEMP/extra/daylane-npm.cdx.json"
+          cargo cyclonedx --manifest-path src-tauri/Cargo.toml --format json \
+            --target x86_64-unknown-linux-gnu --override-filename daylane-cargo.cdx
+          mv src-tauri/daylane-cargo.cdx.json "$RUNNER_TEMP/extra/"
+      # Signierter Nachweis, dass die Pakete aus diesem Workflow und Commit stammen.
+      # Prüfen: gh attestation verify <Paket> --repo BitShiftDev/daylane
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/rpm/*.rpm
+            src-tauri/target/release/bundle/appimage/*.AppImage
+      - name: Prüfsummen und SBOM an den Release-Entwurf hängen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" "$RUNNER_TEMP"/extra/* --clobber

@@ -30,7 +30,7 @@ Die Angular-Oberfläche zeigt nur an, was der Rust-Kern aus der lokalen Datenban
 | Mail-Editor | Tiptap Core in eigener Komponente |
 | HTML-Mails | DOMPurify und iframe mit `sandbox` |
 | Kalenderansicht | FullCalendar mit [Angular-Adapter](https://fullcalendar.io/docs/angular) (freie Standard-Module) |
-| Icons | Eigenes, von Claude gezeichnetes SVG-Set als kleines Icon-Framework (siehe unten) |
+| Icons | Eigenes, selbst gezeichnetes SVG-Set als kleines Icon-Framework (siehe unten) |
 | HTTP und Datenbank | `reqwest`, `sqlx` mit SQLite |
 | Token-Ablage | `keyring`-Crate (Secret Service) |
 | Typen zwischen Rust und TS | Von Hand gepflegt (`tauri-specta` gestrichen, siehe offene Entscheidungen) |
@@ -41,7 +41,7 @@ Projektstruktur: `src/app/features/{mail,calendar,contacts}` für Angular, `src-
 
 **Icons**
 
-Alle Icons zeichnet Claude selbst, es wird keine fremde Icon-Bibliothek eingebunden. Sie bilden ein kleines Framework, das die ganze UI nutzt.
+Alle Icons sind selbst gezeichnet, es wird keine fremde Icon-Bibliothek eingebunden. Sie bilden ein kleines Framework, das die ganze UI nutzt.
 
 - Stil wie im Mockup: Raster 24 × 24 mit 2 px Innenabstand, Strichstärke 2, runde Enden und Ecken.
 - Nur Kontur (`stroke="currentColor"`, `fill="none"`) und nur `path`, `line`, `circle`, `rect` und `polyline`; kein Text, keine Verläufe.

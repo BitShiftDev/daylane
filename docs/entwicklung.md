@@ -1,0 +1,174 @@
+# Entwicklung
+
+## Voraussetzungen
+
+- Node.js 26 und npm
+- Rust (stable) mit `clippy` und `rustfmt`
+- Unter Debian/Ubuntu: `libwebkit2gtk-4.1-dev libxdo-dev libssl-dev
+  libayatana-appindicator3-dev librsvg2-dev`
+
+## Entwickeln
+
+```bash
+npm ci
+npm run tauri dev
+```
+
+Für die echte App braucht es eine Client-ID (siehe
+[betrieb.md](betrieb.md#entra-app-registrierung)).
+
+## Demo-Modus: Oberfläche ohne Client-ID prüfen
+
+Für die Oberfläche allein braucht es weder Client-ID noch Microsoft-Konto:
+Der Demo-Modus startet nur die Angular-Oberfläche im Browser und ersetzt den
+Rust-Kern durch Beispieldaten im Speicher.
+
+```bash
+npm run start:demo
+```
+
+Dann <http://localhost:1420> im Browser öffnen. Ordner, Mails und
+Konversationen sind erfunden; nach einem Neuladen ist alles wieder im
+Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
+
+- Gesendete Mails stehen kurz im Postausgang und landen nach etwa zwei
+  Sekunden in „Gesendete Elemente“ bzw. in ihrer Konversation.
+- Eine Empfängeradresse, die `abgelehnt` enthält (etwa
+  `test@abgelehnt.example.org`), lehnt die Demo ab wie Graph. So lassen sich
+  „Erneut versuchen“ und „Verwerfen“ prüfen.
+- Unter „Entwürfe“ liegt ein Entwurf, der „in Outlook angefangen“ wurde; ein
+  Klick übernimmt ihn ins Formular. Eigene Entwürfe erscheinen dort ebenfalls.
+- „Rechnung Dezember“ und „Abstimmung Projektplan Q1“ haben Anhänge;
+  „Speichern“ lädt in der Demo eine kleine Textdatei herunter.
+- Die Suche findet Betreff, Absender und Vorschau; die Suche „beim Anbieter“
+  antwortet nach einer kurzen Pause (mit `?demo=offline` gar nicht).
+- Der Kalender (Symbol in der Leiste links) zeigt erfundene Termine rund um
+  die laufende Woche, darunter eine offene Einladung („Abstimmung
+  Projektplan“), eine Absage, einen privaten und einen ganztägigen Termin.
+  Die Beispieldaten liegen in `src/app/demo/demo-calendar.ts`.
+- Über dem Lesebereich stehen Archivieren, Löschen, Verschieben,
+  Gelesen/Ungelesen und Kennzeichnen; eine ungelesene Mail gilt beim
+  Öffnen als gelesen. Änderungen stehen kurz als wartend da; Verschieben
+  nach „Newsletter“ lehnt die Demo ab, so lassen sich „Erneut versuchen“
+  und „Verwerfen“ prüfen. In „Gelöschte Elemente“ wird nach Rückfrage
+  endgültig gelöscht.
+- Termine lassen sich anlegen (Knopf oder Zeitraum im Raster aufziehen),
+  ändern, löschen und beantworten; Änderungen stehen kurz als „Wird mit
+  Microsoft abgeglichen …“ da. Einen Termin mit `abgelehnt` im Titel lehnt
+  die Demo beim ersten Versuch ab; mit `?demo=offline` warten Änderungen.
+- Die Kontakte (drittes Symbol in der Leiste) liegen im Standardordner
+  „Kontakte“ und im Ordner „Familie“, darunter ein Kontakt nur mit Firma
+  und ein Geburtstag ohne Jahr („Max Neumann“). Die Suche verlangt jedes
+  Wort als Wortanfang (`mul` findet „Müller“). „Mail schreiben“ wechselt in
+  die Mail und öffnet eine neue Mail an den Kontakt. Kontakte lassen sich
+  anlegen („Neuer Kontakt“), bearbeiten und löschen; Änderungen stehen kurz
+  als „Wird mit Microsoft abgeglichen …“ da. Einen Namen mit `abgelehnt`
+  lehnt die Demo beim ersten Versuch ab. Die Beispieldaten liegen in
+  `src/app/demo/demo-contacts.ts`.
+- In den Empfängerzeilen einer neuen Mail schlägt die Demo Kontakte und
+  Korrespondenten vor (`an`, `ca`), mit `le` auch Personen „vom Anbieter“
+  (`src/app/demo/demo-suggestions.ts`).
+- Die Einstellungen (unterstes Symbol in der Leiste) merkt sich die Demo als
+  Einzige über ein Neuladen hinweg, im `localStorage` unter
+  `daylane.demo.settings`; löschen setzt sie zurück.
+
+Weitere Zustände über den Parameter `demo`:
+
+| Adresse | Zeigt |
+| --- | --- |
+| `http://localhost:1420/?demo=abgemeldet` | Anmeldeseite |
+| `http://localhost:1420/?demo=ohne-client-id` | Hinweis auf die fehlende Client-ID |
+| `http://localhost:1420/?demo=offline` | Abruf ohne Verbindung; gesendete Mails warten im Postausgang |
+
+Der Demo-Modus steckt nur in diesem Build (`demo` in `angular.json` ersetzt
+`src/app/demo/demo-mode.ts` durch `demo-mode.enabled.ts`); `npm run tauri dev`
+und Release-Builds enthalten ihn nicht. Die Beispieldaten liegen in
+`src/app/demo/demo-data.ts`. Was der echte Rust-Kern tut (Sync, Outbox,
+Graph), prüft die Demo nicht, dafür gibt es die Tests (siehe „Tests“).
+
+## Tests
+
+```bash
+cd src-tauri && cargo test
+```
+
+```bash
+npm test -- --watch=false
+```
+
+Rust: Anmeldung und Graph-Client werden gegen nachgebaute Server (wiremock)
+getestet, Sync und Parser gegen die Testdaten in `src-tauri/fixtures/graph`,
+auch für Kalender (Delta, Neuabgleich, verschobener Zeitraum, Kalender ohne
+Delta) und eigene Änderungen an Terminen (verlorene Antwort, offline,
+Ablehnung, Serien) und Mail-Aktionen (`mail_ops_tests.rs`: lokal zuerst,
+Ersetzen, Abgleich während einer Änderung, neue ID beim Verschieben,
+offline, Ablehnung, Verwerfen) und Kontakte (`contacts_tests.rs`: Ordner,
+geleerte Felder, Duplikate, Abbruch, `410`, `429`, verschobener Kontakt;
+`contact_ops_tests.rs`: lokal zuerst, Zusammenfassen, verlorene Antwort beim
+Anlegen, Abgleich während einer Änderung, offline, Ablehnung, Verwerfen) und
+Adressvorschläge (`db/recipients.rs`, `commands/recipients.rs`: eigene und
+empfangene Mails, Akzente, Reihenfolge, automatische Absender) und
+Einstellungen (`settings.rs`: fehlende, unbekannte und kaputte Datei,
+Zurechtrücken). Feste Testfälle für Sommerzeit, Serienausnahmen und
+fremde Zeitzonen: `events_dst_series*.json` im Rust-Kern,
+`calendar-time.spec.ts` und `event-form-model.spec.ts` in der Oberfläche.
+
+Angular: Vitest mit jsdom und Angular Testing Library, Testdateien als
+`*.spec.ts` neben dem Quelltext. Die Rust-Kommandos und ihre Ereignisse ersetzt
+`src/app/testing/mock-commands.ts` über `mockIPC` von Tauri.
+`mail-html.spec.ts` enthält die Sammlung bösartiger und kaputter Mails.
+`npm run typecheck` prüft die Typen der Testdateien.
+
+## CI und Releases
+
+Alle Workflows liegen in `.github/workflows/`, laufen auf Ubuntu 24.04 mit
+nur lesendem `GITHUB_TOKEN` (Schreibrechte bekommen einzelne Jobs ausdrücklich)
+und nutzen Actions, die auf einen Commit-SHA gepinnt sind.
+
+| Workflow | Auslöser | Prüft |
+| --- | --- | --- |
+| `ci.yml` | Push auf `main`, Pull Request | Angular: Build (production und Demo), `npm run typecheck`, `npm test`. Rust: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (mit `--locked`, `Cargo.lock` muss also aktuell sein) |
+| `security.yml` | Push auf `main`, Pull Request, montags 05:17 UTC, manuell | `npm audit`, `cargo audit` und `cargo deny` (Schwachstellen, Lizenzen, Herkunft), gitleaks über die ganze Historie, in Pull Requests zusätzlich Dependency Review; SBOM im CycloneDX-Format als Artefakt |
+| `codeql.yml` | Push auf `main`, Pull Request, wöchentlich | Statische Codeanalyse für JavaScript/TypeScript, Rust und die Workflows selbst |
+| `release.yml` | Tag `v*` | Version, CI, Pakete, Prüfsummen, SBOM, Herkunftsnachweis |
+
+Die Regeln für Lizenzen und Quellen der Rust-Abhängigkeiten stehen in
+`src-tauri/deny.toml`. Erlaubt sind nur Lizenzen, die mit GPL-3.0-or-later
+vereinbar sind; Crates kommen nur von crates.io. Warnungen ohne verfügbaren
+Ersatz („unmaintained“) stehen dort mit Begründung als Ausnahme.
+
+### Release
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+`release.yml` prüft, dass der Tag zur Version in `package.json`,
+`src-tauri/Cargo.toml` und `src-tauri/tauri.conf.json` passt, lässt die CI
+laufen und legt einen Release-Entwurf an mit:
+
+- `.deb`, `.rpm` und AppImage (x86-64)
+- `SHA256SUMS.txt` mit den Prüfsummen aller Pakete
+- `daylane-npm.cdx.json` und `daylane-cargo.cdx.json` (SBOM, CycloneDX)
+- einem Herkunftsnachweis (GitHub Artifact Attestation, SLSA Build Provenance)
+  für jedes Paket, prüfbar mit `gh attestation verify <Datei> --repo BitShiftDev/daylane`
+
+Der Entwurf wird erst nach Durchsicht von Hand veröffentlicht. Tags mit
+Bindestrich (`v0.2.0-beta.1`) werden Vorabversionen. Die Client-ID kommt aus
+der Repository-Variable `DAYLANE_CLIENT_ID`; sie ist kein Geheimnis (siehe
+[sicherheitskonzept.md](sicherheitskonzept.md)).
+
+### Abhängigkeiten
+
+Dependabot schlägt wöchentlich Updates für npm und Cargo vor, monatlich für
+Actions. Neue Versionen übernimmt es erst nach sieben Tagen, als Schutz vor
+gekaperten Paketen. Jeder Update-PR durchläuft CI, Sicherheitsprüfung und
+Dependency Review.
+
+## Aufbau
+
+- `src/app/features/{mail,calendar,contacts}`: Angular-Oberfläche je Bereich,
+  `src/app/features/workspace` schaltet zwischen ihnen um
+- `src/app/shared/icons`: eigenes Icon-Set (`icons.ts`) und `<dl-icon name="…" />`;
+  im Entwicklungsmodus zeigt `/dev/icons` alle Icons in allen Größen
+- `src-tauri/src/{auth,graph,sync,db,commands}`: Rust-Kern (Anmeldung, Graph-Client, Sync, SQLite, Tauri-Kommandos)

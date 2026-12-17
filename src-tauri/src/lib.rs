@@ -29,8 +29,13 @@ pub fn run() {
                 std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
             }
             let config_dir = app.path().app_config_dir()?;
+            // Ohne Schlüsselbund kein Schlüssel für die Datenbank: dann startet die App nicht.
+            let store = auth::KeyringStore::init()
+                .map_err(|e| format!("Schlüsselbund nicht erreichbar: {e}"))?;
+            let (key, key_is_new) = db::crypt::load_or_create_key(&store)
+                .map_err(|e| format!("Schlüssel der Datenbank: {e}"))?;
             let state = tauri::async_runtime::block_on(async {
-                let db = db::open(&dir.join("daylane.sqlite")).await?;
+                let db = db::open(&dir.join("daylane.sqlite"), &key, key_is_new).await?;
                 Ok::<_, Box<dyn std::error::Error>>(commands::AppState::load(db, config_dir).await?)
             })?;
             app.manage(state);

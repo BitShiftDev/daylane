@@ -1,0 +1,157 @@
+# Betrieb
+
+Diese Seite richtet sich an Anwender und an die IT, die Daylane bereitstellt.
+Sie beschreibt Voraussetzungen, Installation, die App-Registrierung in
+Microsoft Entra, Konfiguration, Speicherorte, Abmelden und Deinstallation.
+
+## Systemvoraussetzungen
+
+| Bestandteil | Anforderung |
+| --- | --- |
+| Betriebssystem | Linux x86-64 mit glibc ab Ubuntu 24.04 bzw. vergleichbar (Debian 13, Fedora 40 oder neuer) |
+| Oberfläche | WebKitGTK 4.1 (wird von den Paketen als Abhängigkeit gezogen) |
+| Schlüsselbund | Ein Secret-Service-Dienst auf dem Sitzungsbus: GNOME Keyring, KWallet (ab 5.97) oder KeePassXC. Ohne ihn startet Daylane nicht (Schlüssel der Datenbank, Refresh-Token). |
+| Benachrichtigungen | Optional `org.freedesktop.Notifications` (in GNOME und KDE vorhanden) |
+| Netzwerk | HTTPS (Port 443) zu `login.microsoftonline.com` und `graph.microsoft.com`; der System-Proxy wird genutzt. Für die Anmeldung zusätzlich ein Browser auf demselben Rechner. |
+| Konto | Microsoft-365-Konto (Arbeits-, Schul- oder privates Konto, je nach `tenant`) |
+
+Die lokale Kopie von Mails, Terminen und Kontakten ist mit SQLCipher
+verschlüsselt; der Schlüssel liegt im Schlüsselbund. Ohne erreichbaren
+Schlüsselbund startet Daylane deshalb nicht. Eine Festplattenverschlüsselung
+(LUKS o. Ä.) bleibt trotzdem empfohlen, etwa für gespeicherte Anhänge im
+Download-Ordner (siehe [datenschutz.md](datenschutz.md)).
+
+## Installation
+
+Pakete stehen unter
+[Releases](https://github.com/BitShiftDev/daylane/releases). Vor der
+Installation Prüfsumme und Herkunft prüfen:
+
+```bash
+sha256sum -c SHA256SUMS.txt --ignore-missing
+gh attestation verify Daylane_0.1.0_amd64.deb --repo BitShiftDev/daylane
+```
+
+```bash
+sudo apt install ./Daylane_0.1.0_amd64.deb      # Debian, Ubuntu
+sudo dnf install ./Daylane-0.1.0-1.x86_64.rpm   # Fedora, RHEL
+chmod +x Daylane_0.1.0_amd64.AppImage && ./Daylane_0.1.0_amd64.AppImage
+```
+
+Die Pakete brauchen keine Root-Rechte zur Laufzeit, öffnen keine Ports nach
+außen und richten keine Dienste ein. Updates gibt es nur über neue Pakete;
+Daylane aktualisiert sich nicht selbst.
+
+## Entra-App-Registrierung
+
+Daylane meldet sich als öffentlicher Client mit OAuth 2.0 Authorization Code
+und PKCE an. Es gibt kein Client-Secret. Einmal je Organisation (oder für
+private Konten einmal insgesamt):
+
+1. Im [Entra Admin Center](https://entra.microsoft.com) unter
+   „App-Registrierungen“ eine neue Registrierung anlegen, Name „Daylane“.
+2. Unterstützte Kontotypen: nur die eigene Organisation (empfohlen, wenn
+   Daylane innerhalb einer Organisation eingesetzt wird) oder mehrere Organisationen und private Konten.
+3. Plattform „Mobile und Desktop-Anwendungen“, Redirect-URI
+   `http://localhost`. Den Port wählt Daylane bei jeder Anmeldung zufällig;
+   Entra erlaubt das für `localhost`. Ein Client-Secret oder Zertifikat
+   wird nicht angelegt.
+4. Unter „API-Berechtigungen“ die delegierten Microsoft-Graph-Berechtigungen
+   aus der Tabelle eintragen. Wenn Benutzer in der Organisation nicht selbst
+   zustimmen dürfen, erteilt ein Administrator die Zustimmung für alle.
+5. Die „Anwendungs-ID (Client)“ ist die Client-ID für Daylane.
+
+| Berechtigung (delegiert) | Wofür |
+| --- | --- |
+| `User.Read` | Name und Adresse des angemeldeten Kontos |
+| `Mail.ReadWrite` | Ordner und Mails lesen, Entwürfe anlegen, verschieben, kennzeichnen, löschen |
+| `Mail.Send` | Mails senden |
+| `Calendars.ReadWrite` | Kalender lesen, Termine anlegen, ändern, löschen, beantworten |
+| `Contacts.ReadWrite` | Kontakte lesen, anlegen, ändern, löschen |
+| `offline_access` | Refresh-Token, damit die Anmeldung einen Neustart übersteht |
+| `People.Read` (optional) | Adressvorschläge aus `/me/people`, nur mit Schalter `people` |
+
+Daylane nutzt ausschließlich delegierte Berechtigungen: Es sieht immer nur
+das Postfach des angemeldeten Benutzers, nie fremde Postfächer, und braucht
+keine Anwendungsberechtigungen. Bedingter Zugriff (Conditional Access), MFA
+und Sitzungsrichtlinien der Organisation gelten wie für jeden anderen Client,
+weil die Anmeldung im Browser bei Microsoft stattfindet.
+
+## Konfiguration
+
+Die Client-ID wird in dieser Reihenfolge gesucht; die erste gefundene gilt:
+
+1. Umgebungsvariable `DAYLANE_CLIENT_ID` (und `DAYLANE_TENANT`)
+2. `~/.config/io.github.BitShiftDev.daylane/config.json`
+3. Zur Bauzeit eingebaute Client-ID (Release-Pakete, aus der
+   Repository-Variable `DAYLANE_CLIENT_ID`)
+
+```json
+{ "clientId": "00000000-0000-0000-0000-000000000000", "tenant": "common", "people": false }
+```
+
+| Feld | Bedeutung | Vorgabe |
+| --- | --- | --- |
+| `clientId` | Anwendungs-ID aus der Entra-Registrierung | eingebaute ID, sonst keine |
+| `tenant` | `common`, `organizations`, `consumers`, Tenant-ID oder Domain. Für den Einsatz in einer Organisation deren Tenant-ID, damit nur ihre Konten sich anmelden können. | `common` |
+| `people` | Adressvorschläge vom Anbieter (`People.Read`); `DAYLANE_PEOPLE=1` hat Vorrang | `false` |
+
+Wer `people` nachträglich einschaltet, muss sich neu anmelden. Ohne
+Client-ID startet die App und zeigt einen Hinweis.
+
+Alle übrigen Einstellungen (Design, Abrufabstand, Benachrichtigungen usw.)
+ändert man in der App; sie stehen in `settings.json` daneben (siehe
+[funktionen.md](funktionen.md#einstellungen)).
+
+## Speicherorte
+
+| Pfad | Inhalt | Rechte |
+| --- | --- | --- |
+| `~/.config/io.github.BitShiftDev.daylane/config.json` | Client-ID, Tenant, Schalter `people` | vom Benutzer angelegt |
+| `~/.config/io.github.BitShiftDev.daylane/settings.json` | Einstellungen der App | Benutzer |
+| `~/.local/share/io.github.BitShiftDev.daylane/daylane.sqlite` (+ `-wal`, `-shm`) | Lokale Kopie von Ordnern, Mails, Terminen, Kontakten, Outbox samt Anhängen zum Senden, Suchindex; mit SQLCipher verschlüsselt (AES-256) | Ordner `0700` |
+| `~/.local/share/io.github.BitShiftDev.daylane/` (weitere Dateien) und `~/.cache/io.github.BitShiftDev.daylane/` | Daten und Cache der WebView (WebKitGTK) | Benutzer |
+| Schlüsselbund (Secret Service), Dienst `io.github.BitShiftDev.daylane` | Refresh-Token je Konto, Schlüssel der Datenbank (`database-key`) | durch den Schlüsselbund geschützt |
+| `~/Downloads` (bzw. XDG-Download-Ordner) | Anhänge, die man ausdrücklich speichert | Benutzer |
+
+`XDG_CONFIG_HOME`, `XDG_DATA_HOME` und `XDG_CACHE_HOME` werden beachtet.
+
+## Protokollierung
+
+Daylane schreibt keine Logdatei und sendet keine Telemetrie oder
+Absturzberichte. Auf der Standardfehlerausgabe erscheint höchstens einmal je
+Start eine Zeile, wenn der Benachrichtigungsdienst fehlt. Tokens,
+Mailinhalte und Adressen werden nie ausgegeben. Fehler beim Abgleich zeigt
+die Oberfläche an (z. B. „Nicht ausgeführt“ mit Meldung von Graph).
+
+Anmeldungen und Zugriffe auf das Postfach protokolliert Microsoft 365 wie bei
+jedem anderen Client: Anmeldeprotokolle in Entra ID und, falls aktiviert,
+Postfach-Überwachung (Mailbox Audit) in Microsoft Purview. Dort erscheint
+Daylane mit dem Namen der App-Registrierung.
+
+## Abmelden, Zugriff entziehen, Deinstallieren
+
+- **Abmelden** (Einstellungen → Konto) löscht das Refresh-Token aus dem
+  Schlüsselbund und alle Daten des Kontos aus der Datenbank, auch Entwürfe
+  und noch nicht gesendete Mails. `config.json` und `settings.json` bleiben.
+- **Zugriff zentral entziehen:** In Entra ID die Sitzungen des Benutzers
+  widerrufen („Revoke sessions“) oder die Zustimmung für die App entfernen.
+  Daylane bekommt dann kein neues Access-Token mehr und fordert eine neue
+  Anmeldung. Ein bereits ausgestelltes Access-Token läuft nach spätestens
+  rund einer Stunde ab. Die lokale Kopie bleibt bis zum Abmelden erhalten.
+- **Deinstallieren:** Paket entfernen (`sudo apt remove daylane` bzw.
+  `sudo dnf remove daylane`), danach die Ordner aus „Speicherorte“ löschen.
+  Vorher abmelden, sonst bleibt das Refresh-Token im Schlüsselbund
+  (dann den Eintrag `io.github.BitShiftDev.daylane` dort von Hand löschen).
+  Den Schlüssel der Datenbank (`database-key`) dort ebenfalls löschen.
+
+## Fehlersuche
+
+| Meldung oder Verhalten | Ursache und Abhilfe |
+| --- | --- |
+| Hinweis auf fehlende Client-ID | `config.json` fehlt oder `clientId` ist leer, siehe „Konfiguration“ |
+| Daylane startet nicht, Meldung „Schlüsselbund nicht erreichbar“, oder die Anmeldung bricht mit Fehler zum Schlüsselbund ab | Kein Secret-Service-Dienst aktiv; GNOME Keyring oder KeePassXC mit Secret-Service-Integration starten |
+| `AADSTS65001` (Zustimmung fehlt) | Administrator muss den Berechtigungen zustimmen |
+| `AADSTS50011` (Redirect-URI) | In der Registrierung fehlt `http://localhost` unter „Mobile und Desktop“ |
+| Anmeldung wartet und läuft nach fünf Minuten ab | Der Browser konnte `http://localhost:<Port>` nicht erreichen (z. B. Proxy ohne Ausnahme für `localhost`) |
+| Keine Benachrichtigungen | Kein `org.freedesktop.Notifications` auf dem Sitzungsbus |

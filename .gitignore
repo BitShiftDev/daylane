@@ -41,7 +41,5 @@ testem.log
 .DS_Store
 Thumbs.db
 
-# Claude Code: lokale Einstellungen und Vorschau-Konfiguration
-/.claude/settings.local.json
-/.claude/launch.json
-/.claude/.cc-writes/
+# SBOM aus lokalen Läufen (siehe docs/entwicklung.md)
+/sbom

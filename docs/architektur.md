@@ -1,0 +1,107 @@
+# Architektur
+
+Daylane ist eine Desktop-App aus zwei Teilen: einer Angular-Oberfläche in
+einer WebView (WebKitGTK) und einem Rust-Kern (Tauri 2). Nur der Rust-Kern
+spricht mit dem Netz, der Datenbank und dem Schlüsselbund. Die Oberfläche
+erreicht ihn ausschließlich über benannte IPC-Kommandos. Einen eigenen Server
+gibt es nicht.
+
+## Überblick
+
+```mermaid
+flowchart LR
+  subgraph Rechner des Benutzers
+    subgraph App[Daylane-Prozess]
+      UI[Angular-Oberfläche<br/>WebView, CSP, keine Netzrechte]
+      Core[Rust-Kern<br/>auth · graph · sync · db · notify · commands]
+      UI -- IPC-Kommandos<br/>nur freigegebene --> Core
+      Core -- Ereignisse --> UI
+    end
+    DB[(SQLCipher<br/>daylane.sqlite, verschlüsselt)]
+    KR[Schlüsselbund<br/>Secret Service]
+    NT[Benachrichtigungsdienst<br/>D-Bus]
+    BR[Systembrowser]
+    LB[Loopback 127.0.0.1/::1<br/>nur während der Anmeldung]
+    Core --> DB
+    Core --> KR
+    Core --> NT
+    Core -- öffnet Anmeldeseite --> BR
+    BR -- Redirect mit Code --> LB --> Core
+  end
+  subgraph Microsoft
+    ENTRA[Entra ID<br/>login.microsoftonline.com]
+    GRAPH[Microsoft Graph<br/>graph.microsoft.com]
+  end
+  BR -- Anmeldung, MFA --> ENTRA
+  Core -- Token-Tausch, HTTPS --> ENTRA
+  Core -- REST, HTTPS, Bearer-Token --> GRAPH
+```
+
+## Komponenten
+
+| Komponente | Ort im Code | Aufgabe |
+| --- | --- | --- |
+| Oberfläche | `src/app/features/{mail,calendar,contacts,account,settings,workspace}` | Darstellung, Formulare, Editor (Tiptap), Kalender (FullCalendar). Hält keine Tokens und ruft kein Netz auf. |
+| Mail-Anzeige | `src/app/features/mail/mail-html.ts`, `mail-body.ts` | Bereinigt fremdes HTML (DOMPurify) und zeigt es in einem iframe ohne Skripte |
+| IPC-Kommandos | `src-tauri/src/commands/`, freigegeben in `src-tauri/capabilities/default.json` | Einzige Schnittstelle zwischen Oberfläche und Kern; prüft Eingaben |
+| Anmeldung | `src-tauri/src/auth/` | OAuth 2.0 mit PKCE, Loopback-Empfänger, Token-Erneuerung, Schlüsselbund |
+| Graph-Client | `src-tauri/src/graph/` | HTTP-Aufrufe an Graph, Parser, Wiederholung bei `429`/Offline |
+| Abgleich | `src-tauri/src/sync/` | Delta-Abgleich von Mails, Kalendern, Kontakten; Outbox für eigene Änderungen |
+| Datenbank | `src-tauri/src/db/`, `src-tauri/migrations/` | SQLCipher (verschlüsseltes SQLite) mit WAL, Volltextindex (FTS5), Migrationen beim Start |
+| Benachrichtigungen | `src-tauri/src/notify/` | Neue Mails und Terminerinnerungen über D-Bus |
+| Einstellungen | `src-tauri/src/settings.rs`, `src-tauri/src/auth/config.rs` | `settings.json` und `config.json` |
+
+## Datenflüsse
+
+**Anmeldung.** Der Kern öffnet einen Empfänger auf `127.0.0.1` (und `::1`)
+mit zufälligem Port, erzeugt `state` und PKCE-Verifier und öffnet die
+Anmeldeseite von Entra im Systembrowser. Benutzer melden sich dort an, samt
+MFA und bedingtem Zugriff. Entra leitet mit einem Code auf den Empfänger
+zurück; nur eine Anfrage mit passendem `state` wird angenommen. Der Kern
+tauscht den Code mit dem Verifier gegen Tokens. Das Refresh-Token kommt in
+den Schlüsselbund, das Access-Token bleibt im Speicher. Der Empfänger
+schließt danach, spätestens nach fünf Minuten.
+
+**Abgleich.** Ein Hintergrundtakt (Vorgabe eine Minute, einstellbar bis eine
+Stunde) holt Änderungen über Graph-Delta-Abfragen und schreibt sie in SQLite.
+Die Oberfläche liest nur aus der lokalen Datenbank und wird über Ereignisse
+benachrichtigt. Kalender außerhalb des Standardkalenders und Kontakte werden
+seltener abgeglichen (höchstens alle 15 Minuten).
+
+**Eigene Änderungen (Outbox).** Senden, Verschieben, Termine und Kontakte
+wirken zuerst lokal und warten in den Tabellen `outbox` bzw. `pending_op`, bis
+Graph sie angenommen hat. Markierungen (`transactionId`, eigene
+MAPI-Eigenschaft) verhindern doppelte Mails, Termine und Kontakte, wenn eine
+Antwort verloren geht. Abgelehnte Änderungen zeigt die Oberfläche mit
+„Erneut versuchen“ und „Verwerfen“.
+
+**Fremde Inhalte.** Mail-HTML und Terminbeschreibungen kommen vom Absender
+und gelten als nicht vertrauenswürdig. Sie werden bereinigt und ohne Skripte
+angezeigt, externe Bilder erst auf Klick. Links öffnet der Kern im
+Systembrowser, nur mit `http`, `https` oder `mailto`.
+
+Details zu Abruf, Outbox, Kalender und Kontakten stehen in
+[funktionen.md](funktionen.md).
+
+## Vertrauensgrenzen
+
+| Grenze | Was sie trennt | Schutz |
+| --- | --- | --- |
+| Mailinhalt → Oberfläche | Fremdes HTML vom Absender | DOMPurify, iframe-Sandbox ohne `allow-scripts`, eigene CSP `default-src 'none'`, externe Inhalte erst auf Klick |
+| Oberfläche → Kern | WebView-Code und Rust-Kern | Nur die in `capabilities/default.json` freigegebenen Kommandos; Prüfung der Argumente im Kern (Link-Schemata, Pfade nur im Download-Ordner, Dateitypen) |
+| Kern → Netz | Rechner und Microsoft | Nur HTTPS mit rustls; Bearer-Token nur an die Graph-Basisadresse, Folge-Links (`nextLink`, `deltaLink`) nur vom selben Ursprung; Upload-Adressen bekommen kein Token |
+| Browser → Kern (Anmeldung) | Andere Prozesse auf dem Rechner | Empfänger nur auf Loopback, nur während der Anmeldung, `state` und PKCE |
+| Kern → Festplatte | Andere Benutzer, Laufwerk, Sicherungen | Datenbank verschlüsselt (SQLCipher), Schlüssel und Refresh-Token im Schlüsselbund statt in Dateien, Datenordner `0700` |
+
+Die Maßnahmen im Einzelnen und die Restrisiken beschreibt
+[sicherheitskonzept.md](sicherheitskonzept.md).
+
+## Technologien
+
+| Bereich | Wahl |
+| --- | --- |
+| App-Rahmen | Tauri 2, WebKitGTK 4.1 |
+| Kern | Rust (Edition 2024), tokio, reqwest mit rustls, sqlx mit SQLCipher, keyring-core mit Secret Service, zbus |
+| Oberfläche | Angular 22 (Signals, zoneless), Tiptap 3, FullCalendar 7, DOMPurify 3 |
+| Tests | cargo test mit wiremock und festen Graph-Antworten; Vitest mit jsdom und Angular Testing Library |
+| Pakete | `.deb`, `.rpm`, AppImage über tauri-action |

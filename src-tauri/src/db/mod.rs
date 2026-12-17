@@ -14,11 +14,13 @@ use crate::model::{Account, BodyType, MailFolder, Message, MessageBody, Recipien
 
 mod calendar;
 mod contacts;
+pub mod crypt;
 mod outbox;
 mod pending;
 mod recipients;
 pub use calendar::*;
 pub use contacts::*;
+pub use crypt::DbKey;
 pub use outbox::*;
 pub use pending::*;
 pub use recipients::*;
@@ -33,10 +35,34 @@ pub enum DbError {
     Migrate(#[from] sqlx::migrate::MigrateError),
 }
 
-/// Öffnet die Datenbankdatei, legt sie bei Bedarf an und führt Migrationen aus.
-pub async fn open(path: &Path) -> Result<Db, DbError> {
+/// Öffnet die verschlüsselte Datenbankdatei, legt sie bei Bedarf an und
+/// führt Migrationen aus (siehe [`crypt`]).
+///
+/// `key_is_new`: Der Schlüssel wurde gerade erst angelegt. Liegt dann schon
+/// eine verschlüsselte Datei da, gehört sie zu einem verlorenen Schlüssel.
+/// Ebenso, wenn die Datei sich mit dem Schlüssel nicht öffnen lässt. In
+/// beiden Fällen beginnt die App mit einer leeren Datenbank.
+pub async fn open(path: &Path, key: &DbKey, key_is_new: bool) -> Result<Db, DbError> {
+    if crypt::is_plaintext(path) {
+        crypt::encrypt_plaintext(path, key).await?;
+    } else if key_is_new && path.exists() {
+        eprintln!("Daylane: Schlüssel der Datenbank fehlt, beginne mit leerer Datenbank");
+        crypt::remove_files(path).map_err(sqlx::Error::Io)?;
+    }
+    match open_encrypted(path, key).await {
+        Err(DbError::Sqlx(e)) if is_not_a_database(&e) => {
+            eprintln!("Daylane: Datenbank passt nicht zum Schlüssel, beginne mit leerer Datenbank");
+            crypt::remove_files(path).map_err(sqlx::Error::Io)?;
+            open_encrypted(path, key).await
+        }
+        result => result,
+    }
+}
+
+async fn open_encrypted(path: &Path, key: &DbKey) -> Result<Db, DbError> {
     let options = SqliteConnectOptions::new()
         .filename(path)
+        .pragma("key", key.pragma_value())
         .create_if_missing(true)
         .journal_mode(SqliteJournalMode::Wal)
         .foreign_keys(true);
@@ -46,6 +72,13 @@ pub async fn open(path: &Path) -> Result<Db, DbError> {
         .await?;
     sqlx::migrate!("./migrations").run(&pool).await?;
     Ok(pool)
+}
+
+/// SQLITE_NOTADB (26): falscher Schlüssel oder keine Datenbank.
+fn is_not_a_database(e: &sqlx::Error) -> bool {
+    e.as_database_error()
+        .and_then(|d| d.code())
+        .is_some_and(|code| code == "26")
 }
 
 /// Datenbank im Speicher für Tests. Eine einzige, nie geschlossene Verbindung,
