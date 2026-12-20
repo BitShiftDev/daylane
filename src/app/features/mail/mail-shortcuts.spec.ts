@@ -50,9 +50,9 @@ async function press(
 }
 
 /** Zeile der Mailliste; der Absender steht auch im Lesebereich. */
-function row(name: string): HTMLButtonElement {
+function row(name: string): HTMLElement {
   const list = document.querySelector<HTMLElement>("app-message-list")!;
-  return within(list).getByText(name).closest("button")!;
+  return within(list).getByText(name).closest<HTMLElement>('[role="option"]')!;
 }
 
 async function click(fixture: Fixture, name: string, init: MouseEventInit = {}) {
@@ -122,13 +122,13 @@ describe("Tastenkürzel in der Mail", () => {
     const { fixture } = await renderShell();
 
     await press(fixture, ".", { ctrlKey: true });
-    expect(row("Anna Berger").getAttribute("aria-current")).toBe("true");
+    expect(row("Anna Berger").getAttribute("aria-selected")).toBe("true");
     await press(fixture, ".", { ctrlKey: true });
-    expect(row("Buchhaltung").getAttribute("aria-current")).toBe("true");
+    expect(row("Buchhaltung").getAttribute("aria-selected")).toBe("true");
     // Öffnen markiert die ungelesene Konversation als gelesen.
     expect(actionCalls(commands).map((a) => a["action"])).toEqual([{ action: "markRead" }]);
     await press(fixture, ",", { ctrlKey: true });
-    expect(row("Anna Berger").getAttribute("aria-current")).toBe("true");
+    expect(row("Anna Berger").getAttribute("aria-selected")).toBe("true");
   });
 
   it("geht mit den Pfeiltasten durch die Liste, wenn der Fokus in ihr steht", async () => {
@@ -137,12 +137,34 @@ describe("Tastenkürzel in der Mail", () => {
     row("Anna Berger").focus();
 
     await press(fixture, "ArrowDown", {}, row("Anna Berger"));
-    expect(row("Buchhaltung").getAttribute("aria-current")).toBe("true");
+    expect(row("Buchhaltung").getAttribute("aria-selected")).toBe("true");
     await press(fixture, "End", {}, row("Buchhaltung"));
-    expect(row("Carla Diaz").getAttribute("aria-current")).toBe("true");
+    expect(row("Carla Diaz").getAttribute("aria-selected")).toBe("true");
 
     // Außerhalb der Liste bleiben die Pfeile beim Browser.
     const event = new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true });
+    document.body.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it("öffnet mit Enter und nimmt mit der Leertaste zur Auswahl dazu", async () => {
+    const { fixture } = await renderShell();
+    row("Buchhaltung").focus();
+
+    await press(fixture, "Enter", {}, row("Buchhaltung"));
+    expect(within(reader()).getByRole("heading").textContent).toBe("Rechnung Dezember");
+
+    await press(fixture, " ", {}, row("Carla Diaz"));
+    expect(within(reader()).getByRole("status").textContent).toContain("2 Einträge ausgewählt");
+    expect(row("Buchhaltung").getAttribute("aria-selected")).toBe("true");
+    expect(row("Carla Diaz").getAttribute("aria-selected")).toBe("true");
+
+    await press(fixture, " ", {}, row("Carla Diaz"));
+    expect(within(reader()).queryByRole("status")).toBeNull();
+    expect(row("Carla Diaz").getAttribute("aria-selected")).toBe("false");
+
+    // Außerhalb der Liste gehören Enter und Leertaste dem fokussierten Element.
+    const event = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
     document.body.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(false);
   });
@@ -200,8 +222,8 @@ describe("Tastenkürzel in der Mail", () => {
     await click(fixture, "Carla Diaz", { ctrlKey: true });
 
     expect(within(reader()).getByRole("status").textContent).toContain("2 Einträge ausgewählt");
-    expect(row("Anna Berger").textContent).toContain("Ausgewählt:");
-    expect(row("Buchhaltung").textContent).not.toContain("Ausgewählt:");
+    expect(row("Anna Berger").getAttribute("aria-selected")).toBe("true");
+    expect(row("Buchhaltung").getAttribute("aria-selected")).toBe("false");
     const toolbar = screen.getByRole("toolbar", { name: "Aktionen zu 2 gewählten Einträgen" });
 
     within(toolbar).getByRole("button", { name: "Archivieren" }).click();
@@ -214,7 +236,7 @@ describe("Tastenkürzel in der Mail", () => {
       action: { action: "archive" },
     });
     // Die Zeile zwischen den beiden rückt nach.
-    expect(row("Buchhaltung").getAttribute("aria-current")).toBe("true");
+    expect(row("Buchhaltung").getAttribute("aria-selected")).toBe("true");
   });
 
   it("erweitert die Auswahl mit Umschalt, wählt mit Strg+A alle und hebt sie mit Esc auf", async () => {
@@ -228,7 +250,7 @@ describe("Tastenkürzel in der Mail", () => {
 
     await press(fixture, "Escape");
     expect(within(reader()).queryByRole("status")).toBeNull();
-    expect(row("Anna Berger").textContent).not.toContain("Ausgewählt:");
+    expect(row("Anna Berger").getAttribute("aria-selected")).toBe("false");
   });
 
   it("öffnet die Zeile, die bei Strg+Klick allein übrig bleibt", async () => {
@@ -237,7 +259,7 @@ describe("Tastenkürzel in der Mail", () => {
     await click(fixture, "Carla Diaz", { ctrlKey: true });
     await click(fixture, "Anna Berger", { ctrlKey: true });
 
-    expect(row("Carla Diaz").getAttribute("aria-current")).toBe("true");
+    expect(row("Carla Diaz").getAttribute("aria-selected")).toBe("true");
     expect(within(reader()).getByRole("heading").textContent).toBe("Mittagessen");
   });
 });

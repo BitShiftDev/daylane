@@ -18,12 +18,21 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
   setzt; ein Knopf zeigt ihn hell
 - Leere Listen und Bereiche mit Symbol, Satz und Hinweis, je nach Ordner
   bzw. Suche
+- In der Mailliste öffnet Enter die Zeile mit dem Fokus, die Leertaste nimmt
+  sie zur Auswahl dazu oder heraus
 
 ### Geändert
 
 - Rückfragen bekommen den Fokus, Abbrechen gibt ihn an den Auslöser zurück
 - Nach Archivieren, Löschen, Verschieben und dem Schließen eines Formulars
   bleibt der Fokus in der Liste statt auf der Seite verloren zu gehen
+- Die Mailliste ist für Screenreader eine Listbox mit Mehrfachauswahl:
+  Zeilen melden „ausgewählt“ und ihre Position, Tab erreicht nur eine Zeile
+
+### Behoben
+
+- „ResizeObserver loop completed with undelivered notifications“ erschien
+  beim Öffnen einer Mail gelegentlich als Fehler in der Konsole
 
 ## [0.1.0] – 2026-12-17
 

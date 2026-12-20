@@ -33,6 +33,8 @@ describe("matchesChord", () => {
 
   it("erkennt benannte Tasten und Alt", () => {
     expect(matchesChord(key("Delete"), "Delete")).toBe(true);
+    expect(matchesChord(key(" "), "Space")).toBe(true);
+    expect(matchesChord(key(" ", { ctrlKey: true }), "Space")).toBe(false);
     expect(matchesChord(key("1", { ctrlKey: true, altKey: true }), "Ctrl+Alt+1")).toBe(true);
     expect(matchesChord(key("1", { ctrlKey: true }), "Ctrl+Alt+1")).toBe(false);
   });
@@ -72,11 +74,13 @@ describe("Beschriftung", () => {
     expect(chordLabel("Delete")).toEqual(["Entf"]);
     expect(chordLabel("Shift+ArrowDown")).toEqual(["Umschalt", "↓"]);
     expect(chordLabel("?")).toEqual(["?"]);
+    expect(chordLabel("Space")).toEqual(["Leertaste"]);
   });
 
   it("schreibt aria-keyshortcuts nach der Spezifikation", () => {
     expect(ariaChord("Ctrl+Shift+R")).toBe("Control+Shift+R");
     expect(ariaChord("Insert")).toBe("Insert");
+    expect(ariaChord("Space")).toBe("Space");
   });
 });
 

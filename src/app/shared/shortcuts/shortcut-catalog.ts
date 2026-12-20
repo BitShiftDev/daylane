@@ -45,6 +45,13 @@ export const SHORTCUTS = {
   mailListPrevious: { group: "mail", label: "Vorige Zeile", keys: ["ArrowUp"], repeat: true, inList: true },
   mailListFirst: { group: "mail", label: "Erste Zeile", keys: ["Home"], inList: true },
   mailListLast: { group: "mail", label: "Letzte Zeile", keys: ["End"], inList: true },
+  mailListOpen: { group: "mail", label: "Zeile öffnen", keys: ["Enter"], inList: true },
+  mailListToggle: {
+    group: "mail",
+    label: "Zeile zur Auswahl dazunehmen oder herausnehmen",
+    keys: ["Space"],
+    inList: true,
+  },
   mailExtendNext: {
     group: "mail",
     label: "Auswahl nach unten erweitern",

@@ -170,6 +170,7 @@
         [checkedKeys]="store.checkedKeys()"
         [folderNames]="store.searching() ? folderNames() : null"
         [empty]="emptyList()"
+        labelledBy="folder-title"
         (selected)="actions.open($event)"
         (toggled)="actions.toggle($event)"
         (extended)="actions.extendTo($event)"

@@ -210,7 +210,7 @@ describe("Entwürfe", () => {
     commands.returns("discard_outbox_item", null);
     const { fixture } = await renderShell();
     screen.getByRole("button", { name: /Entwürfe/ }).click();
-    (await screen.findByText("An: Anna Berger")).closest("button")!.click();
+    (await screen.findByText("An: Anna Berger")).closest<HTMLElement>('[role="option"]')!.click();
     await screen.findByRole("heading", { name: "Entwurf" });
 
     screen.getByRole("button", { name: "Verwerfen" }).click();
@@ -244,7 +244,7 @@ describe("Entwürfe", () => {
     expect(screen.getAllByText("Angebot")).toHaveLength(1);
     expect(screen.getByText("Aus Outlook")).toBeTruthy();
 
-    screen.getByText("An: Anna Berger").closest("button")!.click();
+    screen.getByText("An: Anna Berger").closest<HTMLElement>('[role="option"]')!.click();
     await screen.findByRole("heading", { name: "Entwurf" });
 
     expect(commands.calls.find((c) => c.cmd === "open_draft")?.args).toEqual({ id: "d-1" });
@@ -267,7 +267,7 @@ describe("Entwürfe", () => {
     screen.getByRole("button", { name: /Entwürfe/ }).click();
     await fixture.whenStable();
 
-    (await screen.findByText("Aus Outlook")).closest("button")!.click();
+    (await screen.findByText("Aus Outlook")).closest<HTMLElement>('[role="option"]')!.click();
     await screen.findByRole("heading", { name: "Entwurf" });
 
     expect(commands.calls.find((c) => c.cmd === "adopt_draft")?.args).toEqual({
@@ -284,7 +284,7 @@ describe("Entwürfe", () => {
     screen.getByRole("button", { name: /Entwürfe/ }).click();
     await fixture.whenStable();
 
-    (await screen.findByText("Anna Berger")).closest("button")!.click();
+    (await screen.findByText("Anna Berger")).closest<HTMLElement>('[role="option"]')!.click();
 
     expect((await screen.findByRole("alert")).textContent).toContain("offline nicht öffnen");
   });

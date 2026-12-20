@@ -34,8 +34,8 @@ describe("MessageList", () => {
       },
     });
 
-    const unread = (await screen.findByText(/Neu/)).closest("button");
-    const read = screen.getByText(/Gelesen/).closest("button");
+    const unread = (await screen.findByText(/Neu/)).closest<HTMLElement>('[role="option"]');
+    const read = screen.getByText(/Gelesen/).closest<HTMLElement>('[role="option"]');
     expect(unread?.classList).toContain("unread");
     expect(unread?.textContent).toContain("Ungelesen:");
     expect(read?.classList).not.toContain("unread");
@@ -82,7 +82,7 @@ describe("MessageList", () => {
       },
     });
 
-    const row = (await screen.findByText("Anna Berger")).closest("button")!;
+    const row = (await screen.findByText("Anna Berger")).closest<HTMLElement>('[role="option"]')!;
     expect(row.querySelector(".count")?.textContent).toBe("3 Mails");
     expect(row.querySelector(".subject")?.textContent).toContain("Abstimmung Projektplan Q1");
     expect(row.querySelector(".subject")?.textContent).not.toContain("AW:");
@@ -95,7 +95,7 @@ describe("MessageList", () => {
       inputs: { entries: [entry(message({ subject: "AW: Frage" }))], now: NOW },
     });
 
-    const row = (await screen.findByText("Anna Berger")).closest("button")!;
+    const row = (await screen.findByText("Anna Berger")).closest<HTMLElement>('[role="option"]')!;
     expect(row.querySelector(".count")).toBeNull();
     expect(row.querySelector(".subject")?.textContent).toContain("AW: Frage");
   });
@@ -107,10 +107,85 @@ describe("MessageList", () => {
       on: { selected },
     });
 
-    const button = (await screen.findByText("Anna Berger")).closest("button")!;
+    const button = (await screen.findByText("Anna Berger")).closest<HTMLElement>('[role="option"]')!;
     button.click();
 
     expect(selected).toHaveBeenCalledWith("msg-1");
-    expect(button.getAttribute("aria-current")).toBe("true");
+    expect(button.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("ist eine Listbox mit Mehrfachauswahl, benannt durch die Überschrift", async () => {
+    const { container } = await render(
+      `<h2 id="titel">Posteingang</h2>
+       <app-message-list [entries]="entries" [now]="now" labelledBy="titel" />`,
+      {
+        imports: [MessageList],
+        componentProperties: {
+          entries: [
+            entry(message({ id: "a", fromName: "Anna Berger" })),
+            entry(message({ id: "b", fromName: "Bernd Ott" })),
+          ],
+          now: NOW,
+        },
+      },
+    );
+
+    const listbox = await screen.findByRole("listbox", { name: "Posteingang" });
+    expect(listbox.getAttribute("aria-multiselectable")).toBe("true");
+    const options = screen.getAllByRole("option");
+    expect(options.map((o) => o.getAttribute("aria-posinset"))).toEqual(["1", "2"]);
+    expect(options.every((o) => o.getAttribute("aria-setsize") === "2")).toBe(true);
+    // Keine Knöpfe in den Zeilen: Eine Option darf nichts Bedienbares enthalten.
+    expect(container.querySelectorAll("[role=option] button")).toHaveLength(0);
+  });
+
+  it("markiert die offene Zeile oder die Mehrfachauswahl als ausgewählt", async () => {
+    const entries = [
+      entry(message({ id: "a", fromName: "Anna Berger" })),
+      entry(message({ id: "b", fromName: "Bernd Ott" })),
+      entry(message({ id: "c", fromName: "Carla Diaz" })),
+    ];
+    const { rerender } = await render(MessageList, {
+      inputs: { entries, selectedKey: "b", now: NOW },
+    });
+
+    const selected = () =>
+      screen
+        .getAllByRole("option")
+        .filter((o) => o.getAttribute("aria-selected") === "true")
+        .map((o) => o.dataset["key"]);
+    await screen.findAllByRole("option");
+    expect(selected()).toEqual(["b"]);
+
+    await rerender({ inputs: { checkedKeys: new Set(["a", "c"]) }, partialUpdate: true });
+    expect(selected()).toEqual(["a", "c"]);
+  });
+
+  it("lässt per Tab genau eine Zeile erreichen, die offene bzw. zuletzt fokussierte", async () => {
+    const entries = [
+      entry(message({ id: "a", fromName: "Anna Berger" })),
+      entry(message({ id: "b", fromName: "Bernd Ott" })),
+      entry(message({ id: "c", fromName: "Carla Diaz" })),
+    ];
+    const { fixture, rerender } = await render(MessageList, { inputs: { entries, now: NOW } });
+
+    const tabbable = () =>
+      screen
+        .getAllByRole("option")
+        .filter((o) => o.getAttribute("tabindex") === "0")
+        .map((o) => o.dataset["key"]);
+    await screen.findAllByRole("option");
+    expect(tabbable()).toEqual(["a"]);
+
+    await rerender({ inputs: { selectedKey: "b" }, partialUpdate: true });
+    expect(tabbable()).toEqual(["b"]);
+
+    screen.getByText("Carla Diaz").closest<HTMLElement>('[role="option"]')!.focus();
+    await fixture.whenStable();
+    expect(tabbable()).toEqual(["c"]);
+
+    // Bei einer Mehrfachauswahl gibt es keine offene Zeile; die fokussierte bleibt erreichbar.
+    await rerender({ inputs: { selectedKey: null }, partialUpdate: true });
+    expect(tabbable()).toEqual(["c"]);
   });
 });

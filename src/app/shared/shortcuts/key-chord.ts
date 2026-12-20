@@ -1,6 +1,7 @@
 /**
  * Eine Tastenkombination wie `Ctrl+Shift+R`, `?` oder `Delete`. Die Taste
- * steht als Wert von `KeyboardEvent.key`, Buchstaben klein oder groß.
+ * steht als Wert von `KeyboardEvent.key`, Buchstaben klein oder groß; die
+ * Leertaste heißt `Space`.
  */
 export type Chord = string;
 
@@ -34,7 +35,7 @@ export function parseChord(chord: Chord): ParsedChord {
     }
   }
   return {
-    key: key.length === 1 ? key.toLowerCase() : key,
+    key: key === "Space" ? " " : key.length === 1 ? key.toLowerCase() : key,
     ctrl: modifiers.has("Ctrl"),
     shift: modifiers.has("Shift"),
     alt: modifiers.has("Alt"),
@@ -78,6 +79,7 @@ const KEY_LABELS: Record<string, string> = {
   Enter: "Enter",
   Home: "Pos1",
   End: "Ende",
+  " ": "Leertaste",
 };
 
 /** Glieder der Kombination zum Anzeigen, etwa `["Strg", "Umschalt", "R"]`. */
@@ -98,7 +100,7 @@ export function ariaChord(chord: Chord): string {
   if (c.ctrl) parts.push("Control");
   if (c.alt) parts.push("Alt");
   if (c.shift) parts.push("Shift");
-  parts.push(c.key.length === 1 ? c.key.toUpperCase() : c.key);
+  parts.push(c.key === " " ? "Space" : c.key.length === 1 ? c.key.toUpperCase() : c.key);
   return parts.join("+");
 }
 

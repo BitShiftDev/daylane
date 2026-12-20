@@ -38,7 +38,7 @@ function actionCalls(commands: MockCommands) {
 }
 
 async function open(name: string, fixture: { whenStable(): Promise<unknown> }) {
-  (await screen.findByText(name)).closest("button")!.click();
+  (await screen.findByText(name)).closest<HTMLElement>('[role="option"]')!.click();
   await fixture.whenStable();
 }
 
@@ -100,8 +100,8 @@ describe("Mail-Aktionen", () => {
     ]);
     expect(actionCalls(commands)[1]["messageIds"]).toEqual(["msg-2"]);
     const selected = screen
-      .getAllByRole("button")
-      .find((b) => b.getAttribute("aria-current") === "true" && b.textContent?.includes("Buchhaltung"));
+      .getAllByRole("option")
+      .find((b) => b.getAttribute("aria-selected") === "true" && b.textContent?.includes("Buchhaltung"));
     expect(selected).toBeTruthy();
   });
 
@@ -115,7 +115,7 @@ describe("Mail-Aktionen", () => {
     await fixture.whenStable();
 
     const focused = document.activeElement as HTMLElement;
-    expect(focused.getAttribute("aria-current")).toBe("true");
+    expect(focused.getAttribute("aria-selected")).toBe("true");
     expect(focused.textContent).toContain("Buchhaltung");
   });
 
@@ -253,7 +253,7 @@ describe("Mail-Aktionen", () => {
       },
     ]);
     // Die Treffer zeigen die Mail danach als gelesen.
-    const row = screen.getAllByText("Nordlicht")[0].closest("button")!;
+    const row = screen.getAllByText("Nordlicht")[0].closest<HTMLElement>('[role="option"]')!;
     expect(row.classList.contains("unread")).toBe(false);
   });
 });

@@ -13,33 +13,32 @@ ul {
   padding: 0;
 }
 
-li {
+[role="option"] {
   box-sizing: border-box;
-  border-bottom: 1px solid var(--line);
-}
-
-button {
   display: grid;
   grid-template-columns: 1fr auto;
+  align-content: center;
   gap: 0.15rem 0.75rem;
-  width: 100%;
-  height: 100%;
   padding: 0.5rem 0.9rem;
-  border: none;
+  border-bottom: 1px solid var(--line);
   border-left: 3px solid transparent;
-  border-radius: 0;
-  background: none;
-  text-align: left;
+  cursor: pointer;
   /* Umschalt+Klick wählt Zeilen, nicht Text. */
   user-select: none;
 }
 
-button:hover {
+[role="option"]:hover {
   background: var(--surface);
 }
 
-button.selected,
-button.checked {
+[role="option"]:focus-visible {
+  outline: 2px solid var(--accent);
+  /* Nach innen, sonst schneidet der Rand des Viewports den Rahmen ab. */
+  outline-offset: -2px;
+}
+
+.selected,
+.checked {
   background: var(--selected-bg);
 }
 

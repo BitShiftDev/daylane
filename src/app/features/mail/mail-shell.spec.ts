@@ -54,7 +54,7 @@ describe("MailShell", () => {
   it("zeigt eine gewählte Mail im Lesebereich", async () => {
     const { fixture } = await renderShell();
 
-    (await screen.findByText("Anna Berger")).closest("button")!.click();
+    (await screen.findByText("Anna Berger")).closest<HTMLElement>('[role="option"]')!.click();
     await fixture.whenStable();
 
     const reader = screen.getByRole("region", { name: "Lesebereich" });
@@ -74,7 +74,7 @@ describe("MailShell", () => {
     commands.fails("message_detail", { kind: "network", message: "offline" });
     const { fixture } = await renderShell();
 
-    (await screen.findByText("Anna Berger")).closest("button")!.click();
+    (await screen.findByText("Anna Berger")).closest<HTMLElement>('[role="option"]')!.click();
     await fixture.whenStable();
 
     const reader = screen.getByRole("region", { name: "Lesebereich" });
@@ -92,7 +92,7 @@ describe("MailShell", () => {
   it("öffnet angeklickte Links im Systembrowser", async () => {
     commands.returns("open_link", null);
     const { fixture } = await renderShell();
-    (await screen.findByText("Anna Berger")).closest("button")!.click();
+    (await screen.findByText("Anna Berger")).closest<HTMLElement>('[role="option"]')!.click();
     await fixture.whenStable();
 
     const frame = screen.getByTitle("Mailtext") as HTMLIFrameElement;
@@ -162,7 +162,7 @@ describe("MailShell", () => {
 
     async function openThread() {
       const result = await renderShell();
-      (await screen.findByText("Anna Berger")).closest("button")!.click();
+      (await screen.findByText("Anna Berger")).closest<HTMLElement>('[role="option"]')!.click();
       await result.fixture.whenStable();
       return {
         ...result,
@@ -233,7 +233,7 @@ describe("MailShell", () => {
       .fails("conversation_messages", { kind: "notFound", message: "weg" });
     const { fixture } = await renderShell();
 
-    (await screen.findByText("Anna Berger")).closest("button")!.click();
+    (await screen.findByText("Anna Berger")).closest<HTMLElement>('[role="option"]')!.click();
     await fixture.whenStable();
 
     const reader = screen.getByRole("region", { name: "Lesebereich" });

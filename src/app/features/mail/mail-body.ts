@@ -148,10 +148,17 @@ export class MailBody {
       this.height.set(Math.ceil(Math.max(body.scrollHeight, body.offsetHeight) + margins));
     };
     measure();
-    if (typeof ResizeObserver !== "undefined") {
+    // Der Beobachter gehört zum Fenster des iframes, nicht zum Hauptfenster.
+    // Ändert die neue Höhe die Breite im iframe (etwa weil der Lesebereich
+    // eine Bildlaufleiste bekommt), meldet der Browser „ResizeObserver loop
+    // completed with undelivered notifications“ im Fenster des Beobachters;
+    // im Hauptfenster landete das als Fehler bei Angular. Die Meldung ist
+    // harmlos, die übrige Messung kommt einen Frame später.
+    const Observer = view.ResizeObserver ?? globalThis.ResizeObserver;
+    if (Observer) {
       // Erst im nächsten Frame anpassen: Eine neue Höhe im Rückruf selbst
-      // änderte das Layout noch im selben Durchlauf („ResizeObserver loop“).
-      this.resizeObserver = new ResizeObserver(() => requestAnimationFrame(measure));
+      // änderte das Layout noch im selben Durchlauf.
+      this.resizeObserver = new Observer(() => view.requestAnimationFrame(measure));
       this.resizeObserver.observe(body);
     }
   }

@@ -90,7 +90,7 @@ describe("Suche", () => {
     const { fixture } = await renderShell();
 
     search("nordlicht");
-    (await screen.findByText("Abschlussbericht Nordlicht")).closest("button")!.click();
+    (await screen.findByText("Abschlussbericht Nordlicht")).closest<HTMLElement>('[role="option"]')!.click();
     await fixture.whenStable();
 
     const reader = screen.getByRole("region", { name: "Lesebereich" });

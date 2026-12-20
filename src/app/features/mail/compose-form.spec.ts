@@ -129,7 +129,8 @@ describe("Mail schreiben", () => {
     await fixture.whenStable();
     await new Promise((r) => setTimeout(r, SUGGEST_DELAY_MS + 30));
     await fixture.whenStable();
-    screen.getByRole("option", { name: /Anna Berger/ }).click();
+    const suggestions = screen.getByRole("listbox", { name: "Adressvorschläge" });
+    within(suggestions).getByRole("option", { name: /Anna Berger/ }).click();
     await fixture.whenStable();
     expect(to.value).toBe("Anna Berger <anna.berger@example.org>, ");
 
@@ -146,7 +147,7 @@ describe("Mail schreiben", () => {
   it("antwortet mit Absender und Betreff aus der Mail", async () => {
     commands.returns("queue_mail", outboxItem({ kind: "reply" }));
     const { fixture } = await renderShell();
-    (await screen.findByText("Anna Berger")).closest("button")!.click();
+    (await screen.findByText("Anna Berger")).closest<HTMLElement>('[role="option"]')!.click();
     await fixture.whenStable();
 
     screen.getByRole("button", { name: "Antworten" }).click();
@@ -165,7 +166,7 @@ describe("Mail schreiben", () => {
 
   it("verwirft das Formular und zeigt wieder die Mail", async () => {
     const { fixture } = await renderShell();
-    (await screen.findByText("Anna Berger")).closest("button")!.click();
+    (await screen.findByText("Anna Berger")).closest<HTMLElement>('[role="option"]')!.click();
     await fixture.whenStable();
     screen.getByRole("button", { name: "Weiterleiten" }).click();
     await fixture.whenStable();

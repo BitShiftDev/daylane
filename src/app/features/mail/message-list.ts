@@ -1,3 +1,4 @@
+import { ListRange } from "@angular/cdk/collections";
 import {
   CdkFixedSizeVirtualScroll,
   CdkVirtualForOf,
@@ -10,10 +11,13 @@ import {
   effect,
   inject,
   input,
+  linkedSignal,
   output,
   untracked,
   viewChild,
 } from "@angular/core";
+import { toObservable, toSignal } from "@angular/core/rxjs-interop";
+import { of, switchMap } from "rxjs";
 
 import { EmptyState, EmptyView } from "../../shared/empty-state";
 import { Icon } from "../../shared/icons/icon";
@@ -32,7 +36,15 @@ export const MESSAGE_ROW_HEIGHT = 76;
  * nur die sichtbaren Zeilen. Ein Klick öffnet eine Zeile, Strg+Klick nimmt
  * sie zur Auswahl dazu, Umschalt+Klick wählt bis zu ihr. Steht der Fokus in
  * der Liste, gehen die Pfeiltasten (mit Umschalt: die Auswahl), Pos1, Ende
- * und Strg+A durch die Zeilen.
+ * und Strg+A durch die Zeilen; Enter öffnet, die Leertaste nimmt dazu.
+ *
+ * Für Screenreader eine Listbox mit Mehrfachauswahl. Die Rollen stehen von
+ * Hand statt über `ngListbox` aus `@angular/aria`: Das kennt nur gerenderte
+ * Optionen und entfernt Werte aus der Auswahl, deren Zeile Virtual Scroll
+ * gerade nicht rendert. Weil nur ein Ausschnitt im DOM steht, trägt jede
+ * Zeile `aria-setsize` und `aria-posinset`. Den Fokus führt ein
+ * „roving tabindex“: Tab erreicht genau eine Zeile, die zuletzt fokussierte
+ * bzw. offene, sonst die erste gerenderte.
  */
 @Component({
   selector: "app-message-list",
@@ -59,6 +71,8 @@ export class MessageList {
   readonly folderNames = input<ReadonlyMap<string, string> | null>(null);
   /** Was die leere Liste zeigt. */
   readonly empty = input<EmptyView>(EMPTY_FOLDER);
+  /** ID der Überschrift, die die Liste benennt. */
+  readonly labelledBy = input<string | null>(null);
   /** `key` der angeklickten Zeile. */
   readonly selected = output<string>();
   /** Strg+Klick: `key` kommt zur Auswahl dazu oder fällt heraus. */
@@ -69,6 +83,32 @@ export class MessageList {
   readonly allSelected = output<void>();
 
   private readonly viewport = viewChild(CdkVirtualScrollViewport);
+
+  /** Zeilen, die Virtual Scroll gerade rendert; `null`, solange es nichts gemeldet hat. */
+  private readonly renderedRange = toSignal(
+    toObservable(this.viewport).pipe(
+      switchMap((viewport) => (viewport ? viewport.renderedRangeStream : of(null))),
+    ),
+    { initialValue: null as ListRange | null },
+  );
+
+  /** Zeile, in der der Fokus zuletzt stand; folgt der offenen Zeile. */
+  private readonly activeKey = linkedSignal<string | null, string | null>({
+    source: this.selectedKey,
+    computation: (key, previous) => key ?? previous?.value ?? null,
+  });
+
+  /** Die eine Zeile mit `tabindex="0"`; liegt die aktive außerhalb des gerenderten Ausschnitts, dessen erste. */
+  protected readonly tabbableKey = computed(() => {
+    const keys = this.entries().map((e) => e.key);
+    const active = this.activeKey();
+    const index = active === null ? -1 : keys.indexOf(active);
+    const range = this.renderedRange();
+    if (index !== -1 && (range === null || (index >= range.start && index < range.end))) {
+      return active;
+    }
+    return keys[range?.start ?? 0] ?? null;
+  });
 
   protected readonly rowHeight = MESSAGE_ROW_HEIGHT;
   protected readonly trackByKey = (_: number, row: { key: string }) => row.key;
@@ -105,6 +145,8 @@ export class MessageList {
       mailListFirst: (event) => this.jump(event, 0),
       mailListLast: (event) => this.jump(event, this.entries().length - 1),
       mailSelectAll: (event) => this.selectAll(event),
+      mailListOpen: (event) => this.emitFocused(event, this.selected),
+      mailListToggle: (event) => this.emitFocused(event, this.toggled),
     });
     // Öffnet sich eine Zeile von außen (Strg+., Meldung), rückt sie ins Bild.
     effect(() => {
@@ -114,6 +156,19 @@ export class MessageList {
         untracked(() => revealRow(viewport, this.indexOf(key), this.rowHeight));
       }
     });
+  }
+
+  /** Ausgewählt im Sinne der Listbox: die Mehrfachauswahl, sonst die offene Zeile. */
+  protected isSelected(key: string): boolean {
+    const checked = this.checkedKeys();
+    return checked.size > 0 ? checked.has(key) : key === this.selectedKey();
+  }
+
+  protected noteFocus(event: FocusEvent): void {
+    const key = focusedRowKey(this.host, event.target);
+    if (key !== null) {
+      this.activeKey.set(key);
+    }
   }
 
   protected choose(key: string, event: MouseEvent): void {
@@ -147,6 +202,16 @@ export class MessageList {
       revealRow(viewport, this.indexOf(key), this.rowHeight);
     }
     focusRow(this.host, key);
+    return true;
+  }
+
+  /** Enter bzw. Leertaste: meldet die Zeile mit dem Fokus. */
+  private emitFocused(event: KeyboardEvent, target: { emit(key: string): void }): boolean {
+    const key = focusedRowKey(this.host, event.target);
+    if (key === null) {
+      return false;
+    }
+    target.emit(key);
     return true;
   }
 
