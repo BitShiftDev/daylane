@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from "@angular/core";
 
 import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { StepFocus } from "../../shared/step-focus";
 import { SessionStore } from "../account/session-store";
 import { describeReminder } from "../calendar/calendar-format";
 import { REMINDER_OPTIONS, reminderValue } from "../calendar/event-form-model";
@@ -73,7 +74,7 @@ function withCurrent<T>(options: Option<T>[], current: T, label: (value: T) => s
  */
 @Component({
   selector: "app-settings-page",
-  imports: [Icon],
+  imports: [Icon, StepFocus],
   templateUrl: "./settings-page.html",
   styleUrl: "./settings-page.css",
 })

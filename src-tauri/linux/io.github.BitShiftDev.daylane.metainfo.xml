@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  AppStream-Metadaten für Softwarezentren (GNOME Software, Discover) und
+  später Flathub. Die Pakete legen die Datei nach /usr/share/metainfo/
+  (siehe bundle.linux in tauri.conf.json). Prüfen:
+    appstreamcli validate &#45;&#45;no-net src-tauri/linux/io.github.BitShiftDev.daylane.metainfo.xml
+  Neue Version: oben unter <releases> eintragen, passend zu CHANGELOG.md.
+-->
+<component type="desktop-application">
+  <id>io.github.BitShiftDev.daylane</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+
+  <name>Daylane</name>
+  <summary>Mail, calendar and contacts for Microsoft 365</summary>
+  <summary xml:lang="de">Mail, Kalender und Kontakte für Microsoft 365</summary>
+
+  <developer id="io.github.bitshiftdev">
+    <name>BitShiftDev</name>
+  </developer>
+
+  <description>
+    <p>
+      Daylane is a desktop client for the mail, calendar and contacts of a
+      Microsoft 365 account. It keeps an encrypted local copy, so everything
+      that has been synchronised stays readable offline, and changes wait in
+      an outbox until the connection is back.
+    </p>
+    <p xml:lang="de">
+      Daylane ist ein Desktop-Client für Mail, Kalender und Kontakte eines
+      Microsoft-365-Kontos. Es hält eine verschlüsselte lokale Kopie, sodass
+      alles Abgeglichene offline lesbar bleibt, und Änderungen warten in einer
+      Outbox, bis die Verbindung zurück ist.
+    </p>
+    <ul>
+      <li>Mail: folders, conversations, safe HTML display, writing, replying, drafts, attachments and search</li>
+      <li xml:lang="de">Mail: Ordner, Konversationen, abgesicherte HTML-Anzeige, Schreiben, Antworten, Entwürfe, Anhänge und Suche</li>
+      <li>Calendar: day, week and month views, invitations, recurring events and reminders</li>
+      <li xml:lang="de">Kalender: Tag, Woche und Monat, Einladungen, Serientermine und Erinnerungen</li>
+      <li>Contacts: folders, search, editing and address suggestions while writing</li>
+      <li xml:lang="de">Kontakte: Ordner, Suche, Bearbeiten und Adressvorschläge beim Schreiben</li>
+      <li>Desktop notifications for new mail and reminders, keyboard shortcuts and a dark style</li>
+      <li xml:lang="de">Benachrichtigungen für neue Mails und Erinnerungen, Tastenkürzel und ein dunkles Design</li>
+      <li>No own server and no telemetry: Daylane only talks to Microsoft Entra ID and Microsoft Graph</li>
+      <li xml:lang="de">Kein eigener Server und keine Telemetrie: Daylane spricht nur mit Microsoft Entra ID und Microsoft Graph</li>
+    </ul>
+    <p>
+      The user interface is in German. Daylane is not a Microsoft product and
+      is not affiliated with Microsoft.
+    </p>
+    <p xml:lang="de">
+      Die Oberfläche ist deutsch. Daylane ist kein Produkt von Microsoft und
+      steht in keiner Verbindung zu Microsoft.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">Daylane.desktop</launchable>
+  <provides>
+    <binary>daylane</binary>
+  </provides>
+
+  <categories>
+    <category>Office</category>
+    <category>Email</category>
+    <category>Calendar</category>
+    <category>ContactManagement</category>
+  </categories>
+  <keywords>
+    <keyword>mail</keyword>
+    <keyword>email</keyword>
+    <keyword>calendar</keyword>
+    <keyword>contacts</keyword>
+    <keyword>Microsoft 365</keyword>
+    <keyword xml:lang="de">E-Mail</keyword>
+    <keyword xml:lang="de">Kalender</keyword>
+    <keyword xml:lang="de">Kontakte</keyword>
+    <keyword xml:lang="de">Termine</keyword>
+  </keywords>
+
+  <url type="homepage">https://github.com/BitShiftDev/daylane</url>
+  <url type="bugtracker">https://github.com/BitShiftDev/daylane/issues</url>
+  <url type="vcs-browser">https://github.com/BitShiftDev/daylane</url>
+  <url type="contribute">https://github.com/BitShiftDev/daylane/blob/main/CONTRIBUTING.md</url>
+
+  <!-- Fenster ist mindestens 900 × 600 px groß (tauri.conf.json). -->
+  <requires>
+    <display_length compare="ge">900</display_length>
+    <internet>first-run</internet>
+  </requires>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#2453c7</color>
+    <color type="primary" scheme_preference="dark">#7ea2ff</color>
+  </branding>
+
+  <!-- Mails sind ungefilterte Kommunikation zwischen Menschen. -->
+  <content_rating type="oars-1.1">
+    <content_attribute id="social-chat">intense</content_attribute>
+  </content_rating>
+
+  <!-- Bilder aus dem Demo-Modus, an den Tag gebunden, damit sie sich nicht ändern. -->
+  <screenshots>
+    <screenshot type="default">
+      <caption>Inbox with an open conversation</caption>
+      <caption xml:lang="de">Posteingang mit geöffneter Konversation</caption>
+      <image>https://raw.githubusercontent.com/BitShiftDev/daylane/v0.1.0/docs/screenshots/mail.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Week view with an invitation</caption>
+      <caption xml:lang="de">Wochenansicht mit geöffneter Einladung</caption>
+      <image>https://raw.githubusercontent.com/BitShiftDev/daylane/v0.1.0/docs/screenshots/calendar.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Contact list with details</caption>
+      <caption xml:lang="de">Kontaktliste mit den Details eines Kontakts</caption>
+      <image>https://raw.githubusercontent.com/BitShiftDev/daylane/v0.1.0/docs/screenshots/contacts.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>New mail with address suggestions</caption>
+      <caption xml:lang="de">Neue Mail mit Adressvorschlägen</caption>
+      <image>https://raw.githubusercontent.com/BitShiftDev/daylane/v0.1.0/docs/screenshots/compose.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Dark style</caption>
+      <caption xml:lang="de">Dunkles Design</caption>
+      <image>https://raw.githubusercontent.com/BitShiftDev/daylane/v0.1.0/docs/screenshots/mail-dark.png</image>
+    </screenshot>
+  </screenshots>
+
+  <releases>
+    <release version="0.1.0" date="2026-12-17">
+      <url type="details">https://github.com/BitShiftDev/daylane/releases/tag/v0.1.0</url>
+      <description>
+        <p>First version: mail, calendar and contacts of a Microsoft 365 account with an offline copy, outbox, search, notifications and settings.</p>
+        <p xml:lang="de">Erste Version: Mail, Kalender und Kontakte eines Microsoft-365-Kontos mit Offline-Kopie, Outbox, Suche, Benachrichtigungen und Einstellungen.</p>
+      </description>
+    </release>
+  </releases>
+</component>

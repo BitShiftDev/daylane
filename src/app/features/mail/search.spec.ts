@@ -90,7 +90,7 @@ describe("Suche", () => {
     const { fixture } = await renderShell();
 
     search("nordlicht");
-    (await screen.findByText("Abschlussbericht Nordlicht")).closest("button")!.click();
+    (await screen.findByText("Abschlussbericht Nordlicht")).closest<HTMLElement>('[role="option"]')!.click();
     await fixture.whenStable();
 
     const reader = screen.getByRole("region", { name: "Lesebereich" });
@@ -117,7 +117,7 @@ describe("Suche", () => {
     commands.returns("search_messages", []);
     const { fixture } = await renderShell();
     search("nichts");
-    expect(await screen.findByText("Keine Treffer.")).toBeTruthy();
+    expect(await screen.findByText("Keine Treffer")).toBeTruthy();
 
     screen
       .getByRole("searchbox", { name: "Mails durchsuchen" })

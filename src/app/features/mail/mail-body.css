@@ -2,12 +2,36 @@
   display: block;
 }
 
+.frame {
+  position: relative;
+}
+
 iframe {
   display: block;
   width: 100%;
   min-height: 3rem;
   border: 0;
+  /* Wie der Grund des Dokuments, damit beim Laden nichts aufblitzt. */
   background: #ffffff;
+}
+
+iframe.dark {
+  background: #18191d;
+}
+
+/* Klein in der Ecke, über dem Rand des Mailtexts. */
+.scheme {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.5rem;
+  padding: 0.3rem;
+  line-height: 0;
+  color: var(--muted);
+}
+
+.scheme:hover {
+  color: var(--text);
+  background: var(--surface);
 }
 
 .remote {

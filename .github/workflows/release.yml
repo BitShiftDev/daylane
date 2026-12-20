@@ -81,6 +81,21 @@ jobs:
           generateReleaseNotes: true
           releaseDraft: true
           prerelease: ${{ contains(github.ref_name, '-') }}
+      - name: Paketinhalt prüfen
+        shell: bash
+        run: |
+          sudo apt-get install -y --no-install-recommends appstream desktop-file-utils rpm
+          cd src-tauri/target/release/bundle
+          meta=usr/share/metainfo/io.github.BitShiftDev.daylane.metainfo.xml
+          desktop=usr/share/applications/Daylane.desktop
+          dpkg-deb -x deb/*.deb "$RUNNER_TEMP/deb"
+          for f in "$meta" "$desktop" usr/bin/daylane usr/share/icons/hicolor/128x128/apps/daylane.png usr/share/icons/hicolor/256x256/apps/daylane.png; do
+            test -f "$RUNNER_TEMP/deb/$f" || { echo "::error::$f fehlt im .deb"; exit 1; }
+          done
+          appstreamcli validate --no-net "$RUNNER_TEMP/deb/$meta"
+          desktop-file-validate "$RUNNER_TEMP/deb/$desktop"
+          rpm -qlp rpm/*.rpm | grep -qx "/$meta" || { echo "::error::metainfo fehlt im .rpm"; exit 1; }
+          rpm -qlp rpm/*.rpm | grep -qx "/$desktop" || { echo "::error::Desktop-Datei fehlt im .rpm"; exit 1; }
       - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-cyclonedx

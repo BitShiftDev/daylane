@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "Mail- und Kalender-Client für Microsoft 365"
 authors = ["Timo"]
 license = "GPL-3.0-or-later"
+homepage = "https://github.com/BitShiftDev/daylane"
+repository = "https://github.com/BitShiftDev/daylane"
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html

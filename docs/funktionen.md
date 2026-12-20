@@ -125,6 +125,18 @@ der Seitenleiste mit der Meldung, bis man sie erneut versucht oder verwirft.
 Verschieben (Ordnerauswahl), Als gelesen/ungelesen markieren und
 Kennzeichnen. Eine ungelesene Konversation gilt beim Öffnen als gelesen.
 
+- **Mehrfachauswahl:** Strg+Klick (oder die Leertaste) nimmt eine Zeile
+  dazu oder heraus, Umschalt+Klick (oder Umschalt+Pfeil) wählt alle bis zur
+  angeklickten,
+  Strg+A in der Liste alle; Esc hebt die Auswahl auf. Der Lesebereich zeigt
+  dann nur die Zahl und die Aktionen. Sie gehen je Ordner gesammelt an
+  `apply_mail_action` (Suchtreffer können in mehreren liegen), Entwürfe sind
+  ausgenommen. Gelesen gilt, wenn eine Zeile ungelesen ist, Kennzeichnung
+  entfernen nur, wenn alle gekennzeichnet sind. Liegt eine Zeile in
+  „Gelöschte Elemente“, fragt Löschen vorher. Danach öffnet sich die erste
+  übrige Zeile nach der obersten gewählten. Bleibt bei Strg+Klick nur eine
+  Zeile übrig, öffnet sie sich.
+
 - **Konversationen:** In der gruppierten Liste gilt eine Aktion der
   Konversation, gesehen aus dem gewählten Ordner: Gelesen und
   „Kennzeichnung entfernen“ für alle ihre Mails, Ungelesen und Kennzeichnen
@@ -375,6 +387,36 @@ Seine Treffer werden gespeichert und mit den lokalen zusammengeführt. Offline
 bleibt es bei den lokalen Treffern, und die Liste sagt das. Jeder Treffer
 zeigt seinen Ordner; Escape oder ein Ordnerwechsel beendet die Suche.
 
+## Tastenkürzel
+
+`?` oder das Tastatur-Symbol unten in der Leiste zeigt alle Kürzel, die des
+offenen Bereichs gleich nach „Allgemein“. Die Belegung folgt Outlook im Web,
+dazu die Strg-Varianten aus Outlook für Windows:
+
+| Bereich | Kürzel |
+| --- | --- |
+| Allgemein | Strg+1 bis Strg+4 Mail, Kalender, Kontakte, Einstellungen |
+| Mail | N/Strg+N neu, R/Strg+R antworten, Umschalt+R/Strg+Umschalt+R allen antworten, Umschalt+F/Strg+F weiterleiten, Q gelesen, U/Strg+U ungelesen, Einfg kennzeichnen, E archivieren, Entf löschen, V verschieben, Strg+. und Strg+, nächste und vorige Mail, / oder Strg+E suchen, F9 abrufen |
+| Mailliste (Fokus in der Liste) | ↑/↓, Pos1, Ende; mit Umschalt die Auswahl erweitern; Enter öffnen; Leertaste zur Auswahl dazu oder heraus; Strg+A alle |
+| Kalender | N/Strg+N neuer Termin, T heute, D, W, M bzw. Strg+Alt+1, 3, 4 Tag, Woche, Monat, ←/→ oder Bild ↑/↓ blättern, Esc Details schließen, F9 abgleichen |
+| Kontakte | N/Strg+N neu, ↑/↓ in der Liste, / oder Strg+E suchen, F9 abgleichen |
+
+- **Wo sie wirken:** Ohne Strg (und außer F-Tasten) nicht in Eingabefeldern,
+  Auswahllisten und im Editor; dort gehören Buchstaben und Pfeile dem Text.
+  Was ein Feld selbst behandelt (Enter in den Vorschlägen, Esc in der Suche),
+  bleibt dort. Strg+Q ist nicht belegt, weil es unter Linux beendet.
+- **Aufbau:** `ShortcutService` (`src/app/shared/shortcuts/`) hört am
+  Dokument und an jedem Mail-iframe (nach einem Klick in den Text liegt der
+  Fokus dort). Das Register `SHORTCUTS` nennt Tasten und Beschriftung; die
+  Komponenten melden mit `registerShortcuts` an, was sie gerade können, und
+  der zuletzt angemeldete Handler gewinnt (Werkzeugleiste vor Mailansicht).
+  Gibt er `false` zurück, bleibt die Taste beim nächsten bzw. beim Browser.
+  Knöpfe mit Kürzel tragen es in `aria-keyshortcuts` und im Tooltip.
+- **Vorsicht:** Antworten per Taste gilt der neuesten Mail der Konversation
+  und nur, solange kein Formular offen ist. N verdrängt kein offenes
+  Termin- oder Kontaktformular. Esc schließt ein Formular nur aus dem
+  Formular heraus.
+
 ## Anzeige von Mails
 
 Mail-HTML ist fremder Inhalt und wird dreifach abgesichert:
@@ -390,3 +432,38 @@ Mail-HTML ist fremder Inhalt und wird dreifach abgesichert:
 
 Links öffnet das Kommando `open_link` im Systembrowser, aber nur für `http`,
 `https` und `mailto`.
+
+Im dunklen Design erscheinen Mails ohne eigene Farben dunkel, reiner Text
+immer. Setzt eine Mail selbst Text- oder Hintergrundfarben (im `style`, in
+einem Stylesheet, über `bgcolor`, `<font color>` oder Attribute am `<body>`),
+bleibt sie hell, denn ihre Farben wären auf dunklem Grund oft unlesbar. Mit
+dem Knopf oben rechts im Mailtext („Mailtext hell anzeigen“) lässt sich eine
+dunkel gezeigte Mail hell anzeigen, etwa wenn ein Logo verschwindet; die
+nächste Mail beginnt wieder dunkel.
+
+## Bedienung mit Tastatur und Screenreader
+
+- Rückfragen und Zwischenschritte (endgültig löschen, Kontakt oder Termin
+  löschen, „Nur diesen Termin oder die Serie?“, Antwort auf eine Einladung,
+  Abmelden) bekommen beim Öffnen den Fokus; Abbrechen gibt ihn an den
+  auslösenden Knopf zurück (Direktive `dlStep` in
+  `src/app/shared/step-focus.ts`).
+- Verschwindet das Element mit dem Fokus, etwa nach Archivieren, Löschen,
+  Verschieben oder dem Schließen eines Formulars, kehrt der Fokus in die
+  Liste zurück: auf die gewählte Mail bzw. den gewählten Kontakt, im
+  Kalender auf den gewählten Termin oder dorthin, von wo aus geöffnet wurde.
+  Ist nichts mehr gewählt, steht er auf der Überschrift der Liste bzw. des
+  Zeitraums (`rescueFocus` in `src/app/shared/focus-rescue.ts`).
+- Die Mailliste ist eine Listbox mit Mehrfachauswahl (`role="listbox"`,
+  `aria-multiselectable`, benannt nach dem Ordner bzw. der Suche). Jede Zeile
+  ist eine Option mit `aria-selected`: ausgewählt ist die offene Zeile oder,
+  bei mehreren, die Mehrfachauswahl. Weil Virtual Scroll nur den sichtbaren
+  Ausschnitt rendert, sagen `aria-setsize` und `aria-posinset`, die wievielte
+  von wie vielen eine Zeile ist. Tab erreicht genau eine Zeile, die zuletzt
+  fokussierte bzw. offene; liegt sie außerhalb des gerenderten Ausschnitts,
+  dessen erste. Die Rollen stehen von Hand: `ngListbox` aus `@angular/aria`
+  kennt nur gerenderte Optionen und nähme Zeilen aus der Auswahl, sobald
+  Virtual Scroll sie aus dem DOM nimmt.
+- Leere Listen und Bereiche sagen, was fehlt und was man tun kann
+  (`<dl-empty-state>`), etwa „Keine Mails im Posteingang“ oder „Keine
+  Treffer“ mit einem Hinweis zur Suche.

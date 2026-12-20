@@ -40,6 +40,43 @@ jobs:
       - name: Tests
         run: npm test -- --watch=false
 
+  linux-metadata:
+    name: Linux-Metadaten
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Werkzeuge
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends appstream desktop-file-utils
+      # Ohne Netz: Bilder und Links prüft Flathub beim Einreichen selbst.
+      - name: AppStream
+        run: appstreamcli validate --no-net --explain src-tauri/linux/io.github.BitShiftDev.daylane.metainfo.xml
+      - name: Desktop-Datei
+        shell: bash
+        run: |
+          # Die Vorlage füllt das Bundle von Tauri; hier mit denselben Werten.
+          comment=$(node -p "require('./src-tauri/tauri.conf.json').bundle.shortDescription")
+          sed -e 's/{{name}}/Daylane/' -e "s/{{comment}}/$comment/" \
+              -e 's/{{exec}}/daylane/g' -e 's/{{icon}}/daylane/' \
+              src-tauri/linux/daylane.desktop.hbs > "$RUNNER_TEMP/Daylane.desktop"
+          if grep -n '{{' "$RUNNER_TEMP/Daylane.desktop"; then
+            echo "::error::Unbekannte Variable in daylane.desktop.hbs"
+            exit 1
+          fi
+          desktop-file-validate "$RUNNER_TEMP/Daylane.desktop"
+      - name: Version und Release-Eintrag
+        shell: bash
+        run: |
+          # Der neueste Eintrag unter <releases> muss zur Version passen.
+          want=$(node -p "require('./package.json').version")
+          have=$(grep -o '<release version="[^"]*"' src-tauri/linux/io.github.BitShiftDev.daylane.metainfo.xml | head -n1 | cut -d'"' -f2)
+          if [ "$want" != "$have" ]; then
+            echo "::error::metainfo.xml nennt zuletzt $have, package.json $want"
+            exit 1
+          fi
+
   rust:
     name: Rust-Kern
     # Wie im Release: 24.04, damit Cache und Systembibliotheken übereinstimmen.

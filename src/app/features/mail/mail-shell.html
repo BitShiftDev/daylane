@@ -1,12 +1,20 @@
 <aside class="sidebar">
   <p class="brand">Daylane</p>
-  <button type="button" class="primary sync" (click)="compose.openNew()">
+  <button
+    type="button"
+    class="primary sync"
+    [title]="hints.new.title"
+    [attr.aria-keyshortcuts]="hints.new.keys"
+    (click)="compose.openNew()"
+  >
     <dl-icon name="compose" [size]="18" />
     Neue Mail
   </button>
   <button
     type="button"
     class="sync"
+    [title]="hints.sync.title"
+    [attr.aria-keyshortcuts]="hints.sync.keys"
     (click)="store.syncAll()"
     [disabled]="store.syncing()"
   >
@@ -72,6 +80,8 @@
       type="search"
       placeholder="Mails durchsuchen"
       aria-label="Mails durchsuchen"
+      [title]="hints.search.title"
+      [attr.aria-keyshortcuts]="hints.search.keys"
       [value]="store.searchText()"
       (input)="store.search(searchField.value)"
       (keydown.escape)="store.clearSearch()"
@@ -84,7 +94,7 @@
   </div>
   <header>
     @if (store.searching()) {
-      <h2 id="folder-title">Suche: „{{ store.query() }}“</h2>
+      <h2 id="folder-title" #folderTitle tabindex="-1">Suche: „{{ store.query() }}“</h2>
       @if (store.searchStatus(); as search) {
         <span class="muted sync-status" role="status">
           @if (!search.done) {
@@ -97,7 +107,7 @@
         </span>
       }
     } @else {
-      <h2 id="folder-title">{{ store.selectedFolder()?.name ?? "Mail" }}</h2>
+      <h2 id="folder-title" #folderTitle tabindex="-1">{{ store.selectedFolder()?.name ?? "Mail" }}</h2>
       @if (!store.inDrafts()) {
         <button
           type="button"
@@ -157,9 +167,14 @@
       <app-message-list
         [entries]="entries"
         [selectedKey]="store.selectedKey()"
+        [checkedKeys]="store.checkedKeys()"
         [folderNames]="store.searching() ? folderNames() : null"
-        [emptyText]="store.searching() ? 'Keine Treffer.' : 'Keine Mails in diesem Ordner.'"
+        [empty]="emptyList()"
+        labelledBy="folder-title"
         (selected)="actions.open($event)"
+        (toggled)="actions.toggle($event)"
+        (extended)="actions.extendTo($event)"
+        (allSelected)="actions.selectAll()"
       />
     } @else if (!store.searching() && store.entries.error()) {
       <p class="muted pad">Mails konnten nicht gelesen werden.</p>
@@ -171,7 +186,20 @@
   @for (draft of compose.open(); track draft.id) {
     <app-compose-form [draft]="draft" (closed)="compose.close()" />
   } @empty {
-  @if (threadProblem(); as problem) {
+  @if (store.multiSelection()) {
+    @let selected = store.selectedEntries();
+    @if (selected.length > 0) {
+      <app-mail-toolbar
+        [entries]="selected"
+        [folders]="store.folders.hasValue() ? store.folders.value() : []"
+        (acted)="actions.applyToSelection($event)"
+      />
+    }
+    <div class="multi">
+      <p role="status">{{ selectionText() }}</p>
+      <button type="button" (click)="store.clearSelection()">Auswahl aufheben</button>
+    </div>
+  } @else if (threadProblem(); as problem) {
     <div class="body-missing">
       <p role="alert">{{ problem }}</p>
       <button type="button" (click)="store.thread.reload()">Erneut versuchen</button>
@@ -179,8 +207,7 @@
   } @else if (store.threadMessages(); as messages) {
     @if (store.selectedEntry(); as entry) {
       <app-mail-toolbar
-        [entry]="entry"
-        [folderId]="store.threadFolderId()"
+        [entries]="[entry]"
         [folders]="store.folders.hasValue() ? store.folders.value() : []"
         (acted)="actions.apply($event)"
       />
@@ -193,7 +220,7 @@
       (composed)="composeFor($event)"
     />
   } @else if (!store.selectedEntry()) {
-    <p class="muted placeholder">Keine Mail ausgewählt.</p>
+    <dl-empty-state [view]="noSelection" />
   }
   }
 </section>

@@ -1,7 +1,11 @@
-import { Component, OnInit, computed, inject } from "@angular/core";
+import { Component, ElementRef, OnInit, computed, inject, viewChild } from "@angular/core";
 
 import { describeError } from "../../shared/command-error";
+import { EmptyState } from "../../shared/empty-state";
+import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
+import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
+import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { SessionStore } from "../account/session-store";
 import { ComposeStore } from "../mail/compose-store";
 import { MailApi, Recipient } from "../mail/mail-api";
@@ -10,7 +14,18 @@ import { ContactDetailPanel } from "./contact-detail";
 import { ContactForm } from "./contact-form";
 import { folderName } from "./contact-format";
 import { ContactList } from "./contact-list";
+import { NO_CONTACT_SELECTED, emptyContactsView } from "./contacts-empty";
 import { ContactsStore } from "./contacts-store";
+
+function hint(label: string, id: ShortcutId) {
+  return { title: withShortcut(label, id), keys: ariaShortcuts(id) };
+}
+
+const HINTS = {
+  new: hint("Neuer Kontakt", "contactsNew"),
+  sync: hint("Abgleichen", "contactsSync"),
+  search: hint("Kontakte durchsuchen", "contactsSearch"),
+};
 
 /**
  * Kontaktbereich: Seitenleiste mit den Kontaktordnern, daneben die Liste mit
@@ -20,7 +35,7 @@ import { ContactsStore } from "./contacts-store";
  */
 @Component({
   selector: "app-contacts-shell",
-  imports: [Icon, ContactList, ContactDetailPanel, ContactForm],
+  imports: [Icon, ContactList, ContactDetailPanel, ContactForm, EmptyState],
   templateUrl: "./contacts-shell.html",
   styleUrl: "./contacts-shell.css",
 })
@@ -31,7 +46,12 @@ export class ContactsShell implements OnInit {
   private readonly workspace = inject(WorkspaceStore);
   private readonly mailApi = inject(MailApi);
 
+  private readonly searchField = viewChild.required<ElementRef<HTMLInputElement>>("searchField");
+  private readonly heading = viewChild<ElementRef<HTMLElement>>("heading");
+  private readonly list = viewChild(ContactList);
+
   protected readonly describeError = describeError;
+  protected readonly hints = HINTS;
   protected readonly folderName = folderName;
   protected readonly changeLabels = {
     create: "Anlegen",
@@ -56,17 +76,15 @@ export class ContactsShell implements OnInit {
     return list.length === 1 ? "1 Kontakt" : `${list.length} Kontakte`;
   });
 
-  protected readonly emptyText = computed(() => {
-    if (this.store.searching()) {
-      return "Keine Treffer.";
-    }
-    if (this.store.syncing() && !this.store.lastSync()) {
-      return "Kontakte werden abgeglichen …";
-    }
-    return this.store.selectedFolder()
-      ? "Keine Kontakte in diesem Ordner."
-      : "Noch keine Kontakte abgeglichen.";
-  });
+  protected readonly noSelection = NO_CONTACT_SELECTED;
+
+  protected readonly emptyList = computed(() =>
+    emptyContactsView({
+      searching: this.store.searching(),
+      firstSync: this.store.syncing() && !this.store.lastSync(),
+      inFolder: this.store.selectedFolder() !== null,
+    }),
+  );
 
   /** Ordnername für die Details, nur wenn es mehr als einen Ordner gibt. */
   protected readonly detailFolderName = computed(() => {
@@ -75,6 +93,42 @@ export class ContactsShell implements OnInit {
     const folder = folders.find((f) => f.id === detail?.folderId);
     return folder && folders.length > 1 ? folderName(folder) : null;
   });
+
+  constructor() {
+    registerShortcuts({
+      contactsNew: () => {
+        // Ein offenes Formular bliebe sonst ungespeichert zurück.
+        if (this.store.editor()) {
+          return false;
+        }
+        this.store.startCreate();
+        return true;
+      },
+      contactsSearch: () => {
+        const field = this.searchField().nativeElement;
+        field.focus();
+        field.select();
+      },
+      contactsSync: () => void this.store.syncAll(),
+    });
+    // Nach Speichern, Abbrechen oder Löschen verschwindet das Formular bzw.
+    // die Detailansicht mit dem Fokus; er kehrt dann in die Liste zurück.
+    rescueFocus(
+      () => [this.store.selectedId(), this.store.editor()],
+      () => this.focusList(),
+    );
+  }
+
+  /** Fokus auf den gewählten Kontakt, ohne ihn auf die Überschrift der Liste. */
+  private focusList(): void {
+    const id = this.store.selectedId();
+    const list = this.list();
+    if (id && list) {
+      list.focusEntry(id);
+    } else {
+      this.heading()?.nativeElement.focus();
+    }
+  }
 
   ngOnInit(): void {
     if (!this.store.lastSync()) {

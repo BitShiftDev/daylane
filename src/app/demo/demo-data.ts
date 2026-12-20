@@ -174,6 +174,21 @@ Wann passt es euch für eine Abstimmung?</p>
         "Hallo Alex,\n\nim Anhang die Rechnung für Dezember. Bitte bis zum 20. prüfen.\n\nBuchhaltung",
     },
   },
+  // Mit eigenen Farben: bleibt auch im dunklen Design hell.
+  newsletter: {
+    toRecipients: [ALEX],
+    ccRecipients: [],
+    body: {
+      contentType: "html",
+      content: `<table width="100%" cellpadding="16" style="background-color: #f4efe6; color: #3b2f22">
+<tr><td>
+<h2 style="color: #8a4b12; margin-top: 0">Neuigkeiten aus dem Team</h2>
+<p>Diese Woche: neue Kolleginnen, das Sommerfest und ein Rückblick.</p>
+<p style="background: #8a4b12; color: #ffffff; padding: 8px 12px; display: inline-block">Zum Rückblick</p>
+</td></tr>
+</table>`,
+    },
+  },
 };
 
 /** Anhänge je Mail-ID; eingebettete Bilder blendet die Liste aus. */

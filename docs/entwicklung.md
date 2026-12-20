@@ -52,6 +52,9 @@ Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
   nach „Newsletter“ lehnt die Demo ab, so lassen sich „Erneut versuchen“
   und „Verwerfen“ prüfen. In „Gelöschte Elemente“ wird nach Rückfrage
   endgültig gelöscht.
+- Im dunklen Design (Einstellungen oder System) erscheinen die Mails dunkel,
+  bis auf den Newsletter im Ordner „Newsletter“: Er bringt eigene Farben mit
+  und bleibt hell. „Junk-E-Mail“ ist leer und zeigt den leeren Zustand.
 - Termine lassen sich anlegen (Knopf oder Zeitraum im Raster aufziehen),
   ändern, löschen und beantworten; Änderungen stehen kurz als „Wird mit
   Microsoft abgeglichen …“ da. Einen Termin mit `abgelehnt` im Titel lehnt
@@ -127,10 +130,10 @@ und nutzen Actions, die auf einen Commit-SHA gepinnt sind.
 
 | Workflow | Auslöser | Prüft |
 | --- | --- | --- |
-| `ci.yml` | Push auf `main`, Pull Request | Angular: Build (production und Demo), `npm run typecheck`, `npm test`. Rust: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (mit `--locked`, `Cargo.lock` muss also aktuell sein) |
+| `ci.yml` | Push auf `main`, Pull Request | Angular: Build (production und Demo), `npm run typecheck`, `npm test`. Rust: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (mit `--locked`, `Cargo.lock` muss also aktuell sein). Linux-Metadaten: `appstreamcli validate` und `desktop-file-validate`, neuester Release-Eintrag der Metainfo passt zur Version |
 | `security.yml` | Push auf `main`, Pull Request, montags 05:17 UTC, manuell | `npm audit`, `cargo audit` und `cargo deny` (Schwachstellen, Lizenzen, Herkunft), gitleaks über die ganze Historie, in Pull Requests zusätzlich Dependency Review; SBOM im CycloneDX-Format als Artefakt |
 | `codeql.yml` | Push auf `main`, Pull Request, wöchentlich | Statische Codeanalyse für JavaScript/TypeScript, Rust und die Workflows selbst |
-| `release.yml` | Tag `v*` | Version, CI, Pakete, Prüfsummen, SBOM, Herkunftsnachweis |
+| `release.yml` | Tag `v*` | Version, CI, Pakete samt Prüfung ihres Inhalts, Prüfsummen, SBOM, Herkunftsnachweis |
 
 Die Regeln für Lizenzen und Quellen der Rust-Abhängigkeiten stehen in
 `src-tauri/deny.toml`. Erlaubt sind nur Lizenzen, die mit GPL-3.0-or-later
@@ -138,6 +141,12 @@ vereinbar sind; Crates kommen nur von crates.io. Warnungen ohne verfügbaren
 Ersatz („unmaintained“) stehen dort mit Begründung als Ausnahme.
 
 ### Release
+
+Vor dem Tag die Version in `package.json`, `src-tauri/Cargo.toml` und
+`src-tauri/tauri.conf.json` erhöhen, `CHANGELOG.md` abschließen und in
+`src-tauri/linux/io.github.BitShiftDev.daylane.metainfo.xml` oben unter
+`<releases>` einen Eintrag mit Version, Datum und kurzer Beschreibung
+(englisch und deutsch) ergänzen; die CI bricht sonst ab.
 
 ```bash
 git tag v0.1.0 && git push origin v0.1.0
@@ -147,7 +156,9 @@ git tag v0.1.0 && git push origin v0.1.0
 `src-tauri/Cargo.toml` und `src-tauri/tauri.conf.json` passt, lässt die CI
 laufen und legt einen Release-Entwurf an mit:
 
-- `.deb`, `.rpm` und AppImage (x86-64)
+- `.deb`, `.rpm` und AppImage (x86-64), jeweils mit Desktop-Datei aus
+  `src-tauri/linux/daylane.desktop.hbs` und AppStream-Metainfo; der Workflow
+  prüft, dass beide im `.deb` und `.rpm` stecken und gültig sind
 - `SHA256SUMS.txt` mit den Prüfsummen aller Pakete
 - `daylane-npm.cdx.json` und `daylane-cargo.cdx.json` (SBOM, CycloneDX)
 - einem Herkunftsnachweis (GitHub Artifact Attestation, SLSA Build Provenance)
@@ -172,3 +183,5 @@ Dependency Review.
 - `src/app/shared/icons`: eigenes Icon-Set (`icons.ts`) und `<dl-icon name="…" />`;
   im Entwicklungsmodus zeigt `/dev/icons` alle Icons in allen Größen
 - `src-tauri/src/{auth,graph,sync,db,commands}`: Rust-Kern (Anmeldung, Graph-Client, Sync, SQLite, Tauri-Kommandos)
+- `src-tauri/linux`: Desktop-Datei (Vorlage für das Bundle von Tauri) und
+  AppStream-Metainfo, die in alle Linux-Pakete kommen

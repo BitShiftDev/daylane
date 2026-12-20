@@ -1,10 +1,23 @@
 <aside class="sidebar">
   <p class="brand">Daylane</p>
-  <button type="button" class="primary new" (click)="store.startCreate()">
+  <button
+    type="button"
+    class="primary new"
+    [title]="hints.new.title"
+    [attr.aria-keyshortcuts]="hints.new.keys"
+    (click)="store.startCreate()"
+  >
     <dl-icon name="plus" [size]="18" />
     Neuer Kontakt
   </button>
-  <button type="button" class="sync" (click)="store.syncAll()" [disabled]="store.syncing()">
+  <button
+    type="button"
+    class="sync"
+    [title]="hints.sync.title"
+    [attr.aria-keyshortcuts]="hints.sync.keys"
+    (click)="store.syncAll()"
+    [disabled]="store.syncing()"
+  >
     <dl-icon name="refresh" [size]="18" />
     {{ store.syncing() ? "Wird abgeglichen …" : "Abgleichen" }}
   </button>
@@ -53,6 +66,8 @@
       type="search"
       placeholder="Kontakte durchsuchen"
       aria-label="Kontakte durchsuchen"
+      [title]="hints.search.title"
+      [attr.aria-keyshortcuts]="hints.search.keys"
       [value]="store.searchText()"
       (input)="store.search(searchField.value)"
       (keydown.escape)="store.clearSearch()"
@@ -64,7 +79,7 @@
     }
   </div>
   <header>
-    <h2 id="contacts-title">
+    <h2 id="contacts-title" #heading tabindex="-1">
       {{ store.searching() ? "Suche: „" + store.query() + "“" : title() }}
     </h2>
     @if (countText(); as countText) {
@@ -114,7 +129,7 @@
       class="rows"
       [contacts]="list"
       [selectedId]="store.selectedId()"
-      [emptyText]="emptyText()"
+      [empty]="emptyList()"
       (selected)="store.select($event)"
     />
   } @else if (store.listError(); as error) {
@@ -140,9 +155,6 @@
       <p class="placeholder">{{ describeError(error) }}</p>
     }
   } @else {
-    <p class="placeholder">
-      <dl-icon name="contacts" [size]="48" />
-      Wähle einen Kontakt aus.
-    </p>
+    <dl-empty-state [view]="noSelection" />
   }
 </section>

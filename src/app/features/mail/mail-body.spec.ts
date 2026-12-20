@@ -1,5 +1,7 @@
+import { signal } from "@angular/core";
 import { render, screen } from "@testing-library/angular";
 
+import { ColorScheme } from "../settings/color-scheme";
 import { MailBody } from "./mail-body";
 import { MessageBody } from "./mail-api";
 
@@ -9,12 +11,13 @@ const WITH_TRACKER: MessageBody = {
     '<p>Hallo</p><img src="https://tracker.example/p.gif"><script>alert(1)</script>',
 };
 
-async function renderBody(body: MessageBody) {
+async function renderBody(body: MessageBody, dark = false) {
   const linkOpened = vi.fn();
   const linkHovered = vi.fn();
   const result = await render(MailBody, {
     inputs: { body },
     on: { linkOpened, linkHovered },
+    providers: [{ provide: ColorScheme, useValue: { dark: signal(dark) } }],
   });
   const frame = result.container.querySelector("iframe")!;
   return { ...result, frame, linkOpened, linkHovered };
@@ -114,5 +117,42 @@ describe("MailBody", () => {
     await fixture.whenStable();
 
     expect(frame.style.height).toBe("420px");
+  });
+
+  it("zeigt im hellen Design keinen Umschalter", async () => {
+    const { frame } = await renderBody({ contentType: "text", content: "Hallo" });
+
+    expect(frame.getAttribute("srcdoc")).toContain("color-scheme: light");
+    expect(screen.queryByRole("button", { name: "Mailtext hell anzeigen" })).toBeNull();
+  });
+
+  it("zeigt Mails ohne eigene Farben im dunklen Design dunkel, auf Wunsch hell", async () => {
+    const { frame, fixture } = await renderBody({ contentType: "text", content: "Hallo" }, true);
+
+    expect(frame.getAttribute("srcdoc")).toContain("color-scheme: dark");
+    expect(frame.classList).toContain("dark");
+    const toggle = screen.getByRole("button", { name: "Mailtext hell anzeigen" });
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+
+    toggle.click();
+    await fixture.whenStable();
+
+    expect(frame.getAttribute("srcdoc")).toContain("color-scheme: light");
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+
+    // Die nächste Mail beginnt wieder dunkel.
+    fixture.componentRef.setInput("body", { contentType: "text", content: "Nächste" });
+    await fixture.whenStable();
+    expect(frame.getAttribute("srcdoc")).toContain("color-scheme: dark");
+  });
+
+  it("lässt Mails mit eigenen Farben hell, ohne Umschalter", async () => {
+    const { frame } = await renderBody(
+      { contentType: "html", content: '<p style="color: #8a4b12">Newsletter</p>' },
+      true,
+    );
+
+    expect(frame.getAttribute("srcdoc")).toContain("color-scheme: light");
+    expect(screen.queryByRole("button", { name: "Mailtext hell anzeigen" })).toBeNull();
   });
 });

@@ -2,6 +2,7 @@ import { Component, computed, input, linkedSignal, output, signal } from "@angul
 
 import { CommandError, describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { StepFocus } from "../../shared/step-focus";
 import { MailBody } from "../mail/mail-body";
 import {
   Attendee,
@@ -51,7 +52,7 @@ const RESPONSES: { response: EventResponse; status: string; label: string; icon:
  */
 @Component({
   selector: "app-event-detail",
-  imports: [Icon, MailBody],
+  imports: [Icon, MailBody, StepFocus],
   templateUrl: "./event-detail.html",
   styleUrl: "./event-detail.css",
 })

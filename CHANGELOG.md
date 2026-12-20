@@ -5,6 +5,38 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+
+- Tastenkürzel nach Outlook im Web (mit Strg-Varianten aus Outlook für
+  Windows) für Mail, Kalender, Kontakte und den Wechsel der Bereiche;
+  Übersicht mit `?` oder über das Tastatur-Symbol in der Leiste
+- Mehrfachauswahl in der Mailliste mit Strg+Klick, Umschalt+Klick,
+  Umschalt+Pfeil und Strg+A; Archivieren, Löschen, Verschieben, Gelesen und
+  Kennzeichnen wirken auf alle gewählten Zeilen
+- Pfeiltasten, Pos1 und Ende in der Mail- und Kontaktliste
+- Mailtext im dunklen Design dunkel, wenn die Mail keine eigenen Farben
+  setzt; ein Knopf zeigt ihn hell
+- Leere Listen und Bereiche mit Symbol, Satz und Hinweis, je nach Ordner
+  bzw. Suche
+- In der Mailliste öffnet Enter die Zeile mit dem Fokus, die Leertaste nimmt
+  sie zur Auswahl dazu oder heraus
+- Pakete bringen AppStream-Metadaten mit (Beschreibung, Bilder, Links), damit
+  GNOME Software und Discover Daylane anzeigen; die Desktop-Datei hat
+  Stichwörter, einen allgemeinen Namen und passende Kategorien
+
+### Geändert
+
+- Rückfragen bekommen den Fokus, Abbrechen gibt ihn an den Auslöser zurück
+- Nach Archivieren, Löschen, Verschieben und dem Schließen eines Formulars
+  bleibt der Fokus in der Liste statt auf der Seite verloren zu gehen
+- Die Mailliste ist für Screenreader eine Listbox mit Mehrfachauswahl:
+  Zeilen melden „ausgewählt“ und ihre Position, Tab erreicht nur eine Zeile
+
+### Behoben
+
+- „ResizeObserver loop completed with undelivered notifications“ erschien
+  beim Öffnen einer Mail gelegentlich als Fehler in der Konsole
+
 ## [0.1.0] – 2026-12-17
 
 Erste Version: Mail, Kalender und Kontakte eines Microsoft-365-Kontos mit

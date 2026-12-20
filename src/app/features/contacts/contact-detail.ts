@@ -1,6 +1,7 @@
 import { Component, computed, input, linkedSignal, output } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
+import { StepFocus } from "../../shared/step-focus";
 import { Recipient } from "../mail/mail-api";
 import {
   UNNAMED_CONTACT,
@@ -28,7 +29,7 @@ interface LabeledValue {
  */
 @Component({
   selector: "app-contact-detail",
-  imports: [Icon],
+  imports: [Icon, StepFocus],
   templateUrl: "./contact-detail.html",
   styleUrl: "./contact-detail.css",
 })

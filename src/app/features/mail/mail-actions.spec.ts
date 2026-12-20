@@ -38,7 +38,7 @@ function actionCalls(commands: MockCommands) {
 }
 
 async function open(name: string, fixture: { whenStable(): Promise<unknown> }) {
-  (await screen.findByText(name)).closest("button")!.click();
+  (await screen.findByText(name)).closest<HTMLElement>('[role="option"]')!.click();
   await fixture.whenStable();
 }
 
@@ -100,9 +100,23 @@ describe("Mail-Aktionen", () => {
     ]);
     expect(actionCalls(commands)[1]["messageIds"]).toEqual(["msg-2"]);
     const selected = screen
-      .getAllByRole("button")
-      .find((b) => b.getAttribute("aria-current") === "true" && b.textContent?.includes("Buchhaltung"));
+      .getAllByRole("option")
+      .find((b) => b.getAttribute("aria-selected") === "true" && b.textContent?.includes("Buchhaltung"));
     expect(selected).toBeTruthy();
+  });
+
+  it("gibt den Fokus nach dem Archivieren an die nachrückende Zeile", async () => {
+    const { fixture } = await renderShell();
+    await open("Anna Berger", fixture);
+
+    const archive = within(toolbar()).getByRole("button", { name: "Archivieren" });
+    archive.focus();
+    archive.click();
+    await fixture.whenStable();
+
+    const focused = document.activeElement as HTMLElement;
+    expect(focused.getAttribute("aria-selected")).toBe("true");
+    expect(focused.textContent).toContain("Buchhaltung");
   });
 
   it("schaltet Gelesen und Kennzeichnung je nach Zustand der Zeile", async () => {
@@ -239,7 +253,7 @@ describe("Mail-Aktionen", () => {
       },
     ]);
     // Die Treffer zeigen die Mail danach als gelesen.
-    const row = screen.getAllByText("Nordlicht")[0].closest("button")!;
+    const row = screen.getAllByText("Nordlicht")[0].closest<HTMLElement>('[role="option"]')!;
     expect(row.classList.contains("unread")).toBe(false);
   });
 });

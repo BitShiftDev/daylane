@@ -252,6 +252,35 @@ export class MailStore {
     computation: () => null,
   });
 
+  /**
+   * Mehrfachauswahl (Strg- bzw. Umschalt+Klick): die gewählten Zeilen, solange
+   * es mehr als eine ist; dann ist keine Zeile im Lesebereich offen. Leer,
+   * solange nur `selectedKey` gilt. Hebt sich auf wie `selectedKey`.
+   */
+  readonly checkedKeys = linkedSignal<unknown, ReadonlySet<string>>({
+    source: () => [this.selectedFolderId(), this.threaded(), this.searchQuery()],
+    computation: () => new Set(),
+  });
+
+  /** Ausgangszeile für Umschalt+Klick: die zuletzt angeklickte. */
+  private readonly anchorKey = linkedSignal<unknown, string | null>({
+    source: () => [this.selectedFolderId(), this.threaded(), this.searchQuery()],
+    computation: () => null,
+  });
+
+  /** Es sind mehrere Zeilen gewählt. */
+  readonly multiSelection = computed(() => this.checkedKeys().size > 0);
+
+  /** Gewählte Zeilen in der Reihenfolge der Liste: die Mehrfachauswahl oder die offene Zeile. */
+  readonly selectedEntries = computed<MailListEntry[]>(() => {
+    const checked = this.checkedKeys();
+    if (checked.size === 0) {
+      const entry = this.selectedEntry();
+      return entry ? [entry] : [];
+    }
+    return (this.listEntries() ?? []).filter((e) => checked.has(e.key));
+  });
+
   readonly selectedEntry = computed(() => {
     const key = this.selectedKey();
     const entries = this.listEntries();
@@ -369,8 +398,13 @@ export class MailStore {
     });
   }
 
-  /** Wählt eine Zeile der Mailliste über ihren `key`; ein Entwurf öffnet sich im Formular. */
+  /**
+   * Wählt eine Zeile der Mailliste über ihren `key` und hebt eine
+   * Mehrfachauswahl auf; ein Entwurf öffnet sich im Formular.
+   */
   selectEntry(key: string): void {
+    this.checkedKeys.set(new Set());
+    this.anchorKey.set(key);
     const entry = this.listEntries()?.find((e) => e.key === key);
     const draft = entry?.draft;
     if (draft) {
@@ -395,6 +429,65 @@ export class MailStore {
     // Erst die geänderte Quelle auswerten lassen; sonst höbe sie die Wahl gleich wieder auf.
     this.selectedKey();
     this.selectedKey.set(key);
+    this.checkedKeys();
+    this.checkedKeys.set(new Set());
+  }
+
+  /**
+   * Gewählte Zeilen, wenn eine weitere dazukommt oder herausfällt: bisher
+   * gewählte (oder die offene) mit bzw. ohne `key`. `key` wird Ausgangszeile
+   * für Umschalt+Klick.
+   */
+  toggledSelection(key: string): string[] {
+    const checked = this.checkedKeys();
+    const open = this.selectedKey();
+    const keys = new Set(checked.size > 0 ? checked : open ? [open] : []);
+    if (!keys.delete(key)) {
+      keys.add(key);
+    }
+    this.anchorKey.set(key);
+    return this.inListOrder(keys);
+  }
+
+  /**
+   * Zeilen von der Ausgangszeile (zuletzt angeklickt, sonst die offene) bis
+   * `key`. Ohne Ausgangszeile nur `key`.
+   */
+  rangeTo(key: string): string[] {
+    const keys = (this.listEntries() ?? []).map((e) => e.key);
+    const to = keys.indexOf(key);
+    const from = keys.indexOf(this.anchorKey() ?? this.selectedKey() ?? key);
+    if (to === -1) {
+      return [];
+    }
+    if (from === -1) {
+      return [key];
+    }
+    return keys.slice(Math.min(from, to), Math.max(from, to) + 1);
+  }
+
+  /** Alle Zeilen der Liste. */
+  allKeys(): string[] {
+    return (this.listEntries() ?? []).map((e) => e.key);
+  }
+
+  /**
+   * Setzt die Mehrfachauswahl; der Lesebereich zeigt dann nur die
+   * Aktionen. Ein offenes Formular schließt sich (der Entwurf bleibt).
+   */
+  selectMany(keys: readonly string[]): void {
+    this.compose.close();
+    this.selectedKey.set(null);
+    this.checkedKeys.set(new Set(keys));
+  }
+
+  clearSelection(): void {
+    this.selectedKey.set(null);
+    this.checkedKeys.set(new Set());
+  }
+
+  private inListOrder(keys: ReadonlySet<string>): string[] {
+    return this.allKeys().filter((k) => keys.has(k));
   }
 
   /** Zeigt einen Ordner aus einer Sammelmeldung, ohne Suche und neu gelesen. */
@@ -456,6 +549,27 @@ export class MailStore {
       return null;
     }
     return entries[index + 1] ?? entries[index - 1] ?? null;
+  }
+
+  /**
+   * Nachrücker für weggeräumte Zeilen `keys`: die erste übrige nach der
+   * obersten von ihnen, sonst die letzte davor; `null`, wenn keine bleibt.
+   */
+  neighbourOutside(keys: ReadonlySet<string>): MailListEntry | null {
+    const entries = this.listEntries() ?? [];
+    const first = entries.findIndex((e) => keys.has(e.key));
+    if (first === -1) {
+      return null;
+    }
+    const remains = (e: MailListEntry) => !keys.has(e.key);
+    return (
+      entries.slice(first).find(remains) ??
+      entries
+        .slice(0, first)
+        .reverse()
+        .find(remains) ??
+      null
+    );
   }
 
   /**

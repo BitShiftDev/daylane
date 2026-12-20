@@ -68,7 +68,7 @@
     }
   </div>
   @if (pendingResponse(); as r) {
-    <form class="step" (submit)="sendRespond($event)" aria-label="Antwort">
+    <form class="step" (submit)="sendRespond($event)" aria-label="Antwort" dlStep>
       @if (event().isRecurring) {
         <fieldset>
           <legend class="visually-hidden">Gilt für</legend>
@@ -102,7 +102,7 @@
     </button>
   </div>
   @if (step()?.kind === "edit") {
-    <div class="step" role="group" aria-label="Was bearbeiten?">
+    <div class="step" role="group" aria-label="Was bearbeiten?" dlStep>
       <p>Diesen Termin oder die ganze Serie bearbeiten?</p>
       <div class="buttons">
         <button type="button" (click)="chooseEdit('occurrence')">Nur diesen Termin</button>
@@ -112,7 +112,7 @@
     </div>
   }
   @if (step()?.kind === "delete") {
-    <div class="step" role="group" aria-label="Löschen bestätigen">
+    <div class="step" role="group" aria-label="Löschen bestätigen" dlStep>
       <p>
         {{ event().isRecurring ? "Diesen Termin oder die ganze Serie löschen?" : "Diesen Termin löschen?" }}
         @if (deleteNote(); as note) {
