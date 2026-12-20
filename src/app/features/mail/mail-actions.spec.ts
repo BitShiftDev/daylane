@@ -105,6 +105,20 @@ describe("Mail-Aktionen", () => {
     expect(selected).toBeTruthy();
   });
 
+  it("gibt den Fokus nach dem Archivieren an die nachrückende Zeile", async () => {
+    const { fixture } = await renderShell();
+    await open("Anna Berger", fixture);
+
+    const archive = within(toolbar()).getByRole("button", { name: "Archivieren" });
+    archive.focus();
+    archive.click();
+    await fixture.whenStable();
+
+    const focused = document.activeElement as HTMLElement;
+    expect(focused.getAttribute("aria-current")).toBe("true");
+    expect(focused.textContent).toContain("Buchhaltung");
+  });
+
   it("schaltet Gelesen und Kennzeichnung je nach Zustand der Zeile", async () => {
     const { fixture } = await renderShell();
     await open("Anna Berger", fixture);

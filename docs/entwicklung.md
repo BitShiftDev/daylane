@@ -52,6 +52,9 @@ Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
   nach „Newsletter“ lehnt die Demo ab, so lassen sich „Erneut versuchen“
   und „Verwerfen“ prüfen. In „Gelöschte Elemente“ wird nach Rückfrage
   endgültig gelöscht.
+- Im dunklen Design (Einstellungen oder System) erscheinen die Mails dunkel,
+  bis auf den Newsletter im Ordner „Newsletter“: Er bringt eigene Farben mit
+  und bleibt hell. „Junk-E-Mail“ ist leer und zeigt den leeren Zustand.
 - Termine lassen sich anlegen (Knopf oder Zeitraum im Raster aufziehen),
   ändern, löschen und beantworten; Änderungen stehen kurz als „Wird mit
   Microsoft abgeglichen …“ da. Einen Termin mit `abgelehnt` im Titel lehnt

@@ -1,5 +1,5 @@
 @if (rows().length === 0) {
-  <p class="empty">{{ emptyText() }}</p>
+  <dl-empty-state [view]="empty()" />
 } @else {
   <cdk-virtual-scroll-viewport
     [itemSize]="rowHeight"

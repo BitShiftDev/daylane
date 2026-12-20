@@ -97,8 +97,3 @@ button.checked {
 .preview {
   color: var(--muted);
 }
-
-.empty {
-  padding: 1rem;
-  color: var(--muted);
-}

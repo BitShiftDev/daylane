@@ -79,7 +79,7 @@
     }
   </div>
   <header>
-    <h2 id="contacts-title">
+    <h2 id="contacts-title" #heading tabindex="-1">
       {{ store.searching() ? "Suche: „" + store.query() + "“" : title() }}
     </h2>
     @if (countText(); as countText) {
@@ -129,7 +129,7 @@
       class="rows"
       [contacts]="list"
       [selectedId]="store.selectedId()"
-      [emptyText]="emptyText()"
+      [empty]="emptyList()"
       (selected)="store.select($event)"
     />
   } @else if (store.listError(); as error) {
@@ -155,9 +155,6 @@
       <p class="placeholder">{{ describeError(error) }}</p>
     }
   } @else {
-    <p class="placeholder">
-      <dl-icon name="contacts" [size]="48" />
-      Wähle einen Kontakt aus.
-    </p>
+    <dl-empty-state [view]="noSelection" />
   }
 </section>

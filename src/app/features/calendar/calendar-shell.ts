@@ -1,4 +1,14 @@
-import { Component, OnInit, computed, effect, inject, untracked, viewChild } from "@angular/core";
+import {
+  Component,
+  DOCUMENT,
+  ElementRef,
+  OnInit,
+  computed,
+  effect,
+  inject,
+  untracked,
+  viewChild,
+} from "@angular/core";
 import { CalendarOptions, FullCalendarComponent, FullCalendarModule } from "@fullcalendar/angular";
 import dayGridPlugin from "@fullcalendar/angular/daygrid";
 import interactionPlugin from "@fullcalendar/angular/interaction";
@@ -7,6 +17,7 @@ import timeGridPlugin from "@fullcalendar/angular/timegrid";
 import deLocale from "fullcalendar/locales/de";
 
 import { describeError } from "../../shared/command-error";
+import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
@@ -77,6 +88,12 @@ export class CalendarShell implements OnInit {
   protected readonly firstDay = this.calendarSettings.firstDay;
 
   private readonly calendar = viewChild(FullCalendarComponent);
+  private readonly rangeTitle = viewChild<ElementRef<HTMLElement>>("rangeTitle");
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private readonly document = inject(DOCUMENT);
+
+  /** Was vor dem Öffnen von Details oder Formular den Fokus hatte. */
+  private opener: HTMLElement | null = null;
 
   /** Einstellungen für FullCalendar; die Termine kommen getrennt über `[events]`. */
   protected readonly options: CalendarOptions = {
@@ -104,14 +121,20 @@ export class CalendarShell implements OnInit {
     selectMinDistance: 4,
     select: (info) => {
       info.view.calendar.unselect();
+      this.opener = null;
       if (this.store.editableCalendars().length > 0) {
         this.store.startCreate(info.start, info.end, info.allDay);
       }
     },
     eventClick: (info) => {
       info.jsEvent.preventDefault();
+      this.opener = info.el;
       this.store.closeEditor();
       this.store.select(info.event.id);
+    },
+    // Damit der Fokus nach Formular oder Details zum Termin zurückfindet.
+    eventDidMount: (info) => {
+      info.el.dataset["eventId"] = info.event.id;
     },
     datesSet: (info) =>
       this.store.setRange({
@@ -170,6 +193,12 @@ export class CalendarShell implements OnInit {
       },
       calendarSync: () => void this.store.syncAll(),
     });
+    // Schließen sich Details oder Formular, ginge der Fokus verloren; er kehrt
+    // zum gewählten Termin zurück, sonst dorthin, von wo aus geöffnet wurde.
+    rescueFocus(
+      () => [this.store.selectedEvent()?.id ?? null, this.store.editor()],
+      () => this.restoreFocus(),
+    );
     // Ist der Kalender schon offen, springt er zum Tag eines Termins aus einer
     // Erinnerung. Beim Öffnen übernimmt das `initialDate`.
     effect(() => {
@@ -198,6 +227,38 @@ export class CalendarShell implements OnInit {
     this.calendar()?.getApi().changeView(view);
   }
 
+  /**
+   * Gewählter Termin, sonst der Auslöser, sonst die Überschrift des Zeitraums.
+   * Ein gelöschter Termin steht noch kurz im Raster; ob es ihn noch gibt, sagt
+   * deshalb der Store, nicht das DOM.
+   */
+  private restoreFocus(): void {
+    const selected = this.store.selectedEvent();
+    const event = selected ? this.eventElement(selected.id) : null;
+    const target = event ?? (this.opener && this.stillThere(this.opener) ? this.opener : null);
+    if (target) {
+      target.focus();
+    } else {
+      this.rangeTitle()?.nativeElement.focus();
+    }
+  }
+
+  private eventElement(id: string): HTMLElement | null {
+    return (
+      [...this.host.querySelectorAll<HTMLElement>("[data-event-id]")].find(
+        (el) => el.dataset["eventId"] === id,
+      ) ?? null
+    );
+  }
+
+  /** Noch im Dokument und, wenn es ein Termin ist, nicht gelöscht. */
+  private stillThere(element: HTMLElement): boolean {
+    const id = element.dataset["eventId"];
+    return (
+      element.isConnected && (id === undefined || this.store.entries().some((e) => e.id === id))
+    );
+  }
+
   protected goToday(): void {
     this.calendar()?.getApi().today();
   }
@@ -216,6 +277,7 @@ export class CalendarShell implements OnInit {
 
   /** Neuer Termin zur nächsten vollen Stunde, eine Stunde lang. */
   protected newEvent(): void {
+    this.opener = activeElement(this.document);
     const start = nextFullHour();
     this.store.startCreate(start, new Date(start.getTime() + 3_600_000), false);
   }
@@ -227,6 +289,9 @@ export class CalendarShell implements OnInit {
   protected remove(scope: EditScope): void {
     const event = this.store.selectedEvent();
     if (event) {
+      // Der Termin verschwindet erst nach der Antwort aus dem Raster; der
+      // Fokus soll nicht auf ihm landen.
+      this.opener = null;
       void this.store.deleteEvent(event.id, scope);
     }
   }
@@ -257,4 +322,10 @@ export class CalendarShell implements OnInit {
 export function scrollTime(minutes: number): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}:00`;
+}
+
+/** Element mit dem Fokus; `null` für `<body>`. */
+function activeElement(document: Document): HTMLElement | null {
+  const active = document.activeElement;
+  return active instanceof HTMLElement && active !== document.body ? active : null;
 }

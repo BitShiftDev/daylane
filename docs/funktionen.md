@@ -431,3 +431,28 @@ Mail-HTML ist fremder Inhalt und wird dreifach abgesichert:
 
 Links öffnet das Kommando `open_link` im Systembrowser, aber nur für `http`,
 `https` und `mailto`.
+
+Im dunklen Design erscheinen Mails ohne eigene Farben dunkel, reiner Text
+immer. Setzt eine Mail selbst Text- oder Hintergrundfarben (im `style`, in
+einem Stylesheet, über `bgcolor`, `<font color>` oder Attribute am `<body>`),
+bleibt sie hell, denn ihre Farben wären auf dunklem Grund oft unlesbar. Mit
+dem Knopf oben rechts im Mailtext („Mailtext hell anzeigen“) lässt sich eine
+dunkel gezeigte Mail hell anzeigen, etwa wenn ein Logo verschwindet; die
+nächste Mail beginnt wieder dunkel.
+
+## Bedienung mit Tastatur und Screenreader
+
+- Rückfragen und Zwischenschritte (endgültig löschen, Kontakt oder Termin
+  löschen, „Nur diesen Termin oder die Serie?“, Antwort auf eine Einladung,
+  Abmelden) bekommen beim Öffnen den Fokus; Abbrechen gibt ihn an den
+  auslösenden Knopf zurück (Direktive `dlStep` in
+  `src/app/shared/step-focus.ts`).
+- Verschwindet das Element mit dem Fokus, etwa nach Archivieren, Löschen,
+  Verschieben oder dem Schließen eines Formulars, kehrt der Fokus in die
+  Liste zurück: auf die gewählte Mail bzw. den gewählten Kontakt, im
+  Kalender auf den gewählten Termin oder dorthin, von wo aus geöffnet wurde.
+  Ist nichts mehr gewählt, steht er auf der Überschrift der Liste bzw. des
+  Zeitraums (`rescueFocus` in `src/app/shared/focus-rescue.ts`).
+- Leere Listen und Bereiche sagen, was fehlt und was man tun kann
+  (`<dl-empty-state>`), etwa „Keine Mails im Posteingang“ oder „Keine
+  Treffer“ mit einem Hinweis zur Suche.

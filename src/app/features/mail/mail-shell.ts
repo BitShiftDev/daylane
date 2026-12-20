@@ -1,6 +1,8 @@
 import { Component, ElementRef, OnInit, computed, inject, viewChild } from "@angular/core";
 
 import { CommandError, describeError } from "../../shared/command-error";
+import { EmptyState } from "../../shared/empty-state";
+import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
@@ -11,6 +13,7 @@ import { ConversationView } from "./conversation-view";
 import { FolderList } from "./folder-list";
 import { ComposeKind, MailApi, MessageDetail, MessageSummary } from "./mail-api";
 import { MailActionsStore } from "./mail-actions-store";
+import { NO_MAIL_SELECTED, emptyListView } from "./mail-empty";
 import { MailChangesPanel } from "./mail-changes-panel";
 import { MailStore } from "./mail-store";
 import { MailToolbar } from "./mail-toolbar";
@@ -45,6 +48,7 @@ const HINTS = {
     OutboxPanel,
     MailChangesPanel,
     MailToolbar,
+    EmptyState,
     Icon,
   ],
   templateUrl: "./mail-shell.html",
@@ -59,9 +63,17 @@ export class MailShell implements OnInit {
   private readonly api = inject(MailApi);
 
   private readonly searchField = viewChild.required<ElementRef<HTMLInputElement>>("searchField");
+  private readonly folderTitle = viewChild<ElementRef<HTMLElement>>("folderTitle");
+  private readonly messageList = viewChild(MessageList);
 
   protected readonly describeError = describeError;
   protected readonly hints = HINTS;
+  protected readonly noSelection = NO_MAIL_SELECTED;
+
+  /** Was die leere Liste zeigt: nach Ordner oder „keine Treffer“. */
+  protected readonly emptyList = computed(() =>
+    emptyListView(this.store.selectedFolder(), this.store.searching()),
+  );
 
   /** Zeile im Lesebereich bei Mehrfachauswahl. */
   protected readonly selectionText = computed(() => {
@@ -122,6 +134,14 @@ export class MailShell implements OnInit {
         return true;
       },
     });
+    // Nach Archivieren, Löschen oder Verschieben öffnet sich die nächste
+    // Zeile, und die Werkzeugleiste mit dem Fokus wird neu gebaut; ebenso
+    // verschwindet ein geschlossenes Formular. Der Fokus kehrt dann in die
+    // Liste zurück.
+    rescueFocus(
+      () => [this.store.selectedKey(), this.compose.open().length],
+      () => this.focusList(),
+    );
   }
 
   ngOnInit(): void {
@@ -148,6 +168,17 @@ export class MailShell implements OnInit {
       return await this.api.messageDetail(message.id);
     } catch {
       return null;
+    }
+  }
+
+  /** Fokus auf die gewählte Zeile, ohne sie auf die Überschrift der Liste. */
+  private focusList(): void {
+    const key = this.store.selectedKey();
+    const list = this.messageList();
+    if (key && list) {
+      list.focusEntry(key);
+    } else {
+      this.folderTitle()?.nativeElement.focus();
     }
   }
 

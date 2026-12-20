@@ -12,6 +12,7 @@ import { DomSanitizer } from "@angular/platform-browser";
 
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutService } from "../../shared/shortcuts/shortcut-service";
+import { ColorScheme } from "../settings/color-scheme";
 import { MessageBody } from "./mail-api";
 import { mailDocument } from "./mail-html";
 
@@ -21,6 +22,10 @@ const OPENABLE = /^(?:https?|mailto):/i;
 /**
  * Mailtext in einem abgeschotteten iframe, so hoch wie sein Inhalt. Mehrere
  * Mails einer Konversation stehen so untereinander und scrollen gemeinsam.
+ *
+ * Im dunklen Design erscheinen Mails ohne eigene Farben dunkel; ein Knopf
+ * zeigt sie hell, etwa wenn ein Logo auf dunklem Grund verschwindet. Mails mit
+ * eigenen Farben bleiben immer hell.
  *
  * `sandbox` erlaubt keine Skripte, keine Formulare, keine Popups und keine
  * Navigation des Hauptfensters. `allow-same-origin` braucht die App nur, um
@@ -38,15 +43,29 @@ const OPENABLE = /^(?:https?|mailto):/i;
         <button type="button" (click)="allowRemote.set(true)">Bilder laden</button>
       </div>
     }
-    <iframe
-      #frame
-      title="Mailtext"
-      sandbox="allow-same-origin"
-      referrerpolicy="no-referrer"
-      [srcdoc]="srcdoc()"
-      [style.height.px]="height()"
-      (load)="attach(frame)"
-    ></iframe>
+    <div class="frame">
+      <iframe
+        #frame
+        title="Mailtext"
+        sandbox="allow-same-origin"
+        referrerpolicy="no-referrer"
+        [class.dark]="doc().dark"
+        [srcdoc]="srcdoc()"
+        [style.height.px]="height()"
+        (load)="attach(frame)"
+      ></iframe>
+      @if (canDarken()) {
+        <button
+          type="button"
+          class="quiet scheme"
+          title="Mailtext hell anzeigen"
+          [attr.aria-pressed]="!doc().dark"
+          (click)="light.set(doc().dark)"
+        >
+          <dl-icon [name]="doc().dark ? 'sun' : 'moon'" [size]="16" label="Mailtext hell anzeigen" />
+        </button>
+      }
+    </div>
   `,
   styleUrl: "./mail-body.css",
 })
@@ -63,6 +82,7 @@ export class MailBody {
 
   private readonly sanitizer = inject(DomSanitizer);
   private readonly shortcuts = inject(ShortcutService);
+  private readonly scheme = inject(ColorScheme);
 
   /** Externe Bilder erst nach Klick; jede neue Mail beginnt wieder blockiert. */
   protected readonly allowRemote = linkedSignal({
@@ -70,7 +90,18 @@ export class MailBody {
     computation: () => false,
   });
 
-  protected readonly doc = computed(() => mailDocument(this.body(), this.allowRemote()));
+  /** Im dunklen Design trotzdem hell; gilt nur für diese Mail. */
+  protected readonly light = linkedSignal({
+    source: this.body,
+    computation: () => false,
+  });
+
+  protected readonly doc = computed(() =>
+    mailDocument(this.body(), this.allowRemote(), this.scheme.dark() && !this.light()),
+  );
+
+  /** Umschalten lohnt nur im dunklen Design und bei Mails ohne eigene Farben. */
+  protected readonly canDarken = computed(() => this.scheme.dark() && !this.doc().ownColors);
 
   /** Nur bereits bereinigtes HTML wird als vertrauenswürdig markiert. */
   protected readonly srcdoc = computed(() =>

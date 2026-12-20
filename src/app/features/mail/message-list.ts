@@ -15,9 +15,11 @@ import {
   viewChild,
 } from "@angular/core";
 
+import { EmptyState, EmptyView } from "../../shared/empty-state";
 import { Icon } from "../../shared/icons/icon";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { focusRow, focusedRowKey, revealRow } from "../../shared/virtual-rows";
+import { EMPTY_FOLDER } from "./mail-empty";
 import { MailListEntry } from "./mail-store";
 import { receivedLabel } from "./received-label";
 import { conversationSubject } from "./subject";
@@ -38,6 +40,7 @@ export const MESSAGE_ROW_HEIGHT = 76;
     CdkVirtualScrollViewport,
     CdkFixedSizeVirtualScroll,
     CdkVirtualForOf,
+    EmptyState,
     Icon,
   ],
   templateUrl: "./message-list.html",
@@ -54,7 +57,8 @@ export class MessageList {
   readonly now = input<Date>(new Date());
   /** Namen der Ordner je ID; gesetzt, zeigt jede Zeile ihren Ordner (Suchtreffer). */
   readonly folderNames = input<ReadonlyMap<string, string> | null>(null);
-  readonly emptyText = input("Keine Mails in diesem Ordner.");
+  /** Was die leere Liste zeigt. */
+  readonly empty = input<EmptyView>(EMPTY_FOLDER);
   /** `key` der angeklickten Zeile. */
   readonly selected = output<string>();
   /** Strg+Klick: `key` kommt zur Auswahl dazu oder fällt heraus. */
@@ -152,6 +156,15 @@ export class MessageList {
     }
     this.allSelected.emit();
     return true;
+  }
+
+  /** Holt den Fokus auf Zeile `key` und scrollt sie dafür ins Bild. */
+  focusEntry(key: string): void {
+    const viewport = this.viewport();
+    if (viewport) {
+      revealRow(viewport, this.indexOf(key), this.rowHeight);
+    }
+    focusRow(this.host, key);
   }
 
   private indexOf(key: string): number {

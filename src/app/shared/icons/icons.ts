@@ -236,6 +236,20 @@ export const ICONS = {
     line(18, 10, 18, 10.01),
     line(8, 14, 16, 14),
   ],
+
+  // ---------- Phase 4: Feinschliff ----------
+  sun: [
+    circle(12, 12, 4),
+    line(12, 2, 12, 4),
+    line(12, 20, 12, 22),
+    line(2, 12, 4, 12),
+    line(20, 12, 22, 12),
+    line(4.9, 4.9, 6.3, 6.3),
+    line(17.7, 17.7, 19.1, 19.1),
+    line(4.9, 19.1, 6.3, 17.7),
+    line(17.7, 6.3, 19.1, 4.9),
+  ],
+  moon: [path("M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5a7 7 0 0 0 11 11z")],
 } as const satisfies Record<string, readonly Shape[]>;
 
 /** Erlaubte Icon-Namen; ein Tippfehler fällt schon beim Build auf. */

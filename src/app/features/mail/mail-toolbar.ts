@@ -1,10 +1,7 @@
 import {
   Component,
   ElementRef,
-  Injector,
-  afterNextRender,
   computed,
-  inject,
   input,
   linkedSignal,
   output,
@@ -12,6 +9,7 @@ import {
 } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
+import { StepFocus } from "../../shared/step-focus";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { folderRows } from "./folder-tree";
@@ -43,7 +41,7 @@ const HINTS = {
  */
 @Component({
   selector: "app-mail-toolbar",
-  imports: [Icon],
+  imports: [Icon, StepFocus],
   template: `
     <div class="toolbar" role="toolbar" [attr.aria-label]="label()">
       @if (archive()) {
@@ -69,12 +67,13 @@ const HINTS = {
           <dl-icon name="trash" [size]="16" />
           Löschen
         </button>
-      } @else if (!confirming()) {
+      } @else {
         <button
           type="button"
           class="quiet"
           [title]="hints.delete.title"
           [attr.aria-keyshortcuts]="hints.delete.keys"
+          [disabled]="confirming()"
           (click)="confirming.set(true)"
         >
           <dl-icon name="trash" [size]="16" />
@@ -119,9 +118,9 @@ const HINTS = {
       </button>
     </div>
     @if (confirming()) {
-      <div class="confirm" role="group" aria-label="Endgültig löschen bestätigen">
+      <div class="confirm" role="group" aria-label="Endgültig löschen bestätigen" dlStep>
         <p>{{ confirmText() }} Das lässt sich in Daylane nicht rückgängig machen.</p>
-        <button #confirmButton type="button" class="danger" (click)="confirmDelete()">
+        <button type="button" class="danger" (click)="confirmDelete()">
           Endgültig löschen
         </button>
         <button type="button" class="quiet" (click)="confirming.set(false)">Abbrechen</button>
@@ -131,15 +130,12 @@ const HINTS = {
   styleUrl: "./mail-toolbar.css",
 })
 export class MailToolbar {
-  private readonly injector = inject(Injector);
-
   /** Gewählte Zeilen der Mailliste, mindestens eine. */
   readonly entries = input.required<MailListEntry[]>();
   readonly folders = input<FolderSummary[]>([]);
   readonly acted = output<MailAction>();
 
   private readonly target = viewChild.required<ElementRef<HTMLSelectElement>>("target");
-  private readonly confirmButton = viewChild<ElementRef<HTMLButtonElement>>("confirmButton");
 
   protected readonly hints = HINTS;
 
@@ -248,10 +244,8 @@ export class MailToolbar {
       this.acted.emit({ action: "delete" });
       return;
     }
+    // Den Fokus auf „Endgültig löschen“ setzt `dlStep`; Enter bestätigt.
     this.confirming.set(true);
-    afterNextRender(() => this.confirmButton()?.nativeElement.focus(), {
-      injector: this.injector,
-    });
   }
 
   /** V: Fokus auf die Ordnerauswahl und, wo der Browser es kann, gleich aufklappen. */

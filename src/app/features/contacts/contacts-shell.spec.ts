@@ -89,7 +89,7 @@ describe("ContactsShell", () => {
     expect(screen.getByText("2 Kontakte")).toBeTruthy();
     // Zweite Zeile: Mailadresse, ohne sie Position und Firma.
     expect(screen.getByText("anna.berger@example.org")).toBeTruthy();
-    expect(screen.getByText("Wähle einen Kontakt aus.")).toBeTruthy();
+    expect(screen.getByText("Kein Kontakt ausgewählt")).toBeTruthy();
   });
 
   it("wechselt den Ordner", async () => {

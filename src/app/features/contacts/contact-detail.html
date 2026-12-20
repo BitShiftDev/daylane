@@ -39,7 +39,7 @@
 </div>
 
 @if (confirming()) {
-  <div class="step" role="group" aria-label="Löschen bestätigen">
+  <div class="step" role="group" aria-label="Löschen bestätigen" dlStep>
     <p>„{{ name() }}“ löschen? Der Kontakt landet beim Anbieter in „Gelöschte Elemente“.</p>
     <div class="buttons">
       <button type="button" class="danger" (click)="confirmRemove()">Löschen</button>

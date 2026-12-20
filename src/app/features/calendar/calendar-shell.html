@@ -84,7 +84,7 @@
     >
       <dl-icon name="chevron-right" [size]="18" label="Weiter" />
     </button>
-    <h2 id="range-title">{{ store.range()?.title }}</h2>
+    <h2 id="range-title" #rangeTitle tabindex="-1">{{ store.range()?.title }}</h2>
     <span class="muted zone">{{ timeZone }}</span>
     <div class="views" role="group" aria-label="Ansicht">
       @for (button of viewButtons; track button.view) {

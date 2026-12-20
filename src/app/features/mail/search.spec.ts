@@ -117,7 +117,7 @@ describe("Suche", () => {
     commands.returns("search_messages", []);
     const { fixture } = await renderShell();
     search("nichts");
-    expect(await screen.findByText("Keine Treffer.")).toBeTruthy();
+    expect(await screen.findByText("Keine Treffer")).toBeTruthy();
 
     screen
       .getByRole("searchbox", { name: "Mails durchsuchen" })

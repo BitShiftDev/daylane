@@ -9,7 +9,7 @@ describe("MessageList", () => {
   it("zeigt einen Hinweis bei leerem Ordner", async () => {
     await render(MessageList, { inputs: { entries: [], now: NOW } });
 
-    expect(screen.getByText("Keine Mails in diesem Ordner.")).toBeTruthy();
+    expect(screen.getByText("Keine Mails in diesem Ordner")).toBeTruthy();
   });
 
   it("zeigt Absender, Betreff, Vorschau und Empfangszeit", async () => {

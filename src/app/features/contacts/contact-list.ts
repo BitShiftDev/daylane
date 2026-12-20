@@ -5,6 +5,7 @@ import {
 } from "@angular/cdk/scrolling";
 import { Component, ElementRef, computed, inject, input, output, viewChild } from "@angular/core";
 
+import { EmptyState, EmptyView } from "../../shared/empty-state";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { focusRow, focusedRowKey, revealRow } from "../../shared/virtual-rows";
 
@@ -21,10 +22,10 @@ export const CONTACT_ROW_HEIGHT = 56;
  */
 @Component({
   selector: "app-contact-list",
-  imports: [CdkVirtualScrollViewport, CdkFixedSizeVirtualScroll, CdkVirtualForOf],
+  imports: [CdkVirtualScrollViewport, CdkFixedSizeVirtualScroll, CdkVirtualForOf, EmptyState],
   template: `
     @if (rows().length === 0) {
-      <p class="empty">{{ emptyText() }}</p>
+      <dl-empty-state [view]="empty()" />
     } @else {
       <cdk-virtual-scroll-viewport [itemSize]="rowHeight" minBufferPx="600" maxBufferPx="1200">
         <ul>
@@ -109,10 +110,6 @@ export const CONTACT_ROW_HEIGHT = 56;
       color: var(--muted);
       font-size: 0.9em;
     }
-    .empty {
-      padding: 1rem;
-      color: var(--muted);
-    }
   `,
 })
 export class ContactList {
@@ -120,7 +117,8 @@ export class ContactList {
 
   readonly contacts = input.required<ContactSummary[]>();
   readonly selectedId = input<string | null>(null);
-  readonly emptyText = input("Keine Kontakte in diesem Ordner.");
+  /** Was die leere Liste zeigt. */
+  readonly empty = input<EmptyView>({ icon: "contacts", title: "Keine Kontakte in diesem Ordner" });
   /** ID des angeklickten Kontakts. */
   readonly selected = output<string>();
 
@@ -144,6 +142,15 @@ export class ContactList {
       contactsListNext: (event) => this.step(event, 1),
       contactsListPrevious: (event) => this.step(event, -1),
     });
+  }
+
+  /** Holt den Fokus auf den Kontakt `id` und scrollt ihn dafür ins Bild. */
+  focusEntry(id: string): void {
+    const viewport = this.viewport();
+    if (viewport) {
+      revealRow(viewport, this.contacts().findIndex((c) => c.id === id), this.rowHeight);
+    }
+    focusRow(this.host, id);
   }
 
   private step(event: KeyboardEvent, offset: number): boolean {

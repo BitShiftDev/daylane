@@ -20,6 +20,13 @@ export interface MailDocument {
   html: string;
   /** Wie viele externe Inhalte (Bilder, Hintergründe) blockiert wurden. */
   blockedRemote: number;
+  /**
+   * Die Mail setzt selbst Text- oder Hintergrundfarben. Dann bleibt sie hell,
+   * denn auf dunklem Grund wären ihre Farben oft nicht mehr lesbar.
+   */
+  ownColors: boolean;
+  /** Das Dokument ist dunkel gestaltet. */
+  dark: boolean;
 }
 
 /** Adresse, die etwas aus dem Netz lädt: `http:`, `https:` oder `//host`. */
@@ -27,6 +34,12 @@ const REMOTE_URL = /^\s*(?:https?:)?\/\//i;
 
 /** `url(...)` in CSS, das auf eine Adresse im Netz zeigt. */
 const CSS_REMOTE_URL = /url\(\s*(['"]?)\s*(?:https?:)?\/\/[^'")]*\1\s*\)/gi;
+
+/** Eine Farbangabe in CSS: `color`, `background`, `background-color` oder `background-image`. */
+const CSS_COLOR = /(?:^|[\s;{])(?:color|background(?:-color|-image)?)\s*:/i;
+
+/** HTML-Attribute für Farben: `<font color>`, `<td bgcolor>`, `<body text>` usw. */
+const COLOR_ATTRIBUTES = ["color", "bgcolor", "background", "text", "link", "vlink", "alink"];
 
 /** Attribute, über die Elemente Bilder oder Medien laden. */
 const LOADING_ATTRIBUTES = ["src", "srcset", "background", "poster"];
@@ -56,8 +69,6 @@ const FORBIDDEN_TAGS = [
 
 /** Grundgestaltung; die Mail selbst darf sie überschreiben. */
 const BASE_STYLE = `
-:root { color-scheme: light; }
-html { background: #ffffff; color: #1c1d21; }
 body {
   margin: 0;
   padding: 1rem 1.5rem 2rem;
@@ -69,21 +80,49 @@ pre.plain { margin: 0; font: inherit; white-space: pre-wrap; }
 blockquote { margin: 0 0 0 0.5rem; padding-left: 0.75rem; border-left: 3px solid #c8ccd6; }
 `;
 
-/** Baut aus dem Mailtext das Dokument für das iframe. */
-export function mailDocument(body: MessageBody, allowRemote: boolean): MailDocument {
-  const { html, blockedRemote } =
+/** Farben für hell; die Mail darf sie überschreiben. */
+const LIGHT_STYLE = `
+:root { color-scheme: light; }
+html { background: #ffffff; color: #1c1d21; }
+`;
+
+/**
+ * Farben für dunkel, nur für Mails ohne eigene Farben. Sie entsprechen
+ * `--bg`, `--text` und `--accent` aus `styles.css`; Variablen der App
+ * erreichen das iframe nicht.
+ */
+const DARK_STYLE = `
+:root { color-scheme: dark; }
+html { background: #18191d; color: #e7e8ec; }
+a { color: #7ea2ff; }
+blockquote { border-left-color: #4a4d56; }
+`;
+
+/**
+ * Baut aus dem Mailtext das Dokument für das iframe. Mit `preferDark` wird es
+ * dunkel, sofern die Mail keine eigenen Farben mitbringt.
+ */
+export function mailDocument(
+  body: MessageBody,
+  allowRemote: boolean,
+  preferDark = false,
+): MailDocument {
+  const { html, blockedRemote, ownColors } =
     body.contentType === "html"
       ? sanitizeMailHtml(body.content, allowRemote)
-      : { html: plainTextHtml(body.content), blockedRemote: 0 };
+      : { html: plainTextHtml(body.content), blockedRemote: 0, ownColors: false };
+  const dark = preferDark && !ownColors;
   return {
     html:
       "<!doctype html><html><head>" +
       '<meta charset="utf-8">' +
       '<meta name="referrer" content="no-referrer">' +
       `<meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicy(allowRemote)}">` +
-      `<style>${BASE_STYLE}</style>` +
+      `<style>${BASE_STYLE}${dark ? DARK_STYLE : LIGHT_STYLE}</style>` +
       `</head><body>${html}</body></html>`,
     blockedRemote,
+    ownColors,
+    dark,
   };
 }
 
@@ -101,13 +140,23 @@ export function contentSecurityPolicy(allowRemote: boolean): string {
   ].join("; ");
 }
 
+/** Bereinigtes Mail-HTML, noch ohne Dokument drumherum. */
+export interface SanitizedMail {
+  html: string;
+  blockedRemote: number;
+  ownColors: boolean;
+}
+
 /**
  * Bereinigt Mail-HTML. Ohne `allowRemote` werden externe Bilder und
- * CSS-Hintergründe entfernt und gezählt.
+ * CSS-Hintergründe entfernt und gezählt. Nebenbei wird vermerkt, ob die Mail
+ * eigene Farben setzt.
  */
-export function sanitizeMailHtml(html: string, allowRemote: boolean): MailDocument {
+export function sanitizeMailHtml(html: string, allowRemote: boolean): SanitizedMail {
   const purify = DOMPurify(window);
+  const source = withHeadStyles(html);
   let blockedRemote = 0;
+  let ownColors = source.bodyColors;
 
   const stripRemoteCss = (css: string): string =>
     css.replace(CSS_REMOTE_URL, () => {
@@ -116,7 +165,11 @@ export function sanitizeMailHtml(html: string, allowRemote: boolean): MailDocume
     });
 
   purify.addHook("uponSanitizeElement", (node, data) => {
-    if (!allowRemote && data.tagName === "style" && node.textContent) {
+    if (data.tagName !== "style" || !node.textContent) {
+      return;
+    }
+    ownColors ||= CSS_COLOR.test(node.textContent);
+    if (!allowRemote) {
       node.textContent = stripRemoteCss(node.textContent);
     }
   });
@@ -125,6 +178,7 @@ export function sanitizeMailHtml(html: string, allowRemote: boolean): MailDocume
     if (!(node instanceof Element)) {
       return;
     }
+    ownColors ||= hasColors(node);
     if (node.tagName === "A") {
       // Links öffnet die App selbst im Systembrowser; kein Ziel im iframe.
       node.removeAttribute("target");
@@ -146,13 +200,22 @@ export function sanitizeMailHtml(html: string, allowRemote: boolean): MailDocume
     }
   });
 
-  const clean = purify.sanitize(withHeadStyles(html), {
+  const clean = purify.sanitize(source.html, {
     USE_PROFILES: { html: true },
     FORBID_TAGS: FORBIDDEN_TAGS,
     FORBID_ATTR: ["ping", "formaction", "http-equiv"],
     FORCE_BODY: true,
   });
-  return { html: clean, blockedRemote };
+  return { html: clean, blockedRemote, ownColors };
+}
+
+/** Farbattribute oder Farben im `style` eines Elements. */
+function hasColors(element: Element): boolean {
+  if (COLOR_ATTRIBUTES.some((name) => element.hasAttribute(name))) {
+    return true;
+  }
+  const style = element.getAttribute("style");
+  return style !== null && CSS_COLOR.test(style);
 }
 
 /** Reiner Text als HTML: maskiert, Zeilen erhalten, Webadressen als Links. */
@@ -167,12 +230,13 @@ export function plainTextHtml(text: string): string {
 /**
  * Mails haben ihre Stilangaben oft im `<head>`. DOMPurify liefert nur den
  * Inhalt von `<body>`; deshalb wandern `<style>`-Elemente vorher dorthin.
- * `DOMParser` führt dabei nichts aus und lädt nichts.
+ * Die Attribute von `<body>` gehen dabei verloren; ob sie Farben setzen,
+ * zählt trotzdem. `DOMParser` führt dabei nichts aus und lädt nichts.
  */
-function withHeadStyles(html: string): string {
+function withHeadStyles(html: string): { html: string; bodyColors: boolean } {
   const doc = new DOMParser().parseFromString(html, "text/html");
   doc.body.prepend(...Array.from(doc.head.querySelectorAll("style")));
-  return doc.body.innerHTML;
+  return { html: doc.body.innerHTML, bodyColors: hasColors(doc.body) };
 }
 
 function isRemote(attribute: string, value: string): boolean {

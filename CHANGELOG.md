@@ -14,6 +14,16 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
   Umschalt+Pfeil und Strg+A; Archivieren, Löschen, Verschieben, Gelesen und
   Kennzeichnen wirken auf alle gewählten Zeilen
 - Pfeiltasten, Pos1 und Ende in der Mail- und Kontaktliste
+- Mailtext im dunklen Design dunkel, wenn die Mail keine eigenen Farben
+  setzt; ein Knopf zeigt ihn hell
+- Leere Listen und Bereiche mit Symbol, Satz und Hinweis, je nach Ordner
+  bzw. Suche
+
+### Geändert
+
+- Rückfragen bekommen den Fokus, Abbrechen gibt ihn an den Auslöser zurück
+- Nach Archivieren, Löschen, Verschieben und dem Schließen eines Formulars
+  bleibt der Fokus in der Liste statt auf der Seite verloren zu gehen
 
 ## [0.1.0] – 2026-12-17
 

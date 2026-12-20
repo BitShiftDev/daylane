@@ -94,7 +94,7 @@
   </div>
   <header>
     @if (store.searching()) {
-      <h2 id="folder-title">Suche: „{{ store.query() }}“</h2>
+      <h2 id="folder-title" #folderTitle tabindex="-1">Suche: „{{ store.query() }}“</h2>
       @if (store.searchStatus(); as search) {
         <span class="muted sync-status" role="status">
           @if (!search.done) {
@@ -107,7 +107,7 @@
         </span>
       }
     } @else {
-      <h2 id="folder-title">{{ store.selectedFolder()?.name ?? "Mail" }}</h2>
+      <h2 id="folder-title" #folderTitle tabindex="-1">{{ store.selectedFolder()?.name ?? "Mail" }}</h2>
       @if (!store.inDrafts()) {
         <button
           type="button"
@@ -169,7 +169,7 @@
         [selectedKey]="store.selectedKey()"
         [checkedKeys]="store.checkedKeys()"
         [folderNames]="store.searching() ? folderNames() : null"
-        [emptyText]="store.searching() ? 'Keine Treffer.' : 'Keine Mails in diesem Ordner.'"
+        [empty]="emptyList()"
         (selected)="actions.open($event)"
         (toggled)="actions.toggle($event)"
         (extended)="actions.extendTo($event)"
@@ -219,7 +219,7 @@
       (composed)="composeFor($event)"
     />
   } @else if (!store.selectedEntry()) {
-    <p class="muted placeholder">Keine Mail ausgewählt.</p>
+    <dl-empty-state [view]="noSelection" />
   }
   }
 </section>
