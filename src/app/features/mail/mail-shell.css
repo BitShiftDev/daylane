@@ -200,3 +200,17 @@ h2 {
 .search input::-webkit-search-cancel-button {
   appearance: none;
 }
+
+.multi {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 4rem;
+  color: var(--muted);
+}
+
+.multi p {
+  margin: 0;
+  font-size: 1.1rem;
+}

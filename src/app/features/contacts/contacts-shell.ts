@@ -1,7 +1,9 @@
-import { Component, OnInit, computed, inject } from "@angular/core";
+import { Component, ElementRef, OnInit, computed, inject, viewChild } from "@angular/core";
 
 import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
+import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { SessionStore } from "../account/session-store";
 import { ComposeStore } from "../mail/compose-store";
 import { MailApi, Recipient } from "../mail/mail-api";
@@ -11,6 +13,16 @@ import { ContactForm } from "./contact-form";
 import { folderName } from "./contact-format";
 import { ContactList } from "./contact-list";
 import { ContactsStore } from "./contacts-store";
+
+function hint(label: string, id: ShortcutId) {
+  return { title: withShortcut(label, id), keys: ariaShortcuts(id) };
+}
+
+const HINTS = {
+  new: hint("Neuer Kontakt", "contactsNew"),
+  sync: hint("Abgleichen", "contactsSync"),
+  search: hint("Kontakte durchsuchen", "contactsSearch"),
+};
 
 /**
  * Kontaktbereich: Seitenleiste mit den Kontaktordnern, daneben die Liste mit
@@ -31,7 +43,10 @@ export class ContactsShell implements OnInit {
   private readonly workspace = inject(WorkspaceStore);
   private readonly mailApi = inject(MailApi);
 
+  private readonly searchField = viewChild.required<ElementRef<HTMLInputElement>>("searchField");
+
   protected readonly describeError = describeError;
+  protected readonly hints = HINTS;
   protected readonly folderName = folderName;
   protected readonly changeLabels = {
     create: "Anlegen",
@@ -75,6 +90,25 @@ export class ContactsShell implements OnInit {
     const folder = folders.find((f) => f.id === detail?.folderId);
     return folder && folders.length > 1 ? folderName(folder) : null;
   });
+
+  constructor() {
+    registerShortcuts({
+      contactsNew: () => {
+        // Ein offenes Formular bliebe sonst ungespeichert zurück.
+        if (this.store.editor()) {
+          return false;
+        }
+        this.store.startCreate();
+        return true;
+      },
+      contactsSearch: () => {
+        const field = this.searchField().nativeElement;
+        field.focus();
+        field.select();
+      },
+      contactsSync: () => void this.store.syncAll(),
+    });
+  }
 
   ngOnInit(): void {
     if (!this.store.lastSync()) {

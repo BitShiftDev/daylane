@@ -1,5 +1,5 @@
 import { DeferBlockBehavior } from "@angular/core/testing";
-import { render, screen } from "@testing-library/angular";
+import { render, screen, within } from "@testing-library/angular";
 
 import {
   ACCOUNT,
@@ -77,5 +77,96 @@ describe("Workspace", () => {
     expect(await screen.findByRole("heading", { name: "Konto" })).toBeTruthy();
     expect(screen.queryByRole("navigation", { name: "Ordner" })).toBeNull();
     expect(commands.count("update_settings")).toBe(0);
+  });
+
+  describe("Tastenkürzel", () => {
+    async function press(key: string, init: KeyboardEventInit = {}) {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }),
+      );
+    }
+
+    it("wechselt mit Strg+1 bis Strg+4 die Bereiche", async () => {
+      const { fixture } = await render(Workspace, {
+        deferBlockBehavior: DeferBlockBehavior.Playthrough,
+      });
+      await screen.findByRole("navigation", { name: "Ordner" });
+
+      await press("2", { ctrlKey: true });
+      expect(await screen.findByRole("heading", { name: "Meine Kalender" })).toBeTruthy();
+      await press("3", { ctrlKey: true });
+      expect(await screen.findByRole("navigation", { name: "Kontaktordner" })).toBeTruthy();
+      await press("4", { ctrlKey: true });
+      expect(await screen.findByRole("heading", { name: "Konto" })).toBeTruthy();
+      await press("1", { ctrlKey: true });
+      await fixture.whenStable();
+      expect(await screen.findByRole("navigation", { name: "Ordner" })).toBeTruthy();
+    });
+
+    it("zeigt mit ? die Übersicht, den offenen Bereich zuerst", async () => {
+      const { fixture } = await render(Workspace, {
+        deferBlockBehavior: DeferBlockBehavior.Playthrough,
+      });
+      await screen.findByRole("navigation", { name: "Ordner" });
+      screen.getByRole("button", { name: "Kontakte" }).click();
+      await screen.findByRole("navigation", { name: "Kontaktordner" });
+
+      await press("?", { shiftKey: true });
+      await fixture.whenStable();
+
+      const dialog = screen.getByRole("dialog", { name: "Tastenkürzel" });
+      const groups = within(dialog)
+        .getAllByRole("heading", { level: 3 })
+        .map((h) => h.textContent);
+      expect(groups).toEqual(["Allgemein", "Kontakte", "Mail", "Kalender"]);
+      const row = within(dialog).getByText("Allen antworten").closest(".row")!;
+      expect([...row.querySelectorAll("kbd")].map((k) => k.textContent)).toEqual([
+        "Umschalt",
+        "R",
+        "Strg",
+        "Umschalt",
+        "R",
+      ]);
+
+      // Andere Kürzel ruhen, solange die Übersicht offen ist.
+      await press("n");
+      await fixture.whenStable();
+      expect(screen.queryByRole("heading", { name: "Neuer Kontakt" })).toBeNull();
+
+      await press("?", { shiftKey: true });
+      await fixture.whenStable();
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("schaltet im Kalender mit W und M die Ansicht", async () => {
+      const { fixture } = await render(Workspace, {
+        deferBlockBehavior: DeferBlockBehavior.Playthrough,
+      });
+      await screen.findByRole("navigation", { name: "Ordner" });
+      await press("2", { ctrlKey: true });
+      await screen.findByRole("heading", { name: "Meine Kalender" });
+
+      await press("m");
+      await fixture.whenStable();
+      expect(screen.getByRole("button", { name: "Monat" }).getAttribute("aria-pressed")).toBe("true");
+      await press("w");
+      await fixture.whenStable();
+      expect(screen.getByRole("button", { name: "Woche" }).getAttribute("aria-pressed")).toBe("true");
+      expect(commands.savedSettings()?.calendar.view).toBe("timeGridWeek");
+    });
+
+    it("legt in den Kontakten mit N einen Kontakt an", async () => {
+      const { fixture } = await render(Workspace, {
+        deferBlockBehavior: DeferBlockBehavior.Playthrough,
+      });
+      await screen.findByRole("navigation", { name: "Ordner" });
+      await press("3", { ctrlKey: true });
+      await screen.findByRole("navigation", { name: "Kontaktordner" });
+
+      await press("n");
+      await fixture.whenStable();
+
+      expect(screen.getByRole("heading", { name: "Neuer Kontakt" })).toBeTruthy();
+    });
   });
 });

@@ -226,6 +226,16 @@ export const ICONS = {
     circle(16.5, 18, 2.5),
     line(19, 18, 21, 18),
   ],
+
+  // ---------- Phase 4: Tastenkürzel ----------
+  keyboard: [
+    rect(2, 6, 20, 12, 2),
+    line(6, 10, 6, 10.01),
+    line(10, 10, 10, 10.01),
+    line(14, 10, 14, 10.01),
+    line(18, 10, 18, 10.01),
+    line(8, 14, 16, 14),
+  ],
 } as const satisfies Record<string, readonly Shape[]>;
 
 /** Erlaubte Icon-Namen; ein Tippfehler fällt schon beim Build auf. */

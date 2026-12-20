@@ -125,6 +125,17 @@ der Seitenleiste mit der Meldung, bis man sie erneut versucht oder verwirft.
 Verschieben (Ordnerauswahl), Als gelesen/ungelesen markieren und
 Kennzeichnen. Eine ungelesene Konversation gilt beim Öffnen als gelesen.
 
+- **Mehrfachauswahl:** Strg+Klick nimmt eine Zeile dazu oder heraus,
+  Umschalt+Klick (oder Umschalt+Pfeil) wählt alle bis zur angeklickten,
+  Strg+A in der Liste alle; Esc hebt die Auswahl auf. Der Lesebereich zeigt
+  dann nur die Zahl und die Aktionen. Sie gehen je Ordner gesammelt an
+  `apply_mail_action` (Suchtreffer können in mehreren liegen), Entwürfe sind
+  ausgenommen. Gelesen gilt, wenn eine Zeile ungelesen ist, Kennzeichnung
+  entfernen nur, wenn alle gekennzeichnet sind. Liegt eine Zeile in
+  „Gelöschte Elemente“, fragt Löschen vorher. Danach öffnet sich die erste
+  übrige Zeile nach der obersten gewählten. Bleibt bei Strg+Klick nur eine
+  Zeile übrig, öffnet sie sich.
+
 - **Konversationen:** In der gruppierten Liste gilt eine Aktion der
   Konversation, gesehen aus dem gewählten Ordner: Gelesen und
   „Kennzeichnung entfernen“ für alle ihre Mails, Ungelesen und Kennzeichnen
@@ -374,6 +385,36 @@ Index bei jedem Abgleich aktuell. Gleichzeitig fragt die Suche den Anbieter
 Seine Treffer werden gespeichert und mit den lokalen zusammengeführt. Offline
 bleibt es bei den lokalen Treffern, und die Liste sagt das. Jeder Treffer
 zeigt seinen Ordner; Escape oder ein Ordnerwechsel beendet die Suche.
+
+## Tastenkürzel
+
+`?` oder das Tastatur-Symbol unten in der Leiste zeigt alle Kürzel, die des
+offenen Bereichs gleich nach „Allgemein“. Die Belegung folgt Outlook im Web,
+dazu die Strg-Varianten aus Outlook für Windows:
+
+| Bereich | Kürzel |
+| --- | --- |
+| Allgemein | Strg+1 bis Strg+4 Mail, Kalender, Kontakte, Einstellungen |
+| Mail | N/Strg+N neu, R/Strg+R antworten, Umschalt+R/Strg+Umschalt+R allen antworten, Umschalt+F/Strg+F weiterleiten, Q gelesen, U/Strg+U ungelesen, Einfg kennzeichnen, E archivieren, Entf löschen, V verschieben, Strg+. und Strg+, nächste und vorige Mail, / oder Strg+E suchen, F9 abrufen |
+| Mailliste (Fokus in der Liste) | ↑/↓, Pos1, Ende; mit Umschalt die Auswahl erweitern; Strg+A alle |
+| Kalender | N/Strg+N neuer Termin, T heute, D, W, M bzw. Strg+Alt+1, 3, 4 Tag, Woche, Monat, ←/→ oder Bild ↑/↓ blättern, Esc Details schließen, F9 abgleichen |
+| Kontakte | N/Strg+N neu, ↑/↓ in der Liste, / oder Strg+E suchen, F9 abgleichen |
+
+- **Wo sie wirken:** Ohne Strg (und außer F-Tasten) nicht in Eingabefeldern,
+  Auswahllisten und im Editor; dort gehören Buchstaben und Pfeile dem Text.
+  Was ein Feld selbst behandelt (Enter in den Vorschlägen, Esc in der Suche),
+  bleibt dort. Strg+Q ist nicht belegt, weil es unter Linux beendet.
+- **Aufbau:** `ShortcutService` (`src/app/shared/shortcuts/`) hört am
+  Dokument und an jedem Mail-iframe (nach einem Klick in den Text liegt der
+  Fokus dort). Das Register `SHORTCUTS` nennt Tasten und Beschriftung; die
+  Komponenten melden mit `registerShortcuts` an, was sie gerade können, und
+  der zuletzt angemeldete Handler gewinnt (Werkzeugleiste vor Mailansicht).
+  Gibt er `false` zurück, bleibt die Taste beim nächsten bzw. beim Browser.
+  Knöpfe mit Kürzel tragen es in `aria-keyshortcuts` und im Tooltip.
+- **Vorsicht:** Antworten per Taste gilt der neuesten Mail der Konversation
+  und nur, solange kein Formular offen ist. N verdrängt kein offenes
+  Termin- oder Kontaktformular. Esc schließt ein Formular nur aus dem
+  Formular heraus.
 
 ## Anzeige von Mails
 

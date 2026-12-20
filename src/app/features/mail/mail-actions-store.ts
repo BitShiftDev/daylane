@@ -14,7 +14,7 @@ function removes(action: MailAction): boolean {
 
 /**
  * Mail-Aktionen: Gelesen und Ungelesen, Kennzeichnen, Verschieben,
- * Archivieren und Löschen. Sie wirken sofort, der Rust-Kern schickt sie im
+ * Archivieren und Löschen, für eine Zeile oder eine Mehrfachauswahl. Sie wirken sofort, der Rust-Kern schickt sie im
  * Hintergrund an den Anbieter; was er ablehnt, steht in `failedChanges`.
  */
 @Service()
@@ -64,6 +64,81 @@ export class MailActionsStore {
     const markRead = this.settings.settings().mail.markReadOnOpen;
     if (markRead && entry && !entry.draft && entry.unreadCount > 0) {
       void this.apply({ action: "markRead" }, entry);
+    }
+  }
+
+  /** Strg+Klick: nimmt eine Zeile zur Auswahl dazu oder heraus. */
+  toggle(key: string): void {
+    this.choose(this.mail.toggledSelection(key));
+  }
+
+  /** Umschalt+Klick oder Umschalt+Pfeil: wählt alle Zeilen bis `key`. */
+  extendTo(key: string): void {
+    this.choose(this.mail.rangeTo(key));
+  }
+
+  /** Strg+A in der Liste. */
+  selectAll(): void {
+    this.choose(this.mail.allKeys());
+  }
+
+  /** Mehrere Zeilen bilden eine Mehrfachauswahl, eine einzelne öffnet sich, keine hebt die Wahl auf. */
+  private choose(keys: string[]): void {
+    if (keys.length > 1) {
+      this.mail.selectMany(keys);
+    } else if (keys.length === 1) {
+      this.open(keys[0]);
+    } else {
+      this.mail.clearSelection();
+    }
+  }
+
+  /**
+   * Wendet eine Aktion auf alle gewählten Zeilen an (Entwürfe ausgenommen).
+   * Suchtreffer können in verschiedenen Ordnern liegen; der Rust-Kern
+   * bekommt sie je Ordner. Verschwinden die Zeilen, öffnet sich die nächste.
+   */
+  async applyToSelection(action: MailAction): Promise<void> {
+    if (!this.mail.multiSelection()) {
+      return this.apply(action);
+    }
+    const entries = this.mail.selectedEntries().filter((e) => !e.draft);
+    const searching = this.mail.searching();
+    const byFolder = new Map<string, string[]>();
+    for (const entry of entries) {
+      const folderId = searching ? entry.latest.folderId : this.mail.selectedFolderId();
+      if (folderId) {
+        byFolder.set(folderId, [...(byFolder.get(folderId) ?? []), entry.latest.id]);
+      }
+    }
+    if (byFolder.size === 0) {
+      return;
+    }
+    const next = removes(action)
+      ? { entry: this.mail.neighbourOutside(new Set(entries.map((e) => e.key))) }
+      : null;
+    this.errorState.set(null);
+    try {
+      for (const [folderId, messageIds] of byFolder) {
+        await this.api.applyMailAction(
+          folderId,
+          messageIds,
+          this.mail.threaded() && !searching,
+          action,
+        );
+        if (searching) {
+          messageIds.forEach((id) => this.mail.patchSearchResults(id, action));
+        }
+      }
+    } catch (error) {
+      this.errorState.set(toCommandError(error));
+      return;
+    } finally {
+      this.mail.refresh();
+      this.changes.reload();
+    }
+    if (next) {
+      this.advanceTo(next.entry);
     }
   }
 
@@ -127,7 +202,7 @@ export class MailActionsStore {
     if (entry && !entry.draft) {
       this.open(entry.key);
     } else {
-      this.mail.selectedKey.set(null);
+      this.mail.clearSelection();
     }
   }
 

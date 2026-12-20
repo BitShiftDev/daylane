@@ -8,6 +8,8 @@ import deLocale from "fullcalendar/locales/de";
 
 import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
+import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { SessionStore } from "../account/session-store";
 import { MailApi } from "../mail/mail-api";
 import { SettingsStore } from "../settings/settings-store";
@@ -19,12 +21,24 @@ import { EventForm } from "./event-form";
 import { nextFullHour } from "./event-form-model";
 import { MiniMonth } from "./mini-month";
 
+function hint(label: string, id: ShortcutId) {
+  return { title: withShortcut(label, id), keys: ariaShortcuts(id) };
+}
+
 /** Knöpfe zum Umschalten der Ansicht. */
-const VIEW_BUTTONS: { view: CalendarView; label: string }[] = [
-  { view: "timeGridDay", label: "Tag" },
-  { view: "timeGridWeek", label: "Woche" },
-  { view: "dayGridMonth", label: "Monat" },
+const VIEW_BUTTONS: { view: CalendarView; label: string; hint: ReturnType<typeof hint> }[] = [
+  { view: "timeGridDay", label: "Tag", hint: hint("Tagesansicht", "calendarDay") },
+  { view: "timeGridWeek", label: "Woche", hint: hint("Wochenansicht", "calendarWeek") },
+  { view: "dayGridMonth", label: "Monat", hint: hint("Monatsansicht", "calendarMonth") },
 ];
+
+const HINTS = {
+  new: hint("Neuer Termin", "calendarNew"),
+  sync: hint("Abgleichen", "calendarSync"),
+  today: hint("Heute", "calendarToday"),
+  previous: hint("Zurück", "calendarPrevious"),
+  next: hint("Weiter", "calendarNext"),
+};
 
 /** Beschriftung einer wartenden oder abgelehnten Änderung. */
 const CHANGE_LABELS: Record<string, string> = {
@@ -54,6 +68,7 @@ export class CalendarShell implements OnInit {
   protected readonly describeError = describeError;
   protected readonly calendarColor = calendarColor;
   protected readonly viewButtons = VIEW_BUTTONS;
+  protected readonly hints = HINTS;
   protected readonly timeZone = timeZoneLabel();
   protected readonly today = new Date();
 
@@ -130,6 +145,31 @@ export class CalendarShell implements OnInit {
   });
 
   constructor() {
+    registerShortcuts({
+      calendarNew: () => {
+        // Ein offenes Formular bliebe sonst ungespeichert zurück.
+        if (this.store.editor() || this.store.editableCalendars().length === 0) {
+          return false;
+        }
+        this.newEvent();
+        return true;
+      },
+      calendarToday: () => this.goToday(),
+      calendarDay: () => this.setView("timeGridDay"),
+      calendarWeek: () => this.setView("timeGridWeek"),
+      calendarMonth: () => this.setView("dayGridMonth"),
+      calendarPrevious: () => this.prev(),
+      calendarNext: () => this.next(),
+      calendarClose: () => {
+        // Ein offenes Formular schließt Esc nur aus dem Formular heraus, damit nichts verloren geht.
+        if (this.store.editor() || !this.store.selectedEventId()) {
+          return false;
+        }
+        this.store.select(null);
+        return true;
+      },
+      calendarSync: () => void this.store.syncAll(),
+    });
     // Ist der Kalender schon offen, springt er zum Tag eines Termins aus einer
     // Erinnerung. Beim Öffnen übernimmt das `initialDate`.
     effect(() => {

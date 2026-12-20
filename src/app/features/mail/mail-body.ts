@@ -11,6 +11,7 @@ import {
 import { DomSanitizer } from "@angular/platform-browser";
 
 import { Icon } from "../../shared/icons/icon";
+import { ShortcutService } from "../../shared/shortcuts/shortcut-service";
 import { MessageBody } from "./mail-api";
 import { mailDocument } from "./mail-html";
 
@@ -23,7 +24,7 @@ const OPENABLE = /^(?:https?|mailto):/i;
  *
  * `sandbox` erlaubt keine Skripte, keine Formulare, keine Popups und keine
  * Navigation des Hauptfensters. `allow-same-origin` braucht die App nur, um
- * Klicks auf Links abzufangen und die Höhe des Inhalts zu messen; ohne
+ * Klicks auf Links und Tastenkürzel abzufangen und die Höhe des Inhalts zu messen; ohne
  * `allow-scripts` kann das Dokument davon selbst nichts nutzen.
  */
 @Component({
@@ -61,6 +62,7 @@ export class MailBody {
   readonly linkHovered = output<string | null>();
 
   private readonly sanitizer = inject(DomSanitizer);
+  private readonly shortcuts = inject(ShortcutService);
 
   /** Externe Bilder erst nach Klick; jede neue Mail beginnt wieder blockiert. */
   protected readonly allowRemote = linkedSignal({
@@ -93,6 +95,8 @@ export class MailBody {
       return;
     }
     doc.addEventListener("click", (event) => this.onClick(event));
+    // Nach einem Klick in den Text liegt der Fokus im iframe; die Kürzel sollen weiter wirken.
+    this.shortcuts.listenTo(doc);
     doc.addEventListener("mouseover", (event) => {
       this.linkHovered.emit(linkAt(event.target)?.href ?? null);
     });

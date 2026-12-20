@@ -13,12 +13,19 @@
       >
         <button
           type="button"
+          [attr.data-key]="row.key"
           [class.unread]="!row.isRead"
           [class.selected]="row.key === selectedKey()"
+          [class.checked]="checkedKeys().has(row.key)"
           [attr.aria-current]="row.key === selectedKey() ? 'true' : null"
-          (click)="selected.emit(row.key)"
+          (click)="choose(row.key, $event)"
         >
-          <span class="from">{{ row.from }}</span>
+          <span class="from">
+            @if (checkedKeys().has(row.key)) {
+              <span class="visually-hidden">Ausgewählt: </span>
+            }
+            {{ row.from }}
+          </span>
           <span class="meta">
             @if (row.folder) {
               <span class="folder">{{ row.folder }}</span>

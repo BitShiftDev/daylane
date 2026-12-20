@@ -1,12 +1,15 @@
-import { Component, OnInit, computed, inject } from "@angular/core";
+import { Component, ElementRef, OnInit, computed, inject, viewChild } from "@angular/core";
 
 import { CommandError, describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
+import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { SessionStore } from "../account/session-store";
 import { ComposeForm } from "./compose-form";
 import { ComposeStore } from "./compose-store";
 import { ConversationView } from "./conversation-view";
 import { FolderList } from "./folder-list";
+import { ComposeKind, MailApi, MessageDetail, MessageSummary } from "./mail-api";
 import { MailActionsStore } from "./mail-actions-store";
 import { MailChangesPanel } from "./mail-changes-panel";
 import { MailStore } from "./mail-store";
@@ -16,7 +19,22 @@ import { OutboxPanel } from "./outbox-panel";
 import { OutboxStore } from "./outbox-store";
 import { ComposeRequest } from "./thread-message";
 
-/** Mailansicht: Ordnerleiste, Mailliste und Lesebereich mit dem Verlauf. */
+function hint(label: string, id: ShortcutId) {
+  return { title: withShortcut(label, id), keys: ariaShortcuts(id) };
+}
+
+const HINTS = {
+  new: hint("Neue Mail", "mailNew"),
+  sync: hint("Abrufen", "mailSync"),
+  search: hint("Mails durchsuchen", "mailSearch"),
+};
+
+/**
+ * Mailansicht: Ordnerleiste, Mailliste und Lesebereich mit dem Verlauf, bei
+ * Mehrfachauswahl nur mit den Aktionen. Die Tastenkürzel für Neu,
+ * Antworten, Weiterleiten, Blättern, Suche und Abruf hängen hier, die für
+ * Aktionen an der Werkzeugleiste, die für die Liste an der Liste.
+ */
 @Component({
   selector: "app-mail-shell",
   imports: [
@@ -38,8 +56,18 @@ export class MailShell implements OnInit {
   protected readonly compose = inject(ComposeStore);
   protected readonly outbox = inject(OutboxStore);
   protected readonly actions = inject(MailActionsStore);
+  private readonly api = inject(MailApi);
+
+  private readonly searchField = viewChild.required<ElementRef<HTMLInputElement>>("searchField");
 
   protected readonly describeError = describeError;
+  protected readonly hints = HINTS;
+
+  /** Zeile im Lesebereich bei Mehrfachauswahl. */
+  protected readonly selectionText = computed(() => {
+    const count = this.store.selectedEntries().length;
+    return count === 1 ? "1 Eintrag ausgewählt" : `${count} Einträge ausgewählt`;
+  });
 
   /** Warum der Verlauf der gewählten Zeile nicht angezeigt werden kann. */
   protected readonly threadProblem = computed(() => {
@@ -76,8 +104,77 @@ export class MailShell implements OnInit {
     this.compose.openFor(request.kind, request.message, request.detail);
   }
 
+  constructor() {
+    registerShortcuts({
+      mailNew: () => this.compose.openNew(),
+      mailReply: () => this.composeFromThread("reply"),
+      mailReplyAll: () => this.composeFromThread("replyAll"),
+      mailForward: () => this.composeFromThread("forward"),
+      mailNext: () => this.openAdjacent(1),
+      mailPrevious: () => this.openAdjacent(-1),
+      mailSearch: () => this.focusSearch(),
+      mailSync: () => void this.store.syncAll(),
+      mailClearSelection: () => {
+        if (!this.store.multiSelection()) {
+          return false;
+        }
+        this.store.clearSelection();
+        return true;
+      },
+    });
+  }
+
   ngOnInit(): void {
     this.syncOnStart();
+  }
+
+  /**
+   * Antworten oder Weiterleiten per Kürzel: auf die neueste Mail der offenen
+   * Konversation, mit ihren Empfängern für „Allen antworten“. Nicht, solange
+   * ein Formular offen ist.
+   */
+  private composeFromThread(kind: Exclude<ComposeKind, "new">): boolean {
+    const message = this.compose.open().length === 0 ? this.store.threadMessages()?.at(-1) : null;
+    if (!message) {
+      return false;
+    }
+    void this.detailOf(message).then((detail) => this.compose.openFor(kind, message, detail));
+    return true;
+  }
+
+  /** Empfänger und Text; offline ohne gespeicherten Text antwortet man ohne sie. */
+  private async detailOf(message: MessageSummary): Promise<MessageDetail | null> {
+    try {
+      return await this.api.messageDetail(message.id);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Strg+. und Strg+,: nächste bzw. vorige Zeile öffnen; ohne Wahl die erste bzw. letzte. */
+  private openAdjacent(offset: 1 | -1): boolean {
+    const entries = this.store.listEntries() ?? [];
+    if (entries.length === 0) {
+      return false;
+    }
+    const key = this.store.selectedKey();
+    const index = key ? entries.findIndex((e) => e.key === key) : -1;
+    const next =
+      index === -1
+        ? offset > 0
+          ? 0
+          : entries.length - 1
+        : Math.min(Math.max(index + offset, 0), entries.length - 1);
+    if (next !== index) {
+      this.actions.open(entries[next].key);
+    }
+    return true;
+  }
+
+  private focusSearch(): void {
+    const field = this.searchField().nativeElement;
+    field.focus();
+    field.select();
   }
 
   /** Beim Start abrufen; kehrt man aus dem Kalender zurück, genügt der Abruf im Hintergrund. */

@@ -5,6 +5,16 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+
+- Tastenkürzel nach Outlook im Web (mit Strg-Varianten aus Outlook für
+  Windows) für Mail, Kalender, Kontakte und den Wechsel der Bereiche;
+  Übersicht mit `?` oder über das Tastatur-Symbol in der Leiste
+- Mehrfachauswahl in der Mailliste mit Strg+Klick, Umschalt+Klick,
+  Umschalt+Pfeil und Strg+A; Archivieren, Löschen, Verschieben, Gelesen und
+  Kennzeichnen wirken auf alle gewählten Zeilen
+- Pfeiltasten, Pos1 und Ende in der Mail- und Kontaktliste
+
 ## [0.1.0] – 2026-12-17
 
 Erste Version: Mail, Kalender und Kontakte eines Microsoft-365-Kontos mit

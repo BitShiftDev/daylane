@@ -30,13 +30,16 @@ button {
   border-radius: 0;
   background: none;
   text-align: left;
+  /* Umschalt+Klick wählt Zeilen, nicht Text. */
+  user-select: none;
 }
 
 button:hover {
   background: var(--surface);
 }
 
-button.selected {
+button.selected,
+button.checked {
   background: var(--selected-bg);
 }
 

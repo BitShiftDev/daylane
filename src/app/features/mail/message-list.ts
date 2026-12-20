@@ -3,9 +3,21 @@ import {
   CdkVirtualForOf,
   CdkVirtualScrollViewport,
 } from "@angular/cdk/scrolling";
-import { Component, computed, input, output } from "@angular/core";
+import {
+  Component,
+  ElementRef,
+  computed,
+  effect,
+  inject,
+  input,
+  output,
+  untracked,
+  viewChild,
+} from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
+import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { focusRow, focusedRowKey, revealRow } from "../../shared/virtual-rows";
 import { MailListEntry } from "./mail-store";
 import { receivedLabel } from "./received-label";
 import { conversationSubject } from "./subject";
@@ -15,7 +27,10 @@ export const MESSAGE_ROW_HEIGHT = 76;
 
 /**
  * Mailliste eines Ordners, eine Zeile je Konversation oder je Mail; rendert
- * nur die sichtbaren Zeilen.
+ * nur die sichtbaren Zeilen. Ein Klick öffnet eine Zeile, Strg+Klick nimmt
+ * sie zur Auswahl dazu, Umschalt+Klick wählt bis zu ihr. Steht der Fokus in
+ * der Liste, gehen die Pfeiltasten (mit Umschalt: die Auswahl), Pos1, Ende
+ * und Strg+A durch die Zeilen.
  */
 @Component({
   selector: "app-message-list",
@@ -29,8 +44,12 @@ export const MESSAGE_ROW_HEIGHT = 76;
   styleUrl: "./message-list.css",
 })
 export class MessageList {
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+
   readonly entries = input.required<MailListEntry[]>();
   readonly selectedKey = input<string | null>(null);
+  /** Zeilen einer Mehrfachauswahl. */
+  readonly checkedKeys = input<ReadonlySet<string>>(new Set());
   /** Bezugszeitpunkt für „heute“; im Test fest vorgegeben. */
   readonly now = input<Date>(new Date());
   /** Namen der Ordner je ID; gesetzt, zeigt jede Zeile ihren Ordner (Suchtreffer). */
@@ -38,6 +57,14 @@ export class MessageList {
   readonly emptyText = input("Keine Mails in diesem Ordner.");
   /** `key` der angeklickten Zeile. */
   readonly selected = output<string>();
+  /** Strg+Klick: `key` kommt zur Auswahl dazu oder fällt heraus. */
+  readonly toggled = output<string>();
+  /** Umschalt+Klick oder Umschalt+Pfeil: Auswahl bis `key`. */
+  readonly extended = output<string>();
+  /** Strg+A: alle Zeilen. */
+  readonly allSelected = output<void>();
+
+  private readonly viewport = viewChild(CdkVirtualScrollViewport);
 
   protected readonly rowHeight = MESSAGE_ROW_HEIGHT;
   protected readonly trackByKey = (_: number, row: { key: string }) => row.key;
@@ -64,4 +91,70 @@ export class MessageList {
       };
     });
   });
+
+  constructor() {
+    registerShortcuts({
+      mailListNext: (event) => this.step(event, 1, false),
+      mailListPrevious: (event) => this.step(event, -1, false),
+      mailExtendNext: (event) => this.step(event, 1, true),
+      mailExtendPrevious: (event) => this.step(event, -1, true),
+      mailListFirst: (event) => this.jump(event, 0),
+      mailListLast: (event) => this.jump(event, this.entries().length - 1),
+      mailSelectAll: (event) => this.selectAll(event),
+    });
+    // Öffnet sich eine Zeile von außen (Strg+., Meldung), rückt sie ins Bild.
+    effect(() => {
+      const key = this.selectedKey();
+      const viewport = this.viewport();
+      if (key && viewport) {
+        untracked(() => revealRow(viewport, this.indexOf(key), this.rowHeight));
+      }
+    });
+  }
+
+  protected choose(key: string, event: MouseEvent): void {
+    if (event.ctrlKey || event.metaKey) {
+      this.toggled.emit(key);
+    } else if (event.shiftKey) {
+      this.extended.emit(key);
+    } else {
+      this.selected.emit(key);
+    }
+  }
+
+  /** Eine Zeile weiter bzw. zurück, von der mit dem Fokus aus. */
+  private step(event: KeyboardEvent, offset: number, extend: boolean): boolean {
+    const from = focusedRowKey(this.host, event.target);
+    if (from === null) {
+      return false;
+    }
+    return this.jump(event, this.indexOf(from) + offset, extend);
+  }
+
+  private jump(event: KeyboardEvent, index: number, extend = false): boolean {
+    const keys = this.entries().map((e) => e.key);
+    if (focusedRowKey(this.host, event.target) === null || keys.length === 0) {
+      return false;
+    }
+    const key = keys[Math.min(Math.max(index, 0), keys.length - 1)];
+    (extend ? this.extended : this.selected).emit(key);
+    const viewport = this.viewport();
+    if (viewport) {
+      revealRow(viewport, this.indexOf(key), this.rowHeight);
+    }
+    focusRow(this.host, key);
+    return true;
+  }
+
+  private selectAll(event: KeyboardEvent): boolean {
+    if (focusedRowKey(this.host, event.target) === null) {
+      return false;
+    }
+    this.allSelected.emit();
+    return true;
+  }
+
+  private indexOf(key: string): number {
+    return this.entries().findIndex((e) => e.key === key);
+  }
 }

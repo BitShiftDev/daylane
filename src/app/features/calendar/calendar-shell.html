@@ -1,7 +1,13 @@
 <aside class="sidebar">
   <p class="brand">Daylane</p>
   @if (store.editableCalendars().length > 0) {
-    <button type="button" class="primary new" (click)="newEvent()">
+    <button
+      type="button"
+      class="primary new"
+      [title]="hints.new.title"
+      [attr.aria-keyshortcuts]="hints.new.keys"
+      (click)="newEvent()"
+    >
       <dl-icon name="plus" [size]="18" />
       Neuer Termin
     </button>
@@ -9,6 +15,8 @@
   <button
     type="button"
     class="sync"
+    [title]="hints.sync.title"
+    [attr.aria-keyshortcuts]="hints.sync.keys"
     (click)="store.syncAll()"
     [disabled]="store.syncing()"
   >
@@ -50,11 +58,30 @@
 
 <section class="main" aria-labelledby="range-title">
   <header class="toolbar">
-    <button type="button" (click)="goToday()">Heute</button>
-    <button type="button" class="quiet nav" (click)="prev()">
+    <button
+      type="button"
+      [title]="hints.today.title"
+      [attr.aria-keyshortcuts]="hints.today.keys"
+      (click)="goToday()"
+    >
+      Heute
+    </button>
+    <button
+      type="button"
+      class="quiet nav"
+      [title]="hints.previous.title"
+      [attr.aria-keyshortcuts]="hints.previous.keys"
+      (click)="prev()"
+    >
       <dl-icon name="chevron-left" [size]="18" label="Zurück" />
     </button>
-    <button type="button" class="quiet nav" (click)="next()">
+    <button
+      type="button"
+      class="quiet nav"
+      [title]="hints.next.title"
+      [attr.aria-keyshortcuts]="hints.next.keys"
+      (click)="next()"
+    >
       <dl-icon name="chevron-right" [size]="18" label="Weiter" />
     </button>
     <h2 id="range-title">{{ store.range()?.title }}</h2>
@@ -65,6 +92,8 @@
           type="button"
           [class.active]="store.view() === button.view"
           [attr.aria-pressed]="store.view() === button.view"
+          [title]="button.hint.title"
+          [attr.aria-keyshortcuts]="button.hint.keys"
           (click)="setView(button.view)"
         >
           {{ button.label }}

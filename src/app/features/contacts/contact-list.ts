@@ -3,7 +3,10 @@ import {
   CdkVirtualForOf,
   CdkVirtualScrollViewport,
 } from "@angular/cdk/scrolling";
-import { Component, computed, input, output } from "@angular/core";
+import { Component, ElementRef, computed, inject, input, output, viewChild } from "@angular/core";
+
+import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { focusRow, focusedRowKey, revealRow } from "../../shared/virtual-rows";
 
 import { UNNAMED_CONTACT, avatarHue, initials, secondaryLine } from "./contact-format";
 import { ContactSummary } from "./contacts-api";
@@ -11,7 +14,11 @@ import { ContactSummary } from "./contacts-api";
 /** Zeilenhöhe in Pixeln; Virtual Scroll braucht sie fest. */
 export const CONTACT_ROW_HEIGHT = 56;
 
-/** Kontaktliste mit Namensbild, Name und Mailadresse bzw. Firma; rendert nur die sichtbaren Zeilen. */
+/**
+ * Kontaktliste mit Namensbild, Name und Mailadresse bzw. Firma; rendert nur
+ * die sichtbaren Zeilen. Steht der Fokus in der Liste, wählen die
+ * Pfeiltasten den nächsten bzw. vorigen Kontakt.
+ */
 @Component({
   selector: "app-contact-list",
   imports: [CdkVirtualScrollViewport, CdkFixedSizeVirtualScroll, CdkVirtualForOf],
@@ -24,6 +31,7 @@ export const CONTACT_ROW_HEIGHT = 56;
           <li *cdkVirtualFor="let row of rows(); trackBy: trackById" [style.height.px]="rowHeight">
             <button
               type="button"
+              [attr.data-key]="row.id"
               [class.selected]="row.id === selectedId()"
               [attr.aria-current]="row.id === selectedId() ? 'true' : null"
               (click)="selected.emit(row.id)"
@@ -108,11 +116,15 @@ export const CONTACT_ROW_HEIGHT = 56;
   `,
 })
 export class ContactList {
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+
   readonly contacts = input.required<ContactSummary[]>();
   readonly selectedId = input<string | null>(null);
   readonly emptyText = input("Keine Kontakte in diesem Ordner.");
   /** ID des angeklickten Kontakts. */
   readonly selected = output<string>();
+
+  private readonly viewport = viewChild(CdkVirtualScrollViewport);
 
   protected readonly rowHeight = CONTACT_ROW_HEIGHT;
   protected readonly trackById = (_: number, row: { id: string }) => row.id;
@@ -126,4 +138,28 @@ export class ContactList {
       secondary: secondaryLine(c),
     })),
   );
+
+  constructor() {
+    registerShortcuts({
+      contactsListNext: (event) => this.step(event, 1),
+      contactsListPrevious: (event) => this.step(event, -1),
+    });
+  }
+
+  private step(event: KeyboardEvent, offset: number): boolean {
+    const from = focusedRowKey(this.host, event.target);
+    if (from === null) {
+      return false;
+    }
+    const ids = this.contacts().map((c) => c.id);
+    const index = Math.min(Math.max(ids.indexOf(from) + offset, 0), ids.length - 1);
+    const id = ids[index];
+    this.selected.emit(id);
+    const viewport = this.viewport();
+    if (viewport) {
+      revealRow(viewport, index, this.rowHeight);
+    }
+    focusRow(this.host, id);
+    return true;
+  }
 }
