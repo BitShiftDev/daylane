@@ -237,3 +237,29 @@ Vorab: Der Rest von Phase 3 ist erledigt (Stand oben), bis auf Erinnerungen und 
 - [x] Phase 3 mit dem Schreiben von Terminen und der allgemeinen Outbox vor Phase 4 abschließen (erledigt am 11.12.2026).
 - [x] Spike Klick auf Benachrichtigungen (16.12.2026): weder Plugin noch `notify-rust`, sondern eigene Anbindung an `org.freedesktop.Notifications` mit zbus 5 und der Aktion `default` (siehe Stand Schritt 7). Der Test unter GNOME und KDE steht noch aus.
 - [x] Weiterlaufen bei geschlossenem Fenster (16.12.2026): Rückkehr über einen zweiten Start oder einen Klick auf eine Meldung, ohne Tray-Symbol; abschaltbar und standardmäßig aus. Ein Tray-Symbol kann später dazukommen.
+
+**Plan Phase 5 (20.12.2026)**
+
+Vorab: Die Pakete (`.deb`, `.rpm`, AppImage) entstehen seit 0.1.0 im Release-Workflow, mit Prüfsummen, SBOM und Herkunftsnachweis. Es fehlen die Angaben für Softwarezentren, ein Test auf frischen Systemen, Updates, Flatpak und der Betatest. Die offenen Prüfungen mit echtem Konto, unter GNOME und KDE und mit Orca aus den Phasen 2 bis 4 werden Teil des Testplans für den Betatest. Zusammen etwa 65 bis 105 Stunden, also 4 bis 7 Wochen wie geschätzt.
+
+| Schritt | Inhalt | Stunden |
+| --- | --- | --- |
+| 1 Paketinhalt | AppStream-Metainfo, eigene Desktop-Datei, Lizenz, Homepage und Abschnitt in den Paketen, Prüfung in der CI und am fertigen Paket | 5–10 |
+| 2 Installationstest | Release-Pakete in frischen Containern (Ubuntu 24.04, Debian 13, Fedora) installieren und starten: Xvfb, D-Bus, Schlüsselbund, bis zur Anmeldeseite; fehlende Abhängigkeiten nachtragen; AppImage ebenso | 15–20 |
+| 3 Updates | Selbst-Update für das AppImage mit `tauri-plugin-updater` und signiertem `latest.json` am Release; `.deb` und `.rpm` nur Hinweis auf eine neue Version; Einstellung und Dokumentation | 15–20 |
+| 4 Flatpak | Manifest mit GNOME-Runtime, Quellen offline (`flatpak-cargo-generator`, `flatpak-node-generator`), Desktop-Datei und Symbol unter der App-ID, Rechte für Secret Service und Benachrichtigungen, Einreichung bei Flathub | 15–25 |
+| 5 Dokumentation | Erste Schritte für Anwender, `betrieb.md` um Updates und Flatpak, Release-Ablauf samt Metainfo | 5–10 |
+| 6 Betatest | Version `0.9.0-beta.1`, Issue-Vorlagen, Protokolle für Fehlerberichte, Testplan aus den offenen Prüfungen, danach 1.0 | 10–20 |
+
+**Stand Phase 5**
+
+- [x] Schritt 1 Paketinhalt (20.12.2026): AppStream-Metainfo `src-tauri/linux/io.github.BitShiftDev.daylane.metainfo.xml` (englisch mit deutscher Übersetzung, Kategorien, Stichwörter, Links, Mindestbreite 900 px, Markenfarben aus `--accent`, OARS, fünf Bilder aus dem Demo-Modus am Tag `v0.1.0`, Release 0.1.0) unter `/usr/share/metainfo/` in allen drei Paketen. Eigene Desktop-Datei aus `src-tauri/linux/daylane.desktop.hbs` für `.deb`, `.rpm` und AppImage: `GenericName`, Kommentar englisch und deutsch, Kategorien `Office;Email;Calendar;ContactManagement;`, `Keywords`, `StartupWMClass`, `SingleMainWindow`, `X-GNOME-UsesNotifications`. In `tauri.conf.json` Herausgeber, Homepage, Lizenz und beim `.deb` der Abschnitt `mail`; Symbole in 32, 128, 256 und 512 px (bisher landete das große unter `hicolor/256x256@2`, das kein Symbolthema kennt). Die CI prüft Metainfo (`appstreamcli validate`), Desktop-Datei (`desktop-file-validate`) und dass der neueste Release-Eintrag zur Version passt; der Release-Workflow prüft dieselben Dateien im fertigen `.deb` und ihre Pfade im `.rpm`
+- Abweichung: Die Desktop-Datei heißt weiter `Daylane.desktop`, weil Tauri den Namen aus `productName` bildet; die Metainfo verweist mit `launchable` darauf. Flathub verlangt `io.github.BitShiftDev.daylane.desktop`, das klärt Schritt 4 (offene Entscheidung unten).
+- [ ] Unter GNOME und KDE prüfen: Zeigen GNOME Software und Discover das installierte `.deb` bzw. `.rpm` mit Beschreibung und Bildern? Ordnet die Shell das Fenster unter Wayland der Desktop-Datei zu (Symbol im Dock statt eines allgemeinen)?
+
+**Offene Entscheidungen Phase 5**
+
+- [ ] Die Suche nach Updates spricht mit GitHub, bisher redet Daylane nur mit Microsoft (README, `datenschutz.md`). Empfehlung: nur im AppImage, beim ersten Start fragen, in den Einstellungen abschaltbar, und die Dokumentation entsprechend ändern.
+- [ ] Signaturschlüssel für Updates (`tauri signer generate`): Den privaten Schlüssel legt der Projektinhaber als Secret `TAURI_SIGNING_PRIVATE_KEY` bei GitHub ab, der öffentliche kommt in `tauri.conf.json`. Vor Schritt 3 nötig.
+- [ ] Desktop-Datei und Fenster-ID: Für Flatpak müssen Desktop-Datei, Symbol und `desktop-entry` der Benachrichtigungen `io.github.BitShiftDev.daylane` heißen. Entweder nur im Flatpak umbenennen oder überall, dann mit `enableGTKAppId` (Wechselwirkung mit `tauri-plugin-single-instance` prüfen).
+- [ ] Paketquellen für apt und dnf, damit `.deb` und `.rpm` über die Systemaktualisierung kommen: nach 1.0.

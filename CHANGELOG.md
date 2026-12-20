@@ -20,6 +20,9 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
   bzw. Suche
 - In der Mailliste öffnet Enter die Zeile mit dem Fokus, die Leertaste nimmt
   sie zur Auswahl dazu oder heraus
+- Pakete bringen AppStream-Metadaten mit (Beschreibung, Bilder, Links), damit
+  GNOME Software und Discover Daylane anzeigen; die Desktop-Datei hat
+  Stichwörter, einen allgemeinen Namen und passende Kategorien
 
 ### Geändert
 
