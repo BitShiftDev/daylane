@@ -1,5 +1,9 @@
 :host {
+  position: relative;
+  /* Das Menü liegt über der Mail darunter. */
+  z-index: 2;
   display: block;
+  container-type: inline-size;
 }
 
 .toolbar {
@@ -20,6 +24,13 @@
 .toolbar button:hover:not(:disabled),
 .toolbar button[aria-expanded="true"] {
   background: var(--surface);
+}
+
+/* „Endgültig löschen“ ist lang; im engsten Lesebereich weichen dafür die Symbole. */
+@container (max-width: 38rem) {
+  .toolbar.forever > button dl-icon {
+    display: none;
+  }
 }
 
 .more {

@@ -1,4 +1,4 @@
-<div class="toolbar" role="toolbar" [attr.aria-label]="label()">
+<div class="toolbar" [class.forever]="inTrash()" role="toolbar" [attr.aria-label]="label()">
   @if (replyable()) {
     <button
       type="button"
