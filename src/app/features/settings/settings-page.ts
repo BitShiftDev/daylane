@@ -6,7 +6,7 @@ import { StepFocus } from "../../shared/step-focus";
 import { SessionStore } from "../account/session-store";
 import { describeReminder } from "../calendar/calendar-format";
 import { REMINDER_OPTIONS, reminderValue } from "../calendar/event-form-model";
-import { Settings, SettingsApi, StartArea, Theme } from "./settings-api";
+import { Layout, Settings, SettingsApi, StartArea, Theme } from "./settings-api";
 import { SettingsStore } from "./settings-store";
 
 interface Option<T> {
@@ -35,6 +35,11 @@ const THEMES: Option<Theme>[] = [
   { value: "system", label: "Wie im System" },
   { value: "light", label: "Hell" },
   { value: "dark", label: "Dunkel" },
+];
+
+const LAYOUTS: Option<Layout>[] = [
+  { value: "classic", label: "Klassisch" },
+  { value: "lane", label: "Zeitspur (Vorschau)" },
 ];
 
 const FIRST_DAYS: Option<number>[] = [
@@ -87,6 +92,7 @@ export class SettingsPage {
   protected readonly sections = SECTIONS;
   protected readonly startAreas = START_AREAS;
   protected readonly themes = THEMES;
+  protected readonly layouts = LAYOUTS;
   protected readonly firstDays = FIRST_DAYS;
 
   protected readonly settings = this.store.settings;
@@ -128,6 +134,13 @@ export class SettingsPage {
     const theme = THEMES.find((o) => o.value === value)?.value;
     if (theme) {
       this.store.update("general", { theme });
+    }
+  }
+
+  protected setLayout(value: string): void {
+    const layout = LAYOUTS.find((o) => o.value === value)?.value;
+    if (layout) {
+      this.store.update("general", { layout });
     }
   }
 

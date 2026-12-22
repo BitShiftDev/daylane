@@ -1,0 +1,73 @@
+import { Component, computed, inject, input, output } from "@angular/core";
+
+import { Clock } from "../../shared/clock";
+import { Icon } from "../../shared/icons/icon";
+import type { AreaItem } from "../workspace/areas";
+import type { Area } from "../workspace/workspace-store";
+
+const DATE = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long" });
+
+/**
+ * Kopfzeile der neuen Oberfläche: das heutige Datum, die Bereiche und rechts
+ * Einstellungen und Tastenkürzel. Ersetzt die Leiste links.
+ */
+@Component({
+  selector: "app-lane-header",
+  imports: [Icon],
+  template: `
+    <header>
+      <p class="date">{{ today() }}</p>
+      <nav aria-label="Bereiche">
+        <div class="areas">
+          @for (item of mainAreas(); track item.area) {
+            <button
+              type="button"
+              [attr.aria-current]="area() === item.area ? 'page' : null"
+              [title]="item.title"
+              [attr.aria-keyshortcuts]="item.keys"
+              (click)="selected.emit(item.area)"
+            >
+              {{ item.label }}
+            </button>
+          }
+        </div>
+        @for (item of sideAreas(); track item.area) {
+          <button
+            type="button"
+            class="symbol"
+            [attr.aria-current]="area() === item.area ? 'page' : null"
+            [title]="item.title"
+            [attr.aria-keyshortcuts]="item.keys"
+            (click)="selected.emit(item.area)"
+          >
+            <dl-icon [name]="item.icon" [size]="22" [label]="item.label" />
+          </button>
+        }
+        <button
+          type="button"
+          class="symbol"
+          [title]="helpTitle()"
+          aria-keyshortcuts="?"
+          (click)="helpOpened.emit()"
+        >
+          <dl-icon name="keyboard" [size]="22" label="Tastenkürzel" />
+        </button>
+      </nav>
+    </header>
+  `,
+  styleUrl: "./lane-header.css",
+})
+export class LaneHeader {
+  private readonly clock = inject(Clock);
+
+  readonly areas = input.required<readonly AreaItem[]>();
+  readonly area = input.required<Area>();
+  readonly helpTitle = input.required<string>();
+
+  readonly selected = output<Area>();
+  readonly helpOpened = output<void>();
+
+  protected readonly today = computed(() => DATE.format(this.clock.now()));
+  protected readonly mainAreas = computed(() => this.areas().filter((a) => a.area !== "settings"));
+  protected readonly sideAreas = computed(() => this.areas().filter((a) => a.area === "settings"));
+}

@@ -40,6 +40,7 @@
               "node_modules/@fullcalendar/angular/themes/classic/theme.css",
               "node_modules/@fullcalendar/angular/themes/classic/palette.css",
               "src/styles.css",
+              "src/lane-theme.css",
               "src/calendar-theme.css"
             ]
           },

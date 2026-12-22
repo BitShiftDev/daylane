@@ -1,4 +1,4 @@
-import { DeferBlockBehavior } from "@angular/core/testing";
+import { DeferBlockBehavior, TestBed } from "@angular/core/testing";
 import { render, screen, within } from "@testing-library/angular";
 
 import {
@@ -10,8 +10,10 @@ import {
   contactSummary,
   conversation,
   message,
+  settingsState,
   status,
 } from "../../testing/mock-commands";
+import { SettingsStore } from "../settings/settings-store";
 import { Workspace } from "./workspace";
 
 describe("Workspace", () => {
@@ -77,6 +79,34 @@ describe("Workspace", () => {
     expect(await screen.findByRole("heading", { name: "Konto" })).toBeTruthy();
     expect(screen.queryByRole("navigation", { name: "Ordner" })).toBeNull();
     expect(commands.count("update_settings")).toBe(0);
+  });
+
+  it("zeigt mit der Oberfläche „Zeitspur“ eine Kopfzeile statt der Leiste", async () => {
+    commands.returns("settings", settingsState({ general: { layout: "lane" } }));
+    const { fixture, container } = await render(Workspace, {
+      deferBlockBehavior: DeferBlockBehavior.Playthrough,
+    });
+    expect(container.querySelector(".rail")).toBeTruthy();
+
+    await TestBed.inject(SettingsStore).load();
+    await fixture.whenStable();
+
+    expect(container.querySelector(".rail")).toBeNull();
+    expect(document.documentElement.dataset["layout"]).toBe("lane");
+    const today = new Intl.DateTimeFormat("de-DE", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+    }).format(new Date());
+    expect(screen.getByText(today)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Mail" }).getAttribute("aria-current")).toBe("page");
+
+    screen.getByRole("button", { name: "Kontakte" }).click();
+    expect(await screen.findByRole("navigation", { name: "Kontaktordner" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Kontakte" }).getAttribute("aria-current")).toBe("page");
+
+    screen.getByRole("button", { name: "Tastenkürzel" }).click();
+    expect(await screen.findByRole("dialog", { name: "Tastenkürzel" })).toBeTruthy();
   });
 
   describe("Tastenkürzel", () => {

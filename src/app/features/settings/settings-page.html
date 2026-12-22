@@ -108,6 +108,15 @@
           </option>
         }
       </select>
+
+      <label for="settings-layout">Oberfläche</label>
+      <select id="settings-layout" #layout (change)="setLayout(layout.value)">
+        @for (option of layouts; track option.value) {
+          <option [value]="option.value" [selected]="option.value === settings().general.layout">
+            {{ option.label }}
+          </option>
+        }
+      </select>
     </div>
   </section>
 

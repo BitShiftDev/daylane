@@ -1,75 +1,65 @@
 import { Component, computed, inject } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
-import {
-  ShortcutGroup,
-  ShortcutId,
-  ariaShortcuts,
-  withShortcut,
-} from "../../shared/shortcuts/shortcut-catalog";
+import { ShortcutGroup, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { ShortcutHelp } from "../../shared/shortcuts/shortcut-help";
 import { ShortcutService, registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { CalendarShell } from "../calendar/calendar-shell";
 import { ContactsShell } from "../contacts/contacts-shell";
+import { LaneHeader } from "../lane/lane-header";
 import { MailShell } from "../mail/mail-shell";
 import { SettingsPage } from "../settings/settings-page";
+import { SettingsStore } from "../settings/settings-store";
 import { NotificationRouter } from "./notification-router";
-import { Area, WorkspaceStore } from "./workspace-store";
-
-interface AreaItem {
-  area: Area;
-  label: string;
-  icon: "mail" | "calendar" | "contacts" | "settings";
-  shortcut: ShortcutId;
-}
-
-const AREAS = (
-  [
-    { area: "mail", label: "Mail", icon: "mail", shortcut: "areaMail" },
-    { area: "calendar", label: "Kalender", icon: "calendar", shortcut: "areaCalendar" },
-    { area: "contacts", label: "Kontakte", icon: "contacts", shortcut: "areaContacts" },
-    { area: "settings", label: "Einstellungen", icon: "settings", shortcut: "areaSettings" },
-  ] satisfies AreaItem[]
-).map((item) => ({
-  ...item,
-  title: withShortcut(item.label, item.shortcut),
-  keys: ariaShortcuts(item.shortcut),
-}));
+import { AREAS } from "./areas";
+import { WorkspaceStore } from "./workspace-store";
 
 /**
  * Angemeldeter Arbeitsbereich: schmale Leiste zum Umschalten und daneben Mail,
- * Kalender, Kontakte oder die Einstellungen (unten in der Leiste). Der Kalender (mit FullCalendar) wird erst beim
- * ersten Öffnen geladen, damit der Start schnell bleibt.
+ * Kalender, Kontakte oder die Einstellungen (unten in der Leiste). In der neuen
+ * Oberfläche („Zeitspur“) steht statt der Leiste eine Kopfzeile. Der Kalender
+ * (mit FullCalendar) wird erst beim ersten Öffnen geladen, damit der Start
+ * schnell bleibt.
  */
 @Component({
   selector: "app-workspace",
-  imports: [Icon, MailShell, CalendarShell, ContactsShell, SettingsPage, ShortcutHelp],
+  imports: [Icon, LaneHeader, MailShell, CalendarShell, ContactsShell, SettingsPage, ShortcutHelp],
   template: `
-    <nav class="rail" aria-label="Bereiche">
-      @for (item of areas; track item.area) {
+    @if (lane()) {
+      <app-lane-header
+        [areas]="areas"
+        [area]="area()"
+        [helpTitle]="helpTitle"
+        (selected)="workspace.select($event)"
+        (helpOpened)="shortcuts.setHelpOpen(true)"
+      />
+    } @else {
+      <nav class="rail" aria-label="Bereiche">
+        @for (item of areas; track item.area) {
+          <button
+            type="button"
+            class="quiet"
+            [class.active]="area() === item.area"
+            [class.bottom]="item.area === 'settings'"
+            [attr.aria-current]="area() === item.area ? 'page' : null"
+            [title]="item.title"
+            [attr.aria-keyshortcuts]="item.keys"
+            (click)="workspace.select(item.area)"
+          >
+            <dl-icon [name]="item.icon" [size]="22" [label]="item.label" />
+          </button>
+        }
         <button
           type="button"
           class="quiet"
-          [class.active]="area() === item.area"
-          [class.bottom]="item.area === 'settings'"
-          [attr.aria-current]="area() === item.area ? 'page' : null"
-          [title]="item.title"
-          [attr.aria-keyshortcuts]="item.keys"
-          (click)="workspace.select(item.area)"
+          [title]="helpTitle"
+          aria-keyshortcuts="?"
+          (click)="shortcuts.setHelpOpen(true)"
         >
-          <dl-icon [name]="item.icon" [size]="22" [label]="item.label" />
+          <dl-icon name="keyboard" [size]="22" label="Tastenkürzel" />
         </button>
-      }
-      <button
-        type="button"
-        class="quiet"
-        [title]="helpTitle"
-        aria-keyshortcuts="?"
-        (click)="shortcuts.setHelpOpen(true)"
-      >
-        <dl-icon name="keyboard" [size]="22" label="Tastenkürzel" />
-      </button>
-    </nav>
+      </nav>
+    }
     <app-shortcut-help [area]="helpArea()" />
     <div class="area">
       @switch (area()) {
@@ -92,11 +82,16 @@ const AREAS = (
       }
     </div>
   `,
+  host: { "[class.lane]": "lane()" },
   styles: `
     :host {
       display: grid;
       grid-template-columns: auto minmax(0, 1fr);
       height: 100%;
+    }
+    :host(.lane) {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
     }
     .rail {
       display: flex;
@@ -133,9 +128,11 @@ export class Workspace {
   protected readonly workspace = inject(WorkspaceStore);
   /** Hört ab jetzt auf Klicks auf Meldungen. */
   private readonly notifications = inject(NotificationRouter);
+  private readonly settings = inject(SettingsStore);
   protected readonly shortcuts = inject(ShortcutService);
   protected readonly areas = AREAS;
   protected readonly area = this.workspace.area;
+  protected readonly lane = computed(() => this.settings.settings().general.layout === "lane");
   protected readonly helpTitle = withShortcut("Tastenkürzel", "help");
 
   /** Abschnitt der Übersicht für den offenen Bereich; die Einstellungen haben keinen. */
