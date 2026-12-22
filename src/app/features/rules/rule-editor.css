@@ -61,19 +61,29 @@ h3 {
   gap: 0.35rem;
 }
 
-.suggestions {
+:is(.suggestions, .offers) {
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem;
 }
 
-.suggestions button {
+:is(.suggestions, .offers) button {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
   padding: 0.2rem 0.6rem;
   border: 1px solid var(--line);
   font-size: 0.92em;
+}
+
+.offers {
+  align-items: center;
+}
+
+.offers button {
+  max-width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 
 .dot {

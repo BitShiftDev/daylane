@@ -346,6 +346,25 @@ impl Definition {
     pub fn moves(&self) -> bool {
         self.actions.iter().any(RuleAction::moves)
     }
+
+    /// Nennt eine Bedingung außerhalb der Ausnahmen diesen Absender? Dann gibt
+    /// es für ihn schon eine Regel, auch wenn sie noch mehr verlangt.
+    pub fn names_sender(&self, sender: &Recipient) -> bool {
+        fn names(condition: &Condition, sender: &Recipient) -> bool {
+            match condition {
+                Condition::Group {
+                    mode: GroupMode::None,
+                    ..
+                } => false,
+                Condition::Group { items, .. } => items.iter().any(|c| names(c, sender)),
+                Condition::From { matching, values } => {
+                    recipient_matches(sender, *matching, values)
+                }
+                _ => false,
+            }
+        }
+        names(&self.when, sender)
+    }
 }
 
 pub fn validate_name(name: &str) -> Result<(), String> {

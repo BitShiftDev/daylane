@@ -265,8 +265,30 @@ Einstellungen unter „Regeln“ an, für beide Oberflächen gemeinsam
   Er lässt sich abbrechen und als Ganzes zurücknehmen, wartet offline oder bei
   Drosselung und endet mit dem Beenden der App; was noch nicht an der Reihe
   war, bleibt unverändert.
+- **Regel aus einer Mail:** „Regel aus dieser Mail“ (klassisch unter „Mehr“, in
+  der Zeitspur bei den Aktionen) öffnet den Editor über der Mail, mit dem
+  Absender als Bedingung. Als Ziel steht der eigene Ordner da, in dem die Mail
+  liegt oder in dem lokal die meisten Mails dieses Absenders liegen. Domain,
+  Betreff ohne wechselnde Zahlen und Anhang lassen sich mit einem Klick
+  ergänzen. Nach dem Speichern kann man die Regel gleich auf vorhandene Mails
+  anwenden.
+- **Vorschläge:** Wer Mails eines Absenders dreimal hintereinander von Hand aus
+  dem Posteingang in denselben Ordner verschiebt, bekommt dafür eine Regel
+  angeboten. Archiv und Papierkorb zählen erst nach fünfmal, nur ungelesen und
+  nur bei automatischen Absendern. Eine Aktion zählt je Absender einmal,
+  „Rückgängig“ nimmt sie zurück (`src-tauri/src/sync/rule_habits.rs`). Es
+  steht höchstens ein Vorschlag da, keiner für Absender, die schon eine
+  verschiebende Regel nennt, und nach „Nein, danke“ nie wieder einer für diesen
+  Absender. Abschalten löscht, was sich Daylane dafür gemerkt hat
+  (`rule_filing`).
+- **Sichern und laden:** „Als Datei sichern“ schreibt alle Regeln als
+  `Daylane-Regeln.json` in den Download-Ordner, unverschlüsselt. Zielordner
+  stehen darin mit ihrem Pfad (`src-tauri/src/rule_file.rs`). Beim Laden zeigt
+  Daylane erst, was die Regeln tun und welche es schon gibt; für fehlende Ordner
+  wählt man einen anderen. Geladene Regeln kommen ans Ende.
 - Regeln liegen in der verschlüsselten Datenbank (`mail_rule`), Bedingungen als
-  JSON mit Version. Abmelden löscht sie.
+  JSON mit Version. Abmelden löscht sie; die Rückfrage bietet an, sie vorher zu
+  sichern.
 
 ## Kalender
 
@@ -436,7 +458,7 @@ damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
 | Konto | Angemeldetes Konto, Abmelden (mit Rückfrage); eingeklappt unter „Technische Angaben“: Client-ID, Tenant, Vorschläge vom Anbieter und die Pfade der beiden Dateien |
 | Allgemein | Oberfläche (Zeitspur oder klassisch), Design (wie im System, hell, dunkel), Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte) |
 | Mail | Nach Konversationen gruppieren, ungelesene Mails beim Öffnen als gelesen markieren |
-| Regeln | [Mail-Regeln](#mail-regeln) anlegen, ordnen, pausieren und löschen, Verlauf, vorhandene Mails aufräumen; liegen in der Datenbank, nicht in `settings.json` |
+| Regeln | [Mail-Regeln](#mail-regeln) anlegen, ordnen, pausieren und löschen, Verlauf, vorhandene Mails aufräumen, sichern und laden; liegen in der Datenbank, nicht in `settings.json`. Dazu, ob Daylane Regeln vorschlägt |
 | Kalender | Erster Tag der Woche, ab wann Tag und Woche gezeigt werden, Erinnerung neuer Termine und ganztägiger Termine |
 | Benachrichtigungen | Neue Mails, Erinnerungen an Termine |
 | Hintergrund | Abstand der Abrufe (eine Minute bis eine Stunde), bei geschlossenem Fenster weiterlaufen, Daylane beenden |

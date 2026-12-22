@@ -5,7 +5,7 @@ import type { AuthStatus } from "../features/account/account-api";
 import type { ContactInput } from "../features/contacts/contacts-api";
 import type { ArrivedState } from "../features/lane/arrived-api";
 import type { PersonHistory } from "../features/lane/people-api";
-import type { RuleDefinition } from "../features/rules/rules-api";
+import type { RuleDefinition, RuleToLoad } from "../features/rules/rules-api";
 import type { Settings } from "../features/settings/settings-api";
 import type {
   CalendarSyncSummary,
@@ -45,7 +45,9 @@ import { DEMO_CALENDARS } from "./demo-calendar";
 import { DemoCalendarBackend } from "./demo-calendar-backend";
 import { DemoContacts } from "./demo-contacts";
 import { DemoMailActions } from "./demo-mail-actions";
-import { DemoRules } from "./demo-rules";
+import { exportRules, readRules } from "./demo-rule-file";
+import { DemoRuleHabits } from "./demo-rule-habits";
+import { DemoRules, coversSender } from "./demo-rules";
 import { DemoSettings } from "./demo-settings";
 import { demoPeople, demoSuggestions } from "./demo-suggestions";
 
@@ -85,6 +87,7 @@ export class DemoBackend {
   private readonly actions: DemoMailActions;
   private readonly contacts: DemoContacts;
   private readonly rules: DemoRules;
+  private readonly habits = new DemoRuleHabits();
   private readonly settings: DemoSettings;
 
   private constructor(variant: string | null) {
@@ -208,7 +211,7 @@ export class DemoBackend {
       case "discard_calendar_change":
         return this.calendar.discard(args["id"] as string);
       case "apply_mail_action":
-        return this.actions.apply(
+        return this.applyByHand(
           args["folderId"] as string,
           args["messageIds"] as string[],
           args["wholeConversations"] as boolean,
@@ -261,6 +264,18 @@ export class DemoBackend {
         );
       case "used_categories":
         return this.rules.usedCategories();
+      case "rule_suggestion":
+        return this.habits.suggestion(coversSender, this.rules.list());
+      case "decline_rule_suggestion":
+        return this.habits.decline(args["address"] as string);
+      case "sender_folder":
+        return this.senderFolder(args["address"] as string);
+      case "export_mail_rules":
+        return exportRules(this.rules.list());
+      case "read_mail_rules":
+        return readRules(args["content"] as string, this.rules.list());
+      case "import_mail_rules":
+        return this.rules.import(args["rules"] as RuleToLoad[]);
       case "load_rule_texts":
         return this.rules.loadTexts(args["ruleId"] as string | null, args["folderId"] as string);
       case "rule_history":
@@ -323,6 +338,9 @@ export class DemoBackend {
       case "settings":
         return this.settings.state();
       case "update_settings":
+        if (!(args["settings"] as Settings).mail.suggestRules) {
+          this.habits.clear();
+        }
         return this.settings.update(args["settings"] as Settings);
       case "quit":
         // Im Browser gibt es nichts zu beenden.
@@ -578,6 +596,26 @@ export class DemoBackend {
       draft.attachments = draft.attachments.filter((a) => a.id !== attachmentId);
     }
     return null;
+  }
+
+  /** Von Hand Weggeräumtes zählt für die Vorschläge, was Regeln tun nicht. */
+  private applyByHand(
+    folderId: string,
+    messageIds: string[],
+    whole: boolean,
+    action: MailAction,
+  ): number | Promise<never> {
+    const before = this.actions
+      .affected(folderId, messageIds, whole, action)
+      .map((m) => ({ ...m }));
+    const changed = this.actions.apply(folderId, messageIds, whole, action);
+    this.habits.remember(before, action);
+    return changed;
+  }
+
+  private senderFolder(address: string): string | null {
+    const own = new Set(DEMO_FOLDERS.filter((f) => f.role === null).map((f) => f.id));
+    return this.messages.find((m) => m.fromAddress === address && own.has(m.folderId))?.folderId ?? null;
   }
 
   /** Lädt eine kleine Textdatei herunter, damit „Speichern“ sichtbar etwas tut. */

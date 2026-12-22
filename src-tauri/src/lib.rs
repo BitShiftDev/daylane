@@ -5,6 +5,7 @@ pub mod db;
 pub mod graph;
 pub mod model;
 pub mod notify;
+pub mod rule_file;
 pub mod rules;
 pub mod senders;
 pub mod settings;
@@ -103,6 +104,12 @@ pub fn run() {
             commands::order_mail_rules,
             commands::preview_mail_rule,
             commands::used_categories,
+            commands::sender_folder,
+            commands::rule_suggestion,
+            commands::decline_rule_suggestion,
+            commands::export_mail_rules,
+            commands::read_mail_rules,
+            commands::import_mail_rules,
             commands::rule_history,
             commands::rule_run_entries,
             commands::message_rule_entry,

@@ -1,7 +1,7 @@
 import { Service } from "@angular/core";
 import { invoke } from "@tauri-apps/api/core";
 
-import type { MessageSummary } from "../mail/mail-api";
+import type { MessageSummary, SavedFile } from "../mail/mail-api";
 
 /** Spiegel der Typen in `src-tauri/src/rules.rs`. */
 export type GroupMode = "all" | "any" | "none";
@@ -165,6 +165,36 @@ export interface RuleJob {
   changed: number;
 }
 
+/** Eine Regel, die sich lohnen könnte, weil jemand immer wieder gleich aufräumt. */
+export interface RuleSuggestion {
+  address: string;
+  name: string | null;
+  place: "move" | "archive" | "trash";
+  folderId: string;
+  /** So oft hintereinander kam das zuletzt vor. */
+  count: number;
+}
+
+/** Eine Regel aus einer Datei, vor dem Laden. */
+export interface ReadRule {
+  name: string;
+  enabled: boolean;
+  /** `null`, wenn diese Version von Daylane die Regel nicht lesen kann. */
+  definition: RuleDefinition | null;
+  /** Pfad des Zielordners, den es hier nicht gibt; leer, wenn er schon beim Sichern fehlte. */
+  missingFolder: string | null;
+  /** Eine Regel mit denselben Bedingungen und Aktionen gibt es schon. */
+  known: boolean;
+  /** Warum sie sich nicht laden lässt. */
+  problem: string | null;
+}
+
+export interface RuleToLoad {
+  name: string;
+  enabled: boolean;
+  definition: RuleDefinition;
+}
+
 /** Ereignis bei jedem Fortschritt eines Laufs; Spiegel von `RULE_JOB_EVENT`. */
 export const RULE_JOB_EVENT = "rule-job";
 
@@ -200,6 +230,35 @@ export class RulesApi {
   /** Kategorien, die in Mails und Kontakten schon vorkommen, häufige zuerst. */
   usedCategories(): Promise<string[]> {
     return invoke("used_categories");
+  }
+
+  /** Höchstens ein Vorschlag; `null`, wenn es keinen gibt oder Vorschläge abgeschaltet sind. */
+  suggestion(): Promise<RuleSuggestion | null> {
+    return invoke("rule_suggestion");
+  }
+
+  declineSuggestion(address: string): Promise<void> {
+    return invoke("decline_rule_suggestion", { address });
+  }
+
+  /** Eigener Ordner, in dem die meisten Mails dieses Absenders liegen. */
+  senderFolder(address: string): Promise<string | null> {
+    return invoke("sender_folder", { address });
+  }
+
+  /** Sichert alle Regeln als Datei im Download-Ordner. */
+  exportRules(): Promise<SavedFile> {
+    return invoke("export_mail_rules");
+  }
+
+  /** Liest den Inhalt einer Sicherung; ändert nichts. */
+  readRules(content: string): Promise<ReadRule[]> {
+    return invoke("read_mail_rules", { content });
+  }
+
+  /** Legt die Regeln am Ende an, alle oder keine; zurück kommt ihre Zahl. */
+  importRules(rules: readonly RuleToLoad[]): Promise<number> {
+    return invoke("import_mail_rules", { rules });
   }
 
   /** Was die Regeln getan haben; mit `ruleId` nur diese Regel. */

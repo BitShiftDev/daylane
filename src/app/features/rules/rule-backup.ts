@@ -1,0 +1,87 @@
+import { Component, inject, input, signal } from "@angular/core";
+
+import { type CommandError, describeError, toCommandError } from "../../shared/command-error";
+import { Icon } from "../../shared/icons/icon";
+import { MailApi, type SavedFile } from "../mail/mail-api";
+import { RulesApi } from "./rules-api";
+
+/** Knopf „Als Datei sichern“ mit dem Ergebnis daneben. */
+@Component({
+  selector: "app-rule-backup",
+  imports: [Icon],
+  template: `
+    <button type="button" class="save" [disabled]="saving()" (click)="save()">
+      <dl-icon name="download" [size]="16" />
+      {{ label() }}
+    </button>
+    <span class="result" role="status">
+      @if (file(); as saved) {
+        Gesichert als „{{ saved.name }}“ im Download-Ordner.
+      }
+    </span>
+    @if (file(); as saved) {
+      <button type="button" class="quiet" (click)="reveal(saved)">Im Ordner zeigen</button>
+    }
+    @if (error(); as error) {
+      <span class="error" role="alert">{{ describeError(error) }}</span>
+    }
+  `,
+  styles: `
+    :host {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.4rem 0.6rem;
+    }
+    .save {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+    }
+    .result:empty {
+      display: none;
+    }
+    .result {
+      overflow-wrap: anywhere;
+    }
+    .error {
+      color: var(--error-fg);
+    }
+    :host-context([data-layout="lane"]) button {
+      min-height: 2.75rem;
+      border-radius: 10px;
+      font-weight: 600;
+    }
+  `,
+})
+export class RuleBackup {
+  private readonly api = inject(RulesApi);
+  private readonly mailApi = inject(MailApi);
+
+  readonly label = input("Als Datei sichern");
+
+  protected readonly saving = signal(false);
+  protected readonly file = signal<SavedFile | null>(null);
+  protected readonly error = signal<CommandError | null>(null);
+  protected readonly describeError = describeError;
+
+  protected async save(): Promise<void> {
+    this.saving.set(true);
+    this.file.set(null);
+    await this.attempt(async () => this.file.set(await this.api.exportRules()));
+    this.saving.set(false);
+  }
+
+  protected reveal(file: SavedFile): Promise<void> {
+    return this.attempt(() => this.mailApi.openSavedFile(file.path, true));
+  }
+
+  private async attempt(action: () => Promise<void>): Promise<void> {
+    this.error.set(null);
+    try {
+      await action();
+    } catch (error) {
+      this.error.set(toCommandError(error));
+    }
+  }
+}

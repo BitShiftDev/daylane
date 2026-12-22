@@ -1,15 +1,16 @@
-import { Component, ElementRef, computed, input, output, viewChild } from "@angular/core";
+import { Component, ElementRef, computed, inject, input, output, viewChild } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
 import { ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { moveTargets } from "../mail/folder-tree";
 import { FolderSummary, MailAction } from "../mail/mail-api";
 import { MailListEntry } from "../mail/mail-store";
+import { RuleStarter } from "../rules/rule-starter";
 
 /**
  * Aktionen für die offene Mail (als Karte daneben) oder die ausgewählten
  * (als Leiste unten): „Erledigt“ zuerst, dazu Löschen, Verschieben, Gelesen,
- * Kennzeichnen und die Gruppe des Absenders. Die Tastenkürzel hängen an
+ * Kennzeichnen, eine Regel daraus und die Gruppe des Absenders. Die Tastenkürzel hängen an
  * `Arrived`, weil sie auch für die Zeile mit dem Fokus gelten.
  */
 @Component({
@@ -70,6 +71,12 @@ import { MailListEntry } from "../mail/mail-store";
         }
       </select>
     </label>
+    @if (ruleSource(); as message) {
+      <button type="button" class="rule" (click)="rules.fromMail(message)">
+        <dl-icon name="settings" [size]="18" />
+        Regel daraus machen …
+      </button>
+    }
     @if (sortable()) {
       <button type="button" class="group" (click)="regrouped.emit(!person())">
         Absender zu {{ person() ? "„Automatisch“" : "„Von Menschen“" }}
@@ -96,6 +103,8 @@ export class LaneMailActions {
 
   private readonly target = viewChild.required<ElementRef<HTMLSelectElement>>("target");
 
+  protected readonly rules = inject(RuleStarter);
+
   protected readonly title = withShortcut;
   protected readonly keys = ariaShortcuts;
 
@@ -110,6 +119,12 @@ export class LaneMailActions {
   protected readonly sortable = computed(
     () => this.person() !== null && this.entries().some((e) => e.latest.fromAddress),
   );
+
+  /** Die eine Mail, aus der sich eine Regel machen lässt. */
+  protected readonly ruleSource = computed(() => {
+    const [entry, ...more] = this.entries();
+    return entry && more.length === 0 && this.rules.offeredFor(entry.latest) ? entry.latest : null;
+  });
 
   /** V: Fokus auf die Ordnerauswahl und, wo der Browser es kann, gleich aufklappen. */
   openMove(): void {

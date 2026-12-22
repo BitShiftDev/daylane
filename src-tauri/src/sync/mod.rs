@@ -38,6 +38,7 @@ mod outbox_tests;
 pub mod pending;
 #[cfg(test)]
 mod pending_tests;
+pub mod rule_habits;
 pub mod rules;
 #[cfg(test)]
 mod rules_tests;

@@ -93,6 +93,24 @@ li {
   gap: 0.45rem;
 }
 
+p.hint {
+  margin: 0;
+}
+
+.files {
+  flex-wrap: wrap;
+}
+
+.files .text {
+  flex: 1 1 18rem;
+}
+
+.file-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 .step {
   padding: 0.9rem 1rem;
   background: var(--error-bg);

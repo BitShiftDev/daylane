@@ -20,6 +20,7 @@ mod outbox;
 mod pending;
 mod plans;
 mod recipients;
+mod rule_habits;
 mod rule_log;
 mod rules;
 pub use arrived::*;
@@ -30,6 +31,7 @@ pub use outbox::*;
 pub use pending::*;
 pub use plans::*;
 pub use recipients::*;
+pub use rule_habits::*;
 pub use rule_log::*;
 pub use rules::*;
 

@@ -67,8 +67,11 @@
               Änderungen, dazu deine Regeln. Beim Anbieter bleibt alles erhalten, und die
               Einstellungen bleiben auch.
             </p>
+            @if (rules.rules()?.length) {
+              <app-rule-backup class="backup" label="Regeln vorher als Datei sichern" />
+            }
             <div class="buttons">
-              <button type="button" class="danger" (click)="signOut()">Abmelden</button>
+              <button type="button" class="danger" dlStepFocus (click)="signOut()">Abmelden</button>
               <button type="button" class="quiet" (click)="confirmingSignOut.set(false)">
                 Abbrechen
               </button>

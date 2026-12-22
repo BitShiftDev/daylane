@@ -14,6 +14,7 @@ import { LaneHeader } from "../lane/lane-header";
 import { LaneMail } from "../lane/lane-mail";
 import { LanePeople } from "../lane/lane-people";
 import { MailShell } from "../mail/mail-shell";
+import { RuleDialog } from "../rules/rule-dialog";
 import { SettingsPage } from "../settings/settings-page";
 import { SettingsStore } from "../settings/settings-store";
 import { NotificationRouter } from "./notification-router";
@@ -40,6 +41,7 @@ import { WorkspaceStore } from "./workspace-store";
     QuickFind,
     CalendarShell,
     ContactsShell,
+    RuleDialog,
     SettingsPage,
     ShortcutHelp,
   ],
@@ -105,6 +107,7 @@ import { WorkspaceStore } from "./workspace-store";
       <app-quick-find #quickFind />
     }
     <app-shortcut-help [area]="helpArea()" />
+    <app-rule-dialog />
     <!-- Die Einstellungen bringen ihr <main> selbst mit. -->
     @if (area() !== "settings") {
       <main class="area"><ng-container [ngTemplateOutlet]="content" /></main>

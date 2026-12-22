@@ -15,6 +15,7 @@ import { Icon } from "../../shared/icons/icon";
 import { IconName } from "../../shared/icons/icons";
 import { StepFocus } from "../../shared/step-focus";
 import { ShortcutId, ariaShortcuts, shortcutLabel, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
+import { RuleStarter } from "../rules/rule-starter";
 import { moveTargets } from "./folder-tree";
 import { ComposeKind, FolderSummary, MailAction } from "./mail-api";
 import { MailListEntry } from "./mail-store";
@@ -36,13 +37,13 @@ export type ReplyKind = Exclude<ComposeKind, "new">;
 const FOLDER_PREFIX = "folder:";
 
 /** Eintrag im Menü „Mehr“. */
-type MenuChoice = "replyAll" | "forward" | "move" | "read" | "flag";
+type MenuChoice = "replyAll" | "forward" | "move" | "read" | "flag" | "rule";
 
 interface MenuEntry {
   id: MenuChoice;
   label: string;
   icon: IconName;
-  key: ShortcutId;
+  key?: ShortcutId;
 }
 
 /**
@@ -60,6 +61,7 @@ interface MenuEntry {
 })
 export class MailToolbar {
   private readonly injector = inject(Injector);
+  private readonly rules = inject(RuleStarter);
 
   /** Gewählte Zeilen der Mailliste, mindestens eine. */
   readonly entries = input.required<MailListEntry[]>();
@@ -139,7 +141,16 @@ export class MailToolbar {
       icon: "flag",
       key: "mailFlag",
     },
+    ...(this.ruleSource()
+      ? ([{ id: "rule", label: "Regel aus dieser Mail …", icon: "settings" }] as const)
+      : []),
   ]);
+
+  /** Die eine Mail, aus der sich eine Regel machen lässt. */
+  private readonly ruleSource = computed(() => {
+    const [entry, ...more] = this.entries();
+    return entry && more.length === 0 && this.rules.offeredFor(entry.latest) ? entry.latest : null;
+  });
 
   protected readonly keyLabel = shortcutLabel;
 
@@ -226,6 +237,13 @@ export class MailToolbar {
       case "flag":
         this.toggleFlag();
         break;
+      case "rule": {
+        const message = this.ruleSource();
+        if (message) {
+          void this.rules.fromMail(message);
+        }
+        break;
+      }
     }
   }
 

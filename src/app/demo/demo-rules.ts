@@ -21,6 +21,7 @@ import {
   type RulePreview,
   type RuleRun,
   type RuleStep,
+  type RuleToLoad,
   type RuleWait,
   type TextCondition,
   type TidyPreview,
@@ -222,6 +223,14 @@ export class DemoRules {
       });
     const withoutText = results.filter((r) => r === null).length;
     return { checked: inbox.length, matched: hits.length, withoutText, hits };
+  }
+
+  /** Regeln aus einer Sicherung kommen ans Ende. */
+  import(rules: readonly RuleToLoad[]): number {
+    for (const { name, enabled, definition } of rules) {
+      this.enable(this.save(null, name, definition), enabled);
+    }
+    return rules.length;
   }
 
   usedCategories(): string[] {
@@ -589,6 +598,15 @@ function reject(message: string): Promise<never> {
 
 function moves(definition: RuleDefinition): boolean {
   return definition.actions.some((a) => ["move", "archive", "trash"].includes(a.action));
+}
+
+/** Wie `Definition::names_sender` in Rust, für Regeln, die auch verschieben. */
+export function coversSender({ definition }: MailRule, address: string, name: string | null): boolean {
+  const names = (condition: Condition): boolean =>
+    condition.type === "group"
+      ? condition.mode !== "none" && condition.items.some(names)
+      : condition.type === "from" && textMatches(condition, [address, name]);
+  return definition !== null && moves(definition) && names(definition.when);
 }
 
 /** `null`: Ohne den Mailtext lässt es sich nicht sagen. */

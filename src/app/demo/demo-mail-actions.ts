@@ -156,7 +156,7 @@ export class DemoMailActions {
   }
 
   /** Dieselbe Auswahl wie `mail_ops::affected_messages` im Rust-Kern. */
-  private affected(
+  affected(
     folderId: string,
     ids: string[],
     whole: boolean,

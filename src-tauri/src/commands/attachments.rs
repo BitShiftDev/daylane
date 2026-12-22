@@ -154,6 +154,19 @@ pub struct SavedFile {
     can_open: bool,
 }
 
+impl SavedFile {
+    pub(super) fn at(path: &Path) -> Self {
+        Self {
+            can_open: can_open(path),
+            name: path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            path: path.display().to_string(),
+        }
+    }
+}
+
 /// Speichert einen Anhang im Download-Ordner, ohne Vorhandenes zu überschreiben.
 /// Angehängte Mails werden als `.eml` gespeichert.
 #[tauri::command]
@@ -186,14 +199,7 @@ pub async fn save_attachment(
         .map_err(|e| {
             CommandError::new(ErrorKind::Other, format!("Speichern fehlgeschlagen: {e}"))
         })?;
-    Ok(SavedFile {
-        can_open: can_open(&path),
-        name: path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default(),
-        path: path.display().to_string(),
-    })
+    Ok(SavedFile::at(&path))
 }
 
 /// Welcher Anhang gespeichert werden soll; Name und Art kommen aus der Liste.
@@ -220,7 +226,7 @@ pub fn open_saved_file(app: AppHandle, path: String, reveal: bool) -> CommandRes
     if !inside {
         return Err(CommandError::new(
             ErrorKind::Invalid,
-            "Nur gespeicherte Anhänge lassen sich öffnen.",
+            "Nur gespeicherte Dateien lassen sich öffnen.",
         ));
     }
     let result = if reveal {
@@ -251,14 +257,14 @@ fn can_open(path: &Path) -> bool {
         .is_some_and(|e| OPENABLE_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
-fn downloads(app: &AppHandle) -> CommandResult<PathBuf> {
+pub(super) fn downloads(app: &AppHandle) -> CommandResult<PathBuf> {
     app.path()
         .download_dir()
         .map_err(|_| CommandError::new(ErrorKind::Other, "Kein Download-Ordner gefunden"))
 }
 
 /// Schreibt in eine neue Datei `name`, bei Bedarf `name (2)`, `name (3)` usw.
-fn write_new(dir: &Path, name: &str, content: &[u8]) -> std::io::Result<PathBuf> {
+pub(super) fn write_new(dir: &Path, name: &str, content: &[u8]) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
     let (stem, ext) = match name.rsplit_once('.') {
         Some((stem, ext)) if !stem.is_empty() => (stem, Some(ext)),
