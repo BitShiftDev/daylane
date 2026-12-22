@@ -41,18 +41,42 @@ pub async fn insert_mail_rule(
     name: &str,
     definition: &Definition,
 ) -> sqlx::Result<()> {
-    sqlx::query(
-        "INSERT INTO mail_rule (account_id, id, position, name, enabled, definition)
-         SELECT ?1, ?2, COALESCE(MAX(position), 0) + 1, ?3, 1, ?4
-         FROM mail_rule WHERE account_id = ?1",
-    )
-    .bind(account_id)
-    .bind(id)
-    .bind(name)
-    .bind(to_json(definition)?)
-    .execute(db)
-    .await?;
-    Ok(())
+    let rule = NewRule {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        enabled: true,
+        definition: definition.clone(),
+    };
+    insert_mail_rules(db, account_id, &[rule]).await
+}
+
+/// Eine Regel, die es noch nicht gibt.
+#[derive(Debug, Clone)]
+pub struct NewRule {
+    pub id: String,
+    pub name: String,
+    pub enabled: bool,
+    pub definition: Definition,
+}
+
+/// Legt Regeln in dieser Folge am Ende der Reihenfolge an, alle oder keine.
+pub async fn insert_mail_rules(db: &Db, account_id: &str, rules: &[NewRule]) -> sqlx::Result<()> {
+    let mut tx = db.begin().await?;
+    for rule in rules {
+        sqlx::query(
+            "INSERT INTO mail_rule (account_id, id, position, name, enabled, definition)
+             SELECT ?1, ?2, COALESCE(MAX(position), 0) + 1, ?3, ?4, ?5
+             FROM mail_rule WHERE account_id = ?1",
+        )
+        .bind(account_id)
+        .bind(&rule.id)
+        .bind(&rule.name)
+        .bind(rule.enabled)
+        .bind(to_json(&rule.definition)?)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await
 }
 
 /// Ändert Name und Inhalt; Platz und Pause bleiben. `false`, wenn es die Regel nicht gibt.

@@ -7,7 +7,9 @@ import { StepFocus } from "../../shared/step-focus";
 import { SessionStore } from "../account/session-store";
 import { describeReminder } from "../calendar/calendar-format";
 import { REMINDER_OPTIONS, reminderValue } from "../calendar/event-form-model";
+import { RuleBackup } from "../rules/rule-backup";
 import { RulesSection } from "../rules/rules-section";
+import { RulesStore } from "../rules/rules-store";
 import { LayoutChoice } from "./layout-choice";
 import { Layout, Settings, SettingsApi, StartArea, Theme } from "./settings-api";
 import { SettingsStore } from "./settings-store";
@@ -78,13 +80,14 @@ function withCurrent<T>(options: Option<T>[], current: T, label: (value: T) => s
  */
 @Component({
   selector: "app-settings-page",
-  imports: [Icon, LayoutChoice, RulesSection, StepFocus],
+  imports: [Icon, LayoutChoice, RuleBackup, RulesSection, StepFocus],
   templateUrl: "./settings-page.html",
   styleUrl: "./settings-page.css",
 })
 export class SettingsPage {
   protected readonly store = inject(SettingsStore);
   protected readonly session = inject(SessionStore);
+  protected readonly rules = inject(RulesStore);
   private readonly api = inject(SettingsApi);
 
   protected readonly describeError = describeError;

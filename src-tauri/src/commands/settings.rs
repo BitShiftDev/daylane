@@ -5,6 +5,7 @@ use serde::Serialize;
 use tauri::State;
 
 use super::{AppState, CommandError, CommandResult, ErrorKind};
+use crate::db;
 use crate::settings::{self, Loaded, Settings};
 
 /// Einstellungen im Speicher, samt dem, was beim Start beim Lesen auffiel.
@@ -69,10 +70,21 @@ pub fn settings(state: State<'_, AppState>) -> SettingsState {
 }
 
 /// Speichert alle Einstellungen auf einmal und liefert sie so zurück, wie sie
-/// gelten: Werte außerhalb ihres Bereichs werden zurechtgerückt.
+/// gelten: Werte außerhalb ihres Bereichs werden zurechtgerückt. Wer die
+/// Vorschläge für Regeln abschaltet, löscht damit, worauf sie beruhen.
 #[tauri::command]
-pub fn update_settings(state: State<'_, AppState>, settings: Settings) -> CommandResult<Settings> {
-    let settings = settings.normalize();
+pub async fn update_settings(
+    state: State<'_, AppState>,
+    settings: Settings,
+) -> CommandResult<Settings> {
+    let settings = store(&state, settings.normalize())?;
+    if !settings.mail.suggest_rules {
+        db::clear_filings(&state.db).await?;
+    }
+    Ok(settings)
+}
+
+fn store(state: &AppState, settings: Settings) -> CommandResult<Settings> {
     let mut slot = state.settings.write().expect("Sperre nicht vergiftet");
     settings::save(&state.settings_path, &settings).map_err(|e| {
         CommandError::new(

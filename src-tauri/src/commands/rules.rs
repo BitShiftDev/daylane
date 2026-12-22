@@ -9,6 +9,7 @@ use super::{AppState, CommandError, CommandResult, ErrorKind, INBOX, MessageSumm
 use crate::auth;
 use crate::db;
 use crate::rules::{Definition, Missing, Moment, Rule, evaluate, validate_name};
+use crate::sync::rule_habits;
 use crate::sync::rules::{load_known, rule_targets, with_local_body};
 
 /// So viele Treffer zeigt die Vorschau einzeln; gezählt werden alle.
@@ -123,6 +124,7 @@ pub async fn save_mail_rule(
 #[tauri::command]
 pub async fn delete_mail_rule(state: State<'_, AppState>, id: String) -> CommandResult<()> {
     let session = state.session().await?;
+    rule_habits::forget_rule(&state.db, session.account_id(), &id).await?;
     db::delete_mail_rule(&state.db, session.account_id(), &id).await?;
     Ok(())
 }

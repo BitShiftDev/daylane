@@ -23,6 +23,8 @@ export interface Settings {
   mail: {
     threaded: boolean;
     markReadOnOpen: boolean;
+    /** Regeln vorschlagen, wenn jemand Mails immer wieder gleich wegräumt. */
+    suggestRules: boolean;
   };
   calendar: {
     view: CalendarView;
@@ -79,7 +81,7 @@ export const DEFAULT_SETTINGS: Settings = {
     layout: "lane",
     introSeen: false,
   },
-  mail: { threaded: true, markReadOnOpen: true },
+  mail: { threaded: true, markReadOnOpen: true, suggestRules: true },
   calendar: {
     view: "timeGridWeek",
     hiddenCalendars: [],

@@ -1,6 +1,7 @@
 import {
   Component,
   ElementRef,
+  Injector,
   afterNextRender,
   computed,
   inject,
@@ -12,11 +13,13 @@ import {
 } from "@angular/core";
 
 import { describeError, toCommandError } from "../../shared/command-error";
+import { Icon } from "../../shared/icons/icon";
 import { avatarHue } from "../contacts/contact-format";
 import { moveTargets } from "../mail/folder-tree";
 import type { FolderSummary } from "../mail/mail-api";
 import { RuleConditions } from "./rule-conditions";
 import { MAX_WAIT_DAYS, Place, RuleDraft, draftProblem, toDefinition } from "./rule-draft";
+import { type RuleOffer, hasOffer, takeOffer } from "./rule-from-mail";
 import { RulePreview } from "./rule-preview";
 import { Choice, automaticName } from "./rule-text";
 import { RulesApi } from "./rules-api";
@@ -39,7 +42,7 @@ const MAX_SUGGESTIONS = 8;
  */
 @Component({
   selector: "app-rule-editor",
-  imports: [RuleConditions, RulePreview, TextValues],
+  imports: [Icon, RuleConditions, RulePreview, TextValues],
   templateUrl: "./rule-editor.html",
   styleUrl: "./rule-editor.css",
 })
@@ -47,9 +50,12 @@ export class RuleEditor {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly store = inject(RulesStore);
   private readonly api = inject(RulesApi);
+  private readonly injector = inject(Injector);
 
   readonly initial = input.required<RuleDraft>();
   readonly folders = input.required<readonly FolderSummary[]>();
+  /** Weitere Bedingungen aus der Mail, aus der die Regel entsteht. */
+  readonly offers = input<readonly RuleOffer[]>([]);
   /** ID der gespeicherten Regel, `null` nach „Abbrechen“. */
   readonly closed = output<string | null>();
 
@@ -63,6 +69,11 @@ export class RuleEditor {
   protected readonly automaticName = computed(() => automaticName(this.definition()));
   protected readonly message = computed(
     () => (this.attempted() ? this.missing() : null) ?? this.failure(),
+  );
+
+  /** Was davon noch nicht dasteht. */
+  protected readonly openOffers = computed(() =>
+    this.offers().filter((offer) => !hasOffer(this.draft().conditions, offer)),
   );
 
   /** Was noch fehlt; ein verschwundener Zielordner zählt als nicht gewählt. */
@@ -117,6 +128,15 @@ export class RuleEditor {
   protected patch(change: Partial<RuleDraft>): void {
     this.failure.set(null);
     this.draft.update((draft) => ({ ...draft, ...change }));
+  }
+
+  protected take(offer: RuleOffer): void {
+    this.patch({ conditions: takeOffer(this.draft().conditions, offer) });
+    // Der Knopf ist mit dem Fokus verschwunden.
+    afterNextRender(
+      () => this.host.querySelector<HTMLElement>(".offers button, select")?.focus(),
+      { injector: this.injector },
+    );
   }
 
   /** Ein Vorschlag ersetzt, was schon getippt ist. */

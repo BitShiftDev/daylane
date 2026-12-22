@@ -15,6 +15,8 @@
   <app-rule-tidy [rules]="store.rules() ?? []" [folders]="folders()" (closed)="closePanel()" />
 } @else if (panel() === "history") {
   <app-rule-history [rules]="store.rules() ?? []" (closed)="closePanel()" />
+} @else if (panel() === "import") {
+  <app-rule-import [folders]="folders()" (closed)="imported($event)" />
 } @else {
   @if (store.rules(); as rules) {
     @if (rules.length > 0) {
@@ -120,6 +122,42 @@
         <span class="hint">Was die Regeln getan haben und warum, mit „Rückgängig“.</span>
       </p>
       <button type="button" class="new" id="rules-history" (click)="openPanel('history')">Anzeigen</button>
+    </div>
+    <div class="row further">
+      <div class="text">
+        <label for="rules-suggest">Regeln vorschlagen</label>
+        <p class="hint" id="rules-suggest-hint">
+          Räumst du Mails eines Absenders mehrmals gleich weg, bietet Daylane dafür eine Regel an.
+          Was du wegräumst, merkt es sich nur auf diesem Gerät und höchstens 90 Tage. Ausschalten
+          löscht es.
+        </p>
+      </div>
+      <input
+        #suggest
+        id="rules-suggest"
+        type="checkbox"
+        role="switch"
+        aria-describedby="rules-suggest-hint"
+        [checked]="settings.settings().mail.suggestRules"
+        (change)="setSuggestRules(suggest.checked)"
+      />
+    </div>
+    <div class="row further files">
+      <p class="text">
+        Sichern und laden
+        <span class="hint">
+          Abmelden löscht deine Regeln, eine Datei bewahrt sie auf. Sie ist nicht verschlüsselt und
+          enthält Adressen und Ordnernamen aus deinen Regeln.
+        </span>
+      </p>
+      <div class="file-buttons">
+        @if (rules.length > 0) {
+          <app-rule-backup />
+        }
+        <button type="button" class="new" id="rules-import" (click)="openPanel('import')">
+          Aus Datei laden …
+        </button>
+      </div>
     </div>
   } @else if (!store.error()) {
     <p class="row hint">Regeln werden geladen …</p>

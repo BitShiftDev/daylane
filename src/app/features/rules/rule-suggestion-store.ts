@@ -1,0 +1,63 @@
+import { Service, computed, inject, linkedSignal, resource } from "@angular/core";
+
+import { SessionStore } from "../account/session-store";
+import { MailStore } from "../mail/mail-store";
+import { SettingsStore } from "../settings/settings-store";
+import { type RuleSuggestion, RulesApi } from "./rules-api";
+import { RulesStore } from "./rules-store";
+
+/** Der eine Vorschlag für eine Regel, den Daylane gerade hat. */
+@Service()
+export class RuleSuggestionStore {
+  private readonly api = inject(RulesApi);
+  private readonly mail = inject(MailStore);
+  private readonly rules = inject(RulesStore);
+  private readonly session = inject(SessionStore);
+  private readonly settings = inject(SettingsStore);
+
+  private readonly enabled = computed(() => this.settings.settings().mail.suggestRules);
+
+  /** Fragt nach jeder Änderung an Mails und Regeln neu. */
+  private readonly loaded = resource({
+    params: () => {
+      const accountId = this.session.account()?.id;
+      return accountId && this.enabled()
+        ? { accountId, revision: this.mail.revision(), rules: this.rules.rules() }
+        : undefined;
+    },
+    loader: () => this.api.suggestion(),
+  });
+
+  /** Bleibt beim Neuladen stehen, statt zu flackern. */
+  private readonly current = linkedSignal<
+    { enabled: boolean; value: RuleSuggestion | null | undefined },
+    RuleSuggestion | null
+  >({
+    source: () => ({
+      enabled: this.enabled() && !!this.session.account(),
+      // Ein Vorschlag ist nie wichtig genug für eine Fehlermeldung.
+      value: this.loaded.hasValue()
+        ? this.loaded.value()
+        : this.loaded.error()
+          ? null
+          : undefined,
+    }),
+    computation: ({ enabled, value }, previous) =>
+      enabled ? (value === undefined ? (previous?.value ?? null) : value) : null,
+  });
+  readonly suggestion = this.current.asReadonly();
+
+  /** Für diesen Absender kommt nie wieder ein Vorschlag. */
+  async decline(suggestion: RuleSuggestion): Promise<void> {
+    this.current.set(null);
+    try {
+      await this.api.declineSuggestion(suggestion.address);
+    } finally {
+      this.loaded.reload();
+    }
+  }
+
+  turnOff(): void {
+    this.settings.update("mail", { suggestRules: false });
+  }
+}

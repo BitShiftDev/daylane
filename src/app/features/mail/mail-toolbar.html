@@ -58,7 +58,9 @@
           <div ngMenuItem [value]="entry.id" [searchTerm]="entry.label">
             <dl-icon [name]="entry.icon" [size]="16" />
             <span class="label">{{ entry.label }}</span>
-            <kbd aria-hidden="true">{{ keyLabel(entry.key) }}</kbd>
+            @if (entry.key; as key) {
+              <kbd aria-hidden="true">{{ keyLabel(key) }}</kbd>
+            }
           </div>
         }
       }

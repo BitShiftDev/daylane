@@ -88,6 +88,8 @@ Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
   Vorschau, Aufräumen und Verlauf funktionieren; neue Mails kommen in der Demo
   keine an. Bei einigen Mails gilt der Text als noch nicht geladen, damit
   „Texte laden und prüfen“ etwas zu tun hat. Eine schon sortierte liegt in „Projekte“.
+- Verschiebt man „Rechnung Dezember“ nach „Projekte“, schlägt die Demo eine
+  Regel vor; zwei frühere Rechnungen gelten schon als dorthin verschoben.
 - Eingeplante Mails gelten in der Demo bis zum Neuladen. Viele Zettel neben
   vielen Terminen zeigt `?demo=voller-tag`.
 
@@ -124,7 +126,8 @@ Ablehnung, Serien) und Mail-Aktionen (`mail_ops_tests.rs`: lokal zuerst,
 Ersetzen, Abgleich während einer Änderung, neue ID beim Verschieben,
 offline, Ablehnung, Verwerfen) und Mail-Regeln (`rules.rs`: Bedingungen,
 Reihenfolge; `rules_tests.rs`: was als neu gilt, Abbruch, `410`, fehlender
-Ordner, Protokoll, „Rückgängig“, vorhandene Mails, Mailtext, Wartezeit) und Kontakte (`contacts_tests.rs`: Ordner,
+Ordner, Protokoll, „Rückgängig“, vorhandene Mails, Mailtext, Wartezeit;
+`rule_habits.rs`: Vorschläge; `rule_file.rs`: Sichern und Laden) und Kontakte (`contacts_tests.rs`: Ordner,
 geleerte Felder, Duplikate, Abbruch, `410`, `429`, verschobener Kontakt;
 `contact_ops_tests.rs`: lokal zuerst, Zusammenfassen, verlorene Antwort beim
 Anlegen, Abgleich während einer Änderung, offline, Ablehnung, Verwerfen) und

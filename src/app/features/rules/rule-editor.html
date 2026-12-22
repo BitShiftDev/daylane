@@ -9,6 +9,17 @@
         [group]="draft().conditions"
         (groupChange)="patch({ conditions: $event })"
       />
+      @if (openOffers().length > 0) {
+        <div class="offers" role="group" aria-labelledby="rule-offers">
+          <span id="rule-offers" class="hint">Aus dieser Mail:</span>
+          @for (offer of openOffers(); track offer.label) {
+            <button type="button" class="quiet" (click)="take(offer)">
+              <dl-icon name="plus" [size]="14" />
+              {{ offer.label }}
+            </button>
+          }
+        </div>
+      }
     </div>
   </div>
 

@@ -4,13 +4,14 @@ import { CommandError, describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
 import { SessionStore } from "../account/session-store";
 import { ComposeStore } from "./compose-store";
+import { RuleSuggestionNote } from "../rules/rule-suggestion-note";
 import { MailActionsStore } from "./mail-actions-store";
 import { MailStore } from "./mail-store";
 
-/** Meldungen über den Mails: Fehler beim Abruf, bei Aktionen und beim Öffnen eines Entwurfs. */
+/** Meldungen über den Mails: Fehler beim Abruf, bei Aktionen und beim Öffnen eines Entwurfs, dazu Vorschläge für Regeln. */
 @Component({
   selector: "app-mail-notices",
-  imports: [Icon],
+  imports: [Icon, RuleSuggestionNote],
   template: `
     @if (store.error(); as error) {
       <div class="notice error" role="alert">
@@ -39,6 +40,7 @@ import { MailStore } from "./mail-store";
         </button>
       </div>
     }
+    <app-rule-suggestion-note />
   `,
   styles: `
     .notice {

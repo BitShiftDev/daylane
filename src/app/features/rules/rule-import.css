@@ -1,0 +1,148 @@
+:host {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem;
+}
+
+h3,
+p {
+  margin: 0;
+}
+
+h3 {
+  justify-self: start;
+  font-size: 1.05rem;
+}
+
+h3:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+p {
+  line-height: 1.45;
+}
+
+.file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+}
+
+.file span {
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  list-style: none;
+}
+
+li {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.7rem 0.9rem;
+}
+
+li + li {
+  border-top: 1px solid var(--line);
+}
+
+.rule {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+}
+
+.rule input {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin: 0.2rem 0 0;
+  accent-color: var(--accent);
+}
+
+.text {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.name {
+  font-weight: 600;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 0.92em;
+  line-height: 1.45;
+}
+
+.problem {
+  color: var(--error-fg);
+  font-size: 0.92em;
+}
+
+.folder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  margin-left: 1.7rem;
+}
+
+.folder span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+select {
+  flex: 1 1 12rem;
+  min-width: 0;
+  max-width: 20rem;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+}
+
+:is(select, input):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+[aria-invalid="true"] {
+  border-color: var(--error-fg);
+}
+
+.error {
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+  background: var(--error-bg);
+  color: var(--error-fg);
+}
+
+.buttons {
+  display: flex;
+  gap: 0.5rem;
+}
+
+:host-context([data-layout="lane"]) :is(select, button) {
+  min-height: 2.75rem;
+  border-radius: 10px;
+}
+
+:host-context([data-layout="lane"]) .buttons button {
+  font-weight: 600;
+}

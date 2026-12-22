@@ -3,7 +3,7 @@ import { Service, computed, inject, linkedSignal, resource, signal } from "@angu
 import { CommandError, toCommandError } from "../../shared/command-error";
 import { SessionStore } from "../account/session-store";
 import { resourceError } from "../mail/mail-store";
-import { MailRule, RuleDefinition, RulesApi } from "./rules-api";
+import { MailRule, RuleDefinition, RuleToLoad, RulesApi } from "./rules-api";
 
 /** Die Mail-Regeln des Kontos in ihrer Reihenfolge. */
 @Service()
@@ -38,6 +38,14 @@ export class RulesStore {
     // Erst mit der neuen Liste zurück, damit der Fokus auf ihre Zeile kann.
     await this.refresh();
     return saved;
+  }
+
+  /** Lädt Regeln aus einer Sicherung dazu und gibt ihre Zahl zurück; ein Fehler geht an den Aufrufer. */
+  async import(rules: readonly RuleToLoad[]): Promise<number> {
+    await this.queue;
+    const count = await this.api.importRules(rules);
+    await this.refresh();
+    return count;
   }
 
   delete(id: string): Promise<void> {

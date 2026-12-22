@@ -132,12 +132,14 @@ export class RuleTidy {
 
   readonly rules = input.required<readonly MailRule[]>();
   readonly folders = input.required<readonly FolderSummary[]>();
+  /** Regel, die am Anfang gewählt ist; `null`: alle aktiven. */
+  readonly initialRule = input<string | null>(null);
   readonly closed = output<void>();
 
   private readonly title = viewChild.required<ElementRef<HTMLElement>>("title");
 
   /** `null`: alle aktiven Regeln. */
-  protected readonly ruleId = signal<string | null>(null);
+  protected readonly ruleId = linkedSignal(() => this.initialRule());
   /** Regeln, die gerade etwas tun könnten; auch pausierte lassen sich einzeln anwenden. */
   protected readonly usable = computed(() => this.rules().filter((r) => r.definition && !r.problem));
 

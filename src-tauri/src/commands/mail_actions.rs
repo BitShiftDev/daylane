@@ -9,8 +9,9 @@ use super::calendar::spawn_pending_changes;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::auth;
 use crate::db;
-use crate::model::{MailAction, MailOp, PendingChange};
+use crate::model::{MailAction, MailOp, Message, PendingChange};
 use crate::sync::mail_ops::{self, ActionError};
+use crate::sync::rule_habits;
 
 /// Ereignis, wenn sich eigene Änderungen an Mails verändert haben
 /// (angenommen, verschoben, abgelehnt).
@@ -64,8 +65,27 @@ pub async fn apply_mail_action(
     .await?;
     if changed > 0 {
         spawn_pending_changes(app);
+        if state.suggests_rules()
+            && let Err(e) = remember_filing(&state, account_id, &messages, &action).await
+        {
+            // Die Aktion selbst ist ausgeführt; nur der Vorschlag fehlt dann.
+            eprintln!("Daylane: Weggeräumte Mail nicht gemerkt: {e}");
+        }
     }
     Ok(changed)
+}
+
+async fn remember_filing(
+    state: &AppState,
+    account_id: &str,
+    messages: &[Message],
+    action: &MailAction,
+) -> sqlx::Result<()> {
+    let own_address = db::current_account(&state.db)
+        .await?
+        .map(|a| a.email)
+        .unwrap_or_default();
+    rule_habits::remember(&state.db, account_id, &own_address, messages, action).await
 }
 
 #[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]

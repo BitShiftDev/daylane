@@ -218,6 +218,10 @@ details .hint {
   margin: 0 0 0.6rem;
 }
 
+.backup {
+  margin-bottom: 0.8rem;
+}
+
 .buttons {
   display: flex;
   gap: 0.5rem;

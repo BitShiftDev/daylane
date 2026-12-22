@@ -14,9 +14,12 @@ import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
 import { StepFocus } from "../../shared/step-focus";
 import { MailStore } from "../mail/mail-store";
+import { SettingsStore } from "../settings/settings-store";
+import { RuleBackup } from "./rule-backup";
 import { RuleDraft, newDraft, toDraft } from "./rule-draft";
 import { RuleEditor } from "./rule-editor";
 import { RuleHistory } from "./rule-history";
+import { RuleImport, ruleCount } from "./rule-import";
 import { RuleJobCard } from "./rule-job-card";
 import { describeThen, describeWhen } from "./rule-text";
 import { RuleTidy } from "./rule-tidy";
@@ -31,20 +34,21 @@ const EMPTY_HINT =
   "Was inzwischen ankam, holen sie beim nächsten Start nach.";
 
 /** Was statt der Liste zu sehen ist. */
-type Panel = "tidy" | "history";
+type Panel = "tidy" | "history" | "import";
 
 /**
  * Die Mail-Regeln in den Einstellungen: Liste mit Reihenfolge und Pause, dazu
- * der Editor, der Verlauf und das Aufräumen vorhandener Mails.
+ * der Editor, der Verlauf, das Aufräumen vorhandener Mails, Sichern und Laden.
  */
 @Component({
   selector: "app-rules-section",
-  imports: [Icon, RuleEditor, RuleHistory, RuleJobCard, RuleTidy, StepFocus],
+  imports: [Icon, RuleBackup, RuleEditor, RuleHistory, RuleImport, RuleJobCard, RuleTidy, StepFocus],
   templateUrl: "./rules-section.html",
   styleUrl: "./rules-section.css",
 })
 export class RulesSection {
   protected readonly store = inject(RulesStore);
+  protected readonly settings = inject(SettingsStore);
   private readonly mail = inject(MailStore);
   private readonly document = inject(DOCUMENT);
   private readonly injector = inject(Injector);
@@ -66,7 +70,7 @@ export class RulesSection {
   protected readonly panel = signal<Panel | null>(null);
   /** Regel, vor deren Löschen gerade nachgefragt wird. */
   protected readonly deleting = signal<string | null>(null);
-  /** Neuer Platz einer Regel, für Screenreader. */
+  /** Neuer Platz einer Regel oder Zahl der geladenen, für Screenreader. */
   protected readonly announcement = signal("");
 
   constructor() {
@@ -105,6 +109,17 @@ export class RulesSection {
     const panel = this.panel();
     this.panel.set(null);
     this.afterRender(() => this.document.getElementById(`rules-${panel}`)?.focus());
+  }
+
+  protected imported(count: number | null): void {
+    this.closePanel();
+    if (count !== null) {
+      this.announcement.set(`${ruleCount(count)} geladen.`);
+    }
+  }
+
+  protected setSuggestRules(suggestRules: boolean): void {
+    this.settings.update("mail", { suggestRules });
   }
 
   protected move(rule: MailRule, offset: number): void {

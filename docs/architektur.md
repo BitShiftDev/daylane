@@ -48,6 +48,7 @@ flowchart LR
 | Graph-Client | `src-tauri/src/graph/` | HTTP-Aufrufe an Graph, Parser, Wiederholung bei `429`/Offline |
 | Abgleich | `src-tauri/src/sync/` | Delta-Abgleich von Mails, Kalendern, Kontakten; Outbox für eigene Änderungen; wendet Mail-Regeln auf neue Mails an |
 | Mail-Regeln | `src-tauri/src/rules.rs` | Bedingungen und Aktionen, reine Auswertung ohne Datenbank und Netz |
+| Regeln als Datei | `src-tauri/src/rule_file.rs` | Format zum Sichern und Laden, Ordner als Pfad |
 | Absender | `src-tauri/src/senders.rs` | Mensch oder automatisch, anhand der Adresse; für „Angekommen“ und Mail-Regeln |
 | Datenbank | `src-tauri/src/db/`, `src-tauri/migrations/` | SQLCipher (verschlüsseltes SQLite) mit WAL, Volltextindex (FTS5), Migrationen beim Start |
 | Benachrichtigungen | `src-tauri/src/notify/` | Neue Mails und Terminerinnerungen über D-Bus |

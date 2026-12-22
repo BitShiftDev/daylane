@@ -4,7 +4,8 @@
 //! Anders als die Datenbank überlebt die Datei das Abmelden. Die Oberfläche
 //! liest und schreibt sie über die Kommandos in `commands/settings.rs`; der
 //! Rust-Kern liest daraus, was er selbst braucht (Abstand der Abrufe,
-//! Benachrichtigungen, Weiterlaufen bei geschlossenem Fenster).
+//! Benachrichtigungen, Weiterlaufen bei geschlossenem Fenster, Vorschläge für
+//! Regeln).
 //!
 //! Fehlende Felder bekommen ihre Vorgabe, unbekannte werden ignoriert, und
 //! unsinnige Werte rückt `normalize` zurecht. Ist die Datei gar nicht lesbar,
@@ -102,6 +103,8 @@ pub struct MailSettings {
     pub threaded: bool,
     /// Eine ungelesene Mail beim Öffnen als gelesen markieren.
     pub mark_read_on_open: bool,
+    /// Regeln vorschlagen, wenn jemand Mails immer wieder gleich wegräumt.
+    pub suggest_rules: bool,
 }
 
 impl Default for MailSettings {
@@ -109,6 +112,7 @@ impl Default for MailSettings {
         Self {
             threaded: true,
             mark_read_on_open: true,
+            suggest_rules: true,
         }
     }
 }
@@ -368,6 +372,7 @@ mod tests {
         assert_eq!(loaded.problem, None);
         assert!(!loaded.settings.mail.threaded);
         assert!(loaded.settings.mail.mark_read_on_open);
+        assert!(loaded.settings.mail.suggest_rules);
         assert_eq!(loaded.settings.calendar.view, CalendarView::Month);
         assert_eq!(loaded.settings.general.layout, Layout::Lane);
         assert!(!loaded.settings.general.intro_seen);

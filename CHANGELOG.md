@@ -20,6 +20,12 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
   Kontakten“ und „Mensch oder automatisch“, Kategorien vergeben und Regeln, die
   erst nach einigen Tagen greifen, etwa gelesene Newsletter nach 7 Tagen
   archivieren
+- Regel aus einer Mail: „Regel aus dieser Mail“ öffnet den Editor mit
+  ausgefülltem Absender und passendem Ordner; Domain, Betreff und Anhang kommen
+  mit einem Klick dazu
+- Vorschläge für Regeln, wenn man Mails eines Absenders mehrmals gleich
+  wegräumt; sie entstehen nur auf dem Gerät und lassen sich abschalten
+- Mail-Regeln als Datei sichern und laden, auch direkt vor dem Abmelden
 - Kategorien stehen in den Maillisten und in der offenen Mail
 - Neue Oberfläche „Zeitspur“, ab jetzt die Vorgabe: Kopfzeile mit Datum
   und Bereichen, neue Farben und Schrift
