@@ -1,0 +1,127 @@
+:host {
+  display: block;
+  margin-bottom: 1rem;
+}
+
+h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.13rem;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.slot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  width: 100%;
+  min-height: 3.4rem;
+  margin-top: 0.35rem;
+  padding: 0.35rem 0.8rem;
+  border: 1px solid transparent;
+  background: var(--bg);
+  text-align: start;
+  line-height: 1.25;
+}
+
+.slot:hover {
+  border-color: var(--accent);
+}
+
+.slot span {
+  min-width: 0;
+}
+
+.slot b,
+.slot small {
+  display: block;
+}
+
+.slot small {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+kbd {
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+}
+
+.planned {
+  margin: 0;
+  font-weight: 600;
+}
+
+.back {
+  width: 100%;
+  min-height: 2.75rem;
+  margin-top: 0.5rem;
+  font-weight: 600;
+}
+
+.sub {
+  margin: 0.9rem 0 0;
+  color: var(--muted);
+}
+
+.none {
+  margin: 0;
+  padding: 0.4rem 0;
+  color: var(--muted);
+}
+
+summary {
+  min-height: 2.4rem;
+  margin-top: 0.35rem;
+  padding: 0.5rem 0.2rem 0;
+  border-radius: 6px;
+  color: var(--muted);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+form {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 0.4rem;
+  padding-top: 0.3rem;
+}
+
+input {
+  min-width: 0;
+  height: 2.75rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+}
+
+form button,
+form p {
+  grid-column: 1 / -1;
+}
+
+form button {
+  min-height: 2.75rem;
+  font-weight: 600;
+}
+
+form p {
+  margin: 0;
+  color: var(--error-fg);
+}

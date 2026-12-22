@@ -1,0 +1,84 @@
+:host {
+  position: absolute;
+  inset: auto 0 0.4rem;
+  height: var(--slips-height);
+  --slip-line: light-dark(#35245c, #8f7cc4);
+}
+
+.slip {
+  position: absolute;
+  top: calc(var(--row) * var(--slip-step));
+  z-index: 2;
+  height: calc(var(--slip-step) - 0.3rem);
+  max-width: 16rem;
+  padding-right: 0.4rem;
+}
+
+.slip button {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0.2rem 0.6rem;
+  overflow: hidden;
+  border: 1.5px solid var(--slip-line);
+  border-radius: 3px 8px 8px;
+  background: light-dark(#ffffff, #2b2439);
+  color: var(--text);
+  font-size: 0.87rem;
+  line-height: 1.3;
+  text-align: start;
+}
+
+.slip button:hover {
+  background: var(--selected-bg);
+}
+
+.slip b,
+.slip span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:host(.tight) .slip button {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  padding-block: 0;
+}
+
+:host(.tight) .slip b {
+  flex: none;
+  max-width: 60%;
+}
+
+:host(.compact) .slip {
+  width: 1.9rem;
+  padding-right: 0.15rem;
+}
+
+:host(.compact) .slip button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+/* Verbindet den Zettel mit seiner Uhrzeit, auch wenn er zur Seite rücken musste. */
+.stem {
+  position: absolute;
+  top: -0.5rem;
+  z-index: 1;
+  width: 2px;
+  height: calc(var(--row) * var(--slip-step) + 0.6rem);
+  background: var(--slip-line);
+}
+
+/* Die Zeit ist da oder schon vorbei. */
+.stem.due {
+  background: var(--now);
+}
+
+.slip.due button {
+  border-color: var(--now);
+}

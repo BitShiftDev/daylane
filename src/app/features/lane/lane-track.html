@@ -21,7 +21,13 @@
   class="track"
   [class.creatable]="canCreate()"
   [style.--rows]="day().rows"
+  [class.tight]="tight()"
   [style.--hours]="hours().length"
+  [style.--slip-rows]="slipRows()"
+  (dragenter)="mailOver($event)"
+  (dragover)="mailOver($event)"
+  (dragleave)="mailLeft($event)"
+  (drop)="dropMail($event)"
   (pointerdown)="startDrag($event)"
   (pointermove)="moveDrag($event)"
   (pointerup)="endDrag($event)"
@@ -71,7 +77,18 @@
         <span>{{ ghost.label }}</span>
       </div>
     }
+    @if (dropGhost(); as ghost) {
+      <div class="ghost" [style.left.%]="ghost.left" [style.width.rem]="4"><span>{{ ghost.label }}</span></div>
+    }
   </div>
+  @if (placedSlips().length > 0) {
+    <app-lane-slips
+      [slips]="placedSlips()"
+      [compact]="compact()"
+      [tight]="tight()"
+      (picked)="mailPicked.emit($event)"
+    />
+  }
   @if (nowAt(); as at) {
     <div class="now" [style.left.%]="at">
       @if (!compact()) {

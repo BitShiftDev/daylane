@@ -15,6 +15,10 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 - „Angekommen“ in der neuen Oberfläche: unerledigte Mails, getrennt nach
   Menschen und automatischen Absendern, unter dem heutigen Tag; mit
   „Erledigt“, „Rückgängig“, Mehrfachauswahl und „Senden und erledigen“
+- Mails einplanen in der neuen Oberfläche: Beim Lesen stehen freie Lücken aus
+  dem Kalender bereit; ein Klick, eine Zifferntaste oder Ziehen auf die
+  Zeitspur gibt der Mail einen Platz im Tag. „Freie Zeiten einfügen“ schreibt
+  zwei Vorschläge in die Antwort
 - Tastenkürzel nach Outlook im Web (mit Strg-Varianten aus Outlook für
   Windows) für Mail, Kalender, Kontakte und den Wechsel der Bereiche;
   Übersicht mit `?` oder über das Tastatur-Symbol in der Leiste

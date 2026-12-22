@@ -27,6 +27,7 @@ für Microsoft 365; Daylane ändert daran nichts.
 | Personenvorschläge (optional) | Namen und Adressen häufiger Kontakte aus `/me/people` | Kontakte des Benutzers | Microsoft Graph, nur mit Schalter `people` | Adressvorschläge; werden nicht gespeichert |
 | Zugangsdaten | Refresh-Token, Access-Token | Benutzer | Entra ID | Zugriff auf Graph |
 | Sortierung von Absendern | Mailadressen, die der Benutzer selbst zu „Von Menschen“ oder „Automatisch“ sortiert hat (nur neue Oberfläche) | Korrespondenten | Benutzer | Mails gruppieren; bleibt lokal |
+| Eingeplante Mails | Verweis auf die Mail und Uhrzeit (nur neue Oberfläche) | Benutzer | Benutzer | Mail auf der Zeitspur zeigen; die Uhrzeit bleibt lokal, beim Anbieter wird die Mail gekennzeichnet |
 | Einstellungen | Design, Abrufabstand, ausgeblendete Kalender | Benutzer | Benutzer | Bedienung |
 
 Besondere Kategorien (Art. 9 DSGVO) können in Mails und Terminen enthalten
@@ -54,7 +55,7 @@ Alle Daten bleiben auf dem Rechner des Benutzers, im Profil des Benutzers:
 
 | Daten | Ort | Schutz |
 | --- | --- | --- |
-| Lokale Kopie (Mails, Termine, Kontakte, Outbox, Suchindex, Sortierung von Absendern) | `~/.local/share/io.github.BitShiftDev.daylane/daylane.sqlite` | Mit SQLCipher verschlüsselt (AES-256, Schlüssel im Schlüsselbund), auch WAL- und temporäre Dateien; Ordnerrechte `0700` |
+| Lokale Kopie (Mails, Termine, Kontakte, Outbox, Suchindex, Sortierung von Absendern, eingeplante Mails) | `~/.local/share/io.github.BitShiftDev.daylane/daylane.sqlite` | Mit SQLCipher verschlüsselt (AES-256, Schlüssel im Schlüsselbund), auch WAL- und temporäre Dateien; Ordnerrechte `0700` |
 | Refresh-Token und Schlüssel der Datenbank | Schlüsselbund (Secret Service) | verschlüsselt durch den Schlüsselbund, entsperrt mit der Anmeldung am Rechner |
 | Access-Token | nur im Arbeitsspeicher | endet mit dem Prozess |
 | Gespeicherte Anhänge | Download-Ordner | wie andere Dateien des Benutzers, nicht von Daylane verschlüsselt |

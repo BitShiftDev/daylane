@@ -42,6 +42,15 @@ export interface LaneDay {
   rows: number;
 }
 
+/** Eine eingeplante Mail auf der Spur; `id` ist die Mail-ID. */
+export interface LaneSlip {
+  id: string;
+  /** Minuten seit Mitternacht. */
+  minute: number;
+  from: string;
+  subject: string;
+}
+
 /** Gezeigter Ausschnitt des Tags in vollen Stunden, `to` ausschließlich. */
 export interface HourWindow {
   from: number;
@@ -167,14 +176,38 @@ function stackGroup(group: PlacedEvent[], nextStart: number): void {
 }
 
 /**
+ * Verteilt Zettel unter den Terminen auf Reihen. Jeder braucht `span` Minuten
+ * Breite; am rechten Rand rückt er dafür nach links. `left` ist seine linke
+ * Kante in Minuten.
+ */
+export function placeSlips(
+  slips: readonly LaneSlip[],
+  window: HourWindow,
+  span: number,
+): (LaneSlip & { left: number; row: number })[] {
+  const rowEnds: number[] = [];
+  return [...slips]
+    .sort((a, b) => a.minute - b.minute)
+    .map((slip) => {
+      const left = Math.max(window.from * 60, Math.min(slip.minute, window.to * 60 - span));
+      const free = rowEnds.findIndex((end) => end <= left);
+      const row = free === -1 ? rowEnds.length : free;
+      rowEnds[row] = left + span;
+      return { ...slip, left, row };
+    });
+}
+
+/**
  * Ausschnitt für alle `days` zusammen: ab der eingestellten Stunde bis 19 Uhr,
- * erweitert um frühere und spätere Termine und um `now`. Was nur über
+ * erweitert um frühere und spätere Termine, eingeplante Mails (`slips`) und um
+ * `now`. Was nur über
  * Mitternacht hinweg läuft, erweitert ihn nicht bis Mitternacht.
  */
 export function hourWindow(
   days: readonly LaneDay[],
   dayStartMinutes: number,
   now: number | null,
+  slips: readonly LaneSlip[] = [],
 ): HourWindow {
   const from = Math.min(Math.floor(dayStartMinutes / 60), EVENING_HOUR - 1);
   const points = days.flatMap((day) =>
@@ -186,6 +219,9 @@ export function hourWindow(
       ...(e.continuesAfter ? [Math.min(DAY_MINUTES, e.start + 60)] : []),
     ]),
   );
+  for (const { minute } of slips) {
+    points.push(minute, Math.min(DAY_MINUTES, minute + STEP_MINUTES));
+  }
   if (now !== null) {
     points.push(now, Math.min(DAY_MINUTES, now + STEP_MINUTES));
   }

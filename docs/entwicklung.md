@@ -77,6 +77,8 @@ Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
 - „Angekommen“ sieht man mit der Oberfläche „Zeitspur (Vorschau)“ aus den
   Einstellungen. „Angebot Teamausflug“ ist älter als sieben Tage und steht
   deshalb nur im Posteingang.
+- Eingeplante Mails gelten in der Demo bis zum Neuladen. Viele Zettel neben
+  vielen Terminen zeigt `?demo=voller-tag`.
 
 Weitere Zustände über den Parameter `demo`:
 

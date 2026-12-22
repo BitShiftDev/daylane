@@ -18,6 +18,7 @@ mod contacts;
 pub mod crypt;
 mod outbox;
 mod pending;
+mod plans;
 mod recipients;
 pub use arrived::*;
 pub use calendar::*;
@@ -25,6 +26,7 @@ pub use contacts::*;
 pub use crypt::DbKey;
 pub use outbox::*;
 pub use pending::*;
+pub use plans::*;
 pub use recipients::*;
 
 pub type Db = SqlitePool;

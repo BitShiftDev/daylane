@@ -104,6 +104,12 @@
       <dl-icon name="attachment" [size]="16" />
       Datei anhängen
     </button>
+    @if (freeTimes(); as text) {
+      <button type="button" class="quiet" [title]="text" (click)="insertFreeTimes(text)">
+        <dl-icon name="clock" [size]="16" />
+        Freie Zeiten einfügen
+      </button>
+    }
     <span class="muted save-state" role="status">{{ saveLabel() }}</span>
     <button type="button" class="quiet discard" (click)="discard()">
       <dl-icon name="trash" [size]="16" />

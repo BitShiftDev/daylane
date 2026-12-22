@@ -217,6 +217,12 @@ export class DemoBackend {
       case "set_done_folder":
         this.arrived.doneFolderId = args["folderId"] as string;
         return null;
+      case "mail_plans":
+        return this.actions.plans();
+      case "plan_mail":
+        return this.actions.plan(args["messageId"] as string, args["start"] as string);
+      case "unplan_mail":
+        return this.actions.unplan(args["messageId"] as string);
       case "sync_contacts":
         return this.contacts.sync();
       case "contact_folders":

@@ -7,6 +7,7 @@ import {
   hourWindow,
   layoutDay,
   percentAt,
+  placeSlips,
   shiftDays,
   snapRange,
   startOfWeek,
@@ -168,5 +169,25 @@ describe("Hilfen", () => {
   it("schreibt Uhrzeiten zweistellig", () => {
     expect(clockLabel(555)).toBe("09:15");
     expect(clockLabel(1440)).toBe("24:00");
+  });
+});
+
+describe("placeSlips", () => {
+  const slip = (id: string, hour: number) => ({ id, minute: hour * 60, from: "Ben", subject: "Plan" });
+  const place = (...slips: ReturnType<typeof slip>[]) =>
+    placeSlips(slips, { from: 7, to: 19 }, 120).map((s) => [s.id, s.left / 60, s.row]);
+
+  it("stapelt, was sich überdeckt, und rückt am Rand nach links", () => {
+    expect(place(slip("c", 18.5), slip("b", 10.5), slip("a", 10), slip("d", 12))).toEqual([
+      ["a", 10, 0],
+      ["b", 10.5, 1],
+      ["d", 12, 0],
+      ["c", 17, 0],
+    ]);
+  });
+
+  it("erweitert den Ausschnitt um eingeplante Mails", () => {
+    const day = layoutDay(DAY, []);
+    expect(hourWindow([day], 7 * 60, null, [slip("a", 20.25)])).toEqual({ from: 7, to: 21 });
   });
 });

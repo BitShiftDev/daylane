@@ -1,5 +1,8 @@
 @defer {
-  <app-lane-today />
+  <app-lane-today
+    (mailPicked)="store.openPlanned($event)"
+    (mailDropped)="store.plan($event.messageId, $event.start)"
+  />
 } @placeholder {
   <div class="today-loading"></div>
 }
@@ -108,6 +111,7 @@
             <app-compose-form
               [draft]="draft"
               [offerDone]="draft.kind !== 'forward'"
+              [freeTimes]="draft.kind === 'forward' ? null : slots.offer()"
               (sent)="replySent($event.done)"
               (closed)="compose.close()"
             />
@@ -116,6 +120,13 @@
       </article>
       @if (opened().length > 0) {
         <aside aria-label="Aktionen zur geöffneten Mail">
+          @for (entry of opened(); track entry.latest.id) {
+            <app-plan-panel
+              [messageId]="entry.latest.id"
+              (picked)="store.plan(entry.latest.id, $event)"
+              (unplanned)="store.unplan(entry.latest.id)"
+            />
+          }
           <app-lane-mail-actions
             [entries]="opened()"
             [folders]="folderList()"

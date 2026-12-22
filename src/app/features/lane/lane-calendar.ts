@@ -25,6 +25,7 @@ import { timeZoneLabel } from "../calendar/calendar-format";
 import { nextFullHour } from "../calendar/event-form-model";
 import { MiniMonth } from "../calendar/mini-month";
 import { SettingsStore } from "../settings/settings-store";
+import { NotificationRouter } from "../workspace/notification-router";
 import {
   dayKey,
   hourWindow,
@@ -37,6 +38,7 @@ import {
 } from "./lane-layout";
 import { dayTitle, weekTitle } from "./lane-title";
 import { LaneTrack } from "./lane-track";
+import { PlanStore } from "./plan-store";
 
 function hint(label: string, id: ShortcutId) {
   return { title: withShortcut(label, id), keys: ariaShortcuts(id) };
@@ -73,6 +75,8 @@ const FULL_DATE = new Intl.DateTimeFormat("de-DE", { dateStyle: "full" });
 })
 export class LaneCalendar implements OnInit {
   protected readonly store = inject(CalendarStore);
+  protected readonly plans = inject(PlanStore);
+  private readonly router = inject(NotificationRouter);
   private readonly settings = inject(SettingsStore).settings;
   private readonly clock = inject(Clock);
   private readonly document = inject(DOCUMENT);
@@ -133,6 +137,7 @@ export class LaneCalendar implements OnInit {
       isPast: layout.key < today,
       now: layout.key === today ? this.now() : null,
       weekday: WEEKDAY.format(layout.date),
+      slips: this.plans.onDay(layout.key),
       label: `${FULL_DATE.format(layout.date)}${layout.key === today ? ", heute" : ""}`,
     }));
   });
@@ -143,6 +148,7 @@ export class LaneCalendar implements OnInit {
       this.layouts(),
       this.settings().calendar.dayStartMinutes,
       showsToday ? this.now() : null,
+      this.days().flatMap((day) => day.slips),
     );
   });
 
@@ -256,6 +262,14 @@ export class LaneCalendar implements OnInit {
     this.opener = this.eventElement(eventId);
     this.store.closeEditor();
     this.store.select(eventId);
+  }
+
+  /** Öffnet eine eingeplante Mail im Bereich Mail. */
+  protected openMail(messageId: string): void {
+    const plan = this.plans.active().get(messageId);
+    if (plan) {
+      this.router.open({ kind: "message", ...plan });
+    }
   }
 
   /** Der gelöschte Termin steht noch kurz auf der Spur; der Fokus soll nicht auf ihm landen. */
