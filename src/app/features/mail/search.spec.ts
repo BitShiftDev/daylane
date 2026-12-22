@@ -9,10 +9,10 @@ import {
   message,
   status,
 } from "../../testing/mock-commands";
-import { AccountHome } from "../account/account-home";
+import { MailShell } from "./mail-shell";
 
 async function renderShell() {
-  const result = await render(AccountHome);
+  const result = await render(MailShell);
   await screen.findByRole("navigation", { name: "Ordner" });
   await result.fixture.whenStable();
   return result;

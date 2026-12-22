@@ -7,8 +7,8 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Hinzugefügt
 
-- Vorschau der neuen Oberfläche „Zeitspur“, einschaltbar unter Einstellungen →
-  Allgemein: Kopfzeile mit Datum und Bereichen, neue Farben und Schrift
+- Neue Oberfläche „Zeitspur“, ab jetzt die Vorgabe: Kopfzeile mit Datum
+  und Bereichen, neue Farben und Schrift
 - Zeitspur im Kalender der neuen Oberfläche: Der Tag liegt waagerecht über die
   ganze Breite, die Woche stapelt sieben Spuren; mit Jetzt-Linie, ganztägigen
   und gleichzeitigen Terminen, Anlegen durch Aufziehen
@@ -26,7 +26,9 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 - Personen in der neuen Oberfläche: Ein Klick auf einen Namen zeigt, was offen
   ist, was kommt und was war, daneben den Kontakt zum Bearbeiten
 - Monat in der neuen Oberfläche: jeder Tag mit einer kleinen Zeitspur
-- Beide Oberflächen bleiben und lassen sich in den Einstellungen umschalten
+- Die klassische Oberfläche bleibt und lässt sich unter Einstellungen →
+  Allgemein wählen
+- Kurze Einführung beim ersten Öffnen der Zeitspur
 - Tastenkürzel nach Outlook im Web (mit Strg-Varianten aus Outlook für
   Windows) für Mail, Kalender, Kontakte und den Wechsel der Bereiche;
   Übersicht mit `?` oder über das Tastatur-Symbol in der Leiste
@@ -46,6 +48,10 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Geändert
 
+- Ohne eigene Wahl startet Daylane mit der Zeitspur, auch nach einem Update
+- Anmeldung und Einstellungen in den Farben und Maßen der Zeitspur
+- Zeitspur für Screenreader mit Hauptbereich und Überschrift; mehr Kontrast im
+  Monat
 - Rückfragen bekommen den Fokus, Abbrechen gibt ihn an den Auslöser zurück
 - Nach Archivieren, Löschen, Verschieben und dem Schließen eines Formulars
   bleibt der Fokus in der Liste statt auf der Seite verloren zu gehen

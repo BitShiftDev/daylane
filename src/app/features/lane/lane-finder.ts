@@ -57,7 +57,7 @@ interface Found {
 }
 
 /**
- * Das eine Suchfeld der neuen Oberfläche: findet Mails, Ordner, Personen und
+ * Das eine Suchfeld der Zeitspur: findet Mails, Ordner, Personen und
  * Befehle. Ohne Eingabe zeigt es Befehle und alle Ordner. Pfeiltasten wählen,
  * Enter öffnet, Esc schließt.
  */

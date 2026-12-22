@@ -312,7 +312,8 @@ nach; der Kontakt landet beim Anbieter in „Gelöschte Elemente“.
 
 ## Einstellungen
 
-Das unterste Symbol der Leiste links öffnet die Einstellungen. Jede Änderung
+Das Regler-Symbol öffnet die Einstellungen: in der Zeitspur oben rechts, in der
+klassischen Oberfläche in der Leiste links. Jede Änderung
 wirkt sofort; gespeichert wird in
 `~/.config/io.github.BitShiftDev.daylane/settings.json` neben `config.json`,
 damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
@@ -320,14 +321,15 @@ damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
 | Abschnitt | Was sich einstellen lässt |
 | --- | --- |
 | Konto | Angemeldetes Konto, Abmelden (mit Rückfrage); zeigt Client-ID, Tenant, Vorschläge vom Anbieter und die Pfade der beiden Dateien |
-| Allgemein | Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte), Design (wie im System, hell, dunkel), Oberfläche (klassisch oder Zeitspur als Vorschau) |
+| Allgemein | Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte), Design (wie im System, hell, dunkel), Oberfläche (Zeitspur oder klassisch) |
 | Mail | Nach Konversationen gruppieren, ungelesene Mails beim Öffnen als gelesen markieren |
 | Kalender | Erster Tag der Woche, ab wann Tag und Woche gezeigt werden, Erinnerung neuer Termine und ganztägiger Termine |
 | Benachrichtigungen | Neue Mails, Erinnerungen an Termine |
 | Hintergrund | Abstand der Abrufe (eine Minute bis eine Stunde), bei geschlossenem Fenster weiterlaufen, Daylane beenden |
 
 Daneben stehen in der Datei, was die Oberfläche sich merkt: zuletzt
-genutzter Bereich, Ansicht des Kalenders und ausgeblendete Kalender.
+genutzter Bereich, Ansicht des Kalenders, ausgeblendete Kalender und ob die
+Einführung weggeklickt ist.
 
 - Fehlende Felder bekommen ihre Vorgabe, unbekannte werden ignoriert, Werte
   außerhalb ihres Bereichs rückt der Kern zurecht (etwa Abrufe höchstens
@@ -342,15 +344,20 @@ genutzter Bereich, Ansicht des Kalenders und ausgeblendete Kalender.
 - Client-ID, Tenant und `people` bleiben in `config.json` (siehe
   [betrieb.md](betrieb.md#konfiguration)); die Seite zeigt sie nur an.
 
-### Oberfläche „Zeitspur“ (Vorschau)
+### Oberfläche „Zeitspur“
 
-Daylane hat zwei Oberflächen: die klassische und die Zeitspur. Beide bleiben,
-zeigen dieselben Daten und lassen sich unter „Allgemein“ jederzeit umschalten;
-ohne die Wahl gilt die klassische. Die Zeitspur bringt eine Kopfzeile mit
+Daylane hat zwei Oberflächen: die Zeitspur und die klassische. Beide bleiben,
+zeigen dieselben Daten und lassen sich unter „Allgemein“ jederzeit umschalten.
+Ohne eigene Wahl gilt die Zeitspur, auch nach einem Update von 0.1.0; steht in
+`settings.json` schon `"layout": "classic"`, bleibt es dabei. Die Zeitspur bringt eine Kopfzeile mit
 Datum, Bereichen und einem Suchfeld für alles statt der Leiste links, eigene
 Farben und eine eigene Schrift, im Kalender die Zeitspur für Tag, Woche und
 Monat, in der Mail „Angekommen“, Ordner und das Einplanen von Mails und statt
 der Kontakte die Personen.
+
+**Einstieg** (`lane-intro.ts`): Über „Angekommen“ steht beim ersten Mal in drei
+Sätzen, wie die Zeitspur funktioniert, mit einem Knopf zurück zur klassischen
+Oberfläche. „Verstanden“ blendet ihn dauerhaft aus (`introSeen`).
 
 **Suchfeld** (Strg+K, `lane-finder.ts`): findet Ordner, Befehle, Personen und
 Mails. Ohne Eingabe zeigt es alle Befehle und Ordner. ↑/↓ wählen, Enter öffnet,

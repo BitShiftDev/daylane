@@ -3,7 +3,7 @@ import { Signal, computed, linkedSignal, signal } from "@angular/core";
 import type { MailListEntry } from "../mail/mail-store";
 
 /**
- * Mehrfachauswahl und aktive Zeile einer Mailliste der neuen Oberfläche.
+ * Mehrfachauswahl und aktive Zeile einer Mailliste der Zeitspur.
  * `order` sind die sichtbaren Zeilen in der Reihenfolge der Tastatur; was
  * daraus verschwindet, ist auch nicht mehr ausgewählt.
  */

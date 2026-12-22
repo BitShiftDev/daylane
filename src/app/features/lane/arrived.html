@@ -94,6 +94,9 @@
       }
     </div>
   } @else if (store.entries(); as entries) {
+    @if (!settings.settings().general.introSeen) {
+      <div class="wide"><app-lane-intro /></div>
+    }
     @if (entries.length > 0) {
       @let groups = store.groups();
       <div class="wide groups">

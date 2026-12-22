@@ -10,12 +10,12 @@ import {
   outboxItem,
   status,
 } from "../../testing/mock-commands";
-import { AccountHome } from "../account/account-home";
+import { MailShell } from "./mail-shell";
 import { SUGGEST_DELAY_MS } from "./recipient-field";
 import { OUTBOX_CHANGED_EVENT } from "./outbox-store";
 
 async function renderShell() {
-  const result = await render(AccountHome);
+  const result = await render(MailShell);
   await screen.findByRole("navigation", { name: "Ordner" });
   await result.fixture.whenStable();
   return result;

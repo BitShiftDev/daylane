@@ -42,12 +42,13 @@ Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
   „Speichern“ lädt in der Demo eine kleine Textdatei herunter.
 - Die Suche findet Betreff, Absender und Vorschau; die Suche „beim Anbieter“
   antwortet nach einer kurzen Pause (mit `?demo=offline` gar nicht).
-- Der Kalender (Symbol in der Leiste links) zeigt erfundene Termine rund um
+- Der Kalender zeigt erfundene Termine rund um
   die laufende Woche, darunter eine offene Einladung („Abstimmung
   Projektplan“), eine Absage, einen privaten und einen ganztägigen Termin.
   Die Beispieldaten liegen in `src/app/demo/demo-calendar.ts`.
-- Über dem Lesebereich stehen Archivieren, Löschen, Verschieben,
-  Gelesen/Ungelesen und Kennzeichnen; eine ungelesene Mail gilt beim
+- Zu einer offenen Mail gibt es Archivieren („Erledigt“ in der Zeitspur),
+  Löschen, Verschieben, Gelesen/Ungelesen und Kennzeichnen; eine ungelesene
+  Mail gilt beim
   Öffnen als gelesen. Änderungen stehen kurz als wartend da; Verschieben
   nach „Newsletter“ lehnt die Demo ab, so lassen sich „Erneut versuchen“
   und „Verwerfen“ prüfen. In „Gelöschte Elemente“ wird nach Rückfrage
@@ -59,7 +60,7 @@ Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
   ändern, löschen und beantworten; Änderungen stehen kurz als „Wird mit
   Microsoft abgeglichen …“ da. Einen Termin mit `abgelehnt` im Titel lehnt
   die Demo beim ersten Versuch ab; mit `?demo=offline` warten Änderungen.
-- Die Kontakte (drittes Symbol in der Leiste) liegen im Standardordner
+- Die Kontakte (in der Zeitspur „Personen“) liegen im Standardordner
   „Kontakte“ und im Ordner „Familie“, darunter ein Kontakt nur mit Firma
   und ein Geburtstag ohne Jahr („Max Neumann“). Die Suche verlangt jedes
   Wort als Wortanfang (`mul` findet „Müller“). „Mail schreiben“ wechselt in
@@ -71,14 +72,13 @@ Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
 - In den Empfängerzeilen einer neuen Mail schlägt die Demo Kontakte und
   Korrespondenten vor (`an`, `ca`), mit `le` auch Personen „vom Anbieter“
   (`src/app/demo/demo-suggestions.ts`).
-- Die Einstellungen (unterstes Symbol in der Leiste) merkt sich die Demo als
+- Die Einstellungen (Regler-Symbol) merkt sich die Demo als
   Einzige über ein Neuladen hinweg, im `localStorage` unter
   `daylane.demo.settings`; löschen setzt sie zurück.
-- „Angekommen“ sieht man mit der Oberfläche „Zeitspur (Vorschau)“ aus den
-  Einstellungen. „Angebot Teamausflug“ ist älter als sieben Tage und steht
-  deshalb nur im Posteingang.
-- Suchfeld (Strg+K), Ordner und Personen gibt es ebenfalls nur mit dieser
-  Oberfläche. Zu „Jana Köhler“ zeigt die Demo Offenes, Kommendes und
+- Die Demo startet mit der Zeitspur, samt Einführung beim ersten Mal. Die
+  klassische Oberfläche wählt man in den Einstellungen. „Angebot Teamausflug“ ist älter als sieben Tage und steht
+  deshalb nicht in „Angekommen“, nur im Posteingang.
+- „Angekommen“, das Suchfeld (Strg+K) und Personen gibt es nur in der Zeitspur. Zu „Jana Köhler“ zeigt die Demo Offenes, Kommendes und
   Bisheriges, ohne dass sie ein Kontakt ist; „Anna Berger“ ist einer.
 - Eingeplante Mails gelten in der Demo bis zum Neuladen. Viele Zettel neben
   vielen Terminen zeigt `?demo=voller-tag`.

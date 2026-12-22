@@ -93,7 +93,7 @@
         #startArea
         (change)="setStartArea(startArea.value)"
       >
-        @for (option of startAreas; track option.value) {
+        @for (option of startAreas(); track option.value) {
           <option [value]="option.value" [selected]="option.value === settings().general.startArea">
             {{ option.label }}
           </option>
@@ -108,22 +108,9 @@
           </option>
         }
       </select>
-
-      <label for="settings-layout">Oberfläche</label>
-      <select
-        id="settings-layout"
-        #layout
-        aria-describedby="settings-layout-hint"
-        (change)="setLayout(layout.value)"
-      >
-        @for (option of layouts; track option.value) {
-          <option [value]="option.value" [selected]="option.value === settings().general.layout">
-            {{ option.label }}
-          </option>
-        }
-      </select>
     </div>
-    <p id="settings-layout-hint" class="muted hint">
+    <app-layout-choice [layout]="settings().general.layout" (picked)="setLayout($event)" />
+    <p class="muted hint">
       Beide Oberflächen zeigen dieselben Mails, Termine und Kontakte. Du kannst jederzeit
       wechseln; der Wechsel gilt sofort.
     </p>
@@ -151,7 +138,7 @@
     </label>
     <p class="muted hint">
       Ohne diese Einstellung bleibt eine Mail ungelesen, bis du sie über
-      „Gelesen“ in der Leiste über dem Lesebereich markierst.
+      „Gelesen“ markierst.
     </p>
   </section>
 

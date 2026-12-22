@@ -11,12 +11,12 @@ import {
   message,
   status,
 } from "../../testing/mock-commands";
-import { AccountHome } from "../account/account-home";
 import { describeMailChange } from "./mail-changes-panel";
+import { MailShell } from "./mail-shell";
 import { MAIL_CHANGES_EVENT } from "./mail-store";
 
 async function renderShell() {
-  const result = await render(AccountHome);
+  const result = await render(MailShell);
   await screen.findByRole("navigation", { name: "Ordner" });
   await result.fixture.whenStable();
   return result;

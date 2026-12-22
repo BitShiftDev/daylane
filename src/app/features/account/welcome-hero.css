@@ -137,6 +137,61 @@ li:nth-child(3) .feature-icon {
   color: #bcb0ff;
 }
 
+/* Zeitspur: Pflaume und die Farben des Tages statt Petrol und Gelb. */
+:host-context([data-layout="lane"]) {
+  --brand-teal: #bfdff9;
+  --brand-yellow: #fbdcc0;
+
+  background: linear-gradient(160deg, #35245c, #1b1230 70%);
+
+  .glow {
+    display: none;
+  }
+
+  .claim span {
+    background-image: linear-gradient(90deg, #fbdcc0, #bfdff9 55%, #d9b8e6);
+  }
+}
+
+/* Ein Tag von Morgen bis Abend mit drei Terminen. */
+.day {
+  position: relative;
+  flex: none;
+  height: 4.5rem;
+  margin-inline: -3rem;
+  background: linear-gradient(90deg, #fac9b4, #fbdcc0 12%, #bfdff9 42%, #ddd2f2 75%, #d0abdd);
+}
+
+.day i {
+  position: absolute;
+  inset-block: 1rem;
+  left: 14%;
+  width: 9%;
+  border-radius: 8px;
+  background: #35245c;
+}
+
+.day i:nth-child(2) {
+  left: 38%;
+  width: 17%;
+}
+
+.day i:nth-child(3) {
+  left: 74%;
+  width: 11%;
+}
+
+/* In niedrigen Fenstern bleibt neben der Spur kein Platz für die Liste. */
+@media (max-height: 720px) {
+  .day {
+    margin-bottom: auto;
+  }
+
+  .day + .features {
+    display: none;
+  }
+}
+
 @media (max-width: 860px) {
   :host {
     gap: 1rem;
@@ -151,6 +206,7 @@ li:nth-child(3) .feature-icon {
     font-size: 1.6rem;
   }
 
+  .day,
   .features {
     display: none;
   }

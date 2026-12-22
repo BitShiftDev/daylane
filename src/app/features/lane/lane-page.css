@@ -1,4 +1,4 @@
-/* Aufbau der Seiten der neuen Oberfläche: Kopf, Meldungen, Lesefläche und die Karten unten. */
+/* Aufbau der Seiten der Zeitspur: Kopf, Meldungen, Lesefläche und die Karten unten. */
 :host {
   display: flex;
   flex-direction: column;

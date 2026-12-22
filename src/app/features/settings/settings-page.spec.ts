@@ -64,11 +64,23 @@ describe("SettingsPage", () => {
     expect(select("Neue Mails abrufen").selectedOptions[0].textContent?.trim()).toBe("Alle 10 Minuten");
   });
 
+  it("zeigt die Zeitspur als Vorgabe und nennt die Kontakte dort Personen", async () => {
+    await renderPage();
+    const labels = () => [...select("Beim Start öffnen").options].map((o) => o.textContent!.trim());
+    const group = screen.getByRole("group", { name: "Oberfläche" });
+    expect(group.querySelector<HTMLInputElement>(":checked")?.value).toBe("lane");
+    expect(labels()).toContain("Personen");
+
+    (screen.getByRole("radio", { name: "Klassisch" }) as HTMLInputElement).click();
+    await vi.waitFor(() => expect(labels()).toContain("Kontakte"));
+    expect(labels()).not.toContain("Personen");
+  });
+
   it("speichert jede Änderung sofort", async () => {
     await renderPage();
 
     choose("Beim Start öffnen", "contacts");
-    choose("Oberfläche", "lane");
+    (screen.getByRole("radio", { name: "Klassisch" }) as HTMLInputElement).click();
     choose("Woche beginnt am", "6");
     choose("Erinnerung für neue Termine", "none");
     choose("Neue Mails abrufen", "900");
@@ -78,7 +90,7 @@ describe("SettingsPage", () => {
     await vi.waitFor(() => expect(commands.count("update_settings")).toBe(7));
     const saved = commands.savedSettings()!;
     expect(saved.general.startArea).toBe("contacts");
-    expect(saved.general.layout).toBe("lane");
+    expect(saved.general.layout).toBe("classic");
     expect(saved.calendar.firstDay).toBe(6);
     expect(saved.calendar.defaultReminder).toBeNull();
     expect(saved.background.syncIntervalSecs).toBe(900);

@@ -2,7 +2,7 @@ import type { ShortcutHandlers } from "../../shared/shortcuts/shortcut-service";
 import { RowSelection } from "./row-selection";
 
 /**
- * Tastatur einer Mailliste der neuen Oberfläche: Pfeile bewegen den Fokus,
+ * Tastatur einer Mailliste der Zeitspur: Pfeile bewegen den Fokus,
  * ohne etwas zu öffnen, Leertaste und Umschalt+Pfeil wählen aus. Wirkt nur,
  * wenn der Fokus in einer Zeile (`data-key`) von `host` steht.
  */

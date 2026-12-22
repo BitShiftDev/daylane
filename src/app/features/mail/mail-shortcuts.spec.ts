@@ -10,7 +10,7 @@ import {
   message,
   status,
 } from "../../testing/mock-commands";
-import { AccountHome } from "../account/account-home";
+import { MailShell } from "./mail-shell";
 
 const FIRST = message({ id: "msg-1", isRead: true });
 const SECOND = message({
@@ -32,7 +32,7 @@ const TRASH = folder({ id: "trash-id", name: "Gelöschte Elemente", role: "delet
 type Fixture = { whenStable(): Promise<unknown> };
 
 async function renderShell() {
-  const result = await render(AccountHome);
+  const result = await render(MailShell);
   await screen.findByRole("navigation", { name: "Ordner" });
   await result.fixture.whenStable();
   return result;
