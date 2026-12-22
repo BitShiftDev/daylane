@@ -168,7 +168,9 @@ describe("Mail schreiben", () => {
     const { fixture } = await renderShell();
     (await screen.findByText("Anna Berger")).closest<HTMLElement>('[role="option"]')!.click();
     await fixture.whenStable();
-    screen.getByRole("button", { name: "Weiterleiten" }).click();
+    screen.getByRole("button", { name: "Mehr" }).click();
+    await fixture.whenStable();
+    screen.getByRole("menuitem", { name: "Weiterleiten" }).click();
     await fixture.whenStable();
     expect(field("Betreff").value).toBe("WG: Abstimmung Projektplan Q1");
 

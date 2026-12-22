@@ -4,7 +4,6 @@
 
 .toolbar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 0.15rem;
   padding: 0.6rem 0.9rem 0;
@@ -12,39 +11,74 @@
 
 .toolbar button {
   display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.3rem 0.6rem;
+  gap: 0.45rem;
+  padding: 0.45rem 0.7rem;
 }
 
-.toolbar button:hover {
+.toolbar button:hover:not(:disabled),
+.toolbar button[aria-expanded="true"] {
   background: var(--surface);
 }
 
-.toolbar button[aria-pressed="true"] {
+.more {
+  position: relative;
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  z-index: 5;
+  display: none;
+  min-width: 17rem;
+  max-width: 22rem;
+  max-height: min(24rem, 60vh);
+  padding: 0.35rem;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: 0 10px 30px light-dark(#18203329, #00000080);
+}
+
+.menu.open {
+  display: block;
+}
+
+[role="menuitem"] {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.5rem 0.7rem;
+  overflow: hidden;
+  border-radius: 8px;
+  outline: none;
+  cursor: pointer;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[role="menuitem"]:focus,
+[role="menuitem"]:hover {
+  background: var(--selected-bg);
   color: var(--selected-fg);
 }
 
-.move {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0 0.3rem 0 0.6rem;
-}
-
-.move select {
-  font: inherit;
-  max-width: 14rem;
-  padding: 0.25rem 0.4rem;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--bg);
-  color: inherit;
-}
-
-.move select:focus-visible {
+[role="menuitem"]:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline-offset: -2px;
+}
+
+.label {
+  flex: 1;
+}
+
+kbd {
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.85em;
 }
 
 .confirm {

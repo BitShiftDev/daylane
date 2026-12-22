@@ -69,7 +69,7 @@ describe("Suche", () => {
     search("nordlicht");
     await screen.findByRole("heading", { name: "Suche: „nordlicht“" });
     expect(await screen.findByText("Abschlussbericht Nordlicht")).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toContain("suche auch beim Anbieter");
+    expect(within(screen.getByRole("region", { name: /Suche/ })).getByRole("status").textContent).toContain("suche auch beim Anbieter");
     expect(
       commands.calls.filter((c) => c.cmd === "search_messages").map((c) => c.args),
     ).toEqual([
@@ -82,7 +82,7 @@ describe("Suche", () => {
     await fixture.whenStable();
     expect(screen.getByText("Projekte", { selector: ".folder" })).toBeTruthy();
     expect(screen.getByText("Archiv", { selector: ".folder" })).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toContain("2 Treffer in allen Ordnern");
+    expect(within(screen.getByRole("region", { name: /Suche/ })).getByRole("status").textContent).toContain("2 Treffer in allen Ordnern");
   });
 
   it("öffnet einen Treffer aus Sicht seines Ordners", async () => {
@@ -109,7 +109,7 @@ describe("Suche", () => {
     await screen.findByText("Abschlussbericht Nordlicht");
     await fixture.whenStable();
 
-    expect(screen.getByRole("status").textContent).toContain("Nur lokal gesucht");
+    expect(within(screen.getByRole("region", { name: /Suche/ })).getByRole("status").textContent).toContain("Nur lokal gesucht");
     expect(screen.getByText("Abschlussbericht Nordlicht")).toBeTruthy();
   });
 

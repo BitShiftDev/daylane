@@ -32,6 +32,8 @@ export class ThreadMessage {
   readonly folderName = input<string | null>(null);
   /** Namen als Knöpfe, die `personOpened` melden; sonst einfacher Text. */
   readonly linksPeople = input(false);
+  /** Antworten und Weiterleiten in der Mail; ohne, wenn sie schon in einer Leiste darüber stehen. */
+  readonly replies = input(true);
   /** Bezugszeitpunkt für „heute“; im Test fest vorgegeben. */
   readonly now = input<Date>(new Date());
 

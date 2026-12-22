@@ -32,6 +32,10 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
   Farben, weniger Linien. Spaltenbreiten lassen sich ziehen, die Seitenleiste
   mit Strg+B ausblenden; in schmalen Fenstern wechseln sich Liste und Mail ab,
   sodass nichts mehr abgeschnitten ist
+- Mail in der klassischen Oberfläche: eine einzige Aktionsleiste mit Seltenem
+  unter „Mehr“, Liste nach Heute, Gestern und Älter mit Initialen und
+  Schnellaktionen, „Rückgängig“ (Z) nach jeder Aktion außer dem endgültigen
+  Löschen, Mails lassen sich in Ordner ziehen
 - Kurze Einführung beim ersten Öffnen der Zeitspur
 - Tastenkürzel nach Outlook im Web (mit Strg-Varianten aus Outlook für
   Windows) für Mail, Kalender, Kontakte und den Wechsel der Bereiche;

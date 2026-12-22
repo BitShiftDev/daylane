@@ -14,8 +14,9 @@ export function removes(action: MailAction): boolean {
 
 /**
  * Mail-Aktionen: Gelesen und Ungelesen, Kennzeichnen, Verschieben,
- * Archivieren und Löschen, für eine Zeile oder eine Mehrfachauswahl. Sie wirken sofort, der Rust-Kern schickt sie im
- * Hintergrund an den Anbieter; was er ablehnt, steht in `failedChanges`.
+ * Archivieren und Löschen, für eine Zeile oder mehrere. Sie wirken sofort, der
+ * Rust-Kern schickt sie im Hintergrund an den Anbieter; was er ablehnt, steht
+ * in `failedChanges`.
  */
 @Service()
 export class MailActionsStore {
@@ -63,7 +64,7 @@ export class MailActionsStore {
     const entry = this.mail.selectedEntry();
     const markRead = this.settings.settings().mail.markReadOnOpen;
     if (markRead && entry && !entry.draft && entry.unreadCount > 0) {
-      void this.apply({ action: "markRead" }, entry);
+      void this.applyTo([entry], { action: "markRead" });
     }
   }
 
@@ -94,29 +95,11 @@ export class MailActionsStore {
   }
 
   /**
-   * Wendet eine Aktion auf alle gewählten Zeilen an (Entwürfe ausgenommen).
-   * Suchtreffer können in verschiedenen Ordnern liegen; der Rust-Kern
-   * bekommt sie je Ordner. Verschwinden die Zeilen, öffnet sich die nächste.
-   */
-  async applyToSelection(action: MailAction): Promise<void> {
-    if (!this.mail.multiSelection()) {
-      return this.apply(action);
-    }
-    const entries = this.mail.selectedEntries().filter((e) => !e.draft);
-    if (entries.length === 0) {
-      return;
-    }
-    const next = removes(action)
-      ? { entry: this.mail.neighbourOutside(new Set(entries.map((e) => e.key))) }
-      : null;
-    if ((await this.applyTo(entries, action)) && next) {
-      this.advanceTo(next.entry);
-    }
-  }
-
-  /**
    * Wendet eine Aktion auf `entries` an, ohne danach eine andere Zeile zu
-   * öffnen. `false`, wenn sie nicht (ganz) ausgeführt wurde; den Grund nennt `error`.
+   * öffnen. In der nach Konversationen gruppierten Liste gilt sie der ganzen
+   * Konversation (wie genau, entscheidet der Rust-Kern), sonst der einzelnen
+   * Mail; Suchtreffer gehen je Ordner an den Kern. `false`, wenn sie
+   * nicht (ganz) ausgeführt wurde; den Grund nennt `error`.
    */
   async applyTo(entries: readonly MailListEntry[], action: MailAction): Promise<boolean> {
     const searching = this.mail.searching();
@@ -157,47 +140,6 @@ export class MailActionsStore {
     }
   }
 
-  /**
-   * Wendet eine Aktion auf eine Zeile an, ohne Angabe auf die gewählte. In
-   * der nach Konversationen gruppierten Liste gilt sie der Konversation (wie
-   * genau, entscheidet der Rust-Kern), sonst der einzelnen Mail. Verschwindet
-   * die gewählte Zeile aus dem Ordner, rückt die nächste nach.
-   */
-  async apply(action: MailAction, entry = this.mail.selectedEntry()): Promise<void> {
-    if (!entry || entry.draft) {
-      return;
-    }
-    const searching = this.mail.searching();
-    const folderId = searching ? entry.latest.folderId : this.mail.selectedFolderId();
-    if (!folderId) {
-      return;
-    }
-    const next =
-      removes(action) && entry.key === this.mail.selectedKey()
-        ? { entry: this.mail.neighbour(entry.key) }
-        : null;
-    this.errorState.set(null);
-    try {
-      await this.api.applyMailAction(
-        folderId,
-        [entry.latest.id],
-        this.mail.threaded() && !searching,
-        action,
-      );
-    } catch (error) {
-      this.errorState.set(toCommandError(error));
-      return;
-    }
-    if (searching) {
-      this.mail.patchSearchResults(entry.latest.id, action);
-    }
-    this.mail.refresh();
-    this.changes.reload();
-    if (next) {
-      this.advanceTo(next.entry);
-    }
-  }
-
   async retry(id: string): Promise<void> {
     await this.run(() => this.api.retryMailChange(id));
   }
@@ -210,15 +152,6 @@ export class MailActionsStore {
 
   dismissError(): void {
     this.errorState.set(null);
-  }
-
-  /** Nach dem Wegräumen einer Mail: die Nachbarzeile öffnen oder nichts. */
-  private advanceTo(entry: MailListEntry | null): void {
-    if (entry && !entry.draft) {
-      this.open(entry.key);
-    } else {
-      this.mail.clearSelection();
-    }
   }
 
   private async run(action: () => Promise<void>): Promise<void> {

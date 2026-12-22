@@ -1,7 +1,10 @@
+import { Menu, MenuItem, MenuTrigger } from "@angular/aria/menu";
 import {
   Component,
-  ElementRef,
+  Injector,
+  afterNextRender,
   computed,
+  inject,
   input,
   linkedSignal,
   output,
@@ -9,11 +12,11 @@ import {
 } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
+import { IconName } from "../../shared/icons/icons";
 import { StepFocus } from "../../shared/step-focus";
-import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
-import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { ShortcutId, ariaShortcuts, shortcutLabel, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { moveTargets } from "./folder-tree";
-import { FolderSummary, MailAction } from "./mail-api";
+import { ComposeKind, FolderSummary, MailAction } from "./mail-api";
 import { MailListEntry } from "./mail-store";
 
 /** `title` und `aria-keyshortcuts` eines Knopfs, der auch ein Kürzel hat. */
@@ -22,117 +25,52 @@ function hint(label: string, id: ShortcutId) {
 }
 
 const HINTS = {
+  reply: hint("Antworten", "mailReply"),
   archive: hint("Archivieren", "mailArchive"),
   delete: hint("Löschen", "mailDelete"),
-  move: hint("Verschieben", "mailMove"),
-  read: hint("Als gelesen markieren", "mailRead"),
-  unread: hint("Als ungelesen markieren", "mailUnread"),
-  flag: hint("Kennzeichnen", "mailFlag"),
 };
 
+export type ReplyKind = Exclude<ComposeKind, "new">;
+
+/** Unterscheidet im Menü Zielordner von den übrigen Einträgen. */
+const FOLDER_PREFIX = "folder:";
+
+/** Eintrag im Menü „Mehr“. */
+type MenuChoice = "replyAll" | "forward" | "move" | "read" | "flag";
+
+interface MenuEntry {
+  id: MenuChoice;
+  label: string;
+  icon: IconName;
+  key: ShortcutId;
+}
+
 /**
- * Aktionen für die gewählten Zeilen über dem Lesebereich: Archivieren,
- * Löschen, Verschieben, Gelesen/Ungelesen und Kennzeichnen, für eine Zeile
- * oder eine Mehrfachauswahl, auch per Tastenkürzel. In „Gelöschte Elemente“
- * wird endgültig gelöscht, erst nach einer Rückfrage.
+ * Die eine Aktionsleiste über dem Lesebereich: Antworten, Archivieren und
+ * Löschen, alles Seltenere unter „Mehr“, für eine Zeile oder eine
+ * Mehrfachauswahl (dann ohne Antworten). In „Gelöschte Elemente“ wird endgültig
+ * gelöscht, erst nach einer Rückfrage. Die Tastenkürzel hängen an `MailShell`,
+ * weil sie auch für die Zeile mit dem Fokus gelten.
  */
 @Component({
   selector: "app-mail-toolbar",
-  imports: [Icon, StepFocus],
-  template: `
-    <div class="toolbar" role="toolbar" [attr.aria-label]="label()">
-      @if (archive()) {
-        <button
-          type="button"
-          class="quiet"
-          [title]="hints.archive.title"
-          [attr.aria-keyshortcuts]="hints.archive.keys"
-          (click)="acted.emit({ action: 'archive' })"
-        >
-          <dl-icon name="archive" [size]="16" />
-          Archivieren
-        </button>
-      }
-      @if (!inTrash()) {
-        <button
-          type="button"
-          class="quiet"
-          [title]="hints.delete.title"
-          [attr.aria-keyshortcuts]="hints.delete.keys"
-          (click)="acted.emit({ action: 'delete' })"
-        >
-          <dl-icon name="trash" [size]="16" />
-          Löschen
-        </button>
-      } @else {
-        <button
-          type="button"
-          class="quiet"
-          [title]="hints.delete.title"
-          [attr.aria-keyshortcuts]="hints.delete.keys"
-          [disabled]="confirming()"
-          (click)="confirming.set(true)"
-        >
-          <dl-icon name="trash" [size]="16" />
-          Endgültig löschen
-        </button>
-      }
-      <label class="move" [title]="hints.move.title">
-        <dl-icon name="folder-move" [size]="16" />
-        <select
-          #target
-          aria-label="Verschieben nach"
-          [attr.aria-keyshortcuts]="hints.move.keys"
-          (change)="move(target)"
-        >
-          <option value="" selected>Verschieben …</option>
-          @for (t of targets(); track t.id) {
-            <option [value]="t.id">{{ t.label }}</option>
-          }
-        </select>
-      </label>
-      @let readHint = unread() ? hints.read : hints.unread;
-      <button
-        type="button"
-        class="quiet"
-        [title]="readHint.title"
-        [attr.aria-keyshortcuts]="readHint.keys"
-        (click)="toggleRead()"
-      >
-        <dl-icon [name]="unread() ? 'mail-open' : 'mail'" [size]="16" />
-        {{ unread() ? "Als gelesen markieren" : "Als ungelesen markieren" }}
-      </button>
-      <button
-        type="button"
-        class="quiet"
-        [title]="hints.flag.title"
-        [attr.aria-keyshortcuts]="hints.flag.keys"
-        [attr.aria-pressed]="flagged()"
-        (click)="toggleFlag()"
-      >
-        <dl-icon name="flag" [size]="16" />
-        {{ flagged() ? "Kennzeichnung entfernen" : "Kennzeichnen" }}
-      </button>
-    </div>
-    @if (confirming()) {
-      <div class="confirm" role="group" aria-label="Endgültig löschen bestätigen" dlStep>
-        <p>{{ confirmText() }} Das lässt sich in Daylane nicht rückgängig machen.</p>
-        <button type="button" class="danger" (click)="confirmDelete()">
-          Endgültig löschen
-        </button>
-        <button type="button" class="quiet" (click)="confirming.set(false)">Abbrechen</button>
-      </div>
-    }
-  `,
+  imports: [Icon, StepFocus, Menu, MenuItem, MenuTrigger],
+  templateUrl: "./mail-toolbar.html",
   styleUrl: "./mail-toolbar.css",
 })
 export class MailToolbar {
+  private readonly injector = inject(Injector);
+
   /** Gewählte Zeilen der Mailliste, mindestens eine. */
   readonly entries = input.required<MailListEntry[]>();
   readonly folders = input<FolderSummary[]>([]);
+  /** Es gibt eine Mail, auf die man antworten kann. */
+  readonly replyable = input(false);
   readonly acted = output<MailAction>();
+  readonly replied = output<ReplyKind>();
 
-  private readonly target = viewChild.required<ElementRef<HTMLSelectElement>>("target");
+  private readonly trigger = viewChild(MenuTrigger);
+  private readonly menu = viewChild(Menu);
 
   protected readonly hints = HINTS;
 
@@ -178,67 +116,126 @@ export class MailToolbar {
     deleteQuestion(this.entries(), this.roles().some((r) => r !== "deleteditems")),
   );
 
-  constructor() {
-    registerShortcuts({
-      mailArchive: () => {
-        if (!this.archive()) {
-          return false;
-        }
-        this.acted.emit({ action: "archive" });
-        return true;
-      },
-      mailDelete: () => this.delete(),
-      mailMove: () => this.openMove(),
-      mailRead: () => {
-        if (this.unread()) {
-          this.acted.emit({ action: "markRead" });
-        }
-      },
-      mailUnread: () => this.acted.emit({ action: "markUnread" }),
-      mailFlag: () => this.toggleFlag(),
-    });
+  /** Statt „Mehr“ stehen im Menü die Zielordner; nach dem Schließen gilt wieder „Mehr“. */
+  protected readonly choosingFolder = linkedSignal<boolean, boolean>({
+    source: () => this.trigger()?.expanded() ?? false,
+    computation: (expanded, previous) => expanded && (previous?.value ?? false),
+  });
+
+  protected readonly menuEntries = computed<MenuEntry[]>(() => [
+    ...(this.replyable()
+      ? ([
+          { id: "replyAll", label: "Allen antworten", icon: "reply-all", key: "mailReplyAll" },
+          { id: "forward", label: "Weiterleiten", icon: "forward", key: "mailForward" },
+        ] as const)
+      : []),
+    { id: "move", label: "Verschieben …", icon: "folder-move", key: "mailMove" },
+    this.unread()
+      ? { id: "read", label: "Als gelesen markieren", icon: "mail-open", key: "mailRead" }
+      : { id: "read", label: "Als ungelesen markieren", icon: "mail", key: "mailUnread" },
+    {
+      id: "flag",
+      label: this.flagged() ? "Kennzeichnung entfernen" : "Kennzeichnen",
+      icon: "flag",
+      key: "mailFlag",
+    },
+  ]);
+
+  protected readonly keyLabel = shortcutLabel;
+
+  /** `false`, wenn es hier nichts zu archivieren gibt. */
+  archiveSelected(): boolean {
+    if (!this.archive()) {
+      return false;
+    }
+    this.acted.emit({ action: "archive" });
+    return true;
   }
 
-  protected toggleRead(): void {
-    this.acted.emit({ action: this.unread() ? "markRead" : "markUnread" });
+  /** Löscht, in „Gelöschte Elemente“ erst nach der Rückfrage; ihren Fokus setzt `dlStep`. */
+  deleteSelected(): void {
+    if (this.inTrash()) {
+      this.confirming.set(true);
+    } else {
+      this.acted.emit({ action: "delete" });
+    }
   }
 
-  protected toggleFlag(): void {
+  markRead(): void {
+    if (this.unread()) {
+      this.acted.emit({ action: "markRead" });
+    }
+  }
+
+  markUnread(): void {
+    this.acted.emit({ action: "markUnread" });
+  }
+
+  toggleFlag(): void {
     this.acted.emit({ action: this.flagged() ? "unflag" : "flag" });
   }
 
-  protected move(select: HTMLSelectElement): void {
-    const folderId = select.value;
-    select.value = "";
-    if (folderId) {
-      this.acted.emit({ action: "move", folderId });
+  /** Öffnet das Menü mit den Zielordnern. */
+  openMove(): void {
+    this.choosingFolder.set(true);
+    // Erst müssen die Ordner im Menü stehen; es fokussiert beim Öffnen den ersten.
+    afterNextRender(
+      () => {
+        this.trigger()?.open();
+        this.ignoreRestingPointer();
+      },
+      { injector: this.injector },
+    );
+  }
+
+  /**
+   * Geht das Menü unter dem ruhenden Mauszeiger auf, nähme es sonst den Ordner
+   * darunter statt des ersten, und Enter verschöbe dorthin.
+   */
+  private ignoreRestingPointer(): void {
+    const element = this.menu()?.element;
+    if (!element) {
+      return;
     }
+    element.style.pointerEvents = "none";
+    element.ownerDocument.addEventListener(
+      "pointermove",
+      () => (element.style.pointerEvents = ""),
+      { once: true },
+    );
+  }
+
+  protected choose(value: string | undefined): void {
+    if (value?.startsWith(FOLDER_PREFIX)) {
+      this.acted.emit({ action: "move", folderId: value.slice(FOLDER_PREFIX.length) });
+      return;
+    }
+    switch (value as MenuChoice | undefined) {
+      case "replyAll":
+        this.replied.emit("replyAll");
+        break;
+      case "forward":
+        this.replied.emit("forward");
+        break;
+      case "move":
+        this.openMove();
+        break;
+      case "read":
+        this.acted.emit({ action: this.unread() ? "markRead" : "markUnread" });
+        break;
+      case "flag":
+        this.toggleFlag();
+        break;
+    }
+  }
+
+  protected folderValue(id: string): string {
+    return FOLDER_PREFIX + id;
   }
 
   protected confirmDelete(): void {
     this.confirming.set(false);
     this.acted.emit({ action: "delete" });
-  }
-
-  /** Entf: löscht, in „Gelöschte Elemente“ erst nach der Rückfrage (Enter bestätigt). */
-  private delete(): void {
-    if (!this.inTrash()) {
-      this.acted.emit({ action: "delete" });
-      return;
-    }
-    // Den Fokus auf „Endgültig löschen“ setzt `dlStep`; Enter bestätigt.
-    this.confirming.set(true);
-  }
-
-  /** V: Fokus auf die Ordnerauswahl und, wo der Browser es kann, gleich aufklappen. */
-  private openMove(): void {
-    const select = this.target().nativeElement;
-    select.focus();
-    try {
-      select.showPicker?.();
-    } catch {
-      // Ohne Nutzergeste oder ohne Unterstützung bleibt es beim Fokus.
-    }
   }
 }
 

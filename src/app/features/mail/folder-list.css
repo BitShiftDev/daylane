@@ -42,6 +42,22 @@ li {
   font-weight: 600;
 }
 
+.folder.no-target {
+  opacity: 0.45;
+}
+
+.folder.over {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: var(--selected-bg);
+  color: var(--selected-fg);
+}
+
+/* Symbol und Name sollen beim Darüberziehen kein `dragleave` auslösen. */
+.folder > * {
+  pointer-events: none;
+}
+
 .name {
   flex: 1;
   overflow: hidden;

@@ -83,7 +83,7 @@ export const SHORTCUTS = {
   },
   mailSelectAll: { group: "mail", label: "Alle Mails auswählen", keys: ["Ctrl+A"], inList: true },
   mailClearSelection: { group: "mail", label: "Auswahl aufheben, in der Zeitspur auch zurück zur Liste", keys: ["Escape"] },
-  mailUndo: { group: "mail", label: "Letzte Aktion rückgängig machen (nur Zeitspur)", keys: ["Z"] },
+  mailUndo: { group: "mail", label: "Letzte Aktion rückgängig machen", keys: ["Z"] },
   mailSearch: { group: "mail", label: "Mails durchsuchen", keys: ["/", "Ctrl+E"] },
   mailSync: { group: "mail", label: "Abrufen", keys: ["F9"] },
 
@@ -138,5 +138,10 @@ export function ariaShortcuts(id: ShortcutId): string {
 
 /** Kurzer Hinweis für `title`, etwa „Archivieren (E)“. */
 export function withShortcut(label: string, id: ShortcutId): string {
-  return `${label} (${chordLabel(SHORTCUTS[id].keys[0]).join("+")})`;
+  return `${label} (${shortcutLabel(id)})`;
+}
+
+/** Erste Taste eines Kürzels, etwa „Umschalt+R“. */
+export function shortcutLabel(id: ShortcutId): string {
+  return chordLabel(SHORTCUTS[id].keys[0]).join("+");
 }

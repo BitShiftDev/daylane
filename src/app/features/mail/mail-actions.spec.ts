@@ -32,6 +32,45 @@ const SECOND = message({
 });
 const TRASH = folder({ id: "trash-id", name: "Gelöschte Elemente", role: "deleteditems" });
 
+/** Öffnet „Mehr“ und wählt dort einen Eintrag. */
+async function choose(name: string, fixture: { whenStable(): Promise<unknown> }) {
+  within(toolbar()).getByRole("button", { name: "Mehr" }).click();
+  await fixture.whenStable();
+  screen.getByRole("menuitem", { name }).click();
+  await fixture.whenStable();
+}
+
+function row(name: string): HTMLElement {
+  return screen
+    .getAllByRole("option")
+    .find((option) => option.querySelector(".from")?.textContent === name)!;
+}
+
+async function press(key: string, target: EventTarget, fixture: { whenStable(): Promise<unknown> }) {
+  target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  await fixture.whenStable();
+}
+
+/** Ziehen, soweit jsdom es kennt: ohne `dataTransfer`. */
+async function drag(from: HTMLElement, to: HTMLElement, fixture: { whenStable(): Promise<unknown> }) {
+  from.dispatchEvent(new Event("dragstart", { bubbles: true }));
+  await fixture.whenStable();
+  const over = new Event("dragover", { bubbles: true, cancelable: true });
+  to.dispatchEvent(over);
+  if (over.defaultPrevented) {
+    to.dispatchEvent(new Event("drop", { bubbles: true, cancelable: true }));
+  }
+  from.dispatchEvent(new Event("dragend", { bubbles: true }));
+  await fixture.whenStable();
+  return over.defaultPrevented;
+}
+
+function folderButton(name: string): HTMLElement {
+  return within(screen.getByRole("navigation", { name: "Ordner" })).getByRole("button", {
+    name: new RegExp(`^${name}`),
+  });
+}
+
 /** Argumente aller Aufrufe von `apply_mail_action`. */
 function actionCalls(commands: MockCommands) {
   return commands.calls.filter((c) => c.cmd === "apply_mail_action").map((c) => c.args);
@@ -123,12 +162,8 @@ describe("Mail-Aktionen", () => {
     const { fixture } = await renderShell();
     await open("Anna Berger", fixture);
 
-    within(toolbar()).getByRole("button", { name: "Als ungelesen markieren" }).click();
-    await fixture.whenStable();
-    const flag = within(toolbar()).getByRole("button", { name: "Kennzeichnen" });
-    expect(flag.getAttribute("aria-pressed")).toBe("false");
-    flag.click();
-    await fixture.whenStable();
+    await choose("Als ungelesen markieren", fixture);
+    await choose("Kennzeichnen", fixture);
 
     expect(actionCalls(commands).map((a) => a["action"])).toEqual([
       { action: "markUnread" },
@@ -140,19 +175,20 @@ describe("Mail-Aktionen", () => {
     const { fixture } = await renderShell();
     await open("Anna Berger", fixture);
 
-    const select = within(toolbar()).getByRole("combobox", {
-      name: "Verschieben nach",
-    }) as HTMLSelectElement;
-    const options = [...select.options].map((o) => o.textContent?.trim());
-    expect(options).not.toContain("Posteingang");
-    expect(options).toContain("Projekte");
+    await choose("Verschieben …", fixture);
+    const menu = screen.getByRole("menu", { name: "Verschieben nach" });
+    const folders = within(menu).getAllByRole("menuitem");
+    expect(folders.map((f) => f.textContent?.trim())).not.toContain("Posteingang");
+    expect(document.activeElement).toBe(folders[0]);
 
-    select.value = "projects-id";
-    select.dispatchEvent(new Event("change"));
+    within(menu).getByRole("menuitem", { name: "Projekte" }).click();
     await fixture.whenStable();
 
     expect(actionCalls(commands)[0]["action"]).toEqual({ action: "move", folderId: "projects-id" });
-    expect(select.value).toBe("");
+    // Beim nächsten Öffnen steht wieder „Mehr“ im Menü.
+    within(toolbar()).getByRole("button", { name: "Mehr" }).click();
+    await fixture.whenStable();
+    expect(screen.getByRole("menuitem", { name: "Weiterleiten" })).toBeTruthy();
   });
 
   it("löscht in „Gelöschte Elemente“ erst nach Rückfrage endgültig", async () => {
@@ -183,6 +219,132 @@ describe("Mail-Aktionen", () => {
     ]);
   });
 
+  it("nimmt das Archivieren zurück und öffnet die Mail wieder", async () => {
+    const { fixture } = await renderShell();
+    await open("Anna Berger", fixture);
+    within(toolbar()).getByRole("button", { name: "Archivieren" }).click();
+    await fixture.whenStable();
+    expect(row("Buchhaltung").getAttribute("aria-selected")).toBe("true");
+
+    expect(screen.getByText("„Abstimmung Projektplan Q1“ archiviert")).toBeTruthy();
+    screen.getByRole("button", { name: "Rückgängig" }).click();
+    await fixture.whenStable();
+
+    expect(actionCalls(commands).at(-1)).toEqual({
+      folderId: "inbox-id",
+      messageIds: ["msg-1"],
+      wholeConversations: false,
+      action: { action: "move", folderId: "inbox-id" },
+    });
+    expect(row("Anna Berger").getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByRole("button", { name: "Rückgängig" })).toBeNull();
+  });
+
+  it("bietet nach dem endgültigen Löschen kein Rückgängig an", async () => {
+    commands.returns("folder_conversations", [conversation({ ...FIRST, folderId: "trash-id" })]);
+    const { fixture } = await renderShell();
+    folderButton("Gelöschte Elemente").click();
+    await fixture.whenStable();
+    await open("Anna Berger", fixture);
+    within(toolbar()).getByRole("button", { name: "Endgültig löschen" }).click();
+    await fixture.whenStable();
+    const confirm = screen.getByRole("group", { name: "Endgültig löschen bestätigen" });
+    within(confirm).getByRole("button", { name: "Endgültig löschen" }).click();
+    await fixture.whenStable();
+
+    expect(actionCalls(commands)).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Rückgängig" })).toBeNull();
+  });
+
+  it("wendet Kürzel ohne offene Mail auf die Zeile mit dem Fokus an", async () => {
+    const { fixture } = await renderShell();
+    row("Buchhaltung").focus();
+
+    await press("e", row("Buchhaltung"), fixture);
+
+    expect(actionCalls(commands).map((a) => [a["messageIds"], a["action"]])).toEqual([
+      [["msg-2"], { action: "archive" }],
+    ]);
+    expect(row("Anna Berger").getAttribute("aria-selected")).toBe("false");
+    // Die Zeile verschwindet gleich; der Fokus ist schon bei der nächsten.
+    expect(document.activeElement).toBe(row("Anna Berger"));
+
+    await press("z", document.body, fixture);
+    expect(actionCalls(commands).at(-1)?.["action"]).toEqual({ action: "move", folderId: "inbox-id" });
+  });
+
+  it("wendet Kürzel auf die offene Mail an, auch wenn der Fokus in einer anderen Zeile steht", async () => {
+    const { fixture } = await renderShell();
+    await open("Anna Berger", fixture);
+    row("Buchhaltung").focus();
+
+    await press("Delete", row("Buchhaltung"), fixture);
+
+    expect(actionCalls(commands)[0]).toMatchObject({
+      messageIds: ["msg-1"],
+      action: { action: "delete" },
+    });
+  });
+
+  it("führt Schnellaktionen aus, ohne die Zeile zu öffnen", async () => {
+    const { fixture } = await renderShell();
+
+    row("Buchhaltung").querySelector<HTMLElement>('.quick [title^="Löschen"]')!.click();
+    await fixture.whenStable();
+
+    expect(actionCalls(commands).map((a) => a["action"])).toEqual([{ action: "delete" }]);
+    expect(row("Buchhaltung").getAttribute("aria-selected")).toBe("false");
+  });
+
+  it("verschiebt eine Mail, die man auf einen Ordner zieht, aber nicht auf den eigenen", async () => {
+    const { fixture } = await renderShell();
+
+    expect(await drag(row("Buchhaltung"), folderButton("Posteingang"), fixture)).toBe(false);
+    expect(actionCalls(commands)).toEqual([]);
+
+    expect(await drag(row("Buchhaltung"), folderButton("Projekte"), fixture)).toBe(true);
+    expect(actionCalls(commands)).toEqual([
+      {
+        folderId: "inbox-id",
+        messageIds: ["msg-2"],
+        wholeConversations: true,
+        action: { action: "move", folderId: "projects-id" },
+      },
+    ]);
+    expect(screen.getByText("„Rechnung Dezember“ nach „Projekte“ verschoben")).toBeTruthy();
+  });
+
+  it("lässt eine angefangene Antwort offen, wenn die Mail aus der Liste verschwindet", async () => {
+    const { fixture } = await renderShell();
+    await open("Anna Berger", fixture);
+    within(toolbar()).getByRole("button", { name: "Antworten" }).click();
+    await fixture.whenStable();
+
+    await drag(row("Anna Berger"), folderButton("Projekte"), fixture);
+
+    expect(actionCalls(commands)).toHaveLength(1);
+    expect(screen.getByRole("heading", { name: "Antworten" })).toBeTruthy();
+  });
+
+  it("zieht eine Mehrfachauswahl als Ganzes und löscht sie im Papierkorb nur weich", async () => {
+    const { fixture } = await renderShell();
+    await open("Anna Berger", fixture);
+    row("Buchhaltung").dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true }));
+    await fixture.whenStable();
+
+    await drag(row("Buchhaltung"), folderButton("Gelöschte Elemente"), fixture);
+
+    expect(actionCalls(commands)).toEqual([
+      {
+        folderId: "inbox-id",
+        messageIds: ["msg-1", "msg-2"],
+        wholeConversations: true,
+        action: { action: "delete" },
+      },
+    ]);
+    expect(screen.getByRole("button", { name: "Rückgängig" })).toBeTruthy();
+  });
+
   it("meldet, wenn eine Aktion nicht möglich ist", async () => {
     commands.fails("apply_mail_action", {
       kind: "invalid",
@@ -195,6 +357,7 @@ describe("Mail-Aktionen", () => {
     await fixture.whenStable();
 
     expect(screen.getByRole("alert").textContent).toContain("keinen Archivordner");
+    expect(screen.queryByRole("button", { name: "Rückgängig" })).toBeNull();
   });
 
   it("zeigt abgelehnte Änderungen mit Erneut versuchen und Verwerfen", async () => {

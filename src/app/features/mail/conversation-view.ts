@@ -28,6 +28,7 @@ import { ComposeRequest, PersonLink, ThreadMessage } from "./thread-message";
             [folderName]="otherFolderName(m)"
             (toggled)="toggle(m.id)"
             [linksPeople]="linksPeople()"
+            [replies]="!newestInToolbar() || !$last"
             (linkOpened)="linkOpened.emit($event)"
             (personOpened)="personOpened.emit($event)"
             (linkHovered)="hoveredLink.set($event)"
@@ -50,6 +51,8 @@ export class ConversationView {
   readonly folders = input<FolderSummary[]>([]);
   /** Namen lassen sich anklicken und melden `personOpened`. */
   readonly linksPeople = input(false);
+  /** Auf die neueste Mail antwortet man über eine Leiste darüber; Knöpfe haben nur die älteren. */
+  readonly newestInToolbar = input(false);
   readonly linkOpened = output<string>();
   readonly personOpened = output<PersonLink>();
   readonly composed = output<ComposeRequest>();

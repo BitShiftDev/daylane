@@ -1,8 +1,8 @@
 import { ListRange } from "@angular/cdk/collections";
 import {
-  CdkFixedSizeVirtualScroll,
   CdkVirtualForOf,
   CdkVirtualScrollViewport,
+  VIRTUAL_SCROLL_STRATEGY,
 } from "@angular/cdk/scrolling";
 import {
   Component,
@@ -19,24 +19,51 @@ import {
 import { toObservable, toSignal } from "@angular/core/rxjs-interop";
 import { of, switchMap } from "rxjs";
 
+import { Clock } from "../../shared/clock";
 import { EmptyState, EmptyView } from "../../shared/empty-state";
 import { Icon } from "../../shared/icons/icon";
+import { RowScrollStrategy } from "../../shared/row-scroll-strategy";
+import { withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
-import { focusRow, focusedRowKey, revealRow } from "../../shared/virtual-rows";
+import { focusRow, focusedRowKey, revealSpan } from "../../shared/virtual-rows";
+import { avatarHue, initials } from "../contacts/contact-format";
+import { startMailDrag } from "../lane/mail-drag";
+import { MailAction } from "./mail-api";
 import { EMPTY_FOLDER } from "./mail-empty";
 import { MailListEntry } from "./mail-store";
-import { receivedLabel } from "./received-label";
+import { DayGroup, dayGroup, receivedFull, receivedLabel, timeLabel } from "./received-label";
 import { conversationSubject } from "./subject";
 
-/** Zeilenhöhe in Pixeln; Virtual Scroll braucht sie fest. */
-export const MESSAGE_ROW_HEIGHT = 76;
+/** Höhen in Pixeln; Virtual Scroll braucht sie vorab. */
+const ROW_HEIGHT = 76;
+const SECTION_HEIGHT = 34;
+
+const SECTION_TITLES: Record<DayGroup, string> = {
+  today: "Heute",
+  yesterday: "Gestern",
+  older: "Älter",
+};
+
+const HINTS = {
+  archive: withShortcut("Archivieren", "mailArchive"),
+  delete: withShortcut("Löschen", "mailDelete"),
+  flag: withShortcut("Kennzeichnen", "mailFlag"),
+  unflag: withShortcut("Kennzeichnung entfernen", "mailFlag"),
+};
+
+/** Schnellaktion einer Zeile. */
+export interface QuickAction {
+  key: string;
+  action: MailAction;
+}
 
 /**
  * Mailliste eines Ordners, eine Zeile je Konversation oder je Mail; rendert
  * nur die sichtbaren Zeilen. Ein Klick öffnet eine Zeile, Strg+Klick nimmt
  * sie zur Auswahl dazu, Umschalt+Klick wählt bis zu ihr. Steht der Fokus in
  * der Liste, gehen die Pfeiltasten (mit Umschalt: die Auswahl), Pos1, Ende
- * und Strg+A durch die Zeilen; Enter öffnet, die Leertaste nimmt dazu.
+ * und Strg+A durch die Zeilen; Enter öffnet, die Leertaste nimmt dazu. Unter
+ * dem Mauszeiger zeigt eine Zeile Schnellaktionen; sie lässt sich ziehen.
  *
  * Für Screenreader eine Listbox mit Mehrfachauswahl. Die Rollen stehen von
  * Hand statt über `ngListbox` aus `@angular/aria`: Das kennt nur gerenderte
@@ -50,23 +77,33 @@ export const MESSAGE_ROW_HEIGHT = 76;
   selector: "app-message-list",
   imports: [
     CdkVirtualScrollViewport,
-    CdkFixedSizeVirtualScroll,
     CdkVirtualForOf,
     EmptyState,
     Icon,
   ],
   templateUrl: "./message-list.html",
   styleUrl: "./message-list.css",
+  providers: [
+    RowScrollStrategy,
+    { provide: VIRTUAL_SCROLL_STRATEGY, useExisting: RowScrollStrategy },
+  ],
 })
 export class MessageList {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private readonly clock = inject(Clock);
+  private readonly scrolling = inject(RowScrollStrategy);
 
   readonly entries = input.required<MailListEntry[]>();
   readonly selectedKey = input<string | null>(null);
   /** Zeilen einer Mehrfachauswahl. */
   readonly checkedKeys = input<ReadonlySet<string>>(new Set());
-  /** Bezugszeitpunkt für „heute“; im Test fest vorgegeben. */
-  readonly now = input<Date>(new Date());
+  /** Bezugszeitpunkt für „heute“ statt der Uhr, für Tests. */
+  readonly now = input<Date>();
+  /** Nach Heute, Gestern und Älter gliedern; nur sinnvoll, wenn die neuesten Zeilen oben stehen. */
+  readonly sectioned = input(false);
+  /** Ordner, in denen eine Zeile kein „Archivieren“ bzw. „Löschen“ anbietet; ohne Archiv fehlt es überall. */
+  readonly archiveId = input<string | null>(null);
+  readonly trashId = input<string | null>(null);
   /** Namen der Ordner je ID; gesetzt, zeigt jede Zeile ihren Ordner (Suchtreffer). */
   readonly folderNames = input<ReadonlyMap<string, string> | null>(null);
   /** Was die leere Liste zeigt. */
@@ -83,6 +120,10 @@ export class MessageList {
   readonly extended = output<string>();
   /** Strg+A: alle Zeilen. */
   readonly allSelected = output<void>();
+  readonly quickAction = output<QuickAction>();
+  /** `key` der Zeile, die jemand zu ziehen beginnt. */
+  readonly dragStarted = output<string>();
+  readonly dragEnded = output<void>();
 
   private readonly viewport = viewChild(CdkVirtualScrollViewport);
 
@@ -102,41 +143,77 @@ export class MessageList {
 
   /** Die eine Zeile mit `tabindex="0"`; liegt die aktive außerhalb des gerenderten Ausschnitts, dessen erste. */
   protected readonly tabbableKey = computed(() => {
-    const keys = this.entries().map((e) => e.key);
     const active = this.activeKey();
-    const index = active === null ? -1 : keys.indexOf(active);
     const range = this.renderedRange();
-    if (index !== -1 && (range === null || (index >= range.start && index < range.end))) {
-      return active;
-    }
-    return keys[range?.start ?? 0] ?? null;
+    const rendered = this.items()
+      .slice(range?.start ?? 0, range?.end)
+      .flatMap((item) => item.row?.key ?? []);
+    return active !== null && rendered.includes(active) ? active : (rendered[0] ?? null);
   });
 
-  protected readonly rowHeight = MESSAGE_ROW_HEIGHT;
+  protected readonly hints = HINTS;
   protected readonly trackByKey = (_: number, row: { key: string }) => row.key;
 
+  /** Beginn des heutigen Tages; die Zeilen ändern sich nur mit ihm, nicht jede Minute. */
+  private readonly today = computed(() => {
+    const now = this.now() ?? this.clock.now();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  });
+
   protected readonly rows = computed(() => {
-    const now = this.now();
+    const now = new Date(this.today());
     const folders = this.folderNames();
-    return this.entries().map((e) => {
+    const archiveId = this.archiveId();
+    const trashId = this.trashId();
+    const groups = this.sectioned() ? this.entries().map((e) => dayGroup(e.latest.receivedAt, now)) : [];
+    // Steht alles unter „Älter“, sagt die Überschrift nichts.
+    const sectioned = groups.some((g) => g !== "older");
+    return this.entries().map((e, index) => {
       const m = e.latest;
       const subject = e.messageCount > 1 ? conversationSubject(m.subject) : m.subject;
+      const from = m.fromName || m.fromAddress || "Unbekannter Absender";
+      const group = sectioned ? groups[index] : null;
       return {
         key: e.key,
+        position: index + 1,
+        startsSection: group && group !== groups[index - 1] ? SECTION_TITLES[group] : null,
+        canArchive: archiveId !== null && m.folderId !== archiveId,
+        canDelete: m.folderId !== trashId,
         isRead: e.unreadCount === 0,
         hasAttachments: e.hasAttachments,
         isFlagged: e.isFlagged,
         count: e.messageCount > 1 ? e.messageCount : null,
-        from: m.fromName || m.fromAddress || "Unbekannter Absender",
+        from,
+        initials: initials(from),
+        hue: avatarHue(m.fromAddress?.toLowerCase() ?? from),
         subject: subject || "(kein Betreff)",
         preview: m.preview ?? "",
         folder: folders ? (folders.get(m.folderId) ?? null) : null,
         isDraft: !!e.draft,
         receivedAt: m.receivedAt,
-        received: receivedLabel(m.receivedAt, now),
+        received: group === "yesterday" ? timeLabel(m.receivedAt) : receivedLabel(m.receivedAt, now),
+        receivedFull: receivedFull(m.receivedAt),
       };
     });
   });
+
+  /** Was Virtual Scroll rendert: Zeilen und die Überschriften der Abschnitte. */
+  protected readonly items = computed(() =>
+    this.rows().flatMap((row) => {
+      const item = { key: row.key, height: ROW_HEIGHT, section: null, row };
+      return row.startsSection
+        ? [
+            {
+              key: `section:${row.startsSection}`,
+              height: SECTION_HEIGHT,
+              section: row.startsSection,
+              row: null,
+            },
+            item,
+          ]
+        : [item];
+    }),
+  );
 
   constructor() {
     registerShortcuts({
@@ -150,12 +227,12 @@ export class MessageList {
       mailListOpen: (event) => this.emitFocused(event, this.selected),
       mailListToggle: (event) => this.emitFocused(event, this.toggled),
     });
+    effect(() => this.scrolling.setHeights(this.items().map((item) => item.height)));
     // Öffnet sich eine Zeile von außen (Strg+., Meldung), rückt sie ins Bild.
     effect(() => {
       const key = this.selectedKey();
-      const viewport = this.viewport();
-      if (key && viewport) {
-        untracked(() => revealRow(viewport, this.indexOf(key), this.rowHeight));
+      if (key && this.viewport()) {
+        untracked(() => this.reveal(key));
       }
     });
   }
@@ -183,6 +260,24 @@ export class MessageList {
     }
   }
 
+  protected quick(event: MouseEvent, key: string, action: "archive" | "delete" | "flag" | "unflag"): void {
+    event.stopPropagation();
+    this.quickAction.emit({ key, action: { action } });
+  }
+
+  /** Zieht die Zeile oder, wenn sie dazugehört, die ganze Mehrfachauswahl. */
+  protected drag(event: DragEvent, key: string, subject: string): void {
+    const checked = this.checkedKeys();
+    const label = this.host.ownerDocument.createElement("div");
+    label.className = "mail-drag-label";
+    label.textContent = checked.has(key) ? `${checked.size} Einträge` : subject;
+    this.host.ownerDocument.body.append(label);
+    startMailDrag(event, key, label);
+    // Der Browser zeichnet das Bild erst nach dem Ereignis ab.
+    setTimeout(() => label.remove());
+    this.dragStarted.emit(key);
+  }
+
   /** Eine Zeile weiter bzw. zurück, von der mit dem Fokus aus. */
   private step(event: KeyboardEvent, offset: number, extend: boolean): boolean {
     const from = focusedRowKey(this.host, event.target);
@@ -203,11 +298,7 @@ export class MessageList {
     } else if (this.openOnArrow()) {
       this.selected.emit(key);
     }
-    const viewport = this.viewport();
-    if (viewport) {
-      revealRow(viewport, this.indexOf(key), this.rowHeight);
-    }
-    focusRow(this.host, key);
+    this.focusEntry(key);
     return true;
   }
 
@@ -231,11 +322,24 @@ export class MessageList {
 
   /** Holt den Fokus auf Zeile `key` und scrollt sie dafür ins Bild. */
   focusEntry(key: string): void {
-    const viewport = this.viewport();
-    if (viewport) {
-      revealRow(viewport, this.indexOf(key), this.rowHeight);
-    }
+    this.reveal(key);
     focusRow(this.host, key);
+  }
+
+  /** `key` der Zeile, in der der Fokus gerade steht. */
+  focusedKey(): string | null {
+    return focusedRowKey(this.host, this.host.ownerDocument.activeElement);
+  }
+
+  /** Scrollt die Zeile ins Bild, die erste eines Abschnitts samt Überschrift. */
+  private reveal(key: string): void {
+    const viewport = this.viewport();
+    const index = this.items().findIndex((item) => item.row?.key === key);
+    if (!viewport || index === -1) {
+      return;
+    }
+    const first = this.items()[index].row?.startsSection ? index - 1 : index;
+    revealSpan(viewport, this.scrolling.topOf(first), this.scrolling.topOf(index + 1));
   }
 
   private indexOf(key: string): number {

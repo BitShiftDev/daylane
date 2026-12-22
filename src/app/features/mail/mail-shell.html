@@ -16,7 +16,9 @@
       <app-folder-list
         [folders]="store.folders.value()"
         [selectedId]="store.selectedFolderId()"
+        [dropTargets]="desk.dropTargets()"
         (selected)="openFolder($event)"
+        (dropped)="dropOn($event)"
       />
     }
   </nav>
@@ -150,10 +152,16 @@
         [empty]="emptyList()"
         labelledBy="folder-title"
         [openOnArrow]="!frame.narrow()"
+        [sectioned]="!store.searching() && !store.inDrafts()"
+        [archiveId]="desk.archiveId()"
+        [trashId]="desk.trashId()"
         (selected)="openEntry($event)"
         (toggled)="actions.toggle($event)"
         (extended)="actions.extendTo($event)"
         (allSelected)="actions.selectAll()"
+        (quickAction)="actOnRow($event.key, $event.action)"
+        (dragStarted)="startDrag($event)"
+        (dragEnded)="desk.endDrag()"
       />
     } @else if (!store.searching() && store.entries.error()) {
       <p class="muted pad">Mails konnten nicht gelesen werden.</p>
@@ -179,7 +187,7 @@
       <app-mail-toolbar
         [entries]="selected"
         [folders]="store.folders.hasValue() ? store.folders.value() : []"
-        (acted)="actions.applyToSelection($event)"
+        (acted)="act(selected, $event)"
       />
     }
     <div class="multi">
@@ -196,11 +204,14 @@
       <app-mail-toolbar
         [entries]="[entry]"
         [folders]="store.folders.hasValue() ? store.folders.value() : []"
-        (acted)="actions.apply($event)"
+        [replyable]="true"
+        (acted)="act([entry], $event)"
+        (replied)="composeFromThread($event)"
       />
     }
     <app-conversation-view
       [messages]="messages"
+      [newestInToolbar]="true"
       [folderId]="store.threadFolderId()"
       [folders]="store.folders.hasValue() ? store.folders.value() : []"
       (linkOpened)="store.openLink($event)"
@@ -211,6 +222,10 @@
   }
   }
 </section>
+
+<div class="undo">
+  <app-undo-toast [step]="desk.undoStep()" (undone)="undo()" (dismissed)="desk.dismissUndo()" />
+</div>
 
 <!-- Postausgang und offene Änderungen; ohne Seitenleiste stehen sie über der Liste. -->
 <ng-template #pending>

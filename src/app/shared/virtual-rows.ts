@@ -12,16 +12,23 @@ export function revealRow(
   index: number,
   rowHeight: number,
 ): void {
-  const size = viewport.getViewportSize();
-  if (index < 0 || size === 0) {
+  if (index < 0) {
     return;
   }
-  const top = index * rowHeight;
+  revealSpan(viewport, index * rowHeight, (index + 1) * rowHeight);
+}
+
+/** Wie `revealRow`, für den Streifen von `top` bis `bottom`. */
+export function revealSpan(viewport: CdkVirtualScrollViewport, top: number, bottom: number): void {
+  const size = viewport.getViewportSize();
+  if (size === 0) {
+    return;
+  }
   const offset = viewport.measureScrollOffset();
   if (top < offset) {
     viewport.scrollToOffset(top);
-  } else if (top + rowHeight > offset + size) {
-    viewport.scrollToOffset(top + rowHeight - size);
+  } else if (bottom > offset + size) {
+    viewport.scrollToOffset(bottom - size);
   }
 }
 
