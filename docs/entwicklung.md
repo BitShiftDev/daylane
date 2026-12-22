@@ -168,10 +168,18 @@ Vor dem Tag die Version in `package.json`, `src-tauri/Cargo.toml` und
 `src-tauri/tauri.conf.json` erhöhen, `CHANGELOG.md` abschließen und in
 `src-tauri/linux/io.github.BitShiftDev.daylane.metainfo.xml` oben unter
 `<releases>` einen Eintrag mit Version, Datum und kurzer Beschreibung
-(englisch und deutsch) ergänzen; die CI bricht sonst ab.
+(englisch und deutsch) ergänzen; die CI bricht sonst ab. Die Bilder dort
+zeigen auf den Tag der neuen Version, also auch deren Adressen und Bildtexte
+anpassen. Die Version steht außerdem in `package-lock.json`,
+`src-tauri/Cargo.lock`, `README.md` und im „Stand“ von `datenschutz.md` und
+`sicherheitskonzept.md`.
+
+Vor dem Tag außerdem ein Paket bauen und starten (`npm run tauri build`): Die
+CSP für gebaute Pakete gilt weder in `npm run tauri dev` noch in der Demo im
+Browser, fehlende Stile fallen also nur dort auf.
 
 ```bash
-git tag v0.1.0 && git push origin v0.1.0
+git tag v0.2.0 && git push origin v0.2.0
 ```
 
 `release.yml` prüft, dass der Tag zur Version in `package.json`,

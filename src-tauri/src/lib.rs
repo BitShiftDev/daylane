@@ -14,6 +14,14 @@ pub mod text;
 
 use tauri::Manager;
 
+/// Friert `Object.prototype` in der Oberfläche ein, bevor deren Code läuft.
+/// Statt `freezePrototype` von Tauri, weil FullCalendar damit nicht startet.
+fn freeze_prototype<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("freeze-prototype")
+        .js_init_script(include_str!("../scripts/freeze-prototype.js"))
+        .build()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -22,6 +30,7 @@ pub fn run() {
             commands::show_main_window(app, None);
         }))
         .plugin(tauri_plugin_opener::init())
+        .plugin(freeze_prototype())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;

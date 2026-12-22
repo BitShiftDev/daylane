@@ -1,6 +1,6 @@
 # Sicherheitskonzept
 
-Stand: Version 0.1.0, Dezember 2026. Dieses Dokument beschreibt Schutzbedarf,
+Stand: Version 0.2.0, Dezember 2026. Dieses Dokument beschreibt Schutzbedarf,
 Bedrohungen, die umgesetzten Maßnahmen mit Verweis auf den Code, die
 verbleibenden Risiken und wie die Sicherheit laufend geprüft wird. Die
 Architektur steht in [architektur.md](architektur.md), der Datenschutz in
@@ -27,7 +27,7 @@ Protokollierung) gelten unverändert.
 
 | Nr. | Bedrohung | Maßnahmen | Code |
 | --- | --- | --- | --- |
-| B1 | Bösartige Mail führt Skript aus, liest Daten aus oder ruft Kommandos auf | DOMPurify entfernt Skripte, Ereignis-Attribute, Formulare, Frames und alles, was nachlädt. Anzeige in iframe mit `sandbox="allow-same-origin"` ohne `allow-scripts`. Eigene CSP im Mail-Dokument (`default-src 'none'`). CSP der App ohne `unsafe-eval` und ohne fremde Skriptquellen, `freezePrototype`. Testsammlung bösartiger Mails. | `src/app/features/mail/mail-html.ts`, `mail-body.ts`, `mail-html.spec.ts`, `src-tauri/tauri.conf.json` |
+| B1 | Bösartige Mail führt Skript aus, liest Daten aus oder ruft Kommandos auf | DOMPurify entfernt Skripte, Ereignis-Attribute, Formulare, Frames und alles, was nachlädt. Anzeige in iframe mit `sandbox="allow-same-origin"` ohne `allow-scripts`. Eigene CSP im Mail-Dokument (`default-src 'none'`). CSP der App ohne `unsafe-eval` und ohne fremde Skriptquellen, `Object.prototype` eingefroren (`src-tauri/scripts/freeze-prototype.js`). Für Stile gilt `'unsafe-inline'`, weil Angular sie zur Laufzeit einfügt; Tauri ergänzt dort deshalb keine Nonces (`dangerousDisableAssetCspModification` nur für `style-src`), für Skripte schon. Testsammlung bösartiger Mails. | `src/app/features/mail/mail-html.ts`, `mail-body.ts`, `mail-html.spec.ts`, `src-tauri/tauri.conf.json` |
 | B2 | Tracking über externe Bilder (Lesebestätigung, IP-Adresse) | Externe Bilder und CSS-Hintergründe blockiert, Laden erst nach Klick und nur über https, `referrerpolicy="no-referrer"` | `mail-html.ts`, `mail-body.ts` |
 | B3 | Link in einer Mail startet Programme oder öffnet lokale Dateien | Kommando `open_link` öffnet nur `http`, `https`, `mailto`. Gespeicherte Anhänge öffnet `open_saved_file` nur im Download-Ordner und nur für Dokument-, Bild- und Textformate, nie Skripte, `.desktop`-Dateien oder Programme. | `src-tauri/src/commands/mod.rs`, `commands/attachments.rs` |
 | B4 | Diebstahl von Tokens | Kein Client-Secret (öffentlicher Client). Refresh-Token nur im Schlüsselbund, Access-Token nur im Speicher, beide nie in Datenbank oder Ausgabe. Token nur an die Graph-Basisadresse; Folge-Links vom Server werden auf denselben Ursprung geprüft. Upload-Adressen außerhalb von Graph bekommen kein Token und müssen https sein. | `src-tauri/src/auth/store.rs`, `auth/token.rs`, `graph/http.rs` |
@@ -55,7 +55,7 @@ Organisation“ und `tenant` auf die eigene Tenant-ID (siehe
 | Risiko | Bewertung | Umgang |
 | --- | --- | --- |
 | Wer die entsperrte Sitzung des Benutzers hat, erreicht den Schlüsselbund und damit den Schlüssel der Datenbank. | mittel | Bildschirmsperre und Anmeldung am Rechner schützen den Schlüsselbund; die Verschlüsselung schützt vor allem ruhende Daten (Laufwerk, Sicherungen) |
-| Gespeicherte Anhänge im Download-Ordner verschlüsselt Daylane nicht. | niedrig | Speichern nur auf ausdrücklichen Wunsch; Festplattenverschlüsselung empfohlen |
+| Gespeicherte Anhänge und als Datei gesicherte Mail-Regeln im Download-Ordner verschlüsselt Daylane nicht. | niedrig | Speichern nur auf ausdrücklichen Wunsch; Festplattenverschlüsselung empfohlen |
 | Schadsoftware unter dem Benutzerkonto kann den entsperrten Schlüsselbund und die Datenbank lesen. | mittel | Liegt außerhalb dessen, was eine App verhindern kann; Schutz über die Endpunktsicherheit des Rechners |
 | WebKitGTK-Lücken betreffen die Mailanzeige. | mittel | WebKitGTK kommt aus der Distribution und wird mit deren Updates aktualisiert; Mail-HTML läuft zusätzlich ohne Skripte |
 | Vier Rust-Crates sind als „unmaintained“ gemeldet (`chrono`, `zbus_names`, `zvariant`, `zvariant_derive`), ohne bekannte Schwachstelle und ohne Ersatz. | niedrig | Als begründete Ausnahme in `deny.toml`, wöchentliche Prüfung durch `cargo audit` |

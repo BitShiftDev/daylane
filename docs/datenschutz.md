@@ -1,6 +1,6 @@
 # Datenschutz
 
-Stand: Version 0.1.0, Dezember 2026. Diese Seite beschreibt, welche
+Stand: Version 0.2.0, Dezember 2026. Diese Seite beschreibt, welche
 personenbezogenen Daten Daylane verarbeitet, wo sie liegen, an wen sie gehen
 und wie sie gelöscht werden. Sie dient als Grundlage für das
 Verzeichnis von Verarbeitungstätigkeiten (Art. 30 DSGVO) einer Organisation,
@@ -106,7 +106,7 @@ löschen.
 ## Hinweise für den Einsatz in Organisationen
 
 - Festplattenverschlüsselung auf den Rechnern empfehlen, weil gespeicherte
-  Anhänge im Download-Ordner unverschlüsselt liegen.
+  Anhänge und gesicherte Mail-Regeln im Download-Ordner unverschlüsselt liegen.
 - App-Registrierung auf die eigene Organisation beschränken und
   Administratorzustimmung erteilen (siehe
   [betrieb.md](betrieb.md#entra-app-registrierung)).

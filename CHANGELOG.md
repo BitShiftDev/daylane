@@ -5,8 +5,54 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
+## [0.2.0] – 2026-12-22
+
+Neue Oberfläche „Zeitspur“ als Vorgabe, eine aufgefrischte klassische
+Oberfläche und Mail-Regeln.
+
+Beim ersten Start erweitert Daylane die lokale Datenbank. Danach lässt sie sich
+mit 0.1.0 nicht mehr öffnen.
+
 ### Hinzugefügt
 
+- Neue Oberfläche „Zeitspur“, ab jetzt die Vorgabe: Kopfzeile mit Datum
+  und Bereichen, neue Farben und Schrift
+- Zeitspur im Kalender der neuen Oberfläche: Der Tag liegt waagerecht über die
+  ganze Breite, die Woche stapelt sieben Spuren; mit Jetzt-Linie, ganztägigen
+  und gleichzeitigen Terminen, Anlegen durch Aufziehen
+- „Angekommen“ in der neuen Oberfläche: unerledigte Mails, getrennt nach
+  Menschen und automatischen Absendern, unter dem heutigen Tag; mit
+  „Erledigt“, „Rückgängig“, Mehrfachauswahl und „Senden und erledigen“
+- Mails einplanen in der neuen Oberfläche: Beim Lesen stehen freie Lücken aus
+  dem Kalender bereit; ein Klick, eine Zifferntaste oder Ziehen auf die
+  Zeitspur gibt der Mail einen Platz im Tag. „Freie Zeiten einfügen“ schreibt
+  zwei Vorschläge in die Antwort
+- Ein Suchfeld für alles in der neuen Oberfläche (Strg+K): Mails, Ordner,
+  Personen und Befehle
+- Ordneransicht in der neuen Oberfläche, mit „Rückgängig“ und Aktionen auf
+  Suchtreffer aus mehreren Ordnern
+- Personen in der neuen Oberfläche: Ein Klick auf einen Namen zeigt, was offen
+  ist, was kommt und was war, daneben den Kontakt zum Bearbeiten
+- Monat in der neuen Oberfläche: jeder Tag mit einer kleinen Zeitspur
+- Kurze Einführung beim ersten Öffnen der Zeitspur
+- Die klassische Oberfläche bleibt und lässt sich unter Einstellungen →
+  Allgemein wählen
+- Klassische Oberfläche aufgefrischt: Schrift wie in der Zeitspur, ruhigere
+  Farben, weniger Linien. Spaltenbreiten lassen sich ziehen, die Seitenleiste
+  mit Strg+B ausblenden; in schmalen Fenstern wechseln sich Liste und Mail ab,
+  sodass nichts mehr abgeschnitten ist
+- Mail in der klassischen Oberfläche: eine einzige Aktionsleiste mit Seltenem
+  unter „Mehr“, Liste nach Heute, Gestern und Älter mit Initialen und
+  Schnellaktionen, „Rückgängig“ (Z) nach jeder Aktion außer dem endgültigen
+  Löschen, Mails lassen sich in Ordner ziehen
+- Kalender in der klassischen Oberfläche: Der Titel steht vor der Uhrzeit, auch
+  kurze Termine bleiben lesbar. Eigene Termine lassen sich mit der Maus
+  verschieben und verlängern, mit „Rückgängig“ (Z); sind andere eingeladen oder
+  gehört der Termin zu einer Serie, fragt Daylane vorher nach
+- Kontakte in der klassischen Oberfläche zeigen die nächsten gemeinsamen
+  Termine und die letzten Mails; ein Klick öffnet sie
+- Das Suchfeld für alles (Strg+K) auch in der klassischen Oberfläche, dazu eine
+  Lupe in der Leiste. Personen ohne Kontakt führen dort zu ihren Mails
 - Mail-Regeln unter Einstellungen → Regeln: Neue Mails im Posteingang werden
   verschoben, archiviert, in den Papierkorb gelegt, als gelesen markiert oder
   gekennzeichnet, nach Absender, Empfänger, Betreff, Anhang, Wichtigkeit und
@@ -27,44 +73,6 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
   wegräumt; sie entstehen nur auf dem Gerät und lassen sich abschalten
 - Mail-Regeln als Datei sichern und laden, auch direkt vor dem Abmelden
 - Kategorien stehen in den Maillisten und in der offenen Mail
-- Neue Oberfläche „Zeitspur“, ab jetzt die Vorgabe: Kopfzeile mit Datum
-  und Bereichen, neue Farben und Schrift
-- Zeitspur im Kalender der neuen Oberfläche: Der Tag liegt waagerecht über die
-  ganze Breite, die Woche stapelt sieben Spuren; mit Jetzt-Linie, ganztägigen
-  und gleichzeitigen Terminen, Anlegen durch Aufziehen
-- „Angekommen“ in der neuen Oberfläche: unerledigte Mails, getrennt nach
-  Menschen und automatischen Absendern, unter dem heutigen Tag; mit
-  „Erledigt“, „Rückgängig“, Mehrfachauswahl und „Senden und erledigen“
-- Mails einplanen in der neuen Oberfläche: Beim Lesen stehen freie Lücken aus
-  dem Kalender bereit; ein Klick, eine Zifferntaste oder Ziehen auf die
-  Zeitspur gibt der Mail einen Platz im Tag. „Freie Zeiten einfügen“ schreibt
-  zwei Vorschläge in die Antwort
-- Ein Suchfeld für alles in der neuen Oberfläche (Strg+K): Mails, Ordner,
-  Personen und Befehle
-- Ordneransicht in der neuen Oberfläche, mit „Rückgängig“ und Aktionen auf
-  Suchtreffer aus mehreren Ordnern
-- Personen in der neuen Oberfläche: Ein Klick auf einen Namen zeigt, was offen
-  ist, was kommt und was war, daneben den Kontakt zum Bearbeiten
-- Monat in der neuen Oberfläche: jeder Tag mit einer kleinen Zeitspur
-- Die klassische Oberfläche bleibt und lässt sich unter Einstellungen →
-  Allgemein wählen
-- Klassische Oberfläche aufgefrischt: Schrift wie in der Zeitspur, ruhigere
-  Farben, weniger Linien. Spaltenbreiten lassen sich ziehen, die Seitenleiste
-  mit Strg+B ausblenden; in schmalen Fenstern wechseln sich Liste und Mail ab,
-  sodass nichts mehr abgeschnitten ist
-- Mail in der klassischen Oberfläche: eine einzige Aktionsleiste mit Seltenem
-  unter „Mehr“, Liste nach Heute, Gestern und Älter mit Initialen und
-  Schnellaktionen, „Rückgängig“ (Z) nach jeder Aktion außer dem endgültigen
-  Löschen, Mails lassen sich in Ordner ziehen
-- Kalender in der klassischen Oberfläche: Der Titel steht vor der Uhrzeit, auch
-  kurze Termine bleiben lesbar. Eigene Termine lassen sich mit der Maus
-  verschieben und verlängern, mit „Rückgängig“ (Z); sind andere eingeladen oder
-  gehört der Termin zu einer Serie, fragt Daylane vorher nach
-- Kontakte in der klassischen Oberfläche zeigen die nächsten gemeinsamen
-  Termine und die letzten Mails; ein Klick öffnet sie
-- Das Suchfeld für alles (Strg+K) auch in der klassischen Oberfläche, dazu eine
-  Lupe in der Leiste. Personen ohne Kontakt führen dort zu ihren Mails
-- Kurze Einführung beim ersten Öffnen der Zeitspur
 - Tastenkürzel nach Outlook im Web (mit Strg-Varianten aus Outlook für
   Windows) für Mail, Kalender, Kontakte und den Wechsel der Bereiche;
   Übersicht mit `?` oder über das Tastatur-Symbol in der Leiste
@@ -103,6 +111,10 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Behoben
 
+- In den Paketen fehlten die meisten Stile der Oberfläche, auch in 0.1.0: Die
+  Sicherheitsregeln des Fensters (CSP) sperrten sie aus. In der Entwicklung war
+  das nicht zu sehen
+- Der Kalender der klassischen Oberfläche blieb in den Paketen leer
 - „ResizeObserver loop completed with undelivered notifications“ erschien
   beim Öffnen einer Mail gelegentlich als Fehler in der Konsole
 
@@ -128,5 +140,6 @@ Offline-Kopie, Outbox, Suche, Benachrichtigungen und Einstellungen.
   `docs/funktionen.md`, Projektplan und Mockup nach `docs/planung/`
 - Alle GitHub Actions auf Commit-SHA gepinnt
 
-[Unveröffentlicht]: https://github.com/BitShiftDev/daylane/compare/v0.1.0...HEAD
+[Unveröffentlicht]: https://github.com/BitShiftDev/daylane/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/BitShiftDev/daylane/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/BitShiftDev/daylane/releases/tag/v0.1.0
