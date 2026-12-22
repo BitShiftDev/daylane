@@ -93,9 +93,12 @@
   <footer>
     <button type="submit" class="primary send" [disabled]="f().submitting()">
       <dl-icon name="send" [size]="16" />
-      Senden
+      {{ offerDone() ? "Senden und erledigen" : "Senden" }}
     </button>
     <span class="muted hint">Strg+Enter</span>
+    @if (offerDone()) {
+      <button type="button" [disabled]="f().submitting()" (click)="sendOnly()">Nur senden</button>
+    }
     <input #fileInput type="file" multiple hidden (change)="filesChosen($event)" />
     <button type="button" class="quiet" (click)="chooseFiles()">
       <dl-icon name="attachment" [size]="16" />

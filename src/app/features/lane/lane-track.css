@@ -5,7 +5,8 @@
 
 .track {
   position: relative;
-  height: max(13.5rem, calc(3.2rem + var(--rows) * 3.2rem));
+  height: max(var(--track-height, 13.5rem), calc(3.2rem + var(--rows) * 3.2rem));
+  max-height: var(--track-max-height, none);
   user-select: none;
 }
 
@@ -148,6 +149,12 @@ button[aria-current] {
     display: block;
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+}
+
+@container (max-height: 1.9rem) {
+  .text {
+    padding-block: 0.1rem;
   }
 }
 

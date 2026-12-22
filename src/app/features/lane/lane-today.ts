@@ -1,0 +1,99 @@
+import {
+  Component,
+  ElementRef,
+  OnInit,
+  afterRenderEffect,
+  computed,
+  effect,
+  inject,
+  untracked,
+  viewChild,
+} from "@angular/core";
+
+import { Clock } from "../../shared/clock";
+import { CalendarStore } from "../calendar/calendar-store";
+import { SettingsStore } from "../settings/settings-store";
+import { WorkspaceStore } from "../workspace/workspace-store";
+import { dayKey, hourWindow, layoutDay, minuteOfDay, percentAt, shiftDays, startOfDay } from "./lane-layout";
+import { LaneTrack } from "./lane-track";
+
+/** Der heutige Tag als flache Zeitspur über „Angekommen“; ein Termin öffnet sich im Kalender. */
+@Component({
+  selector: "app-lane-today",
+  imports: [LaneTrack],
+  template: `
+    <section #lane aria-label="Heute">
+      <app-lane-track
+        [style.--hours]="window().to - window().from"
+        [day]="day()"
+        [window]="window()"
+        [now]="now()"
+        (eventPicked)="open($event)"
+      />
+    </section>
+  `,
+  styles: `
+    :host {
+      --track-height: 9.5rem;
+      /* Volle Tage werden enger statt höher; sonst bliebe für die Mails kein Platz. */
+      --track-max-height: 15rem;
+      display: block;
+    }
+    section {
+      overflow-x: auto;
+      scrollbar-width: thin;
+    }
+    app-lane-track {
+      min-width: calc(var(--hours) * 5rem);
+    }
+  `,
+})
+export class LaneToday implements OnInit {
+  private readonly store = inject(CalendarStore);
+  private readonly workspace = inject(WorkspaceStore);
+  private readonly settings = inject(SettingsStore).settings;
+  private readonly clock = inject(Clock);
+  private readonly lane = viewChild.required<ElementRef<HTMLElement>>("lane");
+
+  private readonly todayKey = computed(() => dayKey(this.clock.now()));
+  private readonly today = computed(() => {
+    this.todayKey();
+    return startOfDay(untracked(this.clock.now));
+  });
+  protected readonly now = computed(() => minuteOfDay(this.clock.now()));
+  protected readonly day = computed(() => layoutDay(this.today(), this.store.visibleEvents()));
+  protected readonly window = computed(() =>
+    hourWindow([this.day()], this.settings().calendar.dayStartMinutes, this.now()),
+  );
+
+  constructor() {
+    effect(() => {
+      const start = this.today();
+      untracked(() =>
+        this.store.setRange({ start, end: shiftDays(start, 1), title: "Heute", anchor: start }),
+      );
+    });
+    // Ist die Spur breiter als das Fenster, beginnt der Blick kurz vor jetzt.
+    const extent = computed(() => `${this.window().from}-${this.window().to}`);
+    afterRenderEffect(() => {
+      extent();
+      const lane = this.lane().nativeElement;
+      const share = untracked(() => percentAt(this.now() - 60, this.window())) / 100;
+      lane.scrollLeft = share * lane.scrollWidth;
+    });
+  }
+
+  ngOnInit(): void {
+    if (!this.store.lastSync()) {
+      void this.store.syncAll();
+    }
+  }
+
+  protected open(eventId: string): void {
+    const event = this.store.visibleEvents().find((e) => e.event.id === eventId)?.event;
+    if (event) {
+      this.store.openEvent(event.id, event.start, event.isAllDay);
+      this.workspace.select("calendar");
+    }
+  }
+}

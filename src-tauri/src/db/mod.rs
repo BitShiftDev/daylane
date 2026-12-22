@@ -12,12 +12,14 @@ use sqlx::{Row, SqliteConnection};
 
 use crate::model::{Account, BodyType, MailFolder, Message, MessageBody, Recipient};
 
+mod arrived;
 mod calendar;
 mod contacts;
 pub mod crypt;
 mod outbox;
 mod pending;
 mod recipients;
+pub use arrived::*;
 pub use calendar::*;
 pub use contacts::*;
 pub use crypt::DbKey;

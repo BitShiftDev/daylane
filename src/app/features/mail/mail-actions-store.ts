@@ -8,7 +8,7 @@ import { MailAction, MailApi, MailChange } from "./mail-api";
 import { MAIL_CHANGES_EVENT, MailListEntry, MailStore } from "./mail-store";
 
 /** Aktionen, nach denen die Mail nicht mehr im Ordner steht. */
-function removes(action: MailAction): boolean {
+export function removes(action: MailAction): boolean {
   return action.action === "archive" || action.action === "delete" || action.action === "move";
 }
 
@@ -103,6 +103,22 @@ export class MailActionsStore {
       return this.apply(action);
     }
     const entries = this.mail.selectedEntries().filter((e) => !e.draft);
+    if (entries.length === 0) {
+      return;
+    }
+    const next = removes(action)
+      ? { entry: this.mail.neighbourOutside(new Set(entries.map((e) => e.key))) }
+      : null;
+    if ((await this.applyTo(entries, action)) && next) {
+      this.advanceTo(next.entry);
+    }
+  }
+
+  /**
+   * Wendet eine Aktion auf `entries` an, ohne danach eine andere Zeile zu
+   * öffnen. `false`, wenn sie nicht (ganz) ausgeführt wurde; den Grund nennt `error`.
+   */
+  async applyTo(entries: readonly MailListEntry[], action: MailAction): Promise<boolean> {
     const searching = this.mail.searching();
     const byFolder = new Map<string, string[]>();
     for (const entry of entries) {
@@ -111,14 +127,7 @@ export class MailActionsStore {
         byFolder.set(folderId, [...(byFolder.get(folderId) ?? []), entry.latest.id]);
       }
     }
-    if (byFolder.size === 0) {
-      return;
-    }
-    const next = removes(action)
-      ? { entry: this.mail.neighbourOutside(new Set(entries.map((e) => e.key))) }
-      : null;
-    this.errorState.set(null);
-    try {
+    return this.change(async () => {
       for (const [folderId, messageIds] of byFolder) {
         await this.api.applyMailAction(
           folderId,
@@ -130,15 +139,21 @@ export class MailActionsStore {
           messageIds.forEach((id) => this.mail.patchSearchResults(id, action));
         }
       }
+    });
+  }
+
+  /** Führt Änderungen an Mails aus und liest danach alles neu; `false` bei einem Fehler. */
+  async change(run: () => Promise<void>): Promise<boolean> {
+    this.errorState.set(null);
+    try {
+      await run();
+      return true;
     } catch (error) {
       this.errorState.set(toCommandError(error));
-      return;
+      return false;
     } finally {
       this.mail.refresh();
       this.changes.reload();
-    }
-    if (next) {
-      this.advanceTo(next.entry);
     }
   }
 

@@ -1,0 +1,168 @@
+import { Component, computed, inject, input, output } from "@angular/core";
+
+import { Clock } from "../../shared/clock";
+import { Icon } from "../../shared/icons/icon";
+import { avatarHue, initials } from "../contacts/contact-format";
+import { MailListEntry } from "../mail/mail-store";
+import { receivedFull, receivedLabel } from "../mail/received-label";
+import { entrySubject } from "./arrived-store";
+
+/**
+ * Eine Gruppe in „Angekommen“. Ein Klick öffnet die Mail, das Kästchen links
+ * (oder Strg+Klick) wählt sie aus, Umschalt+Klick wählt bis zu ihr. Tab
+ * erreicht je Gruppe eine Zeile, weiter geht es mit den Pfeiltasten; was die
+ * kleinen Knöpfe tun, geht mit der Tastatur über Leertaste, E und die Leiste
+ * zur Auswahl.
+ */
+@Component({
+  selector: "app-arrived-group",
+  imports: [Icon],
+  template: `
+    <ul [attr.aria-labelledby]="labelledBy()">
+      @for (row of rows(); track row.key) {
+        <li
+          [class.unread]="row.unread"
+          [class.checked]="checked().has(row.key)"
+          [class.small]="small()"
+        >
+          <label class="pick" [style.--hue]="row.hue">
+            <input
+              type="checkbox"
+              tabindex="-1"
+              [checked]="checked().has(row.key)"
+              [attr.aria-label]="'Auswählen: ' + row.subject"
+              (click)="pick($event, row.key)"
+            />
+            @if (!small()) {
+              <span class="avatar" aria-hidden="true">{{ row.initials }}</span>
+            }
+          </label>
+          <button
+            type="button"
+            class="open"
+            [attr.data-key]="row.key"
+            [attr.tabindex]="row.key === tabbable() ? 0 : -1"
+            (click)="choose($event, row.key)"
+            (focus)="focused.emit(row.key)"
+          >
+            <span class="subject">
+              @if (row.unread) {
+                <span class="visually-hidden">Ungelesen: </span>
+              }
+              <span class="text">{{ row.subject }}</span>
+              @if (row.count) {
+                <span class="count" [title]="row.count + ' Mails in dieser Konversation'">
+                  {{ row.count }}
+                </span>
+              }
+            </span>
+            <span class="who">
+              {{ row.from }}
+              @if (row.hasAttachments) {
+                <dl-icon name="attachment" [size]="14" label="Mit Anhang" />
+              }
+              @if (row.isFlagged) {
+                <dl-icon class="flag" name="flag" [size]="14" label="Gekennzeichnet" />
+              }
+            </span>
+            @if (!small() && row.preview) {
+              <span class="preview">{{ row.preview }}</span>
+            }
+            <time [attr.datetime]="row.receivedAt" [title]="row.receivedFull">
+              {{ row.received }}
+            </time>
+          </button>
+          <span class="quick">
+            <button
+              type="button"
+              class="quiet"
+              tabindex="-1"
+              [title]="small() ? 'Absender zu „Von Menschen“' : 'Absender zu „Automatisch“'"
+              (click)="regrouped.emit(row.key)"
+            >
+              <dl-icon
+                [name]="small() ? 'chevron-left' : 'chevron-right'"
+                [size]="18"
+                [label]="(small() ? 'Zu „Von Menschen“: ' : 'Zu „Automatisch“: ') + row.from"
+              />
+            </button>
+            <button
+              type="button"
+              class="quiet"
+              tabindex="-1"
+              title="Erledigt (E)"
+              (click)="done.emit(row.key)"
+            >
+              <dl-icon name="check" [size]="20" [label]="'Erledigt: ' + row.subject" />
+            </button>
+          </span>
+        </li>
+      }
+    </ul>
+  `,
+  styleUrl: "./arrived-group.css",
+})
+export class ArrivedGroup {
+  private readonly clock = inject(Clock);
+
+  readonly entries = input.required<readonly MailListEntry[]>();
+  readonly checked = input<ReadonlySet<string>>(new Set());
+  readonly activeKey = input<string | null>(null);
+  /** Kleine Zeilen ohne Namensbild und Vorschau, für automatische Mails. */
+  readonly small = input(false);
+  readonly labelledBy = input.required<string>();
+
+  readonly opened = output<string>();
+  readonly toggled = output<string>();
+  readonly extended = output<string>();
+  readonly focused = output<string>();
+  readonly done = output<string>();
+  readonly regrouped = output<string>();
+
+  protected readonly rows = computed(() => {
+    const now = this.clock.now();
+    return this.entries().map((entry) => {
+      const { latest } = entry;
+      const from = latest.fromName || latest.fromAddress || "Unbekannter Absender";
+      return {
+        key: entry.key,
+        subject: entrySubject(entry),
+        from,
+        initials: initials(from),
+        hue: avatarHue(latest.fromAddress?.toLowerCase() ?? from),
+        preview: latest.preview ?? "",
+        unread: entry.unreadCount > 0,
+        count: entry.messageCount > 1 ? entry.messageCount : null,
+        hasAttachments: entry.hasAttachments,
+        isFlagged: entry.isFlagged,
+        receivedAt: latest.receivedAt,
+        received: receivedLabel(latest.receivedAt, now),
+        receivedFull: receivedFull(latest.receivedAt),
+      };
+    });
+  });
+
+  protected readonly tabbable = computed(() => {
+    const rows = this.rows();
+    const active = this.activeKey();
+    return (rows.find((r) => r.key === active) ?? rows[0])?.key;
+  });
+
+  protected choose(event: MouseEvent, key: string): void {
+    if (event.shiftKey) {
+      this.extended.emit(key);
+    } else if (event.ctrlKey || event.metaKey) {
+      this.toggled.emit(key);
+    } else {
+      this.opened.emit(key);
+    }
+  }
+
+  protected pick(event: MouseEvent, key: string): void {
+    if (event.shiftKey) {
+      this.extended.emit(key);
+    } else {
+      this.toggled.emit(key);
+    }
+  }
+}

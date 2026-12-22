@@ -74,6 +74,9 @@ Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
 - Die Einstellungen (unterstes Symbol in der Leiste) merkt sich die Demo als
   Einzige über ein Neuladen hinweg, im `localStorage` unter
   `daylane.demo.settings`; löschen setzt sie zurück.
+- „Angekommen“ sieht man mit der Oberfläche „Zeitspur (Vorschau)“ aus den
+  Einstellungen. „Angebot Teamausflug“ ist älter als sieben Tage und steht
+  deshalb nur im Posteingang.
 
 Weitere Zustände über den Parameter `demo`:
 

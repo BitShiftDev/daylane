@@ -347,8 +347,9 @@ genutzter Bereich, Ansicht des Kalenders und ausgeblendete Kalender.
 Die neue Oberfläche entsteht schrittweise und lässt sich unter „Allgemein“
 einschalten; ohne die Wahl bleibt alles beim Alten. Bisher bringt sie eine
 Kopfzeile mit Datum und Bereichen statt der Leiste links, eigene Farben, eine
-eigene Schrift und im Kalender die Zeitspur für Tag und Woche. Mail, Kontakte
-und die Monatsansicht arbeiten darin wie gewohnt.
+eigene Schrift, im Kalender die Zeitspur für Tag und Woche und in der Mail
+„Angekommen“. Kontakte, Monatsansicht, Ordner und Suche arbeiten darin wie
+gewohnt.
 
 **Zeitspur** (`src/app/features/lane/`): Der Tag liegt waagerecht über die ganze
 Breite, gefärbt von Morgen bis Abend; die Woche stapelt sieben solche Spuren,
@@ -371,6 +372,34 @@ Kalenders und stehen am Tag unter der Spur, in der Woche daneben.
 - **Anlegen:** einen freien Zeitraum mit der Maus aufziehen (Viertelstunden) oder
   „Neuer Termin“ bzw. `N`. Ein einfacher Klick legt nichts an. Alle Termine sind
   Knöpfe in zeitlicher Reihenfolge und mit Tab erreichbar.
+
+**Angekommen** ersetzt im Bereich Mail Ordnerleiste, Liste und Lesebereich.
+Oben liegt der heutige Tag als flache Zeitspur (ein Klick auf einen Termin
+öffnet ihn im Kalender), darunter stehen die Mails aus dem Posteingang, die
+noch niemand erledigt hat. „Ordner und Suche“ (`/`) zeigt die bisherige
+Mailansicht.
+
+- **Beginn:** Beim ersten Öffnen reicht die Ansicht sieben Tage zurück. Dieser
+  Zeitpunkt bleibt danach fest, damit nichts Unerledigtes von selbst
+  verschwindet; Älteres steht im Posteingang (`account.arrived_since`).
+- **Zwei Gruppen:** „Von Menschen“ groß links, „Automatisch“ klein rechts. Es
+  entscheidet eine Regel anhand der Absenderadresse (`sender-kind.ts`). Der
+  Pfeil an der Zeile oder „Absender zu …“ sortiert einen Absender um, auch für
+  künftige Mails (Tabelle `sender_group`, nur lokal).
+- **Erledigt** (`E`) archiviert. Ohne Archivordner fragt Daylane einmal nach
+  einem Zielordner und merkt ihn sich (`account.done_folder_id`).
+- **Rückgängig** (`Z`) nimmt die letzte Aktion zurück, bis die nächste folgt oder
+  eine Mail geöffnet wird. Zurückgesetzt werden genau die Mails, die sich
+  geändert hatten. Ein Versand lässt sich nicht zurücknehmen.
+- **Lesen:** Eine geöffnete Mail nimmt den Platz beider Gruppen ein, die Antwort
+  steht unter dem Verlauf. „Senden und erledigen“ (Strg+Enter) räumt die
+  beantwortete Mail gleich weg, „Nur senden“ lässt sie liegen. Nach „Erledigt“
+  geht es zurück zur Liste, Esc schließt die Mail.
+- **Mehrere auswählen:** Kästchen, Strg- oder Umschalt+Klick, Leertaste und
+  Umschalt+Pfeil, auch über beide Gruppen hinweg. Ohne offene Mail und ohne
+  Auswahl gelten die Kürzel der Zeile mit dem Fokus.
+
+Für beide Teile gilt:
 
 - Farben und Schrift stehen in `src/lane-theme.css` und gelten nur mit
   `data-layout="lane"` an der Seite.
@@ -431,7 +460,7 @@ dazu die Strg-Varianten aus Outlook für Windows:
 | Bereich | Kürzel |
 | --- | --- |
 | Allgemein | Strg+1 bis Strg+4 Mail, Kalender, Kontakte, Einstellungen |
-| Mail | N/Strg+N neu, R/Strg+R antworten, Umschalt+R/Strg+Umschalt+R allen antworten, Umschalt+F/Strg+F weiterleiten, Q gelesen, U/Strg+U ungelesen, Einfg kennzeichnen, E archivieren, Entf löschen, V verschieben, Strg+. und Strg+, nächste und vorige Mail, / oder Strg+E suchen, F9 abrufen |
+| Mail | N/Strg+N neu, R/Strg+R antworten, Umschalt+R/Strg+Umschalt+R allen antworten, Umschalt+F/Strg+F weiterleiten, Q gelesen, U/Strg+U ungelesen, Einfg kennzeichnen, E archivieren, Entf löschen, V verschieben, Strg+. und Strg+, nächste und vorige Mail, Esc Auswahl aufheben (Zeitspur: auch zurück zur Liste), Z rückgängig (nur Zeitspur), / oder Strg+E suchen, F9 abrufen |
 | Mailliste (Fokus in der Liste) | ↑/↓, Pos1, Ende; mit Umschalt die Auswahl erweitern; Enter öffnen; Leertaste zur Auswahl dazu oder heraus; Strg+A alle |
 | Kalender | N/Strg+N neuer Termin, T heute, D, W, M bzw. Strg+Alt+1, 3, 4 Tag, Woche, Monat, ←/→ oder Bild ↑/↓ blättern, Esc Details schließen, F9 abgleichen |
 | Kontakte | N/Strg+N neu, ↑/↓ in der Liste, / oder Strg+E suchen, F9 abgleichen |

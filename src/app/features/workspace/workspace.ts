@@ -8,6 +8,7 @@ import { CalendarShell } from "../calendar/calendar-shell";
 import { ContactsShell } from "../contacts/contacts-shell";
 import { LaneCalendar } from "../lane/lane-calendar";
 import { LaneHeader } from "../lane/lane-header";
+import { LaneMail } from "../lane/lane-mail";
 import { MailShell } from "../mail/mail-shell";
 import { SettingsPage } from "../settings/settings-page";
 import { SettingsStore } from "../settings/settings-store";
@@ -28,6 +29,7 @@ import { WorkspaceStore } from "./workspace-store";
     Icon,
     LaneHeader,
     LaneCalendar,
+    LaneMail,
     MailShell,
     CalendarShell,
     ContactsShell,
@@ -74,7 +76,11 @@ import { WorkspaceStore } from "./workspace-store";
     <div class="area">
       @switch (area()) {
         @case ("mail") {
-          <app-mail-shell />
+          @if (lane()) {
+            <app-lane-mail />
+          } @else {
+            <app-mail-shell />
+          }
         }
         @case ("calendar") {
           @if (laneCalendar()) {

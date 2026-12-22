@@ -1,6 +1,6 @@
 import { Component, ElementRef, OnInit, computed, inject, viewChild } from "@angular/core";
 
-import { CommandError, describeError } from "../../shared/command-error";
+import { describeError } from "../../shared/command-error";
 import { EmptyState } from "../../shared/empty-state";
 import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
@@ -11,10 +11,11 @@ import { ComposeForm } from "./compose-form";
 import { ComposeStore } from "./compose-store";
 import { ConversationView } from "./conversation-view";
 import { FolderList } from "./folder-list";
-import { ComposeKind, MailApi, MessageDetail, MessageSummary } from "./mail-api";
+import { ComposeKind } from "./mail-api";
 import { MailActionsStore } from "./mail-actions-store";
 import { NO_MAIL_SELECTED, emptyListView } from "./mail-empty";
 import { MailChangesPanel } from "./mail-changes-panel";
+import { MailNotices } from "./mail-notices";
 import { MailStore } from "./mail-store";
 import { MailToolbar } from "./mail-toolbar";
 import { MessageList } from "./message-list";
@@ -48,6 +49,7 @@ const HINTS = {
     OutboxPanel,
     MailChangesPanel,
     MailToolbar,
+    MailNotices,
     EmptyState,
     Icon,
   ],
@@ -60,7 +62,6 @@ export class MailShell implements OnInit {
   protected readonly compose = inject(ComposeStore);
   protected readonly outbox = inject(OutboxStore);
   protected readonly actions = inject(MailActionsStore);
-  private readonly api = inject(MailApi);
 
   private readonly searchField = viewChild.required<ElementRef<HTMLInputElement>>("searchField");
   private readonly folderTitle = viewChild<ElementRef<HTMLElement>>("folderTitle");
@@ -81,15 +82,6 @@ export class MailShell implements OnInit {
     return count === 1 ? "1 Eintrag ausgewählt" : `${count} Einträge ausgewählt`;
   });
 
-  /** Warum der Verlauf der gewählten Zeile nicht angezeigt werden kann. */
-  protected readonly threadProblem = computed(() => {
-    const error = this.store.threadError();
-    if (!error) {
-      return null;
-    }
-    return error.kind === "notFound" ? "Diese Mail gibt es nicht mehr." : describeError(error);
-  });
-
   /** Ordnernamen je ID, damit Suchtreffer zeigen, wo sie liegen. */
   protected readonly folderNames = computed(
     () =>
@@ -100,17 +92,6 @@ export class MailShell implements OnInit {
         ]),
       ),
   );
-
-  protected draftProblem(error: CommandError): string {
-    switch (error.kind) {
-      case "network":
-        return "Der Entwurf liegt nur beim Anbieter und lässt sich offline nicht öffnen.";
-      case "notFound":
-        return "Diesen Entwurf gibt es nicht mehr.";
-      default:
-        return describeError(error);
-    }
-  }
 
   protected composeFor(request: ComposeRequest): void {
     this.compose.openFor(request.kind, request.message, request.detail);
@@ -158,17 +139,8 @@ export class MailShell implements OnInit {
     if (!message) {
       return false;
     }
-    void this.detailOf(message).then((detail) => this.compose.openFor(kind, message, detail));
+    void this.compose.openForMessage(kind, message);
     return true;
-  }
-
-  /** Empfänger und Text; offline ohne gespeicherten Text antwortet man ohne sie. */
-  private async detailOf(message: MessageSummary): Promise<MessageDetail | null> {
-    try {
-      return await this.api.messageDetail(message.id);
-    } catch {
-      return null;
-    }
   }
 
   /** Fokus auf die gewählte Zeile, ohne sie auf die Überschrift der Liste. */
@@ -202,7 +174,8 @@ export class MailShell implements OnInit {
     return true;
   }
 
-  private focusSearch(): void {
+  /** Fokus ins Suchfeld; auch für „Angekommen“, das selbst keine Suche hat. */
+  focusSearch(): void {
     const field = this.searchField().nativeElement;
     field.focus();
     field.select();

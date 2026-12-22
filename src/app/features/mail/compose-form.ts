@@ -84,6 +84,13 @@ export class ComposeForm {
   private readonly api = inject(MailApi);
 
   readonly draft = input.required<ComposeDraft>();
+  /**
+   * Bietet „Senden und erledigen“ als ersten Knopf an, für Antworten auf eine
+   * Mail in „Angekommen“; Strg+Enter tut dasselbe.
+   */
+  readonly offerDone = input(false);
+  /** Die Mail liegt in der Outbox; `done`: Die beantwortete ist damit erledigt. Kommt vor `closed`. */
+  readonly sent = output<{ done: boolean }>();
   /** Gesendet (in der Outbox), verworfen oder als Entwurf geschlossen. */
   readonly closed = output<void>();
 
@@ -125,6 +132,8 @@ export class ComposeForm {
   private dirty = false;
   /** Gesendet, verworfen oder geschlossen: nichts mehr speichern. */
   private finished = false;
+  /** „Nur senden“ statt „Senden und erledigen“. */
+  private onlySend = false;
 
   protected readonly f = form(
     this.model,
@@ -201,6 +210,16 @@ export class ComposeForm {
   protected sendNow(event: Event): void {
     event.preventDefault();
     void submit(this.f);
+  }
+
+  /** Sendet, ohne die beantwortete Mail zu erledigen. */
+  protected async sendOnly(): Promise<void> {
+    this.onlySend = true;
+    try {
+      await submit(this.f);
+    } finally {
+      this.onlySend = false;
+    }
   }
 
   /** Schließt das Formular; Getipptes bleibt als Entwurf erhalten. */
@@ -301,6 +320,7 @@ export class ComposeForm {
   }
 
   private async send(): Promise<undefined> {
+    const done = this.offerDone() && !this.onlySend;
     this.sendError.set(null);
     clearTimeout(this.saveTimer);
     await this.saving;
@@ -321,6 +341,7 @@ export class ComposeForm {
       if (this.outboxId()) {
         this.compose.notifyDraftsChanged();
       }
+      this.sent.emit({ done });
       this.closed.emit();
     } catch (error) {
       this.sendError.set(toCommandError(error));

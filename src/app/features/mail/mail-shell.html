@@ -128,39 +128,7 @@
     }
   </header>
 
-  @if (store.error(); as error) {
-    <div class="notice error" role="alert">
-      <p>{{ describeError(error) }}</p>
-      @if (error.kind === "reauthRequired") {
-        <button type="button" (click)="session.signIn()">Erneut anmelden</button>
-      }
-      <button
-        type="button"
-        class="quiet"
-        (click)="store.dismissError()"
-      >
-        <dl-icon name="close" [size]="16" label="Meldung schließen" />
-      </button>
-    </div>
-  }
-
-  @if (actions.error(); as error) {
-    <div class="notice error" role="alert">
-      <p>{{ describeError(error) }}</p>
-      <button type="button" class="quiet" (click)="actions.dismissError()">
-        <dl-icon name="close" [size]="16" label="Meldung schließen" />
-      </button>
-    </div>
-  }
-
-  @if (compose.openError(); as error) {
-    <div class="notice error" role="alert">
-      <p>{{ draftProblem(error) }}</p>
-      <button type="button" class="quiet" (click)="compose.dismissOpenError()">
-        <dl-icon name="close" [size]="16" label="Meldung schließen" />
-      </button>
-    </div>
-  }
+  <app-mail-notices />
 
   <div class="messages">
     @if (store.listEntries(); as entries) {
@@ -199,7 +167,7 @@
       <p role="status">{{ selectionText() }}</p>
       <button type="button" (click)="store.clearSelection()">Auswahl aufheben</button>
     </div>
-  } @else if (threadProblem(); as problem) {
+  } @else if (store.threadProblem(); as problem) {
     <div class="body-missing">
       <p role="alert">{{ problem }}</p>
       <button type="button" (click)="store.thread.reload()">Erneut versuchen</button>

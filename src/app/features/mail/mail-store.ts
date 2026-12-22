@@ -9,7 +9,7 @@ import {
 } from "@angular/core";
 import { listen } from "@tauri-apps/api/event";
 
-import { CommandError, toCommandError } from "../../shared/command-error";
+import { CommandError, describeError, toCommandError } from "../../shared/command-error";
 import { SessionStore } from "../account/session-store";
 import { SettingsStore } from "../settings/settings-store";
 import { ComposeStore } from "./compose-store";
@@ -341,6 +341,15 @@ export class MailStore {
 
   /** Warum der Verlauf fehlt, als `CommandError` des Rust-Kommandos. */
   readonly threadError = computed(() => resourceError(this.thread.error()));
+
+  /** Dasselbe als Satz für den Lesebereich. */
+  readonly threadProblem = computed(() => {
+    const error = this.threadError();
+    if (!error) {
+      return null;
+    }
+    return error.kind === "notFound" ? "Diese Mail gibt es nicht mehr." : describeError(error);
+  });
 
   private readonly pending = signal(0);
   /** Ein Abgleich läuft. */
