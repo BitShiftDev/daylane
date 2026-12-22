@@ -68,15 +68,17 @@ describe("SettingsPage", () => {
     await renderPage();
 
     choose("Beim Start öffnen", "contacts");
+    choose("Oberfläche", "lane");
     choose("Woche beginnt am", "6");
     choose("Erinnerung für neue Termine", "none");
     choose("Neue Mails abrufen", "900");
     (screen.getByLabelText(/beim Öffnen als gelesen/) as HTMLInputElement).click();
     (screen.getByLabelText(/An Termine erinnern/) as HTMLInputElement).click();
 
-    await vi.waitFor(() => expect(commands.count("update_settings")).toBe(6));
+    await vi.waitFor(() => expect(commands.count("update_settings")).toBe(7));
     const saved = commands.savedSettings()!;
     expect(saved.general.startArea).toBe("contacts");
+    expect(saved.general.layout).toBe("lane");
     expect(saved.calendar.firstDay).toBe(6);
     expect(saved.calendar.defaultReminder).toBeNull();
     expect(saved.background.syncIntervalSecs).toBe(900);

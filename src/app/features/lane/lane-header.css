@@ -1,0 +1,55 @@
+header {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 0.8rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.date {
+  margin: 0;
+  font-size: 1.65rem;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+nav {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.areas {
+  display: flex;
+  margin-right: auto;
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+button {
+  min-height: 2.75rem;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+button:hover {
+  color: var(--text);
+}
+
+.symbol {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  padding: 0;
+}
+
+button[aria-current="page"] {
+  background: var(--accent);
+  color: var(--accent-fg);
+}

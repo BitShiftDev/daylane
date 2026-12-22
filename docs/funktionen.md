@@ -320,7 +320,7 @@ damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
 | Abschnitt | Was sich einstellen lässt |
 | --- | --- |
 | Konto | Angemeldetes Konto, Abmelden (mit Rückfrage); zeigt Client-ID, Tenant, Vorschläge vom Anbieter und die Pfade der beiden Dateien |
-| Allgemein | Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte), Design (wie im System, hell, dunkel) |
+| Allgemein | Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte), Design (wie im System, hell, dunkel), Oberfläche (klassisch oder Zeitspur als Vorschau) |
 | Mail | Nach Konversationen gruppieren, ungelesene Mails beim Öffnen als gelesen markieren |
 | Kalender | Erster Tag der Woche, ab wann Tag und Woche gezeigt werden, Erinnerung neuer Termine und ganztägiger Termine |
 | Benachrichtigungen | Neue Mails, Erinnerungen an Termine |
@@ -341,6 +341,19 @@ genutzter Bereich, Ansicht des Kalenders und ausgeblendete Kalender.
   neuen Abstand von vorn.
 - Client-ID, Tenant und `people` bleiben in `config.json` (siehe
   [betrieb.md](betrieb.md#konfiguration)); die Seite zeigt sie nur an.
+
+### Oberfläche „Zeitspur“ (Vorschau)
+
+Die neue Oberfläche entsteht schrittweise und lässt sich unter „Allgemein“
+einschalten; ohne die Wahl bleibt alles beim Alten. Bisher bringt sie eine
+Kopfzeile mit Datum und Bereichen statt der Leiste links sowie eigene Farben
+und eine eigene Schrift. Mail, Kalender und Kontakte arbeiten darin wie
+gewohnt.
+
+- Farben und Schrift stehen in `src/lane-theme.css` und gelten nur mit
+  `data-layout="lane"` an der Seite.
+- Die Schrift Schibsted Grotesk (SIL Open Font License 1.1) liegt unter
+  `src/assets/fonts/` und wird mitgeliefert, nicht aus dem Netz geladen.
 
 ## Benachrichtigungen
 

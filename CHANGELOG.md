@@ -7,6 +7,8 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Hinzugefügt
 
+- Vorschau der neuen Oberfläche „Zeitspur“, einschaltbar unter Einstellungen →
+  Allgemein: Kopfzeile mit Datum und Bereichen, neue Farben und Schrift
 - Tastenkürzel nach Outlook im Web (mit Strg-Varianten aus Outlook für
   Windows) für Mail, Kalender, Kontakte und den Wechsel der Bereiche;
   Übersicht mit `?` oder über das Tastatur-Symbol in der Leiste

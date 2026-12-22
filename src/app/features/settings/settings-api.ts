@@ -5,6 +5,8 @@ import { invoke } from "@tauri-apps/api/core";
 export type WorkArea = "mail" | "calendar" | "contacts";
 export type StartArea = "last" | WorkArea;
 export type Theme = "system" | "light" | "dark";
+/** `lane` ist die neue Oberfläche rund um die Zeitspur, noch als Vorschau. */
+export type Layout = "classic" | "lane";
 /** Ansichten, Namen wie in FullCalendar. */
 export type CalendarView = "timeGridDay" | "timeGridWeek" | "dayGridMonth";
 
@@ -14,6 +16,7 @@ export interface Settings {
     /** Zuletzt geöffneter Bereich, für `startArea: "last"`. */
     lastArea: WorkArea;
     theme: Theme;
+    layout: Layout;
   };
   mail: {
     threaded: boolean;
@@ -61,7 +64,7 @@ export interface SettingsState {
 
 /** Vorgaben, gleich denen im Rust-Kern; gelten, bis die Datei gelesen ist. */
 export const DEFAULT_SETTINGS: Settings = {
-  general: { startArea: "last", lastArea: "mail", theme: "system" },
+  general: { startArea: "last", lastArea: "mail", theme: "system", layout: "classic" },
   mail: { threaded: true, markReadOnOpen: true },
   calendar: {
     view: "timeGridWeek",

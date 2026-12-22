@@ -33,6 +33,7 @@ export class SettingsStore {
 
   constructor() {
     effect(() => applyTheme(this.state().general.theme));
+    effect(() => applyLayout(this.state().general.layout));
   }
 
   /**
@@ -110,5 +111,13 @@ function applyTheme(theme: Settings["general"]["theme"]): void {
   const root = globalThis.document?.documentElement;
   if (root) {
     root.style.colorScheme = theme === "system" ? "" : theme;
+  }
+}
+
+/** Merkt die Oberfläche an der Seite vor; Farben und Schrift dazu stehen in `lane-theme.css`. */
+function applyLayout(layout: Settings["general"]["layout"]): void {
+  const root = globalThis.document?.documentElement;
+  if (root) {
+    root.dataset["layout"] = layout;
   }
 }

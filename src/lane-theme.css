@@ -1,0 +1,50 @@
+/*
+ * Farben, Schrift und Formen der neuen Oberfläche („Zeitspur“). Sie gilt nur
+ * mit `data-layout="lane"` an der Seite (setzt `SettingsStore`) und belegt die
+ * Variablen aus `styles.css` neu, damit alle Bereiche ohne Umbau mitziehen.
+ */
+@font-face {
+  font-family: "Schibsted Grotesk Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 900;
+  src: url("/assets/fonts/schibsted-grotesk-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113,
+    U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Schibsted Grotesk Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 900;
+  src: url("/assets/fonts/schibsted-grotesk-latin-wght-normal.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308,
+    U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root[data-layout="lane"] {
+  font-family: "Schibsted Grotesk Variable", system-ui, sans-serif;
+  font-size: 15px;
+
+  --text: light-dark(#221a33, #f0ecf7);
+  --bg: light-dark(#ffffff, #15111d);
+  --surface: light-dark(#f4f1f8, #211b2d);
+  --line: light-dark(#e2ddea, #352d45);
+  --muted: light-dark(#645b78, #b0a6c4);
+  --accent: light-dark(#35245c, #cbb8ff);
+  --accent-fg: light-dark(#ffffff, #1b1230);
+  --selected-bg: light-dark(#e6dff5, #3a2f55);
+  --selected-fg: light-dark(#35245c, #e4d9ff);
+  /* Jetzt-Linie und heutiger Tag. */
+  --now: light-dark(#d92c16, #ff705c);
+
+  --fc-classic-now: var(--now);
+}
+
+:root[data-layout="lane"] button {
+  border-radius: 10px;
+}
