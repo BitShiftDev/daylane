@@ -13,8 +13,8 @@ unter GPL-3.0-or-later.
 | ![Mails und Termine mit einer Person](docs/screenshots/people.png) | ![Zeitspur und offene Mails im dunklen Design](docs/screenshots/mail-dark.png) |
 | **Klassische Oberfläche, in den Einstellungen wählbar** | **Ein Suchfeld für alles (Strg+K)** |
 | ![Ordner, Mailliste und Lesebereich nebeneinander](docs/screenshots/classic.png) | ![Suchfeld über der klassischen Oberfläche mit Ordnern, Personen und Mails](docs/screenshots/classic-search.png) |
-| **Kalender in der klassischen Oberfläche** | |
-| ![Woche mit Seitenleiste und Monatsübersicht](docs/screenshots/classic-calendar.png) | |
+| **Kalender in der klassischen Oberfläche** | **Mail-Regeln** |
+| ![Woche mit Seitenleiste und Monatsübersicht](docs/screenshots/classic-calendar.png) | ![Liste der Mail-Regeln in den Einstellungen](docs/screenshots/rules.png) |
 
 <sub>Alle Bilder stammen aus dem Demo-Modus mit erfundenen Daten.</sub>
 
@@ -27,6 +27,10 @@ unter GPL-3.0-or-later.
 - **Mail:** Ordner, Konversationen, Lesen mit abgesicherter HTML-Anzeige,
   Schreiben, Antworten, Weiterleiten, Entwürfe, Anhänge, lokale Suche und
   Suche beim Anbieter, Archivieren, Verschieben, Kennzeichnen
+- **Mail-Regeln:** Neue Mails verschieben, archivieren, kennzeichnen oder mit
+  Kategorien versehen, mit Vorschau vor dem Speichern, Verlauf und
+  „Rückgängig“; auch für vorhandene Mails. Vorschläge für Regeln sind
+  abschaltbar, die Regeln liegen nur auf dem Gerät
 - **Kalender:** Tag, Woche, Monat; Termine anlegen, ändern, löschen,
   Einladungen beantworten, Serien, Erinnerungen
 - **Kontakte:** Ordner, Suche, Anlegen, Bearbeiten, Löschen,
@@ -46,7 +50,7 @@ SHA256-Prüfsummen, SBOM und Herkunftsnachweis. Prüfen vor der Installation:
 
 ```bash
 sha256sum -c SHA256SUMS.txt --ignore-missing
-gh attestation verify Daylane_0.1.0_amd64.deb --repo BitShiftDev/daylane
+gh attestation verify Daylane_0.2.0_amd64.deb --repo BitShiftDev/daylane
 ```
 
 Voraussetzungen, Entra-App-Registrierung, Konfiguration und Speicherorte
