@@ -11,8 +11,10 @@ unter GPL-3.0-or-later.
 | ![Geöffnete Mail, daneben freie Lücken im Kalender](docs/screenshots/reading.png) | ![Sieben gestapelte Tagesspuren mit geöffneter Einladung](docs/screenshots/calendar.png) |
 | **Person: offen, kommt, bisher** | **Dunkles Design** |
 | ![Mails und Termine mit einer Person](docs/screenshots/people.png) | ![Zeitspur und offene Mails im dunklen Design](docs/screenshots/mail-dark.png) |
-| **Klassische Oberfläche, in den Einstellungen wählbar** | |
-| ![Ordner, Mailliste und Lesebereich nebeneinander](docs/screenshots/classic.png) | |
+| **Klassische Oberfläche, in den Einstellungen wählbar** | **Ein Suchfeld für alles (Strg+K)** |
+| ![Ordner, Mailliste und Lesebereich nebeneinander](docs/screenshots/classic.png) | ![Suchfeld über der klassischen Oberfläche mit Ordnern, Personen und Mails](docs/screenshots/classic-search.png) |
+| **Kalender in der klassischen Oberfläche** | |
+| ![Woche mit Seitenleiste und Monatsübersicht](docs/screenshots/classic-calendar.png) | |
 
 <sub>Alle Bilder stammen aus dem Demo-Modus mit erfundenen Daten.</sub>
 

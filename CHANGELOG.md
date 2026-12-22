@@ -42,6 +42,8 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
   gehört der Termin zu einer Serie, fragt Daylane vorher nach
 - Kontakte in der klassischen Oberfläche zeigen die nächsten gemeinsamen
   Termine und die letzten Mails; ein Klick öffnet sie
+- Das Suchfeld für alles (Strg+K) auch in der klassischen Oberfläche, dazu eine
+  Lupe in der Leiste. Personen ohne Kontakt führen dort zu ihren Mails
 - Kurze Einführung beim ersten Öffnen der Zeitspur
 - Tastenkürzel nach Outlook im Web (mit Strg-Varianten aus Outlook für
   Windows) für Mail, Kalender, Kontakte und den Wechsel der Bereiche;
@@ -63,6 +65,13 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 ### Geändert
 
 - Ohne eigene Wahl startet Daylane mit der Zeitspur, auch nach einem Update
+- Einstellungen übersichtlicher: jede mit ihrem Hinweis in einer Zeile, der
+  sichtbare Abschnitt ist in der Leiste hervorgehoben, Client-ID und
+  Dateipfade stehen eingeklappt unter „Technische Angaben“
+- Termine in der klassischen Oberfläche mit mehr Kontrast; abgesagte und
+  abgelehnte sind grau statt durchscheinend
+- Monatsübersicht im Kalender per Pfeiltasten; Tab braucht dort nur noch einen
+  Halt statt eines je Tag
 - Anmeldung und Einstellungen in den Farben und Maßen der Zeitspur
 - Zeitspur für Screenreader mit Hauptbereich und Überschrift; mehr Kontrast im
   Monat

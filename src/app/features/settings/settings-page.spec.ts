@@ -130,4 +130,26 @@ describe("SettingsPage", () => {
     await renderPage();
     expect(screen.getByRole("alert").textContent).toContain("zurückgesetzt");
   });
+
+  it("klappt die technischen Angaben ein", async () => {
+    await renderPage();
+    const details = screen.getByText("Technische Angaben").closest("details")!;
+    expect(details.open).toBe(false);
+    expect(details.textContent).toContain("0b6f2c1e-1d2a-4c3b-9e8f-123456789abc");
+  });
+
+  it("springt aus der Leiste zum Abschnitt, samt Fokus", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    onTestFinished(() => {
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    });
+    const { fixture } = await renderPage();
+    const button = screen.getByRole("button", { name: "Kalender" });
+    button.click();
+    await fixture.whenStable();
+    expect(scroll).toHaveBeenCalledOnce();
+    expect(button.getAttribute("aria-current")).toBe("true");
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Kalender" }));
+  });
 });

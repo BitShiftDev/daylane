@@ -80,7 +80,8 @@ Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
 - Die Demo startet mit der Zeitspur, samt Einführung beim ersten Mal. Die
   klassische Oberfläche wählt man in den Einstellungen. „Angebot Teamausflug“ ist älter als sieben Tage und steht
   deshalb nicht in „Angekommen“, nur im Posteingang.
-- „Angekommen“, das Suchfeld (Strg+K) und Personen gibt es nur in der Zeitspur. Zu „Jana Köhler“ zeigt die Demo Offenes, Kommendes und
+- „Angekommen“ und Personen gibt es nur in der Zeitspur, das Suchfeld (Strg+K)
+  in beiden Oberflächen. Zu „Jana Köhler“ zeigt die Demo Offenes, Kommendes und
   Bisheriges, ohne dass sie ein Kontakt ist; „Anna Berger“ ist einer.
 - Eingeplante Mails gelten in der Demo bis zum Neuladen. Viele Zettel neben
   vielen Terminen zeigt `?demo=voller-tag`.
@@ -191,7 +192,8 @@ Dependency Review.
 
 - `src/app/features/{mail,calendar,contacts}`: Angular-Oberfläche je Bereich,
   `src/app/features/workspace` schaltet zwischen ihnen um,
-  `src/app/features/classic` hält die Spalten der klassischen Oberfläche
+  `src/app/features/classic` hält die Spalten der klassischen Oberfläche,
+  `src/app/features/finder` das Suchfeld für alles
 - `src/app/shared/icons`: eigenes Icon-Set (`icons.ts`) und `<dl-icon name="…" />`;
   im Entwicklungsmodus zeigt `/dev/icons` alle Icons in allen Größen
 - `src-tauri/src/{auth,graph,sync,db,commands}`: Rust-Kern (Anmeldung, Graph-Client, Sync, SQLite, Tauri-Kommandos)

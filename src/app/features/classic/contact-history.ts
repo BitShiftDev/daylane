@@ -10,13 +10,12 @@ import type { ContactDetail } from "../contacts/contacts-api";
 import { PeopleApi } from "../lane/people-api";
 import { PersonMail, personSections } from "../lane/person-sections";
 import { dayName } from "../lane/plan-format";
-import { ComposeStore } from "../mail/compose-store";
 import type { MessageSummary } from "../mail/mail-api";
 import { MailStore, resourceError } from "../mail/mail-store";
 import { receivedFull, receivedLabel } from "../mail/received-label";
 import { conversationSubject } from "../mail/subject";
 import { NotificationRouter } from "../workspace/notification-router";
-import { WorkspaceStore } from "../workspace/workspace-store";
+import { ClassicNavigator } from "./classic-navigator";
 
 /** So viele Zeilen zeigt ein Abschnitt zuerst und mit jedem „Weitere anzeigen“ mehr. */
 export const HISTORY_STEP = 5;
@@ -173,9 +172,8 @@ export class ContactHistory {
   private readonly api = inject(PeopleApi);
   private readonly calendar = inject(CalendarStore);
   private readonly mail = inject(MailStore);
-  private readonly compose = inject(ComposeStore);
   private readonly session = inject(SessionStore);
-  private readonly workspace = inject(WorkspaceStore);
+  private readonly navigator = inject(ClassicNavigator);
   private readonly clock = inject(Clock);
   protected readonly router = inject(NotificationRouter);
 
@@ -274,13 +272,6 @@ export class ContactHistory {
   }
 
   protected openMail(message: MessageSummary): void {
-    const folders = this.mail.folders.hasValue() ? this.mail.folders.value() : [];
-    if (folders.find((f) => f.id === message.folderId)?.role === "drafts") {
-      this.mail.openFolder(message.folderId);
-      this.workspace.select("mail");
-      void this.compose.adoptDraft(message.id);
-      return;
-    }
-    this.router.openMessage(message, this.addresses()[0]);
+    this.navigator.openMail(message, this.addresses()[0]);
   }
 }

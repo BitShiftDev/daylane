@@ -348,8 +348,8 @@ damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
 
 | Abschnitt | Was sich einstellen lässt |
 | --- | --- |
-| Konto | Angemeldetes Konto, Abmelden (mit Rückfrage); zeigt Client-ID, Tenant, Vorschläge vom Anbieter und die Pfade der beiden Dateien |
-| Allgemein | Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte), Design (wie im System, hell, dunkel), Oberfläche (Zeitspur oder klassisch) |
+| Konto | Angemeldetes Konto, Abmelden (mit Rückfrage); eingeklappt unter „Technische Angaben“: Client-ID, Tenant, Vorschläge vom Anbieter und die Pfade der beiden Dateien |
+| Allgemein | Oberfläche (Zeitspur oder klassisch), Design (wie im System, hell, dunkel), Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte) |
 | Mail | Nach Konversationen gruppieren, ungelesene Mails beim Öffnen als gelesen markieren |
 | Kalender | Erster Tag der Woche, ab wann Tag und Woche gezeigt werden, Erinnerung neuer Termine und ganztägiger Termine |
 | Benachrichtigungen | Neue Mails, Erinnerungen an Termine |
@@ -391,6 +391,13 @@ gemeinsamen Aufbau von Mail, Kalender und Kontakten bestimmt
   angefangene Mail bleibt offen und ist über der Liste erreichbar. Im Kalender
   liegen die Details über dem Raster.
 
+- **Suchfeld:** Strg+K oder die Lupe in der Leiste öffnen das
+  [Suchfeld für alles](#suchfeld-für-alles) als Dialog (`quick-find.ts`); Esc,
+  Strg+K oder ein Klick daneben schließen ihn. Die Suchfelder über Mail- und
+  Kontaktliste bleiben. Ein Kontakt öffnet sich in den Kontakten; wer keiner
+  ist, führt zu allen Mails mit seiner Adresse. Im engen Fenster kommt die
+  passende Spalte nach vorn (`onArrival` in `classic-navigator.ts`).
+
 ### Oberfläche „Zeitspur“
 
 Daylane hat zwei Oberflächen: die Zeitspur und die klassische. Beide bleiben,
@@ -406,17 +413,9 @@ der Kontakte die Personen.
 Sätzen, wie die Zeitspur funktioniert, mit einem Knopf zurück zur klassischen
 Oberfläche. „Verstanden“ blendet ihn dauerhaft aus (`introSeen`).
 
-**Suchfeld** (Strg+K, `lane-finder.ts`): findet Ordner, Befehle, Personen und
-Mails. Ohne Eingabe zeigt es alle Befehle und Ordner. ↑/↓ wählen, Enter öffnet,
-Esc verwirft die Eingabe und führt zurück. Auch `/` und Strg+E springen dorthin.
-
-- Beim Tippen sucht es nur lokal, 150 ms nach der letzten Eingabe: Mails im
-  Volltextindex, Personen wie bei den Adressvorschlägen.
-- „Alle Mails mit „…““ zeigt alle Treffer und fragt auch den Anbieter (siehe
-  [Suche](#suche)). Jeder Treffer nennt seinen Ordner; Aktionen wirken auf
-  Treffer aus mehreren Ordnern zugleich. Esc oder „Suche beenden“ schließt sie.
-- Eine Mail öffnet sich in ihrem Ordner. Reicht dessen geladene Liste nicht so
-  weit zurück, öffnet sie sich als Treffer.
+**Suchfeld** (`lane-finder.ts`): das [Suchfeld für alles](#suchfeld-für-alles)
+steht in der Kopfzeile. Auch `/` und Strg+E springen dorthin. Aktionen wirken auf
+Treffer aus mehreren Ordnern zugleich.
 
 **Zeitspur** (`src/app/features/lane/`): Der Tag liegt waagerecht über die ganze
 Breite, gefärbt von Morgen bis Abend; die Woche stapelt sieben solche Spuren,
@@ -568,6 +567,21 @@ Seine Treffer werden gespeichert und mit den lokalen zusammengeführt. Offline
 bleibt es bei den lokalen Treffern, und die Liste sagt das. Jeder Treffer
 zeigt seinen Ordner; Escape oder ein Ordnerwechsel beendet die Suche.
 
+### Suchfeld für alles
+
+Strg+K öffnet in beiden Oberflächen dasselbe Suchfeld
+(`src/app/features/finder/`). Es findet Ordner, Befehle, Personen und Mails; ohne
+Eingabe zeigt es alle Befehle und Ordner. ↑/↓ wählen, Enter öffnet, Esc verwirft
+die Eingabe und führt zurück. Wohin ein Treffer führt, legt jede Oberfläche
+selbst fest (`FinderTargets`).
+
+- Beim Tippen sucht es nur lokal, 150 ms nach der letzten Eingabe: Mails im
+  Volltextindex, Personen wie bei den Adressvorschlägen.
+- „Alle Mails mit „…““ zeigt alle Treffer und fragt auch den Anbieter. Jeder
+  Treffer nennt seinen Ordner; Esc oder „Suche beenden“ schließt sie.
+- Eine Mail öffnet sich in ihrem Ordner. Reicht dessen geladene Liste nicht so
+  weit zurück, öffnet sie sich als Treffer.
+
 ## Tastenkürzel
 
 `?` oder das Tastatur-Symbol unten in der Leiste zeigt alle Kürzel, die des
@@ -576,10 +590,10 @@ dazu die Strg-Varianten aus Outlook für Windows:
 
 | Bereich | Kürzel |
 | --- | --- |
-| Allgemein | Strg+1 bis Strg+4 Mail, Kalender, Kontakte bzw. Personen, Einstellungen, Strg+K Suchfeld für alles (nur Zeitspur) |
-| Mail | N/Strg+N neu, R/Strg+R antworten, Umschalt+R/Strg+Umschalt+R allen antworten, Umschalt+F/Strg+F weiterleiten, Q gelesen, U/Strg+U ungelesen, Einfg kennzeichnen, E archivieren, Entf löschen, V verschieben, Strg+. und Strg+, nächste und vorige Mail, Esc Auswahl aufheben (Zeitspur: auch zurück zur Liste), Z rückgängig (nur Zeitspur), 1 bis 4 auf einen Vorschlag legen (nur Zeitspur), / oder Strg+E suchen, F9 abrufen |
+| Allgemein | Strg+1 bis Strg+4 Mail, Kalender, Kontakte bzw. Personen, Einstellungen, Strg+K Suchfeld für alles |
+| Mail | N/Strg+N neu, R/Strg+R antworten, Umschalt+R/Strg+Umschalt+R allen antworten, Umschalt+F/Strg+F weiterleiten, Q gelesen, U/Strg+U ungelesen, Einfg kennzeichnen, E archivieren, Entf löschen, V verschieben, Strg+. und Strg+, nächste und vorige Mail, Esc Auswahl aufheben (Zeitspur: auch zurück zur Liste), Z rückgängig, 1 bis 4 auf einen Vorschlag legen (nur Zeitspur), / oder Strg+E suchen, F9 abrufen |
 | Mailliste (Fokus in der Liste) | ↑/↓, Pos1, Ende; mit Umschalt die Auswahl erweitern; Enter öffnen; Leertaste zur Auswahl dazu oder heraus; Strg+A alle |
-| Kalender | N/Strg+N neuer Termin, T heute, D, W, M bzw. Strg+Alt+1, 3, 4 Tag, Woche, Monat, ←/→ oder Bild ↑/↓ blättern, Esc Details schließen, Z Verschieben rückgängig (nur klassisch), F9 abgleichen |
+| Kalender | N/Strg+N neuer Termin, T heute, D, W, M bzw. Strg+Alt+1, 3, 4 Tag, Woche, Monat, ←/→ oder Bild ↑/↓ blättern (in der Monatsübersicht: Tag bzw. Monat wechseln), Esc Details schließen, Z Verschieben rückgängig (nur klassisch), F9 abgleichen |
 | Kontakte | N/Strg+N neu, ↑/↓ in der Liste, / oder Strg+E suchen, Esc Seite der Person schließen (nur Zeitspur), F9 abgleichen |
 
 - **Wo sie wirken:** Ohne Strg (und außer F-Tasten) nicht in Eingabefeldern,

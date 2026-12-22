@@ -22,6 +22,7 @@ import { focusLost, rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { onArrival } from "../classic/classic-navigator";
 import { EventDesk } from "../classic/event-desk";
 import { MoveQuestion } from "../classic/move-question";
 import { PaneDivider } from "../classic/pane-divider";
@@ -208,6 +209,22 @@ export class CalendarShell implements OnInit {
       () => [this.store.selectedEvent()?.id ?? null, this.store.editor()],
       () => this.restoreFocus(),
     );
+    onArrival({
+      // Ein Formular holt sich den Fokus selbst.
+      focus: () => {
+        if (!this.store.editor()) {
+          this.restoreFocus();
+        }
+      },
+    });
+    // Die Ansicht wechselt auch das Suchfeld, ohne diese Komponente zu kennen.
+    effect(() => {
+      const view = this.store.view();
+      const api = this.calendar()?.getApi();
+      if (api && api.view.type !== view) {
+        untracked(() => api.changeView(view));
+      }
+    });
     // Ist der Kalender schon offen, springt er zum Tag eines Termins aus einer
     // Erinnerung. Beim Öffnen übernimmt das `initialDate`.
     effect(() => {
@@ -233,7 +250,6 @@ export class CalendarShell implements OnInit {
 
   protected setView(view: CalendarView): void {
     this.store.setView(view);
-    this.calendar()?.getApi().changeView(view);
   }
 
   /**

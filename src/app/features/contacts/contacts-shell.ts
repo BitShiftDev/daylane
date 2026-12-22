@@ -15,6 +15,7 @@ import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { onArrival } from "../classic/classic-navigator";
 import { ContactHistory } from "../classic/contact-history";
 import { PaneDivider } from "../classic/pane-divider";
 import { PaneFrame, paneSwitch } from "../classic/pane-frame";
@@ -147,6 +148,16 @@ export class ContactsShell implements OnInit {
       () => [this.store.selectedId(), this.store.editor()],
       () => this.focusList(),
     );
+    onArrival({
+      view: this.view,
+      ready: () => this.store.list() !== null,
+      // Ein Formular holt sich den Fokus selbst.
+      focus: (at) => {
+        if (at === "list" || !this.store.editor()) {
+          this.focusList();
+        }
+      },
+    });
   }
 
   protected openFolder(folderId: string | null): void {

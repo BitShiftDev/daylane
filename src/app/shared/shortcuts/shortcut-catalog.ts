@@ -35,7 +35,7 @@ export const SHORTCUTS = {
   },
   find: {
     group: "general",
-    label: "Suche nach Mails, Ordnern, Personen und Befehlen (nur Zeitspur)",
+    label: "Suche nach Mails, Ordnern, Personen und Befehlen",
     keys: ["Ctrl+K"],
   },
 

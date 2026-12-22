@@ -30,6 +30,8 @@ export const CONTACT_CHANGES_EVENT = "contact-changes";
 
 /** Pause nach der letzten Eingabe, bevor gesucht wird. */
 export const CONTACT_SEARCH_DELAY_MS = 200;
+/** So viele Kontakte prüft die Suche nach einer Adresse höchstens genauer. */
+const CONTACT_CANDIDATES = 5;
 
 /**
  * Kontaktordner, Liste (je Ordner oder alle, auf Wunsch gefiltert), der
@@ -266,6 +268,28 @@ export class ContactsStore {
 
   clearSearch(): void {
     this.search("");
+  }
+
+  /** ID des Kontakts mit dieser Mailadresse; `null`, wenn es keinen gibt oder das Lesen scheitert. */
+  async findByAddress(address: string): Promise<string | null> {
+    const wanted = address.toLowerCase();
+    try {
+      const found = await this.api.contacts(null, address);
+      const exact = found.find((c) => c.email?.toLowerCase() === wanted);
+      if (exact) {
+        return exact.id;
+      }
+      // Die Liste nennt nur die erste Adresse; die Person kann über eine weitere schreiben.
+      const details = await Promise.all(
+        found.slice(0, CONTACT_CANDIDATES).map((c) => this.api.contactDetail(c.id)),
+      );
+      const match = details.find((d) =>
+        d.emailAddresses.some((e) => e.address?.toLowerCase() === wanted),
+      );
+      return match?.id ?? null;
+    } catch {
+      return null;
+    }
   }
 
   dismissError(): void {

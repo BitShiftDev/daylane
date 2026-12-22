@@ -7,6 +7,7 @@ import { ShortcutHelp } from "../../shared/shortcuts/shortcut-help";
 import { ShortcutService, registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { CalendarShell } from "../calendar/calendar-shell";
 import { PaneStore } from "../classic/pane-store";
+import { QuickFind } from "../classic/quick-find";
 import { ContactsShell } from "../contacts/contacts-shell";
 import { LaneCalendar } from "../lane/lane-calendar";
 import { LaneHeader } from "../lane/lane-header";
@@ -36,6 +37,7 @@ import { WorkspaceStore } from "./workspace-store";
     LanePeople,
     MailShell,
     NgTemplateOutlet,
+    QuickFind,
     CalendarShell,
     ContactsShell,
     SettingsPage,
@@ -52,6 +54,9 @@ import { WorkspaceStore } from "./workspace-store";
       />
     } @else {
       <nav class="rail" aria-label="Bereiche">
+        @if (area() !== "settings") {
+          <h1 class="visually-hidden">Daylane</h1>
+        }
         <button
           #sideToggle
           type="button"
@@ -63,6 +68,15 @@ import { WorkspaceStore } from "./workspace-store";
           (click)="panes.toggleSide()"
         >
           <dl-icon name="sidebar" [size]="22" label="Seitenleiste" />
+        </button>
+        <button
+          type="button"
+          class="quiet"
+          [title]="findTitle"
+          [attr.aria-keyshortcuts]="findKeys"
+          (click)="quickFind.open()"
+        >
+          <dl-icon name="search" [size]="22" label="Suchen" />
         </button>
         @for (item of areas; track item.area) {
           <button
@@ -88,6 +102,7 @@ import { WorkspaceStore } from "./workspace-store";
           <dl-icon name="keyboard" [size]="22" label="Tastenkürzel" />
         </button>
       </nav>
+      <app-quick-find #quickFind />
     }
     <app-shortcut-help [area]="helpArea()" />
     <!-- Die Einstellungen bringen ihr <main> selbst mit. -->
@@ -192,6 +207,8 @@ export class Workspace {
   protected readonly lane = computed(() => this.settings.settings().general.layout === "lane");
   protected readonly helpTitle = withShortcut("Tastenkürzel", "help");
   protected readonly sideTitle = withShortcut("Seitenleiste ein- oder ausblenden", "toggleSide");
+  protected readonly findTitle = withShortcut("Alles durchsuchen", "find");
+  protected readonly findKeys = ariaShortcuts("find");
   protected readonly sideKeys = ariaShortcuts("toggleSide");
 
   /** Abschnitt der Übersicht für den offenen Bereich; die Einstellungen haben keinen. */
