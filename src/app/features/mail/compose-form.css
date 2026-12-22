@@ -88,7 +88,7 @@ header button {
 
 .fields {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  grid-template-columns: max-content minmax(0, 1fr);
   align-items: center;
   gap: 0.4rem 0.75rem;
 }
@@ -99,6 +99,7 @@ header button {
 
 .field {
   display: flex;
+  min-width: 0;
   gap: 0.4rem;
 }
 

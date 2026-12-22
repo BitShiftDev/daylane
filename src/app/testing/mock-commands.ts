@@ -123,6 +123,7 @@ export function settingsState(
       general: { ...DEFAULT_SETTINGS.general, ...settings.general },
       mail: { ...DEFAULT_SETTINGS.mail, ...settings.mail },
       calendar: { ...DEFAULT_SETTINGS.calendar, ...settings.calendar },
+      classic: { ...DEFAULT_SETTINGS.classic, ...settings.classic },
       notifications: { ...DEFAULT_SETTINGS.notifications, ...settings.notifications },
       background: { ...DEFAULT_SETTINGS.background, ...settings.background },
     },

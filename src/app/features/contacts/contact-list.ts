@@ -63,7 +63,7 @@ export const CONTACT_ROW_HEIGHT = 56;
     }
     li {
       box-sizing: border-box;
-      border-bottom: 1px solid var(--line);
+      padding: 1px 0.5rem;
     }
     button {
       display: grid;
@@ -73,9 +73,9 @@ export const CONTACT_ROW_HEIGHT = 56;
       column-gap: 0.7rem;
       width: 100%;
       height: 100%;
-      padding: 0.4rem 0.9rem;
+      padding: 0.4rem 0.6rem;
       border: none;
-      border-radius: 0;
+      border-radius: 10px;
       background: none;
       text-align: left;
     }
@@ -84,6 +84,9 @@ export const CONTACT_ROW_HEIGHT = 56;
     }
     button.selected {
       background: var(--selected-bg);
+    }
+    button:focus-visible {
+      outline-offset: -2px;
     }
     .avatar {
       grid-row: 1 / 3;
@@ -119,6 +122,8 @@ export class ContactList {
   readonly selectedId = input<string | null>(null);
   /** Was die leere Liste zeigt. */
   readonly empty = input<EmptyView>({ icon: "contacts", title: "Keine Kontakte in diesem Ordner" });
+  /** Pfeiltasten wählen den Kontakt gleich; sonst wandert nur der Fokus, und Enter wählt. */
+  readonly openOnArrow = input(true);
   /** ID des angeklickten Kontakts. */
   readonly selected = output<string>();
 
@@ -161,7 +166,9 @@ export class ContactList {
     const ids = this.contacts().map((c) => c.id);
     const index = Math.min(Math.max(ids.indexOf(from) + offset, 0), ids.length - 1);
     const id = ids[index];
-    this.selected.emit(id);
+    if (this.openOnArrow()) {
+      this.selected.emit(id);
+    }
     const viewport = this.viewport();
     if (viewport) {
       revealRow(viewport, index, this.rowHeight);

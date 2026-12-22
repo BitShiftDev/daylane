@@ -35,6 +35,12 @@ export interface Settings {
     defaultReminder: number | null;
     defaultAllDayReminder: number | null;
   };
+  /** Spalten der klassischen Oberfläche, Breiten in Pixeln. */
+  classic: {
+    sideHidden: boolean;
+    sideWidth: number;
+    listWidth: number;
+  };
   notifications: {
     newMail: boolean;
     reminders: boolean;
@@ -82,6 +88,7 @@ export const DEFAULT_SETTINGS: Settings = {
     defaultReminder: 15,
     defaultAllDayReminder: 24 * 60,
   },
+  classic: { sideHidden: false, sideWidth: 216, listWidth: 360 },
   notifications: { newMail: true, reminders: true },
   background: { syncIntervalSecs: 60, keepRunning: false },
 };

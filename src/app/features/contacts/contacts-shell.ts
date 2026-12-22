@@ -1,4 +1,13 @@
-import { Component, ElementRef, OnInit, computed, inject, viewChild } from "@angular/core";
+import {
+  Component,
+  ElementRef,
+  Injector,
+  OnInit,
+  afterNextRender,
+  computed,
+  inject,
+  viewChild,
+} from "@angular/core";
 
 import { describeError } from "../../shared/command-error";
 import { EmptyState } from "../../shared/empty-state";
@@ -6,6 +15,9 @@ import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { PaneDivider } from "../classic/pane-divider";
+import { PaneFrame, paneSwitch } from "../classic/pane-frame";
+import { PaneStore } from "../classic/pane-store";
 import { ComposeStore } from "../mail/compose-store";
 import { MailApi, Recipient } from "../mail/mail-api";
 import { WorkspaceStore } from "../workspace/workspace-store";
@@ -35,9 +47,11 @@ const HINTS = {
  */
 @Component({
   selector: "app-contacts-shell",
-  imports: [Icon, ContactList, ContactDetailPanel, ContactForm, ContactNotices, EmptyState],
+  imports: [Icon, ContactList, ContactDetailPanel, ContactForm, ContactNotices, EmptyState, PaneDivider],
+  hostDirectives: [PaneFrame],
+  host: { "[class.detail-shown]": "view.detailShown()" },
   templateUrl: "./contacts-shell.html",
-  styleUrl: "./contacts-shell.css",
+  styleUrls: ["../classic/panes.css", "./contacts-shell.css"],
 })
 export class ContactsShell implements OnInit {
   protected readonly store = inject(ContactsStore);
@@ -45,9 +59,24 @@ export class ContactsShell implements OnInit {
   private readonly workspace = inject(WorkspaceStore);
   private readonly mailApi = inject(MailApi);
 
+  protected readonly panes = inject(PaneStore);
+  protected readonly frame = inject(PaneFrame, { self: true });
+  private readonly injector = inject(Injector);
+
   private readonly searchField = viewChild.required<ElementRef<HTMLInputElement>>("searchField");
   private readonly heading = viewChild<ElementRef<HTMLElement>>("heading");
   private readonly list = viewChild(ContactList);
+  private readonly back = viewChild<ElementRef<HTMLElement>>("back");
+
+  /** Was im engen Fenster zu sehen ist: Liste oder Kontakt. */
+  protected readonly view = paneSwitch({
+    content: () => {
+      const editor = this.store.editor();
+      return editor ? `editor:${editor.mode}` : this.store.selectedId();
+    },
+    focusList: () => this.focusList(),
+    focusDetail: () => this.back()?.nativeElement.focus(),
+  });
 
   protected readonly describeError = describeError;
   protected readonly hints = HINTS;
@@ -98,11 +127,7 @@ export class ContactsShell implements OnInit {
         this.store.startCreate();
         return true;
       },
-      contactsSearch: () => {
-        const field = this.searchField().nativeElement;
-        field.focus();
-        field.select();
-      },
+      contactsSearch: () => this.focusSearch(),
       contactsSync: () => void this.store.syncAll(),
     });
     // Nach Speichern, Abbrechen oder Löschen verschwindet das Formular bzw.
@@ -111,6 +136,36 @@ export class ContactsShell implements OnInit {
       () => [this.store.selectedId(), this.store.editor()],
       () => this.focusList(),
     );
+  }
+
+  protected openFolder(folderId: string | null): void {
+    this.store.selectFolder(folderId);
+    // Ein offenes Formular bliebe sonst ungesehen zurück.
+    if (!this.store.editor()) {
+      this.view.showList();
+    }
+  }
+
+  protected openContact(id: string): void {
+    this.store.select(id);
+    this.view.showDetail();
+  }
+
+  /** Fokus ins Suchfeld; im engen Fenster kommt dafür erst die Liste zurück. */
+  private focusSearch(): boolean {
+    if (this.view.detailShown() && this.store.editor()) {
+      return false;
+    }
+    this.view.showList();
+    afterNextRender(
+      () => {
+        const field = this.searchField().nativeElement;
+        field.focus();
+        field.select();
+      },
+      { injector: this.injector },
+    );
+    return true;
   }
 
   /** Fokus auf den gewählten Kontakt, ohne ihn auf die Überschrift der Liste. */

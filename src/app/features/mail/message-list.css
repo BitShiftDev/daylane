@@ -19,31 +19,51 @@ ul {
   grid-template-columns: 1fr auto;
   align-content: center;
   gap: 0.15rem 0.75rem;
-  padding: 0.5rem 0.9rem;
-  border-bottom: 1px solid var(--line);
-  border-left: 3px solid transparent;
+  position: relative;
+  isolation: isolate;
+  padding: 0.5rem 1.1rem 0.5rem 1.6rem;
   cursor: pointer;
   /* Umschalt+Klick wählt Zeilen, nicht Text. */
   user-select: none;
 }
 
-[role="option"]:hover {
+/* Hintergrund der Zeile; ihre Höhe steht für Virtual Scroll fest, der Abstand kommt deshalb hier hinein. */
+[role="option"]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 1px 0.5rem;
+  border-radius: 10px;
+}
+
+[role="option"]:hover::before {
   background: var(--surface);
 }
 
 [role="option"]:focus-visible {
+  outline: none;
+}
+
+[role="option"]:focus-visible::before {
   outline: 2px solid var(--accent);
-  /* Nach innen, sonst schneidet der Rand des Viewports den Rahmen ab. */
   outline-offset: -2px;
 }
 
-.selected,
-.checked {
+[role="option"].selected::before,
+[role="option"].checked::before {
   background: var(--selected-bg);
 }
 
-.unread {
-  border-left-color: var(--accent);
+/* Punkt vor ungelesenen Mails. */
+.unread::after {
+  content: "";
+  position: absolute;
+  top: 1.05rem;
+  left: 0.85rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 .from,

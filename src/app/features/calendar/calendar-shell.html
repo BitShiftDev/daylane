@@ -12,17 +12,6 @@
       Neuer Termin
     </button>
   }
-  <button
-    type="button"
-    class="sync"
-    [title]="hints.sync.title"
-    [attr.aria-keyshortcuts]="hints.sync.keys"
-    (click)="store.syncAll()"
-    [disabled]="store.syncing()"
-  >
-    <dl-icon name="refresh" [size]="18" />
-    {{ store.syncing() ? "Wird abgeglichen …" : "Abgleichen" }}
-  </button>
 
   <app-mini-month
     [anchor]="store.range()?.anchor ?? today"
@@ -36,7 +25,9 @@
   <app-calendar-list />
 </aside>
 
-<section class="main" aria-labelledby="range-title">
+<app-pane-divider pane="side" label="Breite der Kalenderspalte" />
+
+<section class="main sheet" aria-labelledby="range-title">
   <header class="toolbar">
     <button
       type="button"
@@ -65,6 +56,31 @@
       <dl-icon name="chevron-right" [size]="18" label="Weiter" />
     </button>
     <h2 id="range-title" #rangeTitle tabindex="-1">{{ store.range()?.title }}</h2>
+    <button
+      type="button"
+      class="quiet tool"
+      [title]="hints.sync.title"
+      [attr.aria-keyshortcuts]="hints.sync.keys"
+      (click)="store.syncAll()"
+      [disabled]="store.syncing()"
+    >
+      <dl-icon
+        name="refresh"
+        [size]="18"
+        [label]="store.syncing() ? 'Wird abgeglichen …' : 'Abgleichen'"
+      />
+    </button>
+    @if (panes.sideHidden() && store.editableCalendars().length > 0) {
+      <button
+        type="button"
+        class="quiet tool"
+        [title]="hints.new.title"
+        [attr.aria-keyshortcuts]="hints.new.keys"
+        (click)="newEvent()"
+      >
+        <dl-icon name="plus" [size]="18" label="Neuer Termin" />
+      </button>
+    }
     <span class="muted zone">{{ timeZone }}</span>
     <div class="views" role="group" aria-label="Ansicht">
       @for (button of viewButtons; track button.view) {

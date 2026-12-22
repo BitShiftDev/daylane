@@ -93,6 +93,26 @@ describe("Workspace", () => {
     expect(commands.count("update_settings")).toBe(0);
   });
 
+  it("blendet die Seitenleiste mit Strg+B aus, merkt sich das und behält den Fokus", async () => {
+    const { container, fixture } = await renderClassic();
+    const folder = await screen.findByRole("button", { name: /Posteingang/ });
+    folder.focus();
+
+    folder.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "b", ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+    await fixture.whenStable();
+
+    expect(container.querySelector("app-mail-shell")?.classList).toContain("side-hidden");
+    expect(commands.savedSettings()?.classic.sideHidden).toBe(true);
+    const toggle = screen.getByRole("button", { name: "Seitenleiste" });
+    expect(document.activeElement).toBe(toggle);
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    // „Neue Mail“ steht jetzt auch im Kopf der Liste.
+    const list = screen.getByRole("region", { name: "Posteingang" });
+    expect(within(list).getByRole("button", { name: "Neue Mail" })).toBeTruthy();
+  });
+
   it("zeigt ohne eigene Wahl die Zeitspur mit Kopfzeile statt Leiste", async () => {
     const { container } = await render(Workspace, {
       deferBlockBehavior: DeferBlockBehavior.Playthrough,

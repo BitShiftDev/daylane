@@ -10,17 +10,6 @@
     <dl-icon name="plus" [size]="18" />
     Neuer Kontakt
   </button>
-  <button
-    type="button"
-    class="sync"
-    [title]="hints.sync.title"
-    [attr.aria-keyshortcuts]="hints.sync.keys"
-    (click)="store.syncAll()"
-    [disabled]="store.syncing()"
-  >
-    <dl-icon name="refresh" [size]="18" />
-    {{ store.syncing() ? "Wird abgeglichen …" : "Abgleichen" }}
-  </button>
 
   <nav aria-label="Kontaktordner">
     <ul>
@@ -30,7 +19,7 @@
           class="folder"
           [class.selected]="store.selectedFolderId() === null"
           [attr.aria-current]="store.selectedFolderId() === null ? 'true' : null"
-          (click)="store.selectFolder(null)"
+          (click)="openFolder(null)"
         >
           <dl-icon name="contacts" [size]="18" />
           <span class="name">Alle Kontakte</span>
@@ -45,7 +34,7 @@
               class="folder"
               [class.selected]="store.selectedFolderId() === folder.id"
               [attr.aria-current]="store.selectedFolderId() === folder.id ? 'true' : null"
-              (click)="store.selectFolder(folder.id)"
+              (click)="openFolder(folder.id)"
             >
               <dl-icon name="folder" [size]="18" />
               <span class="name">{{ folderName(folder) }}</span>
@@ -58,7 +47,9 @@
   </nav>
 </aside>
 
-<section class="list" aria-labelledby="contacts-title">
+<app-pane-divider pane="side" label="Breite der Ordnerspalte" />
+
+<section class="list sheet" aria-labelledby="contacts-title">
   <div class="search" role="search">
     <dl-icon name="search" [size]="16" />
     <input
@@ -82,8 +73,33 @@
     <h2 id="contacts-title" #heading tabindex="-1">
       {{ store.searching() ? "Suche: „" + store.query() + "“" : title() }}
     </h2>
+    <button
+      type="button"
+      class="quiet tool"
+      [title]="hints.sync.title"
+      [attr.aria-keyshortcuts]="hints.sync.keys"
+      (click)="store.syncAll()"
+      [disabled]="store.syncing()"
+    >
+      <dl-icon
+        name="refresh"
+        [size]="18"
+        [label]="store.syncing() ? 'Wird abgeglichen …' : 'Abgleichen'"
+      />
+    </button>
+    @if (panes.sideHidden()) {
+      <button
+        type="button"
+        class="quiet tool"
+        [title]="hints.new.title"
+        [attr.aria-keyshortcuts]="hints.new.keys"
+        (click)="store.startCreate()"
+      >
+        <dl-icon name="plus" [size]="18" label="Neuer Kontakt" />
+      </button>
+    }
     @if (countText(); as countText) {
-      <span class="muted" role="status">{{ countText }}</span>
+      <span class="muted count-line" role="status">{{ countText }}</span>
     }
   </header>
 
@@ -95,14 +111,23 @@
       [contacts]="list"
       [selectedId]="store.selectedId()"
       [empty]="emptyList()"
-      (selected)="store.select($event)"
+      [openOnArrow]="!frame.narrow()"
+      (selected)="openContact($event)"
     />
   } @else if (store.listError(); as error) {
     <p class="notice error" role="alert">{{ describeError(error) }}</p>
   }
 </section>
 
-<section class="detail" aria-label="Kontaktdetails">
+<app-pane-divider pane="list" label="Breite der Kontaktliste" />
+
+<section class="detail sheet" aria-label="Kontaktdetails">
+  @if (view.detailShown() && !store.editor()) {
+    <button #back type="button" class="quiet back" (click)="view.showList()">
+      <dl-icon name="chevron-left" [size]="18" />
+      {{ store.searching() ? "Suchtreffer" : title() }}
+    </button>
+  }
   @if (store.editor(); as editor) {
     <app-contact-form [editor]="editor" />
   } @else if (store.selectedId()) {

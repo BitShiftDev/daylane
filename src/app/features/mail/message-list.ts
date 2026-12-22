@@ -73,6 +73,8 @@ export class MessageList {
   readonly empty = input<EmptyView>(EMPTY_FOLDER);
   /** ID der Überschrift, die die Liste benennt. */
   readonly labelledBy = input<string | null>(null);
+  /** Pfeiltasten öffnen die Zeile gleich; sonst wandert nur der Fokus, und Enter öffnet. */
+  readonly openOnArrow = input(true);
   /** `key` der angeklickten Zeile. */
   readonly selected = output<string>();
   /** Strg+Klick: `key` kommt zur Auswahl dazu oder fällt heraus. */
@@ -196,7 +198,11 @@ export class MessageList {
       return false;
     }
     const key = keys[Math.min(Math.max(index, 0), keys.length - 1)];
-    (extend ? this.extended : this.selected).emit(key);
+    if (extend) {
+      this.extended.emit(key);
+    } else if (this.openOnArrow()) {
+      this.selected.emit(key);
+    }
     const viewport = this.viewport();
     if (viewport) {
       revealRow(viewport, this.indexOf(key), this.rowHeight);

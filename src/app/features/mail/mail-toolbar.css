@@ -1,6 +1,5 @@
 :host {
   display: block;
-  border-bottom: 1px solid var(--line);
 }
 
 .toolbar {
@@ -8,7 +7,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.15rem;
-  padding: 0.4rem 1rem;
+  padding: 0.6rem 0.9rem 0;
 }
 
 .toolbar button {
