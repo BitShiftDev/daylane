@@ -7,6 +7,7 @@ import { StepFocus } from "../../shared/step-focus";
 import { SessionStore } from "../account/session-store";
 import { describeReminder } from "../calendar/calendar-format";
 import { REMINDER_OPTIONS, reminderValue } from "../calendar/event-form-model";
+import { RulesSection } from "../rules/rules-section";
 import { LayoutChoice } from "./layout-choice";
 import { Layout, Settings, SettingsApi, StartArea, Theme } from "./settings-api";
 import { SettingsStore } from "./settings-store";
@@ -21,6 +22,7 @@ const SECTIONS = [
   { id: "settings-account", label: "Konto" },
   { id: "settings-general", label: "Allgemein" },
   { id: "settings-mail", label: "Mail" },
+  { id: "settings-rules", label: "Regeln" },
   { id: "settings-calendar", label: "Kalender" },
   { id: "settings-notifications", label: "Benachrichtigungen" },
   { id: "settings-background", label: "Hintergrund" },
@@ -70,13 +72,13 @@ function withCurrent<T>(options: Option<T>[], current: T, label: (value: T) => s
 }
 
 /**
- * Einstellungen: Konto, Allgemein, Mail, Kalender, Benachrichtigungen und
- * Abruf im Hintergrund. Jede Änderung wirkt sofort und wird gespeichert;
- * einen Knopf zum Speichern gibt es nicht.
+ * Einstellungen: Konto, Allgemein, Mail, Regeln, Kalender, Benachrichtigungen
+ * und Abruf im Hintergrund. Jede Änderung wirkt sofort und wird gespeichert;
+ * einen Knopf zum Speichern hat nur der Editor für Regeln.
  */
 @Component({
   selector: "app-settings-page",
-  imports: [Icon, LayoutChoice, StepFocus],
+  imports: [Icon, LayoutChoice, RulesSection, StepFocus],
   templateUrl: "./settings-page.html",
   styleUrl: "./settings-page.css",
 })

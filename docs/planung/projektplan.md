@@ -8,7 +8,7 @@ Daylane 1.0 ist ein Desktop-Client für Linux, mit dem man den Arbeitstag in ein
 
 | Bereich | In 1.0 | Später | Nicht geplant |
 | --- | --- | --- | --- |
-| Mail | Ordner, Lesen, Schreiben, Anhänge, Suche, Konversationen | Regeln, geteilte Postfächer, Abwesenheitsnotiz | PST-Import |
+| Mail | Ordner, Lesen, Schreiben, Anhänge, Suche, Konversationen | Regeln (seit Dezember 2026 in Arbeit), geteilte Postfächer, Abwesenheitsnotiz | PST-Import |
 | Kalender | Tag, Woche, Monat, Einladungen, Serientermine | Terminfindung, Räume, fremde Kalender |  |
 | Kontakte und Aufgaben | Kontakte, Adressvorschläge | Aufgaben (Microsoft To Do) |  |
 | Konten | Ein Microsoft-365-Konto | Mehrere Konten, IMAP und CalDAV | On-Premises-Exchange |

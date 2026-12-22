@@ -20,6 +20,7 @@ mod outbox;
 mod pending;
 mod plans;
 mod recipients;
+mod rules;
 pub use arrived::*;
 pub use calendar::*;
 pub use contacts::*;
@@ -28,6 +29,7 @@ pub use outbox::*;
 pub use pending::*;
 pub use plans::*;
 pub use recipients::*;
+pub use rules::*;
 
 pub type Db = SqlitePool;
 
@@ -574,6 +576,15 @@ pub async fn get_message(
     account_id: &str,
     message_id: &str,
 ) -> sqlx::Result<Option<Message>> {
+    find_message(&mut *db.acquire().await?, account_id, message_id).await
+}
+
+/// Wie `get_message`, auf einer Verbindung (etwa in einer Transaktion).
+pub async fn find_message(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message_id: &str,
+) -> sqlx::Result<Option<Message>> {
     let row = sqlx::query(concat!(
         "SELECT ",
         message_columns!(),
@@ -581,7 +592,7 @@ pub async fn get_message(
     ))
     .bind(account_id)
     .bind(message_id)
-    .fetch_optional(db)
+    .fetch_optional(&mut *conn)
     .await?;
     row.as_ref().map(message_from_row).transpose()
 }
@@ -1069,10 +1080,15 @@ pub async fn person_messages(
 
 /// Speichert Mails, etwa Suchtreffer vom Anbieter, in einer Transaktion;
 /// ausstehende eigene Änderungen bleiben (siehe `upsert_synced_message`).
+/// Kennt die Suche eine neue Mail vor dem Abgleich, warten die Regeln auch auf sie.
 pub async fn upsert_messages(db: &Db, account_id: &str, messages: &[Message]) -> sqlx::Result<()> {
     let mut tx = db.begin().await?;
     for message in messages {
+        let known = message_exists(&mut tx, account_id, &message.id).await?;
         upsert_synced_message(&mut tx, account_id, message).await?;
+        if !known {
+            mark_for_rules(&mut tx, account_id, &message.id).await?;
+        }
     }
     tx.commit().await
 }

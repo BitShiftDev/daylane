@@ -1,0 +1,106 @@
+@if (store.error(); as error) {
+  <div class="notice" role="alert">
+    <p>{{ describeError(error) }}</p>
+    <button type="button" class="quiet icon" (click)="store.dismissError()">
+      <dl-icon name="close" [size]="16" label="Meldung schließen" />
+    </button>
+  </div>
+}
+
+@if (editing(); as draft) {
+  <app-rule-editor [initial]="draft" [folders]="folders()" (closed)="close($event)" />
+} @else {
+  @if (store.rules(); as rules) {
+    @if (rules.length > 0) {
+      <ol>
+        @for (rule of rules; track rule.id; let i = $index, first = $first, last = $last) {
+          <li>
+            <div class="row">
+              @if (rules.length > 1) {
+                <span class="order">
+                  <button
+                    type="button"
+                    class="quiet icon up"
+                    [attr.aria-disabled]="first"
+                    (click)="move(rule, -1)"
+                  >
+                    <dl-icon name="chevron-down" [size]="16" [label]="'„' + rule.name + '“ früher anwenden'" />
+                  </button>
+                  <button
+                    type="button"
+                    class="quiet icon"
+                    [attr.aria-disabled]="last"
+                    (click)="move(rule, 1)"
+                  >
+                    <dl-icon name="chevron-down" [size]="16" [label]="'„' + rule.name + '“ später anwenden'" />
+                  </button>
+                </span>
+              }
+              <span class="text" [class.paused]="!rule.enabled">
+                <span class="name" [id]="'rule-' + rule.id">{{ rule.name }}</span>
+                @if (rule.definition; as definition) {
+                  @let when = describeWhen(definition);
+                  @if (when !== rule.name) {
+                    <span class="hint">{{ when }}</span>
+                  }
+                  <span class="hint">Dann {{ describeThen(definition, folders()) }}</span>
+                }
+                @if (rule.problem; as problem) {
+                  <span class="problem">Angehalten: {{ problem }}</span>
+                }
+              </span>
+              <span class="actions">
+                @if (editable(rule)) {
+                  <button
+                    type="button"
+                    class="quiet"
+                    [id]="'rule-edit-' + rule.id"
+                    [attr.aria-describedby]="'rule-' + rule.id"
+                    (click)="edit(rule)"
+                  >
+                    Bearbeiten
+                  </button>
+                }
+                <button
+                  type="button"
+                  class="quiet icon"
+                  [attr.aria-disabled]="deleting() === rule.id"
+                  (click)="deleting.set(rule.id)"
+                >
+                  <dl-icon name="trash" [size]="16" [label]="'„' + rule.name + '“ löschen'" />
+                </button>
+                <input
+                  #enabled
+                  type="checkbox"
+                  role="switch"
+                  [attr.aria-label]="'„' + rule.name + '“ anwenden'"
+                  [checked]="rule.enabled"
+                  (change)="store.enable(rule.id, enabled.checked)"
+                />
+              </span>
+            </div>
+            @if (deleting() === rule.id) {
+              <div class="step" role="group" aria-label="Löschen bestätigen" dlStep>
+                <p>Die Regel „{{ rule.name }}“ löschen? Schon sortierte Mails bleiben, wo sie sind.</p>
+                <div class="buttons">
+                  <button type="button" class="danger" (click)="remove(rule)">Löschen</button>
+                  <button type="button" class="quiet" (click)="deleting.set(null)">Abbrechen</button>
+                </div>
+              </div>
+            }
+          </li>
+        }
+      </ol>
+    }
+    <div class="row">
+      <p class="text hint">{{ rules.length > 0 ? RUNNING_HINT : EMPTY_HINT }}</p>
+      <button #add type="button" class="new" (click)="create()">
+        <dl-icon name="plus" [size]="16" />
+        Neue Regel
+      </button>
+    </div>
+  } @else if (!store.error()) {
+    <p class="row hint">Regeln werden geladen …</p>
+  }
+}
+<p class="visually-hidden" role="status">{{ announcement() }}</p>
