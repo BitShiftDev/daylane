@@ -52,6 +52,16 @@ export interface CalendarEntry {
   contrastColor: string;
   /** Klassen durch Leerzeichen getrennt, z. B. `dl-pending`. */
   className: string;
+  /** Lässt sich im Raster ziehen; fehlt es, dann nicht. */
+  editable?: boolean;
+}
+
+/** Eigene Termine in beschreibbaren Kalendern lassen sich ändern und löschen, abgesagte nicht. */
+export function canChange(
+  event: Pick<EventSummary, "isOrganizer" | "isCancelled">,
+  calendar: Pick<CalendarSummary, "canEdit"> | null | undefined,
+): boolean {
+  return Boolean(calendar?.canEdit && event.isOrganizer && !event.isCancelled);
 }
 
 /** Kurzer Datumsteil `YYYY-MM-DD` einer UTC-Zeit des Kerns. */

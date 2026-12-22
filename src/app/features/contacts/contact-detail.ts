@@ -25,7 +25,8 @@ interface LabeledValue {
  * Details eines Kontakts im rechten Bereich: Name und Position, Mailadressen
  * (ein Klick schreibt eine Mail), Telefonnummern, Arbeit, Anschriften,
  * Persönliches, Kategorien und Notizen. Leere Abschnitte fehlen. Bearbeiten
- * öffnet das Formular, Löschen fragt vorher nach.
+ * öffnet das Formular, Löschen fragt vorher nach. Eingefügter Inhalt steht
+ * daneben, bei wenig Platz darunter.
  */
 @Component({
   selector: "app-contact-detail",

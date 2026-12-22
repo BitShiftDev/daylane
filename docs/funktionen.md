@@ -204,6 +204,16 @@ die ganze Serie gilt. Auf Einladungen anderer antwortet man mit Zusagen,
 Mit Vorbehalt oder Absagen, mit Kommentar und wahlweise ohne Antwort an den
 Organisator.
 
+- **Ziehen (klassische Oberfläche):** Eigene Termine lassen sich im Raster
+  verschieben, auch zwischen „Ganztägig“ und einer Uhrzeit, und an der
+  Unterkante verlängern oder kürzen, in Schritten von 15 Minuten. Sind andere
+  eingeladen oder Räume gebucht, fragt die App vorher und speichert erst nach
+  der Zusage; bei Serien fragt sie, ob nur dieser Termin oder die ganze Serie
+  gemeint ist. An einem anderen Tag betrifft es immer nur diesen Termin. Ohne
+  Eingeladene steht danach „Rückgängig“ (Z) bereit, außer nach dem Ändern
+  einer ganzen Serie (`src/app/features/classic/event-desk.ts`). Neben einem
+  offenen „Termin bearbeiten“ ruht das Ziehen. Per Tastatur ändert man die
+  Zeit über „Bearbeiten“.
 - **Zeitzonen:** Beginn und Ende gehen als Ortszeit samt IANA-Zone der App
   (`Europe/Berlin`) an Graph, damit Serien bei der Zeitumstellung auf ihrer
   Uhrzeit bleiben. Die UTC-Zeiten für die lokale Kopie rechnet die
@@ -257,6 +267,10 @@ Kontaktordner mit Anzahl, daneben die Liste (alle Kontakte oder die eines
 Ordners) und rechts die Details: Mailadressen, Telefonnummern, Arbeit,
 Webseite, Anschriften, Geburtstag, Kategorien und Notizen. Ein Klick auf eine
 Mailadresse oder „Mail schreiben“ öffnet eine neue Mail an den Kontakt.
+Daneben, bei wenig Platz darunter, stehen die nächsten gemeinsamen Termine und
+die letzten Mails, je Konversation eine Zeile (`person_history`, über alle
+Mailadressen des Kontakts); ein Klick öffnet sie in ihrem Bereich. Termine
+ausgeblendeter Kalender fehlen.
 Alles kommt aus der lokalen Datenbank und geht auch offline.
 
 Beim Öffnen des Bereichs und über „Abgleichen“ wird sofort abgeglichen
@@ -565,7 +579,7 @@ dazu die Strg-Varianten aus Outlook für Windows:
 | Allgemein | Strg+1 bis Strg+4 Mail, Kalender, Kontakte bzw. Personen, Einstellungen, Strg+K Suchfeld für alles (nur Zeitspur) |
 | Mail | N/Strg+N neu, R/Strg+R antworten, Umschalt+R/Strg+Umschalt+R allen antworten, Umschalt+F/Strg+F weiterleiten, Q gelesen, U/Strg+U ungelesen, Einfg kennzeichnen, E archivieren, Entf löschen, V verschieben, Strg+. und Strg+, nächste und vorige Mail, Esc Auswahl aufheben (Zeitspur: auch zurück zur Liste), Z rückgängig (nur Zeitspur), 1 bis 4 auf einen Vorschlag legen (nur Zeitspur), / oder Strg+E suchen, F9 abrufen |
 | Mailliste (Fokus in der Liste) | ↑/↓, Pos1, Ende; mit Umschalt die Auswahl erweitern; Enter öffnen; Leertaste zur Auswahl dazu oder heraus; Strg+A alle |
-| Kalender | N/Strg+N neuer Termin, T heute, D, W, M bzw. Strg+Alt+1, 3, 4 Tag, Woche, Monat, ←/→ oder Bild ↑/↓ blättern, Esc Details schließen, F9 abgleichen |
+| Kalender | N/Strg+N neuer Termin, T heute, D, W, M bzw. Strg+Alt+1, 3, 4 Tag, Woche, Monat, ←/→ oder Bild ↑/↓ blättern, Esc Details schließen, Z Verschieben rückgängig (nur klassisch), F9 abgleichen |
 | Kontakte | N/Strg+N neu, ↑/↓ in der Liste, / oder Strg+E suchen, Esc Seite der Person schließen (nur Zeitspur), F9 abgleichen |
 
 - **Wo sie wirken:** Ohne Strg (und außer F-Tasten) nicht in Eingabefeldern,

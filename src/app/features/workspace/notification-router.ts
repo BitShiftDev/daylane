@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 
 import { CalendarStore } from "../calendar/calendar-store";
 import { MailActionsStore } from "../mail/mail-actions-store";
+import type { MessageSummary } from "../mail/mail-api";
 import { MailStore } from "../mail/mail-store";
 import { WorkspaceStore } from "./workspace-store";
 
@@ -52,6 +53,29 @@ export class NotificationRouter {
         this.workspace.select("calendar");
         break;
     }
+  }
+
+  /**
+   * Öffnet eine Mail in ihrem Ordner. Die Liste lädt nur die neuesten Mails;
+   * steht sie nicht darin, öffnet sie sich als Treffer der Suche nach `query`.
+   */
+  openMessage({ folderId, id, conversationId }: MessageSummary, query: string): void {
+    this.open({ kind: "message", folderId, messageId: id, conversationId });
+    const key = this.mail.selectedKey();
+    const watcher = effect(
+      () => {
+        if (this.mail.selectedKey() !== key || this.mail.selectedEntry()) {
+          watcher.destroy();
+        } else if (this.mail.entries.hasValue() && !this.mail.entries.isLoading()) {
+          untracked(() => {
+            this.mail.showHit(query, id);
+            this.openWhenListed();
+          });
+          watcher.destroy();
+        }
+      },
+      { injector: this.injector },
+    );
   }
 
   /**

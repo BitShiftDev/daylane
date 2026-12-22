@@ -2,6 +2,7 @@ import { Component, computed, inject, output } from "@angular/core";
 
 import { MailApi } from "../mail/mail-api";
 import { EditScope } from "./calendar-api";
+import { canChange } from "./calendar-format";
 import { CalendarStore } from "./calendar-store";
 import { EventDetailPanel, ResponseRequest } from "./event-detail";
 import { EventForm } from "./event-form";
@@ -57,11 +58,9 @@ export class CalendarPanel {
   /** Der gewählte Termin wird gleich gelöscht. */
   readonly removing = output<void>();
 
-  /** Eigene Termine in beschreibbaren Kalendern lassen sich ändern und löschen. */
   protected readonly canEdit = computed(() => {
     const event = this.store.selectedEvent();
-    const calendar = this.store.selectedCalendar();
-    return Boolean(event && calendar?.canEdit && event.isOrganizer && !event.isCancelled);
+    return event !== null && canChange(event, this.store.selectedCalendar());
   });
 
   /** Auf Einladungen anderer lässt sich antworten, solange sie nicht abgesagt sind. */

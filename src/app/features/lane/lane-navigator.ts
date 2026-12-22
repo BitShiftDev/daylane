@@ -1,4 +1,4 @@
-import { Injector, Service, effect, inject, untracked } from "@angular/core";
+import { Service, inject } from "@angular/core";
 
 import type { EventSummary } from "../calendar/calendar-api";
 import { ComposeStore } from "../mail/compose-store";
@@ -18,7 +18,6 @@ export class LaneNavigator {
   private readonly compose = inject(ComposeStore);
   private readonly folders = inject(FolderStore);
   private readonly people = inject(PersonStore);
-  private readonly injector = inject(Injector);
   private returned = false;
 
   openFolder(folderId: string): void {
@@ -32,12 +31,11 @@ export class LaneNavigator {
   }
 
   /**
-   * Öffnet eine Mail in ihrem Ordner, im Posteingang also in „Angekommen“. Die
-   * Liste lädt nur die neuesten Mails; steht sie nicht darin, öffnet sie sich
-   * als Treffer der Suche nach `query`.
+   * Öffnet eine Mail in ihrem Ordner, im Posteingang also in „Angekommen“;
+   * `query` wie bei `NotificationRouter.openMessage`.
    */
   openMail(message: MessageSummary, query: string): void {
-    const { folderId, id, conversationId } = message;
+    const { folderId, id } = message;
     const folders = this.mail.folders.hasValue() ? this.mail.folders.value() : [];
     if (folders.find((f) => f.id === folderId)?.role === "drafts") {
       this.openFolder(folderId);
@@ -45,22 +43,7 @@ export class LaneNavigator {
       return;
     }
     this.folders.release();
-    this.router.open({ kind: "message", folderId, messageId: id, conversationId });
-    const key = this.mail.selectedKey();
-    const watcher = effect(
-      () => {
-        if (this.mail.selectedKey() !== key || this.mail.selectedEntry()) {
-          watcher.destroy();
-        } else if (this.mail.entries.hasValue() && !this.mail.entries.isLoading()) {
-          untracked(() => {
-            this.mail.showHit(query, id);
-            this.router.openWhenListed();
-          });
-          watcher.destroy();
-        }
-      },
-      { injector: this.injector },
-    );
+    this.router.openMessage(message, query);
   }
 
   openEvent(event: EventSummary): void {

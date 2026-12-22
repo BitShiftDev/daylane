@@ -2,7 +2,9 @@ import {
   Component,
   DOCUMENT,
   ElementRef,
+  Injector,
   OnInit,
+  afterNextRender,
   computed,
   effect,
   inject,
@@ -16,13 +18,16 @@ import classicTheme from "@fullcalendar/angular/themes/classic";
 import timeGridPlugin from "@fullcalendar/angular/timegrid";
 import deLocale from "fullcalendar/locales/de";
 
-import { rescueFocus } from "../../shared/focus-rescue";
+import { focusLost, rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { EventDesk } from "../classic/event-desk";
+import { MoveQuestion } from "../classic/move-question";
 import { PaneDivider } from "../classic/pane-divider";
 import { PaneFrame } from "../classic/pane-frame";
 import { PaneStore } from "../classic/pane-store";
+import { UndoToast } from "../lane/undo-toast";
 import { SettingsStore } from "../settings/settings-store";
 import { timeZoneLabel } from "./calendar-format";
 import { CalendarList } from "./calendar-list";
@@ -55,11 +60,22 @@ const HINTS = {
  * Kalenderansicht: Seitenleiste mit Mini-Monat und Kalenderliste, Tag-,
  * Wochen- oder Monatsansicht (FullCalendar) und rechts die Details des
  * gewählten Termins oder das Formular für einen neuen bzw. geänderten.
- * Einen Zeitraum im Raster aufziehen legt dort einen Termin an.
+ * Einen Zeitraum im Raster aufziehen legt dort einen Termin an; eigene Termine
+ * lassen sich ziehen und an der Unterkante verlängern.
  */
 @Component({
   selector: "app-calendar-shell",
-  imports: [FullCalendarModule, Icon, MiniMonth, CalendarList, CalendarNotices, CalendarPanel, PaneDivider],
+  imports: [
+    FullCalendarModule,
+    Icon,
+    MiniMonth,
+    CalendarList,
+    CalendarNotices,
+    CalendarPanel,
+    MoveQuestion,
+    PaneDivider,
+    UndoToast,
+  ],
   hostDirectives: [PaneFrame],
   templateUrl: "./calendar-shell.html",
   styleUrls: ["../classic/panes.css", "./calendar-shell.css"],
@@ -67,6 +83,7 @@ const HINTS = {
 export class CalendarShell implements OnInit {
   protected readonly store = inject(CalendarStore);
   protected readonly panes = inject(PaneStore);
+  protected readonly desk = inject(EventDesk);
 
   protected readonly viewButtons = VIEW_BUTTONS;
   protected readonly hints = HINTS;
@@ -81,6 +98,7 @@ export class CalendarShell implements OnInit {
   private readonly rangeTitle = viewChild<ElementRef<HTMLElement>>("rangeTitle");
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly document = inject(DOCUMENT);
+  private readonly injector = inject(Injector);
 
   /** Was vor dem Öffnen von Details oder Formular den Fokus hatte. */
   private opener: HTMLElement | null = null;
@@ -99,6 +117,14 @@ export class CalendarShell implements OnInit {
     nowIndicator: true,
     scrollTime: scrollTime(this.calendarSettings.dayStartMinutes),
     dayMaxEvents: true,
+    // Kurze Termine bleiben eine Zeile hoch; der Titel steht vor der Uhrzeit (`calendar-theme.css`).
+    slotMinHeight: 26,
+    eventMinHeight: 20,
+    eventShortHeight: 36,
+    eventTimeClass: "dl-event-time",
+    eventTitleClass: "dl-event-title",
+    columnEventInnerClass: (info) => (info.isShort ? "dl-event-short" : "dl-event-tall"),
+    snapDuration: "00:15:00",
     eventTimeFormat: { hour: "2-digit", minute: "2-digit" },
     slotHeaderFormat: { hour: "2-digit", minute: "2-digit" },
     views: {
@@ -122,6 +148,8 @@ export class CalendarShell implements OnInit {
       this.store.closeEditor();
       this.store.select(info.event.id);
     },
+    eventDrop: ({ event }) => void this.desk.move(event.id, event.start!, event.end, event.allDay),
+    eventResize: ({ event }) => void this.desk.move(event.id, event.start!, event.end, event.allDay),
     // Damit der Fokus nach Formular oder Details zum Termin zurückfindet.
     eventDidMount: (info) => {
       info.el.dataset["eventId"] = info.event.id;
@@ -163,6 +191,13 @@ export class CalendarShell implements OnInit {
           return false;
         }
         this.store.select(null);
+        return true;
+      },
+      calendarUndo: () => {
+        if (!this.desk.undoStep()) {
+          return false;
+        }
+        void this.desk.undo();
         return true;
       },
       calendarSync: () => void this.store.syncAll(),
@@ -256,9 +291,29 @@ export class CalendarShell implements OnInit {
     this.store.startCreate(start, new Date(start.getTime() + 3_600_000), false);
   }
 
+  /** „Rückgängig“ oder „Schließen“ in der Meldung; mit ihr ginge der Fokus verloren. */
+  protected async closeUndo(undo: boolean): Promise<void> {
+    const id = this.desk.undoStep()?.key;
+    if (undo) {
+      await this.desk.undo();
+    } else {
+      this.desk.dismissUndo();
+    }
+    afterNextRender(
+      () => {
+        if (focusLost(this.document)) {
+          const event = id ? this.eventElement(id) : null;
+          (event ?? this.rangeTitle()?.nativeElement)?.focus();
+        }
+      },
+      { injector: this.injector },
+    );
+  }
+
   /** Der gelöschte Termin steht noch kurz im Raster; der Fokus soll nicht auf ihm landen. */
   protected forgetOpener(): void {
     this.opener = null;
+    this.desk.dismissUndo();
   }
 }
 

@@ -4,12 +4,16 @@ import { render, screen, within } from "@testing-library/angular";
 import {
   ACCOUNT,
   CONTACT_FOLDERS,
+  FOLDERS,
   MockCommands,
   contactDetail,
   contactSummary,
+  message,
   status,
 } from "../../testing/mock-commands";
 import { ComposeStore } from "../mail/compose-store";
+import { CalendarStore } from "../calendar/calendar-store";
+import { MailStore } from "../mail/mail-store";
 import { WorkspaceStore } from "../workspace/workspace-store";
 import type { ContactChange } from "./contacts-api";
 import { ContactsShell } from "./contacts-shell";
@@ -29,6 +33,15 @@ function failedChange(overrides: Partial<ContactChange> = {}): ContactChange {
     ...overrides,
   };
 }
+
+const CALENDAR = {
+  id: "cal-default",
+  name: "Kalender",
+  color: "auto",
+  hexColor: null,
+  isDefault: true,
+  canEdit: true,
+};
 
 const ANNA = contactSummary();
 const MAMA = contactSummary({
@@ -57,7 +70,10 @@ describe("ContactsShell", () => {
       )
       .returns("contact_detail", contactDetail())
       .returns("sync_contacts", { foldersChanged: 0, contactsChanged: 0 })
-      .returns("contact_changes", []);
+      .returns("contact_changes", [])
+      .returns("mail_folders", FOLDERS)
+      .returns("calendars", [CALENDAR])
+      .returns("person_history", { messages: [], events: [] });
   });
 
   afterEach(() => {
@@ -134,6 +150,80 @@ describe("ContactsShell", () => {
 
     expect(TestBed.inject(ComposeStore).draft()?.to).toBe("Anna Berger <anna.berger@example.org>");
     expect(TestBed.inject(WorkspaceStore).area()).toBe("mail");
+  });
+
+  describe("Mails und Termine der Person", () => {
+    const event = (id: string, start: string, end: string, calendarId = "cal-default") => ({
+      id,
+      calendarId,
+      subject: id,
+      start,
+      end,
+      isAllDay: false,
+    });
+
+    async function openAnna() {
+      const result = await renderShell();
+      screen.getByText("Anna Berger").closest("button")!.click();
+      const events = await screen.findByRole("region", { name: "Nächste Termine" });
+      const mails = screen.getByRole("region", { name: "Letzte Mails" });
+      return { ...result, events, mails };
+    }
+
+    it("zeigt kommende Termine und je Konversation die neueste Mail, erst fünf", async () => {
+      const mails = Array.from({ length: 7 }, (_, i) =>
+        message({ id: `m${i}`, conversationId: `c${Math.max(i, 1)}`, subject: `Mail ${i}` }),
+      );
+      commands.returns("person_history", {
+        messages: mails,
+        events: [
+          event("Vorbei", "2020-01-01T09:00:00Z", "2020-01-01T10:00:00Z"),
+          event("Abstimmung", "2099-01-01T09:00:00Z", "2099-01-01T10:00:00Z"),
+          event("Fremd", "2099-01-02T09:00:00Z", "2099-01-02T10:00:00Z", "cal-unbekannt"),
+        ],
+      });
+      const { fixture, events, mails: list } = await openAnna();
+
+      expect(commands.calls.find((c) => c.cmd === "person_history")!.args).toEqual({
+        addresses: ["anna.berger@example.org"],
+      });
+      expect(within(events).getAllByRole("listitem")).toHaveLength(1);
+      expect(events.textContent).toContain("Abstimmung");
+      expect(within(list).getAllByRole("listitem")).toHaveLength(5);
+      expect(within(list).getByTitle("2 Mails")).toBeTruthy();
+
+      within(list).getByRole("button", { name: "Weitere Mails anzeigen" }).click();
+      await fixture.whenStable();
+      expect(within(list).getAllByRole("listitem")).toHaveLength(6);
+      expect(within(list).queryByRole("button", { name: "Weitere Mails anzeigen" })).toBeNull();
+    });
+
+    it("öffnet Mail und Termin in ihrem Bereich", async () => {
+      commands
+        .returns("folder_conversations", [])
+        .returns("person_history", {
+          messages: [message({ id: "m1", subject: "Projektplan" })],
+          events: [event("Abstimmung", "2099-01-01T09:00:00Z", "2099-01-01T10:00:00Z")],
+        });
+      const { events, mails } = await openAnna();
+      const workspace = TestBed.inject(WorkspaceStore);
+
+      within(events).getByRole("button", { name: /Abstimmung/ }).click();
+      expect(workspace.area()).toBe("calendar");
+      expect(TestBed.inject(CalendarStore).selectedEventId()).toBe("Abstimmung");
+
+      within(mails).getByRole("button", { name: /Projektplan/ }).click();
+      expect(workspace.area()).toBe("mail");
+      expect(TestBed.inject(MailStore).selectedFolderId()).toBe("inbox-id");
+    });
+
+    it("sagt ohne Mailadresse, warum nichts da steht", async () => {
+      commands.returns("contact_detail", contactDetail({ emailAddresses: [] }));
+      await renderShell();
+      screen.getByText("Anna Berger").closest("button")!.click();
+      expect(await screen.findByText(/Ohne Mailadresse/)).toBeTruthy();
+      expect(commands.count("person_history")).toBe(0);
+    });
   });
 
   it("meldet einen fehlgeschlagenen Abgleich und zeigt trotzdem die lokalen Kontakte", async () => {

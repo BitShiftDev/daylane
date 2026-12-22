@@ -21,6 +21,40 @@
   --fc-classic-strong-border: var(--muted);
 }
 
+/* Der Titel steht vor der Uhrzeit; wird es eng, fehlt zuerst sie. */
+.dl-event-time {
+  order: 1;
+}
+
+.dl-event-title {
+  font-weight: 600;
+}
+
+.dl-event-tall {
+  max-height: 100%;
+  overflow: hidden;
+}
+
+.dl-event-tall .dl-event-title {
+  flex-shrink: 0;
+  white-space: normal;
+  hyphens: auto;
+  overflow-wrap: anywhere;
+}
+
+/* Einzeilig: Passt die Uhrzeit nicht ganz daneben, rutscht sie aus dem Bild. */
+.dl-event-short {
+  flex-wrap: wrap;
+  height: 100%;
+  padding-block: 0;
+  overflow: hidden;
+}
+
+.dl-event-short > * {
+  max-width: 100%;
+  line-height: 18px;
+}
+
 /* Offene Einladung: gestrichelter Rand, heller Grund. */
 .dl-pending {
   outline: 1px dashed var(--fc-event-contrast-color);

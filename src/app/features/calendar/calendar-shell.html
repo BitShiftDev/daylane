@@ -106,3 +106,12 @@
 </section>
 
 <app-calendar-panel (removing)="forgetOpener()" />
+
+<div class="undo">
+  <app-undo-toast
+    [step]="desk.undoStep()"
+    (undone)="closeUndo(true)"
+    (dismissed)="closeUndo(false)"
+  />
+</div>
+<app-move-question />
