@@ -1,0 +1,180 @@
+/* Aufbau der Seiten der neuen Oberfläche: Kopf, Meldungen, Lesefläche und die Karten unten. */
+:host {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow-y: auto;
+}
+
+:host > * {
+  flex: none;
+}
+
+.bar,
+.notices,
+.wide,
+.sheet,
+.form {
+  width: 100%;
+  max-width: 90rem;
+  margin-inline: auto;
+  padding-inline: 1.25rem;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding-block: 0.8rem 0.4rem;
+}
+
+.bar h2 {
+  margin: 0 auto 0 0;
+  font-size: 1.35rem;
+  font-weight: 800;
+}
+
+.bar h2:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+
+.bar button,
+.more {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  font-weight: 600;
+}
+
+.bar .back {
+  margin-right: auto;
+}
+
+.symbol {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  margin: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+}
+
+.notice p {
+  flex: 1;
+  margin: 0;
+}
+
+.error {
+  background: var(--error-bg);
+  color: var(--error-fg);
+}
+
+.more {
+  margin-top: 0.6rem;
+}
+
+.none {
+  margin: 0;
+  padding: 0.8rem 0;
+  color: var(--muted);
+}
+
+/* ---------- Lesen ---------- */
+
+.sheet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 17rem;
+  gap: 2.5rem;
+  align-items: start;
+  padding-block: 0.4rem 3rem;
+  /* Verlauf ohne eigenen Rahmen und Rollbalken: Die ganze Fläche scrollt. */
+  --thread-head-padding: 0.4rem 0 0.8rem;
+  --thread-head-border: 0;
+  --thread-title-size: 1.9rem;
+  --thread-padding: 0;
+  --thread-overflow: visible;
+}
+
+aside {
+  position: sticky;
+  top: 1rem;
+  padding: 1rem;
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.form {
+  max-width: 64rem;
+  padding-bottom: 2rem;
+  --compose-padding: 0.4rem 0 1rem;
+}
+
+/* ---------- Unten: Auswahl und Rückgängig ---------- */
+
+.dock {
+  position: sticky;
+  bottom: 1rem;
+  z-index: 4;
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+  margin-top: auto;
+  padding-inline: 1rem;
+  pointer-events: none;
+}
+
+.card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.8rem;
+  max-width: 100%;
+  padding: 0.6rem 0.6rem 0.6rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 8px 28px #1b123038;
+  pointer-events: auto;
+}
+
+.card p {
+  margin: 0;
+  font-weight: 600;
+}
+
+.card select {
+  height: 2.75rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+}
+
+.card > button {
+  min-height: 2.75rem;
+}
+
+/* Schmales Fenster: Text und Schließen oben, die Aktionen darunter. */
+@media (max-width: 1240px) {
+  .card app-lane-mail-actions {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .card p + app-lane-mail-actions + .symbol {
+    margin-left: auto;
+  }
+}

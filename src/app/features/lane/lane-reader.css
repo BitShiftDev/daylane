@@ -1,0 +1,12 @@
+:host {
+  display: block;
+  min-width: 0;
+  outline: none;
+}
+
+.reply {
+  margin-top: 1rem;
+  border: 2px solid var(--accent);
+  border-radius: 14px;
+  --compose-padding: 0.9rem 1.1rem 1rem;
+}

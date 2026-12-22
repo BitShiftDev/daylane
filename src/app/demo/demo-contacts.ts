@@ -335,7 +335,7 @@ export class DemoContacts {
   }
 
   contacts(folderId: string | null, query: string | null): ContactSummary[] {
-    const words = normalize(query ?? "").split(/\s+/).filter(Boolean);
+    const words = normalize(query ?? "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
     return DEMO_CONTACTS.filter((c) => !folderId || c.folderId === folderId)
       .filter((c) => words.every((w) => searchWords(c).some((t) => t.startsWith(w))))
       .map(summary)

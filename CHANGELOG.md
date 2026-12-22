@@ -19,6 +19,14 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
   dem Kalender bereit; ein Klick, eine Zifferntaste oder Ziehen auf die
   Zeitspur gibt der Mail einen Platz im Tag. „Freie Zeiten einfügen“ schreibt
   zwei Vorschläge in die Antwort
+- Ein Suchfeld für alles in der neuen Oberfläche (Strg+K): Mails, Ordner,
+  Personen und Befehle
+- Ordneransicht in der neuen Oberfläche, mit „Rückgängig“ und Aktionen auf
+  Suchtreffer aus mehreren Ordnern
+- Personen in der neuen Oberfläche: Ein Klick auf einen Namen zeigt, was offen
+  ist, was kommt und was war, daneben den Kontakt zum Bearbeiten
+- Monat in der neuen Oberfläche: jeder Tag mit einer kleinen Zeitspur
+- Beide Oberflächen bleiben und lassen sich in den Einstellungen umschalten
 - Tastenkürzel nach Outlook im Web (mit Strg-Varianten aus Outlook für
   Windows) für Mail, Kalender, Kontakte und den Wechsel der Bereiche;
   Übersicht mit `?` oder über das Tastatur-Symbol in der Leiste

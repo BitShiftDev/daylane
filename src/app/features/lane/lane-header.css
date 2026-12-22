@@ -15,16 +15,18 @@ header {
   white-space: nowrap;
 }
 
-nav {
+.tools {
   display: flex;
-  flex: 1;
-  align-items: center;
   gap: 0.25rem;
+}
+
+app-lane-finder {
+  flex: 0 1 26rem;
+  margin-left: auto;
 }
 
 .areas {
   display: flex;
-  margin-right: auto;
   border-radius: 10px;
   background: var(--surface);
 }

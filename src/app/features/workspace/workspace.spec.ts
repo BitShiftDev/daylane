@@ -101,31 +101,33 @@ describe("Workspace", () => {
     expect(screen.getByText(today)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Mail" }).getAttribute("aria-current")).toBe("page");
 
-    screen.getByRole("button", { name: "Kontakte" }).click();
-    expect(await screen.findByRole("navigation", { name: "Kontaktordner" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Kontakte" }).getAttribute("aria-current")).toBe("page");
+    screen.getByRole("button", { name: "Personen" }).click();
+    expect(await screen.findByRole("heading", { name: "Personen" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Personen" }).getAttribute("aria-current")).toBe("page");
 
     screen.getByRole("button", { name: "Tastenkürzel" }).click();
     expect(await screen.findByRole("dialog", { name: "Tastenkürzel" })).toBeTruthy();
   });
 
-  it("zeigt in der neuen Oberfläche Tag und Woche als Zeitspur, den Monat wie bisher", async () => {
+  it("zeigt den Kalender je nach Oberfläche und behält beim Wechsel die Ansicht", async () => {
     commands
       .returns("settings", settingsState({ general: { layout: "lane" } }))
       .returns("calendar_changes", []);
     const { container } = await render(Workspace, {
       deferBlockBehavior: DeferBlockBehavior.Playthrough,
     });
-    await TestBed.inject(SettingsStore).load();
+    const settings = TestBed.inject(SettingsStore);
+    await settings.load();
     screen.getByRole("button", { name: "Kalender" }).click();
 
     (await screen.findByRole("button", { name: "Monat" })).click();
+    await vi.waitFor(() => expect(container.querySelector("app-lane-month")).toBeTruthy());
+    expect(container.querySelector("full-calendar")).toBeNull();
+
+    settings.update("general", { layout: "classic" });
     await vi.waitFor(() => expect(container.querySelector("full-calendar")).toBeTruthy());
     expect(container.querySelector("app-lane-calendar")).toBeNull();
-
-    screen.getByRole("button", { name: "Tag" }).click();
-    expect(await screen.findByRole("heading", { name: "Heute" })).toBeTruthy();
-    expect(container.querySelector("full-calendar")).toBeNull();
+    expect(screen.getByRole("button", { name: "Monat" }).getAttribute("aria-pressed")).toBe("true");
   });
 
   describe("Tastenkürzel", () => {

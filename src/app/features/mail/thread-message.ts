@@ -30,11 +30,14 @@ export class ThreadMessage {
   readonly collapsible = input(false);
   /** Name des Ordners, wenn die Mail woanders liegt als der angezeigte Ordner. */
   readonly folderName = input<string | null>(null);
+  /** Namen als Knöpfe, die `personOpened` melden; sonst einfacher Text. */
+  readonly linksPeople = input(false);
   /** Bezugszeitpunkt für „heute“; im Test fest vorgegeben. */
   readonly now = input<Date>(new Date());
 
   readonly toggled = output<void>();
   readonly linkOpened = output<string>();
+  readonly personOpened = output<PersonLink>();
   readonly linkHovered = output<string | null>();
   /** Antworten oder Weiterleiten; mit den geladenen Empfängern für „Allen antworten“. */
   readonly composed = output<ComposeRequest>();
@@ -52,6 +55,7 @@ export class ThreadMessage {
     return {
       fromName: m.fromName || m.fromAddress || "Unbekannter Absender",
       fromAddress: m.fromName ? m.fromAddress : null,
+      sender: personLinks([{ name: m.fromName, address: m.fromAddress }])[0] ?? null,
       receivedAt: m.receivedAt,
       receivedFull: receivedFull(m.receivedAt),
       receivedShort: receivedLabel(m.receivedAt, this.now()),
@@ -64,10 +68,10 @@ export class ThreadMessage {
       return null;
     }
     const detail = this.detail.value();
-    return {
-      to: recipientList(detail.toRecipients),
-      cc: recipientList(detail.ccRecipients),
-    };
+    return [
+      { label: "An", text: recipientList(detail.toRecipients), people: personLinks(detail.toRecipients) },
+      { label: "Cc", text: recipientList(detail.ccRecipients), people: personLinks(detail.ccRecipients) },
+    ].filter((line) => line.text);
   });
 
   /** Warum der Text nicht angezeigt werden kann. */
@@ -99,11 +103,21 @@ export class ThreadMessage {
   }
 }
 
+/** Jemand aus einer Mail, dessen Seite sich öffnen lässt. */
+export interface PersonLink {
+  name: string | null;
+  address: string;
+}
+
 /** Wunsch, auf eine Mail zu antworten oder sie weiterzuleiten. */
 export interface ComposeRequest {
   kind: Exclude<ComposeKind, "new">;
   message: MessageSummary;
   detail: MessageDetail | null;
+}
+
+function personLinks(recipients: Recipient[]): PersonLink[] {
+  return recipients.flatMap(({ name, address }) => (address ? [{ name, address }] : []));
 }
 
 function recipientList(recipients: Recipient[]): string {

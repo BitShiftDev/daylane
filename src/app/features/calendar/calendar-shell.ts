@@ -69,10 +69,7 @@ export class CalendarShell implements OnInit {
   protected readonly today = new Date();
 
   /** Gilt für diese Ansicht; geändert wird auf der Einstellungsseite, also in einem anderen Bereich. */
-  private readonly settings = inject(SettingsStore).settings();
-  private readonly calendarSettings = this.settings.calendar;
-  /** In der neuen Oberfläche zeigt diese Ansicht nur noch den Monat. */
-  private readonly lane = this.settings.general.layout === "lane";
+  private readonly calendarSettings = inject(SettingsStore).settings().calendar;
   protected readonly firstDay = this.calendarSettings.firstDay;
 
   private readonly calendar = viewChild(FullCalendarComponent);
@@ -195,13 +192,8 @@ export class CalendarShell implements OnInit {
   }
 
   protected setView(view: CalendarView): void {
-    const api = this.calendar()?.getApi();
-    if (this.lane && api) {
-      // Tag und Woche zeigt dann die Zeitspur; sie beginnt beim selben Datum.
-      this.store.showDay(api.getDate());
-    }
     this.store.setView(view);
-    api?.changeView(view);
+    this.calendar()?.getApi().changeView(view);
   }
 
   /**

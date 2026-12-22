@@ -110,7 +110,12 @@
       </select>
 
       <label for="settings-layout">Oberfläche</label>
-      <select id="settings-layout" #layout (change)="setLayout(layout.value)">
+      <select
+        id="settings-layout"
+        #layout
+        aria-describedby="settings-layout-hint"
+        (change)="setLayout(layout.value)"
+      >
         @for (option of layouts; track option.value) {
           <option [value]="option.value" [selected]="option.value === settings().general.layout">
             {{ option.label }}
@@ -118,6 +123,10 @@
         }
       </select>
     </div>
+    <p id="settings-layout-hint" class="muted hint">
+      Beide Oberflächen zeigen dieselben Mails, Termine und Kontakte. Du kannst jederzeit
+      wechseln; der Wechsel gilt sofort.
+    </p>
   </section>
 
   <section id="settings-mail" aria-labelledby="settings-mail-title">

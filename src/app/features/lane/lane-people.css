@@ -1,0 +1,94 @@
+.bar input,
+.bar select {
+  height: 2.75rem;
+  min-width: 0;
+  padding: 0 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+}
+
+.bar input {
+  flex: 0 1 14rem;
+}
+
+.bar select {
+  flex: 0 1 13rem;
+}
+
+.bar input:focus-visible,
+.bar select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.wide {
+  padding-block: 0.4rem 3rem;
+}
+
+.people {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: 0.25rem 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.people button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 0.8rem;
+  align-items: center;
+  width: 100%;
+  min-height: 4rem;
+  padding: 0.5rem;
+  border-color: transparent;
+  background: none;
+  text-align: start;
+}
+
+.people button:hover {
+  background: var(--surface);
+}
+
+.avatar {
+  grid-row: 1 / 3;
+  display: grid;
+  place-items: center;
+  width: 2.9rem;
+  height: 2.9rem;
+  border-radius: 50%;
+  background: oklch(0.87 0.075 var(--hue));
+  color: #221a33;
+  font-weight: 700;
+}
+
+b,
+small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+b {
+  align-self: end;
+}
+
+small {
+  align-self: start;
+  color: var(--muted);
+  font-size: 0.93rem;
+}
+
+small:empty {
+  display: none;
+}
+
+/* Ohne zweite Zeile steht der Name mittig. */
+b:has(+ small:empty) {
+  grid-row: 1 / 3;
+  align-self: center;
+}

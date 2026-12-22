@@ -174,18 +174,9 @@ export class MailToolbar {
     return moveTargets(this.folders(), ids.size === 1 ? [...ids][0] : null);
   });
 
-  protected readonly confirmText = computed(() => {
-    const entries = this.entries();
-    if (entries.length > 1) {
-      const mixed = this.roles().some((r) => r !== "deleteditems");
-      return mixed
-        ? `Von den ${entries.length} gewählten Einträgen werden die in „Gelöschte Elemente“ endgültig gelöscht, die übrigen dorthin verschoben.`
-        : `Die ${entries.length} gewählten Einträge endgültig löschen?`;
-    }
-    return entries[0]?.messageCount > 1
-      ? "Die Mails dieser Konversation in „Gelöschte Elemente“ endgültig löschen?"
-      : "Diese Mail endgültig löschen?";
-  });
+  protected readonly confirmText = computed(() =>
+    deleteQuestion(this.entries(), this.roles().some((r) => r !== "deleteditems")),
+  );
 
   constructor() {
     registerShortcuts({
@@ -249,4 +240,16 @@ export class MailToolbar {
       // Ohne Nutzergeste oder ohne Unterstützung bleibt es beim Fokus.
     }
   }
+}
+
+/** Rückfrage vor dem endgültigen Löschen; `mixed`, wenn nicht alle Zeilen in „Gelöschte Elemente“ stehen. */
+export function deleteQuestion(entries: readonly MailListEntry[], mixed: boolean): string {
+  if (entries.length > 1) {
+    return mixed
+      ? `Von den ${entries.length} gewählten Einträgen werden die in „Gelöschte Elemente“ endgültig gelöscht, die übrigen dorthin verschoben.`
+      : `Die ${entries.length} gewählten Einträge endgültig löschen?`;
+  }
+  return entries[0]?.messageCount > 1
+    ? "Die Mails dieser Konversation in „Gelöschte Elemente“ endgültig löschen?"
+    : "Diese Mail endgültig löschen?";
 }

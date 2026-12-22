@@ -1,0 +1,118 @@
+<header class="bar">
+  <button
+    type="button"
+    class="back"
+    [title]="back.title"
+    [attr.aria-keyshortcuts]="back.keys"
+    (click)="navigator.closePerson()"
+  >
+    <dl-icon name="chevron-left" [size]="18" />
+    Zurück
+  </button>
+</header>
+
+<app-contact-notices class="notices" />
+
+<div class="wide page">
+  <div class="hero">
+    <span class="avatar" [style.--hue]="hue()" aria-hidden="true">{{ initials(store.name()) }}</span>
+    <div>
+      <h2 #title tabindex="-1">{{ store.name() }}</h2>
+      @if (role()) {
+        <p>{{ role() }}</p>
+      }
+    </div>
+  </div>
+
+  <div class="story">
+    @if (store.historyError(); as error) {
+      <p class="none" role="alert">{{ describeError(error) }}</p>
+    } @else if (store.addresses().length === 0 && store.contact()) {
+      <p class="none">
+        Ohne Mailadresse lassen sich Mails und Termine nicht zuordnen. Ergänze sie unter „Bearbeiten“.
+      </p>
+    }
+    @if (open(); as open) {
+      <section aria-labelledby="person-open">
+        <h3 id="person-open">Offen <span>{{ open.length }}</span></h3>
+        <ul>
+          @for (row of open; track row.key) {
+            <li><ng-container *ngTemplateOutlet="item; context: { row, note: true }" /></li>
+          } @empty {
+            <li class="none">Hier wartet nichts auf dich.</li>
+          }
+        </ul>
+      </section>
+      <section aria-labelledby="person-upcoming">
+        <h3 id="person-upcoming">Kommt <span>{{ upcoming()!.length }}</span></h3>
+        <ul>
+          @for (row of upcoming(); track row.key) {
+            <li><ng-container *ngTemplateOutlet="item; context: { row }" /></li>
+          } @empty {
+            <li class="none">Kein gemeinsamer Termin in Sicht.</li>
+          }
+        </ul>
+      </section>
+      <section aria-labelledby="person-past">
+        <h3 id="person-past">Bisher</h3>
+        <ul>
+          @for (row of past(); track row.key) {
+            <li><ng-container *ngTemplateOutlet="item; context: { row }" /></li>
+          } @empty {
+            <li class="none">Noch keine Mails und Termine.</li>
+          }
+        </ul>
+        @if (store.sections()!.past.length > past().length) {
+          <button type="button" class="more" (click)="store.showMore()">Weitere anzeigen</button>
+        }
+      </section>
+    }
+  </div>
+
+  <aside aria-label="Kontaktdaten">
+    @if (store.contact(); as contact) {
+      <app-contact-detail
+        [embedded]="true"
+        [contact]="contact"
+        [folderName]="folderName()"
+        (compose)="navigator.writeTo($event)"
+        (linkOpened)="mail.openLink($event)"
+        (edit)="contacts.startEdit()"
+        (remove)="contacts.deleteContact(contact.id)"
+      />
+    } @else if (contacts.detailError(); as error) {
+      <p class="none" role="alert">{{ describeError(error) }}</p>
+    } @else if (store.addresses()[0]; as address) {
+      <div class="stranger">
+        <button
+          type="button"
+          class="primary"
+          (click)="navigator.writeTo({ name: store.name() === address ? null : store.name(), address })"
+        >
+          Mail schreiben
+        </button>
+        <button type="button" (click)="store.startCreate()">Als Kontakt anlegen</button>
+        <p>{{ address }}</p>
+      </div>
+    }
+  </aside>
+</div>
+
+<ng-template #item let-row="row" let-note="note">
+  <button type="button" class="item" (click)="row.run()">
+    <dl-icon [name]="row.icon" [size]="18" [style.color]="row.color" />
+    <span class="subject">
+      <b>{{ row.title }}</b>
+      @if (row.count) {
+        <span class="count" [title]="row.count + ' Mails'">{{ row.count }}</span>
+      }
+    </span>
+    <time [title]="row.whenFull">{{ row.when }}</time>
+    @if (row.detail) {
+      <span class="detail">{{ row.detail }}</span>
+    }
+    @if (note) {
+      <span class="note">{{ row.note }}</span>
+    }
+  </button>
+</ng-template>

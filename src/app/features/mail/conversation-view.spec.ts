@@ -72,4 +72,21 @@ describe("ConversationView", () => {
     expect(screen.queryByRole("button", { expanded: true })).toBeNull();
     expect(screen.queryByText(/Mails in dieser Konversation/)).toBeNull();
   });
+
+  it("meldet auf Wunsch, wessen Name angeklickt wurde, ohne die Mail zuzuklappen", async () => {
+    const opened: unknown[] = [];
+    await render(ConversationView, {
+      inputs: { messages: THREAD, folderId: "inbox-id", folders: FOLDERS, linksPeople: true },
+      on: { personOpened: (person) => opened.push(person) },
+    });
+    const last = screen.getAllByRole("listitem")[2];
+    within(last).getByRole("button", { name: "Anna Berger" }).click();
+    (await within(last).findByRole("button", { name: "Alex Neumann" })).click();
+
+    expect(opened).toEqual([
+      { name: "Anna Berger", address: "anna.berger@example.org" },
+      { name: "Alex Neumann", address: "alex.neumann@example.org" },
+    ]);
+    expect(expansion()).toEqual(["zu", "offen", "offen"]);
+  });
 });

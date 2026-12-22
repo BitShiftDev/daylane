@@ -269,11 +269,15 @@ export const DEMO_EVENT_DETAILS: Record<string, EventDetail> = {
   },
 };
 
+const JANA = { name: "Jana Köhler", address: "jana.koehler@example.org" };
+
 export function demoEventDetail(id: string): EventDetail {
   return (
     DEMO_EVENT_DETAILS[id] ?? {
       organizer: { name: "Alex Neumann", address: "alex.neumann@example.org" },
-      attendees: [],
+      attendees: id.startsWith("jana-")
+        ? [{ ...JANA, kind: "required", response: "accepted" }]
+        : [],
       body: null,
       joinUrl: null,
       categories: [],

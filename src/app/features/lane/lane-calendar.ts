@@ -27,6 +27,7 @@ import { MiniMonth } from "../calendar/mini-month";
 import { SettingsStore } from "../settings/settings-store";
 import { NotificationRouter } from "../workspace/notification-router";
 import {
+  LaneDay,
   dayKey,
   hourWindow,
   layoutDay,
@@ -36,7 +37,9 @@ import {
   startOfDay,
   startOfWeek,
 } from "./lane-layout";
-import { dayTitle, weekTitle } from "./lane-title";
+import { LaneMonth } from "./lane-month";
+import { LaneNavigator } from "./lane-navigator";
+import { dayTitle, monthTitle, weekTitle } from "./lane-title";
 import { LaneTrack } from "./lane-track";
 import { PlanStore } from "./plan-store";
 
@@ -62,18 +65,19 @@ const WEEKDAY = new Intl.DateTimeFormat("de-DE", { weekday: "short" });
 const FULL_DATE = new Intl.DateTimeFormat("de-DE", { dateStyle: "full" });
 
 /**
- * Kalender der neuen Oberfläche: ein Tag als breite Zeitspur oder die Woche
- * als gestapelte Spuren. Details und Formular stehen am Tag unter der Spur,
- * in der Woche daneben. Den Monat zeigt bis auf Weiteres `CalendarShell`.
+ * Kalender der neuen Oberfläche: ein Tag als breite Zeitspur, die Woche als
+ * gestapelte Spuren und der Monat als Raster kleiner Spuren. Details und
+ * Formular stehen am Tag unter der Spur, sonst daneben.
  */
 @Component({
   selector: "app-lane-calendar",
-  imports: [CalendarList, CalendarNotices, CalendarPanel, Icon, LaneTrack, MiniMonth],
+  imports: [CalendarList, CalendarNotices, CalendarPanel, Icon, LaneMonth, LaneTrack, MiniMonth],
   templateUrl: "./lane-calendar.html",
   styleUrl: "./lane-calendar.css",
-  host: { "[class.week]": "week()", "[class.open]": "panelOpen()" },
+  host: { "[class.week]": "week()", "[class.wide]": "!single()", "[class.open]": "panelOpen()" },
 })
 export class LaneCalendar implements OnInit {
+  private readonly navigator = inject(LaneNavigator);
   protected readonly store = inject(CalendarStore);
   protected readonly plans = inject(PlanStore);
   private readonly router = inject(NotificationRouter);
@@ -93,6 +97,8 @@ export class LaneCalendar implements OnInit {
   private opener: HTMLElement | null = null;
 
   protected readonly week = computed(() => this.store.view() === "timeGridWeek");
+  protected readonly month = computed(() => this.store.view() === "dayGridMonth");
+  protected readonly single = computed(() => this.store.view() === "timeGridDay");
   protected readonly firstDay = computed(() => this.settings().calendar.firstDay);
 
   private readonly todayKey = computed(() => dayKey(this.clock.now()));
@@ -103,13 +109,18 @@ export class LaneCalendar implements OnInit {
   });
   private readonly now = computed(() => minuteOfDay(this.clock.now()));
 
-  /** Gezeigter Tag bzw. ein Tag der gezeigten Woche. */
+  /** Gezeigter Tag bzw. ein Tag der gezeigten Woche oder des Monats. */
   private readonly day = signal(focusDay(this.store.focusDate()) ?? untracked(this.today));
 
   protected readonly range = computed<VisibleRange>(() => {
     const day = this.day();
-    if (!this.week()) {
+    if (this.single()) {
       return { start: day, end: shiftDays(day, 1), title: dayTitle(day, this.today()), anchor: day };
+    }
+    if (this.month()) {
+      const start = startOfWeek(new Date(day.getFullYear(), day.getMonth(), 1), this.firstDay());
+      const lastWeek = startOfWeek(new Date(day.getFullYear(), day.getMonth() + 1, 0), this.firstDay());
+      return { start, end: shiftDays(lastWeek, 7), title: monthTitle(day), anchor: day };
     }
     const start = startOfWeek(day, this.firstDay());
     const last = shiftDays(start, 6);
@@ -123,10 +134,12 @@ export class LaneCalendar implements OnInit {
 
   private readonly layouts = computed(() => {
     const events = this.store.visibleEvents();
-    const { start } = this.range();
-    return Array.from({ length: this.week() ? 7 : 1 }, (_, i) =>
-      layoutDay(shiftDays(start, i), events),
-    );
+    const { start, end } = this.range();
+    const days: LaneDay[] = [];
+    for (let day = start; day < end; day = shiftDays(day, 1)) {
+      days.push(layoutDay(day, events));
+    }
+    return days;
   });
 
   protected readonly days = computed(() => {
@@ -206,6 +219,7 @@ export class LaneCalendar implements OnInit {
     rescueFocus(
       () => [this.store.selectedEvent()?.id ?? null, this.store.editor()],
       () => this.restoreFocus(),
+      () => this.navigator.takeReturn(),
     );
     this.revealNow();
   }
@@ -217,10 +231,6 @@ export class LaneCalendar implements OnInit {
   }
 
   protected setView(view: CalendarView): void {
-    if (view === "dayGridMonth") {
-      // Der Monat beginnt dort, wo die Spur gerade steht.
-      this.store.showDay(this.day());
-    }
     this.store.setView(view);
   }
 
@@ -240,13 +250,17 @@ export class LaneCalendar implements OnInit {
   }
 
   protected step(direction: 1 | -1): void {
-    this.day.update((day) => shiftDays(day, direction * (this.week() ? 7 : 1)));
+    this.day.update((day) =>
+      this.month()
+        ? shiftMonth(day, direction)
+        : shiftDays(day, direction * (this.week() ? 7 : 1)),
+    );
   }
 
   /** Neuer Termin zur nächsten vollen Stunde; an einem anderen Tag um dieselbe Uhrzeit. */
   protected newEvent(): void {
     const start = nextFullHour();
-    if (!this.week() && dayKey(this.day()) !== this.todayKey()) {
+    if (this.single() && dayKey(this.day()) !== this.todayKey()) {
       const day = this.day();
       start.setFullYear(day.getFullYear(), day.getMonth(), day.getDate());
     }
@@ -302,7 +316,7 @@ export class LaneCalendar implements OnInit {
       extent();
       const day = this.day();
       const lane = this.lane().nativeElement;
-      if (dayKey(day) === this.todayKey() && !this.week()) {
+      if (dayKey(day) === this.todayKey() && this.single()) {
         const share = untracked(() => percentAt(this.now() - 60, this.window())) / 100;
         lane.scrollLeft = share * lane.scrollWidth;
       } else {
@@ -310,6 +324,12 @@ export class LaneCalendar implements OnInit {
       }
     });
   }
+}
+
+/** Derselbe Tag im nächsten bzw. vorigen Monat; gibt es ihn dort nicht, der letzte. */
+function shiftMonth(day: Date, months: 1 | -1): Date {
+  const last = new Date(day.getFullYear(), day.getMonth() + months + 1, 0);
+  return new Date(last.getFullYear(), last.getMonth(), Math.min(day.getDate(), last.getDate()));
 }
 
 /** Tag eines Sprungziels aus dem Store (`YYYY-MM-DD` oder UTC-Zeit) in Ortszeit. */

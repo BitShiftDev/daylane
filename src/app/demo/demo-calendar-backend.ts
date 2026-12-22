@@ -84,6 +84,17 @@ export class DemoCalendarBackend {
     };
   }
 
+  /** Termine, an denen jemand teilnimmt, auf den `known` passt. */
+  eventsWith(known: (address: string | null) => boolean): EventSummary[] {
+    return this.events
+      .filter((e) => {
+        const { organizer, attendees } = this.eventDetail(e.id);
+        return [organizer, ...attendees].some((p) => known(p?.address ?? null));
+      })
+      .sort((a, b) => a.start.localeCompare(b.start))
+      .map((e) => ({ ...e }));
+  }
+
   eventDetail(id: string): EventDetail {
     return structuredClone(this.details.get(id) ?? demoEventDetail(id));
   }

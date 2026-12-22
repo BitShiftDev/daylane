@@ -1,6 +1,19 @@
 @let mail = view();
 <header>
-  @if (collapsible()) {
+  @if (linksPeople()) {
+    <div class="head">
+      <ng-container *ngTemplateOutlet="head" />
+      @if (collapsible()) {
+        <button
+          type="button"
+          class="cover"
+          [attr.aria-expanded]="expanded()"
+          [attr.aria-label]="'Mail von ' + mail.fromName + ', ' + mail.receivedFull"
+          (click)="toggled.emit()"
+        ></button>
+      }
+    </div>
+  } @else if (collapsible()) {
     <button
       type="button"
       class="head"
@@ -17,11 +30,22 @@
 
   @if (expanded() && recipients(); as r) {
     <div class="recipients muted">
-      @if (r.to) {
-        <p>An: {{ r.to }}</p>
-      }
-      @if (r.cc) {
-        <p>Cc: {{ r.cc }}</p>
+      @for (line of r; track line.label) {
+        @if (linksPeople()) {
+          <p>
+            {{ line.label }}:
+            @for (person of line.people; track $index) {
+              <button
+                type="button"
+                class="person"
+                [title]="person.address"
+                (click)="personOpened.emit(person)"
+              >{{ person.name || person.address }}</button>{{ $last ? "" : ", " }}
+            }
+          </p>
+        } @else {
+          <p>{{ line.label }}: {{ line.text }}</p>
+        }
       }
     </div>
   }
@@ -32,7 +56,18 @@
     @if (!message().isRead) {
       <span class="visually-hidden">Ungelesen: </span>
     }
-    <strong>{{ mail.fromName }}</strong>
+    @if (linksPeople() && mail.sender; as sender) {
+      <button
+        type="button"
+        class="person"
+        title="Was war, was offen ist und was kommt"
+        (click)="personOpened.emit(sender)"
+      >
+        <strong>{{ mail.fromName }}</strong>
+      </button>
+    } @else {
+      <strong>{{ mail.fromName }}</strong>
+    }
     @if (expanded() && mail.fromAddress) {
       <span class="muted">&lt;{{ mail.fromAddress }}&gt;</span>
     }

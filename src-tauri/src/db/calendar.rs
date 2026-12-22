@@ -310,6 +310,48 @@ pub async fn events_between(
     rows.iter().map(event_from_row).collect()
 }
 
+/// Termine mit einer der `addresses` (kleingeschrieben) als Organisator oder
+/// Teilnehmer: die letzten `limit` vor `now` und die nächsten `limit` ab dann,
+/// nach Beginn sortiert. Abgesagte und selbst abgelehnte fehlen.
+pub async fn person_events(
+    db: &Db,
+    account_id: &str,
+    addresses: &[String],
+    now: &str,
+    limit: i64,
+) -> sqlx::Result<Vec<Event>> {
+    let rows = sqlx::query(concat!(
+        "WITH hit AS (
+             SELECT * FROM event
+             WHERE account_id = ?1
+               AND COALESCE(is_cancelled, 0) = 0
+               AND COALESCE(response_status, '') <> 'declined'
+               AND (lower(organizer_address) IN (SELECT value FROM json_each(?2))
+                    OR EXISTS (
+                         SELECT 1 FROM json_each(COALESCE(NULLIF(attendees, ''), '[]')) a
+                         WHERE lower(json_extract(a.value, '$.address'))
+                               IN (SELECT value FROM json_each(?2))))
+         )
+         SELECT ",
+        event_columns!(),
+        " FROM (
+             SELECT * FROM (SELECT * FROM hit WHERE end_at <= ?3
+                            ORDER BY start_at DESC, id LIMIT ?4)
+             UNION ALL
+             SELECT * FROM (SELECT * FROM hit WHERE end_at > ?3
+                            ORDER BY start_at, id LIMIT ?4)
+         )
+         ORDER BY start_at, id"
+    ))
+    .bind(account_id)
+    .bind(serde_json::json!(addresses).to_string())
+    .bind(now)
+    .bind(limit)
+    .fetch_all(db)
+    .await?;
+    rows.iter().map(event_from_row).collect()
+}
+
 pub async fn get_event(db: &Db, account_id: &str, event_id: &str) -> sqlx::Result<Option<Event>> {
     let row = sqlx::query(concat!(
         "SELECT ",
@@ -518,6 +560,7 @@ fn event_from_row(r: &sqlx::sqlite::SqliteRow) -> sqlx::Result<Event> {
 mod tests {
     use super::*;
     use crate::db::{delta_link, open_in_memory, set_delta_link, upsert_account};
+    use crate::model::Attendee;
 
     const ACCOUNT: &str = "acc-1";
 
@@ -538,6 +581,53 @@ mod tests {
             end: Some(end.into()),
             ..Event::default()
         }
+    }
+
+    #[tokio::test]
+    async fn person_events_find_organizer_and_attendees_around_now() {
+        let db = setup().await;
+        let mut conn = db.acquire().await.unwrap();
+        let anna = |id: &str, start: &str, end: &str| Event {
+            organizer: Some(Recipient {
+                name: None,
+                address: Some("Anna@Example.org".into()),
+            }),
+            ..event(id, start, end)
+        };
+        let events = [
+            anna("old", "2026-12-01T09:00:00Z", "2026-12-01T10:00:00Z"),
+            anna("last", "2026-12-16T09:00:00Z", "2026-12-16T10:00:00Z"),
+            Event {
+                attendees: Some(vec![Attendee {
+                    name: None,
+                    address: Some("anna@example.org".into()),
+                    kind: None,
+                    response: None,
+                }]),
+                ..event("running", "2026-12-17T08:30:00Z", "2026-12-17T09:30:00Z")
+            },
+            Event {
+                is_cancelled: Some(true),
+                ..anna("off", "2026-12-18T09:00:00Z", "2026-12-18T10:00:00Z")
+            },
+            Event {
+                response_status: Some("declined".into()),
+                ..anna("no", "2026-12-18T09:00:00Z", "2026-12-18T10:00:00Z")
+            },
+            event("alone", "2026-12-18T09:00:00Z", "2026-12-18T10:00:00Z"),
+            anna("later", "2026-12-19T09:00:00Z", "2026-12-19T10:00:00Z"),
+        ];
+        for e in &events {
+            upsert_event(&mut conn, ACCOUNT, e).await.unwrap();
+        }
+        drop(conn);
+        let who = ["anna@example.org".to_owned()];
+        let ids = |found: Vec<Event>| found.into_iter().map(|e| e.id).collect::<Vec<_>>();
+        let now = "2026-12-17T09:00:00Z";
+        let all = person_events(&db, ACCOUNT, &who, now, 5).await.unwrap();
+        assert_eq!(ids(all), ["old", "last", "running", "later"]);
+        let near = person_events(&db, ACCOUNT, &who, now, 1).await.unwrap();
+        assert_eq!(ids(near), ["last", "running"]);
     }
 
     #[tokio::test]

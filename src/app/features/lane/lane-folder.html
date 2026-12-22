@@ -1,0 +1,154 @@
+<header class="bar">
+  @if (mail.selectedKey()) {
+    <button
+      type="button"
+      class="back"
+      [title]="hints.back.title"
+      [attr.aria-keyshortcuts]="hints.back.keys"
+      (click)="store.close()"
+    >
+      <dl-icon name="chevron-left" [size]="18" />
+      Zurück
+    </button>
+  } @else {
+    <button type="button" (click)="store.hide()">
+      <dl-icon name="chevron-left" [size]="18" />
+      Angekommen
+    </button>
+    <h2 id="folder-title" #title tabindex="-1">
+      {{ heading() }}
+    </h2>
+    @if (!mail.searching() && !mail.inDrafts()) {
+      <button
+        type="button"
+        class="quiet symbol"
+        title="Nach Konversation gruppieren"
+        [attr.aria-pressed]="mail.threaded()"
+        (click)="mail.setThreaded(!mail.threaded())"
+      >
+        <dl-icon name="conversation" [size]="20" label="Nach Konversation gruppieren" />
+      </button>
+    }
+  }
+  <button
+    type="button"
+    class="quiet symbol"
+    [title]="hints.sync.title"
+    [attr.aria-keyshortcuts]="hints.sync.keys"
+    [disabled]="mail.syncing()"
+    (click)="mail.syncAll()"
+  >
+    <dl-icon name="refresh" [size]="20" [label]="mail.syncing() ? 'Wird abgerufen …' : 'Abrufen'" />
+  </button>
+  <button
+    type="button"
+    class="primary"
+    [title]="hints.new.title"
+    [attr.aria-keyshortcuts]="hints.new.keys"
+    [disabled]="compose.draft() !== null"
+    (click)="compose.openNew()"
+  >
+    Neue Mail
+  </button>
+</header>
+
+<app-lane-notices class="notices" />
+
+@for (draft of fullDrafts(); track draft.id) {
+  <div class="form">
+    <app-compose-form [draft]="draft" (closed)="compose.close()" />
+  </div>
+} @empty {
+  @if (mail.selectedKey()) {
+    <div class="sheet">
+      <app-lane-reader />
+      @if (opened().length > 0) {
+        <aside aria-label="Aktionen zur geöffneten Mail">
+          <app-lane-mail-actions
+            [entries]="opened()"
+            [folders]="folderList()"
+            [canFile]="store.canArchive(opened())"
+            [forever]="store.anyInTrash(opened())"
+            fileLabel="Archivieren"
+            (done)="store.apply(opened(), { action: 'archive' })"
+            (acted)="store.apply(opened(), $event)"
+          />
+        </aside>
+      }
+    </div>
+  } @else {
+    <div class="wide browse">
+      <nav aria-label="Ordner">
+        <app-folder-list
+          [folders]="folderList()"
+          [selectedId]="mail.searching() ? null : mail.selectedFolderId()"
+          (selected)="mail.selectFolder($event)"
+        />
+      </nav>
+      <section aria-labelledby="folder-title">
+        @if (mail.searching()) {
+          <p class="status">
+            <span role="status">{{ status() }}</span>
+            <button type="button" class="quiet" (click)="mail.clearSearch()">Suche beenden</button>
+          </p>
+        }
+        @if (store.entries(); as entries) {
+          @if (entries.length > 0) {
+            <app-arrived-group
+              labelledBy="folder-title"
+              [plain]="true"
+              [folderNames]="folderNames()"
+              [entries]="store.rows()"
+              [checked]="store.selection.checked()"
+              [activeKey]="store.selection.active()"
+              (opened)="store.open($event)"
+              (toggled)="store.selection.toggle($event)"
+              (extended)="store.selection.extendTo($event)"
+              (focused)="store.selection.setActive($event)"
+            />
+            @if (entries.length > store.rows().length) {
+              <button type="button" class="more" (click)="store.showMore()">Weitere anzeigen</button>
+            }
+          } @else {
+            <dl-empty-state [view]="empty()" />
+          }
+        } @else if (!mail.searching() && mail.entries.error()) {
+          <p class="none">Mails konnten nicht gelesen werden.</p>
+        }
+      </section>
+    </div>
+  }
+}
+
+<div class="dock">
+  @if (store.deleteQuestion(); as question) {
+    <div class="card" role="group" aria-label="Endgültig löschen bestätigen" dlStep>
+      <p>{{ question }} Das lässt sich in Daylane nicht rückgängig machen.</p>
+      <button type="button" class="danger" (click)="store.confirmDelete()">Endgültig löschen</button>
+      <button type="button" (click)="store.cancelDelete()">Abbrechen</button>
+    </div>
+  } @else if (selected().length > 0) {
+    <div class="card" role="group" aria-label="Aktionen zur Auswahl">
+      <p role="status">{{ selectionText(selected().length) }}</p>
+      <app-lane-mail-actions
+        class="row"
+        [entries]="selected()"
+        [folders]="folderList()"
+        [canFile]="store.canArchive(selected())"
+        [forever]="store.anyInTrash(selected())"
+        fileLabel="Archivieren"
+        (done)="store.apply(selected(), { action: 'archive' })"
+        (acted)="store.apply(selected(), $event)"
+      />
+      <button
+        type="button"
+        class="quiet symbol"
+        title="Auswahl aufheben (Esc)"
+        (click)="store.selection.clear()"
+      >
+        <dl-icon name="close" [size]="18" label="Auswahl aufheben" />
+      </button>
+    </div>
+  }
+  <app-undo-toast [step]="store.undoStep()" (undone)="store.undo()" (dismissed)="store.dismissUndo()" />
+</div>

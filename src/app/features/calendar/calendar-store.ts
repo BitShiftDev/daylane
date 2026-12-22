@@ -286,7 +286,7 @@ export class CalendarStore {
     this.focusState.set(allDay ? start.slice(0, 10) : start);
   }
 
-  /** Beim Wechsel zwischen Zeitspur und Monat: Die andere Ansicht beginnt bei `day`. */
+  /** Die Ansicht springt zu `day`, auch wenn sie erst danach geöffnet wird. */
   showDay(day: Date): void {
     this.focusState.set(splitWall(day).date);
   }

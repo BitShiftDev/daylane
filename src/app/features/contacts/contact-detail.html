@@ -1,21 +1,23 @@
-<header>
-  <button type="button" class="quiet close" (click)="closed.emit()">
-    <dl-icon name="close" [size]="18" label="Details schließen" />
-  </button>
-</header>
+@if (!embedded()) {
+  <header>
+    <button type="button" class="quiet close" (click)="closed.emit()">
+      <dl-icon name="close" [size]="18" label="Details schließen" />
+    </button>
+  </header>
 
-<div class="hero">
-  <span class="avatar" [style.--hue]="hue()" aria-hidden="true">{{ initials() }}</span>
-  <div>
-    <h2>{{ name() }}</h2>
-    @if (fullName(); as fullName) {
-      <p class="muted">{{ fullName }}</p>
-    }
-    @if (role()) {
-      <p class="muted">{{ role() }}</p>
-    }
+  <div class="hero">
+    <span class="avatar" [style.--hue]="hue()" aria-hidden="true">{{ initials() }}</span>
+    <div>
+      <h2>{{ name() }}</h2>
+      @if (fullName(); as fullName) {
+        <p class="muted">{{ fullName }}</p>
+      }
+      @if (role()) {
+        <p class="muted">{{ role() }}</p>
+      }
+    </div>
   </div>
-</div>
+}
 
 @if (contact().isPending) {
   <p class="status pending" role="status">Wird mit Microsoft abgeglichen …</p>

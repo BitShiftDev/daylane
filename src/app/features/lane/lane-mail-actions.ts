@@ -16,16 +16,18 @@ import { MailListEntry } from "../mail/mail-store";
   selector: "app-lane-mail-actions",
   imports: [Icon],
   template: `
-    <button
-      type="button"
-      class="primary"
-      [title]="doneTitle"
-      [attr.aria-keyshortcuts]="keys('mailArchive')"
-      (click)="done.emit()"
-    >
-      <dl-icon name="check" [size]="18" />
-      Erledigt
-    </button>
+    @if (canFile()) {
+      <button
+        type="button"
+        class="primary"
+        [title]="title(fileLabel() ?? 'Erledigt: ins Archiv', 'mailArchive')"
+        [attr.aria-keyshortcuts]="keys('mailArchive')"
+        (click)="done.emit()"
+      >
+        <dl-icon [name]="fileLabel() ? 'archive' : 'check'" [size]="18" />
+        {{ fileLabel() ?? "Erledigt" }}
+      </button>
+    }
     <button
       type="button"
       [title]="title('Löschen', 'mailDelete')"
@@ -33,7 +35,7 @@ import { MailListEntry } from "../mail/mail-store";
       (click)="acted.emit({ action: 'delete' })"
     >
       <dl-icon name="trash" [size]="18" />
-      Löschen
+      {{ forever() ? "Endgültig löschen" : "Löschen" }}
     </button>
     <button
       type="button"
@@ -79,8 +81,13 @@ import { MailListEntry } from "../mail/mail-store";
 export class LaneMailActions {
   readonly entries = input.required<readonly MailListEntry[]>();
   readonly folders = input<readonly FolderSummary[]>([]);
-  /** Alle Absender stehen unter „Von Menschen“. */
-  readonly person = input(true);
+  /** Alle Absender stehen unter „Von Menschen“; `null` bietet das Umsortieren nicht an. */
+  readonly person = input<boolean | null>(null);
+  /** Beschriftung statt „Erledigt“, in Ordnern „Archivieren“. */
+  readonly fileLabel = input<string>();
+  readonly canFile = input(true);
+  /** Die Mails liegen in „Gelöschte Elemente“; Löschen ist dann endgültig. */
+  readonly forever = input(false);
 
   readonly done = output<void>();
   readonly acted = output<MailAction>();
@@ -91,15 +98,18 @@ export class LaneMailActions {
 
   protected readonly title = withShortcut;
   protected readonly keys = ariaShortcuts;
-  protected readonly doneTitle = withShortcut("Erledigt: ins Archiv", "mailArchive");
 
   protected readonly unread = computed(() => this.entries().some((e) => e.unreadCount > 0));
   protected readonly flagged = computed(() => this.entries().every((e) => e.isFlagged));
-  protected readonly targets = computed(() =>
-    moveTargets(this.folders(), this.entries()[0]?.latest.folderId ?? null),
-  );
+  /** Suchtreffer können in verschiedenen Ordnern liegen; dann fehlt keiner als Ziel. */
+  protected readonly targets = computed(() => {
+    const ids = new Set(this.entries().map((e) => e.latest.folderId));
+    return moveTargets(this.folders(), ids.size === 1 ? [...ids][0] : null);
+  });
   /** Ohne Adresse lässt sich ein Absender nicht merken. */
-  protected readonly sortable = computed(() => this.entries().some((e) => e.latest.fromAddress));
+  protected readonly sortable = computed(
+    () => this.person() !== null && this.entries().some((e) => e.latest.fromAddress),
+  );
 
   /** V: Fokus auf die Ordnerauswahl und, wo der Browser es kann, gleich aufklappen. */
   openMove(): void {

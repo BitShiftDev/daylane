@@ -521,6 +521,29 @@ export class MailStore {
     this.searchTimer = setTimeout(() => this.searchQuery.set(text.trim()), SEARCH_DELAY_MS);
   }
 
+  /** Sucht ohne Pause, etwa nach „Alle Treffer anzeigen“. */
+  searchNow(text: string): void {
+    this.search(text);
+    clearTimeout(this.searchTimer);
+    this.searchQuery.set(text.trim());
+  }
+
+  /** Zeigt die Suche nach `text` mit dem Treffer `messageId` offen. */
+  showHit(text: string, messageId: string): void {
+    this.compose.close();
+    this.searchNow(text);
+    // Wie in `openMessage`: erst die geänderte Quelle auswerten lassen.
+    this.selectedKey();
+    this.selectedKey.set(messageId);
+  }
+
+  /** Fragt den Anbieter noch einmal; bis dahin bleiben die Treffer stehen. */
+  repeatSearch(): void {
+    if (this.searching()) {
+      this.serverResults.reload();
+    }
+  }
+
   clearSearch(): void {
     this.search("");
   }

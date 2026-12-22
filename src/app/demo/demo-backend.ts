@@ -4,6 +4,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import type { AuthStatus } from "../features/account/account-api";
 import type { ContactInput } from "../features/contacts/contacts-api";
 import type { ArrivedState } from "../features/lane/arrived-api";
+import type { PersonHistory } from "../features/lane/people-api";
 import type { Settings } from "../features/settings/settings-api";
 import type {
   CalendarSyncSummary,
@@ -206,6 +207,8 @@ export class DemoBackend {
         return this.actions.retry(args["id"] as string);
       case "discard_mail_change":
         return this.actions.discard(args["id"] as string);
+      case "person_history":
+        return this.personHistory(args["addresses"] as string[]);
       case "arrived_state":
         return this.arrived;
       case "set_sender_group":
@@ -537,6 +540,27 @@ export class DemoBackend {
   }
 
   /** Sucht in Betreff, Absender und Vorschau; „beim Anbieter“ etwas später. */
+  /** Mails von, an und mit jemandem und die Termine dazu, wie `commands/people.rs`. */
+  private personHistory(addresses: string[]): PersonHistory {
+    const wanted = new Set(addresses.map((a) => a.toLowerCase()));
+    const known = (address: string | null) => wanted.has(address?.toLowerCase() ?? "");
+    const hidden = new Set(
+      DEMO_FOLDERS.filter((f) => ["drafts", "deleteditems", "junkemail"].includes(f.role ?? "")).map(
+        (f) => f.id,
+      ),
+    );
+    return {
+      messages: this.messages
+        .filter((m) => {
+          const { toRecipients, ccRecipients } = this.detail(m.id) as MessageDetail;
+          const others = [...toRecipients, ...ccRecipients].map((r) => r.address);
+          return !hidden.has(m.folderId) && [m.fromAddress, ...others].some(known);
+        })
+        .sort((a, b) => (b.receivedAt ?? "").localeCompare(a.receivedAt ?? "")),
+      events: this.calendar.eventsWith(known),
+    };
+  }
+
   private search(query: string, includeServer: boolean): MessageSummary[] | Promise<MessageSummary[]> {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const hits = this.messages

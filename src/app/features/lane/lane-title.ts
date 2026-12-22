@@ -2,6 +2,7 @@ import { dayKey, shiftDays } from "./lane-layout";
 
 const DAY: Intl.DateTimeFormatOptions = { weekday: "long", day: "numeric", month: "long" };
 const WEEK: Intl.DateTimeFormatOptions = { day: "numeric", month: "long" };
+const MONTH = new Intl.DateTimeFormat("de-DE", { month: "long", year: "numeric" });
 
 /** Überschrift eines Tags: „Heute“, „Morgen“, „Gestern“ oder das Datum. */
 export function dayTitle(day: Date, today: Date): string {
@@ -18,6 +19,11 @@ export function dayTitle(day: Date, today: Date): string {
 export function weekTitle(first: Date, last: Date, today: Date): string {
   const spansYears = first.getFullYear() !== last.getFullYear();
   return format(WEEK, spansYears ? null : first, today).formatRange(first, last);
+}
+
+/** Überschrift eines Monats, etwa „Dezember 2026“. */
+export function monthTitle(day: Date): string {
+  return MONTH.format(day);
 }
 
 /** Das Jahr steht nur dabei, wenn es nicht das laufende ist. */

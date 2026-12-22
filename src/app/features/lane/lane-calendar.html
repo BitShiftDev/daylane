@@ -74,47 +74,59 @@
 <app-calendar-notices class="notices" />
 
 <section class="lane" #lane aria-labelledby="lane-title">
-  @if (week()) {
-    <div class="axis" aria-hidden="true">
-      @for (hour of hours(); track hour) {
-        <span>{{ hour }}</span>
-      }
-    </div>
-  }
-  @for (day of days(); track day.layout.key) {
-    <div
-      class="day"
-      role="group"
-      [class.today]="day.isToday"
-      [attr.aria-label]="day.label"
-      [style.--hours]="hours().length"
-    >
-      @if (week()) {
-        <button
-          type="button"
-          class="quiet date"
-          title="Diesen Tag öffnen"
-          [attr.aria-label]="day.label + ', öffnen'"
-          (click)="openDay(day.layout.date)"
-        >
-          <b>{{ day.weekday }}</b> {{ day.layout.date.getDate() }}.
-        </button>
-      }
-      <app-lane-track
-        [day]="day.layout"
-        [window]="window()"
-        [now]="day.now"
-        [past]="day.isPast"
-        [compact]="week()"
-        [selectedId]="store.selectedEventId()"
-        [canCreate]="canCreate()"
-        [slips]="day.slips"
-        (mailPicked)="openMail($event)"
-        (mailDropped)="plans.move($event.messageId, $event.start)"
-        (eventPicked)="pick($event)"
-        (rangePicked)="create($event.start, $event.end)"
-      />
-    </div>
+  @if (month()) {
+    <app-lane-month
+      [days]="days()"
+      [month]="range().anchor.getMonth()"
+      [window]="window()"
+      [selectedId]="store.selectedEventId()"
+      (dayPicked)="openDay($event)"
+      (eventPicked)="pick($event)"
+      (mailPicked)="openMail($event)"
+    />
+  } @else {
+    @if (week()) {
+      <div class="axis" aria-hidden="true">
+        @for (hour of hours(); track hour) {
+          <span>{{ hour }}</span>
+        }
+      </div>
+    }
+    @for (day of days(); track day.layout.key) {
+      <div
+        class="day"
+        role="group"
+        [class.today]="day.isToday"
+        [attr.aria-label]="day.label"
+        [style.--hours]="hours().length"
+      >
+        @if (week()) {
+          <button
+            type="button"
+            class="quiet date"
+            title="Diesen Tag öffnen"
+            [attr.aria-label]="day.label + ', öffnen'"
+            (click)="openDay(day.layout.date)"
+          >
+            <b>{{ day.weekday }}</b> {{ day.layout.date.getDate() }}.
+          </button>
+        }
+        <app-lane-track
+          [day]="day.layout"
+          [window]="window()"
+          [now]="day.now"
+          [past]="day.isPast"
+          [compact]="week()"
+          [selectedId]="store.selectedEventId()"
+          [canCreate]="canCreate()"
+          [slips]="day.slips"
+          (mailPicked)="openMail($event)"
+          (mailDropped)="plans.move($event.messageId, $event.start)"
+          (eventPicked)="pick($event)"
+          (rangePicked)="create($event.start, $event.end)"
+        />
+      </div>
+    }
   }
 </section>
 
@@ -123,8 +135,8 @@
 <aside class="more" aria-label="Datum und Kalender">
   <app-mini-month
     [anchor]="range().anchor"
-    [rangeStart]="range().start"
-    [rangeEnd]="range().end"
+    [rangeStart]="month() ? null : range().start"
+    [rangeEnd]="month() ? null : range().end"
     [today]="today()"
     [firstDay]="firstDay()"
     (picked)="goTo($event)"
@@ -132,7 +144,9 @@
   <div>
     <app-calendar-list />
     <p class="hint">
-      @if (canCreate()) {
+      @if (month()) {
+        Ein Klick auf einen Tag öffnet seine Zeitspur.
+      } @else if (canCreate()) {
         Zieh auf der Spur mit der Maus einen freien Zeitraum auf, um dort einen Termin anzulegen.
       }
       Zeiten in {{ timeZone }}.

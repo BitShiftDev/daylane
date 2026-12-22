@@ -7,6 +7,12 @@
   overflow-y: auto;
 }
 
+/* Als Teil einer Seite: Abstand und Rollen bestimmt sie. */
+:host(.embedded) {
+  padding: 0;
+  overflow: visible;
+}
+
 header {
   display: flex;
   justify-content: flex-end;

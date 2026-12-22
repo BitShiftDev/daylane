@@ -96,7 +96,7 @@ impl AppState {
     }
 }
 
-fn unix_now() -> i64 {
+pub(super) fn unix_now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -173,7 +173,7 @@ pub struct EventSummary {
 }
 
 impl EventSummary {
-    fn from_event(e: Event) -> Option<Self> {
+    pub(super) fn from_event(e: Event) -> Option<Self> {
         let start = e.start?;
         let end = e.end.unwrap_or_else(|| start.clone());
         Some(Self {
