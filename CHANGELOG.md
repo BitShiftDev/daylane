@@ -12,6 +12,10 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
   gekennzeichnet, nach Absender, Empfänger, Betreff, Anhang, Wichtigkeit und
   Art der Zustellung (An, Cc), mit Ausnahmen und fester Reihenfolge. Vor dem Speichern steht da,
   auf welche vorhandenen Mails eine Regel zutrifft
+- Mail-Regeln nachvollziehen: In jeder sortierten Mail steht, welche Regel es
+  war und warum, dazu ein Verlauf in den Einstellungen, beides mit „Rückgängig“
+- Vorhandene Mails mit Regeln aufräumen, nach einer Vorschau, mit Fortschritt,
+  „Abbrechen“ und „Rückgängig“ für den ganzen Durchgang
 - Neue Oberfläche „Zeitspur“, ab jetzt die Vorgabe: Kopfzeile mit Datum
   und Bereichen, neue Farben und Schrift
 - Zeitspur im Kalender der neuen Oberfläche: Der Tag liegt waagerecht über die

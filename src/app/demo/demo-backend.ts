@@ -84,7 +84,7 @@ export class DemoBackend {
   private readonly calendar: DemoCalendarBackend;
   private readonly actions: DemoMailActions;
   private readonly contacts: DemoContacts;
-  private readonly rules = new DemoRules();
+  private readonly rules: DemoRules;
   private readonly settings: DemoSettings;
 
   private constructor(variant: string | null) {
@@ -94,6 +94,15 @@ export class DemoBackend {
     this.calendar = new DemoCalendarBackend(this.offline, variant === "voller-tag");
     this.actions = new DemoMailActions(this.messages, this.offline);
     this.contacts = new DemoContacts(this.offline);
+    this.rules = new DemoRules({
+      messages: this.messages,
+      detail: (id) => this.detail(id) as MessageDetail,
+      isPlanned: (id) => this.actions.isPlanned(id),
+      apply: (id, action) => {
+        const { folderId } = this.messages.find((m) => m.id === id)!;
+        void this.actions.apply(folderId, [id], false, action);
+      },
+    });
     this.settings = new DemoSettings(this.configured);
   }
 
@@ -250,6 +259,27 @@ export class DemoBackend {
           this.inFolder("inbox-id"),
           (id) => this.detail(id) as MessageDetail,
         );
+      case "rule_history":
+        return this.rules.history(args["ruleId"] as string | null, args["limit"] as number);
+      case "rule_run_entries":
+        return this.rules.runEntries(args["runId"] as string);
+      case "message_rule_entry":
+        return this.rules.messageEntry(args["messageId"] as string);
+      case "undo_rule_entry":
+        return this.rules.undoEntry(args["id"] as number);
+      case "preview_rule_run":
+        return this.rules.previewRun(
+          args["ruleId"] as string | null,
+          args["folderId"] as string,
+        );
+      case "start_rule_run":
+        return this.rules.startRun(args["ruleId"] as string | null, args["folderId"] as string);
+      case "undo_rule_run":
+        return this.rules.undoRun(args["runId"] as string);
+      case "rule_job":
+        return this.rules.job();
+      case "cancel_rule_job":
+        return this.rules.cancelJob();
       case "sync_contacts":
         return this.contacts.sync();
       case "contact_folders":

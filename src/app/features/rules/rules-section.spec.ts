@@ -78,7 +78,7 @@ describe("RulesSection", () => {
     later.click();
     await vi.waitFor(() => expect(names()).toEqual(["Regel b", "Regel a", "Regel c"]));
     expect(args("order_mail_rules")).toEqual({ ids: ["b", "a", "c"] });
-    expect(screen.getByRole("status").textContent).toBe("„Regel a“ ist jetzt an Platz 2 von 3.");
+    expect(screen.getByText("„Regel a“ ist jetzt an Platz 2 von 3.").role).toBe("status");
 
     // Am Rand passiert nichts.
     screen.getByRole("button", { name: "„Regel b“ früher anwenden" }).click();

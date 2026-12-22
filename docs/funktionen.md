@@ -226,6 +226,25 @@ Einstellungen unter „Regeln“ an, für beide Oberflächen gemeinsam
 - Die Aktionen gehen über die allgemeine Outbox wie von Hand ausgelöste
   (`src-tauri/src/sync/rules.rs`). Jede Mail wird einmal sortiert; wer sie
   zurücklegt, findet sie dort wieder.
+- **Nachvollziehen:** In einer sortierten Mail steht, welche Regel sie woher
+  verschoben, markiert oder gekennzeichnet hat und welche Bedingung zutraf,
+  mit „Rückgängig“ (`rule-note.ts`). Der Verlauf in den Einstellungen zeigt
+  dasselbe für alle Mails, auch je Regel. Das Protokoll (`rule_log`) entsteht
+  in derselben Transaktion wie die Änderung und bleibt 90 Tage oder bis es die
+  Mail nicht mehr gibt.
+- **„Rückgängig“** nimmt nur zurück, was seitdem niemand verändert hat. Liegt
+  die Mail inzwischen in einem anderen Ordner, bleibt sie, wie sie ist. Die
+  Regel greift danach nicht von selbst wieder zu.
+- **Vorhandene Mails aufräumen:** eine Regel, auch eine pausierte, oder alle
+  aktiven auf einen Ordner anwenden. Vorher steht da, welche Mails sich wie
+  ändern würden. Eingeplante Mails bleiben liegen; Entwürfe, Gesendetes, Junk
+  und Gelöschtes lassen sich nicht aufräumen. Andere Ordner als der
+  Posteingang werden dafür zuerst abgeglichen.
+- Ein Durchgang läuft in Päckchen von 50 Mails, die erst beim Anbieter sein
+  müssen, bevor das nächste beginnt (`src-tauri/src/commands/rule_jobs.rs`).
+  Er lässt sich abbrechen und als Ganzes zurücknehmen, wartet offline oder bei
+  Drosselung und endet mit dem Beenden der App; was noch nicht an der Reihe
+  war, bleibt unverändert.
 - Regeln liegen in der verschlüsselten Datenbank (`mail_rule`), Bedingungen als
   JSON mit Version. Abmelden löscht sie.
 
@@ -397,7 +416,7 @@ damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
 | Konto | Angemeldetes Konto, Abmelden (mit Rückfrage); eingeklappt unter „Technische Angaben“: Client-ID, Tenant, Vorschläge vom Anbieter und die Pfade der beiden Dateien |
 | Allgemein | Oberfläche (Zeitspur oder klassisch), Design (wie im System, hell, dunkel), Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte) |
 | Mail | Nach Konversationen gruppieren, ungelesene Mails beim Öffnen als gelesen markieren |
-| Regeln | [Mail-Regeln](#mail-regeln) anlegen, ordnen, pausieren und löschen; liegen in der Datenbank, nicht in `settings.json` |
+| Regeln | [Mail-Regeln](#mail-regeln) anlegen, ordnen, pausieren und löschen, Verlauf, vorhandene Mails aufräumen; liegen in der Datenbank, nicht in `settings.json` |
 | Kalender | Erster Tag der Woche, ab wann Tag und Woche gezeigt werden, Erinnerung neuer Termine und ganztägiger Termine |
 | Benachrichtigungen | Neue Mails, Erinnerungen an Termine |
 | Hintergrund | Abstand der Abrufe (eine Minute bis eine Stunde), bei geschlossenem Fenster weiterlaufen, Daylane beenden |

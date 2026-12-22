@@ -63,6 +63,88 @@ export interface RulePreview {
   hits: RuleHit[];
 }
 
+export type RuleEffect = "read" | "flag" | "move";
+
+/** Anteil einer Regel an dem, was mit einer Mail geschah. */
+export interface RuleStep {
+  ruleId: string;
+  /** Name zu diesem Zeitpunkt. */
+  ruleName: string;
+  effects: RuleEffect[];
+  /** Bedingungen, die dafür zutrafen. */
+  because: Condition[];
+}
+
+/** Was die Regeln an einer Mail geändert haben. */
+export interface RuleEntry {
+  id: number;
+  /** Die Mail, wie sie jetzt ist. */
+  message: MessageSummary;
+  at: string;
+  steps: RuleStep[];
+  /** Namen der Ordner; `null`, wenn es sie nicht mehr gibt oder nichts verschoben wurde. */
+  fromFolder: string | null;
+  toFolder: string | null;
+  undone: boolean;
+  /** Die Mail ist noch so, wie die Regeln sie hinterlassen haben. */
+  undoable: boolean;
+}
+
+/** Ein Lauf über vorhandene Mails. */
+export interface RuleRun {
+  id: string;
+  at: string;
+  /** `null`: alle aktiven Regeln. */
+  ruleName: string | null;
+  folder: string | null;
+  total: number;
+  undone: number;
+  undoable: number;
+}
+
+export type HistoryItem = { kind: "mail"; entry: RuleEntry } | { kind: "run"; run: RuleRun };
+
+export interface RuleHistory {
+  /** Neueste zuerst. */
+  items: HistoryItem[];
+  more: boolean;
+}
+
+/** Eine vorhandene Mail und was mit ihr geschähe. */
+export interface TidyHit {
+  message: MessageSummary;
+  steps: RuleStep[];
+  /** Name des Zielordners; `null`: Sie bleibt liegen. */
+  toFolder: string | null;
+}
+
+export interface TidyPreview {
+  checked: number;
+  /** Eingeplante Mails, die deshalb liegen bleiben. */
+  planned: number;
+  matched: number;
+  /** Wie viele Mails jede Regel verändern würde. */
+  byRule: { name: string; count: number }[];
+  /** Die neuesten Treffer. */
+  hits: TidyHit[];
+}
+
+/** Stand des laufenden oder zuletzt beendeten Laufs, Spiegel von `RuleJob` in Rust. */
+export interface RuleJob {
+  runId: string;
+  kind: "sort" | "undo";
+  /** `waiting`: Der Anbieter ist nicht erreichbar oder drosselt; es geht von selbst weiter. */
+  status: "running" | "waiting" | "done" | "cancelled" | "failed";
+  total: number;
+  /** Schon geprüfte Mails. */
+  done: number;
+  /** Davon tatsächlich verändert. */
+  changed: number;
+}
+
+/** Ereignis bei jedem Fortschritt eines Laufs; Spiegel von `RULE_JOB_EVENT`. */
+export const RULE_JOB_EVENT = "rule-job";
+
 /** Tauri-Kommandos für die Mail-Regeln. */
 @Service()
 export class RulesApi {
@@ -90,5 +172,45 @@ export class RulesApi {
   /** Welche Mails im Posteingang die Regel träfe; ändert nichts. */
   preview(id: string | null, definition: RuleDefinition): Promise<RulePreview> {
     return invoke("preview_mail_rule", { id, definition });
+  }
+
+  /** Was die Regeln getan haben; mit `ruleId` nur diese Regel. */
+  history(ruleId: string | null, limit: number): Promise<RuleHistory> {
+    return invoke("rule_history", { ruleId, limit });
+  }
+
+  /** Die Mails eines Laufs, neueste zuerst. */
+  runEntries(runId: string, limit: number): Promise<RuleEntry[]> {
+    return invoke("rule_run_entries", { runId, limit });
+  }
+
+  /** Warum eine Mail ist, wo und wie sie ist; `null`, wenn das an keiner Regel liegt. */
+  messageEntry(messageId: string): Promise<RuleEntry | null> {
+    return invoke("message_rule_entry", { messageId });
+  }
+
+  undoEntry(id: number): Promise<void> {
+    return invoke("undo_rule_entry", { id });
+  }
+
+  /** Was Regeln an den Mails eines Ordners ändern würden; ohne `ruleId` alle aktiven. */
+  previewRun(ruleId: string | null, folderId: string): Promise<TidyPreview> {
+    return invoke("preview_rule_run", { ruleId, folderId });
+  }
+
+  startRun(ruleId: string | null, folderId: string): Promise<RuleJob> {
+    return invoke("start_rule_run", { ruleId, folderId });
+  }
+
+  undoRun(runId: string): Promise<RuleJob> {
+    return invoke("undo_rule_run", { runId });
+  }
+
+  job(): Promise<RuleJob | null> {
+    return invoke("rule_job");
+  }
+
+  cancelJob(): Promise<void> {
+    return invoke("cancel_rule_job");
   }
 }

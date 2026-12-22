@@ -218,7 +218,7 @@ describe("MailShell", () => {
 
       expect(head.getAttribute("aria-expanded")).toBe("true");
       expect(within(reader).getAllByTitle("Mailtext")).toHaveLength(2);
-      expect(commands.calls.at(-1)).toEqual({
+      expect(commands.calls).toContainEqual({
         cmd: "message_detail",
         args: { messageId: "frage" },
       });

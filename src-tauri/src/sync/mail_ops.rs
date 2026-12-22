@@ -252,9 +252,13 @@ pub(super) async fn apply<P: Provider>(
             let new_id = (message.id != target).then(|| message.id.clone());
             if new_id.is_some() {
                 db::retarget_ops(&mut tx, account_id, target, &message.id).await?;
-                db::delete_message_anywhere(&mut tx, account_id, target).await?;
             }
             db::upsert_synced_message(&mut tx, account_id, &message).await?;
+            if new_id.is_some() {
+                // Erst jetzt gibt es beide; das Protokoll der Regeln geht sonst mit der alten.
+                db::retarget_rule_log(&mut tx, account_id, target, &message.id).await?;
+                db::delete_message_anywhere(&mut tx, account_id, target).await?;
+            }
             new_id
         }
         // Beim Anbieter gibt es die Mail nicht mehr.

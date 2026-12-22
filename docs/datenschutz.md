@@ -29,6 +29,7 @@ für Microsoft 365; Daylane ändert daran nichts.
 | Sortierung von Absendern | Mailadressen, die der Benutzer selbst zu „Von Menschen“ oder „Automatisch“ sortiert hat (nur neue Oberfläche) | Korrespondenten | Benutzer | Mails gruppieren; bleibt lokal |
 | Eingeplante Mails | Verweis auf die Mail und Uhrzeit (nur neue Oberfläche) | Benutzer | Benutzer | Mail auf der Zeitspur zeigen; die Uhrzeit bleibt lokal, beim Anbieter wird die Mail gekennzeichnet |
 | Mail-Regeln | Namen, Mailadressen und Texte in Bedingungen, Zielordner | Benutzer und Korrespondenten | Benutzer | Neue Mails sortieren; bleiben lokal, beim Anbieter kommt nur das Ergebnis an (Ordner, gelesen, gekennzeichnet) |
+| Verlauf der Mail-Regeln | Welche Regel welche Mail wann verändert hat, Ordner davor und danach, zutreffende Bedingungen | Benutzer und Korrespondenten | Daylane | Nachvollziehen und zurücknehmen; bleibt lokal, höchstens 90 Tage und nur solange es die Mail gibt |
 | Einstellungen | Design, Abrufabstand, ausgeblendete Kalender | Benutzer | Benutzer | Bedienung |
 
 Besondere Kategorien (Art. 9 DSGVO) können in Mails und Terminen enthalten
@@ -56,7 +57,7 @@ Alle Daten bleiben auf dem Rechner des Benutzers, im Profil des Benutzers:
 
 | Daten | Ort | Schutz |
 | --- | --- | --- |
-| Lokale Kopie (Mails, Termine, Kontakte, Outbox, Suchindex, Sortierung von Absendern, eingeplante Mails, Mail-Regeln) | `~/.local/share/io.github.BitShiftDev.daylane/daylane.sqlite` | Mit SQLCipher verschlüsselt (AES-256, Schlüssel im Schlüsselbund), auch WAL- und temporäre Dateien; Ordnerrechte `0700` |
+| Lokale Kopie (Mails, Termine, Kontakte, Outbox, Suchindex, Sortierung von Absendern, eingeplante Mails, Mail-Regeln samt Verlauf) | `~/.local/share/io.github.BitShiftDev.daylane/daylane.sqlite` | Mit SQLCipher verschlüsselt (AES-256, Schlüssel im Schlüsselbund), auch WAL- und temporäre Dateien; Ordnerrechte `0700` |
 | Refresh-Token und Schlüssel der Datenbank | Schlüsselbund (Secret Service) | verschlüsselt durch den Schlüsselbund, entsperrt mit der Anmeldung am Rechner |
 | Access-Token | nur im Arbeitsspeicher | endet mit dem Prozess |
 | Gespeicherte Anhänge | Download-Ordner | wie andere Dateien des Benutzers, nicht von Daylane verschlüsselt |
@@ -74,7 +75,7 @@ dadurch auch auf die Kopie.
 
 | Anlass | Was gelöscht wird |
 | --- | --- |
-| Abmelden | Refresh-Token im Schlüsselbund, Access-Token im Speicher, alle Daten des Kontos in der Datenbank samt Outbox, Entwürfen, Anhängen und Mail-Regeln |
+| Abmelden | Refresh-Token im Schlüsselbund, Access-Token im Speicher, alle Daten des Kontos in der Datenbank samt Outbox, Entwürfen, Anhängen und Mail-Regeln samt Verlauf |
 | Löschung in Microsoft 365 | Entsprechende lokale Mail, Termin oder Kontakt beim nächsten Abgleich |
 | Termine außerhalb des Zeitraums | Werden beim Verschieben des Zeitraums (Monatswechsel) entfernt |
 | Deinstallation | Paket entfernen und die Ordner aus [betrieb.md](betrieb.md#speicherorte) löschen |

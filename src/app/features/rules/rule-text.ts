@@ -5,6 +5,7 @@ import type {
   Condition,
   ImportanceLevel,
   RuleDefinition,
+  RuleStep,
   TextMatch,
 } from "./rules-api";
 
@@ -127,6 +128,34 @@ export function describeThen(
     parts.push("keine weiteren Regeln");
   }
   return parts.join(", ");
+}
+
+/** Was eine Regel getan hat, etwa „nach „Projekte“ verschoben, als gelesen markiert“. */
+export function describeEffects({ effects }: RuleStep, toFolder: string | null): string {
+  return effects
+    .map((effect) => {
+      switch (effect) {
+        case "read":
+          return "als gelesen markiert";
+        case "flag":
+          return "gekennzeichnet";
+        case "move":
+          return toFolder
+            ? `nach „${toFolder}“ verschoben`
+            : "in einen inzwischen gelöschten Ordner verschoben";
+      }
+    })
+    .join(", ");
+}
+
+/** Warum die Regel zutraf, etwa „Absender enthält „noreply@““. */
+export function describeBecause(step: RuleStep): string {
+  return capitalize(step.because.map(describeCondition).join(" und "));
+}
+
+/** „1 Mail“, „1.200 Mails“. */
+export function mailCount(count: number): string {
+  return `${count.toLocaleString("de-DE")} ${count === 1 ? "Mail" : "Mails"}`;
 }
 
 /** Längster Name, den der Rust-Kern annimmt. */

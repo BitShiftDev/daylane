@@ -3,6 +3,7 @@ import { Component, computed, inject, input, output, resource } from "@angular/c
 
 import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { RuleNote } from "../rules/rule-note";
 import { ComposeKind, MailApi, MessageDetail, MessageSummary, Recipient } from "./mail-api";
 import { MailBody } from "./mail-body";
 import { MessageAttachments } from "./message-attachments";
@@ -15,7 +16,7 @@ import { receivedFull, receivedLabel } from "./received-label";
  */
 @Component({
   selector: "app-thread-message",
-  imports: [MailBody, MessageAttachments, Icon, NgTemplateOutlet],
+  imports: [MailBody, MessageAttachments, Icon, NgTemplateOutlet, RuleNote],
   templateUrl: "./thread-message.html",
   styleUrl: "./thread-message.css",
   host: {

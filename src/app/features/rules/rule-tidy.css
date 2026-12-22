@@ -1,0 +1,132 @@
+:host {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem;
+}
+
+h3,
+p {
+  margin: 0;
+}
+
+h3 {
+  justify-self: start;
+  font-size: 1.05rem;
+}
+
+h3:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+p {
+  line-height: 1.45;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.75rem;
+}
+
+label {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+label span {
+  font-weight: 600;
+}
+
+select {
+  font: inherit;
+  width: 100%;
+  min-width: 0;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: inherit;
+}
+
+:is(select, .hits):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.preview {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.9rem 1rem;
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.hint,
+time,
+.effect,
+.rules {
+  color: var(--muted);
+  font-size: 0.92em;
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rules {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 1.25rem;
+}
+
+.hits {
+  max-height: 19rem;
+  overflow-y: auto;
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.hits li {
+  display: grid;
+  grid-template-columns: minmax(0, 10rem) minmax(0, 1fr) auto;
+  gap: 0.1rem 0.75rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.hits li + li {
+  border-top: 1px solid var(--line);
+}
+
+.from,
+.subject {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.from {
+  font-weight: 600;
+}
+
+.effect {
+  grid-column: 1 / -1;
+}
+
+.buttons {
+  display: flex;
+  gap: 0.5rem;
+}
+
+:host-context([data-layout="lane"]) :is(select, button) {
+  min-height: 2.75rem;
+  border-radius: 10px;
+}
+
+:host-context([data-layout="lane"]) button {
+  font-weight: 600;
+}

@@ -89,6 +89,7 @@
 </ng-template>
 
 @if (expanded()) {
+  <app-rule-note [message]="message()" />
   @if (replies()) {
     <div class="actions" role="group" aria-label="Aktionen zu dieser Mail">
       <button type="button" class="quiet" (click)="compose('reply')">
