@@ -12,6 +12,7 @@
 
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.15rem;
   padding: 0.25rem;

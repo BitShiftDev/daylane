@@ -28,6 +28,11 @@ export const SHORTCUTS = {
   areaCalendar: { group: "general", label: "Zum Kalender", keys: ["Ctrl+2"] },
   areaContacts: { group: "general", label: "Zu den Kontakten", keys: ["Ctrl+3"] },
   areaSettings: { group: "general", label: "Zu den Einstellungen", keys: ["Ctrl+4"] },
+  toggleSide: {
+    group: "general",
+    label: "Seitenleiste ein- oder ausblenden (nur klassische Oberfläche)",
+    keys: ["Ctrl+B"],
+  },
   find: {
     group: "general",
     label: "Suche nach Mails, Ordnern, Personen und Befehlen (nur Zeitspur)",

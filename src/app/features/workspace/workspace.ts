@@ -1,11 +1,12 @@
 import { NgTemplateOutlet } from "@angular/common";
-import { Component, computed, inject } from "@angular/core";
+import { Component, DOCUMENT, ElementRef, computed, inject, viewChild } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
-import { ShortcutGroup, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
+import { ShortcutGroup, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { ShortcutHelp } from "../../shared/shortcuts/shortcut-help";
 import { ShortcutService, registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { CalendarShell } from "../calendar/calendar-shell";
+import { PaneStore } from "../classic/pane-store";
 import { ContactsShell } from "../contacts/contacts-shell";
 import { LaneCalendar } from "../lane/lane-calendar";
 import { LaneHeader } from "../lane/lane-header";
@@ -51,6 +52,18 @@ import { WorkspaceStore } from "./workspace-store";
       />
     } @else {
       <nav class="rail" aria-label="Bereiche">
+        <button
+          #sideToggle
+          type="button"
+          class="quiet"
+          [title]="sideTitle"
+          [attr.aria-keyshortcuts]="sideKeys"
+          [attr.aria-pressed]="!panes.sideHidden()"
+          [disabled]="area() === 'settings'"
+          (click)="panes.toggleSide()"
+        >
+          <dl-icon name="sidebar" [size]="22" label="Seitenleiste" />
+        </button>
         @for (item of areas; track item.area) {
           <button
             type="button"
@@ -78,7 +91,7 @@ import { WorkspaceStore } from "./workspace-store";
     }
     <app-shortcut-help [area]="helpArea()" />
     <!-- Die Einstellungen bringen ihr <main> selbst mit. -->
-    @if (lane() && area() !== "settings") {
+    @if (area() !== "settings") {
       <main class="area"><ng-container [ngTemplateOutlet]="content" /></main>
     } @else {
       <div class="area"><ng-container [ngTemplateOutlet]="content" /></div>
@@ -126,8 +139,10 @@ import { WorkspaceStore } from "./workspace-store";
       display: grid;
       grid-template-columns: auto minmax(0, 1fr);
       height: 100%;
+      background: var(--ground);
     }
     :host(.lane) {
+      background: none;
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: auto minmax(0, 1fr);
     }
@@ -136,14 +151,15 @@ import { WorkspaceStore } from "./workspace-store";
       flex-direction: column;
       gap: 0.4rem;
       padding: 0.8rem 0.45rem;
-      background: var(--surface);
-      border-right: 1px solid var(--line);
     }
     .rail button {
       display: flex;
       padding: 0.55rem;
-      border-radius: 8px;
+      border-radius: 10px;
       color: var(--muted);
+    }
+    .rail button:hover:not(:disabled, .active) {
+      background: color-mix(in srgb, var(--text) 6%, transparent);
     }
     .rail button.bottom {
       margin-top: auto;
@@ -168,10 +184,15 @@ export class Workspace {
   private readonly notifications = inject(NotificationRouter);
   private readonly settings = inject(SettingsStore);
   protected readonly shortcuts = inject(ShortcutService);
+  protected readonly panes = inject(PaneStore);
+  private readonly document = inject(DOCUMENT);
+  private readonly sideToggle = viewChild<ElementRef<HTMLElement>>("sideToggle");
   protected readonly areas = AREAS;
   protected readonly area = this.workspace.area;
   protected readonly lane = computed(() => this.settings.settings().general.layout === "lane");
   protected readonly helpTitle = withShortcut("Tastenkürzel", "help");
+  protected readonly sideTitle = withShortcut("Seitenleiste ein- oder ausblenden", "toggleSide");
+  protected readonly sideKeys = ariaShortcuts("toggleSide");
 
   /** Abschnitt der Übersicht für den offenen Bereich; die Einstellungen haben keinen. */
   protected readonly helpArea = computed<ShortcutGroup | null>(() => {
@@ -182,10 +203,23 @@ export class Workspace {
   constructor() {
     registerShortcuts({
       help: () => this.shortcuts.setHelpOpen(!this.shortcuts.helpOpen()),
+      toggleSide: () => this.toggleSide(),
       areaMail: () => this.workspace.select("mail"),
       areaCalendar: () => this.workspace.select("calendar"),
       areaContacts: () => this.workspace.select("contacts"),
       areaSettings: () => this.workspace.select("settings"),
     });
+  }
+
+  /** Verschwindet die Spalte mit dem Fokus, geht er auf den Knopf, der sie zurückholt. */
+  private toggleSide(): boolean {
+    if (this.lane() || this.area() === "settings") {
+      return false;
+    }
+    if (this.document.activeElement?.closest(".sidebar, app-pane-divider.side")) {
+      this.sideToggle()?.nativeElement.focus();
+    }
+    this.panes.toggleSide();
+    return true;
   }
 }

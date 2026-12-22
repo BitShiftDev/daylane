@@ -1,4 +1,14 @@
-import { Component, ElementRef, OnInit, computed, inject, viewChild } from "@angular/core";
+import { NgTemplateOutlet } from "@angular/common";
+import {
+  Component,
+  ElementRef,
+  Injector,
+  OnInit,
+  afterNextRender,
+  computed,
+  inject,
+  viewChild,
+} from "@angular/core";
 
 import { describeError } from "../../shared/command-error";
 import { EmptyState } from "../../shared/empty-state";
@@ -7,6 +17,9 @@ import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { SessionStore } from "../account/session-store";
+import { PaneDivider } from "../classic/pane-divider";
+import { PaneFrame, paneSwitch } from "../classic/pane-frame";
+import { PaneStore } from "../classic/pane-store";
 import { ComposeForm } from "./compose-form";
 import { ComposeStore } from "./compose-store";
 import { ConversationView } from "./conversation-view";
@@ -35,7 +48,8 @@ const HINTS = {
 
 /**
  * Mailansicht: Ordnerleiste, Mailliste und Lesebereich mit dem Verlauf, bei
- * Mehrfachauswahl nur mit den Aktionen. Die Tastenkürzel für Neu,
+ * Mehrfachauswahl nur mit den Aktionen. Im engen Fenster wechseln sich Liste
+ * und Lesebereich ab. Die Tastenkürzel für Neu,
  * Antworten, Weiterleiten, Blättern, Suche und Abruf hängen hier, die für
  * Aktionen an der Werkzeugleiste, die für die Liste an der Liste.
  */
@@ -52,9 +66,16 @@ const HINTS = {
     MailNotices,
     EmptyState,
     Icon,
+    NgTemplateOutlet,
+    PaneDivider,
   ],
+  hostDirectives: [PaneFrame],
+  host: {
+    "[class.detail-shown]": "view.detailShown()",
+    "[class.choosing]": "store.multiSelection() && compose.open().length === 0",
+  },
   templateUrl: "./mail-shell.html",
-  styleUrl: "./mail-shell.css",
+  styleUrls: ["../classic/panes.css", "./mail-shell.css"],
 })
 export class MailShell implements OnInit {
   protected readonly store = inject(MailStore);
@@ -63,9 +84,24 @@ export class MailShell implements OnInit {
   protected readonly outbox = inject(OutboxStore);
   protected readonly actions = inject(MailActionsStore);
 
+  protected readonly panes = inject(PaneStore);
+  protected readonly frame = inject(PaneFrame, { self: true });
+  private readonly injector = inject(Injector);
+
   private readonly searchField = viewChild.required<ElementRef<HTMLInputElement>>("searchField");
   private readonly folderTitle = viewChild<ElementRef<HTMLElement>>("folderTitle");
   private readonly messageList = viewChild(MessageList);
+  private readonly back = viewChild<ElementRef<HTMLElement>>("back");
+
+  /** Was im engen Fenster zu sehen ist: Liste oder Lesebereich. */
+  protected readonly view = paneSwitch({
+    content: () => {
+      const draft = this.compose.draft();
+      return draft ? `draft:${draft.id}` : this.store.selectedKey();
+    },
+    focusList: () => this.focusList(),
+    focusDetail: () => this.back()?.nativeElement.focus(),
+  });
 
   protected readonly describeError = describeError;
   protected readonly hints = HINTS;
@@ -92,6 +128,16 @@ export class MailShell implements OnInit {
         ]),
       ),
   );
+
+  protected openFolder(folderId: string): void {
+    void this.store.selectFolder(folderId);
+    this.view.showList();
+  }
+
+  protected openEntry(key: string): void {
+    this.actions.open(key);
+    this.view.showDetail();
+  }
 
   protected composeFor(request: ComposeRequest): void {
     this.compose.openFor(request.kind, request.message, request.detail);
@@ -169,16 +215,22 @@ export class MailShell implements OnInit {
           : entries.length - 1
         : Math.min(Math.max(index + offset, 0), entries.length - 1);
     if (next !== index) {
-      this.actions.open(entries[next].key);
+      this.openEntry(entries[next].key);
     }
     return true;
   }
 
-  /** Fokus ins Suchfeld; auch für „Angekommen“, das selbst keine Suche hat. */
-  focusSearch(): void {
-    const field = this.searchField().nativeElement;
-    field.focus();
-    field.select();
+  /** Fokus ins Suchfeld; im engen Fenster kommt dafür erst die Liste zurück. */
+  private focusSearch(): void {
+    this.view.showList();
+    afterNextRender(
+      () => {
+        const field = this.searchField().nativeElement;
+        field.focus();
+        field.select();
+      },
+      { injector: this.injector },
+    );
   }
 
   /** Beim Start abrufen; kehrt man aus dem Kalender zurück, genügt der Abruf im Hintergrund. */

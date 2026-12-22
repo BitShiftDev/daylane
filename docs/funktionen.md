@@ -328,8 +328,9 @@ damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
 | Hintergrund | Abstand der Abrufe (eine Minute bis eine Stunde), bei geschlossenem Fenster weiterlaufen, Daylane beenden |
 
 Daneben stehen in der Datei, was die Oberfläche sich merkt: zuletzt
-genutzter Bereich, Ansicht des Kalenders, ausgeblendete Kalender und ob die
-Einführung weggeklickt ist.
+genutzter Bereich, Ansicht des Kalenders, ausgeblendete Kalender, ob die
+Einführung weggeklickt ist und die Spalten der klassischen Oberfläche
+(`classic`: Breiten und ob die Seitenleiste ausgeblendet ist).
 
 - Fehlende Felder bekommen ihre Vorgabe, unbekannte werden ignoriert, Werte
   außerhalb ihres Bereichs rückt der Kern zurecht (etwa Abrufe höchstens
@@ -343,6 +344,24 @@ Einführung weggeklickt ist.
   neuen Abstand von vorn.
 - Client-ID, Tenant und `people` bleiben in `config.json` (siehe
   [betrieb.md](betrieb.md#konfiguration)); die Seite zeigt sie nur an.
+
+### Klassische Oberfläche
+
+Leiste, Seitenleiste, Liste und Lesebereich stehen nebeneinander; den
+gemeinsamen Aufbau von Mail, Kalender und Kontakten bestimmt
+`src/app/features/classic/`.
+
+- **Breiten:** Der Zwischenraum rechts neben einer Spalte ist der Griff. Ziehen
+  oder ←/→ ändert die Breite, Pos1 und Ende gehen bis zur Grenze, ein
+  Doppelklick stellt die Vorgabe her. Gespeichert wird beim Loslassen.
+- **Seitenleiste:** Der oberste Knopf der Leiste oder Strg+B blendet sie aus.
+  „Neu“ steht dann im Kopf der Liste bzw. des Kalenders, Postausgang und
+  offene Änderungen über der Mailliste. Im Editor bleibt Strg+B „Fett“.
+- **Enges Fenster:** Bleiben neben der Liste weniger als 480 Pixel, zeigt der
+  Bereich entweder die Liste oder die Mail bzw. den Kontakt, mit einem Knopf
+  zurück. Die Pfeiltasten bewegen dann nur den Fokus, Enter öffnet. Eine
+  angefangene Mail bleibt offen und ist über der Liste erreichbar. Im Kalender
+  liegen die Details über dem Raster.
 
 ### Oberfläche „Zeitspur“
 

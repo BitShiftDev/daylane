@@ -20,6 +20,9 @@ import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { PaneDivider } from "../classic/pane-divider";
+import { PaneFrame } from "../classic/pane-frame";
+import { PaneStore } from "../classic/pane-store";
 import { SettingsStore } from "../settings/settings-store";
 import { timeZoneLabel } from "./calendar-format";
 import { CalendarList } from "./calendar-list";
@@ -56,12 +59,14 @@ const HINTS = {
  */
 @Component({
   selector: "app-calendar-shell",
-  imports: [FullCalendarModule, Icon, MiniMonth, CalendarList, CalendarNotices, CalendarPanel],
+  imports: [FullCalendarModule, Icon, MiniMonth, CalendarList, CalendarNotices, CalendarPanel, PaneDivider],
+  hostDirectives: [PaneFrame],
   templateUrl: "./calendar-shell.html",
-  styleUrl: "./calendar-shell.css",
+  styleUrls: ["../classic/panes.css", "./calendar-shell.css"],
 })
 export class CalendarShell implements OnInit {
   protected readonly store = inject(CalendarStore);
+  protected readonly panes = inject(PaneStore);
 
   protected readonly viewButtons = VIEW_BUTTONS;
   protected readonly hints = HINTS;

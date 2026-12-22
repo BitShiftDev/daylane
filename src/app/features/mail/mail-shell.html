@@ -2,7 +2,7 @@
   <p class="brand">Daylane</p>
   <button
     type="button"
-    class="primary sync"
+    class="primary new"
     [title]="hints.new.title"
     [attr.aria-keyshortcuts]="hints.new.keys"
     (click)="compose.openNew()"
@@ -10,46 +10,19 @@
     <dl-icon name="compose" [size]="18" />
     Neue Mail
   </button>
-  <button
-    type="button"
-    class="sync"
-    [title]="hints.sync.title"
-    [attr.aria-keyshortcuts]="hints.sync.keys"
-    (click)="store.syncAll()"
-    [disabled]="store.syncing()"
-  >
-    <dl-icon name="refresh" [size]="18" />
-    {{ store.syncing() ? "Wird abgerufen …" : "Abrufen" }}
-  </button>
 
   <nav aria-label="Ordner">
     @if (store.folders.hasValue()) {
       <app-folder-list
         [folders]="store.folders.value()"
         [selectedId]="store.selectedFolderId()"
-        (selected)="store.selectFolder($event)"
+        (selected)="openFolder($event)"
       />
     }
   </nav>
 
-  @if (outbox.list().length > 0) {
-    <app-outbox-panel
-      [items]="outbox.list()"
-      (retried)="outbox.retry($event)"
-      (discarded)="outbox.discard($event)"
-    />
-  }
-  @if (outbox.error(); as error) {
-    <p class="notice error" role="alert">{{ describeError(error) }}</p>
-  }
-
-  @if (actions.failedChanges().length > 0 || actions.deferredChanges() > 0) {
-    <app-mail-changes-panel
-      [failed]="actions.failedChanges()"
-      [deferred]="actions.deferredChanges()"
-      (retried)="actions.retry($event)"
-      (discarded)="actions.discard($event)"
-    />
+  @if (!panes.sideHidden()) {
+    <ng-container [ngTemplateOutlet]="pending" />
   }
 
   @if (session.account(); as account) {
@@ -72,7 +45,9 @@
   }
 </aside>
 
-<section class="list" aria-labelledby="folder-title">
+<app-pane-divider pane="side" label="Breite der Ordnerspalte" />
+
+<section class="list sheet" aria-labelledby="folder-title">
   <div class="search" role="search">
     <dl-icon name="search" [size]="16" />
     <input
@@ -96,7 +71,7 @@
     @if (store.searching()) {
       <h2 id="folder-title" #folderTitle tabindex="-1">Suche: „{{ store.query() }}“</h2>
       @if (store.searchStatus(); as search) {
-        <span class="muted sync-status" role="status">
+        <span class="muted count-line" role="status">
           @if (!search.done) {
             Lokale Treffer; suche auch beim Anbieter …
           } @else if (search.serverError) {
@@ -111,7 +86,7 @@
       @if (!store.inDrafts()) {
         <button
           type="button"
-          class="quiet group-toggle"
+          class="quiet tool group-toggle"
           title="Nach Konversation gruppieren"
           [attr.aria-pressed]="store.threaded()"
           (click)="store.setThreaded(!store.threaded())"
@@ -119,8 +94,34 @@
           <dl-icon name="conversation" [size]="18" label="Nach Konversation gruppieren" />
         </button>
       }
+      <button
+        type="button"
+        class="quiet tool"
+        [class.busy]="store.syncing()"
+        [title]="hints.sync.title"
+        [attr.aria-keyshortcuts]="hints.sync.keys"
+        (click)="store.syncAll()"
+        [disabled]="store.syncing()"
+      >
+        <dl-icon
+          name="refresh"
+          [size]="18"
+          [label]="store.syncing() ? 'Wird abgerufen …' : 'Abrufen'"
+        />
+      </button>
+      @if (panes.sideHidden()) {
+        <button
+          type="button"
+          class="quiet tool"
+          [title]="hints.new.title"
+          [attr.aria-keyshortcuts]="hints.new.keys"
+          (click)="compose.openNew()"
+        >
+          <dl-icon name="compose" [size]="18" label="Neue Mail" />
+        </button>
+      }
       @if (store.lastSync(); as sync) {
-        <span class="muted sync-status" role="status">
+        <span class="visually-hidden" role="status">
           {{ sync.messagesChanged }} Änderungen an Mails,
           {{ sync.foldersChanged }} an Ordnern
         </span>
@@ -129,6 +130,15 @@
   </header>
 
   <app-mail-notices />
+  @if (panes.sideHidden()) {
+    <ng-container [ngTemplateOutlet]="pending" />
+  }
+  @if (frame.narrow() && compose.open().length > 0) {
+    <button type="button" class="resume" (click)="view.showDetail()">
+      <dl-icon name="draft" [size]="16" />
+      Weiter an der offenen Mail schreiben
+    </button>
+  }
 
   <div class="messages">
     @if (store.listEntries(); as entries) {
@@ -139,7 +149,8 @@
         [folderNames]="store.searching() ? folderNames() : null"
         [empty]="emptyList()"
         labelledBy="folder-title"
-        (selected)="actions.open($event)"
+        [openOnArrow]="!frame.narrow()"
+        (selected)="openEntry($event)"
         (toggled)="actions.toggle($event)"
         (extended)="actions.extendTo($event)"
         (allSelected)="actions.selectAll()"
@@ -150,7 +161,15 @@
   </div>
 </section>
 
-<section class="reader" aria-label="Lesebereich">
+<app-pane-divider pane="list" label="Breite der Mailliste" />
+
+<section class="reader detail sheet" aria-label="Lesebereich">
+  @if (view.detailShown()) {
+    <button #back type="button" class="quiet back" (click)="view.showList()">
+      <dl-icon name="chevron-left" [size]="18" />
+      {{ store.searching() ? "Suchtreffer" : (store.selectedFolder()?.name ?? "Mail") }}
+    </button>
+  }
   @for (draft of compose.open(); track draft.id) {
     <app-compose-form [draft]="draft" (closed)="compose.close()" />
   } @empty {
@@ -192,3 +211,26 @@
   }
   }
 </section>
+
+<!-- Postausgang und offene Änderungen; ohne Seitenleiste stehen sie über der Liste. -->
+<ng-template #pending>
+  @if (outbox.list().length > 0) {
+    <app-outbox-panel
+      [items]="outbox.list()"
+      (retried)="outbox.retry($event)"
+      (discarded)="outbox.discard($event)"
+    />
+  }
+  @if (outbox.error(); as error) {
+    <p class="notice error" role="alert">{{ describeError(error) }}</p>
+  }
+
+  @if (actions.failedChanges().length > 0 || actions.deferredChanges() > 0) {
+    <app-mail-changes-panel
+      [failed]="actions.failedChanges()"
+      [deferred]="actions.deferredChanges()"
+      (retried)="actions.retry($event)"
+      (discarded)="actions.discard($event)"
+    />
+  }
+</ng-template>

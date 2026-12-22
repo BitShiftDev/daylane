@@ -28,6 +28,10 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 - Monat in der neuen Oberfläche: jeder Tag mit einer kleinen Zeitspur
 - Die klassische Oberfläche bleibt und lässt sich unter Einstellungen →
   Allgemein wählen
+- Klassische Oberfläche aufgefrischt: Schrift wie in der Zeitspur, ruhigere
+  Farben, weniger Linien. Spaltenbreiten lassen sich ziehen, die Seitenleiste
+  mit Strg+B ausblenden; in schmalen Fenstern wechseln sich Liste und Mail ab,
+  sodass nichts mehr abgeschnitten ist
 - Kurze Einführung beim ersten Öffnen der Zeitspur
 - Tastenkürzel nach Outlook im Web (mit Strg-Varianten aus Outlook für
   Windows) für Mail, Kalender, Kontakte und den Wechsel der Bereiche;

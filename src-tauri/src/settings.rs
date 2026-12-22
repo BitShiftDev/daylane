@@ -10,6 +10,7 @@
 //! unsinnige Werte rückt `normalize` zurecht. Ist die Datei gar nicht lesbar,
 //! wird sie als `settings.json.bak` beiseitegelegt und mit Vorgaben begonnen.
 
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -23,6 +24,11 @@ pub const DEFAULT_SYNC_INTERVAL_SECS: u32 = 60;
 const MIN_SYNC_INTERVAL_SECS: u32 = 60;
 const MAX_SYNC_INTERVAL_SECS: u32 = 60 * 60;
 
+/// Erlaubte Breiten der Spalten in der klassischen Oberfläche (Pixel), gleich
+/// denen in `src/app/features/classic/pane-store.ts`.
+const SIDE_WIDTH: RangeInclusive<u16> = 180..=360;
+const LIST_WIDTH: RangeInclusive<u16> = 280..=560;
+
 /// Längste Erinnerung, die Outlook anbietet: vier Wochen vorher.
 const MAX_REMINDER_MINUTES: u32 = 4 * 7 * 24 * 60;
 
@@ -32,6 +38,7 @@ pub struct Settings {
     pub general: GeneralSettings,
     pub mail: MailSettings,
     pub calendar: CalendarSettings,
+    pub classic: ClassicSettings,
     pub notifications: NotificationSettings,
     pub background: BackgroundSettings,
 }
@@ -147,6 +154,27 @@ impl Default for CalendarSettings {
     }
 }
 
+/// Spalten der klassischen Oberfläche, wie der Benutzer sie eingestellt hat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ClassicSettings {
+    /// Die Spalte mit Ordnern bzw. Kalendern ist ausgeblendet.
+    pub side_hidden: bool,
+    pub side_width: u16,
+    /// Breite der Mail- und der Kontaktliste.
+    pub list_width: u16,
+}
+
+impl Default for ClassicSettings {
+    fn default() -> Self {
+        Self {
+            side_hidden: false,
+            side_width: 216,
+            list_width: 360,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct NotificationSettings {
@@ -207,6 +235,10 @@ impl Settings {
         calendar.hidden_calendars.sort();
         calendar.hidden_calendars.dedup();
 
+        let classic = &mut self.classic;
+        classic.side_width = clamp_to(classic.side_width, &SIDE_WIDTH);
+        classic.list_width = clamp_to(classic.list_width, &LIST_WIDTH);
+
         self.background.sync_interval_secs = self
             .background
             .sync_interval_secs
@@ -217,6 +249,10 @@ impl Settings {
     pub fn sync_interval(&self) -> Duration {
         Duration::from_secs(self.background.sync_interval_secs.into())
     }
+}
+
+fn clamp_to(value: u16, range: &RangeInclusive<u16>) -> u16 {
+    value.clamp(*range.start(), *range.end())
 }
 
 /// Ergebnis des Lesens beim Start.
@@ -336,6 +372,7 @@ mod tests {
         assert_eq!(loaded.settings.general.layout, Layout::Lane);
         assert!(!loaded.settings.general.intro_seen);
         assert_eq!(loaded.settings.calendar.default_reminder, Some(15));
+        assert_eq!(loaded.settings.classic, ClassicSettings::default());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -365,6 +402,8 @@ mod tests {
         settings.general.intro_seen = true;
         settings.calendar.hidden_calendars = vec!["cal-2".into()];
         settings.calendar.default_reminder = None;
+        settings.classic.side_hidden = true;
+        settings.classic.list_width = 420;
         settings.notifications.new_mail = false;
         settings.background.sync_interval_secs = 300;
         settings.background.keep_running = true;
@@ -374,6 +413,8 @@ mod tests {
         assert!(text.contains(r#""startArea": "calendar""#), "{text}");
         assert!(text.contains(r#""layout": "classic""#), "{text}");
         assert!(text.contains(r#""introSeen": true"#), "{text}");
+        assert!(text.contains(r#""sideHidden": true"#), "{text}");
+        assert!(text.contains(r#""listWidth": 420"#), "{text}");
         assert!(text.contains(r#""syncIntervalSecs": 300"#), "{text}");
         assert!(text.contains(r#""keepRunning": true"#), "{text}");
         assert!(text.contains(r#""defaultReminder": null"#), "{text}");
@@ -391,6 +432,8 @@ mod tests {
         settings.calendar.day_start_minutes = 24 * 60;
         settings.calendar.default_reminder = Some(1_000_000);
         settings.calendar.hidden_calendars = vec!["b".into(), "".into(), "a".into(), "b".into()];
+        settings.classic.side_width = 10;
+        settings.classic.list_width = 9_000;
         settings.background.sync_interval_secs = 5;
         let settings = settings.normalize();
         assert_eq!(settings.calendar.first_day, 1);
@@ -400,6 +443,8 @@ mod tests {
             Some(MAX_REMINDER_MINUTES)
         );
         assert_eq!(settings.calendar.hidden_calendars, ["a", "b"]);
+        assert_eq!(settings.classic.side_width, 180);
+        assert_eq!(settings.classic.list_width, 560);
         assert_eq!(settings.background.sync_interval_secs, 60);
 
         let mut slow = Settings::default();
