@@ -518,7 +518,7 @@ async fn marks_mail_read_and_flagged_with_only_the_changed_fields() {
             "msg-1",
             &MessageFlags {
                 is_read: Some(true),
-                flagged: None,
+                ..MessageFlags::default()
             },
         )
         .await
@@ -533,8 +533,8 @@ async fn marks_mail_read_and_flagged_with_only_the_changed_fields() {
         .update_message(
             "msg-1",
             &MessageFlags {
-                is_read: None,
                 flagged: Some(true),
+                ..MessageFlags::default()
             },
         )
         .await

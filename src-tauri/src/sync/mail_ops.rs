@@ -1,11 +1,14 @@
 //! Mail-Aktionen über die allgemeine Outbox (`pending_op`): Gelesen und
-//! Ungelesen, Kennzeichnen, Verschieben, Archivieren und Löschen.
+//! Ungelesen, Kennzeichnen, Kategorien, Verschieben, Archivieren und Löschen.
 //!
 //! - Jede Aktion wirkt sofort lokal (samt den Zählern der Ordner) und wartet
 //!   je Mail als eigene Änderung, bis der Anbieter sie angenommen hat.
 //! - Eine noch nicht gesendete Änderung derselben Art an derselben Mail wird
 //!   ersetzt statt ergänzt: Wer zweimal umschaltet, löst einen Aufruf aus,
 //!   wer zweimal verschiebt, nur den zum letzten Ziel.
+//! - Kategorien ersetzt der Anbieter immer als ganze Liste. Deshalb merkt sich
+//!   die Änderung nur, was dazukommt und wegfällt, und wendet es beim Senden
+//!   auf seinen aktuellen Stand an; jede steht für sich.
 //! - Löschen verschiebt nach „Gelöschte Elemente“; nur dort wird endgültig
 //!   gelöscht.
 //! - Eine eingeplante Mail verliert beim Wegräumen ihren Platz (`mail_plan`).
@@ -21,7 +24,7 @@ use super::pending::Step;
 use super::{SyncError, mail_plan, with_retry};
 use crate::db::{self, Db, NewPendingOp, PendingOp};
 use crate::graph::{Provider, ProviderError};
-use crate::model::{MailAction, MailOp, Message, MessageFlags, PendingChange};
+use crate::model::{MailAction, MailOp, Message, MessageFlags, PendingChange, change_categories};
 
 const ARCHIVE: &str = "archive";
 const DELETED_ITEMS: &str = "deleteditems";
@@ -158,6 +161,14 @@ pub(super) async fn queue_one(
             }
             db::set_message_flag(conn, account_id, &message.id, *flagged).await?;
         }
+        MailOp::Categorize { add, remove } => {
+            let current = message.categories.as_deref().unwrap_or_default();
+            let changed = change_categories(current, add, remove);
+            if changed == current {
+                return Ok(false);
+            }
+            db::set_message_categories(conn, account_id, &message.id, &changed).await?;
+        }
         MailOp::Move { destination_id } => {
             if message.folder_id == *destination_id {
                 return Ok(false);
@@ -171,7 +182,7 @@ pub(super) async fn queue_one(
         }
     }
     let label = message.subject.as_deref().unwrap_or_default();
-    if op != MailOp::Delete
+    if !matches!(op, MailOp::Delete | MailOp::Categorize { .. })
         && db::replace_unstarted_mail_op(conn, account_id, &message.id, &op, label).await?
     {
         return Ok(true);
@@ -210,17 +221,33 @@ pub(super) async fn apply<P: Provider>(
         MailOp::SetRead { is_read } => {
             let flags = MessageFlags {
                 is_read: Some(*is_read),
-                flagged: None,
+                ..MessageFlags::default()
             };
             provider.update_message(target, &flags).await?
         }
         MailOp::SetFlag { flagged } => {
             let flags = MessageFlags {
-                is_read: None,
                 flagged: Some(*flagged),
+                ..MessageFlags::default()
             };
             provider.update_message(target, &flags).await?
         }
+        MailOp::Categorize { add, remove } => match provider.get_message(target).await? {
+            Some(message) => {
+                let current = message.categories.as_deref().unwrap_or_default();
+                let changed = change_categories(current, add, remove);
+                if changed == current {
+                    Some(message)
+                } else {
+                    let flags = MessageFlags {
+                        categories: Some(changed),
+                        ..MessageFlags::default()
+                    };
+                    provider.update_message(target, &flags).await?
+                }
+            }
+            None => None,
+        },
         MailOp::Move { destination_id } => {
             match provider.move_message(target, destination_id).await? {
                 Some(moved) => Some(moved),

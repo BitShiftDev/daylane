@@ -88,6 +88,8 @@ function localDraftEntry(d: DraftItem, folderId: string): MailListEntry {
       hasAttachments: d.hasAttachments,
       isFlagged: false,
       preview: d.lastError ? `Nicht beim Anbieter gespeichert: ${d.lastError}` : d.preview,
+      categories: [],
+      fromPerson: true,
     },
     messageCount: 1,
     unreadCount: 0,

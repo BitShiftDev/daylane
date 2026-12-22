@@ -19,7 +19,7 @@ import { FolderRole, FolderSummary, MailApi } from "../mail/mail-api";
 import { MailStore, resourceError } from "../mail/mail-store";
 import { receivedFull, receivedLabel } from "../mail/received-label";
 import { RuleJobStore } from "./rule-job-store";
-import { describeEffects, mailCount } from "./rule-text";
+import { describeEffects, mailCount, missingText } from "./rule-text";
 import { MailRule, RulesApi, TidyHit, TidyPreview } from "./rules-api";
 
 /** Diese Ordner räumt keine Regel auf; Spiegel von `UNSORTED_ROLES` in Rust. */
@@ -70,6 +70,14 @@ const UNSORTED = new Set<FolderRole>(["drafts", "outbox", "sentitems", "junkemai
         </p>
       }
       @if (shown(); as preview) {
+        @if (preview.withoutText > 0) {
+          <div class="missing">
+            <p class="hint">{{ missingText(preview.withoutText) }}</p>
+            <button type="button" [disabled]="jobs.active()" (click)="loadTexts()">
+              Texte laden und prüfen
+            </button>
+          </div>
+        }
         @if (preview.planned > 0) {
           <p class="hint">
             {{ count(preview.planned) }} {{ preview.planned === 1 ? "bleibt" : "bleiben" }} liegen,
@@ -150,11 +158,22 @@ export class RuleTidy {
   /** Der gewählte Ordner ließ sich nicht abgleichen, etwa offline. */
   protected readonly stale = signal(false);
 
+  /** Wechselt, sobald ein Laden von Texten endet; dann lässt sich mehr beurteilen. */
+  private readonly loadedTexts = computed(() => {
+    const job = this.jobs.job();
+    return job?.kind === "load" && !this.jobs.active() ? job.runId : null;
+  });
+
   private readonly preview = resource({
     params: () => {
       const folderId = this.folderId();
       return folderId
-        ? { folderId, ruleId: this.ruleId(), revision: this.mail.revision() }
+        ? {
+            folderId,
+            ruleId: this.ruleId(),
+            revision: this.mail.revision(),
+            texts: this.loadedTexts(),
+          }
         : undefined;
     },
     loader: async ({ params: { folderId, ruleId }, abortSignal }) => {
@@ -205,6 +224,7 @@ export class RuleTidy {
   private readonly starting = signal(false);
 
   protected readonly count = mailCount;
+  protected readonly missingText = missingText;
   protected readonly full = receivedFull;
 
   constructor() {
@@ -232,6 +252,14 @@ export class RuleTidy {
     this.starting.set(false);
     if (started) {
       this.closed.emit();
+    }
+  }
+
+  /** Der Fortschritt steht darüber; danach rechnet die Vorschau neu. */
+  protected loadTexts(): void {
+    const folderId = this.folderId();
+    if (folderId) {
+      void this.jobs.loadTexts(this.ruleId(), folderId);
     }
   }
 

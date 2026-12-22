@@ -7,17 +7,21 @@ import {
   input,
   linkedSignal,
   output,
+  resource,
   signal,
 } from "@angular/core";
 
 import { describeError, toCommandError } from "../../shared/command-error";
+import { avatarHue } from "../contacts/contact-format";
 import { moveTargets } from "../mail/folder-tree";
 import type { FolderSummary } from "../mail/mail-api";
-import { Place, RuleDraft, draftProblem, toDefinition } from "./rule-draft";
+import { RuleConditions } from "./rule-conditions";
+import { MAX_WAIT_DAYS, Place, RuleDraft, draftProblem, toDefinition } from "./rule-draft";
 import { RulePreview } from "./rule-preview";
-import { RuleTests } from "./rule-tests";
 import { Choice, automaticName } from "./rule-text";
+import { RulesApi } from "./rules-api";
 import { RulesStore } from "./rules-store";
+import { TextValues } from "./text-values";
 
 const PLACES: readonly Choice<Place>[] = [
   { value: "move", label: "in einen Ordner verschieben" },
@@ -26,19 +30,23 @@ const PLACES: readonly Choice<Place>[] = [
   { value: "stay", label: "im Posteingang lassen" },
 ];
 
+/** So viele schon benutzte Kategorien stehen zur Auswahl. */
+const MAX_SUGGESTIONS = 8;
+
 /**
- * Formular für eine Regel, gelesen wie ein Satz: Wenn, Außer, Dann. Darunter
+ * Formular für eine Regel, gelesen wie ein Satz: Wenn, Außer, Wann, Dann. Darunter
  * steht, welche vorhandenen Mails sie träfe.
  */
 @Component({
   selector: "app-rule-editor",
-  imports: [RulePreview, RuleTests],
+  imports: [RuleConditions, RulePreview, TextValues],
   templateUrl: "./rule-editor.html",
   styleUrl: "./rule-editor.css",
 })
 export class RuleEditor {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly store = inject(RulesStore);
+  private readonly api = inject(RulesApi);
 
   readonly initial = input.required<RuleDraft>();
   readonly folders = input.required<readonly FolderSummary[]>();
@@ -79,6 +87,26 @@ export class RuleEditor {
     () => this.targets().find((t) => t.id === this.draft().folderId)?.id ?? null,
   );
 
+  protected readonly MAX_WAIT_DAYS = MAX_WAIT_DAYS;
+  protected readonly hue = avatarHue;
+
+  /** Beim Tippen gibt das Feld selbst den Wert vor, sonst nähme es Zwischenstände zurück. */
+  protected readonly initialDays = computed(() => this.initial().days);
+
+  /** Ohne sie lässt sich eine Kategorie immer noch tippen. */
+  private readonly usedCategories = resource({ loader: () => this.api.usedCategories() });
+
+  /** Passend zum Getippten und noch nicht vergeben. */
+  protected readonly suggestions = computed(() => {
+    const used = this.usedCategories.hasValue() ? this.usedCategories.value() : [];
+    const { categories, pendingCategory } = this.draft();
+    const chosen = new Set(categories.map((c) => c.toLowerCase()));
+    const typed = pendingCategory.trim().toLowerCase();
+    return used
+      .filter((c) => !chosen.has(c.toLowerCase()) && c.toLowerCase().includes(typed))
+      .slice(0, MAX_SUGGESTIONS);
+  });
+
   constructor() {
     afterNextRender(() => {
       this.host.querySelector<HTMLElement>("select")?.focus({ preventScroll: true });
@@ -89,6 +117,11 @@ export class RuleEditor {
   protected patch(change: Partial<RuleDraft>): void {
     this.failure.set(null);
     this.draft.update((draft) => ({ ...draft, ...change }));
+  }
+
+  /** Ein Vorschlag ersetzt, was schon getippt ist. */
+  protected addCategory(name: string): void {
+    this.patch({ categories: [...this.draft().categories, name], pendingCategory: "" });
   }
 
   protected setPlace(value: string): void {

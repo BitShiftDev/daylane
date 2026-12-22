@@ -1,10 +1,12 @@
-//! Mail-Regeln (`mail_rule`) und die neuen Mails, die sie noch nicht gesehen
-//! haben (`rule_pending`).
+//! Mail-Regeln (`mail_rule`), die neuen Mails, die sie noch nicht gesehen haben
+//! (`rule_pending`), und die, auf die eine Regel mit Wartezeit noch wartet
+//! (`rule_wait`).
 
 use sqlx::{Row, SqliteConnection};
 
 use super::Db;
-use crate::rules::{Definition, Rule};
+use crate::civil;
+use crate::rules::{Definition, Rule, Wait};
 
 /// So viel älter als die neueste bekannte Mail darf eine unbekannte sein, um
 /// noch als neu zu gelten; Mails treffen nicht genau in ihrer Reihenfolge ein.
@@ -70,6 +72,14 @@ pub async fn update_mail_rule(
     .bind(id)
     .execute(db)
     .await?;
+    if definition.wait.is_none() {
+        // Sonst griffe sie nach diesen Mails, falls sie später wieder wartet.
+        sqlx::query("DELETE FROM rule_wait WHERE account_id = ? AND rule_id = ?")
+            .bind(account_id)
+            .bind(id)
+            .execute(db)
+            .await?;
+    }
     Ok(result.rows_affected() > 0)
 }
 
@@ -189,6 +199,90 @@ pub async fn unmark_for_rules(
         .execute(&mut *conn)
         .await?;
     Ok(())
+}
+
+/// Merkt vor, dass die Regel sich die Mail nach ihrer Wartezeit ansieht.
+pub async fn insert_rule_wait(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message_id: &str,
+    rule_id: &str,
+) -> sqlx::Result<()> {
+    // Die Regel kann seit dem Laden gelöscht worden sein.
+    sqlx::query(
+        "INSERT INTO rule_wait (account_id, message_id, rule_id)
+         SELECT ?1, ?2, ?3
+         WHERE EXISTS (SELECT 1 FROM mail_rule WHERE account_id = ?1 AND id = ?3)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(account_id)
+    .bind(message_id)
+    .bind(rule_id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+pub async fn delete_rule_wait(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message_id: &str,
+    rule_id: &str,
+) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM rule_wait WHERE account_id = ? AND message_id = ? AND rule_id = ?")
+        .bind(account_id)
+        .bind(message_id)
+        .bind(rule_id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// Vergisst Mails, die nicht mehr im Posteingang liegen, und sagt, ob noch
+/// eine Regel auf Mails wartet. Wer eine Mail zurücklegt, behält sie so.
+pub async fn tidy_rule_waits(db: &Db, account_id: &str) -> sqlx::Result<bool> {
+    sqlx::query(
+        "DELETE FROM rule_wait WHERE account_id = ?1 AND NOT EXISTS (
+             SELECT 1 FROM message m
+             JOIN mail_folder f ON f.account_id = m.account_id AND f.id = m.folder_id
+             WHERE m.account_id = ?1 AND m.id = rule_wait.message_id
+               AND f.well_known_name = 'inbox')",
+    )
+    .bind(account_id)
+    .execute(db)
+    .await?;
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM rule_wait WHERE account_id = ?)")
+        .bind(account_id)
+        .fetch_one(db)
+        .await
+}
+
+/// Mails, bei denen die Wartezeit der Regel zu `now` vorbei ist, älteste
+/// zuerst. Gekennzeichnete, eingeplante und je nach Regel ungelesene warten weiter.
+pub async fn overdue_for_rule(
+    db: &Db,
+    account_id: &str,
+    rule_id: &str,
+    wait: Wait,
+    now: i64,
+) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar(
+        "SELECT m.id FROM rule_wait w
+         JOIN message m ON m.account_id = w.account_id AND m.id = w.message_id
+         WHERE w.account_id = ?1 AND w.rule_id = ?2
+           AND julianday(m.received_at) <= julianday(?3)
+           AND (?4 = 0 OR COALESCE(m.is_read, 1) = 1)
+           AND COALESCE(m.flag_status, '') <> 'flagged'
+           AND NOT EXISTS (SELECT 1 FROM mail_plan p
+                           WHERE p.account_id = m.account_id AND p.message_id = m.id)
+         ORDER BY m.received_at, m.id",
+    )
+    .bind(account_id)
+    .bind(rule_id)
+    .bind(civil::format_utc(wait.cutoff(now)))
+    .bind(wait.only_read)
+    .fetch_all(db)
+    .await
 }
 
 fn to_json(definition: &Definition) -> sqlx::Result<String> {

@@ -12,7 +12,6 @@ import { planLabel } from "./plan-format";
 import { PlanApi, planTime } from "./plan-api";
 import { PlanStore } from "./plan-store";
 import { RowSelection } from "./row-selection";
-import { looksLikePerson } from "./sender-kind";
 
 /** So viele Zeilen zeigt eine Gruppe zuerst und mit jedem „Weitere anzeigen“ mehr. */
 export const GROUP_STEP = 50;
@@ -153,8 +152,8 @@ export class ArrivedStore {
   readonly pendingDone = this.pendingState.asReadonly();
 
   isPerson(entry: MailListEntry): boolean {
-    const address = entry.latest.fromAddress;
-    return this.senders().get(address?.toLowerCase() ?? "") ?? looksLikePerson(address);
+    const { fromAddress, fromPerson } = entry.latest;
+    return this.senders().get(fromAddress?.toLowerCase() ?? "") ?? fromPerson;
   }
 
   showMore(group: GroupId): void {

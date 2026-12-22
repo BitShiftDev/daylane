@@ -49,6 +49,9 @@
       }
     </div>
   }
+  @if (expanded() && message().categories.length > 0) {
+    <p class="categories"><app-mail-categories [categories]="message().categories" /></p>
+  }
 </header>
 
 <ng-template #head>

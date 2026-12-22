@@ -5,6 +5,7 @@ import type {
   MessageSummary,
   RemoteAttachment,
 } from "../features/mail/mail-api";
+import { looksLikePerson } from "./sender-kind";
 
 /** Erfundene Beispieldaten für den Demo-Modus; Adressen unter example.org. */
 
@@ -51,6 +52,8 @@ function message(overrides: Partial<MessageSummary> & { id: string }): MessageSu
     hasAttachments: false,
     isFlagged: false,
     preview: null,
+    categories: [],
+    fromPerson: looksLikePerson(overrides.fromAddress ?? null),
     ...overrides,
   };
 }
@@ -88,6 +91,7 @@ export const DEMO_MESSAGES: MessageSummary[] = [
   }),
   message({
     id: "invoice",
+    categories: ["Rechnung", "Dringend"],
     conversationId: "conv-invoice",
     subject: "Rechnung Dezember",
     fromName: "Buchhaltung",
@@ -109,6 +113,7 @@ export const DEMO_MESSAGES: MessageSummary[] = [
   }),
   message({
     id: "contract",
+    categories: ["Kunde Nordlicht"],
     conversationId: "conv-contract",
     subject: "Freigabe für den Nordlicht-Vertrag",
     fromName: "Jana Köhler",
@@ -170,6 +175,7 @@ export const DEMO_MESSAGES: MessageSummary[] = [
   }),
   message({
     id: "archive-1",
+    categories: ["Kunde Nordlicht"],
     folderId: "projects-id",
     conversationId: "conv-archive",
     subject: "Abschlussbericht Projekt Nordlicht",

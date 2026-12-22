@@ -4,25 +4,10 @@
   <div class="part">
     <h4 id="rule-when">Wenn</h4>
     <div class="body">
-      @if (draft().tests.length > 1) {
-        <select
-          #mode
-          class="mode"
-          aria-label="Wie viele Bedingungen zutreffen müssen"
-          (change)="patch({ mode: mode.value === 'any' ? 'any' : 'all' })"
-        >
-          <option value="all" [selected]="draft().mode === 'all'">alle Bedingungen zutreffen</option>
-          <option value="any" [selected]="draft().mode === 'any'">
-            mindestens eine Bedingung zutrifft
-          </option>
-        </select>
-      }
-      <app-rule-tests
-        noun="Bedingung"
-        [link]="draft().mode === 'all' ? 'und' : 'oder'"
+      <app-rule-conditions
         [showMissing]="attempted()"
-        [tests]="draft().tests"
-        (testsChange)="patch({ tests: $event })"
+        [group]="draft().conditions"
+        (groupChange)="patch({ conditions: $event })"
       />
     </div>
   </div>
@@ -30,13 +15,53 @@
   <div class="part">
     <h4>Außer</h4>
     <div class="body">
-      <app-rule-tests
+      <app-rule-conditions
         noun="Ausnahme"
-        link="oder"
         [showMissing]="attempted()"
-        [tests]="draft().exceptions"
-        (testsChange)="patch({ exceptions: $event })"
+        [group]="draft().exceptions"
+        (groupChange)="patch({ exceptions: $event })"
       />
+    </div>
+  </div>
+
+  <div class="part">
+    <h4>Wann</h4>
+    <div class="body">
+      <div class="when">
+        <select #when aria-label="Wann die Regel greift" (change)="patch({ waits: when.value === 'later' })">
+          <option value="now" [selected]="!draft().waits">sofort beim Eintreffen</option>
+          <option value="later" [selected]="draft().waits">erst einige Tage später</option>
+        </select>
+        @if (draft().waits) {
+          <label class="days">
+            nach
+            <input
+              #days
+              type="number"
+              min="1"
+              [max]="MAX_WAIT_DAYS"
+              aria-label="Tage nach dem Eintreffen"
+              [value]="initialDays()"
+              (input)="patch({ days: days.valueAsNumber })"
+            />
+            {{ draft().days === 1 ? "Tag" : "Tagen" }}
+          </label>
+        }
+      </div>
+      @if (draft().waits) {
+        <label class="check">
+          <input
+            #onlyRead
+            type="checkbox"
+            [checked]="draft().onlyRead"
+            (change)="patch({ onlyRead: onlyRead.checked })"
+          />
+          Nur, wenn ich sie bis dahin gelesen habe
+        </label>
+        <p class="hint">
+          Gilt für Mails, die ab jetzt ankommen. Gekennzeichnete und eingeplante bleiben liegen.
+        </p>
+      }
     </div>
   </div>
 
@@ -85,15 +110,40 @@
         />
         Kennzeichnen
       </label>
-      <label class="check">
-        <input
-          #stop
-          type="checkbox"
-          [checked]="draft().stop"
-          (change)="patch({ stop: stop.checked })"
+      <div class="categories" role="group" aria-labelledby="rule-categories">
+        <span id="rule-categories">Kategorien vergeben</span>
+        <app-text-values
+          label="Kategorie"
+          link="und"
+          placeholder="Name der Kategorie"
+          [maxLength]="100"
+          [values]="draft().categories"
+          (valuesChange)="patch({ categories: $event })"
+          [pending]="draft().pendingCategory"
+          (pendingChange)="patch({ pendingCategory: $event })"
         />
-        Danach keine weiteren Regeln anwenden
-      </label>
+        @if (suggestions().length > 0) {
+          <div class="suggestions" role="group" aria-label="Schon benutzte Kategorien">
+            @for (name of suggestions(); track name) {
+              <button type="button" class="quiet" (click)="addCategory(name)">
+                <span class="dot" [style.--hue]="hue(name)" aria-hidden="true"></span>
+                {{ name }}
+              </button>
+            }
+          </div>
+        }
+      </div>
+      @if (!draft().waits) {
+        <label class="check">
+          <input
+            #stop
+            type="checkbox"
+            [checked]="draft().stop"
+            (change)="patch({ stop: stop.checked })"
+          />
+          Danach keine weiteren Regeln anwenden
+        </label>
+      }
     </div>
   </div>
 

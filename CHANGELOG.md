@@ -16,6 +16,11 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
   war und warum, dazu ein Verlauf in den Einstellungen, beides mit „Rückgängig“
 - Vorhandene Mails mit Regeln aufräumen, nach einer Vorschau, mit Fortschritt,
   „Abbrechen“ und „Rückgängig“ für den ganzen Durchgang
+- Genauere Mail-Regeln: verschachtelte Gruppen, Suche im Mailtext, „in meinen
+  Kontakten“ und „Mensch oder automatisch“, Kategorien vergeben und Regeln, die
+  erst nach einigen Tagen greifen, etwa gelesene Newsletter nach 7 Tagen
+  archivieren
+- Kategorien stehen in den Maillisten und in der offenen Mail
 - Neue Oberfläche „Zeitspur“, ab jetzt die Vorgabe: Kopfzeile mit Datum
   und Bereichen, neue Farben und Schrift
 - Zeitspur im Kalender der neuen Oberfläche: Der Tag liegt waagerecht über die

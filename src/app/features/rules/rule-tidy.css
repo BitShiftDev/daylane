@@ -64,6 +64,17 @@ select {
   background: var(--surface);
 }
 
+.missing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.missing p {
+  flex: 1 1 16rem;
+}
+
 .hint,
 time,
 .effect,

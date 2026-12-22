@@ -28,8 +28,8 @@ für Microsoft 365; Daylane ändert daran nichts.
 | Zugangsdaten | Refresh-Token, Access-Token | Benutzer | Entra ID | Zugriff auf Graph |
 | Sortierung von Absendern | Mailadressen, die der Benutzer selbst zu „Von Menschen“ oder „Automatisch“ sortiert hat (nur neue Oberfläche) | Korrespondenten | Benutzer | Mails gruppieren; bleibt lokal |
 | Eingeplante Mails | Verweis auf die Mail und Uhrzeit (nur neue Oberfläche) | Benutzer | Benutzer | Mail auf der Zeitspur zeigen; die Uhrzeit bleibt lokal, beim Anbieter wird die Mail gekennzeichnet |
-| Mail-Regeln | Namen, Mailadressen und Texte in Bedingungen, Zielordner | Benutzer und Korrespondenten | Benutzer | Neue Mails sortieren; bleiben lokal, beim Anbieter kommt nur das Ergebnis an (Ordner, gelesen, gekennzeichnet) |
-| Verlauf der Mail-Regeln | Welche Regel welche Mail wann verändert hat, Ordner davor und danach, zutreffende Bedingungen | Benutzer und Korrespondenten | Daylane | Nachvollziehen und zurücknehmen; bleibt lokal, höchstens 90 Tage und nur solange es die Mail gibt |
+| Mail-Regeln | Namen, Mailadressen und Texte in Bedingungen, Zielordner, Kategorien, Mails, auf die eine Regel noch wartet | Benutzer und Korrespondenten | Benutzer | Neue Mails sortieren; bleiben lokal, beim Anbieter kommt nur das Ergebnis an (Ordner, gelesen, gekennzeichnet, Kategorien) |
+| Verlauf der Mail-Regeln | Welche Regel welche Mail wann verändert hat, Ordner davor und danach, vergebene Kategorien, zutreffende Bedingungen | Benutzer und Korrespondenten | Daylane | Nachvollziehen und zurücknehmen; bleibt lokal, höchstens 90 Tage und nur solange es die Mail gibt |
 | Einstellungen | Design, Abrufabstand, ausgeblendete Kalender | Benutzer | Benutzer | Bedienung |
 
 Besondere Kategorien (Art. 9 DSGVO) können in Mails und Terminen enthalten

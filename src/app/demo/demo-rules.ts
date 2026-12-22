@@ -21,11 +21,13 @@ import {
   type RulePreview,
   type RuleRun,
   type RuleStep,
+  type RuleWait,
   type TextCondition,
   type TidyPreview,
 } from "../features/rules/rules-api";
 import type { CommandError } from "../shared/command-error";
-import { DEMO_ACCOUNT, DEMO_FOLDERS } from "./demo-data";
+import { DEMO_CONTACTS } from "./demo-contacts";
+import { DEMO_ACCOUNT, DEMO_DETAILS, DEMO_FOLDERS } from "./demo-data";
 
 type Detail = (messageId: string) => MessageDetail;
 
@@ -38,6 +40,7 @@ export interface DemoMailbox {
   detail: Detail;
   isPlanned: (messageId: string) => boolean;
   apply: (messageId: string, action: MailAction) => void;
+  categorize: (messageId: string, add: string[], remove: string[]) => void;
 }
 
 /** Ein Eintrag im Protokoll, wie `rule_log` in der Datenbank. */
@@ -50,6 +53,14 @@ interface DemoLogEntry {
   from: string;
   to: string | null;
   undone: boolean;
+}
+
+/** Eine Mail, wie die Bedingungen sie sehen. */
+interface Facts {
+  message: MessageSummary;
+  detail: MessageDetail;
+  /** Mailtext ohne HTML; `null`, solange er nicht geladen ist. */
+  text: string | null;
 }
 
 interface Change {
@@ -92,8 +103,41 @@ export class DemoRules {
       },
       problem: null,
     },
+    {
+      id: "demo-rule-2",
+      name: "Gelesene Newsletter archivieren",
+      enabled: true,
+      definition: {
+        version: 1,
+        when: {
+          type: "group",
+          mode: "all",
+          items: [
+            {
+              type: "group",
+              mode: "all",
+              items: [
+                { type: "sender", kind: "automatic" },
+                {
+                  type: "group",
+                  mode: "any",
+                  items: [
+                    { type: "from", matching: "contains", values: ["newsletter"] },
+                    { type: "body", matching: "contains", values: ["abbestellen", "abmelden"] },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        actions: [{ action: "archive" }],
+        stop: false,
+        wait: { days: 7, onlyRead: true },
+      },
+      problem: null,
+    },
   ];
-  private nextId = 2;
+  private nextId = 3;
 
   private log: DemoLogEntry[] = [
     {
@@ -118,6 +162,8 @@ export class DemoRules {
   private readonly runs: Pick<RuleRun, "id" | "at" | "ruleName" | "folder">[] = [];
   private currentJob: RuleJob | null = null;
   private cancelled = false;
+  /** Mails, deren Text die Demo als schon geladen behandelt. */
+  private readonly loaded = new Set(Object.keys(DEMO_DETAILS));
 
   constructor(private readonly mailbox: DemoMailbox) {}
 
@@ -157,22 +203,33 @@ export class DemoRules {
     id: string | null,
     definition: RuleDefinition,
     inbox: MessageSummary[],
-    detail: Detail,
   ): RulePreview {
     const end = this.rules.findIndex((r) => r.id === id);
     const before = this.rules.slice(0, end === -1 ? undefined : end).filter((r) => r.enabled);
+    const results = inbox.map((m) => matches(definition.when, this.facts(m)));
     const hits = inbox
-      .filter((m) => matches(definition.when, m, detail(m.id)))
+      .filter((_, i) => results[i])
       .map((message): RuleHit => {
+        // Eine wartende Regel ist nie vor einer dran, die sofort gilt.
         const earlier = before.find(
           (r) =>
             r.definition &&
+            !r.definition.wait &&
             (r.definition.stop || (moves(r.definition) && moves(definition))) &&
-            matches(r.definition.when, message, detail(message.id)),
+            matches(r.definition.when, this.facts(message)),
         );
         return { message, preemptedBy: earlier?.name ?? null };
       });
-    return { checked: inbox.length, matched: hits.length, hits };
+    const withoutText = results.filter((r) => r === null).length;
+    return { checked: inbox.length, matched: hits.length, withoutText, hits };
+  }
+
+  usedCategories(): string[] {
+    const counts = new Map<string, number>();
+    for (const c of this.mailbox.messages.flatMap((m) => m.categories)) {
+      counts.set(c, (counts.get(c) ?? 0) + 1);
+    }
+    return [...counts].sort((a, b) => b[1] - a[1]).map(([name]) => name);
   }
 
   history(ruleId: string | null, limit: number): RuleHistory {
@@ -226,7 +283,7 @@ export class DemoRules {
   }
 
   previewRun(ruleId: string | null, folderId: string): TidyPreview {
-    const { checked, planned, changes } = this.changes(ruleId, folderId);
+    const { checked, planned, withoutText, changes } = this.changes(ruleId, folderId);
     const byRule = this.rules.flatMap(({ id, name }) => {
       const count = changes.filter((c) => c.steps.some((s) => s.ruleId === id)).length;
       return count > 0 ? [{ name, count }] : [];
@@ -234,6 +291,7 @@ export class DemoRules {
     return {
       checked,
       planned,
+      withoutText: withoutText.length,
       matched: changes.length,
       byRule,
       hits: changes.map(({ message, steps, to }) => ({ message, steps, toFolder: folderName(to) })),
@@ -254,6 +312,18 @@ export class DemoRules {
       "sort",
       changes.map((change) => () => {
         this.applyChange(change, run.id);
+        return true;
+      }),
+    );
+  }
+
+  loadTexts(ruleId: string | null, folderId: string): RuleJob | Promise<never> {
+    const { withoutText } = this.changes(ruleId, folderId);
+    return this.begin(
+      `demo-load-${this.nextEntry++}`,
+      "load",
+      withoutText.map((id) => () => {
+        this.loaded.add(id);
         return true;
       }),
     );
@@ -309,28 +379,60 @@ export class DemoRules {
   private changes(
     ruleId: string | null,
     folderId: string,
-  ): { checked: number; planned: number; changes: Change[] } {
+  ): { checked: number; planned: number; withoutText: string[]; changes: Change[] } {
     const rules = this.rules.filter((r) => (ruleId ? r.id === ruleId : r.enabled));
     const messages = this.mailbox.messages
       .filter((m) => m.folderId === folderId)
       .sort((a, b) => (b.receivedAt ?? "").localeCompare(a.receivedAt ?? ""));
-    const all = messages.flatMap((m) => this.change(rules, m) ?? []);
+    const results = messages.map((m) => this.change(rules, m));
+    const withoutText = messages.filter((_, i) => results[i] === "withoutText").map((m) => m.id);
+    const all = results.filter((c) => c !== null && c !== "withoutText");
     const changes = all.filter((c) => !this.mailbox.isPlanned(c.message.id));
-    return { checked: messages.length, planned: all.length - changes.length, changes };
+    return {
+      checked: messages.length,
+      planned: all.length - changes.length,
+      withoutText,
+      changes,
+    };
+  }
+
+  private facts(message: MessageSummary): Facts {
+    const detail = this.mailbox.detail(message.id);
+    const text = this.loaded.has(message.id)
+      ? detail.body.content.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").toLowerCase()
+      : null;
+    return { message, detail, text };
   }
 
   /** Wie `rules::evaluate`: Das erste Verschieben gewinnt, Markieren dürfen alle. */
-  private change(rules: MailRule[], message: MessageSummary): Change | null {
-    const detail = this.mailbox.detail(message.id);
+  private change(rules: MailRule[], message: MessageSummary): Change | "withoutText" | null {
+    const facts = this.facts(message);
     const steps: RuleStep[] = [];
     const done = new Set<RuleEffect>();
+    const categories = new Set(message.categories);
     let to: string | null = null;
     for (const { id, name, definition } of rules) {
-      if (!definition || !matches(definition.when, message, detail)) {
+      if (!definition || (definition.wait && !isOver(definition.wait, message))) {
+        continue;
+      }
+      const result = matches(definition.when, facts);
+      if (result === null) {
+        return "withoutText";
+      }
+      if (!result) {
         continue;
       }
       const effects: RuleEffect[] = [];
+      const added: string[] = [];
       for (const action of definition.actions) {
+        if (action.action === "categorize") {
+          added.push(...action.categories.filter((c) => !categories.has(c)));
+          added.forEach((c) => categories.add(c));
+          if (added.length > 0) {
+            effects.push("categorize");
+          }
+          continue;
+        }
         const effect: RuleEffect =
           action.action === "markRead" ? "read" : action.action === "flag" ? "flag" : "move";
         if (done.has(effect)) {
@@ -348,8 +450,14 @@ export class DemoRules {
         }
       }
       if (effects.length > 0) {
-        const because = reasons(definition.when, message, detail);
-        steps.push({ ruleId: id, ruleName: name, effects, because });
+        steps.push({
+          ruleId: id,
+          ruleName: name,
+          effects,
+          because: reasons(definition.when, facts),
+          ...(added.length > 0 ? { categories: added } : {}),
+          ...(definition.wait ? { waited: definition.wait.days } : {}),
+        });
       }
       if (definition.stop) {
         break;
@@ -365,6 +473,9 @@ export class DemoRules {
     }
     if (effects.has("flag")) {
       this.mailbox.apply(message.id, { action: "flag" });
+    }
+    if (effects.has("categorize")) {
+      this.mailbox.categorize(message.id, addedCategories(steps), []);
     }
     if (to) {
       this.mailbox.apply(message.id, { action: "move", folderId: to });
@@ -396,6 +507,9 @@ export class DemoRules {
     if (effects.has("flag")) {
       this.mailbox.apply(entry.messageId, { action: "unflag" });
     }
+    if (effects.has("categorize")) {
+      this.mailbox.categorize(entry.messageId, [], addedCategories(entry.steps));
+    }
     return true;
   }
 
@@ -408,7 +522,8 @@ export class DemoRules {
     const effects = new Set(e.steps.flatMap((s) => s.effects));
     const untouched = e.to
       ? message.folderId === e.to
-      : (effects.has("read") && message.isRead) || (effects.has("flag") && message.isFlagged);
+      : (effects.has("read") && message.isRead) || (effects.has("flag") && message.isFlagged) ||
+        addedCategories(e.steps).some((c) => message.categories.includes(c));
     return {
       id: e.id,
       message,
@@ -420,6 +535,16 @@ export class DemoRules {
       undoable: !e.undone && untouched,
     };
   }
+}
+
+function addedCategories(steps: readonly RuleStep[]): string[] {
+  return steps.flatMap((s) => s.categories ?? []);
+}
+
+/** Wie `Wait::is_over` in `rules.rs`. */
+function isOver({ days, onlyRead }: RuleWait, message: MessageSummary): boolean {
+  const age = Date.now() - Date.parse(message.receivedAt ?? "");
+  return age >= days * 86_400_000 && (message.isRead || !onlyRead) && !message.isFlagged;
 }
 
 function folderName(id: string | null): string | null {
@@ -440,18 +565,18 @@ function destination(action: RuleDefinition["actions"][number]): string | null {
 }
 
 /** Wie `reasons` in `rules.rs`: zutreffende Vergleiche außerhalb der Ausnahmen. */
-function reasons(condition: Condition, message: MessageSummary, detail: MessageDetail): Condition[] {
-  if (!matches(condition, message, detail)) {
+function reasons(condition: Condition, facts: Facts): Condition[] {
+  if (!matches(condition, facts)) {
     return [];
   }
   if (condition.type === "group") {
     return condition.mode === "none"
       ? []
-      : condition.items.flatMap((c) => reasons(c, message, detail));
+      : condition.items.flatMap((c) => reasons(c, facts));
   }
   if ("values" in condition) {
     const values = condition.values.filter((v) =>
-      matches({ ...condition, values: [v] }, message, detail),
+      matches({ ...condition, values: [v] }, facts),
     );
     return [{ ...condition, values }];
   }
@@ -463,18 +588,29 @@ function reject(message: string): Promise<never> {
 }
 
 function moves(definition: RuleDefinition): boolean {
-  return definition.actions.some((a) => a.action !== "markRead" && a.action !== "flag");
+  return definition.actions.some((a) => ["move", "archive", "trash"].includes(a.action));
 }
 
-function matches(condition: Condition, message: MessageSummary, detail: MessageDetail): boolean {
+/** `null`: Ohne den Mailtext lässt es sich nicht sagen. */
+function matches(condition: Condition, facts: Facts): boolean | null {
+  const { message, detail, text } = facts;
   const own = (list: Recipient[]) => list.some((r) => r.address === DEMO_ACCOUNT.email);
   switch (condition.type) {
     case "group": {
-      const results = condition.items.map((c) => matches(c, message, detail));
-      return condition.mode === "all"
-        ? results.every(Boolean)
-        : results.some(Boolean) === (condition.mode === "any");
+      const results = condition.items.map((c) => matches(c, facts));
+      // Ein einziges Ergebnis entscheidet: bei „alle“ ein Nein, sonst ein Ja.
+      const decisive = condition.mode !== "all";
+      if (results.includes(decisive)) {
+        return condition.mode === "any";
+      }
+      return results.includes(null) ? null : condition.mode !== "any";
     }
+    case "contact":
+      return condition.known === isContact(message.fromAddress);
+    case "sender":
+      return message.fromPerson === (condition.kind === "person");
+    case "body":
+      return text === null ? null : textMatches(condition, [text]);
     case "attachments":
       return message.hasAttachments === condition.present;
     case "importance":
@@ -522,4 +658,11 @@ function textMatches({ matching, values }: TextCondition, texts: (string | null)
       }
     });
   });
+}
+
+function isContact(address: string | null): boolean {
+  const wanted = address?.toLowerCase();
+  return DEMO_CONTACTS.some((c) =>
+    c.emailAddresses.some((e) => e.address?.toLowerCase() === wanted),
+  );
 }

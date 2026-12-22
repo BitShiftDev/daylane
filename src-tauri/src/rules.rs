@@ -11,14 +11,22 @@
 //!   bleibt im Posteingang. Sonst griffe eine spätere Regel, etwa eine mit
 //!   Papierkorb, nach einer Mail, die ihr nie zugedacht war.
 //! - Endgültig löschen kann keine Regel.
+//! - Eine Regel mit Wartezeit (`Wait`) gilt nicht beim Eintreffen, sondern
+//!   später, wenn die Mail alt genug und unberührt ist.
+//! - Fehlt ein Mailtext oder der Kontaktbestand und hängt die Entscheidung
+//!   davon ab, gibt es kein Ergebnis, sondern `Missing`. Wo eine andere
+//!   Bedingung schon entscheidet, muss nichts geladen werden.
 //! - Zu jeder Änderung lässt sich sagen, welche Regel sie wollte und welche
 //!   Bedingungen dafür zutrafen (`Outcome::steps`); das steht im Protokoll.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Message, Recipient};
+use crate::civil;
+use crate::model::{Message, Recipient, has_category, same_category};
+use crate::senders::looks_like_person;
+use crate::text::collapse_whitespace;
 
 /// Version des gespeicherten Formats.
 const VERSION: u32 = 1;
@@ -30,6 +38,12 @@ const MAX_VALUE: usize = 500;
 const MAX_DEPTH: usize = 6;
 /// So viele Vergleiche darf eine Regel insgesamt enthalten.
 const MAX_TESTS: usize = 500;
+/// Längster Name einer Kategorie, in Zeichen.
+const MAX_CATEGORY: usize = 100;
+/// So viele Kategorien darf eine Regel vergeben.
+const MAX_CATEGORIES: usize = 20;
+/// Längste Wartezeit, in Tagen.
+const MAX_WAIT_DAYS: u32 = 365;
 
 /// Wie viele Einträge einer Gruppe zutreffen müssen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,6 +86,14 @@ pub enum Addressing {
     Unlisted,
 }
 
+/// Wer hinter einem Absender steckt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SenderKind {
+    Person,
+    Automatic,
+}
+
 /// Ein Knoten im Baum der Bedingungen. Bei mehreren `values` genügt einer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -94,6 +116,11 @@ pub enum Condition {
         matching: TextMatch,
         values: Vec<String>,
     },
+    /// Text der Mail samt Zitaten; kennt nur `TextMatch::Contains`.
+    Body {
+        matching: TextMatch,
+        values: Vec<String>,
+    },
     Attachments {
         present: bool,
     },
@@ -103,6 +130,14 @@ pub enum Condition {
     Addressed {
         how: Addressing,
     },
+    /// Die Adresse des Absenders steht in den Kontakten.
+    Contact {
+        known: bool,
+    },
+    /// Mensch oder automatisch, wie in „Angekommen“.
+    Sender {
+        kind: SenderKind,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,6 +145,10 @@ pub enum Condition {
 pub enum RuleAction {
     MarkRead,
     Flag,
+    /// Kategorien ergänzen; vorhandene bleiben.
+    Categorize {
+        categories: Vec<String>,
+    },
     Archive,
     /// Nach „Gelöschte Elemente“.
     Trash,
@@ -121,7 +160,44 @@ pub enum RuleAction {
 
 impl RuleAction {
     fn moves(&self) -> bool {
-        !matches!(self, RuleAction::MarkRead | RuleAction::Flag)
+        !matches!(
+            self,
+            RuleAction::MarkRead | RuleAction::Flag | RuleAction::Categorize { .. }
+        )
+    }
+}
+
+/// Wartezeit einer Regel. Gekennzeichnete Mails bleiben liegen: Wer eine
+/// kennzeichnet, braucht sie noch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Wait {
+    /// So viele Tage nach dem Eintreffen.
+    pub days: u32,
+    /// Nur, wenn die Mail dann gelesen ist.
+    pub only_read: bool,
+}
+
+/// Zeit einer Mail in Sekunden seit 1970; Bruchteile zählen nicht.
+fn received_seconds(at: &str) -> Option<i64> {
+    let whole = at.split('.').next()?.trim_end_matches('Z');
+    civil::parse_wall(whole)
+}
+
+impl Wait {
+    /// Was bis dahin (UTC) eintraf, hat zu `now` (Sekunden seit 1970) lange genug gewartet.
+    pub fn cutoff(self, now: i64) -> i64 {
+        now - i64::from(self.days) * 86_400
+    }
+
+    fn is_over(self, message: &Message, now: i64) -> bool {
+        message
+            .received_at
+            .as_deref()
+            .and_then(received_seconds)
+            .is_some_and(|at| at <= self.cutoff(now))
+            && (!self.only_read || message.is_read.unwrap_or(true))
+            && message.flag_status.as_deref() != Some("flagged")
     }
 }
 
@@ -134,6 +210,9 @@ pub struct Definition {
     pub actions: Vec<RuleAction>,
     /// Trifft die Regel zu, gelten die folgenden nicht mehr.
     pub stop: bool,
+    /// Erst später anwenden; `None`: gleich beim Eintreffen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait: Option<Wait>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,7 +238,7 @@ impl Targets {
     /// Wohin die Aktion verschiebt; `Err` nennt, was fehlt, `Ok(None)`: bleibt liegen.
     fn destination(&self, action: &RuleAction) -> Result<Option<&str>, &'static str> {
         match action {
-            RuleAction::MarkRead | RuleAction::Flag => Ok(None),
+            RuleAction::MarkRead | RuleAction::Flag | RuleAction::Categorize { .. } => Ok(None),
             RuleAction::Archive => self
                 .archive
                 .as_deref()
@@ -200,10 +279,25 @@ impl Definition {
             return Err(problem.into());
         }
         for action in &self.actions {
-            if let RuleAction::Move { folder_id } = action
-                && targets.forbidden.contains(folder_id)
-            {
-                return Err("In diesen Ordner lassen sich keine neuen Mails verschieben.".into());
+            match action {
+                RuleAction::Move { folder_id } if targets.forbidden.contains(folder_id) => {
+                    return Err(
+                        "In diesen Ordner lassen sich keine neuen Mails verschieben.".into(),
+                    );
+                }
+                RuleAction::Categorize { categories } => validate_categories(categories)?,
+                _ => {}
+            }
+        }
+        if let Some(wait) = self.wait {
+            if !(1..=MAX_WAIT_DAYS).contains(&wait.days) {
+                return Err(format!(
+                    "Warten kann eine Regel zwischen 1 und {MAX_WAIT_DAYS} Tagen."
+                ));
+            }
+            if self.stop {
+                // Die folgenden Regeln waren da längst an der Reihe.
+                return Err("Eine Regel, die wartet, kann keine anderen aufhalten.".into());
             }
         }
         Ok(())
@@ -221,7 +315,7 @@ impl Definition {
         }
         if !has_positive(&self.when) {
             // Nur Ausnahmen träfen fast jede Mail.
-            return Err("Die Regel braucht mindestens eine Bedingung.".into());
+            return Err("Die Regel braucht mindestens eine Bedingung, die zutreffen muss.".into());
         }
         Ok(())
     }
@@ -233,8 +327,20 @@ impl Definition {
             .find_map(|a| targets.destination(a).err())
     }
 
-    pub fn matches(&self, message: &Message, own_address: &str) -> bool {
-        matches(&self.when, message, own_address)
+    pub fn matches(&self, facts: &Facts) -> Result<bool, Missing> {
+        matches(&self.when, facts)
+    }
+
+    /// Fragt eine Bedingung nach den Kontakten?
+    pub fn asks_for_contacts(&self) -> bool {
+        fn asks(condition: &Condition) -> bool {
+            match condition {
+                Condition::Group { items, .. } => items.iter().any(asks),
+                Condition::Contact { .. } => true,
+                _ => false,
+            }
+        }
+        asks(&self.when)
     }
 
     pub fn moves(&self) -> bool {
@@ -254,6 +360,27 @@ pub fn validate_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn validate_categories(categories: &[String]) -> Result<(), String> {
+    if categories.is_empty() || categories.iter().any(|c| c.trim().is_empty()) {
+        return Err("Bitte einen Namen für die Kategorie angeben.".into());
+    }
+    if categories.len() > MAX_CATEGORIES {
+        return Err(format!(
+            "Eine Regel kann höchstens {MAX_CATEGORIES} Kategorien vergeben."
+        ));
+    }
+    if categories.iter().any(|c| c.chars().count() > MAX_CATEGORY) {
+        return Err(format!(
+            "Eine Kategorie darf höchstens {MAX_CATEGORY} Zeichen lang sein."
+        ));
+    }
+    // Outlook trennt Kategorien damit.
+    if categories.iter().any(|c| c.contains([',', ';'])) {
+        return Err("Eine Kategorie darf kein Komma und kein Semikolon enthalten.".into());
+    }
+    Ok(())
+}
+
 fn check(condition: &Condition, depth: usize, tests: &mut usize) -> Result<(), String> {
     let (matching, values, address) = match condition {
         Condition::Group { items, .. } => {
@@ -269,9 +396,17 @@ fn check(condition: &Condition, depth: usize, tests: &mut usize) -> Result<(), S
             (*matching, values, true)
         }
         Condition::Subject { matching, values } => (*matching, values, false),
+        Condition::Body { matching, values } => {
+            if *matching != TextMatch::Contains {
+                return Err("Im Mailtext lässt sich nur nach „enthält“ suchen.".into());
+            }
+            (*matching, values, false)
+        }
         Condition::Attachments { .. }
         | Condition::Importance { .. }
-        | Condition::Addressed { .. } => {
+        | Condition::Addressed { .. }
+        | Condition::Contact { .. }
+        | Condition::Sender { .. } => {
             *tests += 1;
             return Ok(());
         }
@@ -309,14 +444,62 @@ fn has_positive(condition: &Condition) -> bool {
     }
 }
 
-fn matches(condition: &Condition, message: &Message, own: &str) -> bool {
-    match condition {
+/// Was sich zur Auswertung noch nicht sagen lässt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Missing {
+    /// Der Text dieser Mail ist lokal nicht da.
+    Body,
+    /// Die Kontakte sind noch nie abgeglichen worden.
+    Contacts,
+}
+
+/// Was Bedingungen außer der Mail selbst kennen müssen; gilt für alle Mails.
+#[derive(Debug, Default)]
+pub struct Known {
+    /// Adresse des Kontos.
+    pub own_address: String,
+    /// Adressen aus den Kontakten, klein geschrieben; `None`, solange sie nicht geladen sind.
+    pub contacts: Option<HashSet<String>>,
+    /// Von Hand sortierte Absender, klein geschrieben; `true`: Mensch.
+    pub senders: HashMap<String, bool>,
+}
+
+/// Mailtext, vorbereitet zum Vergleichen.
+#[derive(Debug)]
+pub struct BodyText(String);
+
+impl BodyText {
+    pub fn new(text: &str) -> Self {
+        Self(normalize(&collapse_whitespace(text)))
+    }
+}
+
+/// Eine Mail mit allem, wonach Bedingungen fragen können.
+#[derive(Clone, Copy)]
+pub struct Facts<'a> {
+    pub message: &'a Message,
+    /// `None`, solange er nicht geladen ist.
+    pub body: Option<&'a BodyText>,
+    pub known: &'a Known,
+}
+
+fn matches(condition: &Condition, facts: &Facts) -> Result<bool, Missing> {
+    let Facts { message, known, .. } = *facts;
+    Ok(match condition {
         Condition::Group { mode, items } => {
-            let mut results = items.iter().map(|c| matches(c, message, own));
-            match mode {
-                GroupMode::All => results.all(|r| r),
-                GroupMode::Any => results.any(|r| r),
-                GroupMode::None => !results.any(|r| r),
+            // Dieser Wert eines Eintrags entscheidet die Gruppe allein.
+            let decisive = *mode != GroupMode::All;
+            let mut missing = None;
+            for item in items {
+                match matches(item, facts) {
+                    Ok(result) if result == decisive => return Ok(*mode == GroupMode::Any),
+                    Ok(_) => {}
+                    Err(e) => missing = missing.or(Some(e)),
+                }
+            }
+            match missing {
+                Some(missing) => return Err(missing),
+                None => *mode != GroupMode::Any,
             }
         }
         Condition::From { matching, values } => message
@@ -331,6 +514,12 @@ fn matches(condition: &Condition, message: &Message, own: &str) -> bool {
             *matching,
             values,
         ),
+        Condition::Body { values, .. } => {
+            let BodyText(text) = facts.body.ok_or(Missing::Body)?;
+            values
+                .iter()
+                .any(|v| text.contains(&normalize(&collapse_whitespace(v))))
+        }
         Condition::Attachments { present } => message.has_attachments.unwrap_or(false) == *present,
         Condition::Importance { level } => {
             let actual = match message.importance.as_deref() {
@@ -341,11 +530,12 @@ fn matches(condition: &Condition, message: &Message, own: &str) -> bool {
             actual == *level
         }
         Condition::Addressed { how } => {
+            let own = normalize(&known.own_address);
             let listed = |list: &Option<Vec<Recipient>>| {
                 list.iter()
                     .flatten()
                     .filter_map(|r| r.address.as_deref())
-                    .any(|a| normalize(a) == normalize(own))
+                    .any(|a| normalize(a) == own)
             };
             let actual = if listed(&message.to_recipients) {
                 Addressing::Direct
@@ -356,7 +546,25 @@ fn matches(condition: &Condition, message: &Message, own: &str) -> bool {
             };
             actual == *how
         }
-    }
+        Condition::Contact { known: wanted } => {
+            let contacts = known.contacts.as_ref().ok_or(Missing::Contacts)?;
+            contacts.contains(&sender_address(message)) == *wanted
+        }
+        Condition::Sender { kind } => {
+            let address = sender_address(message);
+            let person = known
+                .senders
+                .get(&address)
+                .copied()
+                .unwrap_or_else(|| looks_like_person(&address));
+            person == (*kind == SenderKind::Person)
+        }
+    })
+}
+
+fn sender_address(message: &Message) -> String {
+    let from = message.from.as_ref();
+    normalize(from.and_then(|f| f.address.as_deref()).unwrap_or_default())
 }
 
 fn recipients(message: &Message) -> impl Iterator<Item = &Recipient> {
@@ -410,13 +618,14 @@ fn needle(value: &str, matching: TextMatch) -> String {
 }
 
 /// Die Vergleiche außerhalb der Ausnahmen, die auf die Mail zutreffen, bei
-/// mehreren Texten nur mit den passenden.
-fn reasons(condition: &Condition, message: &Message, own: &str) -> Vec<Condition> {
-    if !matches(condition, message, own) {
+/// mehreren Texten nur mit den passenden. Was sich ohne Mailtext nicht sagen
+/// lässt, fehlt; entschieden haben dann andere.
+fn reasons(condition: &Condition, facts: &Facts) -> Vec<Condition> {
+    if matches(condition, facts) != Ok(true) {
         return Vec::new();
     }
     let hits = |values: &[String], single: &dyn Fn(Vec<String>) -> Condition| {
-        let hit = |v: &&String| matches(&single(vec![(*v).clone()]), message, own);
+        let hit = |v: &&String| matches(&single(vec![(*v).clone()]), facts) == Ok(true);
         single(values.iter().filter(hit).cloned().collect())
     };
     let reason = match condition {
@@ -425,10 +634,7 @@ fn reasons(condition: &Condition, message: &Message, own: &str) -> Vec<Condition
             ..
         } => return Vec::new(),
         Condition::Group { items, .. } => {
-            return items
-                .iter()
-                .flat_map(|c| reasons(c, message, own))
-                .collect();
+            return items.iter().flat_map(|c| reasons(c, facts)).collect();
         }
         &Condition::From {
             matching,
@@ -442,6 +648,10 @@ fn reasons(condition: &Condition, message: &Message, own: &str) -> Vec<Condition
             matching,
             ref values,
         } => hits(values, &|values| Condition::Subject { matching, values }),
+        &Condition::Body {
+            matching,
+            ref values,
+        } => hits(values, &|values| Condition::Body { matching, values }),
         other => other.clone(),
     };
     vec![reason]
@@ -453,6 +663,7 @@ fn reasons(condition: &Condition, message: &Message, own: &str) -> Vec<Condition
 pub enum Effect {
     Read,
     Flag,
+    Categorize,
     Move,
 }
 
@@ -464,8 +675,14 @@ pub struct Step {
     /// Name zu diesem Zeitpunkt; die Regel kann inzwischen anders heißen oder fehlen.
     pub rule_name: String,
     pub effects: Vec<Effect>,
+    /// Kategorien, die sie vergeben hat.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub categories: Vec<String>,
     /// Bedingungen, die dafür zutrafen.
     pub because: Vec<Condition>,
+    /// So viele Tage nach dem Eintreffen, falls die Regel gewartet hat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waited: Option<u32>,
 }
 
 /// Was mit einer Mail geschehen soll, nachdem alle Regeln sie gesehen haben.
@@ -475,12 +692,26 @@ pub struct Outcome<'a> {
     pub read_by: Option<&'a Rule>,
     /// Erste Regel, die sie kennzeichnet.
     pub flagged_by: Option<&'a Rule>,
+    /// Kategorien, die dazukommen, je mit der ersten Regel, die sie vergibt.
+    pub categorized_by: Vec<(&'a Rule, &'a str)>,
     /// Zielordner; `None`: Die Mail bleibt im Posteingang.
     pub destination: Option<&'a str>,
     /// Regel, die über den Ort entschieden hat, auch wenn ihr Ziel fehlt.
     pub placed_by: Option<&'a Rule>,
     /// Regel, nach der keine weitere mehr galt.
     pub stopped_by: Option<&'a Rule>,
+    /// Aktive Regeln mit Wartezeit, die beim Eintreffen noch nicht dran waren.
+    pub later: Vec<&'a Rule>,
+}
+
+/// Wann ausgewertet wird.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Moment {
+    /// Beim Eintreffen; Regeln mit Wartezeit kommen später.
+    Arrival,
+    /// Irgendwann danach, in Sekunden seit 1970; Regeln mit Wartezeit gelten,
+    /// wenn sie vorbei ist.
+    At(i64),
 }
 
 impl<'a> Outcome<'a> {
@@ -492,40 +723,55 @@ impl<'a> Outcome<'a> {
         if message.flag_status.as_deref() == Some("flagged") {
             self.flagged_by = None;
         }
+        self.categorized_by
+            .retain(|(_, c)| !has_category(message.categories.as_deref(), c));
         self.destination = self.destination.filter(|&d| d != message.folder_id);
         self
     }
 
     /// Ändert sich etwas?
     pub fn changes(&self) -> bool {
-        self.read_by.is_some() || self.flagged_by.is_some() || self.destination.is_some()
+        self.read_by.is_some()
+            || self.flagged_by.is_some()
+            || !self.categorized_by.is_empty()
+            || self.destination.is_some()
     }
 
     /// Welche Regel was tut und warum.
-    pub fn steps(&self, message: &Message, own_address: &str) -> Vec<Step> {
+    pub fn steps(&self, facts: &Facts) -> Vec<Step> {
         let mut steps: Vec<Step> = Vec::new();
-        for (rule, effect) in [
-            (
-                self.placed_by.filter(|_| self.destination.is_some()),
-                Effect::Move,
-            ),
+        let placed_by = self.placed_by.filter(|_| self.destination.is_some());
+        let single = [
+            (placed_by, Effect::Move),
             (self.read_by, Effect::Read),
             (self.flagged_by, Effect::Flag),
-        ] {
-            let Some(rule) = rule else { continue };
+        ];
+        let categories = self
+            .categorized_by
+            .iter()
+            .map(|&(rule, category)| (rule, Effect::Categorize, Some(category)));
+        for (rule, effect, category) in single
+            .into_iter()
+            .filter_map(|(rule, effect)| Some((rule?, effect, None)))
+            .chain(categories)
+        {
             if let Some(step) = steps.iter_mut().find(|s| s.rule_id == rule.id) {
-                step.effects.push(effect);
+                if !step.effects.contains(&effect) {
+                    step.effects.push(effect);
+                }
+                step.categories.extend(category.map(str::to_owned));
                 continue;
             }
+            let definition = rule.definition.as_ref();
             steps.push(Step {
                 rule_id: rule.id.clone(),
                 rule_name: rule.name.clone(),
                 effects: vec![effect],
-                because: rule
-                    .definition
-                    .as_ref()
-                    .map(|d| reasons(&d.when, message, own_address))
+                categories: category.map(str::to_owned).into_iter().collect(),
+                because: definition
+                    .map(|d| reasons(&d.when, facts))
                     .unwrap_or_default(),
+                waited: definition.and_then(|d| d.wait).map(|w| w.days),
             });
         }
         steps
@@ -536,16 +782,24 @@ impl<'a> Outcome<'a> {
 /// zählen nicht.
 pub fn evaluate<'a>(
     rules: &'a [Rule],
-    message: &Message,
-    own_address: &str,
+    facts: &Facts,
     targets: &'a Targets,
-) -> Outcome<'a> {
+    moment: Moment,
+) -> Result<Outcome<'a>, Missing> {
     let mut outcome = Outcome::default();
     for rule in rules.iter().filter(|r| r.enabled) {
         let Some(definition) = &rule.definition else {
             continue;
         };
-        if !definition.matches(message, own_address) {
+        match (definition.wait, moment) {
+            (Some(_), Moment::Arrival) => {
+                outcome.later.push(rule);
+                continue;
+            }
+            (Some(wait), Moment::At(now)) if !wait.is_over(facts.message, now) => continue,
+            _ => {}
+        }
+        if !definition.matches(facts)? {
             continue;
         }
         let halted = definition.problem(targets).is_some();
@@ -560,13 +814,24 @@ pub fn evaluate<'a>(
             let wants = |action| definition.actions.contains(&action).then_some(rule);
             outcome.read_by = outcome.read_by.or(wants(RuleAction::MarkRead));
             outcome.flagged_by = outcome.flagged_by.or(wants(RuleAction::Flag));
+            for action in &definition.actions {
+                let RuleAction::Categorize { categories } = action else {
+                    continue;
+                };
+                for category in categories {
+                    let known = outcome.categorized_by.iter().map(|&(_, c)| c);
+                    if !known.into_iter().any(|c| same_category(c, category)) {
+                        outcome.categorized_by.push((rule, category));
+                    }
+                }
+            }
         }
         if definition.stop {
             outcome.stopped_by = Some(rule);
             break;
         }
     }
-    outcome
+    Ok(outcome)
 }
 
 #[cfg(test)]
@@ -593,6 +858,34 @@ mod tests {
             has_attachments: Some(true),
             ..Message::default()
         }
+    }
+
+    fn known(own: &str) -> Known {
+        Known {
+            own_address: own.into(),
+            ..Known::default()
+        }
+    }
+
+    /// Wertet beim Eintreffen aus; keine dieser Regeln braucht den Text.
+    fn arrive<'a>(rules: &'a [Rule], message: &Message, targets: &'a Targets) -> Outcome<'a> {
+        let known = known(ME);
+        let facts = Facts {
+            message,
+            body: None,
+            known: &known,
+        };
+        evaluate(rules, &facts, targets, Moment::Arrival).unwrap()
+    }
+
+    fn holds(condition: &Condition, message: &Message, own: &str) -> bool {
+        let known = known(own);
+        let facts = Facts {
+            message,
+            body: None,
+            known: &known,
+        };
+        matches(condition, &facts).unwrap()
     }
 
     fn values(v: &[&str]) -> Vec<String> {
@@ -623,6 +916,7 @@ mod tests {
             when,
             actions,
             stop: false,
+            wait: None,
         }
     }
 
@@ -654,7 +948,7 @@ mod tests {
 
     #[track_caller]
     fn check_match(condition: Condition, expected: bool) {
-        assert_eq!(matches(&condition, &mail(), ME), expected, "{condition:?}");
+        assert_eq!(holds(&condition, &mail(), ME), expected, "{condition:?}");
     }
 
     #[test]
@@ -709,7 +1003,7 @@ mod tests {
         let high = Condition::Importance {
             level: Importance::High,
         };
-        assert!(matches(&high, &urgent, ME));
+        assert!(holds(&high, &urgent, ME));
     }
 
     #[test]
@@ -717,7 +1011,7 @@ mod tests {
         let how = |own: &str| {
             [Addressing::Direct, Addressing::Copy, Addressing::Unlisted]
                 .into_iter()
-                .filter(|&how| matches(&Condition::Addressed { how }, &mail(), own))
+                .filter(|&how| holds(&Condition::Addressed { how }, &mail(), own))
                 .collect::<Vec<_>>()
         };
         assert_eq!(how(ME), [Addressing::Direct]);
@@ -761,7 +1055,7 @@ mod tests {
             ),
         ];
         let targets = targets();
-        let outcome = evaluate(&rules, &mail(), ME, &targets);
+        let outcome = arrive(&rules, &mail(), &targets);
         assert_eq!(outcome.destination, Some("bills"));
         assert_eq!(outcome.placed_by.map(|r| r.id.as_str()), Some("bills"));
         assert_eq!(outcome.flagged_by.map(|r| r.id.as_str()), Some("trash"));
@@ -798,9 +1092,15 @@ mod tests {
             is_read: Some(false),
             ..mail()
         };
-        let steps = evaluate(&rules, &unread, ME, &targets)
+        let known = known(ME);
+        let facts = |message| Facts {
+            message,
+            body: None,
+            known: &known,
+        };
+        let steps = arrive(&rules, &unread, &targets)
             .effective(&unread)
-            .steps(&unread, ME);
+            .steps(&facts(&unread));
         assert_eq!(
             steps,
             [
@@ -808,12 +1108,16 @@ mod tests {
                     rule_id: "bills".into(),
                     rule_name: "bills".into(),
                     effects: vec![Effect::Move, Effect::Read],
+                    categories: vec![],
+                    waited: None,
                     because: vec![from(TextMatch::Contains, &["buchhaltung"])],
                 },
                 Step {
                     rule_id: "flag".into(),
                     rule_name: "flag".into(),
                     effects: vec![Effect::Flag],
+                    categories: vec![],
+                    waited: None,
                     because: vec![subject("rechnung")],
                 },
             ]
@@ -826,9 +1130,9 @@ mod tests {
             flag_status: Some("flagged".into()),
             ..mail()
         };
-        let outcome = evaluate(&rules, &settled, ME, &targets).effective(&settled);
+        let outcome = arrive(&rules, &settled, &targets).effective(&settled);
         assert!(!outcome.changes());
-        assert!(outcome.steps(&settled, ME).is_empty());
+        assert!(outcome.steps(&facts(&settled)).is_empty());
     }
 
     #[test]
@@ -841,12 +1145,9 @@ mod tests {
         );
         let mut rules = [rule("keep", keep), trash];
         let targets = targets();
-        assert_eq!(evaluate(&rules, &mail(), ME, &targets).destination, None);
+        assert_eq!(arrive(&rules, &mail(), &targets).destination, None);
         rules[0].enabled = false;
-        assert_eq!(
-            evaluate(&rules, &mail(), ME, &targets).destination,
-            Some("trash")
-        );
+        assert_eq!(arrive(&rules, &mail(), &targets).destination, Some("trash"));
     }
 
     #[test]
@@ -865,12 +1166,210 @@ mod tests {
             ),
         ];
         let targets = targets();
-        let outcome = evaluate(&rules, &mail(), ME, &targets);
+        let outcome = arrive(&rules, &mail(), &targets);
         assert_eq!(outcome.destination, None);
         assert_eq!(
             outcome.read_by, None,
             "eine angehaltene Regel tut gar nichts"
         );
+    }
+
+    fn categorize(categories: &[&str]) -> RuleAction {
+        RuleAction::Categorize {
+            categories: values(categories),
+        }
+    }
+
+    fn waiting(days: u32, only_read: bool, actions: Vec<RuleAction>) -> Definition {
+        Definition {
+            wait: Some(Wait { days, only_read }),
+            ..definition(subject("rechnung"), actions)
+        }
+    }
+
+    #[test]
+    fn body_is_only_missing_where_it_decides() {
+        let body = |v: &str| Condition::Body {
+            matching: TextMatch::Contains,
+            values: values(&[v]),
+        };
+        let known = known(ME);
+        let mail = mail();
+        let ask = |condition: &Condition, body: Option<&BodyText>| {
+            matches(
+                condition,
+                &Facts {
+                    message: &mail,
+                    body,
+                    known: &known,
+                },
+            )
+        };
+        use GroupMode::{All, Any, None as Nothing};
+        let (yes, no) = (|| subject("rechnung"), || subject("angebot"));
+        for (condition, expected) in [
+            (body("frist"), Err(Missing::Body)),
+            (group(All, vec![body("frist"), yes()]), Err(Missing::Body)),
+            (group(All, vec![body("frist"), no()]), Ok(false)),
+            (group(Any, vec![body("frist"), yes()]), Ok(true)),
+            (group(Any, vec![body("frist"), no()]), Err(Missing::Body)),
+            (group(Nothing, vec![body("frist"), yes()]), Ok(false)),
+            (
+                group(Nothing, vec![body("frist"), no()]),
+                Err(Missing::Body),
+            ),
+        ] {
+            assert_eq!(ask(&condition, None), expected, "{condition:?}");
+        }
+        // Umbrüche und Großschreibung zählen nicht.
+        let text = BodyText::new("Bitte bis zur\n  Zahlungsfrist überweisen");
+        assert_eq!(ask(&body("ZUR zahlungsfrist"), Some(&text)), Ok(true));
+        assert_eq!(ask(&body("mahnung"), Some(&text)), Ok(false));
+    }
+
+    #[test]
+    fn contacts_and_senders_come_from_outside_the_mail() {
+        let mail = mail();
+        let holds = |condition: &Condition, known: &Known| {
+            matches(
+                condition,
+                &Facts {
+                    message: &mail,
+                    body: None,
+                    known,
+                },
+            )
+        };
+        let contact = |known| Condition::Contact { known };
+        let sender = |kind| Condition::Sender { kind };
+        let mut known = known(ME);
+        assert_eq!(holds(&contact(true), &known), Err(Missing::Contacts));
+        assert_eq!(holds(&contact(false), &known), Err(Missing::Contacts));
+        known.contacts = Some(HashSet::new());
+        assert_eq!(holds(&contact(false), &known), Ok(true));
+        known.contacts = Some(["rechnung@mail.firma.example".to_owned()].into());
+        assert_eq!(holds(&contact(true), &known), Ok(true));
+
+        assert_eq!(holds(&sender(SenderKind::Automatic), &known), Ok(true));
+        // Von Hand umsortiert gilt mehr als die Adresse.
+        known
+            .senders
+            .insert("rechnung@mail.firma.example".into(), true);
+        assert_eq!(holds(&sender(SenderKind::Automatic), &known), Ok(false));
+        assert_eq!(holds(&sender(SenderKind::Person), &known), Ok(true));
+    }
+
+    #[test]
+    fn categories_add_up_and_name_their_rule() {
+        let rules = [
+            rule(
+                "a",
+                definition(subject("rechnung"), vec![categorize(&["Geld", "Steuer"])]),
+            ),
+            rule(
+                "b",
+                definition(
+                    subject("dezember"),
+                    vec![categorize(&["geld", "Winter"]), RuleAction::Flag],
+                ),
+            ),
+        ];
+        let mail = Message {
+            categories: Some(values(&["STEUER"])),
+            ..mail()
+        };
+        let known = known(ME);
+        let targets = targets();
+        let steps = arrive(&rules, &mail, &targets)
+            .effective(&mail)
+            .steps(&Facts {
+                message: &mail,
+                body: None,
+                known: &known,
+            });
+        let told: Vec<_> = steps
+            .iter()
+            .map(|s| {
+                let categories: Vec<&str> = s.categories.iter().map(String::as_str).collect();
+                (s.rule_id.as_str(), s.effects.clone(), categories)
+            })
+            .collect();
+        assert_eq!(
+            told,
+            [
+                ("b", vec![Effect::Flag, Effect::Categorize], vec!["Winter"]),
+                ("a", vec![Effect::Categorize], vec!["Geld"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn waiting_rules_apply_only_once_the_time_is_over() {
+        let rules = [
+            rule("later", waiting(7, true, vec![RuleAction::Trash])),
+            rule(
+                "now",
+                definition(subject("rechnung"), vec![RuleAction::Flag]),
+            ),
+        ];
+        let targets = targets();
+        let known = known(ME);
+        let received = civil::parse_utc("2026-12-01T08:00:00Z").unwrap();
+        let read = Message {
+            received_at: Some("2026-12-01T08:00:00Z".into()),
+            is_read: Some(true),
+            ..mail()
+        };
+        let arrival = arrive(&rules, &read, &targets);
+        assert_eq!(arrival.destination, None);
+        assert_eq!(arrival.later, [&rules[0]]);
+        assert!(arrival.flagged_by.is_some());
+
+        let destination = |message: &Message, now| {
+            let facts = Facts {
+                message,
+                body: None,
+                known: &known,
+            };
+            evaluate(&rules, &facts, &targets, Moment::At(now))
+                .unwrap()
+                .destination
+                .map(str::to_owned)
+        };
+        let week = 7 * 86_400;
+        assert_eq!(destination(&read, received + week - 1), None);
+        let trash = Some("trash".to_owned());
+        assert_eq!(destination(&read, received + week), trash);
+        for keeps in [
+            Message {
+                is_read: Some(false),
+                ..read.clone()
+            },
+            Message {
+                flag_status: Some("flagged".into()),
+                ..read.clone()
+            },
+            Message {
+                received_at: None,
+                ..read.clone()
+            },
+        ] {
+            assert_eq!(destination(&keeps, received + 2 * week), None);
+        }
+    }
+
+    #[test]
+    fn a_stopping_rule_also_keeps_later_ones_from_waiting() {
+        let mut stop = definition(subject("rechnung"), vec![]);
+        stop.stop = true;
+        let mut rules = [
+            rule("stop", stop),
+            rule("later", waiting(7, false, vec![RuleAction::Trash])),
+        ];
+        let targets = targets();
+        assert!(arrive(&rules, &mail(), &targets).later.is_empty());
+        rules.reverse();
+        assert_eq!(arrive(&rules, &mail(), &targets).later.len(), 1);
     }
 
     #[test]
@@ -910,9 +1409,28 @@ mod tests {
             definition(ok(), vec![to_folder("weg")]),
             definition(ok(), vec![to_folder("inbox")]),
             definition(ok(), vec![RuleAction::Archive]),
+            definition(ok(), vec![categorize(&[])]),
+            definition(ok(), vec![categorize(&["Reise", " "])]),
+            definition(ok(), vec![categorize(&["Reise, Hotel"])]),
+            definition(
+                Condition::Body {
+                    matching: TextMatch::Equals,
+                    values: values(&["x"]),
+                },
+                read(),
+            ),
+            waiting(0, false, read()),
+            waiting(MAX_WAIT_DAYS + 1, false, read()),
+            Definition {
+                stop: true,
+                ..waiting(7, false, read())
+            },
         ] {
             assert!(bad.validate(&targets()).is_err(), "{bad:?}");
         }
+        assert!(waiting(7, true, read()).validate(&targets()).is_ok());
+        let categories = definition(ok(), vec![categorize(&["Reise"])]);
+        assert!(categories.validate(&targets()).is_ok());
         assert!(validate_name(" ").is_err());
         assert!(validate_name(&"x".repeat(MAX_NAME + 1)).is_err());
         assert!(validate_name("Rechnungen").is_ok());
@@ -932,6 +1450,16 @@ mod tests {
             "actions":[{"action":"markRead"},{"action":"flag"},{"action":"move","folderId":"f"}],
             "stop":true}"#;
         let parsed = Definition::parse(json).expect("lesbar");
+        assert_eq!(parsed.wait, None);
+        let newer = r#"{"version":1,"when":{"type":"group","mode":"all","items":[
+            {"type":"body","matching":"contains","values":["abmelden"]},
+            {"type":"contact","known":false},
+            {"type":"sender","kind":"automatic"}]},
+            "actions":[{"action":"categorize","categories":["Reise"]},{"action":"archive"}],
+            "stop":false,"wait":{"days":7,"onlyRead":true}}"#;
+        let newer = Definition::parse(newer).expect("lesbar");
+        let again = serde_json::to_string(&newer).unwrap();
+        assert_eq!(Definition::parse(&again), Some(newer));
         let again = serde_json::to_string(&parsed).unwrap();
         assert_eq!(Definition::parse(&again), Some(parsed));
         assert_eq!(

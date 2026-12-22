@@ -14,6 +14,8 @@ export function describeMailChange(change: MailChange): string {
       return "Kennzeichnen";
     case "unflag":
       return "Kennzeichnung entfernen";
+    case "categorize":
+      return "Kategorien ändern";
     case "delete":
       return "Endgültig löschen";
     case "move":

@@ -683,6 +683,40 @@ pub async fn set_message_flag(
     Ok(())
 }
 
+/// Ersetzt die Kategorien einer Mail lokal.
+pub async fn set_message_categories(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message_id: &str,
+    categories: &[String],
+) -> sqlx::Result<()> {
+    sqlx::query("UPDATE message SET categories = ? WHERE account_id = ? AND id = ?")
+        .bind(serde_json::json!(categories).to_string())
+        .bind(account_id)
+        .bind(message_id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// Kategorien, die im lokalen Stand der Mails und Kontakte vorkommen, häufigste zuerst.
+pub async fn used_categories(db: &Db, account_id: &str, limit: i64) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar(
+        "SELECT c.value FROM (
+             SELECT categories FROM message
+             WHERE account_id = ?1 AND categories IS NOT NULL AND categories NOT IN ('', '[]')
+             UNION ALL
+             SELECT categories FROM contact
+             WHERE account_id = ?1 AND categories IS NOT NULL AND categories NOT IN ('', '[]')
+         ) t, json_each(t.categories) c
+         GROUP BY lower(c.value) ORDER BY COUNT(*) DESC, c.value LIMIT ?2",
+    )
+    .bind(account_id)
+    .bind(limit)
+    .fetch_all(db)
+    .await
+}
+
 /// Legt eine Mail lokal in einen anderen Ordner.
 pub async fn set_message_folder(
     conn: &mut SqliteConnection,
@@ -715,7 +749,7 @@ pub async fn remove_message_locally(
 /// Speichert eine Mail vom Anbieter (Abgleich, Suche, Antwort auf eine
 /// Änderung), ohne eigene Änderungen zu überschreiben, die noch ausstehen:
 /// Wird sie verschoben oder gelöscht, bleibt sie unverändert; sonst behalten
-/// „gelesen“ und Kennzeichnung ihren lokalen Wert, wenn sich dort etwas ändert.
+/// „gelesen“, Kennzeichnung und Kategorien ihren lokalen Wert, wenn sich dort etwas ändert.
 pub async fn upsert_synced_message(
     conn: &mut SqliteConnection,
     account_id: &str,
@@ -731,6 +765,9 @@ pub async fn upsert_synced_message(
     }
     if pending.contains("flag") {
         message.flag_status = None;
+    }
+    if pending.contains("categories") {
+        message.categories = None;
     }
     upsert_message(conn, account_id, &message).await
 }
@@ -921,6 +958,23 @@ pub async fn message_body(
             content,
         }),
     )
+}
+
+/// Reiner Text einer Mail, falls er lokal da ist, für die Mail-Regeln.
+pub async fn plain_body(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message_id: &str,
+) -> sqlx::Result<Option<String>> {
+    let text: Option<Option<String>> = sqlx::query_scalar(
+        "SELECT search_text FROM message_body WHERE account_id = ? AND message_id = ?",
+    )
+    .bind(account_id)
+    .bind(message_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    // Fehlt nur der Suchtext, ergänzt ihn `backfill_search_text` gleich nach dem Start.
+    Ok(text.flatten())
 }
 
 /// Speichert den Text einer Mail. Gibt es die Mail lokal nicht (mehr), wird

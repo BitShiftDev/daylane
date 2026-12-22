@@ -10,6 +10,38 @@ use sqlx::{Row, SqliteConnection};
 use super::{Db, from_json, to_json};
 use crate::model::{Contact, ContactFolder, PostalAddress};
 
+/// Alle Mailadressen aus den Kontakten, klein geschrieben; `None`, solange der
+/// Standardordner noch nie vollständig abgeglichen wurde.
+pub async fn contact_addresses(db: &Db, account_id: &str) -> sqlx::Result<Option<HashSet<String>>> {
+    let synced: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1 FROM contact_folder f
+             JOIN sync_state s ON s.account_id = f.account_id AND s.resource = 'contacts:' || f.id
+             WHERE f.account_id = ? AND f.is_default = 1)",
+    )
+    .bind(account_id)
+    .fetch_one(db)
+    .await?;
+    if !synced {
+        return Ok(None);
+    }
+    let addresses: Vec<String> = sqlx::query_scalar(
+        "SELECT json_extract(e.value, '$.address')
+         FROM contact c, json_each(COALESCE(NULLIF(c.email_addresses, ''), '[]')) e
+         WHERE c.account_id = ? AND json_extract(e.value, '$.address') IS NOT NULL",
+    )
+    .bind(account_id)
+    .fetch_all(db)
+    .await?;
+    Ok(Some(
+        addresses
+            .iter()
+            .map(|a| a.trim().to_lowercase())
+            .filter(|a| !a.is_empty())
+            .collect(),
+    ))
+}
+
 /// Sync-Stand der Kontakte eines Ordners.
 pub fn contacts_resource(folder_id: &str) -> String {
     format!("contacts:{folder_id}")

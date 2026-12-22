@@ -8,11 +8,15 @@ use tauri::State;
 use super::{AppState, CommandError, CommandResult, ErrorKind, INBOX, MessageSummary};
 use crate::auth;
 use crate::db;
-use crate::rules::{Definition, Rule, evaluate, validate_name};
-use crate::sync::rules::rule_targets;
+use crate::rules::{Definition, Missing, Moment, Rule, evaluate, validate_name};
+use crate::sync::rules::{load_known, rule_targets, with_local_body};
 
 /// So viele Treffer zeigt die Vorschau einzeln; gezählt werden alle.
 const PREVIEW_LIMIT: usize = 50;
+/// So viele Kategorien schlägt der Editor höchstens vor.
+const CATEGORY_LIMIT: i64 = 200;
+/// Warum eine Regel ruht, die nach Kontakten fragt.
+pub(super) const NO_CONTACTS: &str = "Daylane hat deine Kontakte noch nicht geladen.";
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,6 +45,8 @@ pub struct RulePreview {
     /// Mails im Posteingang, die geprüft wurden.
     checked: usize,
     matched: usize,
+    /// Mails, bei denen der Text entscheidet, der noch nicht geladen ist.
+    without_text: usize,
     /// Die neuesten Treffer.
     hits: Vec<RuleHit>,
 }
@@ -59,12 +65,17 @@ pub async fn mail_rules(state: State<'_, AppState>) -> CommandResult<Vec<MailRul
     let session = state.session().await?;
     let account_id = session.account_id();
     let targets = rule_targets(&state.db, account_id).await?;
+    let contacts_ready = db::contact_addresses(&state.db, account_id)
+        .await?
+        .is_some();
     Ok(db::mail_rules(&state.db, account_id)
         .await?
         .into_iter()
         .map(|rule| {
             let problem = match &rule.definition {
-                Some(definition) => definition.problem(&targets),
+                Some(definition) => definition.problem(&targets).or_else(|| {
+                    (!contacts_ready && definition.asks_for_contacts()).then_some(NO_CONTACTS)
+                }),
                 None => Some("Diese Regel stammt aus einer neueren Version von Daylane."),
             };
             MailRule {
@@ -162,20 +173,41 @@ pub async fn preview_mail_rule(
     let rules = db::mail_rules(&state.db, account_id).await?;
     let before = rules_before(&rules, id.as_deref());
 
+    let known = load_known(&state.db, account_id, &own_address).await?;
+    if known.contacts.is_none() && definition.asks_for_contacts() {
+        return Err(invalid(NO_CONTACTS.into()));
+    }
+
     let checked = messages.len();
     let mut matched = 0;
+    let mut without_text = 0;
+    let mut conn = state.db.acquire().await?;
     let mut hits = Vec::new();
     for message in messages {
-        if !definition.matches(&message, &own_address) {
-            continue;
+        let applies = with_local_body(&mut conn, account_id, &message, &known, |facts| {
+            definition.matches(facts)
+        })
+        .await?;
+        match applies {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(Missing::Body | Missing::Contacts) => {
+                without_text += 1;
+                continue;
+            }
         }
         matched += 1;
         if hits.len() < PREVIEW_LIMIT {
-            let earlier = evaluate(before, &message, &own_address, &targets);
-            let preempted_by = earlier
-                .stopped_by
-                .or(earlier.placed_by.filter(|_| definition.moves()))
-                .map(|r| r.name.clone());
+            let earlier = with_local_body(&mut conn, account_id, &message, &known, |facts| {
+                evaluate(before, facts, &targets, Moment::Arrival)
+            })
+            .await?;
+            let preempted_by = earlier.ok().and_then(|earlier| {
+                earlier
+                    .stopped_by
+                    .or(earlier.placed_by.filter(|_| definition.moves()))
+                    .map(|r| r.name.clone())
+            });
             hits.push(RuleHit {
                 message: message.into(),
                 preempted_by,
@@ -185,8 +217,16 @@ pub async fn preview_mail_rule(
     Ok(RulePreview {
         checked,
         matched,
+        without_text,
         hits,
     })
+}
+
+/// Kategorien, die in Mails und Kontakten schon vorkommen, häufigste zuerst.
+#[tauri::command]
+pub async fn used_categories(state: State<'_, AppState>) -> CommandResult<Vec<String>> {
+    let session = state.session().await?;
+    Ok(db::used_categories(&state.db, session.account_id(), CATEGORY_LIMIT).await?)
 }
 
 fn rules_before<'a>(rules: &'a [Rule], id: Option<&str>) -> &'a [Rule] {

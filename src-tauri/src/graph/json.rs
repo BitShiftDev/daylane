@@ -175,6 +175,9 @@ pub fn message_flags_payload(flags: &MessageFlags) -> serde_json::Value {
         let status = if flagged { "flagged" } else { "notFlagged" };
         payload.insert("flag".into(), serde_json::json!({ "flagStatus": status }));
     }
+    if let Some(categories) = &flags.categories {
+        payload.insert("categories".into(), serde_json::json!(categories));
+    }
     payload.into()
 }
 
