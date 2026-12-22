@@ -12,6 +12,9 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 - Zeitspur im Kalender der neuen Oberfläche: Der Tag liegt waagerecht über die
   ganze Breite, die Woche stapelt sieben Spuren; mit Jetzt-Linie, ganztägigen
   und gleichzeitigen Terminen, Anlegen durch Aufziehen
+- „Angekommen“ in der neuen Oberfläche: unerledigte Mails, getrennt nach
+  Menschen und automatischen Absendern, unter dem heutigen Tag; mit
+  „Erledigt“, „Rückgängig“, Mehrfachauswahl und „Senden und erledigen“
 - Tastenkürzel nach Outlook im Web (mit Strg-Varianten aus Outlook für
   Windows) für Mail, Kalender, Kontakte und den Wechsel der Bereiche;
   Übersicht mit `?` oder über das Tastatur-Symbol in der Leiste

@@ -3,6 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 
 import type { AuthStatus } from "../features/account/account-api";
 import type { ContactInput } from "../features/contacts/contacts-api";
+import type { ArrivedState } from "../features/lane/arrived-api";
 import type { Settings } from "../features/settings/settings-api";
 import type {
   CalendarSyncSummary,
@@ -72,6 +73,11 @@ export class DemoBackend {
   private readonly outbox: (OutboxItem & { mail: OutgoingMail; attachments: number })[] = [];
   private readonly drafts = new Map<string, DemoDraft>();
   private nextId = 1;
+  private readonly arrived: ArrivedState = {
+    since: new Date(Date.now() - 7 * 86_400_000).toISOString(),
+    doneFolderId: null,
+    senders: [],
+  };
   private readonly calendar: DemoCalendarBackend;
   private readonly actions: DemoMailActions;
   private readonly contacts: DemoContacts;
@@ -200,6 +206,17 @@ export class DemoBackend {
         return this.actions.retry(args["id"] as string);
       case "discard_mail_change":
         return this.actions.discard(args["id"] as string);
+      case "arrived_state":
+        return this.arrived;
+      case "set_sender_group":
+        this.arrived.senders = [
+          ...this.arrived.senders.filter((s) => s.address !== args["address"]),
+          { address: args["address"] as string, isPerson: args["isPerson"] as boolean },
+        ];
+        return null;
+      case "set_done_folder":
+        this.arrived.doneFolderId = args["folderId"] as string;
+        return null;
       case "sync_contacts":
         return this.contacts.sync();
       case "contact_folders":

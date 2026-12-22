@@ -12,12 +12,9 @@ import { Icon } from "../../shared/icons/icon";
 import { StepFocus } from "../../shared/step-focus";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
-import { folderRows } from "./folder-tree";
+import { moveTargets } from "./folder-tree";
 import { FolderSummary, MailAction } from "./mail-api";
 import { MailListEntry } from "./mail-store";
-
-/** In diese Ordner verschiebt man keine empfangenen Mails. */
-const NO_TARGET_ROLES = new Set(["drafts", "outbox"]);
 
 /** `title` und `aria-keyshortcuts` eines Knopfs, der auch ein Kürzel hat. */
 function hint(label: string, id: ShortcutId) {
@@ -174,13 +171,7 @@ export class MailToolbar {
   /** Zielordner als Baum, eingerückt nach Tiefe; ohne den Ordner, in dem alle Zeilen stehen. */
   protected readonly targets = computed(() => {
     const ids = this.folderIds();
-    const own = ids.size === 1 ? [...ids][0] : null;
-    return folderRows(this.folders(), new Set())
-      .filter(
-        (r) =>
-          r.folder.id !== own && !(r.folder.role && NO_TARGET_ROLES.has(r.folder.role)),
-      )
-      .map((r) => ({ id: r.folder.id, label: "  ".repeat(r.depth) + r.folder.name }));
+    return moveTargets(this.folders(), ids.size === 1 ? [...ids][0] : null);
   });
 
   protected readonly confirmText = computed(() => {

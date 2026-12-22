@@ -56,6 +56,17 @@ export class ComposeStore {
     this.draftState.set(draftFor(kind, source, detail, this.session.account()?.email ?? null));
   }
 
+  /** Wie `openFor`, lädt aber die Empfänger; offline ohne gespeicherten Text geht es ohne sie. */
+  async openForMessage(kind: Exclude<ComposeKind, "new">, source: MessageSummary): Promise<void> {
+    let detail: MessageDetail | null = null;
+    try {
+      detail = await this.api.messageDetail(source.id);
+    } catch {
+      // Dann antwortet man nur dem Absender.
+    }
+    this.openFor(kind, source, detail);
+  }
+
   /** Öffnet einen lokalen Entwurf zum Weiterbearbeiten. */
   openDraft(outboxId: string): Promise<void> {
     return this.load(() => this.api.openDraft(outboxId));

@@ -682,6 +682,7 @@ pub async fn message_detail(
     })
 }
 
+mod arrived;
 mod attachments;
 mod calendar;
 mod contacts;
@@ -692,6 +693,7 @@ mod recipients;
 mod search;
 mod settings;
 
+pub use arrived::*;
 pub use attachments::*;
 pub use calendar::*;
 pub use contacts::*;

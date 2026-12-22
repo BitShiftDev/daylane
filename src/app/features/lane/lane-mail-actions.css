@@ -1,0 +1,86 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+/* Als Leiste zur Auswahl. */
+:host(.row) {
+  flex-flow: row wrap;
+  align-items: center;
+}
+
+button,
+label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.75rem;
+  padding: 0 0.9rem;
+  border-radius: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+button:not(.primary),
+label {
+  border: 1px solid transparent;
+  background: var(--bg);
+}
+
+button:not(.primary):hover,
+label:hover {
+  border-color: var(--accent);
+}
+
+button[aria-pressed="true"] dl-icon {
+  color: var(--now);
+}
+
+label:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+select {
+  flex: 1;
+  min-width: 0;
+  max-width: 14rem;
+  height: 2.6rem;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+option {
+  background: var(--bg);
+  color: var(--text);
+}
+
+:host(:not(.row)) .group {
+  margin-top: 0.5rem;
+  background: none;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+:host(.row) label {
+  max-width: 12rem;
+}
+
+@media (max-width: 1240px) {
+  :host(.row) button,
+  :host(.row) label {
+    gap: 0.4rem;
+    padding: 0 0.7rem;
+  }
+}
+
+@media (max-width: 1000px) {
+  :host(.row) button dl-icon,
+  :host(.row) label dl-icon {
+    display: none;
+  }
+}

@@ -1,0 +1,250 @@
+@defer {
+  <app-lane-today />
+} @placeholder {
+  <div class="today-loading"></div>
+}
+
+<header class="bar">
+  @if (mail.selectedKey()) {
+    <button
+      type="button"
+      class="back"
+      [title]="hints.back.title"
+      [attr.aria-keyshortcuts]="hints.back.keys"
+      (click)="store.close()"
+    >
+      <dl-icon name="chevron-left" [size]="18" />
+      Zurück
+    </button>
+  } @else {
+    <h2 #title tabindex="-1">Angekommen</h2>
+  }
+  <button
+    type="button"
+    class="quiet"
+    [title]="hints.search.title"
+    [attr.aria-keyshortcuts]="hints.search.keys"
+    (click)="foldersOpened.emit(false)"
+  >
+    <dl-icon name="search" [size]="18" />
+    Ordner und Suche
+  </button>
+  <button
+    type="button"
+    class="quiet symbol"
+    [title]="hints.sync.title"
+    [attr.aria-keyshortcuts]="hints.sync.keys"
+    [disabled]="mail.syncing()"
+    (click)="mail.syncAll()"
+  >
+    <dl-icon name="refresh" [size]="20" [label]="mail.syncing() ? 'Wird abgerufen …' : 'Abrufen'" />
+  </button>
+  <button
+    type="button"
+    class="primary"
+    [title]="hints.new.title"
+    [attr.aria-keyshortcuts]="hints.new.keys"
+    [disabled]="compose.draft() !== null"
+    (click)="compose.openNew()"
+  >
+    Neue Mail
+  </button>
+</header>
+
+<div class="notices">
+  <app-mail-notices />
+  @if (store.error(); as error) {
+    <div class="notice error" role="alert">
+      <p>{{ describeError(error) }}</p>
+      <button type="button" class="quiet" (click)="store.dismissError()">
+        <dl-icon name="close" [size]="16" label="Meldung schließen" />
+      </button>
+    </div>
+  }
+  @if (outbox.error(); as error) {
+    <div class="notice error" role="alert"><p>{{ describeError(error) }}</p></div>
+  }
+  @if (stuckOutbox().length > 0) {
+    <app-outbox-panel
+      [items]="stuckOutbox()"
+      (retried)="outbox.retry($event)"
+      (discarded)="outbox.discard($event)"
+    />
+  }
+  @if (actions.failedChanges().length > 0 || actions.deferredChanges() > 0) {
+    <app-mail-changes-panel
+      [failed]="actions.failedChanges()"
+      [deferred]="actions.deferredChanges()"
+      (retried)="actions.retry($event)"
+      (discarded)="actions.discard($event)"
+    />
+  }
+</div>
+
+@for (draft of fullDrafts(); track draft.id) {
+  <div class="form">
+    <app-compose-form [draft]="draft" (closed)="compose.close()" />
+  </div>
+} @empty {
+  @if (mail.selectedKey()) {
+    <div class="sheet">
+      <article #reader tabindex="-1" aria-label="Geöffnete Mail">
+        @if (mail.threadProblem(); as problem) {
+          <p role="alert">{{ problem }}</p>
+          <button type="button" (click)="mail.thread.reload()">Erneut versuchen</button>
+        } @else if (mail.threadMessages(); as messages) {
+          <app-conversation-view
+            [messages]="messages"
+            [folderId]="mail.threadFolderId()"
+            [folders]="folderList()"
+            (linkOpened)="mail.openLink($event)"
+            (composed)="compose.openFor($event.kind, $event.message, $event.detail)"
+          />
+        } @else if (mail.listEntries() && !mail.selectedEntry()) {
+          <p>Diese Mail liegt nicht mehr im Posteingang.</p>
+        }
+        @for (draft of inlineDrafts(); track draft.id) {
+          <div class="reply">
+            <app-compose-form
+              [draft]="draft"
+              [offerDone]="draft.kind !== 'forward'"
+              (sent)="replySent($event.done)"
+              (closed)="compose.close()"
+            />
+          </div>
+        }
+      </article>
+      @if (opened().length > 0) {
+        <aside aria-label="Aktionen zur geöffneten Mail">
+          <app-lane-mail-actions
+            [entries]="opened()"
+            [folders]="folderList()"
+            [person]="isPersons(opened())"
+            (done)="store.done(opened())"
+            (acted)="store.apply(opened(), $event)"
+            (regrouped)="store.regroup(opened(), $event)"
+          />
+        </aside>
+      }
+    </div>
+  } @else if (store.entries(); as entries) {
+    @if (entries.length > 0) {
+      @let groups = store.groups();
+      <div class="groups">
+        <section aria-labelledby="arrived-people">
+          <h3 id="arrived-people">Von Menschen <span>{{ groups.people.all.length }}</span></h3>
+          <app-arrived-group
+            labelledBy="arrived-people"
+            [entries]="groups.people.shown"
+            [checked]="store.checked()"
+            [activeKey]="store.activeKey()"
+            (opened)="store.open($event)"
+            (toggled)="store.toggle($event)"
+            (extended)="store.extendTo($event)"
+            (focused)="store.setActive($event)"
+            (done)="store.done(find($event))"
+            (regrouped)="store.regroup(find($event), false)"
+          />
+          @if (groups.people.all.length === 0) {
+            <p class="none">Hier wartet niemand auf dich.</p>
+          } @else if (groups.people.all.length > groups.people.shown.length) {
+            <button type="button" class="more" (click)="store.showMore('people')">
+              Weitere anzeigen
+            </button>
+          }
+        </section>
+        <section aria-labelledby="arrived-automatic">
+          <h3 id="arrived-automatic">Automatisch <span>{{ groups.automatic.all.length }}</span></h3>
+          <app-arrived-group
+            labelledBy="arrived-automatic"
+            [small]="true"
+            [entries]="groups.automatic.shown"
+            [checked]="store.checked()"
+            [activeKey]="store.activeKey()"
+            (opened)="store.open($event)"
+            (toggled)="store.toggle($event)"
+            (extended)="store.extendTo($event)"
+            (focused)="store.setActive($event)"
+            (done)="store.done(find($event))"
+            (regrouped)="store.regroup(find($event), true)"
+          />
+          @if (groups.automatic.all.length === 0) {
+            <p class="none">Keine automatischen Mails.</p>
+          } @else {
+            @if (groups.automatic.all.length > groups.automatic.shown.length) {
+              <button type="button" class="more" (click)="store.showMore('automatic')">
+                Weitere anzeigen
+              </button>
+            }
+            @if (groups.automatic.all.length > 1) {
+              <button type="button" class="more" (click)="allDone(groups.automatic.all)">
+                Alle {{ groups.automatic.all.length }} erledigt
+              </button>
+            }
+          }
+        </section>
+      </div>
+    } @else {
+      <dl-empty-state [view]="emptyView()" />
+    }
+  } @else if (mail.entries.error()) {
+    <p class="none">Mails konnten nicht gelesen werden.</p>
+  }
+}
+
+<div class="dock">
+  @if (store.pendingDone()) {
+    <div class="card" role="group" aria-label="Ordner für Erledigtes wählen" dlStep>
+      <p>Dein Postfach hat keinen Archivordner. Wohin sollen erledigte Mails?</p>
+      <select #doneFolder aria-label="Ordner für Erledigtes">
+        @for (t of doneTargets(); track t.id) {
+          <option [value]="t.id">{{ t.label }}</option>
+        }
+      </select>
+      <button
+        type="button"
+        class="primary"
+        [disabled]="doneTargets().length === 0"
+        (click)="store.chooseDoneFolder(doneFolder.value)"
+      >
+        Immer hierhin
+      </button>
+      <button type="button" (click)="store.cancelDone()">Abbrechen</button>
+    </div>
+  } @else if (selecting()) {
+    <div class="card" role="group" aria-label="Aktionen zur Auswahl">
+      <p role="status">{{ selectionText(store.selected().length) }}</p>
+      <app-lane-mail-actions
+        class="row"
+        [entries]="store.selected()"
+        [folders]="folderList()"
+        [person]="isPersons(store.selected())"
+        (done)="store.done(store.selected())"
+        (acted)="store.apply(store.selected(), $event)"
+        (regrouped)="store.regroup(store.selected(), $event)"
+      />
+      <button type="button" class="quiet symbol" title="Auswahl aufheben (Esc)" (click)="store.clearSelection()">
+        <dl-icon name="close" [size]="18" label="Auswahl aufheben" />
+      </button>
+    </div>
+  }
+  <div role="status">
+    @if (store.undoStep(); as step) {
+      <div class="card toast">
+        <p>{{ step.text }}</p>
+        <button
+          type="button"
+          [title]="hints.undo.title"
+          [attr.aria-keyshortcuts]="hints.undo.keys"
+          (click)="store.undo()"
+        >
+          <dl-icon name="undo" [size]="18" />
+          Rückgängig
+        </button>
+        <button type="button" class="symbol" (click)="store.dismissUndo()">
+          <dl-icon name="close" [size]="18" label="Meldung schließen" />
+        </button>
+      </div>
+    }
+  </div>
+</div>

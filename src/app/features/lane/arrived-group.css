@@ -1,0 +1,215 @@
+:host {
+  display: block;
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 0.5rem;
+  border-top: 1px solid var(--line);
+}
+
+li.checked {
+  background: var(--selected-bg);
+}
+
+/* ---------- Auswählen ---------- */
+
+.pick {
+  position: relative;
+  display: grid;
+  place-items: center;
+  align-self: start;
+  width: 3rem;
+  height: 3rem;
+  margin-top: 0.7rem;
+  cursor: pointer;
+}
+
+.small .pick {
+  width: 1.8rem;
+  height: 2.6rem;
+  margin-top: 0.3rem;
+}
+
+.avatar {
+  grid-area: 1 / 1;
+  display: grid;
+  place-items: center;
+  width: 2.9rem;
+  height: 2.9rem;
+  border-radius: 50%;
+  background: oklch(0.87 0.075 var(--hue));
+  color: #221a33;
+  font-weight: 700;
+}
+
+.pick input {
+  grid-area: 1 / 1;
+  width: 1.2rem;
+  height: 1.2rem;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.small .pick input {
+  opacity: 0.45;
+}
+
+li:hover .pick input,
+.checked .pick input,
+.pick input:focus-visible {
+  opacity: 1;
+}
+
+li:hover .avatar,
+.checked .avatar {
+  opacity: 0;
+}
+
+/* ---------- Zeile ---------- */
+
+.open {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 1rem;
+  padding: 0.8rem 0.4rem 0.9rem;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  text-align: start;
+  line-height: 1.4;
+}
+
+.small .open {
+  padding-block: 0.6rem;
+}
+
+.open:focus-visible {
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
+.subject {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 1.13rem;
+  font-weight: 500;
+}
+
+.unread .subject {
+  font-weight: 800;
+}
+
+.unread .subject::before {
+  content: "";
+  flex: none;
+  align-self: center;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--now);
+}
+
+.small .subject {
+  font-size: 1rem;
+}
+
+.text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+li:hover .text {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.count {
+  flex: none;
+  padding: 0 0.45rem;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.87rem;
+  font-weight: 600;
+}
+
+.who,
+.preview {
+  grid-column: 1;
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.small .who,
+.who dl-icon {
+  color: var(--muted);
+}
+
+.who .flag {
+  color: var(--now);
+}
+
+.preview {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+time {
+  grid-area: 1 / 2;
+  color: var(--muted);
+  font-size: 0.93rem;
+}
+
+/* ---------- Knöpfe beim Darüberfahren ---------- */
+
+.quick {
+  position: absolute;
+  top: 0.35rem;
+  right: 0;
+  display: flex;
+  border-radius: 10px;
+  background: var(--bg);
+  opacity: 0;
+  pointer-events: none;
+}
+
+li:hover .quick {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.checked .quick {
+  background: var(--selected-bg);
+}
+
+.quick button {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+}
+
+.quick button:hover {
+  background: var(--surface);
+}

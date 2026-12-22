@@ -87,3 +87,22 @@ export function folderRows(
   [...topLevel].sort(compareTopLevel).forEach((folder) => visit(folder, 0));
   return rows;
 }
+
+/** In diese Ordner verschiebt man keine empfangenen Mails. */
+const NO_TARGET_ROLES = new Set<FolderRole>(["drafts", "outbox"]);
+
+/** Ein Ziel zum Verschieben, eingerückt nach Tiefe im Baum. */
+export interface MoveTarget {
+  id: string;
+  label: string;
+}
+
+/** Zielordner für empfangene Mails als Baum; ohne `own`, den Ordner, in dem sie schon stehen. */
+export function moveTargets(folders: readonly FolderSummary[], own: string | null): MoveTarget[] {
+  return folderRows(folders, new Set())
+    .filter(
+      ({ folder }) =>
+        folder.id !== own && !(folder.role && NO_TARGET_ROLES.has(folder.role)),
+    )
+    .map((r) => ({ id: r.folder.id, label: "\u2003".repeat(r.depth) + r.folder.name }));
+}
