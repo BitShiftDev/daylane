@@ -4,8 +4,10 @@ import { fireEvent, render, screen, within } from "@testing-library/angular";
 import { ACCOUNT, MockCommands, settingsState, status } from "../../testing/mock-commands";
 import type { EventSummary } from "../calendar/calendar-api";
 import { CalendarStore } from "../calendar/calendar-store";
+import { MailStore } from "../mail/mail-store";
 import type { CalendarView } from "../settings/settings-api";
 import { SettingsStore } from "../settings/settings-store";
+import { WorkspaceStore } from "../workspace/workspace-store";
 import { LaneCalendar } from "./lane-calendar";
 
 const local = (day: number, hour: number, minute = 0) =>
@@ -62,6 +64,17 @@ describe("LaneCalendar", () => {
         syncedUntil: "2028-01-01T00:00:00Z",
       })
       .returns("calendar_changes", [])
+      .returns("mail_plans", [
+        {
+          messageId: "msg-1",
+          folderId: "inbox-id",
+          conversationId: "conv-1",
+          subject: "Projektplan",
+          fromName: "Anna",
+          fromAddress: "anna@example.org",
+          start: local(23, 14),
+        },
+      ])
       .returns("event_detail", {
         organizer: null,
         attendees: [],
@@ -204,5 +217,14 @@ describe("LaneCalendar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Monat" }));
     expect(showDay).toHaveBeenCalledWith(new Date(2026, 11, 23));
     expect(TestBed.inject(CalendarStore).view()).toBe("dayGridMonth");
+  });
+
+  it("zeigt eingeplante Mails an ihrem Tag und öffnet sie im Bereich Mail", async () => {
+    const { fixture } = await open("timeGridWeek");
+    const tomorrow = screen.getByRole("group", { name: /^Mittwoch, 23/ });
+    (await within(tomorrow).findByRole("button", { name: /^Mail von Anna: Projektplan/ })).click();
+    await fixture.whenStable();
+    expect(TestBed.inject(WorkspaceStore).area()).toBe("mail");
+    expect(TestBed.inject(MailStore).selectedKey()).toBe("conv-1");
   });
 });

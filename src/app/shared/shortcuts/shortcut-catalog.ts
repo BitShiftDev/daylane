@@ -39,6 +39,11 @@ export const SHORTCUTS = {
   mailArchive: { group: "mail", label: "Archivieren", keys: ["E"] },
   mailDelete: { group: "mail", label: "Löschen", keys: ["Delete"] },
   mailMove: { group: "mail", label: "Verschieben (Ordner wählen)", keys: ["V"] },
+  mailPlan: {
+    group: "mail",
+    label: "Offene Mail auf einen der Vorschläge legen (nur Zeitspur)",
+    keys: ["1", "2", "3", "4"],
+  },
   mailNext: { group: "mail", label: "Nächste Mail öffnen", keys: ["Ctrl+."], repeat: true },
   mailPrevious: { group: "mail", label: "Vorige Mail öffnen", keys: ["Ctrl+,"], repeat: true },
   mailListNext: { group: "mail", label: "Nächste Zeile", keys: ["ArrowDown"], repeat: true, inList: true },

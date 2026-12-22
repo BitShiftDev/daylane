@@ -8,6 +8,7 @@
 //!   wer zweimal verschiebt, nur den zum letzten Ziel.
 //! - Löschen verschiebt nach „Gelöschte Elemente“; nur dort wird endgültig
 //!   gelöscht.
+//! - Eine eingeplante Mail verliert beim Wegräumen ihren Platz (`mail_plan`).
 //! - Danach gilt die Mail, wie der Anbieter sie zurückgibt. Bekommt sie beim
 //!   Verschieben eine neue ID (Graph ohne unveränderliche IDs), gelten
 //!   spätere Änderungen der neuen ID. Gibt es sie nicht mehr, verschwindet
@@ -17,7 +18,7 @@
 use std::collections::HashSet;
 
 use super::pending::Step;
-use super::{SyncError, with_retry};
+use super::{SyncError, mail_plan, with_retry};
 use crate::db::{self, Db, NewPendingOp, PendingOp};
 use crate::graph::{Provider, ProviderError};
 use crate::model::{MailAction, MailOp, Message, MessageFlags, PendingChange};
@@ -121,6 +122,13 @@ pub async fn queue_action(
                 destination_id: destination.clone().unwrap_or_default(),
             },
         };
+        // Wer eine eingeplante Mail wegräumt, ist mit ihr fertig.
+        if destination
+            .as_deref()
+            .is_some_and(|d| d != message.folder_id)
+        {
+            mail_plan::clear(&mut tx, account_id, message, &mut next_id).await?;
+        }
         if queue_one(&mut tx, account_id, &next_id(), message, op).await? {
             changed += 1;
         }
@@ -130,7 +138,7 @@ pub async fn queue_action(
 }
 
 /// Wendet `op` lokal an und reiht sie ein; `false`, wenn sich nichts ändert.
-async fn queue_one(
+pub(super) async fn queue_one(
     conn: &mut sqlx::SqliteConnection,
     account_id: &str,
     op_id: &str,

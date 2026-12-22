@@ -108,6 +108,9 @@
         [compact]="week()"
         [selectedId]="store.selectedEventId()"
         [canCreate]="canCreate()"
+        [slips]="day.slips"
+        (mailPicked)="openMail($event)"
+        (mailDropped)="plans.move($event.messageId, $event.start)"
         (eventPicked)="pick($event)"
         (rangePicked)="create($event.start, $event.end)"
       />

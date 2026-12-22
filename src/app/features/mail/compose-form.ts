@@ -89,6 +89,8 @@ export class ComposeForm {
    * Mail in „Angekommen“; Strg+Enter tut dasselbe.
    */
   readonly offerDone = input(false);
+  /** Satz mit freien Zeiten aus dem Kalender; damit gibt es „Freie Zeiten einfügen“. */
+  readonly freeTimes = input<string | null>(null);
   /** Die Mail liegt in der Outbox; `done`: Die beantwortete ist damit erledigt. Kommt vor `closed`. */
   readonly sent = output<{ done: boolean }>();
   /** Gesendet (in der Outbox), verworfen oder als Entwurf geschlossen. */
@@ -249,6 +251,10 @@ export class ComposeForm {
       this.compose.notifyDraftsChanged();
     }
     this.closed.emit();
+  }
+
+  protected insertFreeTimes(text: string): void {
+    this.editor()?.insert(text);
   }
 
   protected chooseFiles(): void {

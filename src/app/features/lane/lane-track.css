@@ -5,13 +5,26 @@
 
 .track {
   position: relative;
-  height: max(var(--track-height, 13.5rem), calc(3.2rem + var(--rows) * 3.2rem));
-  max-height: var(--track-max-height, none);
+  --slip-step: 3rem;
+  --slips-height: calc(var(--slip-rows, 0) * var(--slip-step));
+  /* Eine Reihe Zettel findet unter den Terminen Platz, weitere machen die Spur höher. */
+  height: calc(
+    min(
+        max(var(--track-height, 13.5rem), 3.2rem + var(--rows) * 3.2rem),
+        var(--track-max-height, 100rem)
+      ) +
+      max(0rem, var(--slips-height) - 1rem)
+  );
   user-select: none;
 }
 
+.track.tight {
+  --slip-step: 1.95rem;
+}
+
 :host(.compact) .track {
-  height: max(4.2rem, calc(0.7rem + var(--rows) * 2rem));
+  --slip-step: 1.5rem;
+  height: calc(max(4.2rem, 0.7rem + var(--rows) * 2rem) + var(--slips-height));
 }
 
 .track.creatable {
@@ -44,16 +57,15 @@
   inset: 0 auto 0 0;
   background: var(--bg);
   opacity: 0.5;
-  pointer-events: none;
 }
 
 .events {
   position: absolute;
-  inset: 2.3rem 0 0.7rem;
+  inset: 2.3rem 0 calc(0.7rem + var(--slips-height));
 }
 
 :host(.compact) .events {
-  inset: 0.35rem 0 0.2rem;
+  inset: 0.35rem 0 calc(0.2rem + var(--slips-height));
 }
 
 /* ---------- Termine ---------- */
@@ -74,12 +86,12 @@ button {
   line-height: 1.25;
 }
 
-:host(.compact) .block {
+:host(.compact) .block,
+:host(.compact) .all-day button {
   border-radius: 6px;
 }
 
-.block:hover,
-.all-day button:hover {
+button:hover {
   filter: brightness(1.12);
 }
 
@@ -112,12 +124,12 @@ button[aria-current] {
   -webkit-line-clamp: 3;
 }
 
-.text small {
+.text small,
+:host(.compact) .text b {
   font-size: 0.87rem;
 }
 
 :host(.compact) .text b {
-  font-size: 0.87rem;
   -webkit-line-clamp: 2;
 }
 
@@ -209,20 +221,13 @@ button[aria-current] {
  * eingetragene und abgesagte Termine haben hellen Grund und einen Rand. Die
  * Blässe aus `calendar-theme.css` entfällt, sie kostet hier Kontrast.
  */
-.dl-pending,
-.dl-free,
-.dl-cancelled,
-.dl-declined {
+:is(.dl-pending, .dl-free, .dl-cancelled, .dl-declined) {
   border: 2px solid var(--fill);
   background: light-dark(#ffffff, #2b2439);
   color: var(--text);
 }
 
-.dl-pending,
-.dl-free,
-.dl-cancelled,
-.dl-declined,
-.dl-saving {
+[class*="dl-"] {
   opacity: 1;
 }
 
@@ -234,8 +239,7 @@ button[aria-current] {
   outline: none;
 }
 
-.dl-cancelled,
-.dl-declined {
+:is(.dl-cancelled, .dl-declined) {
   border-width: 1px;
   color: var(--muted);
 }
@@ -274,7 +278,6 @@ button[aria-current] {
 
 :host(.compact) .all-day button {
   min-height: 1.6rem;
-  border-radius: 6px;
   font-size: 0.87rem;
 }
 
@@ -313,7 +316,7 @@ button[aria-current] {
 
 .ghost span {
   position: absolute;
-  bottom: 0.2rem;
+  top: 0.2rem;
   left: 0.4rem;
   font-weight: 700;
   white-space: nowrap;

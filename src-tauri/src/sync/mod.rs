@@ -27,6 +27,9 @@ mod contacts_tests;
 pub mod mail_ops;
 #[cfg(test)]
 mod mail_ops_tests;
+pub mod mail_plan;
+#[cfg(test)]
+mod mail_plan_tests;
 pub mod outbox;
 #[cfg(test)]
 mod outbox_tests;

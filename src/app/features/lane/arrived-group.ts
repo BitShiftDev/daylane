@@ -6,13 +6,15 @@ import { avatarHue, initials } from "../contacts/contact-format";
 import { MailListEntry } from "../mail/mail-store";
 import { receivedFull, receivedLabel } from "../mail/received-label";
 import { entrySubject } from "./arrived-store";
+import { startMailDrag } from "./mail-drag";
 
 /**
  * Eine Gruppe in „Angekommen“. Ein Klick öffnet die Mail, das Kästchen links
  * (oder Strg+Klick) wählt sie aus, Umschalt+Klick wählt bis zu ihr. Tab
  * erreicht je Gruppe eine Zeile, weiter geht es mit den Pfeiltasten; was die
  * kleinen Knöpfe tun, geht mit der Tastatur über Leertaste, E und die Leiste
- * zur Auswahl.
+ * zur Auswahl. Eine Zeile lässt sich auf die Zeitspur darüber ziehen; ohne Maus
+ * geht das Einplanen in der geöffneten Mail.
  */
 @Component({
   selector: "app-arrived-group",
@@ -21,6 +23,8 @@ import { entrySubject } from "./arrived-store";
     <ul [attr.aria-labelledby]="labelledBy()">
       @for (row of rows(); track row.key) {
         <li
+          draggable="true"
+          (dragstart)="drag($event, row.id)"
           [class.unread]="row.unread"
           [class.checked]="checked().has(row.key)"
           [class.small]="small()"
@@ -126,6 +130,7 @@ export class ArrivedGroup {
       const from = latest.fromName || latest.fromAddress || "Unbekannter Absender";
       return {
         key: entry.key,
+        id: latest.id,
         subject: entrySubject(entry),
         from,
         initials: initials(from),
@@ -147,6 +152,10 @@ export class ArrivedGroup {
     const active = this.activeKey();
     return (rows.find((r) => r.key === active) ?? rows[0])?.key;
   });
+
+  protected drag(event: DragEvent, messageId: string): void {
+    startMailDrag(event, messageId, (event.currentTarget as Element).querySelector(".subject"));
+  }
 
   protected choose(event: MouseEvent, key: string): void {
     if (event.shiftKey) {

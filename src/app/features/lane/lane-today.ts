@@ -6,6 +6,7 @@ import {
   computed,
   effect,
   inject,
+  output,
   untracked,
   viewChild,
 } from "@angular/core";
@@ -14,10 +15,16 @@ import { Clock } from "../../shared/clock";
 import { CalendarStore } from "../calendar/calendar-store";
 import { SettingsStore } from "../settings/settings-store";
 import { WorkspaceStore } from "../workspace/workspace-store";
+import { SLOT_DAYS } from "./free-slots";
 import { dayKey, hourWindow, layoutDay, minuteOfDay, percentAt, shiftDays, startOfDay } from "./lane-layout";
 import { LaneTrack } from "./lane-track";
+import { PlanStore } from "./plan-store";
 
-/** Der heutige Tag als flache Zeitspur über „Angekommen“; ein Termin öffnet sich im Kalender. */
+/**
+ * Der heutige Tag als flache Zeitspur über „Angekommen“, samt eingeplanten
+ * Mails; ein Termin öffnet sich im Kalender. Lädt auch die nächsten Tage, aus
+ * denen `FreeSlots` seine Vorschläge nimmt.
+ */
 @Component({
   selector: "app-lane-today",
   imports: [LaneTrack],
@@ -28,7 +35,10 @@ import { LaneTrack } from "./lane-track";
         [day]="day()"
         [window]="window()"
         [now]="now()"
+        [slips]="slips()"
         (eventPicked)="open($event)"
+        (mailPicked)="mailPicked.emit($event)"
+        (mailDropped)="mailDropped.emit($event)"
       />
     </section>
   `,
@@ -53,6 +63,13 @@ export class LaneToday implements OnInit {
   private readonly workspace = inject(WorkspaceStore);
   private readonly settings = inject(SettingsStore).settings;
   private readonly clock = inject(Clock);
+  private readonly plans = inject(PlanStore);
+
+  /** Mail-ID eines angeklickten Zettels. */
+  readonly mailPicked = output<string>();
+  /** Eine Zeile oder ein Zettel wurde auf eine Zeit gezogen. */
+  readonly mailDropped = output<{ messageId: string; start: Date }>();
+
   private readonly lane = viewChild.required<ElementRef<HTMLElement>>("lane");
 
   private readonly todayKey = computed(() => dayKey(this.clock.now()));
@@ -62,15 +79,16 @@ export class LaneToday implements OnInit {
   });
   protected readonly now = computed(() => minuteOfDay(this.clock.now()));
   protected readonly day = computed(() => layoutDay(this.today(), this.store.visibleEvents()));
+  protected readonly slips = computed(() => this.plans.onDay(this.todayKey()));
   protected readonly window = computed(() =>
-    hourWindow([this.day()], this.settings().calendar.dayStartMinutes, this.now()),
+    hourWindow([this.day()], this.settings().calendar.dayStartMinutes, this.now(), this.slips()),
   );
 
   constructor() {
     effect(() => {
       const start = this.today();
       untracked(() =>
-        this.store.setRange({ start, end: shiftDays(start, 1), title: "Heute", anchor: start }),
+        this.store.setRange({ start, end: shiftDays(start, SLOT_DAYS), title: "Heute", anchor: start }),
       );
     });
     // Ist die Spur breiter als das Fenster, beginnt der Blick kurz vor jetzt.

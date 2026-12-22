@@ -32,7 +32,10 @@ import { OutboxStore } from "../mail/outbox-store";
 import { ArrivedGroup } from "./arrived-group";
 import { ArrivedStore } from "./arrived-store";
 import { LaneMailActions } from "./lane-mail-actions";
+import { FreeSlots } from "./free-slots";
 import { LaneToday } from "./lane-today";
+import { PlanPanel } from "./plan-panel";
+import { PlanStore } from "./plan-store";
 
 function hint(label: string, id: ShortcutId) {
   return { title: withShortcut(label, id), keys: ariaShortcuts(id) };
@@ -57,7 +60,8 @@ const LOADING: EmptyView = { icon: "refresh", title: "Mails werden abgerufen …
  * „Angekommen“: oben der heutige Tag als Zeitspur, darunter die Mails, um die
  * sich noch niemand gekümmert hat, links von Menschen, rechts automatische.
  * Eine geöffnete Mail nimmt den Platz beider Gruppen ein, die Antwort steht
- * unter dem Verlauf. Nach „Erledigt“ geht es zurück zur Liste.
+ * unter dem Verlauf. Daneben stehen freie Lücken im Kalender, auf die man die
+ * Mail legen kann. Nach „Erledigt“ und Einplanen geht es zurück zur Liste.
  */
 @Component({
   selector: "app-arrived",
@@ -72,6 +76,7 @@ const LOADING: EmptyView = { icon: "refresh", title: "Mails werden abgerufen …
     MailChangesPanel,
     MailNotices,
     OutboxPanel,
+    PlanPanel,
     StepFocus,
   ],
   templateUrl: "./arrived.html",
@@ -84,6 +89,8 @@ export class Arrived implements OnInit {
   protected readonly actions = inject(MailActionsStore);
   protected readonly compose = inject(ComposeStore);
   protected readonly outbox = inject(OutboxStore);
+  protected readonly slots = inject(FreeSlots);
+  private readonly plans = inject(PlanStore);
   private readonly document = inject(DOCUMENT);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
@@ -103,7 +110,17 @@ export class Arrived implements OnInit {
   protected readonly doneTargets = computed(() =>
     moveTargets(this.folderList(), this.mail.selectedFolderId()),
   );
-  protected readonly emptyView = computed(() => (this.mail.syncing() ? LOADING : ALL_DONE));
+  protected readonly emptyView = computed(() => {
+    const planned = this.plans.active().size;
+    if (planned > 0) {
+      return {
+        ...ALL_DONE,
+        title: "Alles hat seinen Platz",
+        hint: `${planned === 1 ? "1 Mail liegt" : `${planned} Mails liegen`} auf deiner Zeitspur. Neues erscheint hier von selbst.`,
+      };
+    }
+    return this.mail.syncing() ? LOADING : ALL_DONE;
+  });
 
   /** Die offene Mail als Liste mit höchstens einem Eintrag, für die Aktionen. */
   protected readonly opened = computed(() => {
@@ -335,6 +352,16 @@ export class Arrived implements OnInit {
     return row !== undefined;
   }
 
+  /** Nach dem Schließen einer eingeplanten Mail zurück zu ihrem Zettel. */
+  private focusSlip(): boolean {
+    const id = this.store.plannedId(this.store.activeKey());
+    const slip = [...this.host.querySelectorAll<HTMLElement>("[data-mail-id]")].find(
+      (el) => el.dataset["mailId"] === id,
+    );
+    slip?.focus();
+    return slip !== undefined;
+  }
+
   private restoreFocus(): void {
     if (this.compose.draft()) {
       return;
@@ -342,7 +369,7 @@ export class Arrived implements OnInit {
     const reader = this.reader()?.nativeElement;
     if (reader) {
       reader.focus({ preventScroll: true });
-    } else if (!this.focusRow(this.store.activeKey())) {
+    } else if (!this.focusRow(this.store.activeKey()) && !this.focusSlip()) {
       this.title()?.nativeElement.focus({ preventScroll: true });
     }
   }

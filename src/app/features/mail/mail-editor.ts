@@ -94,6 +94,11 @@ export class MailEditor implements FormValueControl<string> {
     this.editor?.commands.focus("start", { scrollIntoView: false });
   }
 
+  /** Fügt Text an der Schreibmarke ein, als Text und nicht als HTML. */
+  insert(text: string): void {
+    this.editor?.chain().focus().insertContent({ type: "text", text }).run();
+  }
+
   protected toggle(format: Format): void {
     const chain = this.editor?.chain().focus();
     switch (format) {

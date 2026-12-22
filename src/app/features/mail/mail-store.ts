@@ -351,6 +351,10 @@ export class MailStore {
     return error.kind === "notFound" ? "Diese Mail gibt es nicht mehr." : describeError(error);
   });
 
+  private readonly revisionState = signal(0);
+  /** Zählt, wie oft Liste und Verlauf neu gelesen wurden; wer mehr zu Mails anzeigt, liest dann mit. */
+  readonly revision = this.revisionState.asReadonly();
+
   private readonly pending = signal(0);
   /** Ein Abgleich läuft. */
   readonly syncing = computed(() => this.pending() > 0);
@@ -611,6 +615,7 @@ export class MailStore {
 
   /** Liste und Verlauf neu lesen; beide behalten bis dahin ihren Stand. */
   private reloadMail(): void {
+    this.revisionState.update((n) => n + 1);
     this.entries.reload();
     this.thread.reload();
     if (this.searching()) {

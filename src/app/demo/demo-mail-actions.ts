@@ -7,6 +7,7 @@ import type {
   MailChangeAction,
   MessageSummary,
 } from "../features/mail/mail-api";
+import type { MailPlan } from "../features/lane/plan-api";
 import { MAIL_CHANGES_EVENT } from "../features/mail/mail-store";
 import type { CommandError } from "../shared/command-error";
 import { DEMO_FOLDERS } from "./demo-data";
@@ -15,6 +16,8 @@ import { DEMO_FOLDERS } from "./demo-data";
 const APPLY_DELAY_MS = 1200;
 /** In diesen Ordner lässt die Demo nichts verschieben, wie Graph ohne Berechtigung. */
 export const DEMO_REJECTING_FOLDER = "news-id";
+
+const INBOX = "inbox-id";
 
 /** Eine wartende Änderung samt dem Stand der Mail davor, für „Verwerfen“. */
 interface DemoChange extends MailChange {
@@ -30,6 +33,8 @@ interface DemoChange extends MailChange {
  */
 export class DemoMailActions {
   private readonly changes: DemoChange[] = [];
+  /** Eingeplante Mails; `flagged`: Das Einplanen hat sie gekennzeichnet. */
+  private readonly planned = new Map<string, { start: string; flagged: boolean }>();
   private nextId = 1;
 
   /** `messages` ist die Liste der Demo; Aktionen ändern sie an Ort und Stelle. */
@@ -58,12 +63,54 @@ export class DemoMailActions {
       destination = action.folderId;
     }
     let changed = 0;
-    for (const message of affected) {
+    for (const { id } of affected) {
+      if (destination) {
+        this.unplan(id);
+      }
+      const message = this.messages.find((m) => m.id === id)!;
       if (this.applyOne(message, action, destination)) {
         changed++;
       }
     }
     return changed;
+  }
+
+  /** Wie `db::mail_plans`: nur im Posteingang und nur, solange nichts Neueres kam. */
+  plans(): MailPlan[] {
+    const inbox = this.messages.filter((m) => m.folderId === INBOX);
+    return inbox.flatMap((m) => {
+      const plan = this.planned.get(m.id);
+      const superseded = inbox.some(
+        (n) =>
+          m.conversationId !== null &&
+          n.conversationId === m.conversationId &&
+          (n.receivedAt ?? "") > (m.receivedAt ?? ""),
+      );
+      return plan && !superseded ? [{ ...m, messageId: m.id, start: plan.start }] : [];
+    });
+  }
+
+  plan(messageId: string, start: string): null | Promise<never> {
+    const message = this.messages.find((m) => m.id === messageId && m.folderId === INBOX);
+    if (!message) {
+      return reject("invalid", "Einplanen lassen sich nur Mails im Posteingang.");
+    }
+    const flagged = this.applyOne(message, { action: "flag" }, null);
+    this.planned.set(messageId, {
+      start,
+      flagged: flagged || (this.planned.get(messageId)?.flagged ?? false),
+    });
+    return null;
+  }
+
+  unplan(messageId: string): null {
+    const message = this.messages.find((m) => m.id === messageId);
+    const plan = this.planned.get(messageId);
+    this.planned.delete(messageId);
+    if (message && plan?.flagged) {
+      this.applyOne(message, { action: "unflag" }, null);
+    }
+    return null;
   }
 
   list(): MailChange[] {

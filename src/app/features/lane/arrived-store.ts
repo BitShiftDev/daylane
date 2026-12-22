@@ -8,6 +8,9 @@ import { MailActionsStore, removes } from "../mail/mail-actions-store";
 import { MailListEntry, MailStore } from "../mail/mail-store";
 import { conversationSubject } from "../mail/subject";
 import { ArrivedApi } from "./arrived-api";
+import { planLabel } from "./plan-format";
+import { PlanApi, planTime } from "./plan-api";
+import { PlanStore } from "./plan-store";
 import { looksLikePerson } from "./sender-kind";
 
 /** So viele Zeilen zeigt eine Gruppe zuerst und mit jedem „Weitere anzeigen“ mehr. */
@@ -17,13 +20,12 @@ const WEEK_MS = 7 * 86_400_000;
 
 export type GroupId = "people" | "automatic";
 
-/** Was „Rückgängig“ zurücknimmt; `ids` sind genau die Mails, die sich geändert haben. */
+/** Letzte Aktion und wie sie sich zurücknehmen lässt. */
 interface UndoStep {
   text: string;
-  action: MailAction;
-  ids: string[];
-  folderId: string;
+  /** Zeile, die danach den Fokus bekommt. */
   key: string;
+  run: () => Promise<unknown>;
 }
 
 /** Erledigte Mails, die auf die Wahl des Zielordners warten. */
@@ -33,15 +35,17 @@ interface PendingDone {
 }
 
 /**
- * „Angekommen“: die Mails im Posteingang, die noch niemand erledigt hat, nach
+ * „Angekommen“: die Mails im Posteingang, die weder erledigt noch eingeplant sind, nach
  * Menschen und automatischen Absendern getrennt. Baut auf `MailStore` auf, der
  * dafür den Posteingang gewählt hat und die offene Mail samt Verlauf hält;
- * hier liegen Gruppen, Mehrfachauswahl, „Erledigt“ und „Rückgängig“.
+ * hier liegen Gruppen, Mehrfachauswahl, „Erledigt“, Einplanen und „Rückgängig“.
  */
 @Service()
 export class ArrivedStore {
   private readonly api = inject(ArrivedApi);
   private readonly mailApi = inject(MailApi);
+  private readonly planApi = inject(PlanApi);
+  private readonly plans = inject(PlanStore);
   private readonly mail = inject(MailStore);
   private readonly actions = inject(MailActionsStore);
   private readonly compose = inject(ComposeStore);
@@ -99,13 +103,16 @@ export class ArrivedStore {
   readonly entries = computed<MailListEntry[] | null>(() => {
     const entries = this.inboxEntries();
     const since = this.since();
-    if (!entries || since === null) {
+    if (!entries || since === null || !this.plans.ready()) {
       return null;
     }
+    const planned = this.plans.active();
     const leaving = this.leaving();
     return entries.filter(
       ({ latest }) =>
-        !leaving.has(latest.id) && (!latest.receivedAt || Date.parse(latest.receivedAt) >= since),
+        !leaving.has(latest.id) &&
+        !planned.has(latest.id) &&
+        (!latest.receivedAt || Date.parse(latest.receivedAt) >= since),
     );
   });
 
@@ -186,6 +193,24 @@ export class ArrivedStore {
     this.undoState.set(null);
     this.pendingState.set(null);
     this.actions.open(key);
+  }
+
+  /** Öffnet eine eingeplante Mail über ihren Zettel auf der Spur. */
+  openPlanned(messageId: string): void {
+    const entry = this.byMessage(messageId);
+    if (entry) {
+      this.open(entry.key);
+    }
+  }
+
+  /** Mail-ID einer eingeplanten Zeile, um ihren Zettel wiederzufinden. */
+  plannedId(key: string | null): string | null {
+    const id = this.inboxEntries()?.find((e) => e.key === key)?.latest.id;
+    return id && this.plans.active().has(id) ? id : null;
+  }
+
+  private byMessage(messageId: string): MailListEntry | undefined {
+    return this.inboxEntries()?.find((e) => e.latest.id === messageId);
   }
 
   /** Zurück zur Liste; eine angefangene Antwort bleibt als Entwurf. */
@@ -279,6 +304,47 @@ export class ArrivedStore {
     this.pendingState.set(null);
   }
 
+  /** Legt eine Mail auf eine Zeit oder verlegt sie dorthin; sie verschwindet aus der Liste. */
+  async plan(messageId: string, start: Date): Promise<void> {
+    const entry = this.byMessage(messageId);
+    if (!entry) {
+      return;
+    }
+    const { latest } = entry;
+    const before = this.plans.active().get(messageId);
+    this.undoState.set(null);
+    this.takeAway([entry]);
+    this.plans.put({ ...latest, messageId, start: planTime(start) });
+    if (await this.actions.change(() => this.planApi.plan(messageId, planTime(start)))) {
+      this.undoState.set({
+        text: `„${entrySubject(entry)}“ liegt ${planLabel(start, new Date())}`,
+        key: entry.key,
+        run: () =>
+          before ? this.planApi.plan(messageId, before.start) : this.planApi.unplan(messageId),
+      });
+    } else {
+      this.leaving.set(new Set());
+    }
+  }
+
+  /** Nimmt einer Mail ihren Platz; geöffnet bleibt sie. */
+  async unplan(messageId: string): Promise<void> {
+    const entry = this.byMessage(messageId);
+    const before = this.plans.active().get(messageId);
+    if (!entry || !before) {
+      return;
+    }
+    this.undoState.set(null);
+    this.plans.remove([messageId]);
+    if (await this.actions.change(() => this.planApi.unplan(messageId))) {
+      this.undoState.set({
+        text: `„${entrySubject(entry)}“ liegt wieder bei „Angekommen“`,
+        key: entry.key,
+        run: () => this.planApi.plan(messageId, before.start),
+      });
+    }
+  }
+
   /** Führt eine andere Aktion aus der Leiste aus. */
   apply(entries: MailListEntry[], action: MailAction): Promise<void> {
     return this.act(entries, action, describe(entries, this.verb(action)));
@@ -292,7 +358,7 @@ export class ArrivedStore {
     this.undoState.set(null);
     this.activeState.set(step.key);
     await this.actions.change(async () => {
-      await this.mailApi.applyMailAction(step.folderId, step.ids, false, step.action);
+      await step.run();
     });
   }
 
@@ -338,13 +404,28 @@ export class ArrivedStore {
       return;
     }
     this.undoState.set(null);
+    // Mit dem Wegräumen verliert eine Mail im Rust-Kern ihren Platz; „Rückgängig“ gibt ihn zurück.
+    const active = this.plans.active();
+    const planned = removes(action)
+      ? entries.flatMap((e) => active.get(e.latest.id) ?? [])
+      : [];
     if (removes(action)) {
       this.takeAway(entries);
+      this.plans.remove(planned.map((p) => p.messageId));
     }
     const reverse = await this.reverse(entries, action, folder.id);
     if (await this.actions.applyTo(entries, action)) {
       if (reverse) {
-        this.undoState.set({ text, folderId: folder.id, key: entries[0].key, ...reverse });
+        this.undoState.set({
+          text,
+          key: entries[0].key,
+          run: async () => {
+            await this.mailApi.applyMailAction(folder.id, reverse.ids, false, reverse.action);
+            for (const plan of planned) {
+              await this.planApi.plan(plan.messageId, plan.start);
+            }
+          },
+        });
       }
     } else {
       this.leaving.set(new Set());
@@ -356,9 +437,12 @@ export class ArrivedStore {
     const keys = new Set(entries.map((e) => e.key));
     const order = this.order();
     const first = order.findIndex((e) => keys.has(e.key));
+    // Eingeplante stehen nicht in der Liste; dann gibt es keine nächste Zeile.
     const next =
-      order.slice(first).find((e) => !keys.has(e.key)) ??
-      order.slice(0, Math.max(first, 0)).reverse().find((e) => !keys.has(e.key));
+      first === -1
+        ? undefined
+        : (order.slice(first).find((e) => !keys.has(e.key)) ??
+          order.slice(0, first).reverse().find((e) => !keys.has(e.key)));
     this.activeState.set(next?.key ?? null);
     if (keys.has(this.mail.selectedKey() ?? "")) {
       this.close();

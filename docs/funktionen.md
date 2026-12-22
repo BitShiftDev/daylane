@@ -347,9 +347,9 @@ genutzter Bereich, Ansicht des Kalenders und ausgeblendete Kalender.
 Die neue Oberfläche entsteht schrittweise und lässt sich unter „Allgemein“
 einschalten; ohne die Wahl bleibt alles beim Alten. Bisher bringt sie eine
 Kopfzeile mit Datum und Bereichen statt der Leiste links, eigene Farben, eine
-eigene Schrift, im Kalender die Zeitspur für Tag und Woche und in der Mail
-„Angekommen“. Kontakte, Monatsansicht, Ordner und Suche arbeiten darin wie
-gewohnt.
+eigene Schrift, im Kalender die Zeitspur für Tag und Woche, in der Mail
+„Angekommen“ und das Einplanen von Mails. Kontakte, Monatsansicht, Ordner und
+Suche arbeiten darin wie gewohnt.
 
 **Zeitspur** (`src/app/features/lane/`): Der Tag liegt waagerecht über die ganze
 Breite, gefärbt von Morgen bis Abend; die Woche stapelt sieben solche Spuren,
@@ -376,7 +376,7 @@ Kalenders und stehen am Tag unter der Spur, in der Woche daneben.
 **Angekommen** ersetzt im Bereich Mail Ordnerleiste, Liste und Lesebereich.
 Oben liegt der heutige Tag als flache Zeitspur (ein Klick auf einen Termin
 öffnet ihn im Kalender), darunter stehen die Mails aus dem Posteingang, die
-noch niemand erledigt hat. „Ordner und Suche“ (`/`) zeigt die bisherige
+weder erledigt noch eingeplant sind. „Ordner und Suche“ (`/`) zeigt die bisherige
 Mailansicht.
 
 - **Beginn:** Beim ersten Öffnen reicht die Ansicht sieben Tage zurück. Dieser
@@ -399,7 +399,32 @@ Mailansicht.
   Umschalt+Pfeil, auch über beide Gruppen hinweg. Ohne offene Mail und ohne
   Auswahl gelten die Kürzel der Zeile mit dem Fokus.
 
-Für beide Teile gilt:
+**Mails einplanen:** Eine Mail bekommt einen Platz im Tag, verschwindet aus
+„Angekommen“ und hängt als Zettel unter den Terminen, im Kalender auch in Tag
+und Woche (dort als Symbol). Ein Klick auf den Zettel öffnet sie.
+
+- **Lücken:** Neben der offenen Mail stehen bis zu vier Vorschläge, höchstens drei
+  für heute, zwischen 8 und 18 Uhr („Heute, 12:00, nach „Kundentermin“, 1 Std.
+  frei“). Klick oder `1` bis `4` legt die Mail dorthin, „Andere Zeit“ nimmt jede
+  spätere Uhrzeit. Betrachtet werden acht Tage ohne Wochenenden; belegt sind
+  Termine der eingeblendeten Kalender, außer abgesagten, abgelehnten und als
+  „frei“ oder „arbeitet an anderem Ort“ eingetragenen. Ein ganztägiger Termin,
+  der als belegt gilt, sperrt seinen Tag. Eingeplante Mails belegen eine
+  Viertelstunde (`free-slots.ts`).
+- **Ziehen:** Zeilen aus „Angekommen“ lassen sich auf die Spur ziehen, Zettel auf
+  eine andere Zeit oder in der Woche auf einen anderen Tag, in Viertelstunden
+  und nicht vor jetzt.
+- **Zurück:** „Rückgängig“ (`Z`) oder „Zurück zu „Angekommen““. Von selbst kommt
+  eine Mail zurück, wenn ihr Tag vorbei ist oder in der Konversation etwas
+  Neues ankommt.
+- **Speichern:** Die Uhrzeit liegt nur lokal (Tabelle `mail_plan`). Beim Anbieter
+  wird die Mail gekennzeichnet, damit man sie auch in Outlook wiederfindet.
+  Archivieren, Löschen, Verschieben und Zurücklegen nehmen Platz und
+  Kennzeichnung wieder weg; eine von Hand gesetzte Kennzeichnung bleibt.
+- **Freie Zeiten einfügen** schreibt in eine Antwort bis zu zwei freie Zeiten mit
+  Datum, je mindestens 30 Minuten lang und frühestens in einer Stunde.
+
+Für alle Teile gilt:
 
 - Farben und Schrift stehen in `src/lane-theme.css` und gelten nur mit
   `data-layout="lane"` an der Seite.
@@ -460,7 +485,7 @@ dazu die Strg-Varianten aus Outlook für Windows:
 | Bereich | Kürzel |
 | --- | --- |
 | Allgemein | Strg+1 bis Strg+4 Mail, Kalender, Kontakte, Einstellungen |
-| Mail | N/Strg+N neu, R/Strg+R antworten, Umschalt+R/Strg+Umschalt+R allen antworten, Umschalt+F/Strg+F weiterleiten, Q gelesen, U/Strg+U ungelesen, Einfg kennzeichnen, E archivieren, Entf löschen, V verschieben, Strg+. und Strg+, nächste und vorige Mail, Esc Auswahl aufheben (Zeitspur: auch zurück zur Liste), Z rückgängig (nur Zeitspur), / oder Strg+E suchen, F9 abrufen |
+| Mail | N/Strg+N neu, R/Strg+R antworten, Umschalt+R/Strg+Umschalt+R allen antworten, Umschalt+F/Strg+F weiterleiten, Q gelesen, U/Strg+U ungelesen, Einfg kennzeichnen, E archivieren, Entf löschen, V verschieben, Strg+. und Strg+, nächste und vorige Mail, Esc Auswahl aufheben (Zeitspur: auch zurück zur Liste), Z rückgängig (nur Zeitspur), 1 bis 4 auf einen Vorschlag legen (nur Zeitspur), / oder Strg+E suchen, F9 abrufen |
 | Mailliste (Fokus in der Liste) | ↑/↓, Pos1, Ende; mit Umschalt die Auswahl erweitern; Enter öffnen; Leertaste zur Auswahl dazu oder heraus; Strg+A alle |
 | Kalender | N/Strg+N neuer Termin, T heute, D, W, M bzw. Strg+Alt+1, 3, 4 Tag, Woche, Monat, ←/→ oder Bild ↑/↓ blättern, Esc Details schließen, F9 abgleichen |
 | Kontakte | N/Strg+N neu, ↑/↓ in der Liste, / oder Strg+E suchen, F9 abgleichen |
