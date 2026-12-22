@@ -9,16 +9,23 @@
 //! Vormerkung, Aktionen und Protokoll (`rule_log`) einer Mail stehen in einer
 //! Transaktion: Jede neue Mail wird genau einmal sortiert, was jemand danach
 //! von Hand ändert, bleibt, und zu jeder Änderung steht da, woher sie kam.
+//!
+//! Hängt die Entscheidung am Mailtext, wird er vorher geholt. Klappt das nicht,
+//! bleibt die Mail vorgemerkt und unverändert. Regeln mit Wartezeit merken sich
+//! neue Mails (`rule_wait`) und kommen später an die Reihe.
 
 use std::collections::HashSet;
 
 use sqlx::SqliteConnection;
 
 use super::mail_ops::queue_one;
-use super::mail_plan;
+use super::{SyncError, mail_plan, message_body};
 use crate::db::{self, Db, NewRuleLog};
+use crate::graph::{Provider, ProviderError};
 use crate::model::{MailOp, Message};
-use crate::rules::{Outcome, Rule, Step, Targets, evaluate};
+use crate::rules::{
+    BodyText, Facts, Known, Missing, Moment, Outcome, Rule, Step, Targets, evaluate,
+};
 
 /// In diese Ordner sortiert keine Regel.
 const FORBIDDEN_ROLES: &[&str] = &["inbox", "drafts", "outbox"];
@@ -63,17 +70,63 @@ pub async fn is_sortable(db: &Db, account_id: &str, folder_id: &str) -> sqlx::Re
 /// Die Regeln mit allem, was ihre Auswertung braucht.
 pub struct Sorter {
     account_id: String,
-    /// Adresse des Kontos.
-    own_address: String,
+    known: Known,
     pub rules: Vec<Rule>,
     pub targets: Targets,
+}
+
+/// Was die Regeln an einer Mail ändern würden und warum.
+struct Verdict<'a> {
+    outcome: Outcome<'a>,
+    steps: Vec<Step>,
+}
+
+/// Was Bedingungen außer der Mail selbst kennen müssen.
+pub async fn load_known(db: &Db, account_id: &str, own_address: &str) -> sqlx::Result<Known> {
+    Ok(Known {
+        own_address: own_address.to_owned(),
+        contacts: db::contact_addresses(db, account_id).await?,
+        senders: db::sender_groups(db, account_id)
+            .await?
+            .into_iter()
+            .map(|s| (s.address, s.is_person))
+            .collect(),
+    })
+}
+
+/// Antwort auf eine Frage nach einer Mail: erst ohne ihren Text, und nur wenn
+/// er entscheidet und lokal da ist, noch einmal mit ihm.
+pub async fn with_local_body<T>(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message: &Message,
+    known: &Known,
+    ask: impl Fn(&Facts) -> Result<T, Missing>,
+) -> sqlx::Result<Result<T, Missing>> {
+    let facts = Facts {
+        message,
+        body: None,
+        known,
+    };
+    let answer = ask(&facts);
+    if !matches!(answer, Err(Missing::Body)) {
+        return Ok(answer);
+    }
+    let text = db::plain_body(conn, account_id, &message.id).await?;
+    Ok(match text.as_deref().map(BodyText::new) {
+        Some(body) => ask(&Facts {
+            body: Some(&body),
+            ..facts
+        }),
+        None => answer,
+    })
 }
 
 impl Sorter {
     pub async fn load(db: &Db, account_id: &str, own_address: &str) -> sqlx::Result<Self> {
         Ok(Self {
             account_id: account_id.to_owned(),
-            own_address: own_address.to_owned(),
+            known: load_known(db, account_id, own_address).await?,
             rules: db::mail_rules(db, account_id).await?,
             targets: rule_targets(db, account_id).await?,
         })
@@ -88,20 +141,61 @@ impl Sorter {
         !self.rules.is_empty()
     }
 
-    fn outcome(&self, message: &Message) -> Outcome<'_> {
-        evaluate(&self.rules, message, &self.own_address, &self.targets).effective(message)
+    /// Fragt eine aktive Regel nach Kontakten, die noch nie geladen wurden?
+    pub fn lacks_contacts(&self) -> bool {
+        self.known.contacts.is_none()
+            && self
+                .rules
+                .iter()
+                .filter(|r| r.enabled)
+                .filter_map(|r| r.definition.as_ref())
+                .any(|d| d.asks_for_contacts())
     }
 
-    /// Wendet die Regeln auf eine Mail an und hält fest, was sich änderte.
+    async fn judge(
+        &self,
+        conn: &mut SqliteConnection,
+        message: &Message,
+        moment: Moment,
+    ) -> sqlx::Result<Result<Verdict<'_>, Missing>> {
+        with_local_body(conn, &self.account_id, message, &self.known, |facts| {
+            let outcome =
+                evaluate(&self.rules, facts, &self.targets, moment)?.effective(facts.message);
+            let steps = outcome.steps(facts);
+            Ok(Verdict { outcome, steps })
+        })
+        .await
+    }
+
+    /// Steht fest, was mit der Mail geschieht? Holt dafür nötigenfalls ihren Text.
+    async fn decidable<P: Provider>(
+        &self,
+        texts: &mut Texts<'_, P>,
+        message: &Message,
+        moment: Moment,
+    ) -> sqlx::Result<bool> {
+        // Die Verbindung wieder hergeben, bevor der Abruf eine braucht.
+        let missing = {
+            let mut conn = texts.db.acquire().await?;
+            self.judge(&mut conn, message, moment).await?.err()
+        };
+        match missing {
+            None => Ok(true),
+            Some(Missing::Contacts) => Ok(false),
+            Some(Missing::Body) => texts.fetch(&message.id).await,
+        }
+    }
+
+    /// Führt aus, was für eine Mail herauskam, und hält fest, was sich änderte.
     /// `run_id` ist der Lauf über vorhandene Mails, zu dem sie gehört.
     async fn sort(
         &self,
         conn: &mut SqliteConnection,
         message: &Message,
+        Verdict { outcome, steps }: &Verdict<'_>,
         run_id: Option<&str>,
         next_id: &mut impl FnMut() -> String,
     ) -> sqlx::Result<bool> {
-        let outcome = self.outcome(message);
         if !outcome.changes() {
             return Ok(false);
         }
@@ -109,11 +203,20 @@ impl Sorter {
         if outcome.destination.is_some() {
             mail_plan::clear(conn, account_id, message, &mut *next_id).await?;
         }
+        let added: Vec<String> = outcome
+            .categorized_by
+            .iter()
+            .map(|&(_, c)| c.to_owned())
+            .collect();
         let ops = [
             outcome.read_by.map(|_| MailOp::SetRead { is_read: true }),
             outcome
                 .flagged_by
                 .map(|_| MailOp::SetFlag { flagged: true }),
+            (!added.is_empty()).then(|| MailOp::Categorize {
+                add: added.clone(),
+                remove: vec![],
+            }),
             outcome.destination.map(|id| MailOp::Move {
                 destination_id: id.to_owned(),
             }),
@@ -122,11 +225,12 @@ impl Sorter {
         let entry = NewRuleLog {
             message_id: &message.id,
             run_id,
-            steps: &outcome.steps(message, &self.own_address),
+            steps,
             from_folder: &message.folder_id,
             to_folder: outcome.destination,
             marked_read: outcome.read_by.is_some(),
             flagged: outcome.flagged_by.is_some(),
+            added_categories: &added,
         };
         db::insert_rule_log(conn, account_id, &entry).await?;
         Ok(true)
@@ -150,34 +254,156 @@ async fn queue_all(
     Ok(())
 }
 
-/// Lässt die Regeln über alle vorgemerkten Mails laufen. `own_address` ist die
-/// Adresse des Kontos, `next_id` liefert die IDs der Änderungen. Gibt die Zahl
-/// der Mails zurück, an denen sich etwas ändert.
-pub async fn run_rules(
+/// Holt Mailtexte, die eine Regel braucht. Nach einem Ausfall fragt er in
+/// diesem Lauf nicht weiter; ein Fehler bei nur einer Mail hält die übrigen
+/// nicht auf.
+struct Texts<'a, P> {
+    db: &'a Db,
+    provider: &'a P,
+    account_id: &'a str,
+    down: bool,
+}
+
+impl<P: Provider> Texts<'_, P> {
+    /// `true`, wenn der Text jetzt lokal da ist.
+    async fn fetch(&mut self, message_id: &str) -> sqlx::Result<bool> {
+        if self.down {
+            return Ok(false);
+        }
+        match message_body(self.db, self.provider, self.account_id, message_id).await {
+            Ok(body) => Ok(body.is_some()),
+            Err(SyncError::Db(e)) => Err(e),
+            Err(SyncError::Provider(e)) => {
+                self.down = is_outage(&e);
+                Ok(false)
+            }
+        }
+    }
+}
+
+/// Betrifft der Fehler alle Mails und nicht nur die eine?
+pub fn is_outage(error: &ProviderError) -> bool {
+    match error {
+        ProviderError::Network(_) | ProviderError::Throttled { .. } | ProviderError::Auth(_) => {
+            true
+        }
+        // Mit 500 antwortet Graph auch bei einer einzelnen beschädigten Mail.
+        ProviderError::Http { status, .. } => matches!(status, 401 | 502..=504),
+        ProviderError::Reset | ProviderError::InvalidResponse(_) => false,
+    }
+}
+
+/// Lässt die Regeln über alle vorgemerkten Mails laufen und danach die mit
+/// Wartezeit über die Mails, bei denen sie zu `now` (Sekunden seit 1970)
+/// vorbei ist. `own_address` ist die Adresse des Kontos, `next_id` liefert die
+/// IDs der Änderungen. Gibt die Zahl der Mails zurück, an denen sich etwas ändert.
+pub async fn run_rules<P: Provider>(
     db: &Db,
+    provider: &P,
     account_id: &str,
     own_address: &str,
+    now: i64,
     mut next_id: impl FnMut() -> String,
 ) -> sqlx::Result<usize> {
-    let waiting = db::messages_for_rules(db, account_id).await?;
-    if waiting.is_empty() {
+    let arrived = db::messages_for_rules(db, account_id).await?;
+    let waiting = db::tidy_rule_waits(db, account_id).await?;
+    if arrived.is_empty() && !waiting {
         return Ok(0);
     }
     let sorter = Sorter::load(db, account_id, own_address).await?;
     let inbox = db::well_known_folder(db, account_id, "inbox").await?;
+    let mut texts = Texts {
+        db,
+        provider,
+        account_id,
+        down: false,
+    };
+    let in_inbox = |m: &Message| Some(&m.folder_id) == inbox.as_ref();
     let mut sorted = 0;
-    for id in waiting {
+    for id in arrived {
+        // Sonst schon von Hand weggeräumt.
+        if let Some(message) = db::get_message(db, account_id, &id).await?.filter(in_inbox)
+            && !sorter
+                .decidable(&mut texts, &message, Moment::Arrival)
+                .await?
+        {
+            continue;
+        }
         let mut tx = db.begin_with(WRITE).await?;
         db::unmark_for_rules(&mut tx, account_id, &id).await?;
-        // Sonst schon von Hand weggeräumt.
         if let Some(message) = db::find_message(&mut tx, account_id, &id)
             .await?
-            .filter(|m| Some(&m.folder_id) == inbox.as_ref())
-            && sorter.sort(&mut tx, &message, None, &mut next_id).await?
+            .filter(in_inbox)
         {
-            sorted += 1;
+            let Ok(verdict) = sorter.judge(&mut tx, &message, Moment::Arrival).await? else {
+                // Ohne Abschluss bleibt sie vorgemerkt.
+                continue;
+            };
+            if sorter
+                .sort(&mut tx, &message, &verdict, None, &mut next_id)
+                .await?
+            {
+                sorted += 1;
+            }
+            if verdict.outcome.destination.is_none() {
+                for rule in &verdict.outcome.later {
+                    db::insert_rule_wait(&mut tx, account_id, &id, &rule.id).await?;
+                }
+            }
         }
         tx.commit().await?;
+    }
+    sorted += run_waiting(&mut texts, sorter, now, next_id).await?;
+    Ok(sorted)
+}
+
+/// Wendet jede Regel mit Wartezeit auf die Mails an, bei denen sie vorbei ist.
+/// Danach hat sie die Mail gesehen und lässt sie künftig in Ruhe.
+async fn run_waiting<P: Provider>(
+    texts: &mut Texts<'_, P>,
+    mut sorter: Sorter,
+    now: i64,
+    mut next_id: impl FnMut() -> String,
+) -> sqlx::Result<usize> {
+    let Texts { db, account_id, .. } = *texts;
+    let moment = Moment::At(now);
+    let inbox = db::well_known_folder(db, account_id, "inbox").await?;
+    let in_inbox = |m: &Message| Some(&m.folder_id) == inbox.as_ref();
+    let mut sorted = 0;
+    for rule in std::mem::take(&mut sorter.rules) {
+        let wait = rule
+            .definition
+            .as_ref()
+            .filter(|d| rule.enabled && d.problem(&sorter.targets).is_none())
+            .and_then(|d| d.wait);
+        let Some(wait) = wait else { continue };
+        let overdue = db::overdue_for_rule(db, account_id, &rule.id, wait, now).await?;
+        // Zu dieser Zeit gilt nur diese eine Regel.
+        sorter.rules = vec![rule];
+        for id in overdue {
+            // Die vorige Regel kann sie gerade erst weggeräumt haben.
+            let Some(message) = db::get_message(db, account_id, &id).await?.filter(in_inbox) else {
+                continue;
+            };
+            if !sorter.decidable(texts, &message, moment).await? {
+                continue;
+            }
+            let mut tx = db.begin_with(WRITE).await?;
+            if let Some(message) = db::find_message(&mut tx, account_id, &id)
+                .await?
+                .filter(in_inbox)
+                && let Ok(verdict) = sorter.judge(&mut tx, &message, moment).await?
+            {
+                db::delete_rule_wait(&mut tx, account_id, &id, &sorter.rules[0].id).await?;
+                if sorter
+                    .sort(&mut tx, &message, &verdict, None, &mut next_id)
+                    .await?
+                {
+                    sorted += 1;
+                }
+                tx.commit().await?;
+            }
+        }
     }
     Ok(sorted)
 }
@@ -198,25 +424,37 @@ pub struct Candidates {
     pub checked: usize,
     /// Eingeplante Mails, die deshalb liegen bleiben.
     pub planned: usize,
+    /// Mails, bei denen der Text entscheidet, der noch nicht geladen ist.
+    pub without_text: Vec<String>,
     /// Neueste zuerst.
     pub found: Vec<Candidate>,
 }
 
 /// Sucht im lokalen Stand eines Ordners, was die Regeln ändern würden. Wer
 /// eine Mail eingeplant hat, will sie noch behalten; sie bleibt unberührt.
+/// `now` sind Sekunden seit 1970; danach richten sich Wartezeiten.
 pub async fn find_candidates(
     db: &Db,
     sorter: &Sorter,
     folder_id: &str,
+    now: i64,
 ) -> sqlx::Result<Candidates> {
     let planned = db::planned_messages(db, &sorter.account_id).await?;
+    let messages = db::list_messages(db, &sorter.account_id, folder_id, i64::MAX).await?;
+    let mut conn = db.acquire().await?;
     let mut result = Candidates::default();
-    for message in db::list_messages(db, &sorter.account_id, folder_id, i64::MAX).await? {
+    for message in messages {
         if message.is_draft == Some(true) {
             continue;
         }
         result.checked += 1;
-        let outcome = sorter.outcome(&message);
+        let verdict = sorter.judge(&mut conn, &message, Moment::At(now)).await?;
+        let Ok(Verdict { outcome, steps }) = verdict else {
+            if !planned.contains(&message.id) {
+                result.without_text.push(message.id);
+            }
+            continue;
+        };
         if !outcome.changes() {
             continue;
         }
@@ -224,7 +462,6 @@ pub async fn find_candidates(
             result.planned += 1;
             continue;
         }
-        let steps = outcome.steps(&message, &sorter.own_address);
         let destination = outcome.destination.map(str::to_owned);
         result.found.push(Candidate {
             message,
@@ -236,7 +473,8 @@ pub async fn find_candidates(
 }
 
 /// Wendet die Regeln auf vorhandene Mails des Ordners an, alle in einer
-/// Transaktion. Was seit der Suche verschoben oder eingeplant wurde, bleibt.
+/// Transaktion. Was seit der Suche verschoben oder eingeplant wurde, bleibt,
+/// ebenso, was sich ohne den Mailtext nicht entscheiden lässt.
 /// Gibt die Zahl der geänderten Mails zurück.
 pub async fn sort_existing(
     db: &Db,
@@ -244,6 +482,7 @@ pub async fn sort_existing(
     folder_id: &str,
     run_id: &str,
     message_ids: &[String],
+    now: i64,
     mut next_id: impl FnMut() -> String,
 ) -> sqlx::Result<usize> {
     let mut tx = db.begin_with(WRITE).await?;
@@ -253,8 +492,9 @@ pub async fn sort_existing(
         if let Some(message) = db::find_message(&mut tx, &sorter.account_id, id)
             .await?
             .filter(|m| m.folder_id == folder_id)
+            && let Ok(verdict) = sorter.judge(&mut tx, &message, Moment::At(now)).await?
             && sorter
-                .sort(&mut tx, &message, Some(run_id), &mut next_id)
+                .sort(&mut tx, &message, &verdict, Some(run_id), &mut next_id)
                 .await?
         {
             sorted += 1;
@@ -285,6 +525,10 @@ pub async fn undo(
             undo.marked_read
                 .then_some(MailOp::SetRead { is_read: false }),
             undo.flagged.then_some(MailOp::SetFlag { flagged: false }),
+            (!undo.added_categories.is_empty()).then_some(MailOp::Categorize {
+                add: vec![],
+                remove: undo.added_categories,
+            }),
         ];
         queue_all(&mut tx, account_id, &undo.message_id, ops, &mut next_id).await?;
         undone += 1;

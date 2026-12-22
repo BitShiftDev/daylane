@@ -54,6 +54,33 @@ pub struct Message {
     pub categories: Option<Vec<String>>,
 }
 
+/// Dieselbe Kategorie? Outlook unterscheidet nicht nach Groß- und Kleinschreibung.
+pub fn same_category(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
+pub fn has_category(categories: Option<&[String]>, category: &str) -> bool {
+    categories
+        .unwrap_or_default()
+        .iter()
+        .any(|c| same_category(c, category))
+}
+
+/// Kategorien nach dem Ergänzen von `add` und dem Entfernen von `remove`.
+pub fn change_categories(current: &[String], add: &[String], remove: &[String]) -> Vec<String> {
+    let mut result: Vec<String> = current
+        .iter()
+        .filter(|c| !has_category(Some(remove), c))
+        .cloned()
+        .collect();
+    for category in add {
+        if !has_category(Some(&result), category) {
+            result.push(category.trim().to_owned());
+        }
+    }
+    result
+}
+
 /// Format eines Mailtexts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -478,6 +505,11 @@ pub enum MailOp {
     /// Gekennzeichnet oder nicht.
     #[serde(rename_all = "camelCase")]
     SetFlag { flagged: bool },
+    /// Kategorien ergänzen und entfernen; andere bleiben, wie sie beim Anbieter sind.
+    Categorize {
+        add: Vec<String>,
+        remove: Vec<String>,
+    },
     /// In einen anderen Ordner, auch nach „Archiv“ oder „Gelöschte Elemente“.
     #[serde(rename_all = "camelCase")]
     Move { destination_id: String },
@@ -490,6 +522,7 @@ impl MailOp {
         match self {
             MailOp::SetRead { .. } => "read",
             MailOp::SetFlag { .. } => "flag",
+            MailOp::Categorize { .. } => "categories",
             MailOp::Move { .. } => "move",
             MailOp::Delete => "delete",
         }
@@ -501,6 +534,8 @@ impl MailOp {
 pub struct MessageFlags {
     pub is_read: Option<bool>,
     pub flagged: Option<bool>,
+    /// Ersetzt alle Kategorien.
+    pub categories: Option<Vec<String>>,
 }
 
 /// Eine Änderung in der allgemeinen Outbox: an einem Termin, einer Mail

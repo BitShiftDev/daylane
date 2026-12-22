@@ -4,6 +4,7 @@ import { describeError } from "../../shared/command-error";
 import { Clock } from "../../shared/clock";
 import { MailStore, resourceError } from "../mail/mail-store";
 import { receivedFull, receivedLabel } from "../mail/received-label";
+import { missingText } from "./rule-text";
 import { RuleDefinition, RulePreview as Preview, RulesApi } from "./rules-api";
 
 /** Wartezeit nach der letzten Änderung, bevor die Vorschau neu rechnet. */
@@ -20,6 +21,12 @@ export const PREVIEW_DELAY_MS = 250;
       <p class="summary" role="status">{{ summary() }}</p>
     }
     @if (!problem() && shown(); as preview) {
+      @if (preview.withoutText > 0) {
+        <p class="hint">
+          {{ missingText(preview.withoutText) }} Beim Aufräumen kannst du
+          {{ preview.withoutText === 1 ? "ihn" : "die Texte" }} laden.
+        </p>
+      }
       @if (preview.hits.length > 0) {
         <ul tabindex="0" aria-labelledby="rule-preview-title">
           @for (hit of preview.hits; track hit.message.id) {
@@ -165,6 +172,7 @@ export class RulePreview {
       : `Trifft auf ${matched} von ${checked} ${mails} im Posteingang zu. Sie bleiben liegen, bis du „Vorhandene Mails aufräumen“ wählst.`;
   });
 
+  protected readonly missingText = missingText;
   protected readonly full = receivedFull;
 
   protected received(iso: string | null): string {

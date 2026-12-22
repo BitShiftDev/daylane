@@ -27,7 +27,7 @@ import type { RuleJob } from "./rules-api";
             <progress
               [max]="job.total"
               [value]="job.done"
-              aria-label="Fortschritt beim Aufräumen"
+              aria-label="Fortschritt"
             ></progress>
           }
           @if (job.status === "waiting") {
@@ -129,23 +129,40 @@ export class RuleJobCard {
       return "";
     }
     return this.jobs.active()
-      ? `${mailCount(job.total)} werden ${job.kind === "sort" ? "aufgeräumt" : "zurückgesetzt"}.`
+      ? `${jobCount(job.kind, job.total)} ${job.total === 1 ? "wird" : "werden"} ${VERBS[job.kind]}.`
       : jobText(job);
   });
 }
 
+const VERBS: Record<RuleJob["kind"], string> = {
+  sort: "aufgeräumt",
+  undo: "zurückgesetzt",
+  load: "geladen",
+};
+
+/** Beim Laden zählen Mailtexte, sonst Mails. */
+function jobCount(kind: RuleJob["kind"], count: number): string {
+  if (kind !== "load") {
+    return count === 0 ? "Keine Mail" : mailCount(count);
+  }
+  return count === 0
+    ? "Kein Mailtext"
+    : `${count.toLocaleString("de-DE")} ${count === 1 ? "Mailtext" : "Mailtexte"}`;
+}
+
 export function jobText({ kind, status, total, done, changed }: RuleJob): string {
-  const verb = kind === "sort" ? "aufgeräumt" : "zurückgesetzt";
-  const count = changed === 0 ? "Keine Mail" : mailCount(changed);
+  const verb = VERBS[kind];
+  const count = jobCount(kind, changed);
+  const rest = kind === "load" ? "der Rest fehlt noch" : "der Rest blieb unverändert";
   switch (status) {
     case "running":
     case "waiting":
-      return `${done.toLocaleString("de-DE")} von ${mailCount(total)} ${verb} …`;
+      return `${done.toLocaleString("de-DE")} von ${jobCount(kind, total)} ${verb} …`;
     case "done":
       return `${count} ${verb}.`;
     case "cancelled":
-      return `Abgebrochen. ${count} ${verb}, der Rest blieb unverändert.`;
+      return `Abgebrochen. ${count} ${verb}, ${rest}.`;
     case "failed":
-      return `Das hat nicht ganz geklappt. ${count} ${verb}, der Rest blieb unverändert.`;
+      return `Das hat nicht ganz geklappt. ${count} ${verb}, ${rest}.`;
   }
 }

@@ -50,6 +50,7 @@ export class MockCommands {
     this.returns("mail_rules", []);
     this.returns("message_rule_entry", null);
     this.returns("rule_job", null);
+    this.returns("used_categories", []);
     this.handles("update_settings", (args) => args["settings"]);
   }
 
@@ -177,6 +178,8 @@ export function message(overrides: Partial<MessageSummary> = {}): MessageSummary
     hasAttachments: false,
     isFlagged: false,
     preview: "Hallo zusammen, anbei der Entwurf.",
+    categories: [],
+    fromPerson: true,
     ...overrides,
   };
 }

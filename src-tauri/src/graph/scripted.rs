@@ -641,6 +641,9 @@ impl Provider for ScriptedProvider {
             if let Some(flagged) = flags.flagged {
                 message.flag_status = Some(if flagged { "flagged" } else { "notFlagged" }.into());
             }
+            if let Some(categories) = &flags.categories {
+                message.categories = Some(categories.clone());
+            }
             Some(message.clone())
         }))
     }

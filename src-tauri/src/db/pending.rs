@@ -225,7 +225,7 @@ pub async fn merge_into_unstarted_create(
     Ok(result.rows_affected() > 0)
 }
 
-/// Arten (`read`, `flag`, `move`, `delete`) der Änderungen, die an der Mail
+/// Arten (`read`, `flag`, `categories`, `move`, `delete`) der Änderungen, die an der Mail
 /// `message_id` ausstehen, auch abgelehnter.
 pub async fn pending_mail_kinds(
     conn: &mut SqliteConnection,

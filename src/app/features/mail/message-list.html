@@ -65,7 +65,7 @@
               }
               {{ row.subject }}
             </span>
-            <span class="preview">{{ row.preview }}</span>
+            <span class="preview"><app-mail-categories [categories]="row.categories" [limit]="2" />{{ row.preview }}</span>
             @if (!row.isDraft && checkedKeys().size === 0) {
               <!-- Nur für die Maus: Eine Option darf nichts Bedienbares enthalten. Per Tastatur gehen E, Entf und Einfg. -->
               <span class="quick" aria-hidden="true">

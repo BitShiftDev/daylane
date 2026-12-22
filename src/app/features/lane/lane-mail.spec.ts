@@ -21,6 +21,7 @@ const mail = (id: string, name: string, subject: string, receivedAt: string, isR
     subject,
     fromName: name,
     fromAddress: `${name.toLowerCase()}@example.org`,
+    fromPerson: !["Buchhaltung", "Noreply"].includes(name),
     receivedAt,
     isRead,
   });

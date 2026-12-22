@@ -49,6 +49,7 @@ pub struct NewRuleLog<'a> {
     pub to_folder: Option<&'a str>,
     pub marked_read: bool,
     pub flagged: bool,
+    pub added_categories: &'a [String],
 }
 
 /// Was sich an einem Eintrag zurücknehmen lässt.
@@ -59,6 +60,7 @@ pub struct RuleUndo {
     pub back_to: Option<String>,
     pub marked_read: bool,
     pub flagged: bool,
+    pub added_categories: Vec<String>,
 }
 
 /// Einträge des Kontos `?1` mit ihrer Mail. Liegt eine verschobene Mail nicht
@@ -66,7 +68,7 @@ pub struct RuleUndo {
 macro_rules! log_rows {
     () => {
         "SELECT m.*, l.id AS log_id, l.at AS log_at, l.run_id, l.steps,
-                l.from_folder, l.to_folder, l.marked_read, l.flagged,
+                l.from_folder, l.to_folder, l.marked_read, l.flagged, l.added_categories,
                 ff.display_name AS from_folder_name, tf.display_name AS to_folder_name,
                 l.undone_at IS NOT NULL AS undone,
                 l.undone_at IS NULL AND CASE
@@ -74,6 +76,9 @@ macro_rules! log_rows {
                         THEN m.folder_id = l.to_folder AND ff.id IS NOT NULL
                     ELSE (l.marked_read = 1 AND COALESCE(m.is_read, 1) = 1)
                         OR (l.flagged = 1 AND COALESCE(m.flag_status, '') = 'flagged')
+                        OR EXISTS (SELECT 1 FROM json_each(l.added_categories) a
+                                   JOIN json_each(COALESCE(m.categories, '[]')) c
+                                     ON lower(c.value) = lower(a.value))
                 END AS undoable
          FROM rule_log l
          JOIN message m ON m.account_id = l.account_id AND m.id = l.message_id
@@ -254,8 +259,9 @@ pub async fn insert_rule_log(
 ) -> sqlx::Result<()> {
     sqlx::query(
         "INSERT INTO rule_log
-             (account_id, message_id, run_id, steps, from_folder, to_folder, marked_read, flagged)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+             (account_id, message_id, run_id, steps, from_folder, to_folder, marked_read, flagged,
+              added_categories)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(account_id)
     .bind(entry.message_id)
@@ -265,6 +271,7 @@ pub async fn insert_rule_log(
     .bind(entry.to_folder)
     .bind(entry.marked_read)
     .bind(entry.flagged)
+    .bind(serde_json::json!(entry.added_categories).to_string())
     .execute(&mut *conn)
     .await?;
     Ok(())
@@ -278,7 +285,7 @@ pub async fn take_rule_undo(
     id: i64,
 ) -> sqlx::Result<Option<RuleUndo>> {
     let row = sqlx::query(concat!(
-        "SELECT id, from_folder, to_folder, marked_read, flagged
+        "SELECT id, from_folder, to_folder, marked_read, flagged, added_categories
          FROM (",
         log_rows!(),
         " AND l.id = ?2) WHERE undoable"
@@ -304,6 +311,8 @@ pub async fn take_rule_undo(
         back_to: moved.then(|| row.try_get("from_folder")).transpose()?,
         marked_read: row.try_get("marked_read")?,
         flagged: row.try_get("flagged")?,
+        added_categories: serde_json::from_str(row.try_get("added_categories")?)
+            .unwrap_or_default(),
     }))
 }
 

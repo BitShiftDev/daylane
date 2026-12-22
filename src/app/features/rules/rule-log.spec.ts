@@ -188,6 +188,7 @@ describe("Regeln nachvollziehen", () => {
     const preview = {
       checked: 300,
       planned: 1,
+      withoutText: 0,
       matched: 120,
       byRule: [
         { name: "Regel a", count: 100 },
@@ -229,6 +230,26 @@ describe("Regeln nachvollziehen", () => {
       expect(await screen.findByText("0 von 119 Mails zurückgesetzt …")).toBeTruthy();
     });
 
+    it("lädt fehlende Mailtexte und rechnet dann neu", async () => {
+      commands
+        .returns("preview_rule_run", { ...preview, withoutText: 12 })
+        .returns("load_rule_texts", job({ runId: "load-1", kind: "load", total: 12 }));
+      await openTidy();
+      expect(await screen.findByText(/Bei 12 Mails ist der Text noch nicht geladen/)).toBeTruthy();
+      screen.getByRole("button", { name: "Texte laden und prüfen" }).click();
+      expect(await screen.findByText("0 von 12 Mailtexte geladen …")).toBeTruthy();
+      expect(args("load_rule_texts")).toEqual({ ruleId: null, folderId: "inbox-id" });
+
+      commands.returns("preview_rule_run", { ...preview, matched: 125 });
+      await commands.emit(
+        RULE_JOB_EVENT,
+        job({ runId: "load-1", kind: "load", status: "done", total: 12, done: 12, changed: 12 }),
+      );
+      expect(await screen.findByText("125 von 300 Mails würden sich ändern.")).toBeTruthy();
+      expect(screen.queryByText(/noch nicht geladen/)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Rückgängig" })).toBeNull();
+    });
+
     it("gleicht andere Ordner vorher ab und sagt, wenn das nicht geht", async () => {
       commands
         .returns("preview_rule_run", { ...preview, matched: 0, byRule: [], hits: [], planned: 0 })
@@ -260,6 +281,9 @@ describe("Regeln nachvollziehen", () => {
     );
     expect(jobText(job({ status: "done", kind: "undo", changed: 0 }))).toBe(
       "Keine Mail zurückgesetzt.",
+    );
+    expect(jobText(job({ status: "cancelled", kind: "load", changed: 1 }))).toBe(
+      "Abgebrochen. 1 Mailtext geladen, der Rest fehlt noch.",
     );
   });
 });

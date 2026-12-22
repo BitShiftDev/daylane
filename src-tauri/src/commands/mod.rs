@@ -13,9 +13,10 @@ use tokio::sync::{Mutex, RwLock};
 
 use crate::auth::{self, AuthConfig, AuthError, ConfigError, KeyringStore, Session};
 use crate::db::{self, Db};
-use crate::graph::ProviderError;
 use crate::graph::http::GraphClient;
+use crate::graph::{Provider, ProviderError};
 use crate::model::{Account, ComposeKind, DraftContent, Message, MessageBody, Recipient};
+use crate::senders::looks_like_person;
 use crate::settings::Settings;
 use crate::sync::outbox::is_plausible_address;
 use crate::sync::{self, SyncError};
@@ -198,6 +199,13 @@ impl From<sqlx::Error> for CommandError {
 }
 
 type CommandResult<T> = Result<T, CommandError>;
+
+/// Jetzt, in Sekunden seit 1970.
+fn now_seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
 
 // ---------- Anmeldung ----------
 
@@ -397,7 +405,7 @@ impl AppState {
                 sync::sync_messages_tracking_new(&self.db, &graph, &account_id, &inbox_id).await?;
             messages_changed += report.upserted + report.removed;
             // Vor den Meldungen: Was eine Regel wegräumt oder als gelesen markiert, meldet sich nicht.
-            sorted = self.sort_new_mail(&account_id, &inbox_id).await?;
+            sorted = self.sort_new_mail(&graph, &account_id, &inbox_id).await?;
             new_in_inbox = Some((inbox_id, inserted));
         }
         if let Some(sent_id) = sent_id {
@@ -416,18 +424,29 @@ impl AppState {
     }
 
     /// Nach einem Abgleich des Posteingangs: lässt die Regeln über die neuen
-    /// Mails laufen. Gibt zurück, wie viele sie verändert haben.
-    async fn sort_new_mail(&self, account_id: &str, inbox_id: &str) -> CommandResult<usize> {
+    /// Mails laufen und die mit Wartezeit über die, bei denen sie vorbei ist.
+    /// Gibt zurück, wie viele sie verändert haben.
+    async fn sort_new_mail(
+        &self,
+        provider: &impl Provider,
+        account_id: &str,
+        inbox_id: &str,
+    ) -> CommandResult<usize> {
         db::advance_rules_since(&self.db, account_id, inbox_id).await?;
         db::prune_rule_log(&self.db, account_id).await?;
         let own_address = db::current_account(&self.db)
             .await?
             .map(|a| a.email)
             .unwrap_or_default();
-        Ok(
-            sync::rules::run_rules(&self.db, account_id, &own_address, auth::pkce::random_token)
-                .await?,
+        Ok(sync::rules::run_rules(
+            &self.db,
+            provider,
+            account_id,
+            &own_address,
+            now_seconds(),
+            auth::pkce::random_token,
         )
+        .await?)
     }
 
     /// Lädt die Texte der neuesten Mails im Posteingang und in den gesendeten
@@ -535,11 +554,11 @@ pub async fn sync_folder(
     if !db::folder_exists(&state.db, &account_id, &folder_id).await? {
         return Err(CommandError::new(ErrorKind::Other, "Ordner nicht gefunden"));
     }
-    let report =
-        sync::sync_messages(&state.db, &state.graph(&session), &account_id, &folder_id).await?;
+    let graph = state.graph(&session);
+    let report = sync::sync_messages(&state.db, &graph, &account_id, &folder_id).await?;
     let inbox_id = db::well_known_folder(&state.db, &account_id, INBOX).await?;
     if inbox_id.as_deref() == Some(folder_id.as_str())
-        && state.sort_new_mail(&account_id, &folder_id).await? > 0
+        && state.sort_new_mail(&graph, &account_id, &folder_id).await? > 0
     {
         spawn_pending_changes(app);
     }
@@ -591,6 +610,10 @@ pub struct MessageSummary {
     is_read: bool,
     has_attachments: bool,
     is_flagged: bool,
+    categories: Vec<String>,
+    /// Nach der Adresse schreibt hier ein Mensch. Von Hand sortierte Absender
+    /// (`arrived_state`) gehen vor.
+    from_person: bool,
     preview: Option<String>,
 }
 
@@ -614,7 +637,9 @@ pub async fn folder_messages(
 
 impl From<Message> for MessageSummary {
     fn from(m: Message) -> Self {
+        let address = m.from.as_ref().and_then(|f| f.address.as_deref());
         Self {
+            from_person: looks_like_person(address.unwrap_or_default()),
             id: m.id,
             folder_id: m.folder_id,
             conversation_id: m.conversation_id,
@@ -625,6 +650,7 @@ impl From<Message> for MessageSummary {
             is_read: m.is_read.unwrap_or(true),
             has_attachments: m.has_attachments.unwrap_or(false),
             is_flagged: m.flag_status.as_deref() == Some("flagged"),
+            categories: m.categories.unwrap_or_default(),
             preview: m.body_preview,
         }
     }
@@ -955,7 +981,6 @@ pub async fn discard_outbox_item(state: State<'_, AppState>, id: String) -> Comm
     if let Some(draft_id) = entry.remote_draft_id.as_deref()
         && !entry.send_attempted
     {
-        use crate::graph::Provider;
         // Fehler hier lassen nur einen Entwurf zurück; das Verwerfen gilt trotzdem.
         let _ = state.graph(&session).delete_message(draft_id).await;
     }

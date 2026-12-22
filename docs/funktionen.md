@@ -195,16 +195,34 @@ Einstellungen unter „Regeln“ an, für beide Oberflächen gemeinsam
   nicht.
 - **Outlook-Regeln** laufen beim Eintreffen, also vorher. Was sie
   wegsortieren, sehen die Regeln von Daylane nicht.
-- **Bedingungen:** Absender, Empfänger (An oder Cc), Betreff, Anhang,
-  Wichtigkeit und wie die eigene Adresse in der Mail steht (An, nur Cc, gar
-  nicht). Es müssen alle oder mindestens eine zutreffen, dazu kommen
+- **Bedingungen:** Absender, Empfänger (An oder Cc), Betreff, Mailtext, Anhang,
+  Wichtigkeit, wie die eigene Adresse in der Mail steht (An, nur Cc, gar
+  nicht), ob der Absender in den Kontakten steht und ob ein Mensch oder ein
+  Automat schreibt. Es müssen alle oder mindestens eine zutreffen, dazu kommen
   Ausnahmen. Texte vergleichen ohne Groß- und Kleinschreibung mit „enthält“,
   „ist genau“, „beginnt mit“, „endet mit“ oder, bei Adressen, der Domain samt
   Subdomains; bei mehreren Texten genügt einer. Als eigene Adresse gilt die
   des Kontos, Aliase kennt Daylane nicht.
+- **Gruppen** fassen Bedingungen zusammen („alles“, „mindestens eins“ oder
+  „nichts davon trifft zu“), bis zu drei Ebenen tief.
+- **Mailtext:** Verglichen wird mit „enthält“, auch im zitierten Verlauf. Den
+  Text einer neuen Mail holt Daylane nur, wenn die übrigen Bedingungen nicht
+  schon entscheiden.
+- **Kontakte und Absender:** In den Kontakten steht, wessen Adresse im lokalen
+  Stand vorkommt; bis der zum ersten Mal geladen ist, ruht die Regel. „Mensch
+  oder automatisch“ entscheidet wie „Angekommen“ (`src-tauri/src/senders.rs`),
+  auch nach dem Umsortieren eines Absenders.
 - **Aktionen:** verschieben, archivieren, in „Gelöschte Elemente“, als gelesen
-  markieren, kennzeichnen. Endgültig löschen oder weiterleiten kann keine
+  markieren, kennzeichnen, Kategorien vergeben. Vorhandene Kategorien bleiben.
+  Eine neue erscheint in Outlook eventuell ohne Farbe, denn die Farbliste
+  bräuchte eine weitere Berechtigung; Daylane leitet die Farbe aus dem Namen
+  ab. Endgültig löschen oder weiterleiten kann keine
   Regel.
+- **Zeitversetzt:** Auf Wunsch greift eine Regel erst 1 bis 365 Tage nach dem
+  Eintreffen, auch nur bei gelesenen Mails, etwa für Newsletter. Sie gilt für
+  Mails, die nach dem Anlegen ankommen und dann noch im Posteingang liegen
+  (`rule_wait`); gekennzeichnete und eingeplante bleiben liegen. Andere Regeln
+  aufhalten kann sie nicht. Bei geschlossener App holt der nächste Start es nach.
 - **Reihenfolge:** Die Regeln gelten von oben nach unten, jede passende trägt
   bei. Verschoben wird höchstens einmal: Die erste Regel gewinnt, spätere
   dürfen noch markieren und kennzeichnen. „Danach keine weiteren Regeln“ beendet
@@ -239,7 +257,9 @@ Einstellungen unter „Regeln“ an, für beide Oberflächen gemeinsam
   aktiven auf einen Ordner anwenden. Vorher steht da, welche Mails sich wie
   ändern würden. Eingeplante Mails bleiben liegen; Entwürfe, Gesendetes, Junk
   und Gelöschtes lassen sich nicht aufräumen. Andere Ordner als der
-  Posteingang werden dafür zuerst abgeglichen.
+  Posteingang werden dafür zuerst abgeglichen. Fehlt für eine Bedingung der
+  Text mancher Mails, sagt die Vorschau das; „Texte laden und prüfen“ holt sie
+  mit Fortschritt.
 - Ein Durchgang läuft in Päckchen von 50 Mails, die erst beim Anbieter sein
   müssen, bevor das nächste beginnt (`src-tauri/src/commands/rule_jobs.rs`).
   Er lässt sich abbrechen und als Ganzes zurücknehmen, wartet offline oder bei
@@ -518,7 +538,7 @@ weder erledigt noch eingeplant sind. „Ordner“ öffnet die Ordneransicht.
   Zeitpunkt bleibt danach fest, damit nichts Unerledigtes von selbst
   verschwindet; Älteres steht im Posteingang (`account.arrived_since`).
 - **Zwei Gruppen:** „Von Menschen“ groß links, „Automatisch“ klein rechts. Es
-  entscheidet eine Regel anhand der Absenderadresse (`sender-kind.ts`). Der
+  entscheidet eine Regel anhand der Absenderadresse (`src-tauri/src/senders.rs`). Der
   Pfeil an der Zeile oder „Absender zu …“ sortiert einen Absender um, auch für
   künftige Mails (Tabelle `sender_group`, nur lokal).
 - **Erledigt** (`E`) archiviert. Ohne Archivordner fragt Daylane einmal nach

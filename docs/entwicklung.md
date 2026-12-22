@@ -83,9 +83,11 @@ Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
 - „Angekommen“ und Personen gibt es nur in der Zeitspur, das Suchfeld (Strg+K)
   in beiden Oberflächen. Zu „Jana Köhler“ zeigt die Demo Offenes, Kommendes und
   Bisheriges, ohne dass sie ein Kontakt ist; „Anna Berger“ ist einer.
-- Unter Einstellungen → Regeln liegt eine Beispielregel. Anlegen, Ordnen,
+- Unter Einstellungen → Regeln liegen zwei Beispielregeln, eine davon
+  mit Gruppe, Mailtext und Wartezeit. Anlegen, Ordnen,
   Vorschau, Aufräumen und Verlauf funktionieren; neue Mails kommen in der Demo
-  keine an. Eine schon sortierte liegt in „Projekte“.
+  keine an. Bei einigen Mails gilt der Text als noch nicht geladen, damit
+  „Texte laden und prüfen“ etwas zu tun hat. Eine schon sortierte liegt in „Projekte“.
 - Eingeplante Mails gelten in der Demo bis zum Neuladen. Viele Zettel neben
   vielen Terminen zeigt `?demo=voller-tag`.
 
@@ -122,7 +124,7 @@ Ablehnung, Serien) und Mail-Aktionen (`mail_ops_tests.rs`: lokal zuerst,
 Ersetzen, Abgleich während einer Änderung, neue ID beim Verschieben,
 offline, Ablehnung, Verwerfen) und Mail-Regeln (`rules.rs`: Bedingungen,
 Reihenfolge; `rules_tests.rs`: was als neu gilt, Abbruch, `410`, fehlender
-Ordner, Protokoll, „Rückgängig“, vorhandene Mails) und Kontakte (`contacts_tests.rs`: Ordner,
+Ordner, Protokoll, „Rückgängig“, vorhandene Mails, Mailtext, Wartezeit) und Kontakte (`contacts_tests.rs`: Ordner,
 geleerte Felder, Duplikate, Abbruch, `410`, `429`, verschobener Kontakt;
 `contact_ops_tests.rs`: lokal zuerst, Zusammenfassen, verlorene Antwort beim
 Anlegen, Abgleich während einer Änderung, offline, Ablehnung, Verwerfen) und

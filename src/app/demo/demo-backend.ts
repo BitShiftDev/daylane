@@ -102,6 +102,7 @@ export class DemoBackend {
         const { folderId } = this.messages.find((m) => m.id === id)!;
         void this.actions.apply(folderId, [id], false, action);
       },
+      categorize: (id, add, remove) => this.actions.categorize(id, add, remove),
     });
     this.settings = new DemoSettings(this.configured);
   }
@@ -257,8 +258,11 @@ export class DemoBackend {
           args["id"] as string | null,
           args["definition"] as RuleDefinition,
           this.inFolder("inbox-id"),
-          (id) => this.detail(id) as MessageDetail,
         );
+      case "used_categories":
+        return this.rules.usedCategories();
+      case "load_rule_texts":
+        return this.rules.loadTexts(args["ruleId"] as string | null, args["folderId"] as string);
       case "rule_history":
         return this.rules.history(args["ruleId"] as string | null, args["limit"] as number);
       case "rule_run_entries":
@@ -704,5 +708,7 @@ function sentCopy(mail: OutgoingMail, id: string, hasAttachments: boolean): Mess
     hasAttachments,
     isFlagged: false,
     preview: text,
+    categories: [],
+    fromPerson: true,
   };
 }

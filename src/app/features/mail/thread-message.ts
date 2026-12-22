@@ -6,6 +6,7 @@ import { Icon } from "../../shared/icons/icon";
 import { RuleNote } from "../rules/rule-note";
 import { ComposeKind, MailApi, MessageDetail, MessageSummary, Recipient } from "./mail-api";
 import { MailBody } from "./mail-body";
+import { MailCategories } from "./mail-categories";
 import { MessageAttachments } from "./message-attachments";
 import { resourceError } from "./mail-store";
 import { receivedFull, receivedLabel } from "./received-label";
@@ -16,7 +17,7 @@ import { receivedFull, receivedLabel } from "./received-label";
  */
 @Component({
   selector: "app-thread-message",
-  imports: [MailBody, MessageAttachments, Icon, NgTemplateOutlet, RuleNote],
+  imports: [MailBody, MailCategories, MessageAttachments, Icon, NgTemplateOutlet, RuleNote],
   templateUrl: "./thread-message.html",
   styleUrl: "./thread-message.css",
   host: {

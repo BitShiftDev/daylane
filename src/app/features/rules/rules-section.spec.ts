@@ -48,7 +48,7 @@ describe("RulesSection", () => {
       .returns("order_mail_rules", null)
       .returns("enable_mail_rule", null)
       .returns("delete_mail_rule", null)
-      .returns("preview_mail_rule", { checked: 7, matched: 0, hits: [] });
+      .returns("preview_mail_rule", { checked: 7, matched: 0, withoutText: 0, hits: [] });
   });
 
   afterEach(() => commands.clear());
@@ -118,6 +118,7 @@ describe("RulesSection", () => {
       .returns("preview_mail_rule", {
         checked: 7,
         matched: 2,
+        withoutText: 3,
         hits: [
           { message: message({ id: "m1", subject: "Neues im Dezember" }), preemptedBy: "Regel a" },
           { message: message({ id: "m2", subject: "Rückblick" }), preemptedBy: null },
@@ -133,6 +134,7 @@ describe("RulesSection", () => {
     type(await screen.findByLabelText("Text"), "newsletter");
     expect(await screen.findByText(/Trifft auf 2 von 7 Mails/)).toBeTruthy();
     expect(screen.getByText("Hier käme „Regel a“ zuvor.")).toBeTruthy();
+    expect(screen.getByText(/Bei 3 Mails ist der Text noch nicht geladen/)).toBeTruthy();
 
     // Ohne Zielordner wird nichts gespeichert.
     screen.getByRole("button", { name: "Speichern" }).click();
@@ -181,6 +183,91 @@ describe("RulesSection", () => {
         id: null,
         definition: {
           when: { items: [{}, { mode: "none", items: [{ type: "attachments", present: true }] }] },
+        },
+      }),
+    );
+  });
+
+  it("verschachtelt Gruppen und räumt leere weg", async () => {
+    await render(RulesSection);
+    (await screen.findByRole("button", { name: "Neue Regel" })).click();
+    type(await screen.findByLabelText("Text"), "anna");
+    screen.getAllByRole("button", { name: "Gruppe" })[0].click();
+
+    const group = await screen.findByRole("group", { name: "Gruppe 2" });
+    const mode = within(group).getByLabelText<HTMLSelectElement>("Wie viel davon zutreffen muss");
+    expect(mode.value).toBe("any");
+    await vi.waitFor(() => expect(document.activeElement).toBe(mode));
+    pick(mode, "none");
+    const inner = within(group).getByRole("group", { name: "Bedingung 2.1" });
+    pick(within(inner).getByLabelText("Was geprüft wird"), "contact");
+    const when = (items: unknown[]) => ({
+      definition: { when: { items: [{ mode: "all", items }] } },
+    });
+    const anna = { type: "from", matching: "contains", values: ["anna"] };
+    await vi.waitFor(() =>
+      expect(args("preview_mail_rule")).toMatchObject(
+        when([anna, { type: "group", mode: "none", items: [{ type: "contact", known: true }] }]),
+      ),
+    );
+
+    // Drei Ebenen tief ist Schluss.
+    within(group).getByRole("button", { name: "Gruppe" }).click();
+    const second = await screen.findByRole("group", { name: "Gruppe 2.2" });
+    within(second).getByRole("button", { name: "Gruppe" }).click();
+    const third = await screen.findByRole("group", { name: "Gruppe 2.2.2" });
+    expect(within(third).queryByRole("button", { name: "Gruppe" })).toBeNull();
+    screen.getByRole("button", { name: "Gruppe 2.2 entfernen" }).click();
+    await vi.waitFor(() => expect(screen.queryByRole("group", { name: "Gruppe 2.2" })).toBeNull());
+
+    screen.getByRole("button", { name: "Bedingung 2.1 entfernen" }).click();
+    await vi.waitFor(() => expect(screen.queryByRole("group", { name: "Gruppe 2" })).toBeNull());
+    await vi.waitFor(() => expect(args("preview_mail_rule")).toMatchObject(when([anna])));
+  });
+
+  it("vergibt Kategorien und wartet auf Wunsch einige Tage", async () => {
+    commands
+      .returns("used_categories", ["Rechnung", "Privat"])
+      .handles("save_mail_rule", () => "neu");
+    await render(RulesSection);
+    (await screen.findByRole("button", { name: "Neue Regel" })).click();
+    const field = await screen.findByLabelText("Was geprüft wird");
+    pick(field, "sender");
+    pick(screen.getByLabelText("Wohin mit der Mail"), "archive");
+    (await screen.findByRole("button", { name: "Rechnung" })).click();
+    await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Rechnung" })).toBeNull());
+    type(screen.getByLabelText("Kategorie"), "Neu");
+
+    expect(screen.getByLabelText("Danach keine weiteren Regeln anwenden")).toBeTruthy();
+    pick(screen.getByLabelText("Wann die Regel greift"), "later");
+    const days = await screen.findByLabelText<HTMLInputElement>("Tage nach dem Eintreffen");
+    expect(days.value).toBe("7");
+    expect(screen.queryByLabelText("Danach keine weiteren Regeln anwenden")).toBeNull();
+
+    type(days, "");
+    screen.getByRole("button", { name: "Speichern" }).click();
+    expect((await screen.findByRole("alert")).textContent).toContain("Tagen");
+    type(days, "14");
+    screen.getByRole("button", { name: "Speichern" }).click();
+    await vi.waitFor(() =>
+      expect(args("save_mail_rule")).toEqual({
+        id: null,
+        name: "Automatisch verschickt",
+        definition: {
+          version: 1,
+          when: {
+            type: "group",
+            mode: "all",
+            items: [
+              { type: "group", mode: "all", items: [{ type: "sender", kind: "automatic" }] },
+            ],
+          },
+          actions: [
+            { action: "categorize", categories: ["Rechnung", "Neu"] },
+            { action: "archive" },
+          ],
+          stop: false,
+          wait: { days: 14, onlyRead: true },
         },
       }),
     );

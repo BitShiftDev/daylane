@@ -3,7 +3,7 @@ import { Component, ElementRef, input, model, viewChild } from "@angular/core";
 import { Icon } from "../../shared/icons/icon";
 
 /**
- * Eingabe für einen oder mehrere Texte, von denen einer genügt. Enter macht
+ * Eingabe für einen oder mehrere Texte, verbunden mit „oder“ bzw. `link`. Enter macht
  * aus dem Getippten einen Eintrag; was noch im Feld steht, zählt trotzdem mit
  * (`pending`), damit niemand Enter kennen muss.
  */
@@ -18,14 +18,14 @@ import { Icon } from "../../shared/icons/icon";
           <dl-icon name="close" [size]="16" [label]="'„' + value + '“ entfernen'" />
         </button>
       </span>
-      <span class="or">oder</span>
+      <span class="or">{{ link() }}</span>
     }
     <input
       #field
       type="text"
       autocomplete="off"
       spellcheck="false"
-      maxlength="500"
+      [attr.maxlength]="maxLength()"
       [attr.aria-label]="label()"
       [attr.aria-invalid]="invalid() ? 'true' : null"
       [placeholder]="placeholder()"
@@ -37,7 +37,7 @@ import { Icon } from "../../shared/icons/icon";
     @if (pending().trim()) {
       <button type="button" class="quiet add" (click)="add()">
         <dl-icon name="plus" [size]="16" />
-        oder
+        {{ link() }}
       </button>
     }
   `,
@@ -107,6 +107,9 @@ export class TextValues {
   /** Inhalt des Eingabefelds. */
   readonly pending = model.required<string>();
   readonly label = input.required<string>();
+  /** Wort zwischen den Einträgen. */
+  readonly link = input("oder");
+  readonly maxLength = input(500);
   readonly placeholder = input("");
   readonly invalid = input(false);
 

@@ -75,6 +75,15 @@ export class DemoMailActions {
     return changed;
   }
 
+  /** Kategorien vergeben oder nehmen; nur Regeln tun das. */
+  categorize(messageId: string, add: string[], remove: string[]): void {
+    const message = this.messages.find((m) => m.id === messageId);
+    if (message) {
+      const kept = message.categories.filter((c) => !remove.includes(c) && !add.includes(c));
+      this.record(message, { ...message, categories: [...kept, ...add] }, "categorize", null);
+    }
+  }
+
   /** Wie `db::mail_plans`: nur im Posteingang und nur, solange nichts Neueres kam. */
   plans(): MailPlan[] {
     const inbox = this.messages.filter((m) => m.folderId === INBOX);
@@ -204,6 +213,17 @@ export class DemoMailActions {
     if (next && JSON.stringify(next) === JSON.stringify(message)) {
       return false;
     }
+    this.record(message, next, kind, destination);
+    return true;
+  }
+
+  /** Setzt den neuen Stand (`null`: gelöscht) und merkt die Änderung zum Senden vor. */
+  private record(
+    message: MessageSummary,
+    next: MessageSummary | null,
+    kind: MailChangeAction,
+    destination: string | null,
+  ): void {
     const at = this.messages.findIndex((m) => m.id === message.id);
     if (next) {
       this.messages[at] = next;
@@ -228,7 +248,6 @@ export class DemoMailActions {
     };
     this.changes.push(change);
     this.schedule(change, false);
-    return true;
   }
 
   /** Nach kurzer Zeit angenommen, abgelehnt oder (offline) weiter wartend. */

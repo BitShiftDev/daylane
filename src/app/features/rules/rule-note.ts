@@ -17,7 +17,7 @@ import { Icon } from "../../shared/icons/icon";
 import type { MessageSummary } from "../mail/mail-api";
 import { MailActionsStore } from "../mail/mail-actions-store";
 import { receivedFull, receivedLabel } from "../mail/received-label";
-import { describeBecause } from "./rule-text";
+import { describeBecause, effectTexts } from "./rule-text";
 import { RuleEntry, RuleStep, RulesApi } from "./rules-api";
 
 /**
@@ -149,16 +149,10 @@ export class RuleNote {
   }
 
   protected effects(step: RuleStep, entry: RuleEntry): string {
-    const parts = step.effects.map((effect) => {
-      switch (effect) {
-        case "move":
-          return entry.fromFolder ? `aus „${entry.fromFolder}“ hierher verschoben` : "hierher verschoben";
-        case "read":
-          return "als gelesen markiert";
-        case "flag":
-          return "gekennzeichnet";
-      }
-    });
+    const parts = effectTexts(
+      step,
+      entry.fromFolder ? `aus „${entry.fromFolder}“ hierher verschoben` : "hierher verschoben",
+    );
     return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} und ${parts.at(-1)}` : parts[0];
   }
 

@@ -8,10 +8,11 @@ export type GroupMode = "all" | "any" | "none";
 export type TextMatch = "contains" | "equals" | "startsWith" | "endsWith" | "domain";
 export type ImportanceLevel = "low" | "normal" | "high";
 export type Addressing = "direct" | "copy" | "unlisted";
+export type SenderKind = "person" | "automatic";
 
 /** Ein Vergleich mit Texten; bei mehreren `values` genügt einer. */
 export interface TextCondition {
-  type: "from" | "to" | "subject";
+  type: "from" | "to" | "subject" | "body";
   matching: TextMatch;
   values: string[];
 }
@@ -21,14 +22,25 @@ export type Condition =
   | TextCondition
   | { type: "attachments"; present: boolean }
   | { type: "importance"; level: ImportanceLevel }
-  | { type: "addressed"; how: Addressing };
+  | { type: "addressed"; how: Addressing }
+  /** Steht die Adresse des Absenders in den Kontakten? */
+  | { type: "contact"; known: boolean }
+  | { type: "sender"; kind: SenderKind };
 
 export type RuleAction =
   | { action: "markRead" }
   | { action: "flag" }
+  | { action: "categorize"; categories: string[] }
   | { action: "archive" }
   | { action: "trash" }
   | { action: "move"; folderId: string };
+
+/** Die Regel greift erst einige Tage nach dem Eintreffen. */
+export interface RuleWait {
+  days: number;
+  /** Nur Mails, die bis dahin gelesen sind. */
+  onlyRead: boolean;
+}
 
 export interface RuleDefinition {
   version: 1;
@@ -36,6 +48,8 @@ export interface RuleDefinition {
   actions: RuleAction[];
   /** Trifft die Regel zu, gelten die folgenden nicht mehr. */
   stop: boolean;
+  /** Fehlt, wenn die Regel sofort gilt; verträgt sich nicht mit `stop`. */
+  wait?: RuleWait;
 }
 
 export interface MailRule {
@@ -59,11 +73,13 @@ export interface RulePreview {
   /** Geprüfte Mails im Posteingang. */
   checked: number;
   matched: number;
+  /** Nicht zu beurteilende Mails, deren Text noch nicht geladen ist. */
+  withoutText: number;
   /** Die neuesten Treffer. */
   hits: RuleHit[];
 }
 
-export type RuleEffect = "read" | "flag" | "move";
+export type RuleEffect = "read" | "flag" | "categorize" | "move";
 
 /** Anteil einer Regel an dem, was mit einer Mail geschah. */
 export interface RuleStep {
@@ -71,8 +87,12 @@ export interface RuleStep {
   /** Name zu diesem Zeitpunkt. */
   ruleName: string;
   effects: RuleEffect[];
+  /** Vergebene Kategorien, falls es welche gab. */
+  categories?: string[];
   /** Bedingungen, die dafür zutrafen. */
   because: Condition[];
+  /** So viele Tage nach dem Eintreffen, falls die Regel gewartet hat. */
+  waited?: number;
 }
 
 /** Was die Regeln an einer Mail geändert haben. */
@@ -122,6 +142,8 @@ export interface TidyPreview {
   checked: number;
   /** Eingeplante Mails, die deshalb liegen bleiben. */
   planned: number;
+  /** Nicht zu beurteilende Mails, deren Text noch nicht geladen ist. */
+  withoutText: number;
   matched: number;
   /** Wie viele Mails jede Regel verändern würde. */
   byRule: { name: string; count: number }[];
@@ -132,13 +154,14 @@ export interface TidyPreview {
 /** Stand des laufenden oder zuletzt beendeten Laufs, Spiegel von `RuleJob` in Rust. */
 export interface RuleJob {
   runId: string;
-  kind: "sort" | "undo";
+  /** `load`: holt Mailtexte, die eine Regel zum Prüfen braucht. */
+  kind: "sort" | "undo" | "load";
   /** `waiting`: Der Anbieter ist nicht erreichbar oder drosselt; es geht von selbst weiter. */
   status: "running" | "waiting" | "done" | "cancelled" | "failed";
   total: number;
   /** Schon geprüfte Mails. */
   done: number;
-  /** Davon tatsächlich verändert. */
+  /** Davon tatsächlich verändert; bei `load` geladen. */
   changed: number;
 }
 
@@ -174,6 +197,11 @@ export class RulesApi {
     return invoke("preview_mail_rule", { id, definition });
   }
 
+  /** Kategorien, die in Mails und Kontakten schon vorkommen, häufige zuerst. */
+  usedCategories(): Promise<string[]> {
+    return invoke("used_categories");
+  }
+
   /** Was die Regeln getan haben; mit `ruleId` nur diese Regel. */
   history(ruleId: string | null, limit: number): Promise<RuleHistory> {
     return invoke("rule_history", { ruleId, limit });
@@ -200,6 +228,11 @@ export class RulesApi {
 
   startRun(ruleId: string | null, folderId: string): Promise<RuleJob> {
     return invoke("start_rule_run", { ruleId, folderId });
+  }
+
+  /** Lädt die Texte, ohne die sich Mails des Ordners nicht beurteilen lassen. */
+  loadTexts(ruleId: string | null, folderId: string): Promise<RuleJob> {
+    return invoke("load_rule_texts", { ruleId, folderId });
   }
 
   undoRun(runId: string): Promise<RuleJob> {

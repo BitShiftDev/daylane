@@ -14,7 +14,7 @@ import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
 import { StepFocus } from "../../shared/step-focus";
 import { MailStore } from "../mail/mail-store";
-import { RuleDraft, definitionParts, newDraft, toDraft } from "./rule-draft";
+import { RuleDraft, newDraft, toDraft } from "./rule-draft";
 import { RuleEditor } from "./rule-editor";
 import { RuleHistory } from "./rule-history";
 import { RuleJobCard } from "./rule-job-card";
@@ -79,11 +79,6 @@ export class RulesSection {
   protected create(): void {
     this.deleting.set(null);
     this.editing.set(newDraft());
-  }
-
-  /** Verschachtelte Bedingungen kann der Editor nicht zeigen. */
-  protected editable(rule: MailRule): boolean {
-    return rule.definition !== null && definitionParts(rule.definition) !== null;
   }
 
   protected edit(rule: MailRule): void {

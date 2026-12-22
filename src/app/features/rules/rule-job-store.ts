@@ -53,6 +53,10 @@ export class RuleJobStore {
     return this.begin("undo", () => this.api.undoRun(runId));
   }
 
+  loadTexts(ruleId: string | null, folderId: string): Promise<boolean> {
+    return this.begin("load", () => this.api.loadTexts(ruleId, folderId));
+  }
+
   async cancel(): Promise<void> {
     try {
       await this.api.cancelJob();

@@ -7,6 +7,7 @@
 //! Lauf, statt alles aufzustauen. Er lebt nur, solange Daylane läuft.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -14,27 +15,36 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::watch;
 
 use super::calendar::{send_pending_changes, spawn_pending_changes};
-use super::{AppState, CommandError, CommandResult, ErrorKind, MessageSummary};
-use crate::auth;
+use super::rules::NO_CONTACTS;
+use super::{AppState, CommandError, CommandResult, ErrorKind, MessageSummary, now_seconds};
+use crate::auth::{self, AuthError};
 use crate::db::{self, Db};
+use crate::graph::{Provider, ProviderError};
 use crate::rules::Step;
 use crate::sync::rules::{self, Sorter};
+use crate::sync::{self, SyncError};
 
 /// Ereignis bei jedem Fortschritt eines Laufs, mit `RuleJob`.
 pub const RULE_JOB_EVENT: &str = "rule-job";
 
 /// So viele Mails gehen auf einmal an den Anbieter.
 const BATCH: usize = 50;
+/// So viele Mailtexte holt ein Lauf, bevor er den Fortschritt meldet.
+const TEXT_BATCH: usize = 5;
 /// So viele Mails zeigt die Vorschau einzeln; gezählt werden alle.
 const PREVIEW_LIMIT: usize = 50;
 /// Längste Pause, bevor ein wartender Lauf es wieder versucht.
 const MAX_WAIT: Duration = Duration::from_secs(60);
+/// Pause ohne Netz, bis der nächste Mailtext versucht wird.
+const OFFLINE_WAIT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum JobKind {
     Sort,
     Undo,
+    /// Mailtexte laden, damit die Vorschau vollständig ist.
+    Load,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -52,14 +62,15 @@ pub enum JobStatus {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuleJob {
-    /// Lauf im Verlauf, den dieser Vorgang füllt oder zurücknimmt.
+    /// Lauf im Verlauf, den dieser Vorgang füllt oder zurücknimmt; beim Laden
+    /// von Texten nur eine Kennung.
     run_id: String,
     kind: JobKind,
     status: JobStatus,
     total: usize,
     /// Schon geprüfte Mails.
     done: usize,
-    /// Davon tatsächlich verändert.
+    /// Davon tatsächlich verändert oder geladen.
     changed: usize,
 }
 
@@ -99,30 +110,108 @@ enum Work {
         account_id: String,
         ids: Vec<i64>,
     },
+    Load {
+        ids: Vec<String>,
+    },
+}
+
+/// Wie ein Päckchen ausging.
+#[derive(Debug, PartialEq, Eq)]
+enum Batch {
+    /// Erledigt; so viele Mails wurden verändert oder geladen.
+    Done(usize),
+    /// Gerade nicht möglich; nach dieser Pause dasselbe noch einmal.
+    Wait(Duration),
+    /// Abgemeldet.
+    Gone,
+    Failed,
 }
 
 impl Work {
     fn len(&self) -> usize {
         match self {
-            Work::Sort { ids, .. } => ids.len(),
+            Work::Sort { ids, .. } | Work::Load { ids } => ids.len(),
             Work::Undo { ids, .. } => ids.len(),
         }
     }
 
-    async fn apply(&self, db: &Db, range: std::ops::Range<usize>) -> sqlx::Result<usize> {
-        let next_id = auth::pkce::random_token;
+    fn batch(&self) -> usize {
         match self {
+            Work::Sort { .. } | Work::Undo { .. } => BATCH,
+            Work::Load { .. } => TEXT_BATCH,
+        }
+    }
+
+    async fn apply(&self, state: &AppState, range: Range<usize>) -> Batch {
+        let next_id = auth::pkce::random_token;
+        let db = &state.db;
+        let changed = match self {
             Work::Sort {
                 sorter,
                 folder_id,
                 run_id,
                 ids,
-            } => rules::sort_existing(db, sorter, folder_id, run_id, &ids[range], next_id).await,
+            } => {
+                let (ids, now) = (&ids[range], now_seconds());
+                rules::sort_existing(db, sorter, folder_id, run_id, ids, now, next_id).await
+            }
             Work::Undo { account_id, ids } => {
                 rules::undo(db, account_id, &ids[range], next_id).await
             }
+            Work::Load { ids } => {
+                let Ok(session) = state.session().await else {
+                    return Batch::Gone;
+                };
+                let graph = state.graph(&session);
+                return load_texts(db, &graph, session.account_id(), &ids[range]).await;
+            }
+        };
+        match changed {
+            Ok(changed) => Batch::Done(changed),
+            Err(e) => {
+                eprintln!("Daylane: Aufräumen abgebrochen: {e}");
+                Batch::Failed
+            }
         }
     }
+
+    /// Wartet, bis das vorige Päckchen beim Anbieter ist oder abgelehnt wurde.
+    async fn settle(&self, app: &AppHandle) -> Batch {
+        if matches!(self, Work::Load { .. }) {
+            return Batch::Done(0);
+        }
+        match send_pending_changes(app).await {
+            None => Batch::Gone,
+            Some(sent) if sent.deferred == 0 => Batch::Done(0),
+            Some(_) => Batch::Wait(wait_for_retry(&app.state::<AppState>()).await),
+        }
+    }
+}
+
+/// Holt die Texte dieser Mails. Eine Mail, deren Text sich nicht laden lässt,
+/// hält die übrigen nicht auf; die Vorschau zählt sie weiter als ungeprüft.
+async fn load_texts<P: Provider>(db: &Db, provider: &P, account_id: &str, ids: &[String]) -> Batch {
+    let mut loaded = 0;
+    for id in ids {
+        match sync::message_body(db, provider, account_id, id).await {
+            Ok(body) => loaded += usize::from(body.is_some()),
+            Err(SyncError::Provider(ProviderError::Throttled { retry_after })) => {
+                return Batch::Wait(retry_after.min(MAX_WAIT));
+            }
+            Err(SyncError::Provider(ProviderError::Auth(AuthError::ReauthRequired))) => {
+                return Batch::Failed;
+            }
+            Err(SyncError::Provider(e)) if rules::is_outage(&e) => {
+                return Batch::Wait(OFFLINE_WAIT);
+            }
+            Err(SyncError::Provider(_)) => {}
+            Err(SyncError::Db(e)) => {
+                eprintln!("Daylane: Laden der Mailtexte abgebrochen: {e}");
+                return Batch::Failed;
+            }
+        }
+    }
+    Batch::Done(loaded)
 }
 
 fn busy() -> CommandError {
@@ -186,40 +275,93 @@ fn report(app: &AppHandle, own: &watch::Receiver<bool>, change: impl FnOnce(&mut
     let _ = app.emit(RULE_JOB_EVENT, job);
 }
 
-async fn run(app: &AppHandle, work: &Work, mut cancelled: watch::Receiver<bool>) -> JobStatus {
-    let state = app.state::<AppState>();
-    let own = cancelled.clone();
-    for start in (0..work.len()).step_by(BATCH) {
-        // Erst wenn das vorige Päckchen beim Anbieter ist oder abgelehnt wurde.
-        while start > 0 && !*cancelled.borrow() {
-            let Some(sent) = send_pending_changes(app).await else {
-                return JobStatus::Cancelled;
-            };
-            if sent.deferred == 0 {
-                break;
-            }
-            report(app, &own, |job| job.status = JobStatus::Waiting);
-            let wait = wait_for_retry(&state).await;
-            let _ = tokio::time::timeout(wait, cancelled.wait_for(|&c| c)).await;
-        }
+/// Was `drive` zwischendurch meldet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Progress {
+    Waiting,
+    Done { done: usize, changed: usize },
+}
+
+/// Die Schritte eines Laufs; in Tests nachgebaut.
+trait Steps {
+    /// Muss fertig sein, bevor das nächste Päckchen beginnt.
+    fn settle(&self) -> impl Future<Output = Batch> + Send;
+    fn apply(&self, range: Range<usize>) -> impl Future<Output = Batch> + Send;
+    fn report(&self, progress: Progress);
+}
+
+/// Arbeitet `total` Einträge in Päckchen zu `batch` ab. „Abbrechen“ wirkt
+/// zwischen zwei Päckchen und beendet jede Pause.
+async fn drive(
+    total: usize,
+    batch: usize,
+    mut cancelled: watch::Receiver<bool>,
+    steps: &impl Steps,
+) -> JobStatus {
+    let mut done = 0;
+    let mut settled = true;
+    while done < total {
         if *cancelled.borrow() {
             return JobStatus::Cancelled;
         }
-        let end = (start + BATCH).min(work.len());
-        let changed = match work.apply(&state.db, start..end).await {
-            Ok(changed) => changed,
-            Err(e) => {
-                eprintln!("Daylane: Aufräumen abgebrochen: {e}");
-                return JobStatus::Failed;
-            }
+        let end = (done + batch).min(total);
+        let result = if settled {
+            steps.apply(done..end).await
+        } else {
+            steps.settle().await
         };
-        report(app, &own, |job| {
-            job.status = JobStatus::Running;
-            job.done = end;
-            job.changed += changed;
-        });
+        match result {
+            Batch::Done(changed) if settled => {
+                done = end;
+                settled = false;
+                steps.report(Progress::Done { done, changed });
+            }
+            Batch::Done(_) => settled = true,
+            Batch::Wait(pause) => {
+                steps.report(Progress::Waiting);
+                let _ = tokio::time::timeout(pause, cancelled.wait_for(|&c| c)).await;
+            }
+            Batch::Gone => return JobStatus::Cancelled,
+            Batch::Failed => return JobStatus::Failed,
+        }
     }
     JobStatus::Done
+}
+
+struct Live<'a> {
+    app: &'a AppHandle,
+    work: &'a Work,
+    own: watch::Receiver<bool>,
+}
+
+impl Steps for Live<'_> {
+    async fn settle(&self) -> Batch {
+        self.work.settle(self.app).await
+    }
+
+    async fn apply(&self, range: Range<usize>) -> Batch {
+        self.work.apply(&self.app.state::<AppState>(), range).await
+    }
+
+    fn report(&self, progress: Progress) {
+        report(self.app, &self.own, |job| match progress {
+            Progress::Waiting => job.status = JobStatus::Waiting,
+            Progress::Done { done, changed } => {
+                job.status = JobStatus::Running;
+                job.done = done;
+                job.changed += changed;
+            }
+        });
+    }
+}
+
+async fn run(app: &AppHandle, work: &Work, cancelled: watch::Receiver<bool>) -> JobStatus {
+    let steps = Live {
+        app,
+        work,
+        own: cancelled.clone(),
+    };
+    drive(work.len(), work.batch(), cancelled, &steps).await
 }
 
 /// Wie lange der Anbieter noch in Ruhe gelassen werden will.
@@ -258,6 +400,9 @@ pub struct TidyPreview {
     checked: usize,
     /// Eingeplante Mails, die deshalb liegen bleiben.
     planned: usize,
+    /// Mails, bei denen der Text entscheidet, der noch nicht geladen ist. Sie
+    /// bleiben liegen, bis `load_rule_texts` ihn geholt hat.
+    without_text: usize,
     matched: usize,
     /// Wie viele Mails jede Regel verändern würde, in der Reihenfolge der Regeln.
     by_rule: Vec<RuleCount>,
@@ -299,6 +444,9 @@ impl AppState {
                 return Err(CommandError::new(ErrorKind::Invalid, problem));
             }
         }
+        if sorter.lacks_contacts() {
+            return Err(CommandError::new(ErrorKind::Invalid, NO_CONTACTS));
+        }
         Ok(sorter)
     }
 }
@@ -317,7 +465,7 @@ pub async fn preview_rule_run(
     let sorter = state
         .sorter_for(account_id, rule_id.as_deref(), &folder_id)
         .await?;
-    let candidates = rules::find_candidates(&state.db, &sorter, &folder_id).await?;
+    let candidates = rules::find_candidates(&state.db, &sorter, &folder_id, now_seconds()).await?;
 
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for step in candidates.found.iter().flat_map(|c| &c.steps) {
@@ -341,6 +489,7 @@ pub async fn preview_rule_run(
     Ok(TidyPreview {
         checked: candidates.checked,
         planned: candidates.planned,
+        without_text: candidates.without_text.len(),
         matched: candidates.found.len(),
         by_rule,
         hits: candidates
@@ -354,6 +503,26 @@ pub async fn preview_rule_run(
             })
             .collect(),
     })
+}
+
+/// Holt die Mailtexte, ohne die `preview_rule_run` manche Mails nicht
+/// beurteilen kann. Ändert keine Mail. Den Fortschritt meldet `RULE_JOB_EVENT`.
+#[tauri::command]
+pub async fn load_rule_texts(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    rule_id: Option<String>,
+    folder_id: String,
+) -> CommandResult<RuleJob> {
+    let session = state.session().await?;
+    let sorter = state
+        .sorter_for(session.account_id(), rule_id.as_deref(), &folder_id)
+        .await?;
+    let ids = rules::find_candidates(&state.db, &sorter, &folder_id, now_seconds())
+        .await?
+        .without_text;
+    let id = auth::pkce::random_token();
+    start(app, &state, JobKind::Load, id, Work::Load { ids })
 }
 
 /// Wendet Regeln auf die vorhandenen Mails eines Ordners an, wie in
@@ -373,7 +542,7 @@ pub async fn start_rule_run(
     let sorter = state
         .sorter_for(account_id, rule_id.as_deref(), &folder_id)
         .await?;
-    let ids: Vec<String> = rules::find_candidates(&state.db, &sorter, &folder_id)
+    let ids: Vec<String> = rules::find_candidates(&state.db, &sorter, &folder_id, now_seconds())
         .await?
         .found
         .into_iter()
@@ -426,4 +595,160 @@ pub async fn cancel_rule_job(state: State<'_, AppState>) -> CommandResult<()> {
         let _ = slot.cancel.send(true);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
+
+    use super::*;
+    use crate::graph::scripted::{ScriptedProvider, Step as Reply};
+    use crate::model::Message;
+
+    /// Spielt vorgegebene Ergebnisse ab und schreibt mit.
+    struct Script {
+        applies: Mutex<VecDeque<Batch>>,
+        settles: Mutex<VecDeque<Batch>>,
+        log: Mutex<Vec<String>>,
+        /// Bricht bei der ersten Pause ab.
+        cancel_on_wait: Option<watch::Sender<bool>>,
+    }
+
+    impl Script {
+        fn new(applies: Vec<Batch>, settles: Vec<Batch>) -> Self {
+            Self {
+                applies: Mutex::new(applies.into()),
+                settles: Mutex::new(settles.into()),
+                log: Mutex::default(),
+                cancel_on_wait: None,
+            }
+        }
+
+        fn note(&self, line: String) {
+            self.log.lock().unwrap().push(line);
+        }
+
+        async fn drive(&self, total: usize, cancelled: watch::Receiver<bool>) -> JobStatus {
+            drive(total, 2, cancelled, self).await
+        }
+
+        fn log(&self) -> Vec<String> {
+            self.log.lock().unwrap().clone()
+        }
+    }
+
+    impl Steps for Script {
+        async fn settle(&self) -> Batch {
+            self.note("senden".into());
+            let next = self.settles.lock().unwrap().pop_front();
+            next.unwrap_or(Batch::Done(0))
+        }
+
+        async fn apply(&self, range: Range<usize>) -> Batch {
+            self.note(format!("{range:?}"));
+            let next = self.applies.lock().unwrap().pop_front();
+            next.unwrap_or(Batch::Done(range.len()))
+        }
+
+        fn report(&self, progress: Progress) {
+            match progress {
+                Progress::Waiting => {
+                    self.note("wartet".into());
+                    if let Some(cancel) = &self.cancel_on_wait {
+                        cancel.send(true).unwrap();
+                    }
+                }
+                Progress::Done { done, changed } => self.note(format!("{done} fertig, {changed}")),
+            }
+        }
+    }
+
+    const SOON: Duration = Duration::from_millis(1);
+
+    #[tokio::test]
+    async fn next_batch_waits_until_the_previous_one_is_sent() {
+        let (_cancel, cancelled) = watch::channel(false);
+        let script = Script::new(vec![], vec![Batch::Wait(SOON), Batch::Done(0)]);
+        assert_eq!(script.drive(3, cancelled).await, JobStatus::Done);
+        assert_eq!(
+            script.log(),
+            [
+                "0..2",
+                "2 fertig, 2",
+                "senden",
+                "wartet",
+                "senden",
+                "2..3",
+                "3 fertig, 1",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_batch_that_has_to_wait_is_repeated() {
+        let (_cancel, cancelled) = watch::channel(false);
+        let script = Script::new(vec![Batch::Wait(SOON)], vec![]);
+        assert_eq!(script.drive(1, cancelled).await, JobStatus::Done);
+        assert_eq!(script.log(), ["0..1", "wartet", "0..1", "1 fertig, 1"]);
+    }
+
+    #[tokio::test]
+    async fn cancelling_ends_a_long_pause_and_leaves_the_rest() {
+        let (cancel, cancelled) = watch::channel(false);
+        let mut script = Script::new(vec![], vec![Batch::Wait(MAX_WAIT)]);
+        script.cancel_on_wait = Some(cancel);
+        let driven = tokio::time::timeout(Duration::from_secs(5), script.drive(4, cancelled));
+        assert_eq!(driven.await, Ok(JobStatus::Cancelled));
+        assert_eq!(script.log(), ["0..2", "2 fertig, 2", "senden", "wartet"]);
+    }
+
+    #[tokio::test]
+    async fn signing_out_and_errors_end_the_run() {
+        for (result, status) in [
+            (Batch::Gone, JobStatus::Cancelled),
+            (Batch::Failed, JobStatus::Failed),
+        ] {
+            let (_cancel, cancelled) = watch::channel(false);
+            let script = Script::new(vec![result], vec![]);
+            assert_eq!(script.drive(4, cancelled).await, status);
+            assert_eq!(script.log(), ["0..2"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn texts_load_past_a_broken_mail_but_wait_for_the_network() {
+        let db = db::open_in_memory().await;
+        db::upsert_account(&db, "acc", "alex@example.org", None)
+            .await
+            .unwrap();
+        let ids = ["a", "b", "c"].map(String::from);
+        let mails = ids.clone().map(|id| Message {
+            id,
+            folder_id: "f".into(),
+            ..Message::default()
+        });
+        db::upsert_messages(&db, "acc", &mails).await.unwrap();
+        let text = r#"{"body":{"contentType":"text","content":"Hallo"}}"#;
+        let broken = || {
+            Reply::Fail(ProviderError::Http {
+                status: 500,
+                code: "ErrorItemCorrupt".into(),
+                message: String::new(),
+            })
+        };
+        let provider = ScriptedProvider::default();
+        provider.body("a", [broken(), broken()]);
+        provider.body("b", [Reply::Page(text)]);
+        provider.body(
+            "c",
+            [
+                Reply::Fail(ProviderError::Network("weg".into())),
+                Reply::Page(text),
+            ],
+        );
+        let load = async || load_texts(&db, &provider, "acc", &ids).await;
+        assert_eq!(load().await, Batch::Wait(OFFLINE_WAIT));
+        assert_eq!(load().await, Batch::Done(2));
+    }
 }

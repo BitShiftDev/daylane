@@ -30,6 +30,7 @@ import { avatarHue, initials } from "../contacts/contact-format";
 import { startMailDrag } from "../lane/mail-drag";
 import { MailAction } from "./mail-api";
 import { EMPTY_FOLDER } from "./mail-empty";
+import { MailCategories } from "./mail-categories";
 import { MailListEntry } from "./mail-store";
 import { DayGroup, dayGroup, receivedFull, receivedLabel, timeLabel } from "./received-label";
 import { conversationSubject } from "./subject";
@@ -76,6 +77,7 @@ export interface QuickAction {
 @Component({
   selector: "app-message-list",
   imports: [
+    MailCategories,
     CdkVirtualScrollViewport,
     CdkVirtualForOf,
     EmptyState,
@@ -188,6 +190,7 @@ export class MessageList {
         hue: avatarHue(m.fromAddress?.toLowerCase() ?? from),
         subject: subject || "(kein Betreff)",
         preview: m.preview ?? "",
+        categories: m.categories,
         folder: folders ? (folders.get(m.folderId) ?? null) : null,
         isDraft: !!e.draft,
         receivedAt: m.receivedAt,

@@ -3,6 +3,7 @@ import { Component, computed, inject, input, output } from "@angular/core";
 import { Clock } from "../../shared/clock";
 import { Icon } from "../../shared/icons/icon";
 import { avatarHue, initials } from "../contacts/contact-format";
+import { MailCategories } from "../mail/mail-categories";
 import { MailListEntry } from "../mail/mail-store";
 import { receivedFull, receivedLabel } from "../mail/received-label";
 import { entrySubject } from "./mail-undo";
@@ -18,7 +19,7 @@ import { startMailDrag } from "./mail-drag";
  */
 @Component({
   selector: "app-arrived-group",
-  imports: [Icon],
+  imports: [Icon, MailCategories],
   template: `
     <ul [attr.aria-labelledby]="labelledBy()">
       @for (row of rows(); track row.key) {
@@ -67,6 +68,7 @@ import { startMailDrag } from "./mail-drag";
               @if (row.folder) {
                 <span class="folder">{{ row.folder }}</span>
               }
+              <app-mail-categories [categories]="row.categories" [limit]="2" />
               @if (row.isDraft) {
                 <dl-icon name="draft" [size]="14" label="Entwurf" />
               }
@@ -150,6 +152,7 @@ export class ArrivedGroup {
         initials: initials(from),
         hue: avatarHue(latest.fromAddress?.toLowerCase() ?? from),
         preview: latest.preview ?? "",
+        categories: latest.categories,
         unread: entry.unreadCount > 0,
         count: entry.messageCount > 1 ? entry.messageCount : null,
         hasAttachments: entry.hasAttachments,

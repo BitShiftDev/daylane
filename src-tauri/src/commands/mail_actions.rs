@@ -82,7 +82,7 @@ pub enum MailChangeStatus {
 #[serde(rename_all = "camelCase")]
 pub struct MailChange {
     id: String,
-    /// `markRead`, `markUnread`, `flag`, `unflag`, `move` oder `delete`
+    /// `markRead`, `markUnread`, `flag`, `unflag`, `categorize`, `move` oder `delete`
     /// (endgültig).
     action: &'static str,
     /// Zielordner beim Verschieben.
@@ -116,6 +116,7 @@ pub async fn mail_changes(state: State<'_, AppState>) -> CommandResult<Vec<MailC
                 MailOp::SetRead { is_read: false } => ("markUnread", None),
                 MailOp::SetFlag { flagged: true } => ("flag", None),
                 MailOp::SetFlag { flagged: false } => ("unflag", None),
+                MailOp::Categorize { .. } => ("categorize", None),
                 MailOp::Move { destination_id } => (
                     "move",
                     folders.iter().find(|f| f.folder.id == *destination_id),

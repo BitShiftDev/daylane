@@ -113,6 +113,11 @@ button.head:hover {
   margin: 0.15rem 0;
 }
 
+.categories {
+  margin: 0;
+  padding: 0 0.9rem 0.6rem;
+}
+
 :host(.expanded) header {
   border-bottom: 1px solid var(--line);
 }

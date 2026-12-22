@@ -33,6 +33,9 @@ export interface MessageSummary {
   hasAttachments: boolean;
   isFlagged: boolean;
   preview: string | null;
+  categories: string[];
+  /** Vermutlich von einem Menschen, nach der Adresse des Absenders. */
+  fromPerson: boolean;
 }
 
 /** Eine Konversation, wie sie die Liste eines Ordners zeigt. */
@@ -182,7 +185,7 @@ export type MailAction =
   | { action: "move"; folderId: string };
 
 /** Was eine wartende Änderung an einer Mail tut; `delete` heißt endgültig löschen. */
-export type MailChangeAction = "markRead" | "markUnread" | "flag" | "unflag" | "move" | "delete";
+export type MailChangeAction = "markRead" | "markUnread" | "flag" | "unflag" | "categorize" | "move" | "delete";
 
 /** Eine eigene Änderung an einer Mail, die noch nicht beim Anbieter ist. */
 export interface MailChange {
