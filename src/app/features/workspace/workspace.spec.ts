@@ -44,8 +44,19 @@ describe("Workspace", () => {
     localStorage.clear();
   });
 
+  /** Lädt wie die App zuerst die Einstellungen, hier mit der klassischen Oberfläche. */
+  async function renderClassic() {
+    commands.returns("settings", settingsState({ general: { layout: "classic" } }));
+    const result = await render(Workspace, {
+      deferBlockBehavior: DeferBlockBehavior.Playthrough,
+    });
+    await TestBed.inject(SettingsStore).load();
+    await result.fixture.whenStable();
+    return result;
+  }
+
   it("startet mit Mail, schaltet zum Kalender und merkt sich das", async () => {
-    await render(Workspace, { deferBlockBehavior: DeferBlockBehavior.Playthrough });
+    await renderClassic();
     expect(await screen.findByRole("navigation", { name: "Ordner" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Mail" }).getAttribute("aria-current")).toBe("page");
 
@@ -58,8 +69,9 @@ describe("Workspace", () => {
   });
 
   it("öffnet aus den Kontakten eine neue Mail im Mailbereich", async () => {
-    const { fixture } = await render(Workspace, { deferBlockBehavior: DeferBlockBehavior.Playthrough });
+    const { fixture } = await renderClassic();
     screen.getByRole("button", { name: "Kontakte" }).click();
+    await screen.findByRole("navigation", { name: "Kontaktordner" });
 
     (await screen.findByText("Anna Berger")).closest("button")!.click();
     await fixture.whenStable();
@@ -73,7 +85,7 @@ describe("Workspace", () => {
   });
 
   it("öffnet die Einstellungen, ohne sie als letzten Bereich zu merken", async () => {
-    await render(Workspace, { deferBlockBehavior: DeferBlockBehavior.Playthrough });
+    await renderClassic();
     screen.getByRole("button", { name: "Einstellungen" }).click();
 
     expect(await screen.findByRole("heading", { name: "Konto" })).toBeTruthy();
@@ -81,15 +93,10 @@ describe("Workspace", () => {
     expect(commands.count("update_settings")).toBe(0);
   });
 
-  it("zeigt mit der Oberfläche „Zeitspur“ eine Kopfzeile statt der Leiste", async () => {
-    commands.returns("settings", settingsState({ general: { layout: "lane" } }));
-    const { fixture, container } = await render(Workspace, {
+  it("zeigt ohne eigene Wahl die Zeitspur mit Kopfzeile statt Leiste", async () => {
+    const { container } = await render(Workspace, {
       deferBlockBehavior: DeferBlockBehavior.Playthrough,
     });
-    expect(container.querySelector(".rail")).toBeTruthy();
-
-    await TestBed.inject(SettingsStore).load();
-    await fixture.whenStable();
 
     expect(container.querySelector(".rail")).toBeNull();
     expect(document.documentElement.dataset["layout"]).toBe("lane");
@@ -138,9 +145,7 @@ describe("Workspace", () => {
     }
 
     it("wechselt mit Strg+1 bis Strg+4 die Bereiche", async () => {
-      const { fixture } = await render(Workspace, {
-        deferBlockBehavior: DeferBlockBehavior.Playthrough,
-      });
+      const { fixture } = await renderClassic();
       await screen.findByRole("navigation", { name: "Ordner" });
 
       await press("2", { ctrlKey: true });
@@ -155,9 +160,7 @@ describe("Workspace", () => {
     });
 
     it("zeigt mit ? die Übersicht, den offenen Bereich zuerst", async () => {
-      const { fixture } = await render(Workspace, {
-        deferBlockBehavior: DeferBlockBehavior.Playthrough,
-      });
+      const { fixture } = await renderClassic();
       await screen.findByRole("navigation", { name: "Ordner" });
       screen.getByRole("button", { name: "Kontakte" }).click();
       await screen.findByRole("navigation", { name: "Kontaktordner" });
@@ -190,9 +193,7 @@ describe("Workspace", () => {
     });
 
     it("schaltet im Kalender mit W und M die Ansicht", async () => {
-      const { fixture } = await render(Workspace, {
-        deferBlockBehavior: DeferBlockBehavior.Playthrough,
-      });
+      const { fixture } = await renderClassic();
       await screen.findByRole("navigation", { name: "Ordner" });
       await press("2", { ctrlKey: true });
       await screen.findByRole("heading", { name: "Meine Kalender" });
@@ -207,9 +208,7 @@ describe("Workspace", () => {
     });
 
     it("legt in den Kontakten mit N einen Kontakt an", async () => {
-      const { fixture } = await render(Workspace, {
-        deferBlockBehavior: DeferBlockBehavior.Playthrough,
-      });
+      const { fixture } = await renderClassic();
       await screen.findByRole("navigation", { name: "Ordner" });
       await press("3", { ctrlKey: true });
       await screen.findByRole("navigation", { name: "Kontaktordner" });

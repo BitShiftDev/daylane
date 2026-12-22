@@ -10,15 +10,15 @@ import {
   message,
   status,
 } from "../../testing/mock-commands";
-import { AccountHome } from "../account/account-home";
 import { AUTOSAVE_DELAY_MS } from "./compose-form";
 import { DraftDetail, DraftItem, readAttachmentPayload } from "./mail-api";
+import { MailShell } from "./mail-shell";
 import { mergeDrafts } from "./mail-store";
 
 const DRAFTS_FOLDER = folder({ id: "drafts-id", name: "Entwürfe", role: "drafts" });
 
 async function renderShell() {
-  const result = await render(AccountHome);
+  const result = await render(MailShell);
   await screen.findByRole("navigation", { name: "Ordner" });
   await result.fixture.whenStable();
   return result;

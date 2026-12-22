@@ -9,7 +9,7 @@ import { WorkspaceStore } from "../workspace/workspace-store";
 import { FolderStore } from "./folder-store";
 import { PersonStore } from "./person-store";
 
-/** Wege zwischen den Bereichen der neuen Oberfläche: zu Mails, Ordnern, Personen und Terminen. */
+/** Wege zwischen den Bereichen der Zeitspur: zu Mails, Ordnern, Personen und Terminen. */
 @Service()
 export class LaneNavigator {
   private readonly workspace = inject(WorkspaceStore);

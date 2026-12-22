@@ -14,6 +14,10 @@
   </p>
 </div>
 
+@if (lane()) {
+  <div class="day" aria-hidden="true"><i></i><i></i><i></i></div>
+}
+
 <ul class="features">
   <li>
     <span class="feature-icon"><dl-icon name="mail" /></span>
@@ -25,6 +29,10 @@
   </li>
   <li>
     <span class="feature-icon"><dl-icon name="contacts" /></span>
-    <div><strong>Kontakte</strong>Adressbuch und Geburtstage</div>
+    @if (lane()) {
+      <div><strong>Personen</strong>Was offen ist, was kommt, was war</div>
+    } @else {
+      <div><strong>Kontakte</strong>Adressbuch und Geburtstage</div>
+    }
   </li>
 </ul>

@@ -69,11 +69,11 @@ pub enum Theme {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum Layout {
-    /// Bereiche nebeneinander, Umschalten über die Leiste links.
+    /// Oberfläche rund um die Zeitspur.
     #[default]
-    Classic,
-    /// Neue Oberfläche rund um die Zeitspur, noch als Vorschau.
     Lane,
+    /// Bereiche nebeneinander, Umschalten über die Leiste links.
+    Classic,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -84,6 +84,8 @@ pub struct GeneralSettings {
     pub last_area: Area,
     pub theme: Theme,
     pub layout: Layout,
+    /// Die Einführung in „Angekommen“ ist weggeklickt.
+    pub intro_seen: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -331,7 +333,8 @@ mod tests {
         assert!(!loaded.settings.mail.threaded);
         assert!(loaded.settings.mail.mark_read_on_open);
         assert_eq!(loaded.settings.calendar.view, CalendarView::Month);
-        assert_eq!(loaded.settings.general.layout, Layout::Classic);
+        assert_eq!(loaded.settings.general.layout, Layout::Lane);
+        assert!(!loaded.settings.general.intro_seen);
         assert_eq!(loaded.settings.calendar.default_reminder, Some(15));
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -358,7 +361,8 @@ mod tests {
         settings.general.start_area = StartArea::Calendar;
         settings.general.last_area = Area::Contacts;
         settings.general.theme = Theme::Dark;
-        settings.general.layout = Layout::Lane;
+        settings.general.layout = Layout::Classic;
+        settings.general.intro_seen = true;
         settings.calendar.hidden_calendars = vec!["cal-2".into()];
         settings.calendar.default_reminder = None;
         settings.notifications.new_mail = false;
@@ -368,7 +372,8 @@ mod tests {
 
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains(r#""startArea": "calendar""#), "{text}");
-        assert!(text.contains(r#""layout": "lane""#), "{text}");
+        assert!(text.contains(r#""layout": "classic""#), "{text}");
+        assert!(text.contains(r#""introSeen": true"#), "{text}");
         assert!(text.contains(r#""syncIntervalSecs": 300"#), "{text}");
         assert!(text.contains(r#""keepRunning": true"#), "{text}");
         assert!(text.contains(r#""defaultReminder": null"#), "{text}");

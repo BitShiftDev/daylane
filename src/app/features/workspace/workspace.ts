@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from "@angular/common";
 import { Component, computed, inject } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
@@ -19,8 +20,8 @@ import { WorkspaceStore } from "./workspace-store";
 
 /**
  * Angemeldeter Arbeitsbereich: schmale Leiste zum Umschalten und daneben Mail,
- * Kalender, Kontakte oder die Einstellungen (unten in der Leiste). In der neuen
- * Oberfläche („Zeitspur“) steht statt der Leiste eine Kopfzeile. Der Kalender
+ * Kalender, Kontakte oder die Einstellungen (unten in der Leiste). In der Zeitspur,
+ * der Vorgabe, steht statt der Leiste eine Kopfzeile. Der Kalender
  * (mit FullCalendar) wird erst beim ersten Öffnen geladen, damit der Start
  * schnell bleibt.
  */
@@ -33,6 +34,7 @@ import { WorkspaceStore } from "./workspace-store";
     LaneMail,
     LanePeople,
     MailShell,
+    NgTemplateOutlet,
     CalendarShell,
     ContactsShell,
     SettingsPage,
@@ -75,7 +77,13 @@ import { WorkspaceStore } from "./workspace-store";
       </nav>
     }
     <app-shortcut-help [area]="helpArea()" />
-    <div class="area">
+    <!-- Die Einstellungen bringen ihr <main> selbst mit. -->
+    @if (lane() && area() !== "settings") {
+      <main class="area"><ng-container [ngTemplateOutlet]="content" /></main>
+    } @else {
+      <div class="area"><ng-container [ngTemplateOutlet]="content" /></div>
+    }
+    <ng-template #content>
       @switch (area()) {
         @case ("mail") {
           @if (lane()) {
@@ -110,7 +118,7 @@ import { WorkspaceStore } from "./workspace-store";
           <app-settings-page />
         }
       }
-    </div>
+    </ng-template>
   `,
   host: { "[class.lane]": "lane()" },
   styles: `

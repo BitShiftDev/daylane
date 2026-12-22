@@ -31,7 +31,7 @@ describe("AccountHome", () => {
     expect(screen.queryByRole("button", { name: "Mit Microsoft anmelden" })).toBeNull();
   });
 
-  it("meldet nach Klick an und zeigt dann den Posteingang", async () => {
+  it("meldet nach Klick an und zeigt dann „Angekommen“", async () => {
     commands.returns("auth_status", status()).returns("sign_in", ACCOUNT);
     const { fixture } = await render(AccountHome);
 
@@ -40,13 +40,13 @@ describe("AccountHome", () => {
       .returns("auth_status", status({ account: ACCOUNT }))
       .returns("mail_folders", FOLDERS)
       .returns("folder_conversations", [conversation()])
-      .returns("sync_mail", { foldersChanged: 0, messagesChanged: 0 });
+      .returns("sync_mail", { foldersChanged: 0, messagesChanged: 0 })
+      .returns("arrived_state", { since: "2000-01-01T00:00:00Z", doneFolderId: null, senders: [] });
     button.click();
     await fixture.whenStable();
 
-    expect(await screen.findByRole("heading", { name: "Posteingang" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Angekommen" })).toBeTruthy();
     expect(screen.getByText("Abstimmung Projektplan Q1")).toBeTruthy();
-    expect(screen.getByText("alex.neumann@example.org")).toBeTruthy();
     expect(commands.count("sign_in")).toBe(1);
   });
 

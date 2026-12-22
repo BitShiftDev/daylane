@@ -13,7 +13,7 @@ import { RowSelection } from "./row-selection";
 export const FOLDER_STEP = 100;
 
 /**
- * Ordner und Suchtreffer in der neuen Oberfläche. Ordner, Suche und die offene
+ * Ordner und Suchtreffer in der Zeitspur. Ordner, Suche und die offene
  * Mail hält `MailStore`; hier liegen Auswahl, Aktionen und „Rückgängig“ dazu.
  */
 @Service()

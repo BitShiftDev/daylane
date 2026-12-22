@@ -6,6 +6,7 @@ import { StepFocus } from "../../shared/step-focus";
 import { SessionStore } from "../account/session-store";
 import { describeReminder } from "../calendar/calendar-format";
 import { REMINDER_OPTIONS, reminderValue } from "../calendar/event-form-model";
+import { LayoutChoice } from "./layout-choice";
 import { Layout, Settings, SettingsApi, StartArea, Theme } from "./settings-api";
 import { SettingsStore } from "./settings-store";
 
@@ -35,11 +36,6 @@ const THEMES: Option<Theme>[] = [
   { value: "system", label: "Wie im System" },
   { value: "light", label: "Hell" },
   { value: "dark", label: "Dunkel" },
-];
-
-const LAYOUTS: Option<Layout>[] = [
-  { value: "classic", label: "Klassisch" },
-  { value: "lane", label: "Zeitspur (Vorschau)" },
 ];
 
 const FIRST_DAYS: Option<number>[] = [
@@ -79,7 +75,7 @@ function withCurrent<T>(options: Option<T>[], current: T, label: (value: T) => s
  */
 @Component({
   selector: "app-settings-page",
-  imports: [Icon, StepFocus],
+  imports: [Icon, LayoutChoice, StepFocus],
   templateUrl: "./settings-page.html",
   styleUrl: "./settings-page.css",
 })
@@ -90,12 +86,17 @@ export class SettingsPage {
 
   protected readonly describeError = describeError;
   protected readonly sections = SECTIONS;
-  protected readonly startAreas = START_AREAS;
   protected readonly themes = THEMES;
-  protected readonly layouts = LAYOUTS;
   protected readonly firstDays = FIRST_DAYS;
 
   protected readonly settings = this.store.settings;
+
+  /** Die Kontakte heißen in der Zeitspur „Personen“, wie in ihrer Kopfzeile. */
+  protected readonly startAreas = computed(() =>
+    this.settings().general.layout === "lane"
+      ? START_AREAS.map((o) => (o.value === "contacts" ? { ...o, label: "Personen" } : o))
+      : START_AREAS,
+  );
 
   protected readonly dayStarts = computed(() =>
     withCurrent(DAY_STARTS, this.settings().calendar.dayStartMinutes, clockLabel),
@@ -137,11 +138,8 @@ export class SettingsPage {
     }
   }
 
-  protected setLayout(value: string): void {
-    const layout = LAYOUTS.find((o) => o.value === value)?.value;
-    if (layout) {
-      this.store.update("general", { layout });
-    }
+  protected setLayout(layout: Layout): void {
+    this.store.update("general", { layout });
   }
 
   protected setMail(key: keyof Settings["mail"], value: boolean): void {

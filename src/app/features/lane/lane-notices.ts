@@ -7,7 +7,7 @@ import { MailNotices } from "../mail/mail-notices";
 import { OutboxPanel } from "../mail/outbox-panel";
 import { OutboxStore } from "../mail/outbox-store";
 
-/** Meldungen über den Mails der neuen Oberfläche: Fehler, Postausgang und abgelehnte Änderungen. */
+/** Meldungen über den Mails der Zeitspur: Fehler, Postausgang und abgelehnte Änderungen. */
 @Component({
   selector: "app-lane-notices",
   imports: [MailChangesPanel, MailNotices, OutboxPanel],

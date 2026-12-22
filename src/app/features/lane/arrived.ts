@@ -21,8 +21,10 @@ import { ComposeStore } from "../mail/compose-store";
 import { moveTargets } from "../mail/folder-tree";
 import { ComposeKind, MailAction } from "../mail/mail-api";
 import { MailListEntry, MailStore } from "../mail/mail-store";
+import { SettingsStore } from "../settings/settings-store";
 import { ArrivedGroup } from "./arrived-group";
 import { ArrivedStore } from "./arrived-store";
+import { LaneIntro } from "./lane-intro";
 import { LaneMailActions } from "./lane-mail-actions";
 import { FolderStore } from "./folder-store";
 import { FreeSlots } from "./free-slots";
@@ -66,6 +68,7 @@ const LOADING: EmptyView = { icon: "refresh", title: "Mails werden abgerufen …
     ComposeForm,
     EmptyState,
     Icon,
+    LaneIntro,
     LaneMailActions,
     LaneNotices,
     LaneReader,
@@ -85,6 +88,7 @@ export class Arrived implements OnInit {
   protected readonly compose = inject(ComposeStore);
   protected readonly slots = inject(FreeSlots);
   protected readonly folders = inject(FolderStore);
+  protected readonly settings = inject(SettingsStore);
   private readonly plans = inject(PlanStore);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly keys = new RowKeys(this.host, this.store.selection);
@@ -200,6 +204,7 @@ export class Arrived implements OnInit {
         this.store.moves(),
         this.store.undoStep(),
         this.selecting(),
+        this.settings.settings().general.introSeen,
       ],
       () => this.restoreFocus(),
       () => this.navigator.takeReturn() || this.mail.selectedKey() !== null,

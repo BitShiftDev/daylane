@@ -1,3 +1,4 @@
+import { Component, inject } from "@angular/core";
 import { render, screen, within } from "@testing-library/angular";
 
 import {
@@ -9,11 +10,24 @@ import {
   message,
   status,
 } from "../../testing/mock-commands";
-import { AccountHome } from "../account/account-home";
+import { SessionStore } from "../account/session-store";
+import { MailShell } from "./mail-shell";
 
-/** Die Mailansicht erscheint, sobald der Anmeldestatus ein Konto meldet. */
+/** Wie in der App: Die Mailansicht erscheint, sobald der Anmeldestatus ein Konto meldet. */
+@Component({
+  imports: [MailShell],
+  template: `
+    @if (session.account()) {
+      <app-mail-shell />
+    }
+  `,
+})
+class Host {
+  protected readonly session = inject(SessionStore);
+}
+
 async function renderShell() {
-  const result = await render(AccountHome);
+  const result = await render(Host);
   await screen.findByRole("navigation", { name: "Ordner" });
   await result.fixture.whenStable();
   return result;

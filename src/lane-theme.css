@@ -1,5 +1,5 @@
 /*
- * Farben, Schrift und Formen der neuen Oberfläche („Zeitspur“). Sie gilt nur
+ * Farben, Schrift und Formen der Zeitspur. Sie gilt nur
  * mit `data-layout="lane"` an der Seite (setzt `SettingsStore`) und belegt die
  * Variablen aus `styles.css` neu, damit alle Bereiche ohne Umbau mitziehen.
  */
@@ -40,7 +40,7 @@
   --selected-bg: light-dark(#e6dff5, #3a2f55);
   --selected-fg: light-dark(#35245c, #e4d9ff);
   /* Jetzt-Linie und heutiger Tag. */
-  --now: light-dark(#d92c16, #ff705c);
+  --now: light-dark(#cf2a14, #ff705c);
 
   --fc-classic-now: var(--now);
 }

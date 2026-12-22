@@ -106,6 +106,34 @@ describe("LaneMail", () => {
       new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }),
     );
 
+  it("erklärt sich beim ersten Mal, bis man es wegklickt", async () => {
+    await open();
+    expect(screen.getByRole("region", { name: "So funktioniert Daylane" })).toBeTruthy();
+
+    const button = screen.getByRole("button", { name: "Verstanden" });
+    button.focus();
+    button.click();
+
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "So funktioniert Daylane" })).toBeNull(),
+    );
+    expect(commands.savedSettings()?.general).toMatchObject({ introSeen: true, layout: "lane" });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Angekommen" })),
+    );
+  });
+
+  it("führt aus dem Einstieg zur klassischen Oberfläche", async () => {
+    await open();
+    screen.getByRole("button", { name: "Zur klassischen Oberfläche wechseln" }).click();
+    await waitFor(() =>
+      expect(commands.savedSettings()?.general).toMatchObject({
+        introSeen: true,
+        layout: "classic",
+      }),
+    );
+  });
+
   it("trennt Menschen von automatischen Mails und lässt ältere weg", async () => {
     await open();
 

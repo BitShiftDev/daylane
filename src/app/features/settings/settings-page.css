@@ -203,3 +203,49 @@ button.danger {
   background: var(--error-bg);
   color: var(--error-fg);
 }
+
+/* ---------- Zeitspur: ohne Leiste, Maße wie auf den anderen Seiten ---------- */
+
+:host-context([data-layout="lane"]) {
+  .sidebar {
+    padding: 1rem 0.6rem 1rem 1.25rem;
+    background: none;
+    border-right: 0;
+  }
+
+  .brand {
+    margin: 0;
+    font-size: 1.35rem;
+    font-weight: 800;
+  }
+
+  .section-link {
+    min-height: 2.5rem;
+    margin-left: -0.6rem;
+    border-radius: 10px;
+    font-weight: 600;
+  }
+
+  .content {
+    gap: 2.25rem;
+    padding-top: 1.1rem;
+  }
+
+  h2 {
+    font-size: 1.13rem;
+  }
+
+  select,
+  .content button {
+    min-height: 2.75rem;
+    border-radius: 10px;
+  }
+
+  .content button {
+    font-weight: 600;
+  }
+
+  code {
+    font-size: 0.87em;
+  }
+}

@@ -4,18 +4,24 @@ Desktop-Client für Linux mit Mail, Kalender und Kontakten eines
 Microsoft-365-Kontos. Gebaut mit Tauri 2 (Rust) und Angular 22, lizenziert
 unter GPL-3.0-or-later.
 
-![Posteingang mit geöffneter Konversation](docs/screenshots/mail.png)
+![Der Tag als Zeitspur, darunter die offenen Mails](docs/screenshots/mail.png)
 
-| Kalender mit Einladung | Kontakte |
+| Mail lesen und einplanen | Woche mit Einladung |
 | --- | --- |
-| ![Wochenansicht mit geöffneter Einladung](docs/screenshots/calendar.png) | ![Kontaktliste mit den Details eines Kontakts](docs/screenshots/contacts.png) |
-| **Neue Mail mit Adressvorschlägen** | **Dunkles Design** |
-| ![Schreibformular mit Adressvorschlag](docs/screenshots/compose.png) | ![Mail mit Anhängen im dunklen Design](docs/screenshots/mail-dark.png) |
+| ![Geöffnete Mail, daneben freie Lücken im Kalender](docs/screenshots/reading.png) | ![Sieben gestapelte Tagesspuren mit geöffneter Einladung](docs/screenshots/calendar.png) |
+| **Person: offen, kommt, bisher** | **Dunkles Design** |
+| ![Mails und Termine mit einer Person](docs/screenshots/people.png) | ![Zeitspur und offene Mails im dunklen Design](docs/screenshots/mail-dark.png) |
+| **Klassische Oberfläche, in den Einstellungen wählbar** | |
+| ![Ordner, Mailliste und Lesebereich nebeneinander](docs/screenshots/classic.png) | |
 
 <sub>Alle Bilder stammen aus dem Demo-Modus mit erfundenen Daten.</sub>
 
 ## Was Daylane kann
 
+- **Zeitspur:** Der Tag läuft über die ganze Breite, darunter liegen die Mails,
+  um die sich noch niemand gekümmert hat. Eine Mail lässt sich in eine freie
+  Lücke im Kalender legen. Wer es gewohnter mag, wählt in den Einstellungen die
+  klassische Oberfläche
 - **Mail:** Ordner, Konversationen, Lesen mit abgesicherter HTML-Anzeige,
   Schreiben, Antworten, Weiterleiten, Entwürfe, Anhänge, lokale Suche und
   Suche beim Anbieter, Archivieren, Verschieben, Kennzeichnen

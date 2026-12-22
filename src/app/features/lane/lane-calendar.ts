@@ -65,7 +65,7 @@ const WEEKDAY = new Intl.DateTimeFormat("de-DE", { weekday: "short" });
 const FULL_DATE = new Intl.DateTimeFormat("de-DE", { dateStyle: "full" });
 
 /**
- * Kalender der neuen Oberfläche: ein Tag als breite Zeitspur, die Woche als
+ * Kalender der Zeitspur: ein Tag über die ganze Breite, die Woche als
  * gestapelte Spuren und der Monat als Raster kleiner Spuren. Details und
  * Formular stehen am Tag unter der Spur, sonst daneben.
  */

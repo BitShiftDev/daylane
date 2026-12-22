@@ -10,7 +10,7 @@ import { LaneFinder } from "./lane-finder";
 const DATE = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long" });
 
 /**
- * Kopfzeile der neuen Oberfläche: das heutige Datum, die Bereiche, das
+ * Kopfzeile der Zeitspur: das heutige Datum, die Bereiche, das
  * Suchfeld und rechts Einstellungen und Tastenkürzel. Ersetzt die Leiste links.
  */
 @Component({
@@ -18,6 +18,7 @@ const DATE = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric",
   imports: [Icon, LaneFinder],
   template: `
     <header>
+      <h1 class="visually-hidden">Daylane</h1>
       <p class="date">{{ today() }}</p>
       <nav aria-label="Bereiche">
         <div class="areas">
