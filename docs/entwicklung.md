@@ -81,6 +81,7 @@ Weitere Zustände über den Parameter `demo`:
 | --- | --- |
 | `http://localhost:1420/?demo=abgemeldet` | Anmeldeseite |
 | `http://localhost:1420/?demo=ohne-client-id` | Hinweis auf die fehlende Client-ID |
+| `http://localhost:1420/?demo=voller-tag` | Überladener heutiger Tag: viele gleichzeitige, sehr kurze, frühe, späte und über Mitternacht laufende Termine |
 | `http://localhost:1420/?demo=offline` | Abruf ohne Verbindung; gesendete Mails warten im Postausgang |
 
 Der Demo-Modus steckt nur in diesem Build (`demo` in `angular.json` ersetzt

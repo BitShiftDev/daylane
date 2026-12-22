@@ -1,0 +1,313 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.track {
+  position: relative;
+  height: max(13.5rem, calc(3.2rem + var(--rows) * 3.2rem));
+  user-select: none;
+}
+
+:host(.compact) .track {
+  height: max(4.2rem, calc(0.7rem + var(--rows) * 2rem));
+}
+
+.track.creatable {
+  cursor: crosshair;
+}
+
+.sky {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--hours), minmax(0, 1fr));
+}
+
+.sky span {
+  padding: 0.5rem 0 0 0.55rem;
+  border-left: 1px solid light-dark(#ffffff90, #ffffff12);
+  background: light-dark(var(--sky), color-mix(in oklab, var(--sky) 24%, #15111d));
+}
+
+/* Über dem Schleier, damit vergangene Stunden lesbar bleiben. */
+.sky b {
+  position: relative;
+  z-index: 1;
+  font-size: 0.93rem;
+  font-weight: 600;
+}
+
+.past {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--bg);
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.events {
+  position: absolute;
+  inset: 2.3rem 0 0.7rem;
+}
+
+:host(.compact) .events {
+  inset: 0.35rem 0 0.2rem;
+}
+
+/* ---------- Termine ---------- */
+
+button {
+  border: 0;
+  background: var(--fill);
+  color: var(--on-fill);
+  text-align: start;
+}
+
+.block {
+  position: absolute;
+  z-index: 1;
+  container-type: size;
+  padding: 0;
+  border-radius: 8px;
+  line-height: 1.25;
+}
+
+:host(.compact) .block {
+  border-radius: 6px;
+}
+
+.block:hover,
+.all-day button:hover {
+  filter: brightness(1.12);
+}
+
+button:focus-visible,
+button[aria-current] {
+  z-index: 2;
+  outline: 3px solid var(--now);
+  outline-offset: 1px;
+}
+
+.text {
+  display: block;
+  height: 100%;
+  padding: 0.35rem 0.5rem;
+  overflow: hidden;
+}
+
+:host(.compact) .text {
+  padding: 0.15rem 0.4rem;
+}
+
+.text b {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 0.93rem;
+  font-weight: 700;
+  overflow-wrap: break-word;
+  hyphens: auto;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.text small {
+  font-size: 0.87rem;
+}
+
+:host(.compact) .text b {
+  font-size: 0.87rem;
+  -webkit-line-clamp: 2;
+}
+
+/* Schmale, hohe Blöcke: der Titel läuft senkrecht. */
+@container (max-width: 4rem) and (min-height: 4.2rem) {
+  .text {
+    display: grid;
+    place-items: center;
+    padding: 0.2rem 0;
+  }
+
+  .text b,
+  :host(.compact) .text b {
+    display: block;
+    max-height: 100%;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    writing-mode: vertical-rl;
+  }
+
+  .text small {
+    display: none;
+  }
+}
+
+/* Niedrige Blöcke gestapelter Termine: der Titel in einer Zeile, darunter die Uhrzeit. */
+@container (max-height: 4.2rem) {
+  :host(:not(.compact)) .text b {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+
+@container (max-height: 2.6rem) {
+  :host(.compact) .text b {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+
+/* Zu klein für jeden Titel; er steht im Tooltip. */
+@container (max-width: 1.6rem) and (max-height: 4.2rem) {
+  .text {
+    display: none;
+  }
+}
+
+/* Kurze Termine mit freier Zeit danach: der Titel steht rechts neben dem Block. */
+.block.beside {
+  container-type: normal;
+}
+
+.beside .text {
+  position: absolute;
+  top: 0;
+  left: 100%;
+  width: max-content;
+  max-width: 6.5rem;
+  color: var(--text);
+}
+
+.beside.stacked .text b {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Geht über Mitternacht: am offenen Ende gerade Kante. */
+.from-before {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+.to-after {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+/*
+ * Nur volle Blöcke belegen Zeit. Offene Einladungen (gestrichelt), als „frei“
+ * eingetragene und abgesagte Termine haben hellen Grund und einen Rand. Die
+ * Blässe aus `calendar-theme.css` entfällt, sie kostet hier Kontrast.
+ */
+.dl-pending,
+.dl-free,
+.dl-cancelled,
+.dl-declined {
+  border: 2px solid var(--fill);
+  background: light-dark(#ffffff, #2b2439);
+  color: var(--text);
+}
+
+.dl-pending,
+.dl-free,
+.dl-cancelled,
+.dl-declined,
+.dl-saving {
+  opacity: 1;
+}
+
+.dl-pending {
+  border-style: dashed;
+}
+
+.dl-pending:not(:focus-visible, [aria-current]) {
+  outline: none;
+}
+
+.dl-cancelled,
+.dl-declined {
+  border-width: 1px;
+  color: var(--muted);
+}
+
+/* ---------- Ganztägig ---------- */
+
+.all-day {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  padding: 0.35rem 0.5rem;
+}
+
+/* Bleibt stehen, wenn die Spur breiter als das Fenster ist und scrollt. */
+:host(:not(.compact)) .all-day {
+  position: sticky;
+  left: 0;
+  width: fit-content;
+  max-width: 100vw;
+}
+
+.all-day button {
+  min-height: 2rem;
+  max-width: 22rem;
+  padding: 0.2rem 0.7rem;
+  overflow: hidden;
+  font-size: 0.93rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:host(.compact) .all-day {
+  padding: 0.25rem 0;
+}
+
+:host(.compact) .all-day button {
+  min-height: 1.6rem;
+  border-radius: 6px;
+  font-size: 0.87rem;
+}
+
+/* ---------- Jetzt und Aufziehen ---------- */
+
+.now {
+  position: absolute;
+  inset-block: 0;
+  z-index: 3;
+  width: 3px;
+  background: var(--now);
+  pointer-events: none;
+}
+
+.now b {
+  position: absolute;
+  top: 0.4rem;
+  left: 3px;
+  padding: 0.3rem 0.45rem;
+  border-radius: 0 6px 6px 0;
+  background: var(--now);
+  color: light-dark(#ffffff, #1b1230);
+  font-size: 0.87rem;
+  line-height: 1;
+}
+
+.ghost {
+  position: absolute;
+  inset-block: 0;
+  z-index: 2;
+  border: 2px dashed var(--now);
+  border-radius: 8px;
+  background: light-dark(#ffffffb0, #15111db0);
+  pointer-events: none;
+}
+
+.ghost span {
+  position: absolute;
+  bottom: 0.2rem;
+  left: 0.4rem;
+  font-weight: 700;
+  white-space: nowrap;
+}

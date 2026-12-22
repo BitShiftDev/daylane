@@ -1,0 +1,138 @@
+<header class="bar">
+  <h2 id="lane-title" #title tabindex="-1">{{ range().title }}</h2>
+  <div class="steps">
+    <button
+      type="button"
+      class="quiet symbol"
+      [title]="hints.previous.title"
+      [attr.aria-keyshortcuts]="hints.previous.keys"
+      (click)="step(-1)"
+    >
+      <dl-icon name="chevron-left" [size]="20" label="Zurück" />
+    </button>
+    <button
+      type="button"
+      class="quiet symbol"
+      [title]="hints.next.title"
+      [attr.aria-keyshortcuts]="hints.next.keys"
+      (click)="step(1)"
+    >
+      <dl-icon name="chevron-right" [size]="20" label="Weiter" />
+    </button>
+    @if (!showsToday()) {
+      <button
+        type="button"
+        class="quiet"
+        [title]="hints.today.title"
+        [attr.aria-keyshortcuts]="hints.today.keys"
+        (click)="backToToday()"
+      >
+        Heute
+      </button>
+    }
+  </div>
+  <div class="zoom" role="group" aria-label="Zeitraum">
+    @for (zoom of zooms; track zoom.view) {
+      <button
+        type="button"
+        [attr.aria-pressed]="store.view() === zoom.view"
+        [title]="zoom.hint.title"
+        [attr.aria-keyshortcuts]="zoom.hint.keys"
+        (click)="setView(zoom.view)"
+      >
+        {{ zoom.label }}
+      </button>
+    }
+  </div>
+  <button
+    type="button"
+    class="quiet symbol sync"
+    [title]="hints.sync.title"
+    [attr.aria-keyshortcuts]="hints.sync.keys"
+    [disabled]="store.syncing()"
+    (click)="store.syncAll()"
+  >
+    <dl-icon
+      name="refresh"
+      [size]="20"
+      [label]="store.syncing() ? 'Wird abgeglichen …' : 'Abgleichen'"
+    />
+  </button>
+  @if (canCreate()) {
+    <button
+      type="button"
+      class="primary"
+      [title]="hints.new.title"
+      [attr.aria-keyshortcuts]="hints.new.keys"
+      (click)="newEvent()"
+    >
+      Neuer Termin
+    </button>
+  }
+</header>
+
+<app-calendar-notices class="notices" />
+
+<section class="lane" #lane aria-labelledby="lane-title">
+  @if (week()) {
+    <div class="axis" aria-hidden="true">
+      @for (hour of hours(); track hour) {
+        <span>{{ hour }}</span>
+      }
+    </div>
+  }
+  @for (day of days(); track day.layout.key) {
+    <div
+      class="day"
+      role="group"
+      [class.today]="day.isToday"
+      [attr.aria-label]="day.label"
+      [style.--hours]="hours().length"
+    >
+      @if (week()) {
+        <button
+          type="button"
+          class="quiet date"
+          title="Diesen Tag öffnen"
+          [attr.aria-label]="day.label + ', öffnen'"
+          (click)="openDay(day.layout.date)"
+        >
+          <b>{{ day.weekday }}</b> {{ day.layout.date.getDate() }}.
+        </button>
+      }
+      <app-lane-track
+        [day]="day.layout"
+        [window]="window()"
+        [now]="day.now"
+        [past]="day.isPast"
+        [compact]="week()"
+        [selectedId]="store.selectedEventId()"
+        [canCreate]="canCreate()"
+        (eventPicked)="pick($event)"
+        (rangePicked)="create($event.start, $event.end)"
+      />
+    </div>
+  }
+</section>
+
+<app-calendar-panel class="panel" (removing)="forgetOpener()" />
+
+<aside class="more" aria-label="Datum und Kalender">
+  <app-mini-month
+    [anchor]="range().anchor"
+    [rangeStart]="range().start"
+    [rangeEnd]="range().end"
+    [today]="today()"
+    [firstDay]="firstDay()"
+    (picked)="goTo($event)"
+  />
+  <div>
+    <app-calendar-list />
+    <p class="hint">
+      @if (canCreate()) {
+        Zieh auf der Spur mit der Maus einen freien Zeitraum auf, um dort einen Termin anzulegen.
+      }
+      Zeiten in {{ timeZone }}.
+    </p>
+  </div>
+</aside>

@@ -16,19 +16,16 @@ import classicTheme from "@fullcalendar/angular/themes/classic";
 import timeGridPlugin from "@fullcalendar/angular/timegrid";
 import deLocale from "fullcalendar/locales/de";
 
-import { describeError } from "../../shared/command-error";
 import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
-import { SessionStore } from "../account/session-store";
-import { MailApi } from "../mail/mail-api";
 import { SettingsStore } from "../settings/settings-store";
-import { EditScope } from "./calendar-api";
-import { calendarColor, timeZoneLabel } from "./calendar-format";
+import { timeZoneLabel } from "./calendar-format";
+import { CalendarList } from "./calendar-list";
+import { CalendarNotices } from "./calendar-notices";
+import { CalendarPanel } from "./calendar-panel";
 import { CalendarStore, CalendarView } from "./calendar-store";
-import { EventDetailPanel, ResponseRequest } from "./event-detail";
-import { EventForm } from "./event-form";
 import { nextFullHour } from "./event-form-model";
 import { MiniMonth } from "./mini-month";
 
@@ -51,14 +48,6 @@ const HINTS = {
   next: hint("Weiter", "calendarNext"),
 };
 
-/** Beschriftung einer wartenden oder abgelehnten Änderung. */
-const CHANGE_LABELS: Record<string, string> = {
-  create: "Anlegen",
-  update: "Ändern",
-  delete: "Löschen",
-  respond: "Antworten",
-};
-
 /**
  * Kalenderansicht: Seitenleiste mit Mini-Monat und Kalenderliste, Tag-,
  * Wochen- oder Monatsansicht (FullCalendar) und rechts die Details des
@@ -67,24 +56,23 @@ const CHANGE_LABELS: Record<string, string> = {
  */
 @Component({
   selector: "app-calendar-shell",
-  imports: [FullCalendarModule, Icon, MiniMonth, EventDetailPanel, EventForm],
+  imports: [FullCalendarModule, Icon, MiniMonth, CalendarList, CalendarNotices, CalendarPanel],
   templateUrl: "./calendar-shell.html",
   styleUrl: "./calendar-shell.css",
 })
 export class CalendarShell implements OnInit {
   protected readonly store = inject(CalendarStore);
-  protected readonly session = inject(SessionStore);
-  private readonly mailApi = inject(MailApi);
 
-  protected readonly describeError = describeError;
-  protected readonly calendarColor = calendarColor;
   protected readonly viewButtons = VIEW_BUTTONS;
   protected readonly hints = HINTS;
   protected readonly timeZone = timeZoneLabel();
   protected readonly today = new Date();
 
   /** Gilt für diese Ansicht; geändert wird auf der Einstellungsseite, also in einem anderen Bereich. */
-  private readonly calendarSettings = inject(SettingsStore).settings().calendar;
+  private readonly settings = inject(SettingsStore).settings();
+  private readonly calendarSettings = this.settings.calendar;
+  /** In der neuen Oberfläche zeigt diese Ansicht nur noch den Monat. */
+  private readonly lane = this.settings.general.layout === "lane";
   protected readonly firstDay = this.calendarSettings.firstDay;
 
   private readonly calendar = viewChild(FullCalendarComponent);
@@ -151,22 +139,6 @@ export class CalendarShell implements OnInit {
     return range && this.store.view() !== "dayGridMonth" ? range : null;
   });
 
-  protected readonly changeLabels = CHANGE_LABELS;
-
-  /** Eigene Termine in beschreibbaren Kalendern lassen sich ändern und löschen. */
-  protected readonly canEdit = computed(() => {
-    const event = this.store.selectedEvent();
-    const calendar = this.store.selectedCalendar();
-    return Boolean(event && calendar?.canEdit && event.isOrganizer && !event.isCancelled);
-  });
-
-  /** Auf Einladungen anderer lässt sich antworten, solange sie nicht abgesagt sind. */
-  protected readonly canRespond = computed(() => {
-    const event = this.store.selectedEvent();
-    const calendar = this.store.selectedCalendar();
-    return Boolean(event && calendar?.canEdit && !event.isOrganizer && !event.isCancelled);
-  });
-
   constructor() {
     registerShortcuts({
       calendarNew: () => {
@@ -223,8 +195,13 @@ export class CalendarShell implements OnInit {
   }
 
   protected setView(view: CalendarView): void {
+    const api = this.calendar()?.getApi();
+    if (this.lane && api) {
+      // Tag und Woche zeigt dann die Zeitspur; sie beginnt beim selben Datum.
+      this.store.showDay(api.getDate());
+    }
     this.store.setView(view);
-    this.calendar()?.getApi().changeView(view);
+    api?.changeView(view);
   }
 
   /**
@@ -282,39 +259,9 @@ export class CalendarShell implements OnInit {
     this.store.startCreate(start, new Date(start.getTime() + 3_600_000), false);
   }
 
-  protected edit(scope: EditScope): void {
-    this.store.startEdit(scope);
-  }
-
-  protected remove(scope: EditScope): void {
-    const event = this.store.selectedEvent();
-    if (event) {
-      // Der Termin verschwindet erst nach der Antwort aus dem Raster; der
-      // Fokus soll nicht auf ihm landen.
-      this.opener = null;
-      void this.store.deleteEvent(event.id, scope);
-    }
-  }
-
-  protected respond(request: ResponseRequest): void {
-    const event = this.store.selectedEvent();
-    if (event) {
-      void this.store.respond(
-        event.id,
-        request.scope,
-        request.response,
-        request.comment,
-        request.sendResponse,
-      );
-    }
-  }
-
-  protected async openLink(url: string): Promise<void> {
-    try {
-      await this.mailApi.openLink(url);
-    } catch {
-      // Ungültige Links lehnt der Kern ab; nichts weiter zu tun.
-    }
+  /** Der gelöschte Termin steht noch kurz im Raster; der Fokus soll nicht auf ihm landen. */
+  protected forgetOpener(): void {
+    this.opener = null;
   }
 }
 

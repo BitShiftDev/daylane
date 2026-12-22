@@ -1,0 +1,195 @@
+:host {
+  display: grid;
+  grid-template:
+    "bar bar" max-content
+    "notices notices" max-content
+    "lane lane" max-content
+    "more more" 1fr
+    / minmax(0, 1fr) auto;
+  align-items: start;
+  height: 100%;
+  overflow-y: auto;
+}
+
+:host(.open) {
+  grid-template:
+    "bar bar" max-content
+    "notices notices" max-content
+    "lane lane" max-content
+    "panel more" 1fr
+    / minmax(0, 1fr) auto;
+}
+
+:host(.week) {
+  grid-template:
+    "bar bar" max-content
+    "notices notices" max-content
+    "lane panel" max-content
+    "more panel" 1fr
+    / minmax(0, 1fr) auto;
+}
+
+/* ---------- Kopf ---------- */
+
+.bar {
+  grid-area: bar;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.7rem 1.25rem;
+}
+
+.bar h2 {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* Bekommt den Fokus, wenn der zuletzt gewählte Termin nicht mehr da ist. */
+.bar h2:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+
+.bar button {
+  min-height: 2.75rem;
+  font-weight: 600;
+}
+
+.steps,
+.zoom {
+  display: flex;
+}
+
+.symbol {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  padding: 0;
+}
+
+.zoom {
+  margin-left: auto;
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.zoom button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+.zoom button:hover {
+  color: var(--text);
+}
+
+.zoom button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.notices {
+  grid-area: notices;
+  padding-bottom: 0.6rem;
+}
+
+.notices:empty {
+  display: none;
+}
+
+/* ---------- Spur ---------- */
+
+.lane {
+  grid-area: lane;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.day {
+  min-width: calc(var(--hours) * 5rem);
+}
+
+:host(.week) .day {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  min-width: 0;
+  border-top: 2px solid var(--bg);
+}
+
+.axis {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  margin-left: 5.5rem;
+  color: var(--muted);
+  font-size: 0.87rem;
+}
+
+.axis span {
+  padding-left: 0.3rem;
+}
+
+.date {
+  padding: 0.6rem 0 0 1.25rem;
+  border-radius: 0;
+  text-align: start;
+  display: flex;
+  align-items: start;
+  gap: 0.35rem;
+}
+
+.date:hover {
+  background: var(--surface);
+}
+
+.date:focus-visible {
+  outline-offset: -3px;
+}
+
+.today .date {
+  color: var(--now);
+}
+
+/* ---------- Darunter bzw. daneben ---------- */
+
+.panel {
+  grid-area: panel;
+  --detail-width: min(46rem, 100%);
+  --form-width: min(46rem, 100%);
+  --panel-border: 0;
+  padding: 0.5rem 0.2rem;
+}
+
+:host(:not(.open)) .panel {
+  display: none;
+}
+
+:host(.week) .panel {
+  --detail-width: 22rem;
+  --form-width: 26rem;
+  padding: 0;
+}
+
+.more {
+  grid-area: more;
+  display: flex;
+  gap: 2.5rem;
+  padding: 1.1rem 1.25rem;
+}
+
+app-mini-month {
+  flex: none;
+  width: 15rem;
+}
+
+.hint {
+  max-width: 24rem;
+  margin: 0.8rem 0.5rem 0;
+  color: var(--muted);
+  font-size: 0.93rem;
+}

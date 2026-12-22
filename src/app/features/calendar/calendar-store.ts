@@ -27,6 +27,7 @@ import {
   EventSummary,
 } from "./calendar-api";
 import { CalendarEntry, calendarColor, toCalendarEntry } from "./calendar-format";
+import { splitWall } from "./calendar-time";
 
 /** Ereignisse des Abrufs im Hintergrund, Spiegel der Konstanten in `src-tauri/src/commands/calendar.rs`. */
 export const CALENDAR_SYNCED_EVENT = "calendar-synced";
@@ -44,6 +45,12 @@ export interface VisibleRange {
   title: string;
   /** Tag, um den sich die Ansicht dreht; bestimmt den Monat im Mini-Kalender. */
   anchor: Date;
+}
+
+/** Ein Termin eines eingeblendeten Kalenders mit dessen Farbe. */
+export interface VisibleEvent {
+  event: EventSummary;
+  color: string;
 }
 
 /** Formular im rechten Bereich: neuer Termin oder Änderung eines vorhandenen. */
@@ -104,14 +111,19 @@ export class CalendarStore {
     computation: (current, previous) => current ?? previous?.value ?? null,
   });
 
-  /** Einträge für FullCalendar: nur sichtbare Kalender, in deren Farbe. */
-  readonly entries = computed<CalendarEntry[]>(() => {
+  /** Geladene Termine der sichtbaren Kalender mit deren Farbe. */
+  readonly visibleEvents = computed<VisibleEvent[]>(() => {
     const hidden = this.hidden();
     const colors = this.colors();
     return (this.loaded()?.events ?? [])
       .filter((e) => !hidden.has(e.calendarId) && colors.has(e.calendarId))
-      .map((e) => toCalendarEntry(e, colors.get(e.calendarId)!));
+      .map((event) => ({ event, color: colors.get(event.calendarId)! }));
   });
+
+  /** Dieselben Termine als Einträge für FullCalendar. */
+  readonly entries = computed<CalendarEntry[]>(() =>
+    this.visibleEvents().map(({ event, color }) => toCalendarEntry(event, color)),
+  );
 
   /** Der sichtbare Zeitraum liegt (teilweise) außerhalb des abgeglichenen. */
   readonly outsideSyncWindow = computed(() => {
@@ -272,6 +284,11 @@ export class CalendarStore {
     this.select(eventId);
     // Ganztägige beginnen um Mitternacht in UTC; der Tag zählt, nicht die Uhrzeit.
     this.focusState.set(allDay ? start.slice(0, 10) : start);
+  }
+
+  /** Beim Wechsel zwischen Zeitspur und Monat: Die andere Ansicht beginnt bei `day`. */
+  showDay(day: Date): void {
+    this.focusState.set(splitWall(day).date);
   }
 
   focusReached(): void {

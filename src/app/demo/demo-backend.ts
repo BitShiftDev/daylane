@@ -81,7 +81,7 @@ export class DemoBackend {
     this.signedIn = variant !== "abgemeldet" && variant !== "ohne-client-id";
     this.configured = variant !== "ohne-client-id";
     this.offline = variant === "offline";
-    this.calendar = new DemoCalendarBackend(this.offline);
+    this.calendar = new DemoCalendarBackend(this.offline, variant === "voller-tag");
     this.actions = new DemoMailActions(this.messages, this.offline);
     this.contacts = new DemoContacts(this.offline);
     this.settings = new DemoSettings(this.configured);

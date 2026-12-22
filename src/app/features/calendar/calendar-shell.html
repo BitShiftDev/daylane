@@ -33,27 +33,7 @@
     (picked)="goTo($event)"
   />
 
-  <section class="calendars" aria-labelledby="calendars-title">
-    <h2 id="calendars-title">Meine Kalender</h2>
-    @if (store.calendars.hasValue()) {
-      <ul>
-        @for (calendar of store.calendars.value(); track calendar.id) {
-          <li>
-            <label [style.--calendar-color]="calendarColor(calendar)">
-              <input
-                type="checkbox"
-                [checked]="!store.hidden().has(calendar.id)"
-                (change)="store.toggleCalendar(calendar.id)"
-              />
-              <span>{{ calendar.name || "(Ohne Namen)" }}</span>
-            </label>
-          </li>
-        } @empty {
-          <li class="muted">Noch keine Kalender abgeglichen.</li>
-        }
-      </ul>
-    }
-  </section>
+  <app-calendar-list />
 </aside>
 
 <section class="main" aria-labelledby="range-title">
@@ -102,61 +82,11 @@
     </div>
   </header>
 
-  @if (store.error(); as error) {
-    <div class="notice error" role="alert">
-      <p>{{ describeError(error) }}</p>
-      @if (error.kind === "reauthRequired") {
-        <button type="button" (click)="session.signIn()">Erneut anmelden</button>
-      }
-      <button type="button" class="quiet" (click)="store.dismissError()">
-        <dl-icon name="close" [size]="16" label="Meldung schließen" />
-      </button>
-    </div>
-  }
-  @for (change of store.failedChanges(); track change.id) {
-    <div class="notice error" role="alert">
-      <p>
-        {{ changeLabels[change.kind] }} von „{{ change.subject || "(Ohne Titel)" }}“ abgelehnt:
-        {{ change.lastError }}
-      </p>
-      <button type="button" (click)="store.retryChange(change.id)">Erneut versuchen</button>
-      <button type="button" class="quiet" (click)="store.discardChange(change.id)">Verwerfen</button>
-    </div>
-  }
-  @if (store.deferredChanges() > 0) {
-    <p class="notice info" role="status">
-      {{ store.deferredChanges() === 1 ? "Eine Änderung wartet" : store.deferredChanges() + " Änderungen warten" }}
-      auf die Verbindung zu Microsoft.
-    </p>
-  }
-  @if (store.outsideSyncWindow()) {
-    <p class="notice info" role="status">
-      Termine werden für drei Monate zurück und zwölf Monate voraus abgeglichen.
-      Außerhalb davon fehlen sie hier.
-    </p>
-  }
+  <app-calendar-notices />
 
   <div class="grid">
     <full-calendar [options]="options" [events]="store.entries()" />
   </div>
 </section>
 
-@if (store.editor(); as editor) {
-  <app-event-form class="detail" [editor]="editor" />
-} @else if (store.selectedEvent(); as event) {
-  <app-event-detail
-    class="detail"
-    [event]="event"
-    [calendar]="store.selectedCalendar()"
-    [detail]="store.detail.hasValue() ? store.detail.value() : null"
-    [detailError]="store.detailError()"
-    [canEdit]="canEdit()"
-    [canRespond]="canRespond()"
-    [actionError]="store.actionError()"
-    (closed)="store.select(null)"
-    (linkOpened)="openLink($event)"
-    (edit)="edit($event)"
-    (remove)="remove($event)"
-    (respond)="respond($event)"
-  />
-}
+<app-calendar-panel (removing)="forgetOpener()" />

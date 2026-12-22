@@ -346,9 +346,31 @@ genutzter Bereich, Ansicht des Kalenders und ausgeblendete Kalender.
 
 Die neue Oberfläche entsteht schrittweise und lässt sich unter „Allgemein“
 einschalten; ohne die Wahl bleibt alles beim Alten. Bisher bringt sie eine
-Kopfzeile mit Datum und Bereichen statt der Leiste links sowie eigene Farben
-und eine eigene Schrift. Mail, Kalender und Kontakte arbeiten darin wie
-gewohnt.
+Kopfzeile mit Datum und Bereichen statt der Leiste links, eigene Farben, eine
+eigene Schrift und im Kalender die Zeitspur für Tag und Woche. Mail, Kontakte
+und die Monatsansicht arbeiten darin wie gewohnt.
+
+**Zeitspur** (`src/app/features/lane/`): Der Tag liegt waagerecht über die ganze
+Breite, gefärbt von Morgen bis Abend; die Woche stapelt sieben solche Spuren,
+ein Klick auf den Tag öffnet ihn. Details und Formular sind die des klassischen
+Kalenders und stehen am Tag unter der Spur, in der Woche daneben.
+
+- **Ausschnitt:** ab der eingestellten Stunde („Tag und Woche zeigen ab“) bis 19 Uhr,
+  erweitert um frühere und spätere Termine und um die aktuelle Uhrzeit. In der
+  Woche gilt er für alle Tage gemeinsam. Von einem Termin über Mitternacht
+  zählt dafür nur sein Beginn bzw. sein Ende.
+- **Gleichzeitige Termine** stehen untereinander, die Spur wächst mit. Bei
+  Terminen bis 30 Minuten steht der Titel rechts neben dem Block, wenn dort
+  frei ist, sonst senkrecht darin; der ganze Titel steht immer im Tooltip.
+- **Ganztägig** heißt auch: ein mehrtägiger Termin mit Uhrzeit an den Tagen, die
+  er ganz ausfüllt.
+- **Aussehen:** Volle Blöcke belegen Zeit. Offene Einladungen (gestrichelt), als
+  „frei“ eingetragene und abgesagte Termine haben hellen Grund und einen Rand.
+  Kalenderfarben werden so weit abgedunkelt oder aufgehellt, bis die Schrift
+  einen Kontrast von 4,5 : 1 hat (`lane-colors.ts`).
+- **Anlegen:** einen freien Zeitraum mit der Maus aufziehen (Viertelstunden) oder
+  „Neuer Termin“ bzw. `N`. Ein einfacher Klick legt nichts an. Alle Termine sind
+  Knöpfe in zeitlicher Reihenfolge und mit Tab erreichbar.
 
 - Farben und Schrift stehen in `src/lane-theme.css` und gelten nur mit
   `data-layout="lane"` an der Seite.

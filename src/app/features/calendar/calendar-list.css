@@ -1,0 +1,48 @@
+:host {
+  display: block;
+}
+
+h2 {
+  margin: 0 0.5rem 0.3rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+li.muted {
+  color: var(--muted);
+  padding: 0 0.5rem;
+  font-size: 0.9rem;
+}
+
+label {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.3rem 0.5rem;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+label:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+input {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--calendar-color);
+}
+
+span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

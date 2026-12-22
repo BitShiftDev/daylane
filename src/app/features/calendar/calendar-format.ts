@@ -65,6 +65,25 @@ function datePart(utc: string): string {
  * bleiben UTC und werden in der Ortszeit angezeigt.
  */
 export function toCalendarEntry(event: EventSummary, color: string): CalendarEntry {
+  return {
+    id: event.id,
+    title: eventTitle(event),
+    start: event.isAllDay ? datePart(event.start) : event.start,
+    end: event.isAllDay ? datePart(event.end) : event.end,
+    allDay: event.isAllDay,
+    ...eventColors(color),
+    className: eventStateClasses(event).join(" "),
+  };
+}
+
+/** Titel, wie er im Kalender steht. */
+export function eventTitle(event: Pick<EventSummary, "subject" | "isCancelled">): string {
+  const title = event.subject?.trim() || "(Ohne Titel)";
+  return event.isCancelled ? `Abgesagt: ${title}` : title;
+}
+
+/** Klassen für den Zustand eines Termins; ihr Aussehen steht in `calendar-theme.css`. */
+export function eventStateClasses(event: EventSummary): string[] {
   const classNames: string[] = [];
   if (event.isCancelled) {
     classNames.push("dl-cancelled");
@@ -79,16 +98,7 @@ export function toCalendarEntry(event: EventSummary, color: string): CalendarEnt
   if (event.isPending) {
     classNames.push("dl-saving");
   }
-  const title = event.subject?.trim() || "(Ohne Titel)";
-  return {
-    id: event.id,
-    title: event.isCancelled ? `Abgesagt: ${title}` : title,
-    start: event.isAllDay ? datePart(event.start) : event.start,
-    end: event.isAllDay ? datePart(event.end) : event.end,
-    allDay: event.isAllDay,
-    ...eventColors(color),
-    className: classNames.join(" "),
-  };
+  return classNames;
 }
 
 /** Eine Einladung, auf die noch keine Antwort gegeben wurde. */

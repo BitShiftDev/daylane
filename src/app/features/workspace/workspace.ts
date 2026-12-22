@@ -6,6 +6,7 @@ import { ShortcutHelp } from "../../shared/shortcuts/shortcut-help";
 import { ShortcutService, registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { CalendarShell } from "../calendar/calendar-shell";
 import { ContactsShell } from "../contacts/contacts-shell";
+import { LaneCalendar } from "../lane/lane-calendar";
 import { LaneHeader } from "../lane/lane-header";
 import { MailShell } from "../mail/mail-shell";
 import { SettingsPage } from "../settings/settings-page";
@@ -23,7 +24,16 @@ import { WorkspaceStore } from "./workspace-store";
  */
 @Component({
   selector: "app-workspace",
-  imports: [Icon, LaneHeader, MailShell, CalendarShell, ContactsShell, SettingsPage, ShortcutHelp],
+  imports: [
+    Icon,
+    LaneHeader,
+    LaneCalendar,
+    MailShell,
+    CalendarShell,
+    ContactsShell,
+    SettingsPage,
+    ShortcutHelp,
+  ],
   template: `
     @if (lane()) {
       <app-lane-header
@@ -67,10 +77,18 @@ import { WorkspaceStore } from "./workspace-store";
           <app-mail-shell />
         }
         @case ("calendar") {
-          @defer {
-            <app-calendar-shell />
-          } @loading (minimum 0ms) {
-            <p class="loading">Kalender wird geladen …</p>
+          @if (laneCalendar()) {
+            @defer {
+              <app-lane-calendar />
+            } @loading (minimum 0ms) {
+              <p class="loading">Kalender wird geladen …</p>
+            }
+          } @else {
+            @defer {
+              <app-calendar-shell />
+            } @loading (minimum 0ms) {
+              <p class="loading">Kalender wird geladen …</p>
+            }
           }
         }
         @case ("contacts") {
@@ -133,6 +151,10 @@ export class Workspace {
   protected readonly areas = AREAS;
   protected readonly area = this.workspace.area;
   protected readonly lane = computed(() => this.settings.settings().general.layout === "lane");
+  /** Tag und Woche als Zeitspur; den Monat zeigt auch in der neuen Oberfläche FullCalendar. */
+  protected readonly laneCalendar = computed(
+    () => this.lane() && this.settings.settings().calendar.view !== "dayGridMonth",
+  );
   protected readonly helpTitle = withShortcut("Tastenkürzel", "help");
 
   /** Abschnitt der Übersicht für den offenen Bereich; die Einstellungen haben keinen. */

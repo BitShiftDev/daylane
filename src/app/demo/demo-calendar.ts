@@ -193,6 +193,44 @@ export function demoEvents(now = new Date()): EventSummary[] {
   return events;
 }
 
+/**
+ * Ein überladener heutiger Tag (`?demo=voller-tag`): viele gleichzeitige und
+ * sehr kurze Termine, früh, spät und über Mitternacht.
+ */
+export function demoBusyDay(now = new Date()): EventSummary[] {
+  const day = (now.getDay() + 6) % 7;
+  const base = monday(now);
+  const busy: [string, number, number, number, number][] = [
+    ["Frühschicht übergeben", 5, 45, 6, 15],
+    ["Workshop Migration", 9, 0, 12, 30],
+    ["Kurze Rückfrage", 9, 30, 9, 40],
+    ["Bewerbungsgespräch", 9, 30, 10, 30],
+    ["Budgetrunde", 10, 0, 11, 30],
+    ["Lieferantengespräch mit sehr langem Titel zum Rahmenvertrag", 10, 15, 11, 0],
+    ["Presseanfrage", 10, 30, 10, 45],
+    ["Sicherheitsfreigabe", 10, 30, 12, 0],
+    ["Mittagessen", 12, 30, 13, 15],
+    ["Anruf Steuerbüro", 13, 15, 13, 30],
+    ["Anruf Vermieter", 13, 30, 13, 45],
+    ["Elternabend", 19, 30, 21, 0],
+    ["Wartungsfenster", 22, 30, 26, 0],
+  ];
+  return [
+    ...busy.map(([subject, h1, m1, h2, m2], i) =>
+      event({ id: `voll-${i}`, subject, start: at(base, day, h1, m1), end: at(base, day, h2, m2) }),
+    ),
+    ...["Messe Köln", "Urlaub Sophie", "Rufbereitschaft"].map((subject, i) =>
+      event({
+        id: `voll-ganztags-${i}`,
+        subject,
+        start: allDay(base, day - i),
+        end: allDay(base, day + 1 + i),
+        isAllDay: true,
+      }),
+    ),
+  ];
+}
+
 const PROJEKTPLAN_BODY = `<p>Hallo zusammen,</p>
 <p>lasst uns den Entwurf für den Projektplan Q1 durchgehen:</p>
 <ul><li>Meilensteine</li><li>Budget</li><li>Risiken</li></ul>

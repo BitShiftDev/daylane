@@ -12,7 +12,7 @@ import type {
 import { CALENDAR_CHANGES_EVENT } from "../features/calendar/calendar-store";
 import type { CommandError } from "../shared/command-error";
 import { DEMO_ACCOUNT } from "./demo-data";
-import { demoEventDetail, demoEvents } from "./demo-calendar";
+import { demoBusyDay, demoEventDetail, demoEvents } from "./demo-calendar";
 
 /** So lange „übermittelt“ die Demo eine Änderung an den Anbieter. */
 const APPLY_DELAY_MS = 1500;
@@ -45,7 +45,13 @@ export class DemoCalendarBackend {
   private readonly changes: (CalendarChange & { snapshot: Snapshot; eventIds: string[] })[] = [];
   private nextId = 1;
 
-  constructor(private readonly offline: boolean) {
+  constructor(
+    private readonly offline: boolean,
+    busyDay = false,
+  ) {
+    if (busyDay) {
+      this.events.push(...demoBusyDay());
+    }
     for (const e of this.events) {
       if (e.isRecurring) {
         this.series.set(e.id, e.id.replace(/-[^-]*$/, ""));
