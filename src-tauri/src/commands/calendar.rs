@@ -945,10 +945,26 @@ pub(super) fn emit_sync(app: &AppHandle, result: CommandResult<CalendarSyncSumma
 /// die danach abgeglichen werden sollten, damit Serien und Antworten vom
 /// Anbieter kommen.
 pub(super) async fn process_pending_changes(app: &AppHandle) -> BTreeSet<String> {
+    process_and_report(app)
+        .await
+        .map(|report| report.calendars)
+        .unwrap_or_default()
+}
+
+/// Wie `spawn_pending_changes`, wartet aber und gibt den Bericht zurück;
+/// `None`, wenn sich gerade nichts abarbeiten lässt, etwa abgemeldet.
+pub(super) async fn send_pending_changes(app: &AppHandle) -> Option<PendingReport> {
+    let report = process_and_report(app).await?;
+    if !report.calendars.is_empty() {
+        let state = app.state::<AppState>();
+        emit_sync(app, state.sync_calendar_now(false, &report.calendars).await);
+    }
+    Some(report)
+}
+
+async fn process_and_report(app: &AppHandle) -> Option<PendingReport> {
     let state = app.state::<AppState>();
-    let Ok(report) = state.process_pending_now().await else {
-        return BTreeSet::new();
-    };
+    let report = state.process_pending_now().await.ok()?;
     if report.events_changed {
         let _ = app.emit(CALENDAR_CHANGES_EVENT, ());
     }
@@ -959,17 +975,13 @@ pub(super) async fn process_pending_changes(app: &AppHandle) -> BTreeSet<String>
         let summary = super::ContactChangesSummary::new(&report.created_contacts);
         let _ = app.emit(super::CONTACT_CHANGES_EVENT, summary);
     }
-    report.calendars
+    Some(report)
 }
 
 /// Arbeitet die allgemeine Outbox sofort ab, etwa nach einer neuen Änderung.
 pub(super) fn spawn_pending_changes(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        let calendars = process_pending_changes(&app).await;
-        if !calendars.is_empty() {
-            let state = app.state::<AppState>();
-            emit_sync(&app, state.sync_calendar_now(false, &calendars).await);
-        }
+        send_pending_changes(&app).await;
     });
 }
 

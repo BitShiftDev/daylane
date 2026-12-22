@@ -16,7 +16,10 @@ import { StepFocus } from "../../shared/step-focus";
 import { MailStore } from "../mail/mail-store";
 import { RuleDraft, definitionParts, newDraft, toDraft } from "./rule-draft";
 import { RuleEditor } from "./rule-editor";
+import { RuleHistory } from "./rule-history";
+import { RuleJobCard } from "./rule-job-card";
 import { describeThen, describeWhen } from "./rule-text";
+import { RuleTidy } from "./rule-tidy";
 import { MailRule } from "./rules-api";
 import { RulesStore } from "./rules-store";
 
@@ -27,10 +30,16 @@ const EMPTY_HINT =
   "Regeln sortieren neue Mails im Posteingang von selbst, solange Daylane läuft. " +
   "Was inzwischen ankam, holen sie beim nächsten Start nach.";
 
-/** Die Mail-Regeln in den Einstellungen: Liste mit Reihenfolge und Pause, dazu der Editor. */
+/** Was statt der Liste zu sehen ist. */
+type Panel = "tidy" | "history";
+
+/**
+ * Die Mail-Regeln in den Einstellungen: Liste mit Reihenfolge und Pause, dazu
+ * der Editor, der Verlauf und das Aufräumen vorhandener Mails.
+ */
 @Component({
   selector: "app-rules-section",
-  imports: [Icon, RuleEditor, StepFocus],
+  imports: [Icon, RuleEditor, RuleHistory, RuleJobCard, RuleTidy, StepFocus],
   templateUrl: "./rules-section.html",
   styleUrl: "./rules-section.css",
 })
@@ -54,6 +63,7 @@ export class RulesSection {
 
   /** Offene Regel im Editor; die Liste ist dann ausgeblendet. */
   protected readonly editing = signal<RuleDraft | null>(null);
+  protected readonly panel = signal<Panel | null>(null);
   /** Regel, vor deren Löschen gerade nachgefragt wird. */
   protected readonly deleting = signal<string | null>(null);
   /** Neuer Platz einer Regel, für Screenreader. */
@@ -89,6 +99,17 @@ export class RulesSection {
       const edit = id ? this.document.getElementById(`rule-edit-${id}`) : null;
       (edit ?? this.add()?.nativeElement)?.focus();
     });
+  }
+
+  protected openPanel(panel: Panel): void {
+    this.deleting.set(null);
+    this.panel.set(panel);
+  }
+
+  protected closePanel(): void {
+    const panel = this.panel();
+    this.panel.set(null);
+    this.afterRender(() => this.document.getElementById(`rules-${panel}`)?.focus());
   }
 
   protected move(rule: MailRule, offset: number): void {

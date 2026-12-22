@@ -1,5 +1,7 @@
 //! Eingeplante Mails (`mail_plan`): welche Mail wann im Tag liegt.
 
+use std::collections::HashSet;
+
 use sqlx::{Row, SqliteConnection};
 
 use super::Db;
@@ -90,4 +92,17 @@ pub async fn take_mail_plan(
     .bind(message_id)
     .fetch_optional(&mut *conn)
     .await
+}
+
+/// Alle Mails mit einem Platz.
+pub async fn planned_messages(
+    db: impl sqlx::SqliteExecutor<'_>,
+    account_id: &str,
+) -> sqlx::Result<HashSet<String>> {
+    let ids: Vec<String> =
+        sqlx::query_scalar("SELECT message_id FROM mail_plan WHERE account_id = ?")
+            .bind(account_id)
+            .fetch_all(db)
+            .await?;
+    Ok(ids.into_iter().collect())
 }

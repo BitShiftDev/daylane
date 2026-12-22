@@ -7,8 +7,14 @@
   </div>
 }
 
+<app-rule-job-card />
+
 @if (editing(); as draft) {
   <app-rule-editor [initial]="draft" [folders]="folders()" (closed)="close($event)" />
+} @else if (panel() === "tidy") {
+  <app-rule-tidy [rules]="store.rules() ?? []" [folders]="folders()" (closed)="closePanel()" />
+} @else if (panel() === "history") {
+  <app-rule-history [rules]="store.rules() ?? []" (closed)="closePanel()" />
 } @else {
   @if (store.rules(); as rules) {
     @if (rules.length > 0) {
@@ -81,7 +87,7 @@
             </div>
             @if (deleting() === rule.id) {
               <div class="step" role="group" aria-label="Löschen bestätigen" dlStep>
-                <p>Die Regel „{{ rule.name }}“ löschen? Schon sortierte Mails bleiben, wo sie sind.</p>
+                <p>Die Regel „{{ rule.name }}“ löschen? Schon sortierte Mails bleiben, wo sie sind, und stehen weiter im Verlauf.</p>
                 <div class="buttons">
                   <button type="button" class="danger" (click)="remove(rule)">Löschen</button>
                   <button type="button" class="quiet" (click)="deleting.set(null)">Abbrechen</button>
@@ -98,6 +104,22 @@
         <dl-icon name="plus" [size]="16" />
         Neue Regel
       </button>
+    </div>
+    @if (rules.length > 0) {
+      <div class="row further">
+        <p class="text">
+          Vorhandene Mails aufräumen
+          <span class="hint">Regeln auf Mails anwenden, die schon da sind. Du siehst vorher, was sich ändert.</span>
+        </p>
+        <button type="button" class="new" id="rules-tidy" (click)="openPanel('tidy')">Aufräumen …</button>
+      </div>
+    }
+    <div class="row further">
+      <p class="text">
+        Verlauf
+        <span class="hint">Was die Regeln getan haben und warum, mit „Rückgängig“.</span>
+      </p>
+      <button type="button" class="new" id="rules-history" (click)="openPanel('history')">Anzeigen</button>
     </div>
   } @else if (!store.error()) {
     <p class="row hint">Regeln werden geladen …</p>

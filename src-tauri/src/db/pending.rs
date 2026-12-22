@@ -445,6 +445,20 @@ pub async fn retry_op_later(
     Ok(())
 }
 
+/// Sekunden, bis die nächste verschobene Änderung wieder an der Reihe ist;
+/// `None`, wenn keine wartet.
+pub async fn seconds_to_next_attempt(db: &Db, account_id: &str) -> sqlx::Result<Option<i64>> {
+    sqlx::query_scalar(
+        "SELECT CAST(ROUND((julianday(MIN(next_attempt_at)) - julianday('now')) * 86400) AS INTEGER)
+         FROM pending_op
+         WHERE account_id = ? AND status = 'queued'
+           AND next_attempt_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
+    )
+    .bind(account_id)
+    .fetch_one(db)
+    .await
+}
+
 pub async fn fail_op(db: &Db, account_id: &str, id: &str, error: &str) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE pending_op SET status = 'failed', attempts = attempts + 1, last_error = ?

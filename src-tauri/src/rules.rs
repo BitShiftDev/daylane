@@ -11,6 +11,8 @@
 //!   bleibt im Posteingang. Sonst griffe eine spätere Regel, etwa eine mit
 //!   Papierkorb, nach einer Mail, die ihr nie zugedacht war.
 //! - Endgültig löschen kann keine Regel.
+//! - Zu jeder Änderung lässt sich sagen, welche Regel sie wollte und welche
+//!   Bedingungen dafür zutrafen (`Outcome::steps`); das steht im Protokoll.
 
 use std::collections::HashSet;
 
@@ -407,17 +409,127 @@ fn needle(value: &str, matching: TextMatch) -> String {
     }
 }
 
+/// Die Vergleiche außerhalb der Ausnahmen, die auf die Mail zutreffen, bei
+/// mehreren Texten nur mit den passenden.
+fn reasons(condition: &Condition, message: &Message, own: &str) -> Vec<Condition> {
+    if !matches(condition, message, own) {
+        return Vec::new();
+    }
+    let hits = |values: &[String], single: &dyn Fn(Vec<String>) -> Condition| {
+        let hit = |v: &&String| matches(&single(vec![(*v).clone()]), message, own);
+        single(values.iter().filter(hit).cloned().collect())
+    };
+    let reason = match condition {
+        Condition::Group {
+            mode: GroupMode::None,
+            ..
+        } => return Vec::new(),
+        Condition::Group { items, .. } => {
+            return items
+                .iter()
+                .flat_map(|c| reasons(c, message, own))
+                .collect();
+        }
+        &Condition::From {
+            matching,
+            ref values,
+        } => hits(values, &|values| Condition::From { matching, values }),
+        &Condition::To {
+            matching,
+            ref values,
+        } => hits(values, &|values| Condition::To { matching, values }),
+        &Condition::Subject {
+            matching,
+            ref values,
+        } => hits(values, &|values| Condition::Subject { matching, values }),
+        other => other.clone(),
+    };
+    vec![reason]
+}
+
+/// Was eine Regel an einer Mail geändert hat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Effect {
+    Read,
+    Flag,
+    Move,
+}
+
+/// Anteil einer Regel an dem, was mit einer Mail geschah; so steht er im Protokoll.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Step {
+    pub rule_id: String,
+    /// Name zu diesem Zeitpunkt; die Regel kann inzwischen anders heißen oder fehlen.
+    pub rule_name: String,
+    pub effects: Vec<Effect>,
+    /// Bedingungen, die dafür zutrafen.
+    pub because: Vec<Condition>,
+}
+
 /// Was mit einer Mail geschehen soll, nachdem alle Regeln sie gesehen haben.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Outcome<'a> {
-    pub mark_read: bool,
-    pub flag: bool,
+    /// Erste Regel, die sie als gelesen markiert.
+    pub read_by: Option<&'a Rule>,
+    /// Erste Regel, die sie kennzeichnet.
+    pub flagged_by: Option<&'a Rule>,
     /// Zielordner; `None`: Die Mail bleibt im Posteingang.
     pub destination: Option<&'a str>,
     /// Regel, die über den Ort entschieden hat, auch wenn ihr Ziel fehlt.
     pub placed_by: Option<&'a Rule>,
     /// Regel, nach der keine weitere mehr galt.
     pub stopped_by: Option<&'a Rule>,
+}
+
+impl<'a> Outcome<'a> {
+    /// Ohne das, was an der Mail schon so ist.
+    pub fn effective(mut self, message: &Message) -> Self {
+        if message.is_read.unwrap_or(true) {
+            self.read_by = None;
+        }
+        if message.flag_status.as_deref() == Some("flagged") {
+            self.flagged_by = None;
+        }
+        self.destination = self.destination.filter(|&d| d != message.folder_id);
+        self
+    }
+
+    /// Ändert sich etwas?
+    pub fn changes(&self) -> bool {
+        self.read_by.is_some() || self.flagged_by.is_some() || self.destination.is_some()
+    }
+
+    /// Welche Regel was tut und warum.
+    pub fn steps(&self, message: &Message, own_address: &str) -> Vec<Step> {
+        let mut steps: Vec<Step> = Vec::new();
+        for (rule, effect) in [
+            (
+                self.placed_by.filter(|_| self.destination.is_some()),
+                Effect::Move,
+            ),
+            (self.read_by, Effect::Read),
+            (self.flagged_by, Effect::Flag),
+        ] {
+            let Some(rule) = rule else { continue };
+            if let Some(step) = steps.iter_mut().find(|s| s.rule_id == rule.id) {
+                step.effects.push(effect);
+                continue;
+            }
+            steps.push(Step {
+                rule_id: rule.id.clone(),
+                rule_name: rule.name.clone(),
+                effects: vec![effect],
+                because: rule
+                    .definition
+                    .as_ref()
+                    .map(|d| reasons(&d.when, message, own_address))
+                    .unwrap_or_default(),
+            });
+        }
+        steps
+    }
 }
 
 /// Wertet `rules` in ihrer Reihenfolge für eine Mail aus. Pausierte Regeln
@@ -445,8 +557,9 @@ pub fn evaluate<'a>(
                 .find_map(|a| targets.destination(a).ok().flatten());
         }
         if !halted {
-            outcome.mark_read |= definition.actions.contains(&RuleAction::MarkRead);
-            outcome.flag |= definition.actions.contains(&RuleAction::Flag);
+            let wants = |action| definition.actions.contains(&action).then_some(rule);
+            outcome.read_by = outcome.read_by.or(wants(RuleAction::MarkRead));
+            outcome.flagged_by = outcome.flagged_by.or(wants(RuleAction::Flag));
         }
         if definition.stop {
             outcome.stopped_by = Some(rule);
@@ -651,8 +764,71 @@ mod tests {
         let outcome = evaluate(&rules, &mail(), ME, &targets);
         assert_eq!(outcome.destination, Some("bills"));
         assert_eq!(outcome.placed_by.map(|r| r.id.as_str()), Some("bills"));
-        assert!(outcome.flag);
-        assert!(!outcome.mark_read);
+        assert_eq!(outcome.flagged_by.map(|r| r.id.as_str()), Some("trash"));
+        assert_eq!(outcome.read_by, None);
+    }
+
+    #[test]
+    fn steps_name_the_rule_and_the_conditions_that_applied() {
+        let when = group(
+            GroupMode::All,
+            vec![
+                group(
+                    GroupMode::Any,
+                    vec![
+                        from(TextMatch::Contains, &["anna", "buchhaltung"]),
+                        subject("angebot"),
+                    ],
+                ),
+                group(GroupMode::None, vec![subject("mahnung")]),
+            ],
+        );
+        let rules = [
+            rule(
+                "bills",
+                definition(when, vec![to_folder("bills"), RuleAction::MarkRead]),
+            ),
+            rule(
+                "flag",
+                definition(subject("rechnung"), vec![RuleAction::Flag]),
+            ),
+        ];
+        let targets = targets();
+        let unread = Message {
+            is_read: Some(false),
+            ..mail()
+        };
+        let steps = evaluate(&rules, &unread, ME, &targets)
+            .effective(&unread)
+            .steps(&unread, ME);
+        assert_eq!(
+            steps,
+            [
+                Step {
+                    rule_id: "bills".into(),
+                    rule_name: "bills".into(),
+                    effects: vec![Effect::Move, Effect::Read],
+                    because: vec![from(TextMatch::Contains, &["buchhaltung"])],
+                },
+                Step {
+                    rule_id: "flag".into(),
+                    rule_name: "flag".into(),
+                    effects: vec![Effect::Flag],
+                    because: vec![subject("rechnung")],
+                },
+            ]
+        );
+
+        // Was schon so ist, zählt nicht als Änderung.
+        let settled = Message {
+            folder_id: "bills".into(),
+            is_read: Some(true),
+            flag_status: Some("flagged".into()),
+            ..mail()
+        };
+        let outcome = evaluate(&rules, &settled, ME, &targets).effective(&settled);
+        assert!(!outcome.changes());
+        assert!(outcome.steps(&settled, ME).is_empty());
     }
 
     #[test]
@@ -691,7 +867,10 @@ mod tests {
         let targets = targets();
         let outcome = evaluate(&rules, &mail(), ME, &targets);
         assert_eq!(outcome.destination, None);
-        assert!(!outcome.mark_read, "eine angehaltene Regel tut gar nichts");
+        assert_eq!(
+            outcome.read_by, None,
+            "eine angehaltene Regel tut gar nichts"
+        );
     }
 
     #[test]

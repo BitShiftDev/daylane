@@ -113,6 +113,10 @@ export class DemoMailActions {
     return null;
   }
 
+  isPlanned(messageId: string): boolean {
+    return this.planned.has(messageId);
+  }
+
   list(): MailChange[] {
     return this.changes.map(({ before: _before, destination: _destination, ...change }) => change);
   }

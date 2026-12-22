@@ -157,6 +157,17 @@ export const DEMO_MESSAGES: MessageSummary[] = [
     receivedAt: ago(20),
     preview: "Hallo Herr Krämer, vielen Dank für das Angebot. Bevor wir bestellen,",
   }),
+  // Von der Beispielregel sortiert, siehe demo-rules.ts.
+  message({
+    id: "tickets-sorted",
+    folderId: "projects-id",
+    conversationId: "conv-tickets-sorted",
+    subject: "Ticket 482 wurde gelöst",
+    fromName: "Ticketsystem",
+    fromAddress: "noreply@example.org",
+    receivedAt: ago(4),
+    preview: "Das Ticket „Drucker im 2. Stock“ ist gelöst und geschlossen.",
+  }),
   message({
     id: "archive-1",
     folderId: "projects-id",

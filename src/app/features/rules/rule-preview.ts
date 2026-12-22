@@ -162,7 +162,7 @@ export class RulePreview {
     const mails = checked === 1 ? "Mail" : "Mails";
     return matched === 0
       ? `Trifft auf keine der ${checked} ${mails} im Posteingang zu.`
-      : `Trifft auf ${matched} von ${checked} ${mails} im Posteingang zu. Sie bleiben liegen, die Regel gilt für neue Mails.`;
+      : `Trifft auf ${matched} von ${checked} ${mails} im Posteingang zu. Sie bleiben liegen, bis du „Vorhandene Mails aufräumen“ wählst.`;
   });
 
   protected readonly full = receivedFull;

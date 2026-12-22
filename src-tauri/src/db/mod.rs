@@ -20,6 +20,7 @@ mod outbox;
 mod pending;
 mod plans;
 mod recipients;
+mod rule_log;
 mod rules;
 pub use arrived::*;
 pub use calendar::*;
@@ -29,6 +30,7 @@ pub use outbox::*;
 pub use pending::*;
 pub use plans::*;
 pub use recipients::*;
+pub use rule_log::*;
 pub use rules::*;
 
 pub type Db = SqlitePool;
@@ -402,6 +404,7 @@ macro_rules! message_columns {
          is_read, is_draft, has_attachments, importance, flag_status, categories"
     };
 }
+use message_columns;
 
 /// Legt eine Mail an oder aktualisiert sie. Nicht gelieferte Felder behalten
 /// ihren bisherigen Wert; der Ordner wird immer übernommen.

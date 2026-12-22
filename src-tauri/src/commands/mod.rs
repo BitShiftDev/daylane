@@ -57,6 +57,8 @@ pub struct AppState {
     settings_path: PathBuf,
     /// Weckt den Abruf im Hintergrund, wenn sich seine Einstellungen geändert haben.
     settings_changed: tokio::sync::Notify,
+    /// Lauf der Regeln über vorhandene Mails; siehe `commands/rule_jobs.rs`.
+    rule_job: std::sync::Mutex<Option<rule_jobs::JobSlot>>,
 }
 
 impl AppState {
@@ -99,6 +101,7 @@ impl AppState {
             settings: std::sync::RwLock::new(settings),
             settings_path,
             settings_changed: tokio::sync::Notify::new(),
+            rule_job: std::sync::Mutex::new(None),
         })
     }
 
@@ -273,6 +276,7 @@ pub async fn sign_in(app: AppHandle, state: State<'_, AppState>) -> CommandResul
     if let Some(previous) = db::current_account(&state.db).await?
         && previous.id != account.id
     {
+        state.drop_rule_job();
         if let Some(old) = current.as_ref() {
             old.forget().await?;
         }
@@ -310,6 +314,7 @@ pub async fn sign_out(state: State<'_, AppState>) -> CommandResult<()> {
     let _contacts = state.contacts_lock.lock().await;
     let mut current = state.session.write().await;
     if let Some(session) = current.take() {
+        state.drop_rule_job();
         session.forget().await?;
         db::remove_account(&state.db, session.account_id()).await?;
         // Ein neues Konto beginnt mit einem vollständigen Abgleich.
@@ -414,6 +419,7 @@ impl AppState {
     /// Mails laufen. Gibt zurück, wie viele sie verändert haben.
     async fn sort_new_mail(&self, account_id: &str, inbox_id: &str) -> CommandResult<usize> {
         db::advance_rules_since(&self.db, account_id, inbox_id).await?;
+        db::prune_rule_log(&self.db, account_id).await?;
         let own_address = db::current_account(&self.db)
             .await?
             .map(|a| a.email)
@@ -726,6 +732,8 @@ mod notifications;
 mod people;
 mod plans;
 mod recipients;
+mod rule_jobs;
+mod rule_log;
 mod rules;
 mod search;
 mod settings;
@@ -742,6 +750,8 @@ pub use notifications::*;
 pub use people::*;
 pub use plans::*;
 pub use recipients::*;
+pub use rule_jobs::*;
+pub use rule_log::*;
 pub use rules::*;
 pub use search::*;
 pub use settings::*;

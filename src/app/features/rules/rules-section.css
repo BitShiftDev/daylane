@@ -37,6 +37,10 @@ li {
   padding: 0.15rem 0.35rem;
 }
 
+.further {
+  border-top: 1px solid var(--line);
+}
+
 .up dl-icon {
   rotate: 180deg;
 }
