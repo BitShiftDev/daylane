@@ -5,11 +5,11 @@ import { Icon } from "../../shared/icons/icon";
 import { avatarHue, initials } from "../contacts/contact-format";
 import { MailListEntry } from "../mail/mail-store";
 import { receivedFull, receivedLabel } from "../mail/received-label";
-import { entrySubject } from "./arrived-store";
+import { entrySubject } from "./mail-undo";
 import { startMailDrag } from "./mail-drag";
 
 /**
- * Eine Gruppe in „Angekommen“. Ein Klick öffnet die Mail, das Kästchen links
+ * Eine Gruppe in „Angekommen“ oder die Mails eines Ordners. Ein Klick öffnet die Mail, das Kästchen links
  * (oder Strg+Klick) wählt sie aus, Umschalt+Klick wählt bis zu ihr. Tab
  * erreicht je Gruppe eine Zeile, weiter geht es mit den Pfeiltasten; was die
  * kleinen Knöpfe tun, geht mit der Tastatur über Leertaste, E und die Leiste
@@ -23,20 +23,22 @@ import { startMailDrag } from "./mail-drag";
     <ul [attr.aria-labelledby]="labelledBy()">
       @for (row of rows(); track row.key) {
         <li
-          draggable="true"
+          [attr.draggable]="plain() ? null : true"
           (dragstart)="drag($event, row.id)"
           [class.unread]="row.unread"
           [class.checked]="checked().has(row.key)"
           [class.small]="small()"
         >
           <label class="pick" [style.--hue]="row.hue">
-            <input
-              type="checkbox"
-              tabindex="-1"
-              [checked]="checked().has(row.key)"
-              [attr.aria-label]="'Auswählen: ' + row.subject"
-              (click)="pick($event, row.key)"
-            />
+            @if (!row.isDraft) {
+              <input
+                type="checkbox"
+                tabindex="-1"
+                [checked]="checked().has(row.key)"
+                [attr.aria-label]="'Auswählen: ' + row.subject"
+                (click)="pick($event, row.key)"
+              />
+            }
             @if (!small()) {
               <span class="avatar" aria-hidden="true">{{ row.initials }}</span>
             }
@@ -62,6 +64,12 @@ import { startMailDrag } from "./mail-drag";
             </span>
             <span class="who">
               {{ row.from }}
+              @if (row.folder) {
+                <span class="folder">{{ row.folder }}</span>
+              }
+              @if (row.isDraft) {
+                <dl-icon name="draft" [size]="14" label="Entwurf" />
+              }
               @if (row.hasAttachments) {
                 <dl-icon name="attachment" [size]="14" label="Mit Anhang" />
               }
@@ -76,30 +84,32 @@ import { startMailDrag } from "./mail-drag";
               {{ row.received }}
             </time>
           </button>
-          <span class="quick">
-            <button
-              type="button"
-              class="quiet"
-              tabindex="-1"
-              [title]="small() ? 'Absender zu „Von Menschen“' : 'Absender zu „Automatisch“'"
-              (click)="regrouped.emit(row.key)"
-            >
-              <dl-icon
-                [name]="small() ? 'chevron-left' : 'chevron-right'"
-                [size]="18"
-                [label]="(small() ? 'Zu „Von Menschen“: ' : 'Zu „Automatisch“: ') + row.from"
-              />
-            </button>
-            <button
-              type="button"
-              class="quiet"
-              tabindex="-1"
-              title="Erledigt (E)"
-              (click)="done.emit(row.key)"
-            >
-              <dl-icon name="check" [size]="20" [label]="'Erledigt: ' + row.subject" />
-            </button>
-          </span>
+          @if (!plain()) {
+            <span class="quick">
+              <button
+                type="button"
+                class="quiet"
+                tabindex="-1"
+                [title]="small() ? 'Absender zu „Von Menschen“' : 'Absender zu „Automatisch“'"
+                (click)="regrouped.emit(row.key)"
+              >
+                <dl-icon
+                  [name]="small() ? 'chevron-left' : 'chevron-right'"
+                  [size]="18"
+                  [label]="(small() ? 'Zu „Von Menschen“: ' : 'Zu „Automatisch“: ') + row.from"
+                />
+              </button>
+              <button
+                type="button"
+                class="quiet"
+                tabindex="-1"
+                title="Erledigt (E)"
+                (click)="done.emit(row.key)"
+              >
+                <dl-icon name="check" [size]="20" [label]="'Erledigt: ' + row.subject" />
+              </button>
+            </span>
+          }
         </li>
       }
     </ul>
@@ -114,6 +124,10 @@ export class ArrivedGroup {
   readonly activeKey = input<string | null>(null);
   /** Kleine Zeilen ohne Namensbild und Vorschau, für automatische Mails. */
   readonly small = input(false);
+  /** Zeilen eines Ordners oder der Suche: ohne Knöpfe und ohne Ziehen auf die Zeitspur. */
+  readonly plain = input(false);
+  /** Ordnernamen je ID, wenn die Zeilen aus verschiedenen Ordnern kommen. */
+  readonly folderNames = input<ReadonlyMap<string, string> | null>(null);
   readonly labelledBy = input.required<string>();
 
   readonly opened = output<string>();
@@ -140,6 +154,8 @@ export class ArrivedGroup {
         count: entry.messageCount > 1 ? entry.messageCount : null,
         hasAttachments: entry.hasAttachments,
         isFlagged: entry.isFlagged,
+        isDraft: entry.draft !== undefined,
+        folder: this.folderNames()?.get(latest.folderId) ?? null,
         receivedAt: latest.receivedAt,
         received: receivedLabel(latest.receivedAt, now),
         receivedFull: receivedFull(latest.receivedAt),

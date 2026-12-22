@@ -62,6 +62,7 @@
     "allow-contact-changes",
     "allow-retry-contact-change",
     "allow-discard-contact-change",
+    "allow-person-history",
     "allow-suggest-recipients",
     "allow-suggest-people",
     "allow-settings",

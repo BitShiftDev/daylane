@@ -229,7 +229,7 @@ export class LaneTrack {
 }
 
 /** Beschriftung, Farben und Zustand eines Termins für die Anzeige. */
-function describe({ event, color }: VisibleEvent) {
+export function describe({ event, color }: VisibleEvent) {
   // Durchgestrichen ist die Absage schon zu sehen; das Wort nähme dem Titel den Platz.
   const title = eventTitle({ ...event, isCancelled: false });
   const when = describeWhen(event);

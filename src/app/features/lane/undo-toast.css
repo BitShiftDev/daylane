@@ -1,0 +1,44 @@
+.card {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem 0.8rem;
+  max-width: 100%;
+  padding: 0.6rem 0.6rem 0.6rem 1.1rem;
+  border-radius: 14px;
+  background: var(--text);
+  color: var(--bg);
+  box-shadow: 0 8px 28px #1b123038;
+  pointer-events: auto;
+}
+
+p {
+  margin: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  border-color: transparent;
+  background: transparent;
+  font-weight: 700;
+}
+
+.symbol {
+  justify-content: center;
+  min-width: 2.75rem;
+  padding: 0;
+}
+
+button:hover {
+  background: color-mix(in srgb, var(--bg) 18%, transparent);
+}
+
+button:focus-visible {
+  outline-color: var(--bg);
+}

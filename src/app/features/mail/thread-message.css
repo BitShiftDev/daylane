@@ -15,6 +15,7 @@
 }
 
 .head {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.15rem 0.75rem;
@@ -28,6 +29,40 @@
 
 button.head:hover {
   background: var(--surface);
+}
+
+/* Liegt über der ganzen Kopfzeile, damit ein Klick neben den Namen aufklappt. */
+.cover {
+  position: absolute;
+  inset: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+}
+
+.cover:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+.cover:focus-visible {
+  outline-offset: -2px;
+}
+
+.person {
+  position: relative;
+  z-index: 1;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: none;
+  text-align: start;
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 3px;
+}
+
+.person:hover {
+  text-decoration-color: currentcolor;
 }
 
 .from {

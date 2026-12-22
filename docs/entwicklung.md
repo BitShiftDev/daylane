@@ -77,6 +77,9 @@ Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
 - „Angekommen“ sieht man mit der Oberfläche „Zeitspur (Vorschau)“ aus den
   Einstellungen. „Angebot Teamausflug“ ist älter als sieben Tage und steht
   deshalb nur im Posteingang.
+- Suchfeld (Strg+K), Ordner und Personen gibt es ebenfalls nur mit dieser
+  Oberfläche. Zu „Jana Köhler“ zeigt die Demo Offenes, Kommendes und
+  Bisheriges, ohne dass sie ein Kontakt ist; „Anna Berger“ ist einer.
 - Eingeplante Mails gelten in der Demo bis zum Neuladen. Viele Zettel neben
   vielen Terminen zeigt `?demo=voller-tag`.
 

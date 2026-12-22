@@ -69,6 +69,7 @@ fn main() {
             "contact_changes",
             "retry_contact_change",
             "discard_contact_change",
+            "person_history",
             "suggest_recipients",
             "suggest_people",
             "settings",

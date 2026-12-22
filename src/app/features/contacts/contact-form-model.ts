@@ -2,8 +2,14 @@ import type { ContactDetail, ContactInput, PostalAddress } from "./contacts-api"
 
 /** Offenes Kontaktformular: neuer Kontakt (in einem Ordner) oder Änderung. */
 export type ContactEditor =
-  | { mode: "create"; folderId: string | null }
+  | { mode: "create"; folderId: string | null; prefill?: ContactPrefill }
   | { mode: "edit"; contact: ContactDetail };
+
+/** Womit das Formular für jemanden aus einer Mail beginnt. */
+export interface ContactPrefill {
+  name: string | null;
+  address: string;
+}
 
 export interface AddressModel {
   street: string;
@@ -74,17 +80,31 @@ export function automaticDisplayName(
   );
 }
 
+/** „Anna Berger“ oder „Berger, Anna“ in Vor- und Nachname; eine Adresse ist kein Name. */
+function splitName(name: string | null): { givenName: string; surname: string } {
+  const text = name?.includes("@") ? "" : (name?.trim() ?? "");
+  const comma = text.indexOf(",");
+  if (comma !== -1) {
+    return { givenName: text.slice(comma + 1).trim(), surname: text.slice(0, comma).trim() };
+  }
+  const space = text.lastIndexOf(" ");
+  return space === -1
+    ? { givenName: text, surname: "" }
+    : { givenName: text.slice(0, space).trim(), surname: text.slice(space + 1) };
+}
+
 /** Werte, mit denen das Formular beginnt. */
 export function initialModel(editor: ContactEditor): ContactFormModel {
   if (editor.mode === "create") {
+    const { givenName, surname } = splitName(editor.prefill?.name ?? null);
     return {
       folderId: editor.folderId ?? "",
       title: "",
-      givenName: "",
+      givenName,
       middleName: "",
-      surname: "",
+      surname,
       displayName: "",
-      email1: "",
+      email1: editor.prefill?.address ?? "",
       email2: "",
       email3: "",
       mobilePhone: "",

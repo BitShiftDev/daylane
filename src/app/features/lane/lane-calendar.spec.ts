@@ -99,6 +99,7 @@ describe("LaneCalendar", () => {
     return result;
   }
 
+  const monthTitle = () => document.getElementById("lane-title")!.textContent!.trim();
   const title = () => screen.getByRole("heading", { level: 2, name: /^(Heute|Morgen|\d|\w+tag)/ });
 
   it("zeigt den heutigen Tag mit Terminen, ganztägigen und Jetzt-Linie", async () => {
@@ -209,14 +210,56 @@ describe("LaneCalendar", () => {
     expect(TestBed.inject(CalendarStore).focusDate()).toBeNull();
   });
 
-  it("übergibt dem Monat den gezeigten Tag", async () => {
-    const { fixture } = await open();
+  it("zeigt den Monat des gezeigten Tags und öffnet von dort einen Tag", async () => {
+    const { container, fixture } = await open();
+    fireEvent.click(screen.getByRole("button", { name: "Monat" }));
+    await fixture.whenStable();
+    expect(monthTitle()).toBe("Dezember 2026");
+    // Ganze Wochen: vom 30. November bis zum 3. Januar.
+    expect(container.querySelectorAll("app-lane-month .day")).toHaveLength(35);
+    expect(commands.calls.filter((c) => c.cmd === "calendar_events").at(-1)?.args).toEqual({
+      start: new Date(2026, 10, 30).toISOString(),
+      end: new Date(2027, 0, 4).toISOString(),
+    });
+
+    const wednesday = screen.getByRole("group", { name: /^Mittwoch, 23/ });
+    expect(within(wednesday).getByRole("button", { name: /^Review/ })).toBeTruthy();
+    expect(within(wednesday).getByRole("button", { name: /^Mail von Anna: Projektplan/ })).toBeTruthy();
+    fireEvent.click(within(wednesday).getByRole("button", { name: /1 Termin, 1 eingeplante Mail, öffnen/ }));
+    await fixture.whenStable();
+    expect(title().textContent).toBe("Morgen");
+  });
+
+  it("blättert monatsweise, auch vom 31. in einen kürzeren Monat", async () => {
+    vi.setSystemTime(new Date(2027, 0, 31, 9));
+    commands.returns("calendar_events", {
+      events: [
+        event({
+          start: new Date(2027, 0, 29, 9).toISOString(),
+          end: new Date(2027, 0, 29, 10).toISOString(),
+        }),
+      ],
+      syncedFrom: "2026-09-01T00:00:00Z",
+      syncedUntil: "2028-01-01T00:00:00Z",
+    });
+    const { fixture } = await open("dayGridMonth");
     fireEvent.click(screen.getByRole("button", { name: "Weiter" }));
     await fixture.whenStable();
-    const showDay = vi.spyOn(TestBed.inject(CalendarStore), "showDay");
-    fireEvent.click(screen.getByRole("button", { name: "Monat" }));
-    expect(showDay).toHaveBeenCalledWith(new Date(2026, 11, 23));
-    expect(TestBed.inject(CalendarStore).view()).toBe("dayGridMonth");
+    expect(monthTitle()).toBe("Februar 2027");
+  });
+
+  it("fasst volle Tage im Monat zusammen", async () => {
+    commands.returns("calendar_events", {
+      events: Array.from({ length: 5 }, (_, i) =>
+        event({ id: `e${i}`, subject: i === 0 ? "Kundentermin" : `Nr. ${i}`, start: local(22, 9 + i), end: local(22, 10 + i) }),
+      ),
+      syncedFrom: "2026-09-01T00:00:00Z",
+      syncedUntil: "2028-01-01T00:00:00Z",
+    });
+    await open("dayGridMonth");
+    const today = screen.getByRole("group", { name: /heute$/ });
+    expect(within(today).getByRole("button", { name: /^3 weitere am/ })).toBeTruthy();
+    expect(within(today).queryByRole("button", { name: /^Nr. 2/ })).toBeNull();
   });
 
   it("zeigt eingeplante Mails an ihrem Tag und öffnet sie im Bereich Mail", async () => {

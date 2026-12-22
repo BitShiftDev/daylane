@@ -7,17 +7,25 @@ import { DOCUMENT, afterRenderEffect, inject, untracked } from "@angular/core";
  * Platz. Nach jeder Änderung von `trigger` prüft dies nach dem Rendern, ob das
  * passiert ist, und ruft dann `restore` auf.
  *
- * Beim ersten Rendern nicht: Beim Start liegt der Fokus zu Recht auf `<body>`.
+ * Beim ersten Rendern nur, wenn `opened` das bejaht, etwa weil jemand gerade
+ * eine Mail aus einem anderen Bereich geöffnet hat. Beim Start liegt der Fokus
+ * zu Recht auf `<body>`.
  * Im Injektionskontext aufrufen, etwa im Konstruktor einer Komponente.
  */
-export function rescueFocus(trigger: () => unknown, restore: () => void): void {
+export function rescueFocus(
+  trigger: () => unknown,
+  restore: () => void,
+  opened: () => boolean = () => false,
+): void {
   const document = inject(DOCUMENT);
   let first = true;
   afterRenderEffect(() => {
     trigger();
     if (first) {
       first = false;
-      return;
+      if (!untracked(opened)) {
+        return;
+      }
     }
     untracked(() => {
       if (focusLost(document)) {

@@ -167,19 +167,9 @@ nav ul {
   border-radius: 6px;
 }
 
-.notice p {
-  flex: 1 1 12rem;
-  margin: 0;
-}
-
 .notice.error {
   background: var(--error-bg);
   color: var(--error-fg);
-}
-
-.notice.info {
-  background: var(--surface);
-  color: var(--muted);
 }
 
 /* ---------- Details ---------- */

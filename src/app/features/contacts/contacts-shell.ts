@@ -6,7 +6,6 @@ import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
-import { SessionStore } from "../account/session-store";
 import { ComposeStore } from "../mail/compose-store";
 import { MailApi, Recipient } from "../mail/mail-api";
 import { WorkspaceStore } from "../workspace/workspace-store";
@@ -14,6 +13,7 @@ import { ContactDetailPanel } from "./contact-detail";
 import { ContactForm } from "./contact-form";
 import { folderName } from "./contact-format";
 import { ContactList } from "./contact-list";
+import { ContactNotices } from "./contact-notices";
 import { NO_CONTACT_SELECTED, emptyContactsView } from "./contacts-empty";
 import { ContactsStore } from "./contacts-store";
 
@@ -35,13 +35,12 @@ const HINTS = {
  */
 @Component({
   selector: "app-contacts-shell",
-  imports: [Icon, ContactList, ContactDetailPanel, ContactForm, EmptyState],
+  imports: [Icon, ContactList, ContactDetailPanel, ContactForm, ContactNotices, EmptyState],
   templateUrl: "./contacts-shell.html",
   styleUrl: "./contacts-shell.css",
 })
 export class ContactsShell implements OnInit {
   protected readonly store = inject(ContactsStore);
-  protected readonly session = inject(SessionStore);
   private readonly compose = inject(ComposeStore);
   private readonly workspace = inject(WorkspaceStore);
   private readonly mailApi = inject(MailApi);
@@ -53,11 +52,6 @@ export class ContactsShell implements OnInit {
   protected readonly describeError = describeError;
   protected readonly hints = HINTS;
   protected readonly folderName = folderName;
-  protected readonly changeLabels = {
-    create: "Anlegen",
-    update: "Änderung",
-    delete: "Löschen",
-  } as const;
 
   protected readonly title = computed(() => {
     const folder = this.store.selectedFolder();

@@ -280,19 +280,23 @@ describe("LaneMail", () => {
     expect(screen.queryByText("Antwort gesendet, Mail erledigt") !== null).toBe(archived);
   });
 
-  it("öffnet Ordner und Suche und kehrt zurück", async () => {
+  it("öffnet die Ordner und kehrt zurück", async () => {
     const fixture = await open();
-    press("/");
+    screen.getByRole("button", { name: "Ordner" }).click();
     await fixture.whenStable();
-    expect(document.activeElement).toBe(screen.getByLabelText("Mails durchsuchen"));
+    expect(screen.getByRole("heading", { name: "Posteingang" })).toBeTruthy();
+    // Als Ordner zeigt der Posteingang auch, was älter ist.
+    expect(subjects()).toContain("Uralt");
 
     screen.getByRole("button", { name: /^Newsletter/ }).click();
     await fixture.whenStable();
-    screen.getByRole("button", { name: /Zurück zu/ }).click();
+    expect(screen.getByRole("heading", { name: "Newsletter" })).toBeTruthy();
+    screen.getByRole("button", { name: "Angekommen" }).click();
     await fixture.whenStable();
 
     expect(await screen.findByRole("heading", { name: /Von Menschen/ })).toBeTruthy();
     expect(subjects()).toContain("Projektplan");
+    expect(subjects()).not.toContain("Uralt");
   });
 
   it("zeigt lange Gruppen in Schritten", async () => {

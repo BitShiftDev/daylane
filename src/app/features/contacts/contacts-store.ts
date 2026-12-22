@@ -12,7 +12,7 @@ import { listen } from "@tauri-apps/api/event";
 import { CommandError, toCommandError } from "../../shared/command-error";
 import { SessionStore } from "../account/session-store";
 import { resourceError } from "../mail/mail-store";
-import { ContactEditor } from "./contact-form-model";
+import { ContactEditor, ContactPrefill } from "./contact-form-model";
 import {
   ContactChange,
   ContactChangesSummary,
@@ -196,12 +196,12 @@ export class ContactsStore {
     this.actionErrorState.set(null);
   }
 
-  /** Öffnet das Formular für einen neuen Kontakt im gewählten Ordner. */
-  startCreate(): void {
+  /** Öffnet das Formular für einen neuen Kontakt im gewählten Ordner, auf Wunsch vorbelegt. */
+  startCreate(prefill?: ContactPrefill): void {
     const folder = this.selectedFolder();
     const folderId = folder && !folder.isDefault ? folder.id : null;
     this.select(null);
-    this.editorState.set({ mode: "create", folderId });
+    this.editorState.set({ mode: "create", folderId, prefill });
   }
 
   /** Öffnet das Formular für den gewählten Kontakt. */

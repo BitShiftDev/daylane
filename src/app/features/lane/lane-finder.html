@@ -1,0 +1,57 @@
+<dl-icon class="lens" name="search" [size]="18" />
+<input
+  #field
+  ngCombobox
+  #combobox="ngCombobox"
+  type="text"
+  autocomplete="off"
+  spellcheck="false"
+  placeholder="Suchen oder Befehl"
+  aria-label="Mails, Ordner, Personen und Befehle suchen"
+  [title]="title"
+  [attr.aria-keyshortcuts]="keys"
+  [(value)]="text"
+  [(expanded)]="expanded"
+  (focus)="entered($event)"
+  (blur)="left()"
+  (keydown.escape)="escape($event)"
+/>
+<kbd aria-hidden="true">Strg K</kbd>
+
+<ng-template ngComboboxPopup [combobox]="combobox">
+  <!-- mousedown ohne Fokuswechsel: sonst schließt die Liste vor dem Klick. -->
+  <div
+    ngComboboxWidget
+    ngListbox
+    #listbox="ngListbox"
+    class="popup"
+    focusMode="activedescendant"
+    selectionMode="explicit"
+    aria-label="Treffer"
+    [activeDescendant]="listbox.activeDescendant()"
+    [value]="selection()"
+    (valueChange)="pick($event)"
+    (mousedown)="$event.preventDefault()"
+  >
+    @for (group of groups(); track group.label) {
+      <div role="group" [attr.aria-label]="group.label">
+        <p aria-hidden="true">{{ group.label }}</p>
+        @for (item of group.items; track item.id) {
+          <div
+            ngOption
+            class="option"
+            [value]="item.id"
+            [label]="item.title"
+            [attr.aria-label]="item.detail ? item.title + ', ' + item.detail : item.title"
+          >
+            <dl-icon [name]="item.icon" [size]="18" />
+            <span class="title">{{ item.title }}</span>
+            @if (item.detail) {
+              <span class="detail">{{ item.detail }}</span>
+            }
+          </div>
+        }
+      </div>
+    }
+  </div>
+</ng-template>

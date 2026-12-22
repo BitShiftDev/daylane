@@ -1,0 +1,47 @@
+.bar h2 {
+  overflow: hidden;
+  padding-inline: 0.5rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bar button[aria-pressed="true"] {
+  background: var(--selected-bg);
+  color: var(--selected-fg);
+}
+
+.browse {
+  display: grid;
+  grid-template-columns: 15rem minmax(0, 1fr);
+  gap: 2.5rem;
+  align-items: start;
+  padding-block: 0.4rem 3rem;
+}
+
+.browse nav {
+  position: sticky;
+  top: 1rem;
+  max-height: calc(100vh - 9rem);
+  overflow-y: auto;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0 0 0.4rem;
+  color: var(--muted);
+}
+
+.danger {
+  border-color: var(--error-fg);
+  background: var(--error-bg);
+  color: var(--error-fg);
+}
+
+@media (max-width: 1000px) {
+  .browse {
+    grid-template-columns: 11.5rem minmax(0, 1fr);
+    gap: 1.25rem;
+  }
+}

@@ -20,7 +20,7 @@
     / minmax(0, 1fr) auto;
 }
 
-:host(.week) {
+:host(.wide) {
   grid-template:
     "bar bar" max-content
     "notices notices" max-content
@@ -169,7 +169,7 @@
   display: none;
 }
 
-:host(.week) .panel {
+:host(.wide) .panel {
   --detail-width: 22rem;
   --form-width: 26rem;
   padding: 0;

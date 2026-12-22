@@ -2,7 +2,7 @@ import { Component, computed, input, linkedSignal, output, signal } from "@angul
 
 import { FolderSummary, MessageSummary } from "./mail-api";
 import { conversationSubject } from "./subject";
-import { ComposeRequest, ThreadMessage } from "./thread-message";
+import { ComposeRequest, PersonLink, ThreadMessage } from "./thread-message";
 
 /**
  * Verlauf einer Konversation im Lesebereich, älteste Mail oben. Aufgeklappt
@@ -27,7 +27,9 @@ import { ComposeRequest, ThreadMessage } from "./thread-message";
             [collapsible]="messages().length > 1"
             [folderName]="otherFolderName(m)"
             (toggled)="toggle(m.id)"
+            [linksPeople]="linksPeople()"
             (linkOpened)="linkOpened.emit($event)"
+            (personOpened)="personOpened.emit($event)"
             (linkHovered)="hoveredLink.set($event)"
             (composed)="composed.emit($event)"
           />
@@ -46,7 +48,10 @@ export class ConversationView {
   /** Angezeigter Ordner; Mails aus anderen Ordnern tragen dessen Namen. */
   readonly folderId = input<string | null>(null);
   readonly folders = input<FolderSummary[]>([]);
+  /** Namen lassen sich anklicken und melden `personOpened`. */
+  readonly linksPeople = input(false);
   readonly linkOpened = output<string>();
+  readonly personOpened = output<PersonLink>();
   readonly composed = output<ComposeRequest>();
 
   /** Mehrere Mails: Betreff ohne „AW:“ usw., eine Mail: ihr Betreff, wie er ist. */

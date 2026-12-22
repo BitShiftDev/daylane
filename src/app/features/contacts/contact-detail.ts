@@ -32,11 +32,14 @@ interface LabeledValue {
   imports: [Icon, StepFocus],
   templateUrl: "./contact-detail.html",
   styleUrl: "./contact-detail.css",
+  host: { "[class.embedded]": "embedded()" },
 })
 export class ContactDetailPanel {
   readonly contact = input.required<ContactDetail>();
   /** Name des Ordners, in dem der Kontakt liegt. */
   readonly folderName = input<string | null>(null);
+  /** Ohne Kopf mit Name und Schließen, wenn beides schon darüber steht. */
+  readonly embedded = input(false);
   readonly closed = output<void>();
   /** Neue Mail an diese Adresse. */
   readonly compose = output<Recipient>();

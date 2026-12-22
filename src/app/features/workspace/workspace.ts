@@ -9,6 +9,7 @@ import { ContactsShell } from "../contacts/contacts-shell";
 import { LaneCalendar } from "../lane/lane-calendar";
 import { LaneHeader } from "../lane/lane-header";
 import { LaneMail } from "../lane/lane-mail";
+import { LanePeople } from "../lane/lane-people";
 import { MailShell } from "../mail/mail-shell";
 import { SettingsPage } from "../settings/settings-page";
 import { SettingsStore } from "../settings/settings-store";
@@ -30,6 +31,7 @@ import { WorkspaceStore } from "./workspace-store";
     LaneHeader,
     LaneCalendar,
     LaneMail,
+    LanePeople,
     MailShell,
     CalendarShell,
     ContactsShell,
@@ -83,7 +85,7 @@ import { WorkspaceStore } from "./workspace-store";
           }
         }
         @case ("calendar") {
-          @if (laneCalendar()) {
+          @if (lane()) {
             @defer {
               <app-lane-calendar />
             } @loading (minimum 0ms) {
@@ -98,7 +100,11 @@ import { WorkspaceStore } from "./workspace-store";
           }
         }
         @case ("contacts") {
-          <app-contacts-shell />
+          @if (lane()) {
+            <app-lane-people />
+          } @else {
+            <app-contacts-shell />
+          }
         }
         @case ("settings") {
           <app-settings-page />
@@ -157,10 +163,6 @@ export class Workspace {
   protected readonly areas = AREAS;
   protected readonly area = this.workspace.area;
   protected readonly lane = computed(() => this.settings.settings().general.layout === "lane");
-  /** Tag und Woche als Zeitspur; den Monat zeigt auch in der neuen Oberfläche FullCalendar. */
-  protected readonly laneCalendar = computed(
-    () => this.lane() && this.settings.settings().calendar.view !== "dayGridMonth",
-  );
   protected readonly helpTitle = withShortcut("Tastenkürzel", "help");
 
   /** Abschnitt der Übersicht für den offenen Bereich; die Einstellungen haben keinen. */

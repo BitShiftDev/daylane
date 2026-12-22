@@ -82,7 +82,9 @@ pub async fn address_uses(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{fts_query, open_in_memory, upsert_account, upsert_message};
+    use super::super::{
+        fts_query, open_in_memory, person_messages, upsert_account, upsert_message,
+    };
     use super::*;
     use crate::model::{Message, Recipient};
 
@@ -160,6 +162,26 @@ mod tests {
         );
         assert_eq!(uses[0].name.as_deref(), Some("Anna Berger"));
         assert_eq!(uses[0].at.as_deref(), Some("2026-12-02T09:00:00Z"));
+    }
+
+    #[tokio::test]
+    async fn person_messages_match_the_whole_address() {
+        let db = mailbox().await;
+        let find = async |address: &str| {
+            person_messages(&db, ACCOUNT, &[address.to_owned()], 10)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|m| m.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(find("anna@firma.example").await, ["out-1", "in-1"]);
+        // Groß- und Kleinschreibung in der Mail zählt nicht, der Entwurf fehlt.
+        assert_eq!(find("alex@example.org").await, ["out-1", "in-1"]);
+        assert!(find("annika@example.net").await.is_empty());
+        // Ein Teil einer Adresse ist keine Adresse.
+        assert!(find("firma.example").await.is_empty());
+        assert!(find("\"").await.is_empty());
     }
 
     #[tokio::test]

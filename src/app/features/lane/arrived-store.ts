@@ -3,14 +3,15 @@ import { Service, computed, inject, linkedSignal, resource, signal } from "@angu
 import { CommandError, toCommandError } from "../../shared/command-error";
 import { SessionStore } from "../account/session-store";
 import { ComposeStore } from "../mail/compose-store";
-import { MailAction, MailApi, MessageSummary } from "../mail/mail-api";
+import { MailAction } from "../mail/mail-api";
 import { MailActionsStore, removes } from "../mail/mail-actions-store";
 import { MailListEntry, MailStore } from "../mail/mail-store";
-import { conversationSubject } from "../mail/subject";
 import { ArrivedApi } from "./arrived-api";
+import { MailUndo, UndoStep, describe, entrySubject } from "./mail-undo";
 import { planLabel } from "./plan-format";
 import { PlanApi, planTime } from "./plan-api";
 import { PlanStore } from "./plan-store";
+import { RowSelection } from "./row-selection";
 import { looksLikePerson } from "./sender-kind";
 
 /** So viele Zeilen zeigt eine Gruppe zuerst und mit jedem „Weitere anzeigen“ mehr. */
@@ -19,14 +20,6 @@ export const GROUP_STEP = 50;
 const WEEK_MS = 7 * 86_400_000;
 
 export type GroupId = "people" | "automatic";
-
-/** Letzte Aktion und wie sie sich zurücknehmen lässt. */
-interface UndoStep {
-  text: string;
-  /** Zeile, die danach den Fokus bekommt. */
-  key: string;
-  run: () => Promise<unknown>;
-}
 
 /** Erledigte Mails, die auf die Wahl des Zielordners warten. */
 interface PendingDone {
@@ -43,9 +36,9 @@ interface PendingDone {
 @Service()
 export class ArrivedStore {
   private readonly api = inject(ArrivedApi);
-  private readonly mailApi = inject(MailApi);
   private readonly planApi = inject(PlanApi);
   private readonly plans = inject(PlanStore);
+  private readonly undoing = inject(MailUndo);
   private readonly mail = inject(MailStore);
   private readonly actions = inject(MailActionsStore);
   private readonly compose = inject(ComposeStore);
@@ -60,7 +53,8 @@ export class ArrivedStore {
   /** Gilt, falls sich der gespeicherte Beginn nicht lesen lässt. */
   private readonly fallbackSince = Date.now() - WEEK_MS;
 
-  private readonly since = computed(() => {
+  /** Ab wann eine Mail als angekommen gilt; `null`, bis es gelesen ist. */
+  readonly since = computed(() => {
     if (this.state.hasValue()) {
       return Date.parse(this.state.value().since);
     }
@@ -138,21 +132,7 @@ export class ArrivedStore {
     return [...people.shown, ...automatic.shown];
   });
 
-  private readonly checkedKeys = linkedSignal<MailListEntry[], ReadonlySet<string>>({
-    source: this.order,
-    computation: (order, previous) => {
-      const before = previous?.value ?? new Set<string>();
-      return new Set(order.filter((e) => before.has(e.key)).map((e) => e.key));
-    },
-  });
-  readonly checked = this.checkedKeys.asReadonly();
-  readonly selected = computed(() => this.order().filter((e) => this.checkedKeys().has(e.key)));
-  /** Ausgangszeile für Umschalt+Klick und Umschalt+Pfeil. */
-  private anchor: string | null = null;
-
-  private readonly activeState = signal<string | null>(null);
-  /** Zeile, in der man zuletzt war; dorthin kehrt der Fokus zurück. */
-  readonly activeKey = this.activeState.asReadonly();
+  readonly selection = new RowSelection(this.order);
 
   private readonly movesState = signal(0);
   /** Zählt, wie oft Zeilen verschwanden oder die Gruppe wechselten; der Fokus kann dann weg sein. */
@@ -183,13 +163,9 @@ export class ArrivedStore {
 
   // ---------- Öffnen und Auswählen ----------
 
-  setActive(key: string): void {
-    this.activeState.set(key);
-  }
-
   open(key: string): void {
-    this.activeState.set(key);
-    this.checkedKeys.set(new Set());
+    this.selection.setActive(key);
+    this.selection.clear();
     this.undoState.set(null);
     this.pendingState.set(null);
     this.actions.open(key);
@@ -221,44 +197,12 @@ export class ArrivedStore {
 
   /** Nächste oder vorige Mail öffnen; ohne offene Mail die erste bzw. letzte. */
   openAdjacent(offset: 1 | -1): boolean {
-    const order = this.order();
-    const index = order.findIndex((e) => e.key === this.mail.selectedKey());
-    const next = index === -1 ? order.at(offset > 0 ? 0 : -1) : order[index + offset];
+    const next = this.selection.adjacent(this.mail.selectedKey(), offset);
     if (!next) {
       return false;
     }
     this.open(next.key);
     return true;
-  }
-
-  toggle(key: string): void {
-    this.anchor = key;
-    this.checkedKeys.update((keys) => {
-      const next = new Set(keys);
-      if (!next.delete(key)) {
-        next.add(key);
-      }
-      return next;
-    });
-  }
-
-  /** Wählt von der Ausgangszeile bis `key`. */
-  extendTo(key: string): void {
-    const keys = this.order().map((e) => e.key);
-    this.anchor = this.anchor && keys.includes(this.anchor) ? this.anchor : (this.activeKey() ?? key);
-    const to = keys.indexOf(key);
-    const start = keys.indexOf(this.anchor);
-    const from = start === -1 ? to : start;
-    this.checkedKeys.set(new Set(keys.slice(Math.min(from, to), Math.max(from, to) + 1)));
-  }
-
-  selectAll(): void {
-    this.checkedKeys.set(new Set(this.order().map((e) => e.key)));
-  }
-
-  clearSelection(): void {
-    this.anchor = null;
-    this.checkedKeys.set(new Set());
   }
 
   // ---------- Aktionen ----------
@@ -347,7 +291,7 @@ export class ArrivedStore {
 
   /** Führt eine andere Aktion aus der Leiste aus. */
   apply(entries: MailListEntry[], action: MailAction): Promise<void> {
-    return this.act(entries, action, describe(entries, this.verb(action)));
+    return this.act(entries, action, this.undoing.describe(entries, action));
   }
 
   async undo(): Promise<void> {
@@ -356,7 +300,7 @@ export class ArrivedStore {
       return;
     }
     this.undoState.set(null);
-    this.activeState.set(step.key);
+    this.selection.setActive(step.key);
     await this.actions.change(async () => {
       await step.run();
     });
@@ -404,28 +348,15 @@ export class ArrivedStore {
       return;
     }
     this.undoState.set(null);
-    // Mit dem Wegräumen verliert eine Mail im Rust-Kern ihren Platz; „Rückgängig“ gibt ihn zurück.
-    const active = this.plans.active();
-    const planned = removes(action)
-      ? entries.flatMap((e) => active.get(e.latest.id) ?? [])
-      : [];
+    const prepared = this.undoing.prepare(entries, action, folder.id);
     if (removes(action)) {
       this.takeAway(entries);
-      this.plans.remove(planned.map((p) => p.messageId));
+      this.plans.remove(entries.map((e) => e.latest.id));
     }
-    const reverse = await this.reverse(entries, action, folder.id);
+    const run = await prepared;
     if (await this.actions.applyTo(entries, action)) {
-      if (reverse) {
-        this.undoState.set({
-          text,
-          key: entries[0].key,
-          run: async () => {
-            await this.mailApi.applyMailAction(folder.id, reverse.ids, false, reverse.action);
-            for (const plan of planned) {
-              await this.planApi.plan(plan.messageId, plan.start);
-            }
-          },
-        });
+      if (run) {
+        this.undoState.set({ text, key: entries[0].key, run });
       }
     } else {
       this.leaving.set(new Set());
@@ -435,96 +366,12 @@ export class ArrivedStore {
   /** Zeilen sofort ausblenden, eine davon offene Mail schließen und die nächste Zeile vormerken. */
   private takeAway(entries: MailListEntry[]): void {
     const keys = new Set(entries.map((e) => e.key));
-    const order = this.order();
-    const first = order.findIndex((e) => keys.has(e.key));
-    // Eingeplante stehen nicht in der Liste; dann gibt es keine nächste Zeile.
-    const next =
-      first === -1
-        ? undefined
-        : (order.slice(first).find((e) => !keys.has(e.key)) ??
-          order.slice(0, first).reverse().find((e) => !keys.has(e.key)));
-    this.activeState.set(next?.key ?? null);
+    this.selection.passOn(keys);
     if (keys.has(this.mail.selectedKey() ?? "")) {
       this.close();
     }
     this.leaving.update((ids) => new Set([...ids, ...entries.map((e) => e.latest.id)]));
     this.movesState.update((n) => n + 1);
-  }
-
-  /**
-   * Die Gegenaktion, vor der Aktion ermittelt: Sie nennt jede Mail einzeln,
-   * die sich ändern wird, damit „Rückgängig“ keine andere anfasst. Welche das
-   * sind, legt `mail_ops::affected_messages` im Rust-Kern fest.
-   */
-  private async reverse(
-    entries: MailListEntry[],
-    action: MailAction,
-    folderId: string,
-  ): Promise<{ action: MailAction; ids: string[] } | null> {
-    const latest = entries.map((e) => e.latest);
-    const ids = (messages: MessageSummary[]) => messages.map((m) => m.id);
-    let step: { action: MailAction; ids: string[] };
-    switch (action.action) {
-      case "markUnread":
-        step = { action: { action: "markRead" }, ids: ids(latest.filter((m) => m.isRead)) };
-        break;
-      case "flag":
-        step = { action: { action: "unflag" }, ids: ids(latest.filter((m) => !m.isFlagged)) };
-        break;
-      default: {
-        let messages: MessageSummary[];
-        try {
-          messages = await this.withConversations(entries, folderId);
-        } catch {
-          return null;
-        }
-        if (action.action === "markRead") {
-          step = { action: { action: "markUnread" }, ids: ids(messages.filter((m) => !m.isRead)) };
-        } else if (action.action === "unflag") {
-          step = { action: { action: "flag" }, ids: ids(messages.filter((m) => m.isFlagged)) };
-        } else {
-          step = {
-            action: { action: "move", folderId },
-            ids: ids(messages.filter((m) => m.folderId === folderId)),
-          };
-        }
-      }
-    }
-    return step.ids.length > 0 ? step : null;
-  }
-
-  private async withConversations(
-    entries: MailListEntry[],
-    folderId: string,
-  ): Promise<MessageSummary[]> {
-    const threads = await Promise.all(
-      entries.map((e) =>
-        e.messageCount > 1 ? this.mailApi.conversationMessages(folderId, e.latest.id) : [e.latest],
-      ),
-    );
-    return threads.flat();
-  }
-
-  private verb(action: MailAction): string {
-    switch (action.action) {
-      case "archive":
-        return "archiviert";
-      case "delete":
-        return "gelöscht";
-      case "markRead":
-        return "als gelesen markiert";
-      case "markUnread":
-        return "als ungelesen markiert";
-      case "flag":
-        return "gekennzeichnet";
-      case "unflag":
-        return "nicht mehr gekennzeichnet";
-      case "move": {
-        const folders = this.mail.folders.hasValue() ? this.mail.folders.value() : [];
-        const name = folders.find((f) => f.id === action.folderId)?.name;
-        return name ? `nach „${name}“ verschoben` : "verschoben";
-      }
-    }
   }
 
   private async save(run: () => Promise<void>): Promise<boolean> {
@@ -537,18 +384,4 @@ export class ArrivedStore {
       return false;
     }
   }
-}
-
-/** Etwa „Rechnung Dezember“ erledigt oder „3 Mails gelöscht“. */
-function describe(entries: MailListEntry[], verb: string): string {
-  if (entries.length !== 1) {
-    return `${entries.length} Mails ${verb}`;
-  }
-  return `„${entrySubject(entries[0])}“ ${verb}`;
-}
-
-/** Betreff einer Zeile; bei Konversationen ohne „AW:“ usw. */
-export function entrySubject(entry: MailListEntry): string {
-  const { subject } = entry.latest;
-  return (entry.messageCount > 1 ? conversationSubject(subject) : subject) || "(kein Betreff)";
 }

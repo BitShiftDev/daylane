@@ -1,12 +1,10 @@
 import {
   Component,
-  DOCUMENT,
   ElementRef,
   OnInit,
   computed,
   effect,
   inject,
-  output,
   untracked,
   viewChild,
 } from "@angular/core";
@@ -20,22 +18,22 @@ import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { StepFocus } from "../../shared/step-focus";
 import { ComposeForm } from "../mail/compose-form";
 import { ComposeStore } from "../mail/compose-store";
-import { ConversationView } from "../mail/conversation-view";
 import { moveTargets } from "../mail/folder-tree";
 import { ComposeKind, MailAction } from "../mail/mail-api";
-import { MailActionsStore } from "../mail/mail-actions-store";
-import { MailChangesPanel } from "../mail/mail-changes-panel";
-import { MailNotices } from "../mail/mail-notices";
 import { MailListEntry, MailStore } from "../mail/mail-store";
-import { OutboxPanel } from "../mail/outbox-panel";
-import { OutboxStore } from "../mail/outbox-store";
 import { ArrivedGroup } from "./arrived-group";
 import { ArrivedStore } from "./arrived-store";
 import { LaneMailActions } from "./lane-mail-actions";
+import { FolderStore } from "./folder-store";
 import { FreeSlots } from "./free-slots";
+import { LaneNavigator } from "./lane-navigator";
+import { LaneNotices } from "./lane-notices";
+import { LaneReader, inlineDrafts } from "./lane-reader";
 import { LaneToday } from "./lane-today";
 import { PlanPanel } from "./plan-panel";
 import { PlanStore } from "./plan-store";
+import { RowKeys } from "./row-keys";
+import { UndoToast } from "./undo-toast";
 
 function hint(label: string, id: ShortcutId) {
   return { title: withShortcut(label, id), keys: ariaShortcuts(id) };
@@ -44,15 +42,13 @@ function hint(label: string, id: ShortcutId) {
 const HINTS = {
   new: hint("Neue Mail", "mailNew"),
   sync: hint("Abrufen", "mailSync"),
-  search: hint("Ordner und Suche", "mailSearch"),
   back: hint("Zurück", "mailClearSelection"),
-  undo: hint("Rückgängig", "mailUndo"),
 };
 
 const ALL_DONE: EmptyView = {
   icon: "check",
   title: "Alles erledigt",
-  hint: "Neue Mails erscheinen hier von selbst. Ältere liegen weiter im Posteingang unter „Ordner und Suche“.",
+  hint: "Neue Mails erscheinen hier von selbst. Ältere liegen weiter im Posteingang unter „Ordner“.",
 };
 const LOADING: EmptyView = { icon: "refresh", title: "Mails werden abgerufen …" };
 
@@ -68,37 +64,33 @@ const LOADING: EmptyView = { icon: "refresh", title: "Mails werden abgerufen …
   imports: [
     ArrivedGroup,
     ComposeForm,
-    ConversationView,
     EmptyState,
     Icon,
     LaneMailActions,
+    LaneNotices,
+    LaneReader,
     LaneToday,
-    MailChangesPanel,
-    MailNotices,
-    OutboxPanel,
     PlanPanel,
     StepFocus,
+    UndoToast,
   ],
   templateUrl: "./arrived.html",
-  styleUrl: "./arrived.css",
+  styleUrls: ["./lane-page.css", "./arrived.css"],
   host: { "[class.reading]": "reading()" },
 })
 export class Arrived implements OnInit {
+  private readonly navigator = inject(LaneNavigator);
   protected readonly store = inject(ArrivedStore);
   protected readonly mail = inject(MailStore);
-  protected readonly actions = inject(MailActionsStore);
   protected readonly compose = inject(ComposeStore);
-  protected readonly outbox = inject(OutboxStore);
   protected readonly slots = inject(FreeSlots);
+  protected readonly folders = inject(FolderStore);
   private readonly plans = inject(PlanStore);
-  private readonly document = inject(DOCUMENT);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-
-  /** Ordner oder Suche zeigen; `true` mit dem Fokus im Suchfeld. */
-  readonly foldersOpened = output<boolean>();
+  private readonly keys = new RowKeys(this.host, this.store.selection);
 
   private readonly title = viewChild<ElementRef<HTMLElement>>("title");
-  private readonly reader = viewChild<ElementRef<HTMLElement>>("reader");
+  private readonly reader = viewChild(LaneReader);
   private readonly actionBar = viewChild(LaneMailActions);
 
   protected readonly hints = HINTS;
@@ -128,13 +120,7 @@ export class Arrived implements OnInit {
     return entry ? [entry] : [];
   });
 
-  /** Antwort auf die offene Mail; sie steht unter dem Verlauf. */
-  protected readonly inlineDrafts = computed(() => {
-    const ids = new Set(this.mail.threadMessages()?.map((m) => m.id));
-    return this.compose
-      .open()
-      .filter((d) => d.kind !== "new" && ids.has(d.sourceMessageId ?? ""));
-  });
+  private readonly inlineDrafts = inlineDrafts();
   /** Neue Mail oder ein anderer Entwurf; das Formular nimmt die ganze Fläche. */
   protected readonly fullDrafts = computed(() =>
     this.inlineDrafts().length > 0 ? [] : this.compose.open(),
@@ -146,13 +132,8 @@ export class Arrived implements OnInit {
   );
   /** Die Leiste zur Auswahl ist zu sehen. */
   protected readonly selecting = computed(
-    () => this.store.selected().length > 0 && !this.reading(),
+    () => this.store.selection.entries().length > 0 && !this.reading(),
   );
-  /** Was gleich gesendet ist, steht nicht erst da; nur was hängt oder abgelehnt wurde. */
-  protected readonly stuckOutbox = computed(() =>
-    this.outbox.list().filter((item) => item.status === "failed" || item.attempts > 0),
-  );
-
   constructor() {
     registerShortcuts({
       mailNew: () => {
@@ -168,7 +149,6 @@ export class Arrived implements OnInit {
       mailForward: () => this.reply("forward"),
       mailNext: () => this.store.openAdjacent(1),
       mailPrevious: () => this.store.openAdjacent(-1),
-      mailSearch: () => this.foldersOpened.emit(true),
       mailSync: () => void this.mail.syncAll(),
       mailArchive: () => this.withTargets((entries) => this.store.done(entries)),
       mailDelete: () => this.applyToTargets(() => ({ action: "delete" })),
@@ -183,27 +163,7 @@ export class Arrived implements OnInit {
         bar?.openMove();
         return bar !== undefined;
       },
-      mailListNext: () => this.step(1, false),
-      mailListPrevious: () => this.step(-1, false),
-      mailExtendNext: () => this.step(1, true),
-      mailExtendPrevious: () => this.step(-1, true),
-      mailListFirst: () => this.jump(0),
-      mailListLast: () => this.jump(-1),
-      mailListToggle: () => {
-        const key = this.focusedKey();
-        if (key === null) {
-          return false;
-        }
-        this.store.toggle(key);
-        return true;
-      },
-      mailSelectAll: () => {
-        if (this.focusedKey() === null) {
-          return false;
-        }
-        this.store.selectAll();
-        return true;
-      },
+      ...this.keys.handlers(),
       mailClearSelection: () => {
         // Ein Formular schließt man mit seinem eigenen Knopf.
         if (this.compose.draft()) {
@@ -213,10 +173,10 @@ export class Arrived implements OnInit {
           this.store.close();
           return true;
         }
-        if (this.store.checked().size === 0) {
+        if (this.store.selection.checked().size === 0) {
           return false;
         }
-        this.store.clearSelection();
+        this.store.selection.clear();
         return true;
       },
       mailUndo: () => {
@@ -242,6 +202,7 @@ export class Arrived implements OnInit {
         this.selecting(),
       ],
       () => this.restoreFocus(),
+      () => this.navigator.takeReturn() || this.mail.selectedKey() !== null,
     );
   }
 
@@ -296,8 +257,8 @@ export class Arrived implements OnInit {
     if (this.mail.selectedKey()) {
       return this.opened();
     }
-    const selected = this.store.selected();
-    return selected.length > 0 ? selected : this.find(this.focusedKey() ?? "");
+    const selected = this.store.selection.entries();
+    return selected.length > 0 ? selected : this.find(this.keys.focusedKey() ?? "");
   }
 
   private withTargets(run: (entries: MailListEntry[]) => Promise<void>): boolean {
@@ -313,48 +274,9 @@ export class Arrived implements OnInit {
     return this.withTargets((entries) => this.store.apply(entries, action(entries)));
   }
 
-  /** `key` der Zeile, in der der Fokus steht. */
-  private focusedKey(): string | null {
-    const row = this.document.activeElement?.closest("li")?.querySelector("[data-key]");
-    return row instanceof HTMLElement && this.host.contains(row) ? row.dataset["key"]! : null;
-  }
-
-  private step(offset: 1 | -1, extend: boolean): boolean {
-    const focused = this.focusedKey();
-    if (focused === null) {
-      return false;
-    }
-    const order = this.store.order();
-    const next = order[order.findIndex((e) => e.key === focused) + offset];
-    if (next) {
-      if (extend) {
-        this.store.extendTo(next.key);
-      }
-      this.focusRow(next.key);
-    }
-    return true;
-  }
-
-  private jump(index: 0 | -1): boolean {
-    const target = this.store.order().at(index);
-    if (this.focusedKey() === null || !target) {
-      return false;
-    }
-    this.focusRow(target.key);
-    return true;
-  }
-
-  private focusRow(key: string | null): boolean {
-    const row = [...this.host.querySelectorAll<HTMLElement>("[data-key]")].find(
-      (el) => el.dataset["key"] === key,
-    );
-    row?.focus();
-    return row !== undefined;
-  }
-
   /** Nach dem Schließen einer eingeplanten Mail zurück zu ihrem Zettel. */
   private focusSlip(): boolean {
-    const id = this.store.plannedId(this.store.activeKey());
+    const id = this.store.plannedId(this.store.selection.active());
     const slip = [...this.host.querySelectorAll<HTMLElement>("[data-mail-id]")].find(
       (el) => el.dataset["mailId"] === id,
     );
@@ -366,10 +288,10 @@ export class Arrived implements OnInit {
     if (this.compose.draft()) {
       return;
     }
-    const reader = this.reader()?.nativeElement;
+    const reader = this.reader();
     if (reader) {
-      reader.focus({ preventScroll: true });
-    } else if (!this.focusRow(this.store.activeKey()) && !this.focusSlip()) {
+      reader.focus();
+    } else if (!this.keys.focus(this.store.selection.active()) && !this.focusSlip()) {
       this.title()?.nativeElement.focus({ preventScroll: true });
     }
   }

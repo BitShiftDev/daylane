@@ -157,6 +157,14 @@ li:hover .text {
   gap: 0.4rem;
 }
 
+.folder {
+  padding: 0 0.45rem;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.87rem;
+}
+
 .small .who,
 .who dl-icon {
   color: var(--muted);

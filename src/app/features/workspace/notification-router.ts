@@ -59,7 +59,7 @@ export class NotificationRouter {
    * beim Öffnen“), sobald die Liste des Ordners sie enthält. Wählt jemand
    * vorher etwas anderes, bleibt es dabei.
    */
-  private openWhenListed(): void {
+  openWhenListed(): void {
     const key = this.mail.selectedKey();
     if (!key) {
       return;

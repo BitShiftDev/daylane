@@ -28,6 +28,11 @@ export const SHORTCUTS = {
   areaCalendar: { group: "general", label: "Zum Kalender", keys: ["Ctrl+2"] },
   areaContacts: { group: "general", label: "Zu den Kontakten", keys: ["Ctrl+3"] },
   areaSettings: { group: "general", label: "Zu den Einstellungen", keys: ["Ctrl+4"] },
+  find: {
+    group: "general",
+    label: "Suche nach Mails, Ordnern, Personen und Befehlen (nur Zeitspur)",
+    keys: ["Ctrl+K"],
+  },
 
   mailNew: { group: "mail", label: "Neue Mail", keys: ["N", "Ctrl+N"] },
   mailReply: { group: "mail", label: "Antworten", keys: ["R", "Ctrl+R"] },
@@ -103,6 +108,7 @@ export const SHORTCUTS = {
     inList: true,
   },
   contactsSearch: { group: "contacts", label: "Kontakte durchsuchen", keys: ["/", "Ctrl+E"] },
+  personClose: { group: "contacts", label: "Seite der Person schließen (nur Zeitspur)", keys: ["Escape"] },
   contactsSync: { group: "contacts", label: "Abgleichen", keys: ["F9"] },
 } as const satisfies Record<string, ShortcutDefinition>;
 

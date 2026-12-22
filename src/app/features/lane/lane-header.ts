@@ -2,18 +2,20 @@ import { Component, computed, inject, input, output } from "@angular/core";
 
 import { Clock } from "../../shared/clock";
 import { Icon } from "../../shared/icons/icon";
+import { withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import type { AreaItem } from "../workspace/areas";
 import type { Area } from "../workspace/workspace-store";
+import { LaneFinder } from "./lane-finder";
 
 const DATE = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long" });
 
 /**
- * Kopfzeile der neuen Oberfläche: das heutige Datum, die Bereiche und rechts
- * Einstellungen und Tastenkürzel. Ersetzt die Leiste links.
+ * Kopfzeile der neuen Oberfläche: das heutige Datum, die Bereiche, das
+ * Suchfeld und rechts Einstellungen und Tastenkürzel. Ersetzt die Leiste links.
  */
 @Component({
   selector: "app-lane-header",
-  imports: [Icon],
+  imports: [Icon, LaneFinder],
   template: `
     <header>
       <p class="date">{{ today() }}</p>
@@ -31,6 +33,9 @@ const DATE = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric",
             </button>
           }
         </div>
+      </nav>
+      <app-lane-finder />
+      <div class="tools">
         @for (item of sideAreas(); track item.area) {
           <button
             type="button"
@@ -52,7 +57,7 @@ const DATE = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric",
         >
           <dl-icon name="keyboard" [size]="22" label="Tastenkürzel" />
         </button>
-      </nav>
+      </div>
     </header>
   `,
   styleUrl: "./lane-header.css",
@@ -68,6 +73,15 @@ export class LaneHeader {
   readonly helpOpened = output<void>();
 
   protected readonly today = computed(() => DATE.format(this.clock.now()));
-  protected readonly mainAreas = computed(() => this.areas().filter((a) => a.area !== "settings"));
+  /** Statt der Kontakte gibt es hier Personen: dieselben Daten samt gemeinsamen Mails und Terminen. */
+  protected readonly mainAreas = computed(() =>
+    this.areas()
+      .filter((a) => a.area !== "settings")
+      .map((a) =>
+        a.area === "contacts"
+          ? { ...a, label: "Personen", title: withShortcut("Personen", "areaContacts") }
+          : a,
+      ),
+  );
   protected readonly sideAreas = computed(() => this.areas().filter((a) => a.area === "settings"));
 }

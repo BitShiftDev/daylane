@@ -1017,6 +1017,56 @@ pub async fn search_messages(
     rows.iter().map(message_from_row).collect()
 }
 
+/// Mails von oder an eine der `addresses` (kleingeschrieben), neueste zuerst,
+/// ohne Entwürfe, Gelöschtes und Junk. Der Volltextindex grenzt die Mails ein;
+/// welche Adresse wirklich darin steht, prüft die Abfrage.
+pub async fn person_messages(
+    db: &Db,
+    account_id: &str,
+    addresses: &[String],
+    limit: i64,
+) -> sqlx::Result<Vec<Message>> {
+    let phrases: Vec<String> = addresses
+        .iter()
+        .map(|a| format!("\"{}\"", a.replace('"', "")))
+        .filter(|p| p.chars().any(char::is_alphanumeric))
+        .collect();
+    if phrases.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        message_columns!(),
+        " FROM message m
+         WHERE m.account_id = ?1 AND COALESCE(m.is_draft, 0) = 0
+           AND m.rowid IN (SELECT rowid FROM message_search WHERE message_search MATCH ?2)
+           AND NOT EXISTS (
+                 SELECT 1 FROM mail_folder f
+                 WHERE f.account_id = ?1 AND f.id = m.folder_id
+                   AND f.well_known_name IN ('deleteditems', 'junkemail'))
+           AND (lower(m.from_address) IN (SELECT value FROM json_each(?3))
+                OR EXISTS (
+                     SELECT 1
+                     FROM json_each(json_array(
+                              json(COALESCE(NULLIF(m.to_recipients, ''), '[]')),
+                              json(COALESCE(NULLIF(m.cc_recipients, ''), '[]')))) l,
+                          json_each(l.value) r
+                     WHERE lower(json_extract(r.value, '$.address'))
+                           IN (SELECT value FROM json_each(?3))))
+         ORDER BY m.received_at DESC, m.id DESC LIMIT ?4"
+    ))
+    .bind(account_id)
+    .bind(format!(
+        "{{sender recipients}} : ({})",
+        phrases.join(" OR ")
+    ))
+    .bind(serde_json::json!(addresses).to_string())
+    .bind(limit)
+    .fetch_all(db)
+    .await?;
+    rows.iter().map(message_from_row).collect()
+}
+
 /// Speichert Mails, etwa Suchtreffer vom Anbieter, in einer Transaktion;
 /// ausstehende eigene Änderungen bleiben (siehe `upsert_synced_message`).
 pub async fn upsert_messages(db: &Db, account_id: &str, messages: &[Message]) -> sqlx::Result<()> {

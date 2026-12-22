@@ -87,42 +87,7 @@
     }
   </header>
 
-  @if (store.error(); as error) {
-    <div class="notice error" role="alert">
-      <p>{{ describeError(error) }}</p>
-      @if (error.kind === "reauthRequired") {
-        <button type="button" (click)="session.signIn()">Erneut anmelden</button>
-      }
-      <button type="button" class="quiet" (click)="store.dismissError()">
-        <dl-icon name="close" [size]="16" label="Meldung schließen" />
-      </button>
-    </div>
-  }
-
-  @for (change of store.failedChanges(); track change.id) {
-    <div class="notice error" role="alert">
-      <p>
-        {{ changeLabels[change.kind] }} von „{{ change.name || "(Ohne Namen)" }}“ abgelehnt:
-        {{ change.lastError }}
-      </p>
-      <button type="button" (click)="store.retryChange(change.id)">Erneut versuchen</button>
-      <button type="button" class="quiet" (click)="store.discardChange(change.id)">Verwerfen</button>
-    </div>
-  }
-  @if (store.deferredChanges() > 0) {
-    <p class="notice info" role="status">
-      {{ store.deferredChanges() === 1 ? "Eine Änderung wartet" : store.deferredChanges() + " Änderungen warten" }}
-      auf die Verbindung zu Microsoft.
-    </p>
-  }
-  @if (store.actionError(); as error) {
-    <div class="notice error" role="alert">
-      <p>{{ describeError(error) }}</p>
-      <button type="button" class="quiet" (click)="store.dismissActionError()">
-        <dl-icon name="close" [size]="16" label="Meldung schließen" />
-      </button>
-    </div>
-  }
+  <app-contact-notices />
 
   @if (store.list(); as list) {
     <app-contact-list

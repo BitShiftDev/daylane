@@ -15,6 +15,21 @@ describe("Kontaktformular-Modell", () => {
     expect(initialModel({ mode: "create", folderId: null }).folderId).toBe("");
   });
 
+  it.each([
+    { name: "Anna Maria Berger", givenName: "Anna Maria", surname: "Berger" },
+    { name: "Berger, Anna", givenName: "Anna", surname: "Berger" },
+    { name: "Anna", givenName: "Anna", surname: "" },
+    { name: "anna@example.org", givenName: "", surname: "" },
+    { name: null, givenName: "", surname: "" },
+  ])("beginnt für jemanden aus einer Mail mit Name und Adresse: $name", ({ name, givenName, surname }) => {
+    const model = initialModel({
+      mode: "create",
+      folderId: null,
+      prefill: { name, address: "anna@example.org" },
+    });
+    expect(model).toMatchObject({ givenName, surname, email1: "anna@example.org" });
+  });
+
   it("übernimmt beim Bearbeiten Adressen, Nummern und Anschriften", () => {
     const model = initialModel({
       mode: "edit",

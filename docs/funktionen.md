@@ -344,17 +344,30 @@ genutzter Bereich, Ansicht des Kalenders und ausgeblendete Kalender.
 
 ### Oberfläche „Zeitspur“ (Vorschau)
 
-Die neue Oberfläche entsteht schrittweise und lässt sich unter „Allgemein“
-einschalten; ohne die Wahl bleibt alles beim Alten. Bisher bringt sie eine
-Kopfzeile mit Datum und Bereichen statt der Leiste links, eigene Farben, eine
-eigene Schrift, im Kalender die Zeitspur für Tag und Woche, in der Mail
-„Angekommen“ und das Einplanen von Mails. Kontakte, Monatsansicht, Ordner und
-Suche arbeiten darin wie gewohnt.
+Daylane hat zwei Oberflächen: die klassische und die Zeitspur. Beide bleiben,
+zeigen dieselben Daten und lassen sich unter „Allgemein“ jederzeit umschalten;
+ohne die Wahl gilt die klassische. Die Zeitspur bringt eine Kopfzeile mit
+Datum, Bereichen und einem Suchfeld für alles statt der Leiste links, eigene
+Farben und eine eigene Schrift, im Kalender die Zeitspur für Tag, Woche und
+Monat, in der Mail „Angekommen“, Ordner und das Einplanen von Mails und statt
+der Kontakte die Personen.
+
+**Suchfeld** (Strg+K, `lane-finder.ts`): findet Ordner, Befehle, Personen und
+Mails. Ohne Eingabe zeigt es alle Befehle und Ordner. ↑/↓ wählen, Enter öffnet,
+Esc verwirft die Eingabe und führt zurück. Auch `/` und Strg+E springen dorthin.
+
+- Beim Tippen sucht es nur lokal, 150 ms nach der letzten Eingabe: Mails im
+  Volltextindex, Personen wie bei den Adressvorschlägen.
+- „Alle Mails mit „…““ zeigt alle Treffer und fragt auch den Anbieter (siehe
+  [Suche](#suche)). Jeder Treffer nennt seinen Ordner; Aktionen wirken auf
+  Treffer aus mehreren Ordnern zugleich. Esc oder „Suche beenden“ schließt sie.
+- Eine Mail öffnet sich in ihrem Ordner. Reicht dessen geladene Liste nicht so
+  weit zurück, öffnet sie sich als Treffer.
 
 **Zeitspur** (`src/app/features/lane/`): Der Tag liegt waagerecht über die ganze
 Breite, gefärbt von Morgen bis Abend; die Woche stapelt sieben solche Spuren,
 ein Klick auf den Tag öffnet ihn. Details und Formular sind die des klassischen
-Kalenders und stehen am Tag unter der Spur, in der Woche daneben.
+Kalenders und stehen am Tag unter der Spur, in Woche und Monat daneben.
 
 - **Ausschnitt:** ab der eingestellten Stunde („Tag und Woche zeigen ab“) bis 19 Uhr,
   erweitert um frühere und spätere Termine und um die aktuelle Uhrzeit. In der
@@ -373,11 +386,14 @@ Kalenders und stehen am Tag unter der Spur, in der Woche daneben.
   „Neuer Termin“ bzw. `N`. Ein einfacher Klick legt nichts an. Alle Termine sind
   Knöpfe in zeitlicher Reihenfolge und mit Tab erreichbar.
 
+**Monat** (`lane-month.ts`): Jeder Tag trägt oben eine schmale Spur von Morgen
+bis Abend mit seinen Terminen, darunter stehen bis zu drei Termine und
+eingeplante Mails; „+n weitere“ und die Zahl des Tages öffnen den Tag.
+
 **Angekommen** ersetzt im Bereich Mail Ordnerleiste, Liste und Lesebereich.
 Oben liegt der heutige Tag als flache Zeitspur (ein Klick auf einen Termin
 öffnet ihn im Kalender), darunter stehen die Mails aus dem Posteingang, die
-weder erledigt noch eingeplant sind. „Ordner und Suche“ (`/`) zeigt die bisherige
-Mailansicht.
+weder erledigt noch eingeplant sind. „Ordner“ öffnet die Ordneransicht.
 
 - **Beginn:** Beim ersten Öffnen reicht die Ansicht sieben Tage zurück. Dieser
   Zeitpunkt bleibt danach fest, damit nichts Unerledigtes von selbst
@@ -398,6 +414,13 @@ Mailansicht.
 - **Mehrere auswählen:** Kästchen, Strg- oder Umschalt+Klick, Leertaste und
   Umschalt+Pfeil, auch über beide Gruppen hinweg. Ohne offene Mail und ohne
   Auswahl gelten die Kürzel der Zeile mit dem Fokus.
+
+**Ordner** (`lane-folder.ts`): links alle Ordner, rechts der Inhalt des gewählten
+in Schritten von 100 Zeilen; „Angekommen“ führt zurück. Lesen, Auswählen,
+Kürzel und „Rückgängig“ sind dieselben wie in „Angekommen“. In „Gelöschte
+Elemente“ löscht Entf endgültig, deshalb erst nach einer Rückfrage und ohne
+„Rückgängig“. Entwürfe öffnen sich zum Weiterschreiben. Einplanen lassen sich
+nur Mails aus dem Posteingang.
 
 **Mails einplanen:** Eine Mail bekommt einen Platz im Tag, verschwindet aus
 „Angekommen“ und hängt als Zettel unter den Terminen, im Kalender auch in Tag
@@ -423,6 +446,20 @@ und Woche (dort als Symbol). Ein Klick auf den Zettel öffnet sie.
   Kennzeichnung wieder weg; eine von Hand gesetzte Kennzeichnung bleibt.
 - **Freie Zeiten einfügen** schreibt in eine Antwort bis zu zwei freie Zeiten mit
   Datum, je mindestens 30 Minuten lang und frühestens in einer Stunde.
+
+**Personen** ersetzt den Bereich Kontakte: ein Verzeichnis zum Filtern und je
+Person eine Seite. Auch ein Klick auf einen Namen in einer Mail öffnet sie;
+„Zurück“ oder Esc führt dorthin zurück, wo man war.
+
+- **Offen:** Konversationen mit der Person, die im Posteingang noch unerledigt
+  oder eingeplant sind. **Kommt:** gemeinsame Termine. **Bisher:** alles andere,
+  das Neueste zuerst (`person-sections.ts`).
+- Als gemeinsam gilt eine Mail von oder an die Person und ein Termin, zu dem sie
+  einlädt oder eingeladen ist, über jede ihrer Adressen. Der Kern liest das aus
+  der lokalen Datenbank (`person_history`); beim Anbieter fragt er nichts ab
+  und speichert nichts dazu.
+- **Kontakt:** Daten, Bearbeiten und Löschen stehen rechts daneben. Wer noch
+  kein Kontakt ist, lässt sich mit Name und Adresse aus der Mail anlegen.
 
 Für alle Teile gilt:
 
@@ -465,7 +502,8 @@ Dienst, bleiben Meldungen stumm, und die Konsole sagt das einmal.
 
 ## Suche
 
-Das Suchfeld über der Mailliste sucht in allen Ordnern, 300 ms nach der
+Das Suchfeld über der Mailliste (in der Zeitspur „Alle Mails mit …“ im
+gemeinsamen Suchfeld) sucht in allen Ordnern, 300 ms nach der
 letzten Eingabe. Zuerst lokal: Ein Volltextindex (SQLite FTS5, Tabelle
 `message_search`) enthält Betreff, Absender, Empfänger, Vorschau und den Text
 aller gespeicherten Mails; jedes Wort muss vorkommen, auch als Wortanfang,
@@ -484,11 +522,11 @@ dazu die Strg-Varianten aus Outlook für Windows:
 
 | Bereich | Kürzel |
 | --- | --- |
-| Allgemein | Strg+1 bis Strg+4 Mail, Kalender, Kontakte, Einstellungen |
+| Allgemein | Strg+1 bis Strg+4 Mail, Kalender, Kontakte bzw. Personen, Einstellungen, Strg+K Suchfeld für alles (nur Zeitspur) |
 | Mail | N/Strg+N neu, R/Strg+R antworten, Umschalt+R/Strg+Umschalt+R allen antworten, Umschalt+F/Strg+F weiterleiten, Q gelesen, U/Strg+U ungelesen, Einfg kennzeichnen, E archivieren, Entf löschen, V verschieben, Strg+. und Strg+, nächste und vorige Mail, Esc Auswahl aufheben (Zeitspur: auch zurück zur Liste), Z rückgängig (nur Zeitspur), 1 bis 4 auf einen Vorschlag legen (nur Zeitspur), / oder Strg+E suchen, F9 abrufen |
 | Mailliste (Fokus in der Liste) | ↑/↓, Pos1, Ende; mit Umschalt die Auswahl erweitern; Enter öffnen; Leertaste zur Auswahl dazu oder heraus; Strg+A alle |
 | Kalender | N/Strg+N neuer Termin, T heute, D, W, M bzw. Strg+Alt+1, 3, 4 Tag, Woche, Monat, ←/→ oder Bild ↑/↓ blättern, Esc Details schließen, F9 abgleichen |
-| Kontakte | N/Strg+N neu, ↑/↓ in der Liste, / oder Strg+E suchen, F9 abgleichen |
+| Kontakte | N/Strg+N neu, ↑/↓ in der Liste, / oder Strg+E suchen, Esc Seite der Person schließen (nur Zeitspur), F9 abgleichen |
 
 - **Wo sie wirken:** Ohne Strg (und außer F-Tasten) nicht in Eingabefeldern,
   Auswahllisten und im Editor; dort gehören Buchstaben und Pfeile dem Text.

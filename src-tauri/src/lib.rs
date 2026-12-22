@@ -104,6 +104,7 @@ pub fn run() {
             commands::contact_changes,
             commands::retry_contact_change,
             commands::discard_contact_change,
+            commands::person_history,
             commands::suggest_recipients,
             commands::suggest_people,
             commands::settings,

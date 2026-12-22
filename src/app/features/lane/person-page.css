@@ -1,0 +1,163 @@
+.page {
+  display: grid;
+  grid-template:
+    "hero hero" auto
+    "story aside" auto
+    / minmax(0, 1fr) 21rem;
+  gap: 1.4rem 2.5rem;
+  align-items: start;
+  padding-block: 0.4rem 3rem;
+}
+
+.hero {
+  grid-area: hero;
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+}
+
+.avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 4.2rem;
+  height: 4.2rem;
+  border-radius: 50%;
+  background: oklch(0.87 0.075 var(--hue));
+  color: #221a33;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+h2 {
+  margin: 0;
+  font-size: 1.9rem;
+  font-weight: 800;
+  line-height: 1.15;
+  outline: none;
+  overflow-wrap: anywhere;
+}
+
+.hero p {
+  margin: 0.2rem 0 0;
+  color: var(--muted);
+}
+
+.story {
+  grid-area: story;
+  display: grid;
+  gap: 1.8rem;
+}
+
+aside {
+  grid-area: aside;
+}
+
+h3 {
+  margin: 0 0 0.4rem;
+  font-size: 1.13rem;
+}
+
+h3 span {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  border-top: 1px solid var(--line);
+}
+
+.item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0 0.8rem;
+  width: 100%;
+  padding: 0.7rem 0.4rem;
+  border: 0;
+  background: none;
+  line-height: 1.4;
+  text-align: start;
+}
+
+.item:hover {
+  background: var(--surface);
+}
+
+.item dl-icon {
+  margin-top: 0.15rem;
+  color: var(--muted);
+}
+
+.subject {
+  display: flex;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+b,
+.detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+b {
+  font-weight: 600;
+}
+
+.count {
+  flex: none;
+  padding: 0 0.45rem;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.87rem;
+}
+
+time {
+  color: var(--muted);
+  font-size: 0.93rem;
+}
+
+.detail,
+.note {
+  grid-column: 2 / -1;
+}
+
+.detail {
+  color: var(--muted);
+}
+
+.note {
+  font-size: 0.93rem;
+  font-weight: 600;
+}
+
+.stranger {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.stranger button {
+  min-height: 2.75rem;
+  font-weight: 600;
+}
+
+.stranger p {
+  margin: 0.4rem 0 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1000px) {
+  .page {
+    grid-template-columns: minmax(0, 1fr) 17rem;
+    column-gap: 1.5rem;
+  }
+}
