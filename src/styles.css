@@ -79,3 +79,19 @@ button:focus-visible {
   white-space: nowrap;
   border: 0;
 }
+
+/* Hängt beim Ziehen einer Mail am Zeiger; steht dafür kurz außerhalb des Bildes. */
+.mail-drag-label {
+  position: fixed;
+  top: -10rem;
+  left: 0;
+  max-width: 18rem;
+  padding: 0.45rem 0.8rem;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

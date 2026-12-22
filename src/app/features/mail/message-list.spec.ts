@@ -188,4 +188,54 @@ describe("MessageList", () => {
     await rerender({ inputs: { selectedKey: null }, partialUpdate: true });
     expect(tabbable()).toEqual(["c"]);
   });
+
+  describe("Abschnitte", () => {
+    const entries = [
+      entry(message({ id: "a", fromName: "Anna Berger", receivedAt: "2026-12-10T08:00:00Z" })),
+      entry(message({ id: "b", fromName: "Bernd Ott", receivedAt: "2026-12-10T07:00:00Z" })),
+      entry(message({ id: "c", fromName: "Carla Diaz", receivedAt: "2026-12-09T10:00:00Z" })),
+      entry(message({ id: "d", fromName: "Dora Klein", receivedAt: "2026-12-01T10:00:00Z" })),
+    ];
+
+    it("gliedert nach Heute, Gestern und Älter, ohne die Überschriften mitzuzählen", async () => {
+      const { container } = await render(MessageList, {
+        inputs: { entries, now: NOW, sectioned: true },
+      });
+      await screen.findByText("Anna Berger");
+
+      expect([...container.querySelectorAll("li")].map((li) => li.dataset["key"] ?? li.textContent)).toEqual([
+        "Heute", "a", "b", "Gestern", "c", "Älter", "d",
+      ]);
+      const options = screen.getAllByRole("option");
+      expect(options.map((o) => o.getAttribute("aria-posinset"))).toEqual(["1", "2", "3", "4"]);
+      // Unter „Gestern“ steht die Uhrzeit statt des Wochentags.
+      expect(options[2].querySelector("time")?.textContent).toMatch(/^\d\d:\d\d$/);
+    });
+
+    it("verzichtet auf Überschriften, wenn alles älter ist oder die Reihenfolge nicht passt", async () => {
+      const { container, rerender } = await render(MessageList, {
+        inputs: { entries: [entries[3]], now: NOW, sectioned: true },
+      });
+      await screen.findByText("Dora Klein");
+      expect(container.querySelector(".section")).toBeNull();
+
+      await rerender({ inputs: { entries, sectioned: false }, partialUpdate: true });
+      expect(container.querySelector(".section")).toBeNull();
+    });
+  });
+
+  it("bietet Schnellaktionen nur an, wo sie gehen", async () => {
+    const { container, rerender } = await render(MessageList, {
+      inputs: { entries: [entry()], now: NOW, archiveId: "archive-id", trashId: "trash-id" },
+    });
+    await screen.findByText("Anna Berger");
+    const titles = () => [...container.querySelectorAll<HTMLElement>(".quick > span")].map((q) => q.title);
+    expect(titles()).toEqual(["Kennzeichnen (Einfg)", "Archivieren (E)", "Löschen (Entf)"]);
+
+    await rerender({ inputs: { archiveId: null, trashId: "inbox-id" }, partialUpdate: true });
+    expect(titles()).toEqual(["Kennzeichnen (Einfg)"]);
+
+    await rerender({ inputs: { checkedKeys: new Set(["x", "y"]) }, partialUpdate: true });
+    expect(titles()).toEqual([]);
+  });
 });

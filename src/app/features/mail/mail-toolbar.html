@@ -1,0 +1,74 @@
+<div class="toolbar" [class.forever]="inTrash()" role="toolbar" [attr.aria-label]="label()">
+  @if (replyable()) {
+    <button
+      type="button"
+      class="quiet"
+      [title]="hints.reply.title"
+      [attr.aria-keyshortcuts]="hints.reply.keys"
+      (click)="replied.emit('reply')"
+    >
+      <dl-icon name="reply" [size]="18" />
+      Antworten
+    </button>
+  }
+  @if (archive()) {
+    <button
+      type="button"
+      class="quiet"
+      [title]="hints.archive.title"
+      [attr.aria-keyshortcuts]="hints.archive.keys"
+      (click)="archiveSelected()"
+    >
+      <dl-icon name="archive" [size]="18" />
+      Archivieren
+    </button>
+  }
+  <button
+    type="button"
+    class="quiet"
+    [title]="hints.delete.title"
+    [attr.aria-keyshortcuts]="hints.delete.keys"
+    [disabled]="confirming()"
+    (click)="deleteSelected()"
+  >
+    <dl-icon name="trash" [size]="18" />
+    {{ inTrash() ? "Endgültig löschen" : "Löschen" }}
+  </button>
+  <div class="more">
+    <button type="button" class="quiet" ngMenuTrigger [menu]="menu">
+      <dl-icon name="more" [size]="18" />
+      Mehr
+    </button>
+    <div
+      ngMenu
+      #menu="ngMenu"
+      class="menu"
+      [class.open]="menu.visible()"
+      [attr.aria-label]="choosingFolder() ? 'Verschieben nach' : 'Weitere Aktionen'"
+      (itemSelected)="choose($event)"
+    >
+      @if (choosingFolder()) {
+        @for (target of targets(); track target.id) {
+          <div ngMenuItem [value]="folderValue(target.id)" [searchTerm]="target.label.trim()">
+            {{ target.label }}
+          </div>
+        }
+      } @else {
+        @for (entry of menuEntries(); track entry.id) {
+          <div ngMenuItem [value]="entry.id" [searchTerm]="entry.label">
+            <dl-icon [name]="entry.icon" [size]="16" />
+            <span class="label">{{ entry.label }}</span>
+            <kbd aria-hidden="true">{{ keyLabel(entry.key) }}</kbd>
+          </div>
+        }
+      }
+    </div>
+  </div>
+</div>
+@if (confirming()) {
+  <div class="confirm" role="group" aria-label="Endgültig löschen bestätigen" dlStep>
+    <p>{{ confirmText() }} Das lässt sich in Daylane nicht rückgängig machen.</p>
+    <button type="button" class="danger" (click)="confirmDelete()">Endgültig löschen</button>
+    <button type="button" class="quiet" (click)="confirming.set(false)">Abbrechen</button>
+  </div>
+}

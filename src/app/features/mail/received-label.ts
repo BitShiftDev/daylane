@@ -29,6 +29,23 @@ export function receivedLabel(iso: string | null, now: Date): string {
   return DATE.format(date);
 }
 
+/** Nur die Uhrzeit, wenn der Tag schon daneben steht. */
+export function timeLabel(iso: string | null): string {
+  return iso ? TIME.format(new Date(iso)) : "";
+}
+
+/** Abschnitte der Mailliste. */
+export type DayGroup = "today" | "yesterday" | "older";
+
+/** Abschnitt einer Mail; ohne Datum „Älter“, bei vorgehender Uhr des Absenders „Heute“. */
+export function dayGroup(iso: string | null, now: Date): DayGroup {
+  if (!iso) {
+    return "older";
+  }
+  const days = Math.round((startOfDay(now) - startOfDay(new Date(iso))) / 86_400_000);
+  return days <= 0 ? "today" : days === 1 ? "yesterday" : "older";
+}
+
 /** Vollständige Zeitangabe, z. B. für die Lesansicht. */
 export function receivedFull(iso: string | null): string {
   return iso ? FULL.format(new Date(iso)) : "";

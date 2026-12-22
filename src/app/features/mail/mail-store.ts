@@ -577,16 +577,6 @@ export class MailStore {
     this.reloadMail();
   }
 
-  /** Zeile nach `key`, sonst die davor; `null`, wenn es keine andere gibt. */
-  neighbour(key: string): MailListEntry | null {
-    const entries = this.listEntries() ?? [];
-    const index = entries.findIndex((e) => e.key === key);
-    if (index === -1) {
-      return null;
-    }
-    return entries[index + 1] ?? entries[index - 1] ?? null;
-  }
-
   /**
    * Nachrücker für weggeräumte Zeilen `keys`: die erste übrige nach der
    * obersten von ihnen, sonst die letzte davor; `null`, wenn keine bleibt.

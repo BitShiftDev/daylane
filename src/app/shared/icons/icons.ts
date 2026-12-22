@@ -174,6 +174,7 @@ export const ICONS = {
   ],
   lock: [rect(5, 11, 14, 10), path("M8 11V7a4 4 0 0 1 8 0v4")],
   plus: [line(12, 5, 12, 19), line(5, 12, 19, 12)],
+  more: [circle(5, 12, 1), circle(12, 12, 1), circle(19, 12, 1)],
   check: [polyline("4.5 12.5 9.5 17.5 19.5 6.5")],
   question: [
     circle(12, 12, 9),

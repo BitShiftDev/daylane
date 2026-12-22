@@ -13,10 +13,19 @@ ul {
   padding: 0;
 }
 
+.section {
+  display: flex;
+  align-items: flex-end;
+  padding: 0 1.1rem 0.3rem 1.6rem;
+  color: var(--muted);
+  font-size: 0.85em;
+  font-weight: 600;
+}
+
 [role="option"] {
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 2.4rem minmax(0, 1fr) auto;
   align-content: center;
   gap: 0.15rem 0.75rem;
   position: relative;
@@ -58,7 +67,7 @@ ul {
 .unread::after {
   content: "";
   position: absolute;
-  top: 1.05rem;
+  top: calc(50% - 0.25rem);
   left: 0.85rem;
   width: 0.5rem;
   height: 0.5rem;
@@ -80,6 +89,7 @@ ul {
 }
 
 .meta {
+  grid-column: 3;
   display: flex;
   align-items: center;
   gap: 0.35rem;
@@ -108,9 +118,61 @@ ul {
   font-variant-numeric: tabular-nums;
 }
 
+.avatar {
+  grid-row: 1 / span 3;
+  grid-column: 1;
+  display: grid;
+  place-items: center;
+  align-self: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 50%;
+  background: light-dark(hsl(var(--hue) 55% 88%), hsl(var(--hue) 30% 30%));
+  color: light-dark(hsl(var(--hue) 50% 25%), hsl(var(--hue) 60% 88%));
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.from {
+  grid-column: 2;
+}
+
 .subject,
 .preview {
-  grid-column: 1 / -1;
+  grid-column: 2 / -1;
+}
+
+/* Schnellaktionen: liegen beim Überfahren über Zeit und Symbolen. */
+.quick {
+  position: absolute;
+  top: 0.3rem;
+  right: 0.8rem;
+  display: none;
+  gap: 0.1rem;
+  color: var(--muted);
+}
+
+.quick > span {
+  display: grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 8px;
+}
+
+.quick > span:hover {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text);
+}
+
+@media (hover: hover) {
+  [role="option"]:hover .quick {
+    display: flex;
+  }
+
+  [role="option"]:hover:has(.quick) .meta {
+    visibility: hidden;
+  }
 }
 
 .preview {

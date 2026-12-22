@@ -1,58 +1,92 @@
 @if (rows().length === 0) {
   <dl-empty-state [view]="empty()" />
 } @else {
-  <cdk-virtual-scroll-viewport
-    [itemSize]="rowHeight"
-    minBufferPx="600"
-    maxBufferPx="1200"
-  >
+  <cdk-virtual-scroll-viewport>
     <ul
       role="listbox"
       aria-multiselectable="true"
       [attr.aria-labelledby]="labelledBy()"
       (focusin)="noteFocus($event)"
     >
-      <li
-        *cdkVirtualFor="let row of rows(); let i = index; trackBy: trackByKey"
-        role="option"
-        [attr.data-key]="row.key"
-        [attr.aria-selected]="isSelected(row.key)"
-        [attr.aria-setsize]="rows().length"
-        [attr.aria-posinset]="i + 1"
-        [attr.tabindex]="row.key === tabbableKey() ? 0 : -1"
-        [class.unread]="!row.isRead"
-        [class.selected]="row.key === selectedKey()"
-        [class.checked]="checkedKeys().has(row.key)"
-        [style.height.px]="rowHeight"
-        (click)="choose(row.key, $event)"
-      >
-        <span class="from">{{ row.from }}</span>
-        <span class="meta">
-          @if (row.folder) {
-            <span class="folder">{{ row.folder }}</span>
-          }
-          @if (row.isDraft) {
-            <dl-icon name="draft" [size]="14" label="Entwurf" />
-          }
-          @if (row.count) {
-            <span class="count">{{ row.count }}<span class="visually-hidden"> Mails</span></span>
-          }
-          @if (row.hasAttachments) {
-            <dl-icon name="attachment" [size]="14" label="Mit Anhang" />
-          }
-          @if (row.isFlagged) {
-            <dl-icon name="flag" [size]="14" label="Markiert" />
-          }
-          <time [attr.datetime]="row.receivedAt">{{ row.received }}</time>
-        </span>
-        <span class="subject">
-          @if (!row.isRead) {
-            <span class="visually-hidden">Ungelesen: </span>
-          }
-          {{ row.subject }}
-        </span>
-        <span class="preview">{{ row.preview }}</span>
-      </li>
+      <ng-container *cdkVirtualFor="let item of items(); trackBy: trackByKey">
+        @if (item.section; as section) {
+          <!-- Für Screenreader steht der Abschnitt in seiner ersten Zeile. -->
+          <li class="section" aria-hidden="true" [style.height.px]="item.height">{{ section }}</li>
+        }
+        @if (item.row; as row) {
+          <li
+            role="option"
+            [attr.data-key]="row.key"
+            [attr.aria-selected]="isSelected(row.key)"
+            [attr.aria-setsize]="rows().length"
+            [attr.aria-posinset]="row.position"
+            [attr.tabindex]="row.key === tabbableKey() ? 0 : -1"
+            [attr.draggable]="row.isDraft ? null : true"
+            [class.unread]="!row.isRead"
+            [class.selected]="row.key === selectedKey()"
+            [class.checked]="checkedKeys().has(row.key)"
+            [style.height.px]="item.height"
+            (click)="choose(row.key, $event)"
+            (dragstart)="drag($event, row.key, row.subject)"
+            (dragend)="dragEnded.emit()"
+          >
+            <span class="avatar" [style.--hue]="row.hue" aria-hidden="true">
+              @if (row.isDraft) {
+                <dl-icon name="draft" [size]="16" />
+              } @else {
+                {{ row.initials }}
+              }
+            </span>
+            @if (row.startsSection) {
+              <span class="visually-hidden">{{ row.startsSection }}: </span>
+            }
+            <span class="from">{{ row.from }}</span>
+            <span class="meta">
+              @if (row.folder) {
+                <span class="folder">{{ row.folder }}</span>
+              }
+              @if (row.isDraft) {
+                <span class="visually-hidden">Entwurf</span>
+              }
+              @if (row.count) {
+                <span class="count">{{ row.count }}<span class="visually-hidden"> Mails</span></span>
+              }
+              @if (row.hasAttachments) {
+                <dl-icon name="attachment" [size]="14" label="Mit Anhang" />
+              }
+              @if (row.isFlagged) {
+                <dl-icon class="flag" name="flag" [size]="14" label="Markiert" />
+              }
+              <time [attr.datetime]="row.receivedAt" [title]="row.receivedFull">{{ row.received }}</time>
+            </span>
+            <span class="subject">
+              @if (!row.isRead) {
+                <span class="visually-hidden">Ungelesen: </span>
+              }
+              {{ row.subject }}
+            </span>
+            <span class="preview">{{ row.preview }}</span>
+            @if (!row.isDraft && checkedKeys().size === 0) {
+              <!-- Nur für die Maus: Eine Option darf nichts Bedienbares enthalten. Per Tastatur gehen E, Entf und Einfg. -->
+              <span class="quick" aria-hidden="true">
+                <span [title]="row.isFlagged ? hints.unflag : hints.flag" (click)="quick($event, row.key, row.isFlagged ? 'unflag' : 'flag')">
+                  <dl-icon name="flag" [size]="16" />
+                </span>
+                @if (row.canArchive) {
+                  <span [title]="hints.archive" (click)="quick($event, row.key, 'archive')">
+                    <dl-icon name="archive" [size]="16" />
+                  </span>
+                }
+                @if (row.canDelete) {
+                  <span [title]="hints.delete" (click)="quick($event, row.key, 'delete')">
+                    <dl-icon name="trash" [size]="16" />
+                  </span>
+                }
+              </span>
+            }
+          </li>
+        }
+      </ng-container>
     </ul>
   </cdk-virtual-scroll-viewport>
 }

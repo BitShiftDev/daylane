@@ -121,9 +121,23 @@ der Seitenleiste mit der Meldung, bis man sie erneut versucht oder verwirft.
 
 ## Mail-Aktionen
 
-Über dem Lesebereich stehen für die gewählte Zeile Archivieren, Löschen,
-Verschieben (Ordnerauswahl), Als gelesen/ungelesen markieren und
-Kennzeichnen. Eine ungelesene Konversation gilt beim Öffnen als gelesen.
+Über dem Lesebereich stehen in einer Leiste Antworten, Archivieren und
+Löschen; unter „Mehr“ Allen antworten, Weiterleiten, Verschieben (danach die
+Zielordner), Als gelesen/ungelesen markieren und Kennzeichnen. Antworten gilt
+der neuesten Mail der Konversation, ältere aufgeklappte haben eigene Knöpfe.
+Eine ungelesene Konversation gilt beim Öffnen als gelesen.
+
+- **Rückgängig:** Nach jeder Aktion außer dem endgültigen Löschen steht unten
+  „Rückgängig“ (Z), bis man es schließt, eine andere Mail öffnet oder die
+  nächste Aktion ausführt. War die Mail offen, öffnet sie sich wieder
+  (`src/app/features/classic/mail-desk.ts`).
+- **Liste:** Abschnitte Heute, Gestern und Älter, außer in Suchtreffern und
+  Entwürfen, die nicht nach Datum sortiert sind. Unter dem Mauszeiger zeigt
+  eine Zeile Kennzeichnen, Archivieren und Löschen. Ohne offene Mail gelten
+  die Kürzel dafür der Zeile mit dem Fokus.
+- **Ziehen:** Eine Zeile oder die ganze Mehrfachauswahl lässt sich auf einen
+  Ordner ziehen; Ordner, die nicht infrage kommen, sind dabei blass. Ablegen
+  auf „Archiv“ archiviert, auf „Gelöschte Elemente“ löscht (nicht endgültig).
 
 - **Mehrfachauswahl:** Strg+Klick (oder die Leertaste) nimmt eine Zeile
   dazu oder heraus, Umschalt+Klick (oder Umschalt+Pfeil) wählt alle bis zur

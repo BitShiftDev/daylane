@@ -17,20 +17,22 @@ import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { SessionStore } from "../account/session-store";
+import { MailDesk } from "../classic/mail-desk";
 import { PaneDivider } from "../classic/pane-divider";
 import { PaneFrame, paneSwitch } from "../classic/pane-frame";
 import { PaneStore } from "../classic/pane-store";
+import { UndoToast } from "../lane/undo-toast";
 import { ComposeForm } from "./compose-form";
 import { ComposeStore } from "./compose-store";
 import { ConversationView } from "./conversation-view";
 import { FolderList } from "./folder-list";
-import { ComposeKind } from "./mail-api";
-import { MailActionsStore } from "./mail-actions-store";
+import { MailAction } from "./mail-api";
+import { MailActionsStore, removes } from "./mail-actions-store";
 import { NO_MAIL_SELECTED, emptyListView } from "./mail-empty";
 import { MailChangesPanel } from "./mail-changes-panel";
 import { MailNotices } from "./mail-notices";
-import { MailStore } from "./mail-store";
-import { MailToolbar } from "./mail-toolbar";
+import { MailListEntry, MailStore } from "./mail-store";
+import { MailToolbar, ReplyKind } from "./mail-toolbar";
 import { MessageList } from "./message-list";
 import { OutboxPanel } from "./outbox-panel";
 import { OutboxStore } from "./outbox-store";
@@ -49,9 +51,8 @@ const HINTS = {
 /**
  * Mailansicht: Ordnerleiste, Mailliste und Lesebereich mit dem Verlauf, bei
  * Mehrfachauswahl nur mit den Aktionen. Im engen Fenster wechseln sich Liste
- * und Lesebereich ab. Die Tastenkürzel für Neu,
- * Antworten, Weiterleiten, Blättern, Suche und Abruf hängen hier, die für
- * Aktionen an der Werkzeugleiste, die für die Liste an der Liste.
+ * und Lesebereich ab. Mails lassen sich auf einen Ordner ziehen. Die
+ * Tastenkürzel hängen hier, die zum Bewegen in der Liste an der Liste.
  */
 @Component({
   selector: "app-mail-shell",
@@ -68,6 +69,7 @@ const HINTS = {
     Icon,
     NgTemplateOutlet,
     PaneDivider,
+    UndoToast,
   ],
   hostDirectives: [PaneFrame],
   host: {
@@ -84,6 +86,8 @@ export class MailShell implements OnInit {
   protected readonly outbox = inject(OutboxStore);
   protected readonly actions = inject(MailActionsStore);
 
+  protected readonly desk = inject(MailDesk);
+
   protected readonly panes = inject(PaneStore);
   protected readonly frame = inject(PaneFrame, { self: true });
   private readonly injector = inject(Injector);
@@ -91,6 +95,7 @@ export class MailShell implements OnInit {
   private readonly searchField = viewChild.required<ElementRef<HTMLInputElement>>("searchField");
   private readonly folderTitle = viewChild<ElementRef<HTMLElement>>("folderTitle");
   private readonly messageList = viewChild(MessageList);
+  private readonly toolbar = viewChild(MailToolbar);
   private readonly back = viewChild<ElementRef<HTMLElement>>("back");
 
   /** Was im engen Fenster zu sehen ist: Liste oder Lesebereich. */
@@ -135,6 +140,7 @@ export class MailShell implements OnInit {
   }
 
   protected openEntry(key: string): void {
+    this.desk.dismissUndo();
     this.actions.open(key);
     this.view.showDetail();
   }
@@ -143,12 +149,94 @@ export class MailShell implements OnInit {
     this.compose.openFor(request.kind, request.message, request.detail);
   }
 
+  /** Wendet eine Aktion an und nimmt den Fokus mit, bevor seine Zeile verschwindet. */
+  protected act(entries: readonly MailListEntry[], action: MailAction): void {
+    const list = this.messageList();
+    const focused = list?.focusedKey();
+    const keys = new Set(entries.map((e) => e.key));
+    if (list && focused && removes(action) && keys.has(focused)) {
+      const next = this.store.neighbourOutside(keys);
+      if (next) {
+        list.focusEntry(next.key);
+      }
+    }
+    // Wer im engen Fenster die Liste sieht, soll dort bleiben, und ein offenes Formular auch.
+    const advance =
+      this.compose.open().length === 0 && (!this.frame.narrow() || this.view.detailShown());
+    void this.desk.act(entries, action, { advance });
+  }
+
+  /** Öffnet sich dabei eine Mail wieder, geht ein Fokus in der Liste mit. */
+  protected async undo(): Promise<void> {
+    await this.desk.undo();
+    const key = this.store.selectedKey();
+    if (key && this.messageList()?.focusedKey()) {
+      this.messageList()?.focusEntry(key);
+    }
+  }
+
+  protected actOnRow(key: string, action: MailAction): void {
+    this.act(this.entriesFor([key]), action);
+  }
+
+  /** Zieht die Zeile, mit ihr die ganze Mehrfachauswahl, wenn sie dazugehört. */
+  protected startDrag(key: string): void {
+    const checked = this.store.checkedKeys();
+    this.desk.startDrag(this.entriesFor(checked.has(key) ? checked : [key]));
+  }
+
+  protected dropOn(folderId: string): void {
+    const { entries, action } = this.desk.drop(folderId);
+    this.act(entries, action);
+  }
+
   constructor() {
     registerShortcuts({
       mailNew: () => this.compose.openNew(),
       mailReply: () => this.composeFromThread("reply"),
       mailReplyAll: () => this.composeFromThread("replyAll"),
       mailForward: () => this.composeFromThread("forward"),
+      mailArchive: () =>
+        this.byKey(
+          (row) =>
+            this.desk.archiveId() !== null && row.latest.folderId !== this.desk.archiveId()
+              ? { action: "archive" }
+              : null,
+          (toolbar) => toolbar.archiveSelected(),
+        ),
+      mailDelete: () =>
+        this.byKey(
+          // Endgültig löscht nur die Leiste, nach einer Rückfrage.
+          (row) => (row.latest.folderId !== this.desk.trashId() ? { action: "delete" } : null),
+          (toolbar) => toolbar.deleteSelected(),
+        ),
+      mailRead: () =>
+        this.byKey(
+          (row) => (row.unreadCount > 0 ? { action: "markRead" } : null),
+          (toolbar) => toolbar.markRead(),
+        ),
+      mailUnread: () =>
+        this.byKey(
+          () => ({ action: "markUnread" }),
+          (toolbar) => toolbar.markUnread(),
+        ),
+      mailFlag: () =>
+        this.byKey(
+          (row) => ({ action: row.isFlagged ? "unflag" : "flag" }),
+          (toolbar) => toolbar.toggleFlag(),
+        ),
+      mailMove: () =>
+        this.byKey(
+          () => null,
+          (toolbar) => toolbar.openMove(),
+        ),
+      mailUndo: () => {
+        if (!this.desk.undoStep()) {
+          return false;
+        }
+        void this.undo();
+        return true;
+      },
       mailNext: () => this.openAdjacent(1),
       mailPrevious: () => this.openAdjacent(-1),
       mailSearch: () => this.focusSearch(),
@@ -163,10 +251,10 @@ export class MailShell implements OnInit {
     });
     // Nach Archivieren, Löschen oder Verschieben öffnet sich die nächste
     // Zeile, und die Werkzeugleiste mit dem Fokus wird neu gebaut; ebenso
-    // verschwindet ein geschlossenes Formular. Der Fokus kehrt dann in die
-    // Liste zurück.
+    // verschwindet ein geschlossenes Formular oder „Rückgängig“. Der Fokus
+    // kehrt dann in die Liste zurück.
     rescueFocus(
-      () => [this.store.selectedKey(), this.compose.open().length],
+      () => [this.store.selectedKey(), this.compose.open().length, this.desk.undoStep()],
       () => this.focusList(),
     );
   }
@@ -180,8 +268,9 @@ export class MailShell implements OnInit {
    * Konversation, mit ihren Empfängern für „Allen antworten“. Nicht, solange
    * ein Formular offen ist.
    */
-  private composeFromThread(kind: Exclude<ComposeKind, "new">): boolean {
-    const message = this.compose.open().length === 0 ? this.store.threadMessages()?.at(-1) : null;
+  protected composeFromThread(kind: ReplyKind): boolean {
+    const possible = this.compose.open().length === 0 && !this.focusedRow();
+    const message = possible ? this.store.threadMessages()?.at(-1) : null;
     if (!message) {
       return false;
     }
@@ -189,9 +278,46 @@ export class MailShell implements OnInit {
     return true;
   }
 
-  /** Fokus auf die gewählte Zeile, ohne sie auf die Überschrift der Liste. */
+  /**
+   * Kürzel für Aktionen: Gilt der Mail im Lesebereich über die Leiste. Ist
+   * dort keine zu sehen, gilt es der Zeile mit dem Fokus (`null`: geht dort nicht).
+   */
+  private byKey(
+    forRow: (row: MailListEntry) => MailAction | null,
+    forToolbar: (toolbar: MailToolbar) => boolean | void,
+  ): boolean {
+    const row = this.focusedRow();
+    if (row) {
+      const action = row.draft ? null : forRow(row);
+      if (action) {
+        this.act([row], action);
+      }
+      return action !== null;
+    }
+    const toolbar = this.toolbar();
+    return toolbar !== undefined && forToolbar(toolbar) !== false;
+  }
+
+  /** Zeile mit dem Fokus, solange im Lesebereich keine Mail und keine Mehrfachauswahl zu sehen ist. */
+  private focusedRow(): MailListEntry | null {
+    const key = this.messageList()?.focusedKey() ?? null;
+    const reading =
+      this.store.selectedKey() !== null && (!this.frame.narrow() || this.view.detailShown());
+    if (key === null || reading || this.store.multiSelection()) {
+      return null;
+    }
+    return this.entriesFor([key])[0] ?? null;
+  }
+
+  private entriesFor(keys: Iterable<string>): MailListEntry[] {
+    const wanted = new Set(keys);
+    return (this.store.listEntries() ?? []).filter((e) => wanted.has(e.key));
+  }
+
+  /** Fokus auf die gewählte Zeile, nach dem Wegräumen auf ihren Nachbarn, ohne beide auf die Überschrift der Liste. */
   private focusList(): void {
-    const key = this.store.selectedKey();
+    const next = this.desk.nextKey();
+    const key = this.store.selectedKey() ?? (next && this.entriesFor([next]).length > 0 ? next : null);
     const list = this.messageList();
     if (key && list) {
       list.focusEntry(key);

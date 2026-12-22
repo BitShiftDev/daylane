@@ -1,5 +1,10 @@
 /* Den Aufbau der Spalten bestimmt `../classic/panes.css`. */
 
+/* Bezug für die Meldung mit „Rückgängig“. */
+:host {
+  position: relative;
+}
+
 /* ---------- Ordnerleiste ---------- */
 
 .sidebar nav {
@@ -130,6 +135,19 @@
   font-size: 1.1rem;
 }
 
+/* Liegt unten über Liste und Lesebereich, nicht über der Seitenleiste. */
+.undo {
+  position: absolute;
+  grid-row: 1 / -1;
+  grid-column: 2 / -1;
+  bottom: 1.5rem;
+  left: 50%;
+  z-index: 6;
+  max-width: calc(100% - 3rem);
+  translate: -50%;
+  pointer-events: none;
+}
+
 /* Enges Fenster: Aktionen zur Mehrfachauswahl stehen über der Liste. */
 :host(.narrow.choosing) {
   grid-template-rows: auto minmax(0, 1fr);
@@ -137,7 +155,9 @@
 }
 
 :host(.narrow.choosing) .reader {
+  z-index: 1;
   grid-row: 1;
+  overflow: visible;
   visibility: visible;
 }
 

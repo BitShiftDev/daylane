@@ -20,8 +20,13 @@
         type="button"
         class="folder"
         [class.selected]="folder.id === selectedId()"
+        [class.no-target]="dropTargets() && !accepts(folder.id)"
+        [class.over]="folder.id === over()"
         [attr.aria-current]="folder.id === selectedId() ? 'true' : null"
         (click)="selected.emit(folder.id)"
+        (dragover)="dragOver($event, folder.id)"
+        (dragleave)="leave(folder.id)"
+        (drop)="drop($event, folder.id)"
       >
         <dl-icon [name]="row.icon" [size]="18" />
         <span class="name">{{ folder.name }}</span>

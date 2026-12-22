@@ -145,3 +145,8 @@ button.head:hover {
   padding: 0.25rem 0.5rem;
   font-size: 0.9em;
 }
+
+/* Ohne Knöpfe darüber säßen die Anhänge direkt an der Linie. */
+header + app-message-attachments {
+  margin-top: 0.7rem;
+}

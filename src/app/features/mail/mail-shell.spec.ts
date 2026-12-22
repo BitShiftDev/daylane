@@ -61,7 +61,8 @@ describe("MailShell", () => {
     const nav = screen.getByRole("navigation", { name: "Ordner" });
     const current = within(nav).getByRole("button", { current: true });
     expect(current.textContent).toContain("Posteingang");
-    expect(screen.getByRole("status").textContent).toContain("3 Änderungen an Mails");
+    const list = screen.getByRole("region", { name: "Posteingang" });
+    expect(within(list).getByRole("status").textContent).toContain("3 Änderungen an Mails");
     expect(await screen.findByText("Anna Berger")).toBeTruthy();
   });
 
