@@ -5,6 +5,7 @@ pub mod db;
 pub mod graph;
 pub mod model;
 pub mod notify;
+pub mod rules;
 pub mod settings;
 pub mod sync;
 pub mod text;
@@ -94,6 +95,12 @@ pub fn run() {
             commands::mail_plans,
             commands::plan_mail,
             commands::unplan_mail,
+            commands::mail_rules,
+            commands::save_mail_rule,
+            commands::delete_mail_rule,
+            commands::enable_mail_rule,
+            commands::order_mail_rules,
+            commands::preview_mail_rule,
             commands::sync_contacts,
             commands::contact_folders,
             commands::contacts,

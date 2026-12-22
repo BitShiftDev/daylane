@@ -5,6 +5,7 @@ import type { AuthStatus } from "../features/account/account-api";
 import type { ContactInput } from "../features/contacts/contacts-api";
 import type { ArrivedState } from "../features/lane/arrived-api";
 import type { PersonHistory } from "../features/lane/people-api";
+import type { RuleDefinition } from "../features/rules/rules-api";
 import type { Settings } from "../features/settings/settings-api";
 import type {
   CalendarSyncSummary,
@@ -44,6 +45,7 @@ import { DEMO_CALENDARS } from "./demo-calendar";
 import { DemoCalendarBackend } from "./demo-calendar-backend";
 import { DemoContacts } from "./demo-contacts";
 import { DemoMailActions } from "./demo-mail-actions";
+import { DemoRules } from "./demo-rules";
 import { DemoSettings } from "./demo-settings";
 import { demoPeople, demoSuggestions } from "./demo-suggestions";
 
@@ -82,6 +84,7 @@ export class DemoBackend {
   private readonly calendar: DemoCalendarBackend;
   private readonly actions: DemoMailActions;
   private readonly contacts: DemoContacts;
+  private readonly rules = new DemoRules();
   private readonly settings: DemoSettings;
 
   private constructor(variant: string | null) {
@@ -226,6 +229,27 @@ export class DemoBackend {
         return this.actions.plan(args["messageId"] as string, args["start"] as string);
       case "unplan_mail":
         return this.actions.unplan(args["messageId"] as string);
+      case "mail_rules":
+        return this.rules.list();
+      case "save_mail_rule":
+        return this.rules.save(
+          args["id"] as string | null,
+          args["name"] as string,
+          args["definition"] as RuleDefinition,
+        );
+      case "delete_mail_rule":
+        return this.rules.delete(args["id"] as string);
+      case "enable_mail_rule":
+        return this.rules.enable(args["id"] as string, args["enabled"] as boolean);
+      case "order_mail_rules":
+        return this.rules.order(args["ids"] as string[]);
+      case "preview_mail_rule":
+        return this.rules.preview(
+          args["id"] as string | null,
+          args["definition"] as RuleDefinition,
+          this.inFolder("inbox-id"),
+          (id) => this.detail(id) as MessageDetail,
+        );
       case "sync_contacts":
         return this.contacts.sync();
       case "contact_folders":

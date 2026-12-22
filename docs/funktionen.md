@@ -183,6 +183,52 @@ Eine ungelesene Konversation gilt beim Öffnen als gelesen.
   warten. Verwerfen holt die Mail beim Anbieter neu, damit lokal wieder
   sein Stand gilt.
 
+## Mail-Regeln
+
+Regeln sortieren neue Mails im Posteingang von selbst. Man legt sie in den
+Einstellungen unter „Regeln“ an, für beide Oberflächen gemeinsam
+(`src/app/features/rules/`). Sie laufen in Daylane, nicht bei Microsoft:
+
+- **Nur solange Daylane läuft**, nach jedem Abgleich des Posteingangs und vor
+  den Benachrichtigungen. Was bei geschlossener App ankam, holt der nächste
+  Start nach. Eine weggeräumte oder als gelesen markierte Mail meldet sich
+  nicht.
+- **Outlook-Regeln** laufen beim Eintreffen, also vorher. Was sie
+  wegsortieren, sehen die Regeln von Daylane nicht.
+- **Bedingungen:** Absender, Empfänger (An oder Cc), Betreff, Anhang,
+  Wichtigkeit und wie die eigene Adresse in der Mail steht (An, nur Cc, gar
+  nicht). Es müssen alle oder mindestens eine zutreffen, dazu kommen
+  Ausnahmen. Texte vergleichen ohne Groß- und Kleinschreibung mit „enthält“,
+  „ist genau“, „beginnt mit“, „endet mit“ oder, bei Adressen, der Domain samt
+  Subdomains; bei mehreren Texten genügt einer. Als eigene Adresse gilt die
+  des Kontos, Aliase kennt Daylane nicht.
+- **Aktionen:** verschieben, archivieren, in „Gelöschte Elemente“, als gelesen
+  markieren, kennzeichnen. Endgültig löschen oder weiterleiten kann keine
+  Regel.
+- **Reihenfolge:** Die Regeln gelten von oben nach unten, jede passende trägt
+  bei. Verschoben wird höchstens einmal: Die erste Regel gewinnt, spätere
+  dürfen noch markieren und kennzeichnen. „Danach keine weiteren Regeln“ beendet
+  den Durchlauf, auch ohne andere Aktion, etwa damit Mails einer Person liegen
+  bleiben.
+- **Vorschau:** Der Editor zeigt beim Tippen, auf welche Mails im Posteingang
+  die Bedingungen zutreffen und welche frühere Regel zuvorkäme. Vorschau und
+  Lauf nutzen dieselbe Auswertung (`src-tauri/src/rules.rs`).
+- **Fehlt der Zielordner**, ist die Regel angehalten, und die Einstellungen
+  sagen warum. Eine Mail, auf die sie zutrifft, bleibt im Posteingang, damit
+  keine spätere Regel sie wegräumt.
+- **Was als neu gilt:** Eine Mail, die Daylane noch nicht kannte und die nicht
+  älter ist als der Stand des letzten Abgleichs (`account.rules_since`, mit
+  einer Stunde Spielraum). Der erste Abgleich, ein Neuabgleich nach `410` und
+  alte Mails, die jemand in den Posteingang zurücklegt, lösen deshalb nichts
+  aus. Neue Mails werden in derselben Transaktion vorgemerkt, in der sie
+  gespeichert werden (`rule_pending`), damit ein abgebrochener Abgleich keine
+  verliert.
+- Die Aktionen gehen über die allgemeine Outbox wie von Hand ausgelöste
+  (`src-tauri/src/sync/rules.rs`). Jede Mail wird einmal sortiert; wer sie
+  zurücklegt, findet sie dort wieder.
+- Regeln liegen in der verschlüsselten Datenbank (`mail_rule`), Bedingungen als
+  JSON mit Version. Abmelden löscht sie.
+
 ## Kalender
 
 Die Leiste links schaltet zwischen Mail und Kalender um; die App merkt sich
@@ -351,6 +397,7 @@ damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
 | Konto | Angemeldetes Konto, Abmelden (mit Rückfrage); eingeklappt unter „Technische Angaben“: Client-ID, Tenant, Vorschläge vom Anbieter und die Pfade der beiden Dateien |
 | Allgemein | Oberfläche (Zeitspur oder klassisch), Design (wie im System, hell, dunkel), Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte) |
 | Mail | Nach Konversationen gruppieren, ungelesene Mails beim Öffnen als gelesen markieren |
+| Regeln | [Mail-Regeln](#mail-regeln) anlegen, ordnen, pausieren und löschen; liegen in der Datenbank, nicht in `settings.json` |
 | Kalender | Erster Tag der Woche, ab wann Tag und Woche gezeigt werden, Erinnerung neuer Termine und ganztägiger Termine |
 | Benachrichtigungen | Neue Mails, Erinnerungen an Termine |
 | Hintergrund | Abstand der Abrufe (eine Minute bis eine Stunde), bei geschlossenem Fenster weiterlaufen, Daylane beenden |

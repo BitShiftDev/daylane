@@ -83,6 +83,9 @@ Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
 - „Angekommen“ und Personen gibt es nur in der Zeitspur, das Suchfeld (Strg+K)
   in beiden Oberflächen. Zu „Jana Köhler“ zeigt die Demo Offenes, Kommendes und
   Bisheriges, ohne dass sie ein Kontakt ist; „Anna Berger“ ist einer.
+- Unter Einstellungen → Regeln liegt eine Beispielregel. Anlegen, Ordnen und
+  die Vorschau funktionieren; neue Mails kommen in der Demo keine an, deshalb
+  sortieren die Regeln dort nichts.
 - Eingeplante Mails gelten in der Demo bis zum Neuladen. Viele Zettel neben
   vielen Terminen zeigt `?demo=voller-tag`.
 
@@ -117,7 +120,9 @@ auch für Kalender (Delta, Neuabgleich, verschobener Zeitraum, Kalender ohne
 Delta) und eigene Änderungen an Terminen (verlorene Antwort, offline,
 Ablehnung, Serien) und Mail-Aktionen (`mail_ops_tests.rs`: lokal zuerst,
 Ersetzen, Abgleich während einer Änderung, neue ID beim Verschieben,
-offline, Ablehnung, Verwerfen) und Kontakte (`contacts_tests.rs`: Ordner,
+offline, Ablehnung, Verwerfen) und Mail-Regeln (`rules.rs`: Bedingungen,
+Reihenfolge; `rules_tests.rs`: was als neu gilt, Abbruch, `410`, fehlender
+Ordner) und Kontakte (`contacts_tests.rs`: Ordner,
 geleerte Felder, Duplikate, Abbruch, `410`, `429`, verschobener Kontakt;
 `contact_ops_tests.rs`: lokal zuerst, Zusammenfassen, verlorene Antwort beim
 Anlegen, Abgleich während einer Änderung, offline, Ablehnung, Verwerfen) und

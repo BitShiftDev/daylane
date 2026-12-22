@@ -47,6 +47,7 @@ export class MockCommands {
     }, { shouldMockEvents: true });
     // Fast jede Ansicht liest oder schreibt Einstellungen; Tests überschreiben das bei Bedarf.
     this.returns("settings", settingsState());
+    this.returns("mail_rules", []);
     this.handles("update_settings", (args) => args["settings"]);
   }
 

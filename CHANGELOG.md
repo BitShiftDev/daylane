@@ -7,6 +7,11 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Hinzugefügt
 
+- Mail-Regeln unter Einstellungen → Regeln: Neue Mails im Posteingang werden
+  verschoben, archiviert, in den Papierkorb gelegt, als gelesen markiert oder
+  gekennzeichnet, nach Absender, Empfänger, Betreff, Anhang, Wichtigkeit und
+  Art der Zustellung (An, Cc), mit Ausnahmen und fester Reihenfolge. Vor dem Speichern steht da,
+  auf welche vorhandenen Mails eine Regel zutrifft
 - Neue Oberfläche „Zeitspur“, ab jetzt die Vorgabe: Kopfzeile mit Datum
   und Bereichen, neue Farben und Schrift
 - Zeitspur im Kalender der neuen Oberfläche: Der Tag liegt waagerecht über die

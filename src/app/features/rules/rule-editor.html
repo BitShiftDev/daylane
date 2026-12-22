@@ -1,0 +1,125 @@
+<form (submit)="$event.preventDefault(); save()" novalidate>
+  <h3>{{ draft().id ? "Regel bearbeiten" : "Neue Regel" }}</h3>
+
+  <div class="part">
+    <h4 id="rule-when">Wenn</h4>
+    <div class="body">
+      @if (draft().tests.length > 1) {
+        <select
+          #mode
+          class="mode"
+          aria-label="Wie viele Bedingungen zutreffen müssen"
+          (change)="patch({ mode: mode.value === 'any' ? 'any' : 'all' })"
+        >
+          <option value="all" [selected]="draft().mode === 'all'">alle Bedingungen zutreffen</option>
+          <option value="any" [selected]="draft().mode === 'any'">
+            mindestens eine Bedingung zutrifft
+          </option>
+        </select>
+      }
+      <app-rule-tests
+        noun="Bedingung"
+        [link]="draft().mode === 'all' ? 'und' : 'oder'"
+        [showMissing]="attempted()"
+        [tests]="draft().tests"
+        (testsChange)="patch({ tests: $event })"
+      />
+    </div>
+  </div>
+
+  <div class="part">
+    <h4>Außer</h4>
+    <div class="body">
+      <app-rule-tests
+        noun="Ausnahme"
+        link="oder"
+        [showMissing]="attempted()"
+        [tests]="draft().exceptions"
+        (testsChange)="patch({ exceptions: $event })"
+      />
+    </div>
+  </div>
+
+  <div class="part">
+    <h4>Dann</h4>
+    <div class="body">
+      <div class="place">
+        <select #place aria-label="Wohin mit der Mail" (change)="setPlace(place.value)">
+          @for (option of places(); track option.value) {
+            <option [value]="option.value" [selected]="option.value === draft().place">
+              {{ option.label }}
+            </option>
+          }
+        </select>
+        @if (draft().place === "move") {
+          <select
+            #folder
+            aria-label="Zielordner"
+            [attr.aria-invalid]="attempted() && !folderId() ? 'true' : null"
+            (change)="patch({ folderId: folder.value || null })"
+          >
+            <option value="" [selected]="!folderId()">Ordner wählen …</option>
+            @for (target of targets(); track target.id) {
+              <option [value]="target.id" [selected]="target.id === folderId()">
+                {{ target.label }}
+              </option>
+            }
+          </select>
+        }
+      </div>
+      <label class="check">
+        <input
+          #read
+          type="checkbox"
+          [checked]="draft().markRead"
+          (change)="patch({ markRead: read.checked })"
+        />
+        Als gelesen markieren
+      </label>
+      <label class="check">
+        <input
+          #flag
+          type="checkbox"
+          [checked]="draft().flag"
+          (change)="patch({ flag: flag.checked })"
+        />
+        Kennzeichnen
+      </label>
+      <label class="check">
+        <input
+          #stop
+          type="checkbox"
+          [checked]="draft().stop"
+          (change)="patch({ stop: stop.checked })"
+        />
+        Danach keine weiteren Regeln anwenden
+      </label>
+    </div>
+  </div>
+
+  <div class="part">
+    <h4><label for="rule-name">Name</label></h4>
+    <div class="body">
+      <input
+        #name
+        id="rule-name"
+        type="text"
+        maxlength="100"
+        autocomplete="off"
+        [placeholder]="automaticName() || 'Name der Regel'"
+        [value]="draft().name"
+        (input)="patch({ name: name.value })"
+      />
+    </div>
+  </div>
+
+  <app-rule-preview [ruleId]="draft().id" [definition]="definition()" />
+
+  @if (message(); as text) {
+    <p class="error" role="alert">{{ text }}</p>
+  }
+  <div class="buttons">
+    <button type="submit" class="primary" [disabled]="saving()">Speichern</button>
+    <button type="button" class="quiet" (click)="closed.emit(null)">Abbrechen</button>
+  </div>
+</form>

@@ -41,12 +41,13 @@ flowchart LR
 
 | Komponente | Ort im Code | Aufgabe |
 | --- | --- | --- |
-| Oberfläche | `src/app/features/{mail,calendar,contacts,account,settings,workspace,lane,classic}` | Darstellung, Formulare, Editor (Tiptap), Kalender (FullCalendar). Hält keine Tokens und ruft kein Netz auf. |
+| Oberfläche | `src/app/features/{mail,calendar,contacts,account,settings,workspace,lane,classic,rules}` | Darstellung, Formulare, Editor (Tiptap), Kalender (FullCalendar). Hält keine Tokens und ruft kein Netz auf. |
 | Mail-Anzeige | `src/app/features/mail/mail-html.ts`, `mail-body.ts` | Bereinigt fremdes HTML (DOMPurify) und zeigt es in einem iframe ohne Skripte |
 | IPC-Kommandos | `src-tauri/src/commands/`, freigegeben in `src-tauri/capabilities/default.json` | Einzige Schnittstelle zwischen Oberfläche und Kern; prüft Eingaben |
 | Anmeldung | `src-tauri/src/auth/` | OAuth 2.0 mit PKCE, Loopback-Empfänger, Token-Erneuerung, Schlüsselbund |
 | Graph-Client | `src-tauri/src/graph/` | HTTP-Aufrufe an Graph, Parser, Wiederholung bei `429`/Offline |
-| Abgleich | `src-tauri/src/sync/` | Delta-Abgleich von Mails, Kalendern, Kontakten; Outbox für eigene Änderungen |
+| Abgleich | `src-tauri/src/sync/` | Delta-Abgleich von Mails, Kalendern, Kontakten; Outbox für eigene Änderungen; wendet Mail-Regeln auf neue Mails an |
+| Mail-Regeln | `src-tauri/src/rules.rs` | Bedingungen und Aktionen, reine Auswertung ohne Datenbank und Netz |
 | Datenbank | `src-tauri/src/db/`, `src-tauri/migrations/` | SQLCipher (verschlüsseltes SQLite) mit WAL, Volltextindex (FTS5), Migrationen beim Start |
 | Benachrichtigungen | `src-tauri/src/notify/` | Neue Mails und Terminerinnerungen über D-Bus |
 | Einstellungen | `src-tauri/src/settings.rs`, `src-tauri/src/auth/config.rs` | `settings.json` und `config.json` |

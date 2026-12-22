@@ -1,0 +1,196 @@
+//! Mail-Regeln (`mail_rule`) und die neuen Mails, die sie noch nicht gesehen
+//! haben (`rule_pending`).
+
+use sqlx::{Row, SqliteConnection};
+
+use super::Db;
+use crate::rules::{Definition, Rule};
+
+/// So viel älter als die neueste bekannte Mail darf eine unbekannte sein, um
+/// noch als neu zu gelten; Mails treffen nicht genau in ihrer Reihenfolge ein.
+const LATE_ARRIVAL: &str = "-1 hour";
+
+/// Alle Regeln in ihrer Reihenfolge.
+pub async fn mail_rules(db: &Db, account_id: &str) -> sqlx::Result<Vec<Rule>> {
+    let rows = sqlx::query(
+        "SELECT id, name, enabled, definition FROM mail_rule
+         WHERE account_id = ? ORDER BY position, id",
+    )
+    .bind(account_id)
+    .fetch_all(db)
+    .await?;
+    rows.iter()
+        .map(|r| {
+            Ok(Rule {
+                id: r.try_get("id")?,
+                name: r.try_get("name")?,
+                enabled: r.try_get("enabled")?,
+                definition: Definition::parse(r.try_get("definition")?),
+            })
+        })
+        .collect()
+}
+
+/// Legt eine Regel am Ende der Reihenfolge an.
+pub async fn insert_mail_rule(
+    db: &Db,
+    account_id: &str,
+    id: &str,
+    name: &str,
+    definition: &Definition,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO mail_rule (account_id, id, position, name, enabled, definition)
+         SELECT ?1, ?2, COALESCE(MAX(position), 0) + 1, ?3, 1, ?4
+         FROM mail_rule WHERE account_id = ?1",
+    )
+    .bind(account_id)
+    .bind(id)
+    .bind(name)
+    .bind(to_json(definition)?)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Ändert Name und Inhalt; Platz und Pause bleiben. `false`, wenn es die Regel nicht gibt.
+pub async fn update_mail_rule(
+    db: &Db,
+    account_id: &str,
+    id: &str,
+    name: &str,
+    definition: &Definition,
+) -> sqlx::Result<bool> {
+    let result = sqlx::query(
+        "UPDATE mail_rule SET name = ?, definition = ? WHERE account_id = ? AND id = ?",
+    )
+    .bind(name)
+    .bind(to_json(definition)?)
+    .bind(account_id)
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+pub async fn enable_mail_rule(
+    db: &Db,
+    account_id: &str,
+    id: &str,
+    enabled: bool,
+) -> sqlx::Result<bool> {
+    let result = sqlx::query("UPDATE mail_rule SET enabled = ? WHERE account_id = ? AND id = ?")
+        .bind(enabled)
+        .bind(account_id)
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+pub async fn delete_mail_rule(db: &Db, account_id: &str, id: &str) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM mail_rule WHERE account_id = ? AND id = ?")
+        .bind(account_id)
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Bringt die Regeln in die Reihenfolge von `ids`. Regeln, die darin fehlen,
+/// behalten ihren Platz untereinander und folgen am Ende.
+pub async fn order_mail_rules(db: &Db, account_id: &str, ids: &[String]) -> sqlx::Result<()> {
+    sqlx::query(
+        "WITH wanted AS (SELECT value AS id, key AS n FROM json_each(?2)),
+         ranked AS (
+             SELECT r.id, ROW_NUMBER() OVER (ORDER BY w.n IS NULL, w.n, r.position, r.id) AS n
+             FROM mail_rule r LEFT JOIN wanted w ON w.id = r.id
+             WHERE r.account_id = ?1
+         )
+         UPDATE mail_rule SET position = (SELECT n FROM ranked WHERE ranked.id = mail_rule.id)
+         WHERE account_id = ?1",
+    )
+    .bind(account_id)
+    .bind(serde_json::json!(ids).to_string())
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Merkt eine gerade angelegte Mail für die Regeln vor, wenn sie im
+/// Posteingang liegt und wirklich neu ist (siehe `advance_rules_since`).
+pub async fn mark_for_rules(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message_id: &str,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO rule_pending (account_id, message_id)
+         SELECT m.account_id, m.id
+         FROM message m
+         JOIN account a ON a.id = m.account_id
+         JOIN mail_folder f ON f.account_id = m.account_id AND f.id = m.folder_id
+         WHERE m.account_id = ? AND m.id = ?
+           AND f.well_known_name = 'inbox'
+           AND COALESCE(m.is_draft, 0) = 0
+           AND (a.rules_since = ''
+                OR julianday(m.received_at) >= julianday(a.rules_since, ?))
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(account_id)
+    .bind(message_id)
+    .bind(LATE_ARRIVAL)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Nach einem vollständigen Abgleich des Posteingangs: Was von nun an kommt
+/// und jünger ist als seine neueste Mail, ist neu. So räumen weder der erste
+/// Abgleich noch ein Neuabgleich den Bestand um. Es gilt die Zeit des
+/// Anbieters; die eigene Uhr deckelt nur Mails aus der Zukunft.
+pub async fn advance_rules_since(db: &Db, account_id: &str, inbox_id: &str) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE account SET rules_since = MAX(
+             COALESCE(rules_since, ''),
+             COALESCE((SELECT MAX(received_at) FROM message
+                       WHERE account_id = ?1 AND folder_id = ?2
+                         AND received_at <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+1 day')), ''))
+         WHERE id = ?1",
+    )
+    .bind(account_id)
+    .bind(inbox_id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Mails, die auf die Regeln warten, älteste zuerst.
+pub async fn messages_for_rules(db: &Db, account_id: &str) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar(
+        "SELECT p.message_id FROM rule_pending p
+         JOIN message m ON m.account_id = p.account_id AND m.id = p.message_id
+         WHERE p.account_id = ? ORDER BY m.received_at, m.id",
+    )
+    .bind(account_id)
+    .fetch_all(db)
+    .await
+}
+
+/// Nimmt die Vormerkung weg.
+pub async fn unmark_for_rules(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message_id: &str,
+) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM rule_pending WHERE account_id = ? AND message_id = ?")
+        .bind(account_id)
+        .bind(message_id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+fn to_json(definition: &Definition) -> sqlx::Result<String> {
+    serde_json::to_string(definition).map_err(|e| sqlx::Error::Encode(Box::new(e)))
+}

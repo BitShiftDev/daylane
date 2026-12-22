@@ -339,10 +339,16 @@ struct MailSync {
     summary: SyncSummary,
     /// Posteingang und die Mails, die dieser Abgleich neu angelegt hat.
     new_in_inbox: Option<(String, Vec<String>)>,
+    /// So viele neue Mails haben die Regeln verändert.
+    sorted: usize,
 }
 
 impl MailSync {
-    async fn notify(&self, app: &AppHandle) {
+    /// Meldet neue Mails und schickt, was die Regeln geändert haben.
+    async fn finish(&self, app: &AppHandle) {
+        if self.sorted > 0 {
+            spawn_pending_changes(app.clone());
+        }
         if let Some((inbox_id, ids)) = &self.new_in_inbox {
             notify_new_mail(app, inbox_id, ids).await;
         }
@@ -380,10 +386,13 @@ impl AppState {
         let sent_id = db::well_known_folder(&self.db, &account_id, SENT_ITEMS).await?;
         let mut messages_changed = 0;
         let mut new_in_inbox = None;
+        let mut sorted = 0;
         if let Some(inbox_id) = inbox_id {
             let (report, inserted) =
                 sync::sync_messages_tracking_new(&self.db, &graph, &account_id, &inbox_id).await?;
             messages_changed += report.upserted + report.removed;
+            // Vor den Meldungen: Was eine Regel wegräumt oder als gelesen markiert, meldet sich nicht.
+            sorted = self.sort_new_mail(&account_id, &inbox_id).await?;
             new_in_inbox = Some((inbox_id, inserted));
         }
         if let Some(sent_id) = sent_id {
@@ -397,7 +406,22 @@ impl AppState {
                 messages_changed,
             },
             new_in_inbox,
+            sorted,
         })
+    }
+
+    /// Nach einem Abgleich des Posteingangs: lässt die Regeln über die neuen
+    /// Mails laufen. Gibt zurück, wie viele sie verändert haben.
+    async fn sort_new_mail(&self, account_id: &str, inbox_id: &str) -> CommandResult<usize> {
+        db::advance_rules_since(&self.db, account_id, inbox_id).await?;
+        let own_address = db::current_account(&self.db)
+            .await?
+            .map(|a| a.email)
+            .unwrap_or_default();
+        Ok(
+            sync::rules::run_rules(&self.db, account_id, &own_address, auth::pkce::random_token)
+                .await?,
+        )
     }
 
     /// Lädt die Texte der neuesten Mails im Posteingang und in den gesendeten
@@ -443,7 +467,7 @@ pub const MAIL_SYNC_FAILED_EVENT: &str = "mail-sync-failed";
 #[tauri::command]
 pub async fn sync_mail(app: AppHandle, state: State<'_, AppState>) -> CommandResult<SyncSummary> {
     let sync = state.sync_mail_now().await?;
-    sync.notify(&app).await;
+    sync.finish(&app).await;
     spawn_prefetch(app);
     Ok(sync.summary)
 }
@@ -479,7 +503,7 @@ pub async fn auto_sync(app: AppHandle) {
         // Schlägt das Senden fehl, gibt es kein Fenster mehr; der Abgleich zählt trotzdem.
         let _ = match state.sync_mail_now().await {
             Ok(sync) => {
-                sync.notify(&app).await;
+                sync.finish(&app).await;
                 spawn_prefetch(app.clone());
                 app.emit(MAIL_SYNCED_EVENT, sync.summary)
             }
@@ -494,7 +518,11 @@ pub async fn auto_sync(app: AppHandle) {
 
 /// Gleicht die Mails eines Ordners ab und meldet die Zahl der Änderungen.
 #[tauri::command]
-pub async fn sync_folder(state: State<'_, AppState>, folder_id: String) -> CommandResult<usize> {
+pub async fn sync_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    folder_id: String,
+) -> CommandResult<usize> {
     let _sync = state.sync_lock.lock().await;
     let session = state.session().await?;
     let account_id = session.account_id().to_owned();
@@ -503,6 +531,12 @@ pub async fn sync_folder(state: State<'_, AppState>, folder_id: String) -> Comma
     }
     let report =
         sync::sync_messages(&state.db, &state.graph(&session), &account_id, &folder_id).await?;
+    let inbox_id = db::well_known_folder(&state.db, &account_id, INBOX).await?;
+    if inbox_id.as_deref() == Some(folder_id.as_str())
+        && state.sort_new_mail(&account_id, &folder_id).await? > 0
+    {
+        spawn_pending_changes(app);
+    }
     Ok(report.upserted + report.removed)
 }
 
@@ -692,8 +726,11 @@ mod notifications;
 mod people;
 mod plans;
 mod recipients;
+mod rules;
 mod search;
 mod settings;
+
+use calendar::spawn_pending_changes;
 
 pub use arrived::*;
 pub use attachments::*;
@@ -705,6 +742,7 @@ pub use notifications::*;
 pub use people::*;
 pub use plans::*;
 pub use recipients::*;
+pub use rules::*;
 pub use search::*;
 pub use settings::*;
 

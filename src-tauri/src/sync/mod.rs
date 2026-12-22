@@ -12,6 +12,8 @@
 //!
 //! Kontakte gleichen sich je Ordner per Delta ab (`contacts`).
 //!
+//! Neue Mails im Posteingang sortieren danach die Regeln (`rules`).
+//!
 //! Eigene Mails laufen über die Outbox (`outbox`), andere eigene Änderungen
 //! (Termine, Mail-Aktionen und Kontakte) über die allgemeine Outbox (`pending_op`).
 
@@ -36,6 +38,9 @@ mod outbox_tests;
 pub mod pending;
 #[cfg(test)]
 mod pending_tests;
+pub mod rules;
+#[cfg(test)]
+mod rules_tests;
 #[cfg(test)]
 mod tests;
 
@@ -293,6 +298,7 @@ impl<P: Provider> Target for Messages<'_, P> {
         let known = db::message_exists(conn, self.account_id, &item.id).await?;
         db::upsert_synced_message(conn, self.account_id, item).await?;
         if !known {
+            db::mark_for_rules(conn, self.account_id, &item.id).await?;
             self.inserted
                 .lock()
                 .expect("Sperre nicht vergiftet")

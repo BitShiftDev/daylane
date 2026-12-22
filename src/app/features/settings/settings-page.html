@@ -64,7 +64,7 @@
             <p>
               Abmelden entfernt das Konto und alle auf diesem Rechner gespeicherten
               Mails, Termine und Kontakte, auch noch nicht gesendete Mails und
-              Änderungen. Beim Anbieter bleibt alles erhalten, und die
+              Änderungen, dazu deine Regeln. Beim Anbieter bleibt alles erhalten, und die
               Einstellungen bleiben auch.
             </p>
             <div class="buttons">
@@ -180,6 +180,13 @@
           (change)="setMail('markReadOnOpen', markRead.checked)"
         />
       </div>
+    </div>
+  </section>
+
+  <section id="settings-rules" aria-labelledby="settings-rules-title">
+    <h2 id="settings-rules-title" tabindex="-1">Regeln</h2>
+    <div class="card">
+      <app-rules-section />
     </div>
   </section>
 
