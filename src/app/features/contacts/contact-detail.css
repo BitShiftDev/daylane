@@ -13,6 +13,21 @@
   overflow: visible;
 }
 
+.columns {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.8rem 2.5rem;
+}
+
+.about {
+  display: flex;
+  flex: 1 1 17rem;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
 header {
   display: flex;
   justify-content: flex-end;

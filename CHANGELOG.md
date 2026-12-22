@@ -36,6 +36,12 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
   unter „Mehr“, Liste nach Heute, Gestern und Älter mit Initialen und
   Schnellaktionen, „Rückgängig“ (Z) nach jeder Aktion außer dem endgültigen
   Löschen, Mails lassen sich in Ordner ziehen
+- Kalender in der klassischen Oberfläche: Der Titel steht vor der Uhrzeit, auch
+  kurze Termine bleiben lesbar. Eigene Termine lassen sich mit der Maus
+  verschieben und verlängern, mit „Rückgängig“ (Z); sind andere eingeladen oder
+  gehört der Termin zu einer Serie, fragt Daylane vorher nach
+- Kontakte in der klassischen Oberfläche zeigen die nächsten gemeinsamen
+  Termine und die letzten Mails; ein Klick öffnet sie
 - Kurze Einführung beim ersten Öffnen der Zeitspur
 - Tastenkürzel nach Outlook im Web (mit Strg-Varianten aus Outlook für
   Windows) für Mail, Kalender, Kontakte und den Wechsel der Bereiche;

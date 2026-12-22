@@ -26,8 +26,9 @@ import {
   EventResponse,
   EventSummary,
 } from "./calendar-api";
-import { CalendarEntry, calendarColor, toCalendarEntry } from "./calendar-format";
+import { CalendarEntry, calendarColor, canChange, toCalendarEntry } from "./calendar-format";
 import { splitWall } from "./calendar-time";
+import type { EventTimes } from "./event-move";
 
 /** Ereignisse des Abrufs im Hintergrund, Spiegel der Konstanten in `src-tauri/src/commands/calendar.rs`. */
 export const CALENDAR_SYNCED_EVENT = "calendar-synced";
@@ -51,6 +52,14 @@ export interface VisibleRange {
 export interface VisibleEvent {
   event: EventSummary;
   color: string;
+}
+
+/** Neuer Platz eines gezogenen Termins, solange die geladenen Termine ihn noch nicht kennen. */
+interface MovePreview {
+  eventId: string;
+  times: EventTimes;
+  /** Rückfrage oder Speichern läuft noch; neu geladene Termine ändern daran nichts. */
+  held: boolean;
 }
 
 /** Formular im rechten Bereich: neuer Termin oder Änderung eines vorhandenen. */
@@ -120,10 +129,25 @@ export class CalendarStore {
       .map((event) => ({ event, color: colors.get(event.calendarId)! }));
   });
 
-  /** Dieselben Termine als Einträge für FullCalendar. */
-  readonly entries = computed<CalendarEntry[]>(() =>
-    this.visibleEvents().map(({ event, color }) => toCalendarEntry(event, color)),
-  );
+  private readonly movePreview = linkedSignal<CalendarEvents | null, MovePreview | null>({
+    source: this.loaded,
+    computation: (_, previous) => (previous?.value?.held ? previous.value : null),
+  });
+
+  /** Dieselben Termine als Einträge für FullCalendar, ein gezogener schon am neuen Platz. */
+  readonly entries = computed<CalendarEntry[]>(() => {
+    const preview = this.movePreview();
+    const calendars = new Map(this.calendarList().map((c) => [c.id, c]));
+    // Ein offenes Formular würde den neuen Platz beim Speichern überschreiben.
+    const frozen = this.editorState()?.mode === "edit";
+    return this.visibleEvents().map(({ event, color }) => ({
+      ...toCalendarEntry(
+        preview?.eventId === event.id ? { ...event, ...preview.times } : event,
+        color,
+      ),
+      editable: !frozen && canChange(event, calendars.get(event.calendarId)),
+    }));
+  });
 
   /** Der sichtbare Zeitraum liegt (teilweise) außerhalb des abgeglichenen. */
   readonly outsideSyncWindow = computed(() => {
@@ -328,6 +352,48 @@ export class CalendarStore {
     await this.api.updateEvent(eventId, scope, input);
     this.editorState.set(null);
     this.afterChange();
+  }
+
+  /** Geladener Termin, wie er zuletzt gespeichert war. */
+  event(id: string): EventSummary | null {
+    return this.loaded()?.events.find((e) => e.id === id) ?? null;
+  }
+
+  /** Zeigt einen gezogenen Termin am neuen Platz; gespeichert ist damit noch nichts. */
+  showMoved(eventId: string, times: EventTimes): void {
+    this.movePreview.set({ eventId, times, held: true });
+  }
+
+  /** Der gezogene Termin steht wieder an seinem gespeicherten Platz. */
+  resetMoved(eventId: string): void {
+    this.movePreview.update((p) => (p?.eventId === eventId ? null : p));
+  }
+
+  /** Details eines Termins; `null` bei einem Fehler, der dann in `error` steht. */
+  async readDetail(eventId: string): Promise<EventDetail | null> {
+    try {
+      return await this.api.eventDetail(eventId);
+    } catch (error) {
+      this.errorState.set(toCommandError(error));
+      return null;
+    }
+  }
+
+  /**
+   * Speichert den neuen Platz eines gezogenen Termins; ein offenes Formular
+   * bleibt offen. Bei einem Fehler springt er zurück, und der Fehler steht in `error`.
+   */
+  async moveEvent(eventId: string, scope: EditScope, input: EventInput): Promise<boolean> {
+    try {
+      await this.api.updateEvent(eventId, scope, input);
+    } catch (error) {
+      this.resetMoved(eventId);
+      this.errorState.set(toCommandError(error));
+      return false;
+    }
+    this.movePreview.update((p) => (p?.eventId === eventId ? { ...p, held: false } : p));
+    this.afterChange();
+    return true;
   }
 
   /** Löscht einen Termin oder seine Serie; Fehler stehen in `actionError`. */

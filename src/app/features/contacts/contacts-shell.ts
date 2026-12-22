@@ -15,6 +15,7 @@ import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { ContactHistory } from "../classic/contact-history";
 import { PaneDivider } from "../classic/pane-divider";
 import { PaneFrame, paneSwitch } from "../classic/pane-frame";
 import { PaneStore } from "../classic/pane-store";
@@ -41,13 +42,23 @@ const HINTS = {
 
 /**
  * Kontaktbereich: Seitenleiste mit den Kontaktordnern, daneben die Liste mit
- * Suche und rechts die Details des gewählten Kontakts oder das Formular.
+ * Suche und rechts die Details des gewählten Kontakts samt letzten Mails und
+ * nächsten Terminen oder das Formular.
  * „Mail schreiben“ wechselt in die Mail und öffnet dort eine neue Mail an
  * den Kontakt. Abgelehnte Änderungen stehen über der Liste.
  */
 @Component({
   selector: "app-contacts-shell",
-  imports: [Icon, ContactList, ContactDetailPanel, ContactForm, ContactNotices, EmptyState, PaneDivider],
+  imports: [
+    Icon,
+    ContactList,
+    ContactDetailPanel,
+    ContactForm,
+    ContactHistory,
+    ContactNotices,
+    EmptyState,
+    PaneDivider,
+  ],
   hostDirectives: [PaneFrame],
   host: { "[class.detail-shown]": "view.detailShown()" },
   templateUrl: "./contacts-shell.html",

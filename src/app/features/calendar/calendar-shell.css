@@ -101,6 +101,16 @@ app-calendar-panel {
   background: var(--bg);
 }
 
+.undo {
+  position: absolute;
+  bottom: 1.5rem;
+  left: 50%;
+  z-index: 6;
+  max-width: calc(100% - 3rem);
+  translate: -50%;
+  pointer-events: none;
+}
+
 /* Enges Fenster: Die Details liegen über dem Raster, statt es zusammenzudrücken. */
 :host(.narrow) app-calendar-panel {
   position: absolute;

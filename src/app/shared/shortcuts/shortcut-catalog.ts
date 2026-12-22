@@ -95,6 +95,11 @@ export const SHORTCUTS = {
   calendarPrevious: { group: "calendar", label: "Zurück", keys: ["ArrowLeft", "PageUp"], repeat: true },
   calendarNext: { group: "calendar", label: "Weiter", keys: ["ArrowRight", "PageDown"], repeat: true },
   calendarClose: { group: "calendar", label: "Termindetails schließen", keys: ["Escape"] },
+  calendarUndo: {
+    group: "calendar",
+    label: "Verschieben rückgängig machen (nur klassische Oberfläche)",
+    keys: ["Z"],
+  },
   calendarSync: { group: "calendar", label: "Abgleichen", keys: ["F9"] },
 
   contactsNew: { group: "contacts", label: "Neuer Kontakt", keys: ["N", "Ctrl+N"] },

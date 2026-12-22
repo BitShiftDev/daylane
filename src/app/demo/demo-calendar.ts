@@ -255,6 +255,19 @@ export const DEMO_EVENT_DETAILS: Record<string, EventDetail> = {
     responseRequested: true,
     reminderMinutes: 15,
   },
+  sprint: {
+    organizer: { name: "Alex Neumann", address: "alex.neumann@example.org" },
+    attendees: [
+      { name: "Marek Nowak", address: "marek.nowak@example.org", kind: "required", response: "accepted" },
+      { name: "Sophie Wagner", address: "sophie.wagner@example.org", kind: "required", response: "accepted" },
+      { name: "Anna Berger", address: "anna.berger@example.org", kind: "optional", response: "none" },
+    ],
+    body: null,
+    joinUrl: null,
+    categories: [],
+    responseRequested: true,
+    reminderMinutes: 15,
+  },
   review: {
     organizer: { name: "Marek Nowak", address: "marek.nowak@example.org" },
     attendees: [

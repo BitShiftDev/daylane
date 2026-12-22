@@ -140,7 +140,9 @@
         (linkOpened)="openLink($event)"
         (edit)="store.startEdit()"
         (remove)="store.deleteContact(store.detail.value().id)"
-      />
+      >
+        <app-contact-history [contact]="store.detail.value()" />
+      </app-contact-detail>
     } @else if (store.detailError(); as error) {
       <p class="placeholder">{{ describeError(error) }}</p>
     }

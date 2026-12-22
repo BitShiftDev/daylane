@@ -50,114 +50,119 @@
   </div>
 }
 
-<dl class="facts">
-  @for (address of contact().emailAddresses; track $index) {
-    <div>
-      <dt><dl-icon name="mail" [size]="16" label="Mailadresse" /></dt>
-      <dd>
-        <button
-          type="button"
-          class="link"
-          [title]="'Mail an ' + address.address"
-          (click)="writeTo(address)"
-        >
-          {{ address.address }}
-        </button>
-        @if (address.name && address.name !== contact().name) {
-          <span class="muted">{{ address.name }}</span>
-        }
-      </dd>
-    </div>
-  }
-  @for (phone of phones(); track $index) {
-    <div>
-      <dt><dl-icon name="phone" [size]="16" label="Telefon" /></dt>
-      <dd>
-        <span>{{ phone.number }}</span>
-        <span class="muted">{{ phone.label }}</span>
-      </dd>
-    </div>
-  }
-  @for (im of contact().imAddresses; track $index) {
-    <div>
-      <dt><dl-icon name="conversation" [size]="16" label="Chat" /></dt>
-      <dd><span>{{ im }}</span></dd>
-    </div>
-  }
-  @if (work().length > 0) {
-    <div>
-      <dt><dl-icon name="building" [size]="16" label="Arbeit" /></dt>
-      <dd>
-        @for (entry of work(); track entry.label) {
-          <span><span class="muted">{{ entry.label }}:</span> {{ entry.value }}</span>
-        }
-      </dd>
-    </div>
-  }
-  @if (website(); as website) {
-    <div>
-      <dt><dl-icon name="globe" [size]="16" label="Webseite" /></dt>
-      <dd>
-        @if (website.url; as url) {
-          <button type="button" class="link" (click)="linkOpened.emit(url)">{{ website.text }}</button>
-        } @else {
-          <span>{{ website.text }}</span>
-        }
-      </dd>
-    </div>
-  }
-  @for (address of addresses(); track address.label) {
-    <div>
-      <dt><dl-icon name="location" [size]="16" label="Anschrift" /></dt>
-      <dd>
-        <span class="muted">{{ address.label }}</span>
-        <address>
-          @for (line of address.lines; track $index) {
-            <span>{{ line }}</span>
-          }
-        </address>
-      </dd>
-    </div>
-  }
-  @if (birthday(); as birthday) {
-    <div>
-      <dt><dl-icon name="cake" [size]="16" label="Geburtstag" /></dt>
-      <dd>{{ birthday }}</dd>
-    </div>
-  }
-  @if (personal().length > 0) {
-    <div>
-      <dt><dl-icon name="contacts" [size]="16" label="Persönlich" /></dt>
-      <dd>
-        @for (entry of personal(); track entry.label) {
-          <span><span class="muted">{{ entry.label }}:</span> {{ entry.value }}</span>
-        }
-      </dd>
-    </div>
-  }
-  @if (contact().categories.length > 0) {
-    <div>
-      <dt><dl-icon name="tag" [size]="16" label="Kategorien" /></dt>
-      <dd>
-        <ul class="chips">
-          @for (category of contact().categories; track category) {
-            <li>{{ category }}</li>
-          }
-        </ul>
-      </dd>
-    </div>
-  }
-  @if (folderName(); as folderName) {
-    <div>
-      <dt><dl-icon name="folder" [size]="16" label="Ordner" /></dt>
-      <dd>{{ folderName }}</dd>
-    </div>
-  }
-</dl>
+<div class="columns">
+  <div class="about">
+    <dl class="facts">
+      @for (address of contact().emailAddresses; track $index) {
+        <div>
+          <dt><dl-icon name="mail" [size]="16" label="Mailadresse" /></dt>
+          <dd>
+            <button
+              type="button"
+              class="link"
+              [title]="'Mail an ' + address.address"
+              (click)="writeTo(address)"
+            >
+              {{ address.address }}
+            </button>
+            @if (address.name && address.name !== contact().name) {
+              <span class="muted">{{ address.name }}</span>
+            }
+          </dd>
+        </div>
+      }
+      @for (phone of phones(); track $index) {
+        <div>
+          <dt><dl-icon name="phone" [size]="16" label="Telefon" /></dt>
+          <dd>
+            <span>{{ phone.number }}</span>
+            <span class="muted">{{ phone.label }}</span>
+          </dd>
+        </div>
+      }
+      @for (im of contact().imAddresses; track $index) {
+        <div>
+          <dt><dl-icon name="conversation" [size]="16" label="Chat" /></dt>
+          <dd><span>{{ im }}</span></dd>
+        </div>
+      }
+      @if (work().length > 0) {
+        <div>
+          <dt><dl-icon name="building" [size]="16" label="Arbeit" /></dt>
+          <dd>
+            @for (entry of work(); track entry.label) {
+              <span><span class="muted">{{ entry.label }}:</span> {{ entry.value }}</span>
+            }
+          </dd>
+        </div>
+      }
+      @if (website(); as website) {
+        <div>
+          <dt><dl-icon name="globe" [size]="16" label="Webseite" /></dt>
+          <dd>
+            @if (website.url; as url) {
+              <button type="button" class="link" (click)="linkOpened.emit(url)">{{ website.text }}</button>
+            } @else {
+              <span>{{ website.text }}</span>
+            }
+          </dd>
+        </div>
+      }
+      @for (address of addresses(); track address.label) {
+        <div>
+          <dt><dl-icon name="location" [size]="16" label="Anschrift" /></dt>
+          <dd>
+            <span class="muted">{{ address.label }}</span>
+            <address>
+              @for (line of address.lines; track $index) {
+                <span>{{ line }}</span>
+              }
+            </address>
+          </dd>
+        </div>
+      }
+      @if (birthday(); as birthday) {
+        <div>
+          <dt><dl-icon name="cake" [size]="16" label="Geburtstag" /></dt>
+          <dd>{{ birthday }}</dd>
+        </div>
+      }
+      @if (personal().length > 0) {
+        <div>
+          <dt><dl-icon name="contacts" [size]="16" label="Persönlich" /></dt>
+          <dd>
+            @for (entry of personal(); track entry.label) {
+              <span><span class="muted">{{ entry.label }}:</span> {{ entry.value }}</span>
+            }
+          </dd>
+        </div>
+      }
+      @if (contact().categories.length > 0) {
+        <div>
+          <dt><dl-icon name="tag" [size]="16" label="Kategorien" /></dt>
+          <dd>
+            <ul class="chips">
+              @for (category of contact().categories; track category) {
+                <li>{{ category }}</li>
+              }
+            </ul>
+          </dd>
+        </div>
+      }
+      @if (folderName(); as folderName) {
+        <div>
+          <dt><dl-icon name="folder" [size]="16" label="Ordner" /></dt>
+          <dd>{{ folderName }}</dd>
+        </div>
+      }
+    </dl>
 
-@if (contact().personalNotes; as notes) {
-  <section aria-labelledby="contact-notes">
-    <h3 id="contact-notes">Notizen</h3>
-    <p class="notes">{{ notes }}</p>
-  </section>
-}
+    @if (contact().personalNotes; as notes) {
+      <section aria-labelledby="contact-notes">
+        <h3 id="contact-notes">Notizen</h3>
+        <p class="notes">{{ notes }}</p>
+      </section>
+    }
+  </div>
+  <ng-content />
+</div>
