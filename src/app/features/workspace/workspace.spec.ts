@@ -109,6 +109,25 @@ describe("Workspace", () => {
     expect(await screen.findByRole("dialog", { name: "Tastenkürzel" })).toBeTruthy();
   });
 
+  it("zeigt in der neuen Oberfläche Tag und Woche als Zeitspur, den Monat wie bisher", async () => {
+    commands
+      .returns("settings", settingsState({ general: { layout: "lane" } }))
+      .returns("calendar_changes", []);
+    const { container } = await render(Workspace, {
+      deferBlockBehavior: DeferBlockBehavior.Playthrough,
+    });
+    await TestBed.inject(SettingsStore).load();
+    screen.getByRole("button", { name: "Kalender" }).click();
+
+    (await screen.findByRole("button", { name: "Monat" })).click();
+    await vi.waitFor(() => expect(container.querySelector("full-calendar")).toBeTruthy());
+    expect(container.querySelector("app-lane-calendar")).toBeNull();
+
+    screen.getByRole("button", { name: "Tag" }).click();
+    expect(await screen.findByRole("heading", { name: "Heute" })).toBeTruthy();
+    expect(container.querySelector("full-calendar")).toBeNull();
+  });
+
   describe("Tastenkürzel", () => {
     async function press(key: string, init: KeyboardEventInit = {}) {
       document.body.dispatchEvent(

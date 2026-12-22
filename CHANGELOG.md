@@ -9,6 +9,9 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 - Vorschau der neuen Oberfläche „Zeitspur“, einschaltbar unter Einstellungen →
   Allgemein: Kopfzeile mit Datum und Bereichen, neue Farben und Schrift
+- Zeitspur im Kalender der neuen Oberfläche: Der Tag liegt waagerecht über die
+  ganze Breite, die Woche stapelt sieben Spuren; mit Jetzt-Linie, ganztägigen
+  und gleichzeitigen Terminen, Anlegen durch Aufziehen
 - Tastenkürzel nach Outlook im Web (mit Strg-Varianten aus Outlook für
   Windows) für Mail, Kalender, Kontakte und den Wechsel der Bereiche;
   Übersicht mit `?` oder über das Tastatur-Symbol in der Leiste

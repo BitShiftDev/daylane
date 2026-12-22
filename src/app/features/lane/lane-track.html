@@ -1,0 +1,82 @@
+@if (allDay().length > 0) {
+  <div class="all-day" role="group" aria-label="Ganztägig">
+    @for (item of allDay(); track item.id) {
+      <button
+        type="button"
+        class="{{ item.state }}"
+        [style.--fill]="item.fill"
+        [style.--on-fill]="item.text"
+        [title]="item.label"
+        [attr.aria-label]="item.label"
+        [attr.aria-current]="selectedId() === item.id ? 'true' : null"
+        [attr.data-event-id]="item.id"
+        (click)="eventPicked.emit(item.id)"
+      >
+        {{ item.title }}
+      </button>
+    }
+  </div>
+}
+<div
+  class="track"
+  [class.creatable]="canCreate()"
+  [style.--rows]="day().rows"
+  [style.--hours]="hours().length"
+  (pointerdown)="startDrag($event)"
+  (pointermove)="moveDrag($event)"
+  (pointerup)="endDrag($event)"
+  (pointercancel)="cancelDrag()"
+>
+  <div class="sky" aria-hidden="true">
+    @for (item of hours(); track item.hour) {
+      <span [style.--sky]="item.color">
+        @if (!compact()) {
+          <b>{{ item.hour }}</b>
+        }
+      </span>
+    }
+  </div>
+  <div class="past" [style.width.%]="elapsed()"></div>
+  <div class="events">
+    @for (block of blocks(); track block.id) {
+      <button
+        type="button"
+        class="block {{ block.state }}"
+        [class.beside]="block.beside"
+        [class.stacked]="block.rows > 1"
+        [class.from-before]="block.continuesBefore"
+        [class.to-after]="block.continuesAfter"
+        [style.left.%]="block.left"
+        [style.width]="'calc(' + block.width + '% - 3px)'"
+        [style.top.%]="block.top"
+        [style.height]="'calc(' + block.height + '% - 3px)'"
+        [style.--fill]="block.fill"
+        [style.--on-fill]="block.text"
+        [title]="block.label"
+        [attr.aria-label]="block.label"
+        [attr.aria-current]="selectedId() === block.id ? 'true' : null"
+        [attr.data-event-id]="block.id"
+        (click)="eventPicked.emit(block.id)"
+      >
+        <span class="text">
+          <b>{{ block.title }}</b>
+          @if (!compact()) {
+            <small>{{ clockLabel(block.start) }}</small>
+          }
+        </span>
+      </button>
+    }
+    @if (ghost(); as ghost) {
+      <div class="ghost" [style.left.%]="ghost.left" [style.width.%]="ghost.width">
+        <span>{{ ghost.label }}</span>
+      </div>
+    }
+  </div>
+  @if (nowAt(); as at) {
+    <div class="now" [style.left.%]="at">
+      @if (!compact()) {
+        <b>{{ clockLabel(now()!) }}</b>
+      }
+    </div>
+  }
+</div>

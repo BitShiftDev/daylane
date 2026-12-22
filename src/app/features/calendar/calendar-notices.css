@@ -1,0 +1,28 @@
+:host {
+  display: block;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.6rem 0.9rem 0;
+  padding: 0.5rem 0.7rem;
+  border-radius: 6px;
+}
+
+.notice p {
+  flex: 1;
+  margin: 0;
+}
+
+.notice.error {
+  background: var(--error-bg);
+  color: var(--error-fg);
+}
+
+.notice.info {
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.9rem;
+}
