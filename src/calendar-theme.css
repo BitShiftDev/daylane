@@ -65,20 +65,20 @@
 /* Abgesagt (vom Organisator) oder selbst abgelehnt. */
 .dl-cancelled,
 .dl-declined {
-  opacity: 0.6;
+  --fc-event-contrast-color: var(--muted) !important;
+  --fc-event-color: color-mix(in srgb, var(--muted) 8%, var(--bg)) !important;
 }
 
 .dl-cancelled {
   text-decoration: line-through;
 }
 
-/* Als „frei“ eingetragen: blasser. */
-.dl-free {
-  opacity: 0.75;
+/* Als „frei“ eingetragen: blasser Grund, die Schrift bleibt lesbar. */
+.dl-free:not(.dl-pending, .dl-cancelled, .dl-declined) {
+  --fc-event-color: color-mix(in srgb, var(--fc-event-contrast-color) 7%, var(--bg)) !important;
 }
 
 /* Eigene Änderung wartet noch auf den Anbieter. */
 .dl-saving {
   font-style: italic;
-  opacity: 0.8;
 }

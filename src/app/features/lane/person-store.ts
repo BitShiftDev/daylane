@@ -4,7 +4,6 @@ import { Clock } from "../../shared/clock";
 import { SessionStore } from "../account/session-store";
 import { CalendarStore } from "../calendar/calendar-store";
 import { UNNAMED_CONTACT } from "../contacts/contact-format";
-import { ContactsApi } from "../contacts/contacts-api";
 import { ContactsStore } from "../contacts/contacts-store";
 import { MailStore, resourceError } from "../mail/mail-store";
 import type { Area } from "../workspace/workspace-store";
@@ -13,8 +12,6 @@ import { PeopleApi, PersonHistory } from "./people-api";
 import { personSections } from "./person-sections";
 import { PlanStore } from "./plan-store";
 
-/** So viele Kontakte prüft die Suche nach einer Adresse höchstens genauer. */
-const CONTACT_CANDIDATES = 5;
 /** So viele Einträge zeigt „Bisher“ zuerst und mit jedem „Weitere anzeigen“ mehr. */
 export const PAST_STEP = 15;
 
@@ -30,7 +27,6 @@ interface Person {
 @Service()
 export class PersonStore {
   private readonly api = inject(PeopleApi);
-  private readonly contactsApi = inject(ContactsApi);
   private readonly contacts = inject(ContactsStore);
   private readonly calendar = inject(CalendarStore);
   private readonly mail = inject(MailStore);
@@ -133,7 +129,8 @@ export class PersonStore {
     this.contacts.select(null);
     this.person.set(person);
     this.origin = origin;
-    const id = await this.findContact(address);
+    // Ohne Kontakt zeigt die Seite Name und Adresse aus der Mail.
+    const id = await this.contacts.findByAddress(address);
     if (id && this.person() === person && !this.contacts.editor()) {
       this.contacts.select(id);
     }
@@ -157,27 +154,5 @@ export class PersonStore {
   /** Öffnet das Formular, um aus der Person einen Kontakt zu machen. */
   startCreate(): void {
     this.contacts.startCreate(this.person() ?? undefined);
-  }
-
-  private async findContact(address: string): Promise<string | null> {
-    const wanted = address.toLowerCase();
-    try {
-      const found = await this.contactsApi.contacts(null, address);
-      const exact = found.find((c) => c.email?.toLowerCase() === wanted);
-      if (exact) {
-        return exact.id;
-      }
-      // Die Liste nennt nur die erste Adresse; die Person kann über eine weitere schreiben.
-      const details = await Promise.all(
-        found.slice(0, CONTACT_CANDIDATES).map((c) => this.contactsApi.contactDetail(c.id)),
-      );
-      const match = details.find((d) =>
-        d.emailAddresses.some((e) => e.address?.toLowerCase() === wanted),
-      );
-      return match?.id ?? null;
-    } catch {
-      // Ohne Kontakt zeigt die Seite Name und Adresse aus der Mail.
-      return null;
-    }
   }
 }

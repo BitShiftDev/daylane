@@ -17,6 +17,7 @@ import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { SessionStore } from "../account/session-store";
+import { ClassicNavigator, onArrival } from "../classic/classic-navigator";
 import { MailDesk } from "../classic/mail-desk";
 import { PaneDivider } from "../classic/pane-divider";
 import { PaneFrame, paneSwitch } from "../classic/pane-frame";
@@ -87,6 +88,7 @@ export class MailShell implements OnInit {
   protected readonly actions = inject(MailActionsStore);
 
   protected readonly desk = inject(MailDesk);
+  private readonly navigator = inject(ClassicNavigator);
 
   protected readonly panes = inject(PaneStore);
   protected readonly frame = inject(PaneFrame, { self: true });
@@ -255,8 +257,25 @@ export class MailShell implements OnInit {
     // kehrt dann in die Liste zurück.
     rescueFocus(
       () => [this.store.selectedKey(), this.compose.open().length, this.desk.undoStep()],
-      () => this.focusList(),
+      () => {
+        // Was das Suchfeld öffnet, übernimmt den Fokus erst, wenn es da ist.
+        if (!this.navigator.arrival()) {
+          this.focusList();
+        }
+      },
     );
+    onArrival({
+      view: this.view,
+      // Eine gerade geöffnete Mail steht erst in der Liste, wenn die geladen ist.
+      ready: (at) =>
+        at === "list" || this.compose.open().length > 0 || this.store.selectedEntry() !== null,
+      // Ein Formular holt sich den Fokus selbst.
+      focus: (at) => {
+        if (at === "list" || this.compose.open().length === 0) {
+          this.focusList();
+        }
+      },
+    });
   }
 
   ngOnInit(): void {

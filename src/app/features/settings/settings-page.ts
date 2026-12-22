@@ -1,6 +1,7 @@
-import { Component, computed, inject, signal } from "@angular/core";
+import { Component, ElementRef, computed, inject, signal, viewChild } from "@angular/core";
 
 import { describeError } from "../../shared/command-error";
+import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { StepFocus } from "../../shared/step-focus";
 import { SessionStore } from "../account/session-store";
@@ -120,8 +121,41 @@ export class SettingsPage {
 
   protected readonly reminderValue = reminderValue;
 
+  private readonly title = viewChild<ElementRef<HTMLElement>>("title");
+  private readonly content = viewChild.required<ElementRef<HTMLElement>>("content");
+
+  /** Abschnitt, der gerade zu sehen ist; die Leiste hebt ihn hervor. */
+  protected readonly current = signal<string>(SECTIONS[0].id);
+  /** Aus der Leiste angesprungen: Der gilt, bis jemand selbst rollt, auch wenn er nicht bis nach oben kommt. */
+  protected readonly jumped = signal(false);
+
+  constructor() {
+    // Der Bereich davor ist mit dem Fokus verschwunden.
+    rescueFocus(
+      () => null,
+      () => this.title()?.nativeElement.focus(),
+      () => true,
+    );
+  }
+
   protected jumpTo(id: string): void {
-    document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "smooth" });
+    this.current.set(id);
+    this.jumped.set(true);
+    document.getElementById(`${id}-title`)?.focus({ preventScroll: true });
+    document.getElementById(id)?.scrollIntoView({ block: "start" });
+  }
+
+  protected followScroll(): void {
+    if (this.jumped()) {
+      return;
+    }
+    const content = this.content().nativeElement;
+    const atEnd = content.scrollTop + content.clientHeight >= content.scrollHeight - 2;
+    const line = content.getBoundingClientRect().top + content.clientHeight / 3;
+    const passed = SECTIONS.filter(
+      ({ id }) => (document.getElementById(id)?.getBoundingClientRect().top ?? Infinity) <= line,
+    );
+    this.current.set((atEnd ? SECTIONS.at(-1) : passed.at(-1))?.id ?? SECTIONS[0].id);
   }
 
   protected setStartArea(value: string): void {

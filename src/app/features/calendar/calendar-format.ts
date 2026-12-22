@@ -37,7 +37,7 @@ export function calendarColor(calendar: Pick<CalendarSummary, "color" | "hexColo
 export function eventColors(color: string): { color: string; contrastColor: string } {
   return {
     color: `color-mix(in srgb, ${color} 20%, var(--bg))`,
-    contrastColor: `color-mix(in srgb, ${color} 60%, var(--text))`,
+    contrastColor: `color-mix(in srgb, ${color} 50%, var(--text))`,
   };
 }
 

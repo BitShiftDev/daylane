@@ -51,4 +51,30 @@ describe("MiniMonth", () => {
     screen.getByRole("button", { name: "Freitag, 15. Januar 2027" }).click();
     expect(picked).toHaveBeenCalledWith(new Date(2027, 0, 15));
   });
+
+  it("ist mit Tab ein einziger Halt, die Pfeiltasten gehen von Tag zu Tag", async () => {
+    const { fixture } = await render(MiniMonth, {
+      inputs: { anchor: new Date(2026, 11, 9), today: new Date(2026, 11, 30) },
+    });
+    const stops = () =>
+      screen
+        .getAllByRole("button", { name: /202\d$/ })
+        .filter((b) => b.tabIndex === 0)
+        .map((b) => b.getAttribute("aria-label"));
+    expect(stops()).toEqual(["Mittwoch, 30. Dezember 2026"]);
+
+    screen.getByRole("button", { name: "Mittwoch, 30. Dezember 2026" }).focus();
+    for (const [key, label] of [
+      ["ArrowLeft", "Dienstag, 29. Dezember 2026"],
+      ["ArrowDown", "Dienstag, 5. Januar 2027"],
+      ["PageUp", "Samstag, 5. Dezember 2026"],
+    ]) {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+      );
+      await fixture.whenStable();
+      expect(document.activeElement?.getAttribute("aria-label")).toBe(label);
+      expect(stops()).toEqual([label]);
+    }
+  });
 });

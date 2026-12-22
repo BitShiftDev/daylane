@@ -5,10 +5,6 @@
   min-height: 0;
 }
 
-.muted {
-  color: var(--muted);
-}
-
 /* ---------- Seitenleiste ---------- */
 
 .sidebar {
@@ -21,6 +17,7 @@
 }
 
 .brand {
+  align-self: flex-start;
   margin: 0 0.4rem;
   font-weight: 700;
   font-size: 1.1rem;
@@ -41,8 +38,19 @@ nav ul {
 }
 
 .section-link:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.section-link[aria-current] {
   background: var(--selected-bg);
   color: var(--selected-fg);
+  font-weight: 600;
+}
+
+:is(h1, h2):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 /* ---------- Inhalt ---------- */
@@ -54,6 +62,7 @@ nav ul {
   min-height: 0;
   padding: 1.25rem 1.75rem 3rem;
   overflow-y: auto;
+  scroll-behavior: smooth;
   margin: 8px 8px 8px 0;
   border-radius: 14px;
   background: var(--bg);
@@ -68,81 +77,140 @@ section {
 }
 
 h2 {
-  margin: 0 0 0.2rem;
-  padding-bottom: 0.35rem;
-  font-size: 1.1rem;
-  border-bottom: 1px solid var(--line);
+  align-self: flex-start;
+  margin: 0;
+  font-size: 1.15rem;
 }
 
-.fields {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 18rem);
+.card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.row {
+  display: flex;
   align-items: center;
-  gap: 0.55rem 1rem;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+  min-height: 3.4rem;
+  padding: 0.6rem 1rem;
 }
 
-.fields > label {
-  color: var(--muted);
+.card > * + * {
+  border-top: 1px solid var(--line);
+}
+
+.row.stacked {
+  flex-direction: column;
+  align-items: stretch;
+  padding-block: 0.8rem;
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.row > :is(select, button, input) {
+  flex: none;
 }
 
 select {
   font: inherit;
-  min-width: 0;
+  width: 16rem;
   padding: 0.35rem 0.55rem;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--bg);
   color: inherit;
 }
 
-select:focus-visible,
-input:focus-visible {
+:is(select, input, summary):focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
-.check {
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
-}
-
-.check input {
-  width: 1rem;
-  height: 1rem;
+/* Schalter: wirkt sofort, deshalb kein Kästchen. */
+[role="switch"] {
+  position: relative;
+  width: 2.5rem;
+  height: 1.45rem;
   margin: 0;
-  accent-color: var(--accent);
+  border: 1px solid var(--muted);
+  border-radius: 1rem;
+  appearance: none;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+[role="switch"]::before {
+  position: absolute;
+  top: 50%;
+  left: 0.2rem;
+  width: 0.95rem;
+  height: 0.95rem;
+  border-radius: 50%;
+  background: var(--muted);
+  content: "";
+  translate: 0 -50%;
+}
+
+[role="switch"]:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+[role="switch"]:checked::before {
+  left: calc(100% - 1.15rem);
+  background: var(--accent-fg);
 }
 
 .hint {
   margin: 0;
+  color: var(--muted);
   font-size: 0.92em;
   line-height: 1.45;
 }
 
-.account {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.who {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.account button {
+.sign-out {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
 }
 
+summary {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.75rem 1rem;
+  border-radius: 11px;
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary:hover {
+  color: var(--text);
+}
+
+details[open] summary dl-icon {
+  rotate: 90deg;
+}
+
+details .hint {
+  padding: 0.8rem 1rem 1rem;
+}
+
 .step {
-  padding: 0.75rem 0.9rem;
-  border: 1px solid var(--error-fg);
-  border-radius: 8px;
+  padding: 0.9rem 1rem;
   background: var(--error-bg);
 }
 
@@ -169,7 +237,8 @@ button.danger {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   gap: 0.35rem 1rem;
-  margin: 0.4rem 0 0;
+  margin: 0;
+  padding: 0 1rem;
 }
 
 .facts dt {
@@ -179,6 +248,10 @@ button.danger {
 .facts dd {
   margin: 0;
   min-width: 0;
+}
+
+code {
+  font-size: 0.87em;
 }
 
 .path {
@@ -203,6 +276,12 @@ button.danger {
 .error {
   background: var(--error-bg);
   color: var(--error-fg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content {
+    scroll-behavior: auto;
+  }
 }
 
 /* ---------- Zeitspur: ohne Leiste, Maße wie auf den anderen Seiten ---------- */
@@ -244,9 +323,5 @@ button.danger {
 
   .content button {
     font-weight: 600;
-  }
-
-  code {
-    font-size: 0.87em;
   }
 }

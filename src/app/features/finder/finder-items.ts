@@ -8,6 +8,8 @@ export interface FinderItem {
   detail?: string;
   /** Weitere Wörter, unter denen der Eintrag zu finden ist. */
   also?: string;
+  /** Führt nirgendwohin; der Fokus gehört danach wieder dorthin, wo er war. */
+  stays?: boolean;
   run: () => void;
 }
 
