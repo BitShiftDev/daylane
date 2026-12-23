@@ -105,7 +105,7 @@
             type="button"
             class="quiet date"
             title="Diesen Tag öffnen"
-            [attr.aria-label]="day.label + ', öffnen'"
+            [attr.aria-label]="day.openLabel"
             (click)="openDay(day.layout.date)"
           >
             <b>{{ day.weekday }}</b> {{ day.layout.date.getDate() }}.

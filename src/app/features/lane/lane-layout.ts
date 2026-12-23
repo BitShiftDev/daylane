@@ -14,7 +14,7 @@ export const STEP_MINUTES = 15;
 /** Bis zu dieser Dauer steht der Titel neben dem Block, wenn dort frei ist. */
 const SHORT_MINUTES = 30;
 /** So viel freie Zeit braucht ein Titel neben dem Block. */
-const BESIDE_MINUTES = 75;
+export const BESIDE_MINUTES = 75;
 /** Ende des gezeigten Tags, wenn nichts später liegt. */
 const EVENING_HOUR = 19;
 

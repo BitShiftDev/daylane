@@ -113,6 +113,33 @@ describe("LaneCalendar", () => {
     expect(screen.queryByRole("button", { name: "Heute" })).toBeNull();
   });
 
+  it("nennt bei Terminen über Mitternacht erst die sichtbare Uhrzeit, dann den Zeitraum", async () => {
+    commands.returns("calendar_events", {
+      events: [...EVENTS, event({ id: "evt-4", subject: "Wartung", start: local(22, 22), end: local(23, 2) })],
+      syncedFrom: "2026-09-01T00:00:00Z",
+      syncedUntil: "2028-01-01T00:00:00Z",
+    });
+    await open();
+    expect(screen.getByRole("button", { name: /^Wartung, 22:00, Di\., 22\. Dez\./ })).toBeTruthy();
+  });
+
+  it("hinterlegt einen Titel neben dem Block nur, wenn die Jetzt-Linie ihn kreuzen kann", async () => {
+    commands.returns("calendar_events", {
+      events: [
+        ...EVENTS,
+        event({ id: "evt-5", subject: "Kurz", start: local(22, 9), end: new Date(2026, 11, 22, 9, 15).toISOString() }),
+        event({ id: "evt-6", subject: "Später", start: local(22, 14), end: new Date(2026, 11, 22, 14, 15).toISOString() }),
+      ],
+      syncedFrom: "2026-09-01T00:00:00Z",
+      syncedUntil: "2028-01-01T00:00:00Z",
+    });
+    await open();
+    const crossed = (name: RegExp) =>
+      screen.getByRole("button", { name }).classList.contains("under-now");
+    expect(crossed(/^Kurz/)).toBe(true);
+    expect(crossed(/^Später/)).toBe(false);
+  });
+
   it("blättert, lädt den neuen Zeitraum und kehrt zu heute zurück", async () => {
     const { container, fixture } = await open();
     fireEvent.click(screen.getByRole("button", { name: "Weiter" }));
@@ -138,7 +165,9 @@ describe("LaneCalendar", () => {
     expect(within(wednesday).getByRole("button", { name: /^Review/ })).toBeTruthy();
     expect(container.querySelectorAll(".now")).toHaveLength(1);
 
-    fireEvent.click(within(wednesday).getByRole("button", { name: /öffnen/ }));
+    fireEvent.click(
+      within(wednesday).getByRole("button", { name: "Mi 23. Dezember 2026, öffnen" }),
+    );
     await fixture.whenStable();
     expect(title().textContent).toBe("Morgen");
     expect(commands.savedSettings()?.calendar.view).toBe("timeGridDay");

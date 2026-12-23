@@ -27,7 +27,7 @@ export interface ComposeDraft {
   attachments: AttachmentItem[];
   /** Am Entwurf beim Anbieter hängen Dateien, die nur dort liegen. */
   hasRemoteAttachments: boolean;
-  /** Dieser Stand ließ sich nicht speichern; das Formular versucht es gleich erneut. */
+  /** Enthält Eingaben, die noch nicht gespeichert sind; das Formular holt das nach. */
   unsaved?: boolean;
 }
 
@@ -105,6 +105,11 @@ export function newDraft(): ComposeDraft {
     attachments: [],
     hasRemoteAttachments: false,
   };
+}
+
+/** Derselbe Entwurf in einem frischen Formular, nach „Rückgängig“. */
+export function reopenedDraft(draft: ComposeDraft): ComposeDraft {
+  return { ...draft, id: nextId++, unsaved: true };
 }
 
 /** Ein gespeicherter Entwurf zum Weiterbearbeiten. */

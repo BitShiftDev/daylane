@@ -83,6 +83,8 @@ dadurch auch auf die Kopie.
 
 Nicht automatisch gelöscht werden Anhänge, die der Benutzer selbst in den
 Download-Ordner gespeichert hat, sowie `config.json` und `settings.json`.
+Auch eine frühere Datenbank, die sich nicht öffnen ließ (`daylane-alt-…`), bleibt
+verschlüsselt liegen, bis der Benutzer sie löscht.
 
 ## Betroffenenrechte
 

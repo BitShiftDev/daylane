@@ -75,6 +75,7 @@ export class DemoBackend {
   private signedIn: boolean;
   private readonly offline: boolean;
   private readonly configured: boolean;
+  private readonly setAside: boolean;
   private readonly messages = [...DEMO_MESSAGES];
   private readonly outbox: (OutboxItem & { mail: OutgoingMail; attachments: number })[] = [];
   private readonly drafts = new Map<string, DemoDraft>();
@@ -92,7 +93,9 @@ export class DemoBackend {
   private readonly settings: DemoSettings;
 
   private constructor(variant: string | null) {
-    this.signedIn = variant !== "abgemeldet" && variant !== "ohne-client-id";
+    this.setAside = variant === "alte-datenbank";
+    this.signedIn =
+      variant !== "abgemeldet" && variant !== "ohne-client-id" && !this.setAside;
     this.configured = variant !== "ohne-client-id";
     this.offline = variant === "offline";
     this.calendar = new DemoCalendarBackend(this.offline, variant === "voller-tag");
@@ -359,6 +362,9 @@ export class DemoBackend {
       configured: this.configured,
       problem: this.configured ? null : "Keine Client-ID eingetragen (Demo)",
       configPath: "~/.config/io.github.BitShiftDev.daylane/config.json",
+      setAside: this.setAside
+        ? "~/.local/share/io.github.BitShiftDev.daylane/daylane-alt-20261223-091500.sqlite"
+        : null,
     };
   }
 

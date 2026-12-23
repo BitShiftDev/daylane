@@ -1,8 +1,9 @@
-import { Service, computed, inject, linkedSignal, signal } from "@angular/core";
+import { Service, computed, effect, inject, linkedSignal, signal, untracked } from "@angular/core";
 
 import { CommandError, toCommandError } from "../../shared/command-error";
 import { SessionStore } from "../account/session-store";
-import { ComposeDraft, draftFor, draftFromDetail, newDraft } from "./compose-draft";
+import type { UndoStep } from "../lane/mail-undo";
+import { ComposeDraft, draftFor, draftFromDetail, newDraft, reopenedDraft } from "./compose-draft";
 import {
   ComposeKind,
   DraftDetail,
@@ -12,6 +13,9 @@ import {
   Recipient,
 } from "./mail-api";
 import { formatRecipients } from "./recipients";
+
+/** Hier steht der verworfene Entwurf, bis er im Kern gelöscht ist, auch über einen Neustart hinweg. */
+const DISCARDED_KEY = "daylane.discardedDraft";
 
 /** Das offene Verfassen-Formular. Es ersetzt den Lesebereich, bis es gesendet oder verworfen ist. */
 @Service()
@@ -41,6 +45,42 @@ export class ComposeStore {
   });
   /** Mails, deren Formular schon weg ist, die sich aber nicht speichern ließen. */
   readonly stranded = this.strandedState.asReadonly();
+
+  private readonly discardedState = linkedSignal<unknown, ComposeDraft | null>({
+    source: () => this.session.account()?.id,
+    computation: () => null,
+  });
+  /**
+   * Zuletzt verworfene Mail, solange sie sich zurückholen lässt. Ihr
+   * gespeicherter Entwurf wird erst mit `finishDiscard` gelöscht.
+   */
+  readonly discarded = computed<UndoStep | null>(() => {
+    const draft = this.discardedState();
+    if (!draft) {
+      return null;
+    }
+    const subject = draft.subject.trim();
+    return {
+      text: subject ? `„${subject}“ verworfen` : "Mail verworfen",
+      key: "",
+      run: async () => {
+        this.restoreDiscarded();
+      },
+    };
+  });
+  /** Gespeicherter Entwurf, der schon als gelöscht gilt; die Entwurfsliste lässt ihn weg. */
+  readonly discardedId = computed(() => this.discardedState()?.outboxId ?? null);
+
+  constructor() {
+    // Beim letzten Mal beendet, solange „Rückgängig“ noch dastand.
+    effect(() => {
+      const account = this.session.account();
+      const left = account ? localStorage.getItem(DISCARDED_KEY) : null;
+      if (left && left !== untracked(this.discardedId)) {
+        void this.deleteDraft(left);
+      }
+    });
+  }
 
   openNew(): void {
     this.openErrorState.set(null);
@@ -89,6 +129,37 @@ export class ComposeStore {
     this.draftsChangedState.update((n) => n + 1);
   }
 
+  /** Verwirft die Mail; bis zur nächsten Aktion holt `restoreDiscarded` sie zurück. */
+  discard(draft: ComposeDraft): void {
+    this.finishDiscard();
+    this.discardedState.set(draft);
+    if (draft.outboxId) {
+      localStorage.setItem(DISCARDED_KEY, draft.outboxId);
+      this.notifyDraftsChanged();
+    }
+  }
+
+  /** Öffnet die verworfene Mail wieder im Formular; `false`, wenn es keine gibt. */
+  restoreDiscarded(): boolean {
+    const draft = this.discardedState();
+    if (!draft) {
+      return false;
+    }
+    this.forgetDiscarded();
+    this.openErrorState.set(null);
+    this.draftState.set(reopenedDraft(draft));
+    return true;
+  }
+
+  /** Löscht die verworfene Mail endgültig. */
+  finishDiscard(): void {
+    const id = this.discardedId();
+    this.discardedState.set(null);
+    if (id) {
+      void this.deleteDraft(id);
+    }
+  }
+
   close(): void {
     this.draftState.set(null);
   }
@@ -118,10 +189,32 @@ export class ComposeStore {
     this.openErrorState.set(null);
   }
 
+  private forgetDiscarded(): void {
+    this.discardedState.set(null);
+    localStorage.removeItem(DISCARDED_KEY);
+    this.notifyDraftsChanged();
+  }
+
+  private async deleteDraft(id: string): Promise<void> {
+    if (localStorage.getItem(DISCARDED_KEY) === id) {
+      localStorage.removeItem(DISCARDED_KEY);
+    }
+    try {
+      await this.api.discardOutboxItem(id);
+    } catch {
+      // Der Entwurf bleibt dann liegen und steht wieder in der Liste.
+    }
+    this.notifyDraftsChanged();
+  }
+
   private async load(fetch: () => Promise<DraftDetail>): Promise<void> {
     this.openErrorState.set(null);
     try {
       const detail = await fetch();
+      if (detail.id === this.discardedId()) {
+        // Über die Suche doch wieder geöffnet: Dann gilt das Verwerfen nicht mehr.
+        this.forgetDiscarded();
+      }
       this.draftState.set(draftFromDetail(detail));
       // Ein übernommener Entwurf aus Outlook steht jetzt auch lokal.
       this.notifyDraftsChanged();

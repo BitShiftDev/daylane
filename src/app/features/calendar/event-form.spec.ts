@@ -118,6 +118,23 @@ describe("EventForm", () => {
     expect(TestBed.inject(CalendarStore).editor()).toBeNull();
   });
 
+  it("schlägt beim Eintippen von Teilnehmenden Adressen vor", async () => {
+    commands
+      .returns("suggest_recipients", [
+        { name: "Anna Berger", address: "anna.berger@example.org", source: "contact" },
+      ])
+      .returns("suggest_people", []);
+    await renderForm(CREATE);
+    const field = input("Teilnehmende");
+    field.focus();
+    field.value = "ann";
+    field.dispatchEvent(new Event("input"));
+
+    (await screen.findByRole("option", { name: /Anna Berger/ })).click();
+
+    await waitFor(() => expect(field.value).toContain("Anna Berger <anna.berger@example.org>"));
+  });
+
   it("sendet nichts, solange das Ende vor dem Beginn liegt", async () => {
     const { fixture } = await renderForm(CREATE);
     type(input("Uhrzeit Ende"), "08:00");

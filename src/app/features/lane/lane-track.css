@@ -199,6 +199,33 @@ button[aria-current] {
   color: var(--text);
 }
 
+/*
+ * Der Titel neben dem Block liegt über der Jetzt-Linie. Dafür darf der Block
+ * keine eigene Ebene bilden, auch nicht durch den Filter beim Überfahren.
+ */
+.block.beside,
+.block.beside:is(:focus-visible, [aria-current]) {
+  z-index: auto;
+}
+
+.block.beside:hover {
+  background: color-mix(in srgb, var(--fill) 88%, white);
+  filter: none;
+}
+
+.beside .text {
+  z-index: 4;
+}
+
+.under-now .text {
+  height: auto;
+  max-height: 100%;
+  margin-inline-start: 2px;
+  padding-inline: 0.4rem;
+  border-radius: 6px;
+  background: var(--bg);
+}
+
 .beside.stacked .text b {
   display: block;
   white-space: nowrap;

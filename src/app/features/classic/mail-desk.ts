@@ -29,8 +29,10 @@ export class MailDesk {
     source: () => this.session.account()?.id,
     computation: () => null,
   });
-  /** Letzte Aktion, solange sie sich zurücknehmen lässt. */
-  readonly undoStep = this.undoState.asReadonly();
+  /** Letzte Aktion, solange sie sich zurücknehmen lässt; auch eine verworfene Mail. */
+  readonly undoStep = computed<UndoStep | null>(
+    () => this.compose.discarded() ?? this.undoState(),
+  );
 
   private readonly nextKeyState = signal<string | null>(null);
   /** Nachbar der zuletzt weggeräumten Zeilen; dorthin kann der Fokus. */
@@ -110,6 +112,9 @@ export class MailDesk {
 
   /** Nimmt die letzte Aktion zurück; eine dabei offene Mail öffnet sich wieder. */
   async undo(): Promise<void> {
+    if (this.compose.restoreDiscarded()) {
+      return;
+    }
     const step = this.undoState();
     if (!step) {
       return;
@@ -126,6 +131,7 @@ export class MailDesk {
   }
 
   dismissUndo(): void {
+    this.compose.finishDiscard();
     this.undoState.set(null);
   }
 

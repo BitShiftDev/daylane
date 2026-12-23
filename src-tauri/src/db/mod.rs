@@ -5,7 +5,7 @@
 //! Änderung zweimal anzuwenden ergibt denselben Stand.
 
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions};
 use sqlx::{Row, SqliteConnection};
@@ -45,28 +45,38 @@ pub enum DbError {
     Migrate(#[from] sqlx::migrate::MigrateError),
 }
 
+/// Ergebnis von [`open`].
+#[derive(Debug)]
+pub struct Opened {
+    pub db: Db,
+    /// Hierhin kam die bisherige Datei, weil sie sich nicht öffnen ließ.
+    pub set_aside: Option<PathBuf>,
+}
+
 /// Öffnet die verschlüsselte Datenbankdatei, legt sie bei Bedarf an und
 /// führt Migrationen aus (siehe [`crypt`]).
 ///
 /// `key_is_new`: Der Schlüssel wurde gerade erst angelegt. Liegt dann schon
 /// eine verschlüsselte Datei da, gehört sie zu einem verlorenen Schlüssel.
 /// Ebenso, wenn die Datei sich mit dem Schlüssel nicht öffnen lässt. In
-/// beiden Fällen beginnt die App mit einer leeren Datenbank.
-pub async fn open(path: &Path, key: &DbKey, key_is_new: bool) -> Result<Db, DbError> {
+/// beiden Fällen legt die App die Datei beiseite und beginnt mit einer leeren.
+pub async fn open(path: &Path, key: &DbKey, key_is_new: bool) -> Result<Opened, DbError> {
+    let mut set_aside = None;
     if crypt::is_plaintext(path) {
         crypt::encrypt_plaintext(path, key).await?;
     } else if key_is_new && path.exists() {
         eprintln!("Daylane: Schlüssel der Datenbank fehlt, beginne mit leerer Datenbank");
-        crypt::remove_files(path).map_err(sqlx::Error::Io)?;
+        set_aside = Some(crypt::set_aside(path).map_err(sqlx::Error::Io)?);
     }
-    match open_encrypted(path, key).await {
+    let db = match open_encrypted(path, key).await {
         Err(DbError::Sqlx(e)) if is_not_a_database(&e) => {
             eprintln!("Daylane: Datenbank passt nicht zum Schlüssel, beginne mit leerer Datenbank");
-            crypt::remove_files(path).map_err(sqlx::Error::Io)?;
-            open_encrypted(path, key).await
+            set_aside = Some(crypt::set_aside(path).map_err(sqlx::Error::Io)?);
+            open_encrypted(path, key).await?
         }
-        result => result,
-    }
+        result => result?,
+    };
+    Ok(Opened { db, set_aside })
 }
 
 async fn open_encrypted(path: &Path, key: &DbKey) -> Result<Db, DbError> {

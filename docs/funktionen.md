@@ -21,6 +21,10 @@ Mails der Konversation aus den abgeglichenen Ordnern, ohne Gelöschte und Junk
 Verlauf, älteste Mail oben; aufgeklappt sind die neueste und die ungelesenen,
 ihre Texte werden erst beim Aufklappen geladen.
 
+Ein Ordner zeigt zuerst die neuesten 2000 Zeilen aus der lokalen Datenbank und
+lädt beim Scrollen je 2000 ältere dazu, in der Zeitspur mit „Weitere anzeigen“
+(`MailStore.loadMore`).
+
 ## Schreiben und Senden
 
 „Neue Mail“, „Antworten“, „Allen antworten“ und „Weiterleiten“ öffnen das
@@ -29,7 +33,7 @@ Formatierungen, Links nur mit `http`, `https` und `mailto`). Strg+Enter sendet.
 
 ### Adressvorschläge
 
-An, Cc und Bcc sind Comboboxen (`@angular/aria`): Zum Empfänger am Cursor
+An, Cc und Bcc sowie die Teilnehmenden im Terminformular sind Comboboxen (`@angular/aria`): Zum Empfänger am Cursor
 erscheinen nach 120 ms bis zu acht Vorschläge. Pfeiltasten wählen, Enter oder
 ein Klick setzt `Name <Adresse>, ` an die Stelle des Getippten, Escape
 schließt die Liste. Enter allein sendet nie. Adressen, die schon in der Zeile
@@ -65,8 +69,15 @@ als Entwurf gespeichert, ebenso beim Schließen (×) und wenn ein anderes
 Formular oder eine Mail das Formular verdrängt. Scheitert das Speichern beim
 Schließen, bleibt das Formular mit einer Meldung offen; eine verdrängte Mail
 bietet „Wieder öffnen“ an. Beim Wechsel des Bereichs bleibt eine angefangene
-Mail offen. „Verwerfen“ löscht den
-Entwurf, auch beim Anbieter. Ein Entwurf ist eine Mail in der Outbox mit
+Mail offen.
+
+„Verwerfen“ löscht den Entwurf, auch beim Anbieter, aber erst, wenn
+„Rückgängig“ verschwindet: mit der nächsten Mail-Aktion, dem Öffnen einer Mail,
+dem Schließen der Meldung oder dem nächsten Start (die ID merkt sich bis dahin
+der `localStorage`). „Rückgängig“ (Z) öffnet die Mail wieder samt Anhängen und
+allem noch nicht Gespeicherten.
+
+Ein Entwurf ist eine Mail in der Outbox mit
 Status `draft`: Der Abruf im Hintergrund legt ihn beim Anbieter als Entwurf ab
 und aktualisiert ihn nach jeder Änderung (`revision` gegen
 `uploaded_revision`), verschickt ihn aber erst nach „Senden“. Halb getippte

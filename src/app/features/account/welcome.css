@@ -77,6 +77,31 @@ h2 {
   box-shadow: 0 10px 24px -10px rgb(0 0 0 / 0.45);
 }
 
+.set-aside {
+  width: 100%;
+  max-width: 32rem;
+  margin-bottom: 2rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--selected-bg);
+  color: var(--selected-fg);
+  line-height: 1.5;
+}
+
+.set-aside h2 {
+  font-size: 1.1rem;
+  letter-spacing: normal;
+}
+
+.set-aside p {
+  margin: 0;
+}
+
+.set-aside .path {
+  color: var(--text);
+}
+
 .warning,
 .waiting {
   display: flex;

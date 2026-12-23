@@ -264,4 +264,24 @@ describe("Mail schreiben", () => {
     await waitFor(() => expect(compose.draft()?.outboxId).toBe("out-1"));
     expect(compose.draft()?.subject).toBe("Termin am Dienstag");
   });
+
+  it("holt eine verworfene Mail zurück, die sich nicht speichern ließ", async () => {
+    commands.fails("save_draft", { kind: "other", message: "Der Datenträger ist voll." });
+    const { fixture } = await renderShell();
+    const compose = TestBed.inject(ComposeStore);
+    compose.openNew();
+    await fixture.whenStable();
+    type(field("Betreff"), "Termin am Dienstag");
+    await fixture.whenStable();
+    screen.getByRole("button", { name: "Schließen und als Entwurf behalten" }).click();
+    await screen.findByText(/Der Datenträger ist voll/);
+
+    screen.getByRole("button", { name: "Verwerfen" }).click();
+    await waitFor(() => expect(compose.draft()).toBeNull());
+    expect(compose.stranded()).toEqual([]);
+    compose.restoreDiscarded();
+    await fixture.whenStable();
+
+    expect(field("Betreff").value).toBe("Termin am Dienstag");
+  });
 });

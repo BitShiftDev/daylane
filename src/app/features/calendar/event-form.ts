@@ -16,6 +16,7 @@ import { FormField, FormRoot, disabled, form, submit, validate } from "@angular/
 import { CommandError, describeError, toCommandError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
 import { MailEditor } from "../mail/mail-editor";
+import { RecipientField } from "../mail/recipient-field";
 import { parseRecipients } from "../mail/recipients";
 import { SettingsStore } from "../settings/settings-store";
 import { describeReminder } from "./calendar-format";
@@ -49,7 +50,7 @@ function recipientError(line: string) {
  */
 @Component({
   selector: "app-event-form",
-  imports: [FormField, FormRoot, Icon, MailEditor],
+  imports: [FormField, FormRoot, Icon, MailEditor, RecipientField],
   templateUrl: "./event-form.html",
   styleUrl: "./event-form.css",
 })
