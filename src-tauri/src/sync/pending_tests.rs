@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::db::PendingStatus;
-use crate::graph::scripted::{Fault, RemoteEvent, ScriptedProvider, Step};
+use crate::graph::scripted::{Fault, RemoteEvent, ScriptedProvider, Step, TEAMS_BLOCK};
 use crate::model::{
     Attendee, Calendar, EditScope, Event, EventFields, EventResponse, Recurrence, RecurrenceKind,
     SeriesTime, TimeWindow, ZonedTime,
@@ -574,7 +574,9 @@ async fn new_series_is_created_with_recurrence_and_without_local_master() {
     let recurrence = Recurrence {
         kind: RecurrenceKind::Weekly,
         interval: 1,
+        weekdays: Vec::new(),
         until: Some("2027-06-30".into()),
+        count: None,
     };
     queue_create(
         &db,
@@ -636,7 +638,9 @@ async fn dst_series(db: &Db) -> ScriptedProvider {
             recurrence: Some(Recurrence {
                 kind: RecurrenceKind::Weekly,
                 interval: 1,
+                weekdays: Vec::new(),
                 until: None,
+                count: None,
             }),
             ..RemoteEvent::default()
         },
@@ -865,4 +869,86 @@ async fn attendees_are_sent_with_their_kind() {
         .attendees
         .unwrap();
     assert_eq!(attendees[0].kind.as_deref(), Some("optional"));
+}
+
+// ---------- Teams-Besprechungen ----------
+
+#[tokio::test]
+async fn new_description_keeps_the_join_block_of_a_meeting() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    let new = EventFields {
+        body_html: Some("<p>Agenda</p>".into()),
+        is_online_meeting: Some(true),
+        ..fields("Abstimmung")
+    };
+    queue_create(&db, ACCOUNT, "op-1", CAL, new, None, local("Abstimmung"))
+        .await
+        .unwrap();
+    process_pending_ops(&db, &provider, ACCOUNT).await.unwrap();
+    let event = stored(&db, "evt-new-1").await.unwrap();
+    assert_eq!(event.is_online_meeting, Some(true));
+
+    // Lokal fehlt die Einwahl noch; der Kern holt sie vor dem Ändern.
+    queue_update(
+        &db,
+        ACCOUNT,
+        "op-2",
+        &event,
+        EditScope::Occurrence,
+        EventFields {
+            body_html: Some("<p>Neue Agenda</p>".into()),
+            ..EventFields::default()
+        },
+        None,
+        LocalChange {
+            change: Event::default(),
+            shift: None,
+        },
+    )
+    .await
+    .unwrap();
+    process_pending_ops(&db, &provider, ACCOUNT).await.unwrap();
+
+    let remote = provider.remote_event("evt-new-1").unwrap().fields;
+    assert_eq!(remote.is_online_meeting, Some(true));
+    assert_eq!(
+        remote.body_html,
+        Some(format!("<p>Neue Agenda</p>{TEAMS_BLOCK}"))
+    );
+}
+
+#[tokio::test]
+async fn turning_a_series_into_a_meeting_marks_all_occurrences() {
+    let db = setup().await;
+    let provider = dst_series(&db).await;
+    let event = stored(&db, "occ-0405").await.unwrap();
+    queue_update(
+        &db,
+        ACCOUNT,
+        "op-1",
+        &event,
+        EditScope::Series,
+        EventFields {
+            is_online_meeting: Some(true),
+            ..EventFields::default()
+        },
+        None,
+        LocalChange {
+            change: Event {
+                is_online_meeting: Some(true),
+                ..Event::default()
+            },
+            shift: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        stored(&db, "occ-0315").await.unwrap().is_online_meeting,
+        Some(true)
+    );
+    process_pending_ops(&db, &provider, ACCOUNT).await.unwrap();
+    let master = provider.remote_event("series-jour-fixe").unwrap().fields;
+    assert_eq!(master.is_online_meeting, Some(true));
 }

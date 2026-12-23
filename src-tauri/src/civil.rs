@@ -4,6 +4,21 @@
 //! Zeitzonen rechnet der Kern nicht um: Ortszeiten gehen samt Zone an den
 //! Anbieter, UTC-Zeiten für die lokale Kopie liefert die Oberfläche.
 
+use serde::{Deserialize, Serialize};
+
+/// Wochentag, geschrieben wie bei Graph (`monday` …), Montag zuerst.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Weekday {
+    Monday,
+    Tuesday,
+    Wednesday,
+    Thursday,
+    Friday,
+    Saturday,
+    Sunday,
+}
+
 /// Tage seit 1970-01-01 → (Jahr, Monat 1–12, Tag 1–31) im gregorianischen Kalender.
 /// Nach Howard Hinnant, „chrono-Compatible Low-Level Date Algorithms“.
 pub fn civil_from_days(days: i64) -> (i64, i64, i64) {
@@ -99,18 +114,18 @@ pub fn format_utc(seconds: i64) -> String {
     format!("{}Z", format_wall(seconds))
 }
 
-/// Wochentag eines Tags, wie Graph ihn schreibt (`monday` …).
-pub fn weekday(year: i64, month: i64, day: i64) -> &'static str {
-    const NAMES: [&str; 7] = [
-        "thursday",
-        "friday",
-        "saturday",
-        "sunday",
-        "monday",
-        "tuesday",
-        "wednesday",
+/// Wochentag eines Tags.
+pub fn weekday(year: i64, month: i64, day: i64) -> Weekday {
+    const DAYS: [Weekday; 7] = [
+        Weekday::Thursday,
+        Weekday::Friday,
+        Weekday::Saturday,
+        Weekday::Sunday,
+        Weekday::Monday,
+        Weekday::Tuesday,
+        Weekday::Wednesday,
     ];
-    NAMES[days_from_civil(year, month, day).rem_euclid(7) as usize]
+    DAYS[days_from_civil(year, month, day).rem_euclid(7) as usize]
 }
 
 #[cfg(test)]
@@ -164,8 +179,8 @@ mod tests {
 
     #[test]
     fn knows_weekdays() {
-        assert_eq!(weekday(1970, 1, 1), "thursday");
-        assert_eq!(weekday(2026, 12, 14), "monday");
-        assert_eq!(weekday(2027, 3, 28), "sunday");
+        assert_eq!(weekday(1970, 1, 1), Weekday::Thursday);
+        assert_eq!(weekday(2026, 12, 14), Weekday::Monday);
+        assert_eq!(weekday(2027, 3, 28), Weekday::Sunday);
     }
 }

@@ -17,6 +17,9 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 - Adressvorschläge bei den Teilnehmenden eines Termins, wie beim Schreiben von
   Mails
 - Ordner mit mehr als 2000 Mails laden ältere beim Scrollen nach
+- Termine als Teams-Besprechung anlegen oder nachträglich dazu machen
+- Feinere Serien: Abstand (etwa alle zwei Wochen), mehrere Wochentage und ein
+  Ende nach einer festen Anzahl von Terminen
 
 ### Geändert
 
@@ -65,6 +68,9 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 - Anhänge mit sehr langem Namen lassen sich speichern und behalten ihre Endung
 - Mails mit sehr vielen Anhängen zeigen alle
 - Abmelden wartet nicht mehr auf einen laufenden Abgleich
+- Eine geänderte Beschreibung lässt die Einwahl einer Online-Besprechung stehen
+- Terminformular in niedrigen Fenstern: Das Textfeld verdeckt „Speichern“ nicht
+  mehr
 
 ## [0.2.0] – 2026-12-22
 

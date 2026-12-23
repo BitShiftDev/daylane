@@ -4,6 +4,7 @@ pub mod commands;
 pub mod db;
 pub mod graph;
 pub mod inline;
+pub mod meeting;
 pub mod model;
 pub mod notify;
 pub mod rule_file;

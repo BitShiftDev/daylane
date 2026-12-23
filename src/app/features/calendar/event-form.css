@@ -38,7 +38,8 @@ header button {
   gap: 0.4rem 0.75rem;
 }
 
-.fields > label {
+.fields > label,
+.field-label {
   color: var(--muted);
 }
 
@@ -72,6 +73,58 @@ label.inline {
 
 .when input[type="time"] {
   flex: 0 1 6.5rem;
+}
+
+.when input.number {
+  flex: 0 0 4.5rem;
+}
+
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.25rem;
+}
+
+/* Kästchen als Knöpfe; das Kästchen selbst liegt unsichtbar darüber. */
+.days label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 2rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.days label:has(:checked) {
+  background: var(--selected-bg);
+  border-color: var(--accent);
+  color: var(--selected-fg);
+  font-weight: 600;
+}
+
+.days label:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.days input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.days input:disabled {
+  cursor: default;
+}
+
+.field-note {
+  grid-column: 2;
+  margin: 0;
+  font-size: 0.9em;
 }
 
 input,
@@ -115,9 +168,9 @@ input[aria-invalid="true"] {
   display: none;
 }
 
+/* Nie kleiner als sein Inhalt, sonst läge das Textfeld über „Speichern“. */
 app-mail-editor {
-  flex: 1;
-  min-height: 9rem;
+  flex: 1 0 15rem;
 }
 
 .muted {

@@ -63,6 +63,8 @@ Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
   ändern, löschen und beantworten; Änderungen stehen kurz als „Wird mit
   Microsoft abgeglichen …“ da. Einen Termin mit `abgelehnt` im Titel lehnt
   die Demo beim ersten Versuch ab; mit `?demo=offline` warten Änderungen.
+  Neue Serien zeigt die Demo mit höchstens 60 Terminen; eine neue
+  Teams-Besprechung bekommt nach dem Abgleich einen erfundenen Link.
   In der klassischen Oberfläche lassen sie sich auch ziehen: „Wochenrückblick“
   sofort, „Sprint-Planung“ (Eingeladene) und „Stand-up“ (Serie) mit Rückfrage.
 - Die Kontakte (in der Zeitspur „Personen“) liegen im Standardordner

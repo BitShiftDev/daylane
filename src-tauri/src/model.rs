@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::civil::Weekday;
+
 /// Angemeldetes Konto beim Anbieter.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -262,6 +264,8 @@ pub struct Calendar {
     pub hex_color: Option<String>,
     pub is_default: bool,
     pub can_edit: Option<bool>,
+    /// Teams-Besprechungen lassen sich darin anlegen; `None`, solange unbekannt.
+    pub teams_meetings: Option<bool>,
     pub owner: Option<Recipient>,
 }
 
@@ -317,6 +321,13 @@ pub struct Event {
     pub has_attachments: Option<bool>,
 }
 
+/// Beschreibung eines Termins, wie sie gerade beim Anbieter steht.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EventBody {
+    pub is_online_meeting: bool,
+    pub body: Option<MessageBody>,
+}
+
 /// Zeitraum, für den Termine abgeglichen werden: `[start, end)` in UTC im
 /// Format `YYYY-MM-DDTHH:MM:SSZ`. Ein Delta-Link gilt nur für den Zeitraum,
 /// mit dem der Abgleich begann.
@@ -347,7 +358,7 @@ pub struct ZonedTime {
 }
 
 /// Wiederholung eines neuen Termins, ausgehend von seinem Beginn: täglich,
-/// wöchentlich am selben Wochentag, monatlich am selben Tag, jährlich am
+/// wöchentlich an festen Wochentagen, monatlich am selben Tag, jährlich am
 /// selben Datum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -364,8 +375,15 @@ pub struct Recurrence {
     pub kind: RecurrenceKind,
     /// Jeder wievielte Tag, jede wievielte Woche usw.; mindestens 1.
     pub interval: u32,
-    /// Letzter möglicher Tag `YYYY-MM-DD`; ohne endet die Serie nicht.
+    /// Wochentage einer wöchentlichen Serie, samt dem des Beginns; leer heißt
+    /// nur dieser.
+    #[serde(default)]
+    pub weekdays: Vec<Weekday>,
+    /// Letzter möglicher Tag `YYYY-MM-DD`.
     pub until: Option<String>,
+    /// Anzahl der Termine, statt `until`; ohne beides endet die Serie nicht.
+    #[serde(default)]
+    pub count: Option<u32>,
 }
 
 /// Felder eines Termins beim Anlegen oder Ändern. `None` heißt beim Ändern
@@ -387,6 +405,9 @@ pub struct EventFields {
     pub sensitivity: Option<String>,
     pub is_reminder_on: Option<bool>,
     pub reminder_minutes: Option<i64>,
+    /// `true` macht den Termin zur Teams-Besprechung; zurück geht es bei
+    /// Graph nicht.
+    pub is_online_meeting: Option<bool>,
 }
 
 impl EventFields {
@@ -412,7 +433,8 @@ impl EventFields {
             show_as,
             sensitivity,
             is_reminder_on,
-            reminder_minutes
+            reminder_minutes,
+            is_online_meeting
         );
     }
 }

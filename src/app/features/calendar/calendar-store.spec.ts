@@ -13,8 +13,8 @@ import {
 } from "./calendar-store";
 
 const CALENDARS: CalendarSummary[] = [
-  { id: "cal-default", name: "Kalender", color: "auto", hexColor: null, isDefault: true, canEdit: true },
-  { id: "cal-birthdays", name: "Geburtstage", color: "lightOrange", hexColor: "#e07a1f", isDefault: false, canEdit: false },
+  { id: "cal-default", name: "Kalender", color: "auto", hexColor: null, isDefault: true, canEdit: true, teamsMeetings: true },
+  { id: "cal-birthdays", name: "Geburtstage", color: "lightOrange", hexColor: "#e07a1f", isDefault: false, canEdit: false, teamsMeetings: false },
 ];
 
 function event(overrides: Partial<EventSummary> = {}): EventSummary {
@@ -74,6 +74,7 @@ describe("CalendarStore", () => {
         organizer: null,
         attendees: [],
         body: null,
+        ownHtml: null,
         joinUrl: null,
         categories: [],
         responseRequested: false,
@@ -257,6 +258,7 @@ describe("CalendarStore", () => {
       isPrivate: false,
       reminderMinutes: 15,
       recurrence: null,
+      isOnlineMeeting: false,
     };
 
     it("legt an, schließt das Formular und wählt den neuen Termin", async () => {

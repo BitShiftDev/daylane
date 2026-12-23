@@ -33,6 +33,7 @@ const DETAIL: EventDetail = {
     { name: "Raum Rhein", address: "raum.rhein@example.org", kind: "resource", response: "accepted" },
   ],
   body: { contentType: "text", content: "Agenda folgt." },
+  ownHtml: null,
   joinUrl: "https://teams.example.org/l/meetup/1",
   categories: [],
   responseRequested: true,
@@ -44,7 +45,7 @@ describe("EventDetailPanel", () => {
     await render(EventDetailPanel, {
       inputs: {
         event: event(),
-        calendar: { id: "cal-default", name: "Kalender", color: "auto", hexColor: null, isDefault: true, canEdit: true },
+        calendar: { id: "cal-default", name: "Kalender", color: "auto", hexColor: null, isDefault: true, canEdit: true, teamsMeetings: true },
         detail: DETAIL,
       },
     });

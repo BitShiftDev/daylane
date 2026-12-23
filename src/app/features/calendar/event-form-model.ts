@@ -1,10 +1,18 @@
 import type { MessageBody, Recipient } from "../mail/mail-api";
 import { formatRecipients, parseRecipients } from "../mail/recipients";
-import type { AttendeeInput, EventInput, Recurrence, ShowAs } from "./calendar-api";
+import { WEEKDAYS } from "./calendar-api";
+import type { AttendeeInput, EventInput, Recurrence, ShowAs, Weekday } from "./calendar-api";
 import type { EventEditor } from "./calendar-store";
 import { addDays, splitWall, toCoreUtc, toWall, wallToUtc } from "./calendar-time";
 
-/** Werte des Termin-Formulars, alles als Zeichenkette bzw. Schalter. */
+/** Ende einer Serie: nie, an einem Tag oder nach einer Zahl von Terminen. */
+export type RepeatEnd = "never" | "until" | "count";
+
+/** Größter Abstand und meiste Termine einer Serie, wie im Kern. */
+export const MAX_INTERVAL = 99;
+export const MAX_COUNT = 999;
+
+/** Werte des Termin-Formulars. */
 export interface EventFormModel {
   subject: string;
   calendarId: string;
@@ -25,8 +33,17 @@ export interface EventFormModel {
   /** Minuten vor Beginn oder `none`. */
   reminder: string;
   repeat: "none" | Recurrence["kind"];
-  /** Letzter Tag der Serie `YYYY-MM-DD` oder leer für „ohne Ende“. */
+  /** Jeder wievielte Tag, jede wievielte Woche usw.; `null` bei leerem Feld. */
+  repeatInterval: number | null;
+  /** Wochentage zusätzlich zu dem des ersten Termins, der immer dazugehört. */
+  repeatDays: Weekday[];
+  repeatEnd: RepeatEnd;
+  /** Letzter Tag der Serie `YYYY-MM-DD`, wenn sie an einem Tag endet. */
   repeatUntil: string;
+  /** Zahl der Termine, wenn die Serie danach endet; `null` bei leerem Feld. */
+  repeatCount: number | null;
+  /** Als Teams-Besprechung. */
+  online: boolean;
   /** HTML aus dem Editor. */
   body: string;
 }
@@ -65,7 +82,23 @@ export function reminderValue(minutes: number | null | undefined): string {
   return minutes === null || minutes === undefined ? "none" : String(minutes);
 }
 
-const WEEKDAYS = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
+/** Wochentage zur Auswahl, Montag zuerst. */
+export const WEEKDAY_OPTIONS: { value: Weekday; short: string; label: string }[] = [
+  { value: "monday", short: "Mo", label: "Montag" },
+  { value: "tuesday", short: "Di", label: "Dienstag" },
+  { value: "wednesday", short: "Mi", label: "Mittwoch" },
+  { value: "thursday", short: "Do", label: "Donnerstag" },
+  { value: "friday", short: "Fr", label: "Freitag" },
+  { value: "saturday", short: "Sa", label: "Samstag" },
+  { value: "sunday", short: "So", label: "Sonntag" },
+];
+
+export const REPEAT_END_OPTIONS: { value: RepeatEnd; label: string }[] = [
+  { value: "never", label: "Nie" },
+  { value: "until", label: "An einem Tag" },
+  { value: "count", label: "Nach einer Anzahl" },
+];
+
 const MONTHS = [
   "Januar", "Februar", "März", "April", "Mai", "Juni",
   "Juli", "August", "September", "Oktober", "November", "Dezember",
@@ -75,14 +108,61 @@ const MONTHS = [
 export function repeatOptions(startDate: string): { value: EventFormModel["repeat"]; label: string }[] {
   const [y, m, d] = startDate.split("-").map(Number);
   const valid = Boolean(y && m && d);
-  const weekday = valid ? WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] : "";
   return [
     { value: "none", label: "Keine" },
     { value: "daily", label: "Täglich" },
-    { value: "weekly", label: valid ? `Wöchentlich am ${weekday}` : "Wöchentlich" },
+    { value: "weekly", label: "Wöchentlich" },
     { value: "monthly", label: valid ? `Monatlich am ${d}.` : "Monatlich" },
     { value: "yearly", label: valid ? `Jährlich am ${d}. ${MONTHS[m - 1]}` : "Jährlich" },
   ];
+}
+
+/** Wochentag eines Datums `YYYY-MM-DD`; `null`, wenn es unvollständig ist. */
+export function weekdayOf(date: string): Weekday | null {
+  const day = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return Number.isNaN(day) ? null : WEEKDAYS[(day + 6) % 7];
+}
+
+/** Wochentage der Serie, samt dem des ersten Termins, Montag zuerst. */
+export function seriesDays(model: Pick<EventFormModel, "startDate" | "repeatDays">): Weekday[] {
+  const first = weekdayOf(model.startDate);
+  return WEEKDAYS.filter((day) => day === first || model.repeatDays.includes(day));
+}
+
+/** Einheiten des Abstands: „jeden Tag“, „alle 2 Tage“. */
+export const REPEAT_UNITS: Record<Recurrence["kind"], { every: string; plural: string }> = {
+  daily: { every: "Jeden Tag", plural: "Tage" },
+  weekly: { every: "Jede Woche", plural: "Wochen" },
+  monthly: { every: "Jeden Monat", plural: "Monate" },
+  yearly: { every: "Jedes Jahr", plural: "Jahre" },
+};
+
+/** Die Serie in Worten, etwa „Alle 2 Wochen am Montag und Mittwoch, 10 Termine“. */
+export function describeSeries(model: EventFormModel): string | null {
+  if (model.repeat === "none" || !model.repeatInterval) {
+    return null;
+  }
+  const unit = REPEAT_UNITS[model.repeat];
+  let text = model.repeatInterval === 1 ? unit.every : `Alle ${model.repeatInterval} ${unit.plural}`;
+  const [, month, day] = model.startDate.split("-").map(Number);
+  if (model.repeat === "weekly") {
+    const names = seriesDays(model).map((d) => WEEKDAY_OPTIONS.find((o) => o.value === d)!.label);
+    if (names.length > 0) {
+      const last = names.pop()!;
+      text += ` am ${names.length > 0 ? `${names.join(", ")} und ` : ""}${last}`;
+    }
+  } else if (day && model.repeat === "monthly") {
+    text += ` am ${day}.`;
+  } else if (day && month && model.repeat === "yearly") {
+    text += ` am ${day}. ${MONTHS[month - 1]}`;
+  }
+  if (model.repeatEnd === "count" && model.repeatCount) {
+    text += `, ${model.repeatCount} ${model.repeatCount === 1 ? "Termin" : "Termine"}`;
+  } else if (model.repeatEnd === "until" && model.repeatUntil) {
+    const [y, m, d] = model.repeatUntil.split("-").map(Number);
+    text += `, bis ${d}. ${MONTHS[m - 1]} ${y}`;
+  }
+  return text;
 }
 
 /** Text einer Beschreibung als HTML für den Editor. */
@@ -109,6 +189,16 @@ export function nextFullHour(now: Date = new Date()): Date {
   return next;
 }
 
+/** Vorgaben der Wiederholung: keine; die übrigen Werte gelten, sobald jemand eine wählt. */
+const NO_REPEAT = {
+  repeat: "none",
+  repeatInterval: 1,
+  repeatDays: [],
+  repeatEnd: "never",
+  repeatUntil: "",
+  repeatCount: 10,
+} satisfies Partial<EventFormModel>;
+
 /** Werte, mit denen das Formular beginnt. */
 export function initialModel(
   editor: EventEditor,
@@ -134,8 +224,8 @@ export function initialModel(
       showAs: editor.allDay ? "free" : "busy",
       isPrivate: false,
       reminder: reminderValue(editor.allDay ? reminders.allDayReminder : reminders.reminder),
-      repeat: "none",
-      repeatUntil: "",
+      ...NO_REPEAT,
+      online: false,
       body: "",
     };
   }
@@ -177,9 +267,9 @@ export function initialModel(
     showAs: event.showAs && event.showAs !== "unknown" ? event.showAs : "busy",
     isPrivate: event.isPrivate,
     reminder: reminderValue(reminder),
-    repeat: "none",
-    repeatUntil: "",
-    body: bodyToHtml(detail?.body ?? null),
+    ...NO_REPEAT,
+    online: event.isOnlineMeeting,
+    body: detail?.ownHtml ?? bodyToHtml(detail?.body ?? null),
   };
 }
 
@@ -249,7 +339,13 @@ export function toEventInput(
   const reminder = model.reminder === "none" ? null : Number(model.reminder);
   const recurrence: Recurrence | null =
     mode === "create" && model.repeat !== "none"
-      ? { kind: model.repeat, interval: 1, until: model.repeatUntil || null }
+      ? {
+          kind: model.repeat,
+          interval: model.repeatInterval ?? 1,
+          weekdays: model.repeat === "weekly" ? seriesDays(model) : [],
+          until: model.repeatEnd === "until" ? model.repeatUntil || null : null,
+          count: model.repeatEnd === "count" ? model.repeatCount : null,
+        }
       : null;
   let bodyHtml: string | null = model.body;
   if (mode === "edit" && model.body === initialBody) {
@@ -271,5 +367,6 @@ export function toEventInput(
     isPrivate: model.isPrivate,
     reminderMinutes: Number.isFinite(reminder) ? reminder : null,
     recurrence,
+    isOnlineMeeting: model.online,
   };
 }

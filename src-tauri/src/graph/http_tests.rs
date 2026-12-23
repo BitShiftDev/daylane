@@ -853,7 +853,7 @@ async fn syncs_calendars_and_events_in_utc() {
         .and(path("/v1.0/me/calendars"))
         .and(query_param(
             "$select",
-            "id,name,color,hexColor,isDefaultCalendar,canEdit,owner",
+            "id,name,color,hexColor,isDefaultCalendar,canEdit,allowedOnlineMeetingProviders,owner",
         ))
         .respond_with(fixture(&server, "calendars"))
         .expect(1)
@@ -1032,6 +1032,32 @@ async fn updates_event_and_reports_missing_one() {
             .unwrap()
             .is_none()
     );
+}
+
+#[tokio::test]
+async fn reads_the_current_description_of_an_event() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/events/evt-teams"))
+        .and(query_param("$select", "isOnlineMeeting,body"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "evt-teams",
+            "isOnlineMeeting": true,
+            "body": { "contentType": "html", "content": "<p>Agenda</p>" }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/events/gone"))
+        .respond_with(not_found())
+        .mount(&server)
+        .await;
+    let graph = client(&server, &["t"]);
+    let current = graph.event_body("evt-teams").await.unwrap().unwrap();
+    assert!(current.is_online_meeting);
+    assert_eq!(current.body.unwrap().content, "<p>Agenda</p>");
+    assert!(graph.event_body("gone").await.unwrap().is_none());
 }
 
 #[tokio::test]

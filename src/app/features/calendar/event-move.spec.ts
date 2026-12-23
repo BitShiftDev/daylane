@@ -27,6 +27,7 @@ const DETAIL: EventDetail = {
     { name: "Raum Rhein", address: "raum.rhein@example.org", kind: "resource", response: "accepted" },
   ],
   body: { contentType: "html", content: "<p>Agenda</p>" },
+  ownHtml: null,
   joinUrl: null,
   categories: [],
   responseRequested: true,
@@ -82,6 +83,7 @@ describe("moveInput", () => {
       isPrivate: false,
       reminderMinutes: 15,
       recurrence: null,
+      isOnlineMeeting: false,
     });
   });
 

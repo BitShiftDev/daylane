@@ -83,26 +83,115 @@
             <option [value]="option.value">{{ option.label }}</option>
           }
         </select>
-        @if (model().repeat !== "none") {
-          <label class="inline" for="event-repeat-until">bis</label>
-          <input
-            id="event-repeat-until"
-            type="date"
-            [formField]="f.repeatUntil"
-            [attr.aria-invalid]="f.repeatUntil().invalid()"
-            aria-describedby="event-until-error"
-          />
-        }
       </div>
-      <p id="event-until-error" class="field-error" [hidden]="!f.repeatUntil().invalid()">
-        @for (error of f.repeatUntil().errors(); track error.kind) {
-          {{ error.message }}
+
+      @if (repeats()) {
+        <label for="event-repeat-interval">Abstand</label>
+        <div class="when">
+          <span aria-hidden="true">alle</span>
+          <input
+            id="event-repeat-interval"
+            class="number"
+            type="number"
+            [formField]="f.repeatInterval"
+            [attr.aria-invalid]="f.repeatInterval().invalid()"
+            aria-describedby="event-repeat-unit event-interval-error"
+          />
+          <span id="event-repeat-unit">{{ repeatUnit() }}</span>
+        </div>
+        <p id="event-interval-error" class="field-error" [hidden]="!f.repeatInterval().invalid()">
+          @for (error of f.repeatInterval().errors(); track error.kind) {
+            {{ error.message }}
+          }
+        </p>
+
+        @if (model().repeat === "weekly") {
+          <span id="event-days-label" class="field-label">Wochentage</span>
+          <div class="days" role="group" aria-labelledby="event-days-label">
+            @for (day of weekdayOptions; track day.value) {
+              <label [title]="day.value === firstWeekday() ? 'Tag des ersten Termins' : day.label">
+                <input
+                  type="checkbox"
+                  [attr.aria-label]="day.label"
+                  [checked]="day.value === firstWeekday() || model().repeatDays.includes(day.value)"
+                  [disabled]="day.value === firstWeekday()"
+                  (change)="toggleDay(day.value, $any($event.target).checked)"
+                />
+                <span aria-hidden="true">{{ day.short }}</span>
+              </label>
+            }
+          </div>
         }
-      </p>
+
+        <label for="event-repeat-end">Serie endet</label>
+        <div class="when">
+          <select id="event-repeat-end" [formField]="f.repeatEnd">
+            @for (option of repeatEndOptions; track option.value) {
+              <option [value]="option.value">{{ option.label }}</option>
+            }
+          </select>
+          @if (model().repeatEnd === "until") {
+            <input
+              type="date"
+              aria-label="Letzter Tag der Serie"
+              [formField]="f.repeatUntil"
+              [attr.aria-invalid]="untilWrong()"
+              aria-describedby="event-end-error"
+            />
+          }
+          @if (model().repeatEnd === "count") {
+            <input
+              class="number"
+              type="number"
+              aria-label="Anzahl der Termine"
+              [formField]="f.repeatCount"
+              [attr.aria-invalid]="f.repeatCount().invalid()"
+              aria-describedby="event-end-error"
+            />
+          }
+        </div>
+        <p
+          id="event-end-error"
+          class="field-error"
+          [hidden]="!untilWrong() && !f.repeatCount().invalid()"
+        >
+          @for (error of f.repeatUntil().errors(); track error.kind) {
+            {{ error.message }}
+          }
+          @for (error of f.repeatCount().errors(); track error.kind) {
+            {{ error.message }}
+          }
+        </p>
+
+        @if (seriesText(); as text) {
+          <p class="muted field-note">{{ text }}</p>
+        }
+      }
     }
 
     <label for="event-location">Ort</label>
     <input id="event-location" type="text" [formField]="f.location" />
+
+    @if (teams(); as teams) {
+      <span></span>
+      <label class="check">
+        <input type="checkbox" [formField]="f.online" aria-describedby="event-online-note" />
+        Teams-Besprechung
+      </label>
+      @if (teams === "on") {
+        <p id="event-online-note" class="muted field-note">
+          Die Besprechung bleibt online. Abschalten geht nur in Outlook.
+        </p>
+      } @else if (teams === "series") {
+        <p id="event-online-note" class="muted field-note">
+          Das geht nur für die ganze Serie.
+        </p>
+      } @else if (model().online) {
+        <p id="event-online-note" class="muted field-note">
+          Der Link zum Beitreten kommt nach dem Speichern von Microsoft.
+        </p>
+      }
+    }
 
     <label for="event-required">Teilnehmende</label>
     <app-recipient-field
