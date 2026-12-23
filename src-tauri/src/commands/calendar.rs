@@ -8,13 +8,14 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::auth;
-use crate::civil::{parse_date, parse_utc, parse_wall};
+use crate::civil::{parse_date, parse_utc, parse_wall, weekday};
 use crate::db;
 use crate::graph::ProviderError;
 use crate::graph::http::is_time_zone_name;
+use crate::meeting;
 use crate::model::{
     Attendee, BodyType, Calendar, EditScope, Event, EventFields, EventResponse, MessageBody,
-    PendingChange, Recipient, Recurrence, SeriesTime, ZonedTime,
+    PendingChange, Recipient, Recurrence, RecurrenceKind, SeriesTime, ZonedTime,
 };
 use crate::sync::outbox::is_plausible_address;
 use crate::sync::pending::{self as pending, LocalChange};
@@ -130,6 +131,9 @@ pub struct CalendarSummary {
     hex_color: Option<String>,
     is_default: bool,
     can_edit: bool,
+    /// Teams-Besprechungen lassen sich darin anlegen; solange das nicht
+    /// bekannt ist, gilt es als möglich.
+    teams_meetings: bool,
 }
 
 impl From<Calendar> for CalendarSummary {
@@ -141,6 +145,7 @@ impl From<Calendar> for CalendarSummary {
             color: c.color,
             is_default: c.is_default,
             can_edit: c.can_edit.unwrap_or(false),
+            teams_meetings: c.teams_meetings.unwrap_or(true),
         }
     }
 }
@@ -184,6 +189,7 @@ pub struct EventSummary {
 
 impl EventSummary {
     pub(super) fn from_event(e: Event) -> Option<Self> {
+        let is_online_meeting = is_online(&e);
         let start = e.start?;
         let end = e.end.unwrap_or_else(|| start.clone());
         Some(Self {
@@ -198,7 +204,7 @@ impl EventSummary {
             response_status: e.response_status,
             is_cancelled: e.is_cancelled.unwrap_or(false),
             is_recurring: matches!(e.event_type.as_deref(), Some("occurrence" | "exception")),
-            is_online_meeting: e.is_online_meeting.unwrap_or(false) || e.join_url.is_some(),
+            is_online_meeting,
             is_organizer: e.is_organizer.unwrap_or(false),
             is_private: matches!(e.sensitivity.as_deref(), Some("private" | "confidential")),
             is_pending: false,
@@ -281,6 +287,9 @@ pub struct EventDetail {
     attendees: Vec<Attendee>,
     /// Text unverändert vom Anbieter; HTML ist nicht bereinigt.
     body: Option<MessageBody>,
+    /// HTML der Beschreibung ohne die Einwahl einer Online-Besprechung, zum
+    /// Bearbeiten; `None`, wenn keine darin steht.
+    own_html: Option<String>,
     join_url: Option<String>,
     categories: Vec<String>,
     response_requested: bool,
@@ -298,9 +307,11 @@ pub async fn event_detail(
     let event = db::get_event(&state.db, session.account_id(), &event_id)
         .await?
         .ok_or_else(|| CommandError::new(ErrorKind::NotFound, "Termin nicht gefunden"))?;
+    let own_html = own_html(&event);
     Ok(EventDetail {
         organizer: event.organizer,
         attendees: event.attendees.unwrap_or_default(),
+        own_html,
         body: event.body.filter(|b| !b.content.trim().is_empty()),
         join_url: event.join_url,
         categories: event.categories.unwrap_or_default(),
@@ -309,6 +320,19 @@ pub async fn event_detail(
             .reminder_minutes
             .filter(|_| event.is_reminder_on == Some(true)),
     })
+}
+
+/// Ein Termin, dem man online beitreten kann.
+fn is_online(event: &Event) -> bool {
+    event.is_online_meeting == Some(true) || event.join_url.is_some()
+}
+
+fn own_html(event: &Event) -> Option<String> {
+    let body = event
+        .body
+        .as_ref()
+        .filter(|b| b.content_type == BodyType::Html && is_online(event))?;
+    meeting::split(&body.content).map(|parts| parts.text)
 }
 
 // ---------- Termine schreiben ----------
@@ -348,6 +372,10 @@ pub struct EventInput {
     /// Nur beim Anlegen.
     #[serde(default)]
     recurrence: Option<Recurrence>,
+    /// Als Teams-Besprechung. Beim Ändern zählt nur das Einschalten; Graph
+    /// schaltet eine Besprechung nicht wieder ab.
+    #[serde(default)]
+    is_online_meeting: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -362,6 +390,8 @@ pub struct AttendeeInput {
 const SHOW_AS: &[&str] = &["free", "tentative", "busy", "oof", "workingElsewhere"];
 /// Längste Erinnerung, die Outlook anbietet: zwei Wochen.
 const MAX_REMINDER_MINUTES: i64 = 14 * 24 * 60;
+/// Meiste Termine einer Serie mit fester Anzahl, wie in Outlook.
+const MAX_SERIES_COUNT: u32 = 999;
 
 /// Geprüfte Zeiten eines Termins.
 struct Times {
@@ -448,6 +478,28 @@ impl EventInput {
             {
                 return Err(invalid("Die Serie endet vor ihrem ersten Termin."));
             }
+            if let Some(count) = recurrence.count {
+                if recurrence.until.is_some() {
+                    return Err(invalid(
+                        "Eine Serie endet an einem Tag oder nach einer Anzahl, nicht beides.",
+                    ));
+                }
+                if !(1..=MAX_SERIES_COUNT).contains(&count) {
+                    return Err(invalid("Eine Serie hat zwischen 1 und 999 Terminen."));
+                }
+            }
+            if !recurrence.weekdays.is_empty() {
+                if recurrence.kind != RecurrenceKind::Weekly {
+                    return Err(invalid("Wochentage gibt es nur bei wöchentlichen Serien."));
+                }
+                // Graph verlangt den ersten Termin am Beginn der Serie.
+                let first = parse_date(&self.start[..10]).map(|(y, m, d)| weekday(y, m, d));
+                if !first.is_some_and(|day| recurrence.weekdays.contains(&day)) {
+                    return Err(invalid(
+                        "Der Wochentag des ersten Termins gehört zur Serie.",
+                    ));
+                }
+            }
         }
         Ok(times)
     }
@@ -493,6 +545,15 @@ async fn editable_event(
     Ok((event, calendar))
 }
 
+fn check_teams(calendar: &Calendar) -> CommandResult<()> {
+    if calendar.teams_meetings == Some(false) {
+        return Err(invalid(
+            "In diesem Kalender lassen sich keine Teams-Besprechungen anlegen.",
+        ));
+    }
+    Ok(())
+}
+
 fn check_scope(event: &Event, scope: EditScope) -> CommandResult<()> {
     if scope == EditScope::Series && event.series_master_id.is_none() {
         return Err(invalid("Der Termin gehört zu keiner Serie."));
@@ -523,6 +584,9 @@ pub async fn create_event(
             "In diesem Kalender lassen sich keine Termine anlegen.",
         ));
     }
+    if event.is_online_meeting {
+        check_teams(calendar)?;
+    }
     let account = db::current_account(&state.db).await?;
     let attendees = event.attendees();
     let subject = event.subject.trim().to_owned();
@@ -540,6 +604,7 @@ pub async fn create_event(
         sensitivity: Some(event.sensitivity().into()),
         is_reminder_on: Some(event.reminder_minutes.is_some()),
         reminder_minutes: event.reminder_minutes,
+        is_online_meeting: event.is_online_meeting.then_some(true),
     };
     let local = Event {
         event_type: Some("singleInstance".into()),
@@ -564,6 +629,7 @@ pub async fn create_event(
         sensitivity: Some(event.sensitivity().into()),
         is_reminder_on: Some(event.reminder_minutes.is_some()),
         reminder_minutes: event.reminder_minutes,
+        is_online_meeting: Some(event.is_online_meeting),
         ..Event::default()
     };
     let op_id = auth::pkce::random_token();
@@ -635,6 +701,16 @@ fn changes(
             fields.reminder_minutes = Some(minutes);
             local.reminder_minutes = Some(minutes);
         }
+    }
+
+    if input.is_online_meeting && !is_online(stored) {
+        if scope == EditScope::Occurrence && stored.series_master_id.is_some() {
+            return Err(invalid(
+                "Eine Teams-Besprechung wird nur die ganze Serie, nicht ein einzelner Termin daraus.",
+            ));
+        }
+        fields.is_online_meeting = Some(true);
+        local.is_online_meeting = Some(true);
     }
 
     // Teilnehmende: Räume und Geräte bleiben, wie sie sind.
@@ -746,7 +822,7 @@ pub async fn update_event(
     let times = event.validate()?;
     let session = state.session().await?;
     let account_id = session.account_id();
-    let (stored, _) = editable_event(&state, account_id, &event_id).await?;
+    let (stored, calendar) = editable_event(&state, account_id, &event_id).await?;
     check_scope(&stored, scope)?;
     if stored.is_organizer == Some(false) {
         return Err(invalid(
@@ -754,6 +830,9 @@ pub async fn update_event(
         ));
     }
     let (fields, local, series_time) = changes(&stored, &event, times, scope)?;
+    if fields.is_online_meeting == Some(true) {
+        check_teams(&calendar)?;
+    }
     if fields.is_empty() && series_time.is_none() {
         return Ok(());
     }
@@ -1000,6 +1079,7 @@ pub(super) fn spawn_pending_changes(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::civil::Weekday;
 
     #[test]
     fn accepts_only_utc_times() {
@@ -1072,6 +1152,7 @@ mod tests {
             is_private: false,
             reminder_minutes: Some(15),
             recurrence: None,
+            is_online_meeting: false,
         }
     }
 
@@ -1118,6 +1199,16 @@ mod tests {
         }
     }
 
+    fn weekly() -> Recurrence {
+        Recurrence {
+            kind: RecurrenceKind::Weekly,
+            interval: 1,
+            weekdays: Vec::new(),
+            until: None,
+            count: None,
+        }
+    }
+
     fn jana(optional: bool) -> AttendeeInput {
         AttendeeInput {
             name: Some("Jana".into()),
@@ -1129,6 +1220,14 @@ mod tests {
     #[test]
     fn validates_times_zone_and_details() {
         assert!(input().validate().is_ok());
+        let mut series = input();
+        series.recurrence = Some(Recurrence {
+            interval: 2,
+            weekdays: vec![Weekday::Monday, Weekday::Thursday],
+            count: Some(10),
+            ..weekly()
+        });
+        assert!(series.validate().is_ok());
         let mut all_day = input();
         all_day.is_all_day = true;
         all_day.start = "2027-04-05T00:00:00".into();
@@ -1140,7 +1239,7 @@ mod tests {
         assert!(all_day.validate().is_err());
 
         type Edit = fn(&mut EventInput);
-        let cases: [(&str, Edit); 8] = [
+        let cases: [(&str, Edit); 12] = [
             ("Ende vor Beginn", |i| i.end = "2027-04-05T08:00:00".into()),
             ("UTC fehlt", |i| i.start_utc = "2027-04-05T07:00:00".into()),
             ("Zone", |i| i.time_zone = "Europe/Berlin\"".into()),
@@ -1155,16 +1254,40 @@ mod tests {
             ("Erinnerung", |i| i.reminder_minutes = Some(-5)),
             ("Abstand", |i| {
                 i.recurrence = Some(Recurrence {
-                    kind: crate::model::RecurrenceKind::Weekly,
                     interval: 0,
-                    until: None,
+                    ..weekly()
                 })
             }),
             ("Ende der Serie", |i| {
                 i.recurrence = Some(Recurrence {
-                    kind: crate::model::RecurrenceKind::Weekly,
-                    interval: 1,
                     until: Some("2027-04-04".into()),
+                    ..weekly()
+                })
+            }),
+            ("Anzahl", |i| {
+                i.recurrence = Some(Recurrence {
+                    count: Some(0),
+                    ..weekly()
+                })
+            }),
+            ("Ende und Anzahl", |i| {
+                i.recurrence = Some(Recurrence {
+                    until: Some("2027-06-30".into()),
+                    count: Some(5),
+                    ..weekly()
+                })
+            }),
+            ("Wochentage ohne den ersten Tag", |i| {
+                i.recurrence = Some(Recurrence {
+                    weekdays: vec![Weekday::Tuesday],
+                    ..weekly()
+                })
+            }),
+            ("Wochentage einer täglichen Serie", |i| {
+                i.recurrence = Some(Recurrence {
+                    kind: RecurrenceKind::Daily,
+                    weekdays: vec![Weekday::Monday],
+                    ..weekly()
                 })
             }),
         ];
@@ -1235,6 +1358,60 @@ mod tests {
                 ("rhein@example.org", "resource", "accepted"),
             ]
         );
+    }
+
+    #[test]
+    fn turns_events_into_teams_meetings_but_never_back() {
+        let mut online = input();
+        online.is_online_meeting = true;
+        let (fields, local, _) = diff(&online, EditScope::Series).unwrap();
+        assert_eq!(fields.is_online_meeting, Some(true));
+        assert_eq!(local.change.is_online_meeting, Some(true));
+        // Nur ein Vorkommen einer Serie geht nicht, ein einzelner Termin schon.
+        assert!(diff(&online, EditScope::Occurrence).is_err());
+        let single = Event {
+            series_master_id: None,
+            ..stored()
+        };
+        let times = online.validate().unwrap();
+        let (fields, _, _) = changes(&single, &online, times, EditScope::Occurrence).unwrap();
+        assert_eq!(fields.is_online_meeting, Some(true));
+
+        let already = Event {
+            is_online_meeting: Some(true),
+            ..stored()
+        };
+        for wanted in [true, false] {
+            let mut same = input();
+            same.is_online_meeting = wanted;
+            let times = same.validate().unwrap();
+            let (fields, _, _) = changes(&already, &same, times, EditScope::Occurrence).unwrap();
+            assert_eq!(fields.is_online_meeting, None);
+        }
+        let blocked = Calendar {
+            teams_meetings: Some(false),
+            ..Calendar::default()
+        };
+        assert!(check_teams(&blocked).is_err());
+        assert!(check_teams(&Calendar::default()).is_ok());
+    }
+
+    #[test]
+    fn hides_the_join_block_only_from_online_meetings() {
+        let html = include_str!("../../fixtures/graph/teams_body.html");
+        let mut event = Event {
+            is_online_meeting: Some(true),
+            body: Some(MessageBody {
+                content_type: BodyType::Html,
+                content: html.into(),
+            }),
+            ..stored()
+        };
+        let own = own_html(&event).unwrap();
+        assert!(own.contains("Passt euch 12 Uhr?"));
+        assert!(!own.contains("meetup-join"));
+        event.is_online_meeting = Some(false);
+        assert_eq!(own_html(&event), None);
     }
 
     #[test]

@@ -3,9 +3,11 @@ import type { EventEditor } from "./calendar-store";
 import {
   EventFormModel,
   bodyToHtml,
+  describeSeries,
   initialModel,
   nextFullHour,
   repeatOptions,
+  seriesDays,
   timeError,
   toEventInput,
 } from "./event-form-model";
@@ -42,6 +44,7 @@ const DETAIL: EventDetail = {
     { name: "Raum Rhein", address: "raum.rhein@example.org", kind: "resource", response: "accepted" },
   ],
   body: { contentType: "text", content: "Agenda:\n- Budget\n\nBis dann <3" },
+  ownHtml: null,
   joinUrl: null,
   categories: [],
   responseRequested: true,
@@ -221,10 +224,10 @@ describe("toEventInput", () => {
   });
 
   it("nimmt Wiederholung und Kalender nur beim Anlegen mit", () => {
-    const repeating = model({ repeat: "weekly", repeatUntil: "2027-06-30", calendarId: "cal-2", body: "" });
+    const repeating = model({ repeat: "weekly", repeatEnd: "until", repeatUntil: "2027-06-30", calendarId: "cal-2", body: "" });
     expect(toEventInput(repeating, BERLIN, "create")).toMatchObject({
       calendarId: "cal-2",
-      recurrence: { kind: "weekly", interval: 1, until: "2027-06-30" },
+      recurrence: { kind: "weekly", interval: 1, weekdays: ["monday"], until: "2027-06-30", count: null },
       bodyHtml: "",
     });
     expect(toEventInput(repeating, BERLIN, "edit")).toMatchObject({ calendarId: null, recurrence: null });
@@ -263,10 +266,48 @@ describe("repeatOptions und Hilfen", () => {
     expect(labels).toEqual([
       "Keine",
       "Täglich",
-      "Wöchentlich am Dienstag",
+      "Wöchentlich",
       "Monatlich am 29.",
       "Jährlich am 29. Februar",
     ]);
+  });
+
+  it("nimmt den Wochentag des ersten Termins immer in die Serie auf", () => {
+    expect(seriesDays({ startDate: "2027-04-04", repeatDays: ["friday", "tuesday"] })).toEqual([
+      "tuesday",
+      "friday",
+      "sunday",
+    ]);
+    // Wandert der Beginn auf einen gewählten Tag, bleibt der nur einmal.
+    expect(seriesDays({ startDate: "2027-04-06", repeatDays: ["tuesday"] })).toEqual(["tuesday"]);
+    expect(seriesDays({ startDate: "", repeatDays: [] })).toEqual([]);
+  });
+
+  it("beschreibt eine Serie in Worten", () => {
+    const text = (overrides: Partial<EventFormModel>) => describeSeries(model(overrides));
+    expect(text({ repeat: "none" })).toBeNull();
+    expect(text({ repeat: "daily" })).toBe("Jeden Tag");
+    expect(text({ repeat: "weekly", repeatInterval: 2, repeatDays: ["friday", "wednesday"] })).toBe(
+      "Alle 2 Wochen am Montag, Mittwoch und Freitag",
+    );
+    expect(text({ repeat: "monthly", repeatInterval: 3, repeatEnd: "count", repeatCount: 4 })).toBe(
+      "Alle 3 Monate am 5., 4 Termine",
+    );
+    expect(text({ repeat: "yearly", repeatEnd: "until", repeatUntil: "2030-12-31" })).toBe(
+      "Jedes Jahr am 5. April, bis 31. Dezember 2030",
+    );
+  });
+
+  it("zeigt im Editor den Text ohne die Einwahl", () => {
+    const detail: EventDetail = {
+      ...DETAIL,
+      body: { contentType: "html", content: "<p>Agenda</p><div>Teams</div>" },
+      ownHtml: "<p>Agenda</p>",
+    };
+    expect(initialModel(edit(summary({ isOnlineMeeting: true }), detail), "", BERLIN)).toMatchObject({
+      body: "<p>Agenda</p>",
+      online: true,
+    });
   });
 
   it("macht Text zu sicherem HTML", () => {

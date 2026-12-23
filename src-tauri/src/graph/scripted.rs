@@ -13,7 +13,7 @@ use std::sync::Mutex;
 use super::{Provider, ProviderError, json};
 use crate::model::{
     AttachmentKind, BodyType, Calendar, Change, ComposeKind, Contact, ContactFields, ContactFolder,
-    DraftContent, Event, EventFields, EventResponse, MailFolder, Message, MessageBody,
+    DraftContent, Event, EventBody, EventFields, EventResponse, MailFolder, Message, MessageBody,
     MessageFlags, Page, Recipient, Recurrence, RemoteAttachment, RemoteDraft, RemoteDraftContent,
     TimeWindow, UploadProgress, ZonedTime,
 };
@@ -54,6 +54,11 @@ impl RemoteMail {
     }
 }
 
+/// Einwahl, die der nachgebaute Anbieter in den Text einer Besprechung schreibt.
+pub const TEAMS_BLOCK: &str = "<div>________________________________</div>\
+    <div class=\"me-email-text\"><a href=\"https://teams.microsoft.com/l/meetup-join/1\">Beitreten</a></div>\
+    <div>________________________________</div>";
+
 /// Ein Termin im nachgebauten Kalender.
 #[derive(Debug, Clone, Default)]
 pub struct RemoteEvent {
@@ -66,6 +71,21 @@ pub struct RemoteEvent {
 }
 
 impl RemoteEvent {
+    /// Wie Exchange: Eine neue Teams-Besprechung bekommt ihre Einwahl in den
+    /// Text; ein neuer Text ohne sie macht die Besprechung wieder zunichte.
+    fn settle_meeting(&mut self, before: Option<&str>) {
+        if self.fields.is_online_meeting != Some(true) {
+            return;
+        }
+        let had_block = before.is_some_and(|b| b.contains(TEAMS_BLOCK));
+        let body = self.fields.body_html.get_or_insert_default();
+        if !had_block {
+            body.push_str(TEAMS_BLOCK);
+        } else if !body.contains(TEAMS_BLOCK) {
+            self.fields.is_online_meeting = Some(false);
+        }
+    }
+
     /// Der Termin, wie Graph ihn zurückgibt. Zeiten nur, wenn sie in UTC
     /// gesetzt wurden; die Tests rechnen nicht mit Zeitzonen.
     fn as_event(&self, id: &str) -> Event {
@@ -92,6 +112,7 @@ impl RemoteEvent {
             location: self.fields.location.clone(),
             attendees: self.fields.attendees.clone(),
             show_as: self.fields.show_as.clone(),
+            is_online_meeting: self.fields.is_online_meeting,
             is_organizer: Some(true),
             response_status: Some(
                 self.responses
@@ -1075,13 +1096,14 @@ impl Provider for ScriptedProvider {
                 .map(|n| format!("evt-new-{n}"))
                 .find(|id| !events.contains_key(id))
                 .expect("freie ID");
-            let event = RemoteEvent {
+            let mut event = RemoteEvent {
                 calendar_id: calendar_id.to_owned(),
                 fields: fields.clone(),
                 recurrence: recurrence.cloned(),
                 transaction_id: Some(transaction_id.to_owned()),
                 responses: Vec::new(),
             };
+            event.settle_meeting(None);
             let created = event.as_event(&id);
             events.insert(id, event);
             created
@@ -1096,7 +1118,9 @@ impl Provider for ScriptedProvider {
     ) -> impl Future<Output = Result<Option<Event>, ProviderError>> + Send {
         ready(self.event_call("update_event", |events| {
             events.get_mut(event_id).map(|event| {
+                let before = event.fields.body_html.clone();
                 event.fields.merge(fields);
+                event.settle_meeting(before.as_deref());
                 event.as_event(event_id)
             })
         }))
@@ -1147,6 +1171,21 @@ impl Provider for ScriptedProvider {
                 })
             };
             Some((zoned(&event.fields.start)?, zoned(&event.fields.end)?))
+        }))
+    }
+
+    fn event_body(
+        &self,
+        event_id: &str,
+    ) -> impl Future<Output = Result<Option<EventBody>, ProviderError>> + Send {
+        ready(self.event_call("event_body", |events| {
+            events.get(event_id).map(|event| EventBody {
+                is_online_meeting: event.fields.is_online_meeting == Some(true),
+                body: event.fields.body_html.clone().map(|content| MessageBody {
+                    content_type: BodyType::Html,
+                    content,
+                }),
+            })
         }))
     }
 

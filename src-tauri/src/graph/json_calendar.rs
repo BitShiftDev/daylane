@@ -11,8 +11,12 @@ use super::{GraphBody, GraphRecipient, invalid, message_body, parse_list_page, p
 use crate::civil::{parse_date, weekday};
 use crate::graph::ProviderError;
 use crate::model::{
-    Attendee, Calendar, Event, EventFields, Page, Recipient, Recurrence, RecurrenceKind, ZonedTime,
+    Attendee, Calendar, Event, EventBody, EventFields, Page, Recipient, Recurrence, RecurrenceKind,
+    ZonedTime,
 };
+
+/// Teams unter den Anbietern für Online-Besprechungen.
+const TEAMS: &str = "teamsForBusiness";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,6 +28,7 @@ struct GraphCalendar {
     #[serde(default)]
     is_default_calendar: bool,
     can_edit: Option<bool>,
+    allowed_online_meeting_providers: Option<Vec<String>>,
     owner: Option<GraphOwner>,
 }
 
@@ -107,6 +112,9 @@ pub fn parse_calendars_page(body: &str) -> Result<Page<Calendar>, ProviderError>
             hex_color: c.hex_color,
             is_default: c.is_default_calendar,
             can_edit: c.can_edit,
+            teams_meetings: c
+                .allowed_online_meeting_providers
+                .map(|p| p.iter().any(|p| p == TEAMS)),
             owner: c.owner.map(|o| Recipient {
                 name: o.name,
                 address: o.address,
@@ -235,6 +243,22 @@ pub fn parse_event(body: &str, calendar_id: &str) -> Result<Event, ProviderError
     event(e, calendar_id)
 }
 
+/// Beschreibung eines Termins (`$select=isOnlineMeeting,body`) und ob er eine
+/// Online-Besprechung ist.
+pub fn parse_event_body(body: &str) -> Result<EventBody, ProviderError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Only {
+        is_online_meeting: Option<bool>,
+        body: Option<GraphBody>,
+    }
+    let only: Only = serde_json::from_str(body).map_err(invalid)?;
+    Ok(EventBody {
+        is_online_meeting: only.is_online_meeting.unwrap_or(false),
+        body: only.body.map(message_body).transpose()?,
+    })
+}
+
 /// Beginn und Ende eines Termins, angefragt in einer bestimmten Zeitzone
 /// (`Prefer: outlook.timezone`). Ganztägige liegen auf Mitternacht.
 pub fn parse_event_times(body: &str) -> Result<(ZonedTime, ZonedTime), ProviderError> {
@@ -315,6 +339,10 @@ pub fn event_payload(
     if let Some(minutes) = fields.reminder_minutes {
         map.insert("reminderMinutesBeforeStart".into(), json!(minutes));
     }
+    if fields.is_online_meeting == Some(true) {
+        map.insert("isOnlineMeeting".into(), json!(true));
+        map.insert("onlineMeetingProvider".into(), json!(TEAMS));
+    }
     if let (Some(recurrence), Some(start)) = (recurrence, &fields.start)
         && let Some(value) = recurrence_json(recurrence, start)
     {
@@ -338,12 +366,18 @@ fn recurrence_json(recurrence: &Recurrence, start: &ZonedTime) -> Option<Value> 
     let interval = recurrence.interval.max(1);
     let pattern = match recurrence.kind {
         RecurrenceKind::Daily => json!({ "type": "daily", "interval": interval }),
-        RecurrenceKind::Weekly => json!({
-            "type": "weekly",
-            "interval": interval,
-            "daysOfWeek": [weekday(year, month, day)],
-            "firstDayOfWeek": "monday",
-        }),
+        RecurrenceKind::Weekly => {
+            let mut days = recurrence.weekdays.clone();
+            days.push(weekday(year, month, day));
+            days.sort_unstable();
+            days.dedup();
+            json!({
+                "type": "weekly",
+                "interval": interval,
+                "daysOfWeek": days,
+                "firstDayOfWeek": "monday",
+            })
+        }
         RecurrenceKind::Monthly => json!({
             "type": "absoluteMonthly",
             "interval": interval,
@@ -356,14 +390,20 @@ fn recurrence_json(recurrence: &Recurrence, start: &ZonedTime) -> Option<Value> 
             "month": month,
         }),
     };
-    let range = match &recurrence.until {
-        Some(until) => json!({
+    let range = match (&recurrence.until, recurrence.count) {
+        (_, Some(count)) => json!({
+            "type": "numbered",
+            "startDate": date,
+            "numberOfOccurrences": count,
+            "recurrenceTimeZone": start.time_zone,
+        }),
+        (Some(until), None) => json!({
             "type": "endDate",
             "startDate": date,
             "endDate": until,
             "recurrenceTimeZone": start.time_zone,
         }),
-        None => json!({
+        (None, None) => json!({
             "type": "noEnd",
             "startDate": date,
             "recurrenceTimeZone": start.time_zone,
@@ -375,6 +415,7 @@ fn recurrence_json(recurrence: &Recurrence, start: &ZonedTime) -> Option<Value> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::civil::Weekday;
     use crate::model::{BodyType, Change, Next};
 
     const CALENDARS: &str = include_str!("../../fixtures/graph/calendars.json");
@@ -410,6 +451,9 @@ mod tests {
         assert_eq!(calendars[0].name.as_deref(), Some("Kalender"));
         assert_eq!(calendars[1].hex_color.as_deref(), Some("#e07a1f"));
         assert_eq!(calendars[1].can_edit, Some(false));
+        assert_eq!(calendars[0].teams_meetings, Some(true));
+        assert_eq!(calendars[1].teams_meetings, Some(false));
+        assert_eq!(calendars[2].teams_meetings, None);
         assert_eq!(
             calendars[0]
                 .owner
@@ -541,11 +585,14 @@ mod tests {
             sensitivity: Some("private".into()),
             is_reminder_on: Some(true),
             reminder_minutes: Some(15),
+            is_online_meeting: Some(true),
         };
         let recurrence = Recurrence {
             kind: RecurrenceKind::Weekly,
             interval: 2,
+            weekdays: vec![Weekday::Wednesday, Weekday::Monday],
             until: Some("2027-12-31".into()),
+            count: None,
         };
         let payload = event_payload(&fields, Some(&recurrence), Some("op-1"));
         assert_eq!(
@@ -565,10 +612,12 @@ mod tests {
                 "sensitivity": "private",
                 "isReminderOn": true,
                 "reminderMinutesBeforeStart": 15,
+                "isOnlineMeeting": true,
+                "onlineMeetingProvider": "teamsForBusiness",
                 "recurrence": {
                     "pattern": {
                         "type": "weekly", "interval": 2,
-                        "daysOfWeek": ["monday"], "firstDayOfWeek": "monday"
+                        "daysOfWeek": ["monday", "wednesday"], "firstDayOfWeek": "monday"
                     },
                     "range": {
                         "type": "endDate", "startDate": "2027-03-15", "endDate": "2027-12-31",
@@ -604,7 +653,9 @@ mod tests {
                 &Recurrence {
                     kind,
                     interval: 1,
+                    weekdays: Vec::new(),
                     until: None,
+                    count: None,
                 },
                 &start,
             )
@@ -627,13 +678,52 @@ mod tests {
             &Recurrence {
                 kind: RecurrenceKind::Daily,
                 interval: 1,
+                weekdays: Vec::new(),
                 until: None,
+                count: None,
             },
             &start,
         )
         .unwrap()["range"]
             .clone();
         assert_eq!(range["type"], "noEnd");
+    }
+
+    #[test]
+    fn weekly_pattern_with_count_always_has_the_start_day() {
+        let start = ZonedTime {
+            date_time: "2027-03-17T09:00:00".into(), // Mittwoch
+            time_zone: "Europe/Berlin".into(),
+        };
+        let series = |weekdays| Recurrence {
+            kind: RecurrenceKind::Weekly,
+            interval: 3,
+            weekdays,
+            until: None,
+            count: Some(10),
+        };
+        let value = recurrence_json(&series(vec![Weekday::Friday]), &start).unwrap();
+        assert_eq!(
+            value["pattern"]["daysOfWeek"],
+            json!(["wednesday", "friday"])
+        );
+        assert_eq!(
+            value["range"],
+            json!({
+                "type": "numbered", "startDate": "2027-03-17", "numberOfOccurrences": 10,
+                "recurrenceTimeZone": "Europe/Berlin"
+            })
+        );
+        let value = recurrence_json(&series(Vec::new()), &start).unwrap();
+        assert_eq!(value["pattern"]["daysOfWeek"], json!(["wednesday"]));
+    }
+
+    #[test]
+    fn waiting_series_from_an_older_version_stays_readable() {
+        let old = r#"{"kind":"weekly","interval":1,"until":null}"#;
+        let series: Recurrence = serde_json::from_str(old).unwrap();
+        assert!(series.weekdays.is_empty());
+        assert_eq!(series.count, None);
     }
 
     #[test]

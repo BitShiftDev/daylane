@@ -13,6 +13,8 @@ export interface CalendarSummary {
   hexColor: string | null;
   isDefault: boolean;
   canEdit: boolean;
+  /** Teams-Besprechungen lassen sich darin anlegen. */
+  teamsMeetings: boolean;
 }
 
 /** Antwort auf eine Einladung, wie Graph sie nennt. */
@@ -67,6 +69,11 @@ export interface EventDetail {
   attendees: Attendee[];
   /** Unverändert vom Anbieter; HTML ist noch nicht bereinigt. */
   body: MessageBody | null;
+  /**
+   * HTML der Beschreibung ohne die Einwahl einer Online-Besprechung, zum
+   * Bearbeiten; `null`, wenn keine darin steht. Der Kern hängt sie wieder an.
+   */
+  ownHtml: string | null;
   joinUrl: string | null;
   categories: string[];
   responseRequested: boolean;
@@ -78,12 +85,29 @@ export interface CalendarSyncSummary {
   eventsChanged: number;
 }
 
+/** Wochentage, wie Graph sie schreibt, Montag zuerst. */
+export const WEEKDAYS = [
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday",
+] as const;
+export type Weekday = (typeof WEEKDAYS)[number];
+
 /** Wiederholung eines neuen Termins, ausgehend von seinem Beginn. */
 export interface Recurrence {
   kind: "daily" | "weekly" | "monthly" | "yearly";
+  /** Jeder wievielte Tag, jede wievielte Woche usw. */
   interval: number;
-  /** Letzter möglicher Tag `YYYY-MM-DD`; `null` ohne Ende. */
+  /** Tage einer wöchentlichen Serie samt dem des Beginns; sonst leer. */
+  weekdays: Weekday[];
+  /** Letzter möglicher Tag `YYYY-MM-DD`. */
   until: string | null;
+  /** Anzahl der Termine, statt `until`; ohne beides endet die Serie nicht. */
+  count: number | null;
 }
 
 export interface AttendeeInput {
@@ -116,6 +140,8 @@ export interface EventInput {
   reminderMinutes: number | null;
   /** Nur beim Anlegen. */
   recurrence: Recurrence | null;
+  /** Als Teams-Besprechung; abschalten lässt sie sich nachträglich nicht. */
+  isOnlineMeeting: boolean;
 }
 
 /** Was eine Änderung an einem Serientermin betrifft. */

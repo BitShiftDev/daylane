@@ -346,7 +346,7 @@ Beschreibung (abgesichert wie Mail-HTML).
 
 „Neuer Termin“ oder ein im Raster aufgezogener Zeitraum öffnet rechts das
 Formular: Titel, Kalender, Beginn und Ende (ganztägig oder mit Uhrzeit),
-Wiederholung, Ort, Teilnehmende (erforderlich und optional), Anzeigen als,
+Wiederholung, Ort, Teams-Besprechung, Teilnehmende (erforderlich und optional), Anzeigen als,
 Erinnerung, Privat und Beschreibung (Editor wie bei Mails). Ändert sich der
 Beginn, wandert das Ende mit. Eigene Termine lassen sich bearbeiten und
 löschen; bei Serien fragt die App, ob die Änderung für diesen Termin oder
@@ -372,9 +372,21 @@ des Bereichs behält die Eingaben. Für Kontakte gilt dasselbe.
   Oberfläche aus (`src/app/features/calendar/calendar-time.ts`). Eine
   Uhrzeit, die es am Tag der Umstellung nicht gibt (2:30 Uhr), rückt nach
   hinten; eine doppelte gilt beim ersten Mal.
-- **Serien:** Ein geändertes Vorkommen wird beim Anbieter zur Ausnahme. Für
+- **Neue Serien:** täglich, wöchentlich, monatlich oder jährlich, im Abstand von
+  1 bis 99, wöchentlich auch an mehreren Wochentagen. Der Wochentag des ersten
+  Termins gehört immer dazu, weil Graph die Serie mit ihm beginnt; Wochen zählen
+  ab Montag. Eine Serie endet nie, an einem Tag oder nach 1 bis 999 Terminen.
+- **Teams-Besprechung:** Der Schalter erscheint in Kalendern, für die Graph Teams
+  als Anbieter nennt (`allowedOnlineMeetingProviders`), und braucht keine weitere
+  Berechtigung. Den Link zum Beitreten legt Microsoft beim Speichern an. Bei
+  Serien gilt der Schalter für die ganze Serie, und zurücknehmen lässt er sich
+  über Graph nicht. Die Einwahl steht im Text des Termins; ohne sie wäre er keine
+  Online-Besprechung mehr. Das Formular zeigt deshalb nur den eigenen Text, und
+  vor dem Ändern liest der Kern den Text beim Anbieter und hängt die Einwahl
+  wieder an (`src-tauri/src/meeting.rs`).
+- **Serien ändern:** Ein geändertes Vorkommen wird beim Anbieter zur Ausnahme. Für
   die ganze Serie lassen sich Titel, Ort, Teilnehmende usw. sowie Uhrzeit
-  und Dauer ändern, nicht der Tag: Der Kern holt Beginn und Ende der
+  und Dauer ändern, nicht der Tag und nicht die Wiederholung: Der Kern holt Beginn und Ende der
   Serienvorlage in der Zone der App und verschiebt sie. Vorkommen rechnet
   die App nicht selbst aus; bis der Abgleich sie bringt, sind lokal alle um
   dieselbe Zeit verschoben.

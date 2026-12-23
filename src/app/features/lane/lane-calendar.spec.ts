@@ -56,7 +56,7 @@ describe("LaneCalendar", () => {
       .returns("auth_status", status({ account: ACCOUNT }))
       .returns("sync_calendar", { calendarsChanged: 0, eventsChanged: 0 })
       .returns("calendars", [
-        { id: "cal", name: "Kalender", color: "auto", hexColor: null, isDefault: true, canEdit: true },
+        { id: "cal", name: "Kalender", color: "auto", hexColor: null, isDefault: true, canEdit: true, teamsMeetings: true },
       ])
       .returns("calendar_events", {
         events: EVENTS,
@@ -79,6 +79,7 @@ describe("LaneCalendar", () => {
         organizer: null,
         attendees: [],
         body: null,
+        ownHtml: null,
         joinUrl: null,
         categories: [],
         responseRequested: false,

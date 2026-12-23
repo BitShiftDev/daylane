@@ -143,6 +143,10 @@
   </button>
 }
 
+@if (event().isOnlineMeeting && event().isPending && detail() && !detail()?.joinUrl) {
+  <p class="muted saving">Der Link zum Beitreten kommt gleich von Microsoft.</p>
+}
+
 @if (detailError(); as error) {
   <p class="notice error" role="alert">
     {{ error.kind === "notFound" ? "Diesen Termin gibt es nicht mehr." : describeError(error) }}

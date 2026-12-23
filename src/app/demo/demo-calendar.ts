@@ -17,6 +17,7 @@ export const DEMO_CALENDARS: CalendarSummary[] = [
     hexColor: null,
     isDefault: true,
     canEdit: true,
+    teamsMeetings: true,
   },
   {
     id: "cal-birthdays",
@@ -25,6 +26,7 @@ export const DEMO_CALENDARS: CalendarSummary[] = [
     hexColor: "#e07a1f",
     isDefault: false,
     canEdit: false,
+    teamsMeetings: false,
   },
   {
     id: "cal-holidays",
@@ -33,6 +35,7 @@ export const DEMO_CALENDARS: CalendarSummary[] = [
     hexColor: null,
     isDefault: false,
     canEdit: false,
+    teamsMeetings: false,
   },
 ];
 
@@ -250,6 +253,7 @@ export const DEMO_EVENT_DETAILS: Record<string, EventDetail> = {
       { name: "Raum Rhein", address: "raum.rhein@example.org", kind: "resource", response: "accepted" },
     ],
     body: { contentType: "html", content: PROJEKTPLAN_BODY },
+    ownHtml: null,
     joinUrl: "https://teams.example.org/l/meetup/demo",
     categories: [],
     responseRequested: true,
@@ -263,6 +267,7 @@ export const DEMO_EVENT_DETAILS: Record<string, EventDetail> = {
       { name: "Anna Berger", address: "anna.berger@example.org", kind: "optional", response: "none" },
     ],
     body: null,
+    ownHtml: null,
     joinUrl: null,
     categories: [],
     responseRequested: true,
@@ -275,6 +280,7 @@ export const DEMO_EVENT_DETAILS: Record<string, EventDetail> = {
       { name: "Sophie Wagner", address: "sophie.wagner@example.org", kind: "required", response: "accepted" },
     ],
     body: { contentType: "text", content: "Bitte die Diagramme aus dem Wiki vorher ansehen." },
+    ownHtml: null,
     joinUrl: null,
     categories: [],
     responseRequested: true,
@@ -292,6 +298,7 @@ export function demoEventDetail(id: string): EventDetail {
         ? [{ ...JANA, kind: "required", response: "accepted" }]
         : [],
       body: null,
+      ownHtml: null,
       joinUrl: null,
       categories: [],
       responseRequested: false,

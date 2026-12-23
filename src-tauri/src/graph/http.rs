@@ -18,8 +18,8 @@ use super::{Provider, ProviderError, classify_error, json};
 use crate::auth::AccessTokens;
 use crate::model::{
     Account, Calendar, ComposeKind, Contact, ContactFields, ContactFolder, DraftContent, Event,
-    EventFields, EventResponse, MailFolder, Message, MessageBody, MessageFlags, Next, Page,
-    Recipient, Recurrence, RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow,
+    EventBody, EventFields, EventResponse, MailFolder, Message, MessageBody, MessageFlags, Next,
+    Page, Recipient, Recurrence, RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow,
     UploadProgress, ZonedTime,
 };
 
@@ -40,7 +40,8 @@ const SEARCH_FIELDS: &str = "parentFolderId,conversationId,internetMessageId,sub
 /// `contentId` gibt es nur an Dateien; Graph verlangt dafür den Typ davor.
 const ATTACHMENT_FIELDS: &str = "id,name,contentType,size,isInline,\
     microsoft.graph.fileAttachment/contentId";
-const CALENDAR_FIELDS: &str = "id,name,color,hexColor,isDefaultCalendar,canEdit,owner";
+const CALENDAR_FIELDS: &str = "id,name,color,hexColor,isDefaultCalendar,canEdit,\
+    allowedOnlineMeetingProviders,owner";
 /// Felder für `calendarView` ohne Delta; die Delta-Abfrage kennt kein `$select`.
 const EVENT_FIELDS: &str = "type,seriesMasterId,subject,bodyPreview,body,start,end,isAllDay,\
     location,organizer,attendees,responseStatus,responseRequested,isOrganizer,isCancelled,\
@@ -730,6 +731,16 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
             .await?;
         unless_missing(read_body(response).await)?
             .map(|body| json::parse_event_times(&body))
+            .transpose()
+    }
+
+    async fn event_body(&self, event_id: &str) -> Result<Option<EventBody>, ProviderError> {
+        let mut url = api_url(&self.base, &["me", "events", event_id]);
+        url.query_pairs_mut()
+            .append_pair("$select", "isOnlineMeeting,body");
+        let response = self.send_with(Method::GET, url, None, &[]).await?;
+        unless_missing(read_body(response).await)?
+            .map(|body| json::parse_event_body(&body))
             .transpose()
     }
 
