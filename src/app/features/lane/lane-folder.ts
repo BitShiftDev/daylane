@@ -21,6 +21,7 @@ import { FolderList } from "../mail/folder-list";
 import { ComposeKind, MailAction } from "../mail/mail-api";
 import { emptyListView } from "../mail/mail-empty";
 import { MailListEntry, MailStore } from "../mail/mail-store";
+import { SendUndo } from "../mail/send-undo";
 import { ArrivedGroup } from "./arrived-group";
 import { FolderStore } from "./folder-store";
 import { LaneMailActions } from "./lane-mail-actions";
@@ -65,6 +66,7 @@ export class LaneFolder {
   protected readonly store = inject(FolderStore);
   protected readonly mail = inject(MailStore);
   protected readonly compose = inject(ComposeStore);
+  protected readonly sending = inject(SendUndo);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly keys = new RowKeys(this.host, this.store.selection);
 
@@ -148,13 +150,8 @@ export class LaneFolder {
         return bar !== undefined;
       },
       mailClearSelection: () => this.stepBack(),
-      mailUndo: () => {
-        if (!this.store.undoStep()) {
-          return false;
-        }
-        void this.store.undo();
-        return true;
-      },
+      mailUndo: () =>
+        this.sending.undoLatest(this.store.undoStep() && (() => this.store.undo())),
     });
     // Eine Mail und ein anderer Ordner beginnen oben, auch wenn die Liste gescrollt war.
     effect(() => {
@@ -171,6 +168,7 @@ export class LaneFolder {
         this.compose.open().length,
         this.store.moves(),
         this.store.undoStep(),
+        this.sending.step(),
         this.store.deleteQuestion(),
         this.selected().length > 0,
       ],

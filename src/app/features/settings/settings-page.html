@@ -151,7 +151,8 @@
 
   <section id="settings-mail" [hidden]="current() !== 'settings-mail'" aria-labelledby="settings-mail-title">
     <h2 id="settings-mail-title" tabindex="-1">Mail</h2>
-    <div class="card">
+    <h3 id="settings-reading-title">Lesen</h3>
+    <div class="card" role="group" aria-labelledby="settings-reading-title">
       <div class="row">
         <div class="text">
           <label for="settings-threaded">Mailliste nach Konversationen gruppieren</label>
@@ -178,6 +179,50 @@
           aria-describedby="settings-mark-read-hint"
           [checked]="settings().mail.markReadOnOpen"
           (change)="setMail('markReadOnOpen', markRead.checked)"
+        />
+      </div>
+    </div>
+    <h3 id="settings-sending-title">Senden</h3>
+    <div class="card" role="group" aria-labelledby="settings-sending-title">
+      <div class="row">
+        <div class="text">
+          <label for="settings-send-delay">Bedenkzeit nach „Senden“</label>
+          <p class="hint" id="settings-send-delay-hint">So lange holt „Rückgängig“ die Mail zurück ins Formular.</p>
+        </div>
+        <select
+          id="settings-send-delay"
+          #sendDelay
+          aria-describedby="settings-send-delay-hint"
+          (change)="setSendDelay(sendDelay.value)"
+        >
+          @for (option of sendDelays(); track option.value) {
+            <option [value]="option.value" [selected]="option.value === settings().mail.sendDelaySecs">
+              {{ option.label }}
+            </option>
+          }
+        </select>
+      </div>
+    </div>
+    <h3 id="settings-signature-title">Signatur</h3>
+    <div class="card" role="group" aria-labelledby="settings-signature-title">
+      <div class="row stacked">
+        <app-signature-editor />
+        <p class="hint">
+          Sie steht unter jeder neuen Mail und lässt sich dort noch ändern. Umschalt+Enter beginnt
+          eine neue Zeile ohne Abstand.
+        </p>
+      </div>
+      <div class="row">
+        <div class="text">
+          <label for="settings-signature-replies">Auch unter Antworten und Weiterleitungen</label>
+        </div>
+        <input
+          id="settings-signature-replies"
+          type="checkbox"
+          role="switch"
+          #signatureOnReplies
+          [checked]="settings().mail.signatureOnReplies"
+          (change)="setMail('signatureOnReplies', signatureOnReplies.checked)"
         />
       </div>
     </div>

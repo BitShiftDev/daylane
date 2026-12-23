@@ -85,6 +85,7 @@ describe("Mail schreiben", () => {
         cc: [],
         bcc: [],
         bodyHtml: "",
+        sendAt: null,
       },
     });
     expect(within(reader).queryByRole("heading", { name: "Neue Mail" })).toBeNull();

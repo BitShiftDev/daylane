@@ -40,7 +40,7 @@
 
 .surface {
   flex: 1;
-  min-height: 12rem;
+  min-height: var(--editor-min-height, 12rem);
   overflow-y: auto;
   cursor: text;
 }
@@ -66,4 +66,15 @@
 
 .surface ::ng-deep .content a {
   color: var(--accent);
+}
+
+.surface ::ng-deep .content img {
+  max-width: 100%;
+  height: auto;
+  vertical-align: bottom;
+}
+
+.surface ::ng-deep .content img.ProseMirror-selectednode {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }

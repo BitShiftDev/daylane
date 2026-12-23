@@ -37,6 +37,7 @@ import { MailToolbar, ReplyKind } from "./mail-toolbar";
 import { MessageList } from "./message-list";
 import { OutboxPanel } from "./outbox-panel";
 import { OutboxStore } from "./outbox-store";
+import { SendUndo } from "./send-undo";
 import { ComposeRequest } from "./thread-message";
 
 function hint(label: string, id: ShortcutId) {
@@ -85,6 +86,7 @@ export class MailShell implements OnInit {
   protected readonly session = inject(SessionStore);
   protected readonly compose = inject(ComposeStore);
   protected readonly outbox = inject(OutboxStore);
+  protected readonly sending = inject(SendUndo);
   protected readonly actions = inject(MailActionsStore);
 
   protected readonly desk = inject(MailDesk);
@@ -232,13 +234,7 @@ export class MailShell implements OnInit {
           () => null,
           (toolbar) => toolbar.openMove(),
         ),
-      mailUndo: () => {
-        if (!this.desk.undoStep()) {
-          return false;
-        }
-        void this.undo();
-        return true;
-      },
+      mailUndo: () => this.sending.undoLatest(this.desk.undoStep() && (() => this.undo())),
       mailNext: () => this.openAdjacent(1),
       mailPrevious: () => this.openAdjacent(-1),
       mailSearch: () => this.focusSearch(),
@@ -256,7 +252,7 @@ export class MailShell implements OnInit {
     // verschwindet ein geschlossenes Formular oder „Rückgängig“. Der Fokus
     // kehrt dann in die Liste zurück.
     rescueFocus(
-      () => [this.store.selectedKey(), this.compose.open().length, this.desk.undoStep()],
+      () => [this.store.selectedKey(), this.compose.open().length, this.desk.undoStep(), this.sending.step()],
       () => {
         // Was das Suchfeld öffnet, übernimmt den Fokus erst, wenn es da ist.
         if (!this.navigator.arrival()) {

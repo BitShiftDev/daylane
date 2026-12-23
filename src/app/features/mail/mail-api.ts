@@ -83,6 +83,8 @@ export interface OutgoingMail {
   bcc: Recipient[];
   /** HTML aus dem Editor, ohne Zitat. */
   bodyHtml: string;
+  /** Fester Zeitpunkt (UTC, ohne Millisekunden); `null` sendet nach der Bedenkzeit. */
+  sendAt: string | null;
 }
 
 /** `queued`: wartet auf den (nächsten) Versuch; `failed`: vom Anbieter abgelehnt. */
@@ -98,7 +100,10 @@ export interface OutboxItem {
   attempts: number;
   lastError: string | null;
   createdAt: string;
+  /** Beim ersten Versuch das Ende der Bedenkzeit oder der gewählte Zeitpunkt. */
   nextAttemptAt: string;
+  /** Entwurf beim Anbieter; er steht bis zum Senden noch im Entwurfsordner. */
+  remoteDraftId: string | null;
 }
 
 /** Ein Entwurf zum Speichern; `id` ist beim ersten Speichern `null`. */
@@ -134,6 +139,8 @@ export interface AttachmentItem {
   name: string;
   contentType: string;
   size: number;
+  /** Bild im Text, der mit `cid:` darauf verweist; `null` bei gewöhnlichen Anhängen. */
+  contentId: string | null;
 }
 
 /** Alles zum Weiterbearbeiten eines Entwurfs. */
@@ -205,6 +212,9 @@ export interface MailChange {
 /** Größte Datei, die Graph als Anhang annimmt; Spiegel von `MAX_ATTACHMENT_SIZE`. */
 export const MAX_ATTACHMENT_SIZE = 150 * 1024 * 1024;
 
+/** Größtes Bild im Text; Spiegel von `MAX_IMAGE_SIZE`. */
+export const MAX_INLINE_IMAGE_SIZE = 10 * 1024 * 1024;
+
 /**
  * Inhalt für `add_attachment`: 4 Byte Länge der Angaben (Little Endian), die
  * Angaben als JSON, dann die Datei. So kommen die Bytes ohne Umweg über JSON
@@ -215,8 +225,9 @@ export function attachmentPayload(
   name: string,
   contentType: string,
   content: Uint8Array,
+  inline = false,
 ): Uint8Array {
-  const header = new TextEncoder().encode(JSON.stringify({ outboxId, name, contentType }));
+  const header = new TextEncoder().encode(JSON.stringify({ outboxId, name, contentType, inline }));
   const payload = new Uint8Array(4 + header.length + content.length);
   new DataView(payload.buffer).setUint32(0, header.length, true);
   payload.set(header, 4);
@@ -229,6 +240,7 @@ export function readAttachmentPayload(payload: Uint8Array): {
   outboxId: string;
   name: string;
   contentType: string;
+  inline: boolean;
   content: Uint8Array;
 } {
   const length = new DataView(payload.buffer, payload.byteOffset).getUint32(0, true);
@@ -299,6 +311,11 @@ export class MailApi {
     return invoke("retry_outbox_item", { id });
   }
 
+  /** Holt eine Mail zurück, die noch auf ihren Zeitpunkt wartet; sie ist dann wieder ein Entwurf. */
+  recallOutboxItem(id: string): Promise<DraftDetail> {
+    return invoke("recall_outbox_item", { id });
+  }
+
   /** Nimmt eine Mail aus der Outbox und löscht ihren Entwurf beim Anbieter. */
   discardOutboxItem(id: string): Promise<void> {
     return invoke("discard_outbox_item", { id });
@@ -329,11 +346,11 @@ export class MailApi {
   }
 
   /** Hängt eine Datei an einen Entwurf; hochgeladen wird im Hintergrund. */
-  async addAttachment(outboxId: string, file: File): Promise<AttachmentItem> {
+  async addAttachment(outboxId: string, file: File, inline = false): Promise<AttachmentItem> {
     const content = new Uint8Array(await file.arrayBuffer());
     return invoke(
       "add_attachment",
-      attachmentPayload(outboxId, file.name, file.type, content),
+      attachmentPayload(outboxId, file.name, file.type, content, inline),
     );
   }
 
@@ -349,6 +366,11 @@ export class MailApi {
   /** Bilder, auf die der Mailtext mit `cid:` verweist; fragt den Anbieter. */
   messageInlineImages(messageId: string): Promise<InlineImage[]> {
     return invoke("message_inline_images", { messageId });
+  }
+
+  /** Bilder, die der Text eines Entwurfs zeigt. */
+  draftInlineImages(id: string): Promise<InlineImage[]> {
+    return invoke("draft_inline_images", { id });
   }
 
   /** Speichert einen Anhang im Download-Ordner. */

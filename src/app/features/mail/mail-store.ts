@@ -22,6 +22,7 @@ import {
   MessageSummary,
   SyncSummary,
 } from "./mail-api";
+import { OutboxStore } from "./outbox-store";
 
 /** So viele Zeilen lädt die Liste eines Ordners zuerst und mit jedem Nachladen mehr. */
 export const FOLDER_MESSAGE_STEP = 2000;
@@ -141,6 +142,7 @@ export class MailStore {
   private readonly api = inject(MailApi);
   private readonly session = inject(SessionStore);
   private readonly compose = inject(ComposeStore);
+  private readonly outbox = inject(OutboxStore);
   private readonly settings = inject(SettingsStore);
 
   readonly folders = resource({
@@ -263,7 +265,12 @@ export class MailStore {
           : null;
       return results?.map(messageEntry) ?? null;
     }
-    return this.entries.hasValue() ? this.entries.value() : null;
+    const entries = this.entries.hasValue() ? this.entries.value() : null;
+    // Beim Anbieter ist eine Mail bis zum Senden noch ein Entwurf; hier steht sie im Postausgang.
+    const leaving = new Set(this.outbox.list().map((item) => item.remoteDraftId));
+    return leaving.size > 0 && this.inDrafts()
+      ? (entries?.filter((e) => !leaving.has(e.latest.id)) ?? null)
+      : entries;
   });
 
   /** Gewählte Zeile; Ordnerwechsel, Gruppierung oder neue Suche heben sie auf. */

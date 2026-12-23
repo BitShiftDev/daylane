@@ -57,7 +57,7 @@ pub async fn recall_outbox_item(
     let account_id = session.account_id();
     let too_late = || {
         CommandError::new(
-            ErrorKind::NotFound,
+            ErrorKind::Invalid,
             "Die Mail ist schon unterwegs und lässt sich nicht mehr zurückholen.",
         )
     };

@@ -1,7 +1,9 @@
 import { TestBed } from "@angular/core/testing";
+import { By } from "@angular/platform-browser";
 import { render, screen } from "@testing-library/angular";
 
 import { ACCOUNT, MockCommands, settingsState, status } from "../../testing/mock-commands";
+import { MailEditor } from "../mail/mail-editor";
 import { SettingsPage } from "./settings-page";
 import { SettingsStore } from "./settings-store";
 
@@ -171,5 +173,27 @@ describe("SettingsPage", () => {
     await open("Mail");
     await open("Regeln");
     expect(screen.queryByRole("button", { name: "Neue Regel" })).toBeNull();
+  });
+
+  it("speichert die Bedenkzeit und bietet auch einen eigenen Wert an", async () => {
+    commands.returns("settings", settingsState({ mail: { sendDelaySecs: 15 } }));
+    const { fixture } = await renderPage();
+    await open("Mail");
+    expect(select("Bedenkzeit nach „Senden“").selectedOptions[0].textContent?.trim()).toBe("15 Sekunden");
+    choose("Bedenkzeit nach „Senden“", "0");
+    await fixture.whenStable();
+    expect(commands.savedSettings()?.mail.sendDelaySecs).toBe(0);
+  });
+
+  it("speichert die Signatur beim Verlassen des Editors", async () => {
+    const { fixture } = await renderPage();
+    await open("Mail");
+    const editor = fixture.debugElement.query(By.directive(MailEditor)).componentInstance as MailEditor;
+    editor.value.set("<p>Viele Grüße</p>");
+    await fixture.whenStable();
+    screen.getByRole("textbox", { name: "Signatur" }).dispatchEvent(new Event("focusout", { bubbles: true }));
+    await fixture.whenStable();
+    expect(commands.savedSettings()?.mail.signature).toBe("<p>Viele Grüße</p>");
+    expect(screen.queryByRole("button", { name: "Bild einfügen" })).toBeNull();
   });
 });
