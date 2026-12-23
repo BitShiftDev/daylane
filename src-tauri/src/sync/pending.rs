@@ -14,6 +14,8 @@
 //!   nächste Versuch denselben Termin statt eines zweiten. Danach gelten
 //!   spätere Änderungen dem Termin mit seiner ID beim Anbieter.
 //! - Gibt es den Termin beim Anbieter nicht mehr (404), ist die Änderung erledigt.
+//! - Vor einer neuen Beschreibung liest der Kern die alte, damit die Einwahl
+//!   einer Online-Besprechung darin stehen bleibt.
 //! - Serien bekommen eine neue Uhrzeit, indem Beginn und Ende der Vorlage
 //!   beim Anbieter (in der Zeitzone der Oberfläche) verschoben werden.
 
@@ -24,9 +26,10 @@ use super::{contact_ops, mail_ops};
 use crate::civil::{format_wall, parse_wall};
 use crate::db::{self, Db, LOCAL_PREFIX, NewPendingOp, PendingOp};
 use crate::graph::{Provider, ProviderError};
+use crate::meeting;
 use crate::model::{
-    EditScope, Event, EventFields, EventOp, EventResponse, PendingChange, Recurrence, SeriesTime,
-    ZonedTime,
+    EditScope, Event, EventBody, EventFields, EventOp, EventResponse, PendingChange, Recurrence,
+    SeriesTime, ZonedTime,
 };
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -181,6 +184,18 @@ async fn apply<P: Provider>(
                         fields.start = Some(start);
                         fields.end = Some(end);
                     }
+                    None => return finish(db, account_id, op, None).await.map(|_| None),
+                }
+            }
+            if let Some(new) = &fields.body_html {
+                // Die Einwahl einer Online-Besprechung steht im Text; ohne sie
+                // wäre der Termin keine mehr (siehe `meeting`).
+                match provider.event_body(target).await? {
+                    Some(EventBody {
+                        is_online_meeting: true,
+                        body: Some(current),
+                    }) => fields.body_html = Some(meeting::keep_block(new, &current.content)),
+                    Some(_) => {}
                     None => return finish(db, account_id, op, None).await.map(|_| None),
                 }
             }

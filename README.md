@@ -32,7 +32,7 @@ unter GPL-3.0-or-later.
   „Rückgängig“; auch für vorhandene Mails. Vorschläge für Regeln sind
   abschaltbar, die Regeln liegen nur auf dem Gerät
 - **Kalender:** Tag, Woche, Monat; Termine anlegen, ändern, löschen,
-  Einladungen beantworten, Serien, Erinnerungen
+  Einladungen beantworten, Serien, Teams-Besprechungen, Erinnerungen
 - **Kontakte:** Ordner, Suche, Anlegen, Bearbeiten, Löschen,
   Adressvorschläge beim Schreiben
 - **Offline:** Abgeglichene Daten bleiben lesbar; Änderungen warten in einer

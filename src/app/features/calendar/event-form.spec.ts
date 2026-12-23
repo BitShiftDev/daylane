@@ -9,9 +9,9 @@ import { CalendarStore, EventEditor } from "./calendar-store";
 import { EventForm } from "./event-form";
 
 const CALENDARS: CalendarSummary[] = [
-  { id: "cal-default", name: "Kalender", color: "auto", hexColor: null, isDefault: true, canEdit: true },
-  { id: "cal-team", name: "Team", color: "lightGreen", hexColor: null, isDefault: false, canEdit: true },
-  { id: "cal-birthdays", name: "Geburtstage", color: "auto", hexColor: null, isDefault: false, canEdit: false },
+  { id: "cal-default", name: "Kalender", color: "auto", hexColor: null, isDefault: true, canEdit: true, teamsMeetings: true },
+  { id: "cal-team", name: "Team", color: "lightGreen", hexColor: null, isDefault: false, canEdit: true, teamsMeetings: false },
+  { id: "cal-birthdays", name: "Geburtstage", color: "auto", hexColor: null, isDefault: false, canEdit: false, teamsMeetings: false },
 ];
 
 const CREATE: EventEditor = {
@@ -150,15 +150,116 @@ describe("EventForm", () => {
     const { fixture } = await renderForm(CREATE);
     type(screen.getByLabelText("Wiederholung") as HTMLSelectElement, "weekly");
     fixture.detectChanges();
-    expect(screen.getByRole("option", { name: "Wöchentlich am Montag" })).toBeTruthy();
-    type(input("bis"), "2027-06-28");
+    type(screen.getByLabelText("Serie endet") as HTMLSelectElement, "until");
+    fixture.detectChanges();
+    type(input("Letzter Tag der Serie"), "2027-06-28");
     screen.getByRole("button", { name: "Speichern" }).click();
     await fixture.whenStable();
     expect((sent("create_event")["event"] as EventInput).recurrence).toEqual({
       kind: "weekly",
       interval: 1,
+      weekdays: ["monday"],
       until: "2027-06-28",
+      count: null,
     });
+  });
+
+  it("legt eine Serie alle zwei Wochen an zwei Tagen mit fester Anzahl an", async () => {
+    const { fixture } = await renderForm(CREATE);
+    type(screen.getByLabelText("Wiederholung") as HTMLSelectElement, "weekly");
+    fixture.detectChanges();
+    type(input("Abstand"), "2");
+    // Der Tag des ersten Termins gehört fest dazu.
+    expect([input("Montag").checked, input("Montag").disabled]).toEqual([true, true]);
+    input("Mittwoch").click();
+    type(screen.getByLabelText("Serie endet") as HTMLSelectElement, "count");
+    fixture.detectChanges();
+    type(input("Anzahl der Termine"), "8");
+    fixture.detectChanges();
+    expect(screen.getByText("Alle 2 Wochen am Montag und Mittwoch, 8 Termine")).toBeTruthy();
+
+    screen.getByRole("button", { name: "Speichern" }).click();
+    await fixture.whenStable();
+    expect((sent("create_event")["event"] as EventInput).recurrence).toEqual({
+      kind: "weekly",
+      interval: 2,
+      weekdays: ["monday", "wednesday"],
+      until: null,
+      count: 8,
+    });
+  });
+
+  it("hält ungültige Angaben zur Serie auf, aber nur solange man sie sieht", async () => {
+    const { fixture } = await renderForm(CREATE);
+    const repeat = screen.getByLabelText("Wiederholung") as HTMLSelectElement;
+    type(repeat, "daily");
+    fixture.detectChanges();
+    for (const wrong of ["0", "100", "1.5", ""]) {
+      type(input("Abstand"), wrong);
+      fixture.detectChanges();
+      expect(screen.getByText("Bitte eine ganze Zahl von 1 bis 99 angeben."), wrong).toBeTruthy();
+    }
+    type(input("Abstand"), "3");
+    type(screen.getByLabelText("Serie endet") as HTMLSelectElement, "until");
+    fixture.detectChanges();
+    const missing = () => screen.getByText("Bitte den letzten Tag der Serie angeben.");
+    expect(missing().hidden).toBe(true);
+    screen.getByRole("button", { name: "Speichern" }).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(missing().hidden).toBe(false);
+    expect(commands.count("create_event")).toBe(0);
+
+    type(repeat, "none");
+    fixture.detectChanges();
+    screen.getByRole("button", { name: "Speichern" }).click();
+    await fixture.whenStable();
+    expect((sent("create_event")["event"] as EventInput).recurrence).toBeNull();
+  });
+
+  it("legt eine Teams-Besprechung an, wo der Kalender es kann", async () => {
+    const { fixture } = await renderForm(CREATE);
+    input("Teams-Besprechung").click();
+    fixture.detectChanges();
+    const calendar = screen.getByLabelText("Kalender") as HTMLSelectElement;
+    type(calendar, "cal-team");
+    fixture.detectChanges();
+    expect(screen.queryByLabelText("Teams-Besprechung")).toBeNull();
+    type(calendar, "cal-default");
+    fixture.detectChanges();
+    expect(input("Teams-Besprechung").checked).toBe(true);
+    screen.getByRole("button", { name: "Speichern" }).click();
+    await fixture.whenStable();
+    expect((sent("create_event")["event"] as EventInput).isOnlineMeeting).toBe(true);
+  });
+
+  it("schickt keinen Schalter mit, den der gewählte Kalender nicht kennt", async () => {
+    const { fixture } = await renderForm(CREATE);
+    input("Teams-Besprechung").click();
+    type(screen.getByLabelText("Kalender") as HTMLSelectElement, "cal-team");
+    fixture.detectChanges();
+    screen.getByRole("button", { name: "Speichern" }).click();
+    await fixture.whenStable();
+    expect((sent("create_event")["event"] as EventInput).isOnlineMeeting).toBe(false);
+  });
+
+  it("lässt Teams nur für die ganze Serie einschalten und nie ab", async () => {
+    const event = occurrence();
+    const { fixture } = await renderForm({ mode: "edit", event, detail: null, scope: "occurrence" });
+    expect(input("Teams-Besprechung").disabled).toBe(true);
+    fixture.componentRef.setInput("editor", { mode: "edit", event, detail: null, scope: "series" });
+    await fixture.whenStable();
+    expect(input("Teams-Besprechung").disabled).toBe(false);
+    fixture.componentRef.setInput("editor", {
+      mode: "edit",
+      event: { ...event, isOnlineMeeting: true },
+      detail: null,
+      scope: "series",
+    });
+    await fixture.whenStable();
+    const teams = input("Teams-Besprechung");
+    expect([teams.checked, teams.disabled]).toEqual([true, true]);
+    expect(screen.getByText(/Die Besprechung bleibt online/)).toBeTruthy();
   });
 
   it("zeigt die Ablehnung des Kerns und bleibt offen", async () => {

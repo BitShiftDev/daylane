@@ -54,15 +54,16 @@ pub async fn upsert_calendar(
     let owner = calendar.owner.as_ref();
     sqlx::query(
         "INSERT INTO calendar
-             (account_id, id, name, color, hex_color, is_default, can_edit, owner_name,
-              owner_address, position)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             (account_id, id, name, color, hex_color, is_default, can_edit, teams_meetings,
+              owner_name, owner_address, position)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (account_id, id) DO UPDATE SET
              name          = COALESCE(excluded.name,          calendar.name),
              color         = COALESCE(excluded.color,         calendar.color),
              hex_color     = COALESCE(excluded.hex_color,     calendar.hex_color),
              is_default    = excluded.is_default,
              can_edit      = COALESCE(excluded.can_edit,      calendar.can_edit),
+             teams_meetings = COALESCE(excluded.teams_meetings, calendar.teams_meetings),
              owner_name    = COALESCE(excluded.owner_name,    calendar.owner_name),
              owner_address = COALESCE(excluded.owner_address, calendar.owner_address),
              position      = excluded.position",
@@ -74,6 +75,7 @@ pub async fn upsert_calendar(
     .bind(&calendar.hex_color)
     .bind(calendar.is_default)
     .bind(calendar.can_edit)
+    .bind(calendar.teams_meetings)
     .bind(owner.and_then(|o| o.name.as_deref()))
     .bind(owner.and_then(|o| o.address.as_deref()))
     .bind(position)
@@ -132,7 +134,8 @@ pub async fn list_calendars_in(
     account_id: &str,
 ) -> sqlx::Result<Vec<Calendar>> {
     let rows = sqlx::query(
-        "SELECT id, name, color, hex_color, is_default, can_edit, owner_name, owner_address
+        "SELECT id, name, color, hex_color, is_default, can_edit, teams_meetings,
+                owner_name, owner_address
          FROM calendar WHERE account_id = ?
          ORDER BY is_default DESC, position, name COLLATE NOCASE, id",
     )
@@ -150,6 +153,7 @@ pub async fn list_calendars_in(
                 hex_color: r.try_get("hex_color")?,
                 is_default: r.try_get("is_default")?,
                 can_edit: r.try_get("can_edit")?,
+                teams_meetings: r.try_get("teams_meetings")?,
                 owner: (owner_name.is_some() || owner_address.is_some()).then_some(Recipient {
                     name: owner_name,
                     address: owner_address,
@@ -479,7 +483,8 @@ pub async fn update_series_local(
              sensitivity        = COALESCE(?, sensitivity),
              is_reminder_on     = COALESCE(?, is_reminder_on),
              reminder_minutes   = COALESCE(?, reminder_minutes),
-             response_status    = COALESCE(?, response_status)
+             response_status    = COALESCE(?, response_status),
+             is_online_meeting  = COALESCE(?, is_online_meeting)
          WHERE account_id = ? AND series_master_id = ?",
     )
     .bind(&change.subject)
@@ -492,6 +497,7 @@ pub async fn update_series_local(
     .bind(change.is_reminder_on)
     .bind(change.reminder_minutes)
     .bind(&change.response_status)
+    .bind(change.is_online_meeting)
     .bind(account_id)
     .bind(series_master_id)
     .execute(&mut *conn)
