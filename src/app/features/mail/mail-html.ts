@@ -21,12 +21,22 @@ export interface MailDocument {
   /** Wie viele externe Inhalte (Bilder, Hintergründe) blockiert wurden. */
   blockedRemote: number;
   /**
-   * Die Mail setzt selbst Text- oder Hintergrundfarben. Dann bleibt sie hell,
-   * denn auf dunklem Grund wären ihre Farben oft nicht mehr lesbar.
+   * Die Mail setzt selbst Text- oder Hintergrundfarben. Dann steht sie auf
+   * Weiß, denn auf anderem Grund wären ihre Farben oft nicht mehr lesbar.
    */
   ownColors: boolean;
+  /** Das Dokument trägt die Farben der App (`MailColors`). */
+  themed: boolean;
   /** Das Dokument ist dunkel gestaltet. */
   dark: boolean;
+}
+
+/** Farben der App für Mails, die keine eigenen mitbringen, jeweils als `#rrggbb`. */
+export interface MailColors {
+  dark: boolean;
+  bg: string;
+  text: string;
+  accent: string;
 }
 
 /** Adresse, die etwas aus dem Netz lädt: `http:`, `https:` oder `//host`. */
@@ -112,50 +122,49 @@ body {
 }
 ${CONTENT_STYLE}`;
 
-/** Farben für hell; die Mail darf sie überschreiben. */
-const LIGHT_STYLE = `
+/** Schwarz auf Weiß, für Mails mit eigenen Farben und auf Wunsch; die Mail darf sie überschreiben. */
+const PLAIN_STYLE = `
 :root { color-scheme: light; }
 html { background: #ffffff; color: #1c1d21; }
 `;
 
-/**
- * Farben für dunkel, nur für Mails ohne eigene Farben: die dunklen Werte von
- * `--bg`, `--text` und `--accent` aus `colors.css`. Variablen der App erreichen
- * das iframe nicht; `npm run check:colors` prüft, dass beide übereinstimmen.
- */
-const DARK_STYLE = `
-:root { color-scheme: dark; }
-html { background: #15111d; color: #f0ecf7; }
-a { color: #cbb8ff; }
-blockquote { border-left-color: #564a6d; }
+/** Farben der App. Ihre Variablen erreichen das iframe nicht, deshalb stehen die Werte selbst darin. */
+function themedStyle({ dark, bg, text, accent }: MailColors): string {
+  return `
+:root { color-scheme: ${dark ? "dark" : "light"}; }
+html { background: ${bg}; color: ${text}; }
+a { color: ${accent}; }
+blockquote { border-left-color: color-mix(in srgb, ${accent} 35%, ${bg}); }
 `;
+}
 
 /**
- * Baut aus dem Mailtext das Dokument für das iframe. Mit `preferDark` wird es
- * dunkel, sofern die Mail keine eigenen Farben mitbringt.
+ * Baut aus dem Mailtext das Dokument für das iframe. Mit `colors` trägt es die
+ * Farben der App, sofern die Mail keine eigenen mitbringt.
  */
 export function mailDocument(
   body: MessageBody,
   allowRemote: boolean,
-  preferDark = false,
+  colors: MailColors | null = null,
   images: InlineImages = NO_IMAGES,
 ): MailDocument {
   const { html, blockedRemote, ownColors } =
     body.contentType === "html"
       ? sanitizeMailHtml(body.content, allowRemote, images)
       : { html: plainTextHtml(body.content), blockedRemote: 0, ownColors: false };
-  const dark = preferDark && !ownColors;
+  const theme = ownColors ? null : colors;
   return {
     html:
       "<!doctype html><html><head>" +
       '<meta charset="utf-8">' +
       '<meta name="referrer" content="no-referrer">' +
       `<meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicy(allowRemote)}">` +
-      `<style>${BASE_STYLE}${dark ? DARK_STYLE : LIGHT_STYLE}</style>` +
+      `<style>${BASE_STYLE}${theme ? themedStyle(theme) : PLAIN_STYLE}</style>` +
       `</head><body>${html}</body></html>`,
     blockedRemote,
     ownColors,
-    dark,
+    themed: theme !== null,
+    dark: theme?.dark ?? false,
   };
 }
 

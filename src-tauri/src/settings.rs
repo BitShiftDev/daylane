@@ -35,6 +35,9 @@ pub const MAX_SEND_DELAY_SECS: u32 = 30;
 const SIDE_WIDTH: RangeInclusive<u16> = 180..=360;
 const LIST_WIDTH: RangeInclusive<u16> = 280..=560;
 
+/// Längster Name einer Farbrolle, damit die Datei nicht beliebig wächst.
+const MAX_COLOR_ROLE_LEN: usize = 40;
+
 /// Längste Erinnerung, die Outlook anbietet: vier Wochen vorher.
 const MAX_REMINDER_MINUTES: u32 = 4 * 7 * 24 * 60;
 
@@ -44,6 +47,7 @@ pub struct Settings {
     pub general: GeneralSettings,
     pub mail: MailSettings,
     pub calendar: CalendarSettings,
+    pub colors: ColorSettings,
     pub classic: ClassicSettings,
     pub notifications: NotificationSettings,
     pub background: BackgroundSettings,
@@ -189,6 +193,16 @@ impl Default for CalendarSettings {
     }
 }
 
+/// Eigene Farben für die Farbrollen der Oberfläche, je Design. Welche Rollen es
+/// gibt, weiß nur die Oberfläche (`color-roles.ts`); unbekannte beachtet sie nicht.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ColorSettings {
+    /// Farbe (`#rrggbb`) je Rolle, ohne `--` davor.
+    pub light: BTreeMap<String, String>,
+    pub dark: BTreeMap<String, String>,
+}
+
 /// Spalten der klassischen Oberfläche, wie der Benutzer sie eingestellt hat.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -282,6 +296,13 @@ impl Settings {
         calendar.hidden_calendars.sort();
         calendar.hidden_calendars.dedup();
 
+        for colors in [&mut self.colors.light, &mut self.colors.dark] {
+            colors.retain(|role, color| is_color_role(role) && is_hex_color(color));
+            for color in colors.values_mut() {
+                color.make_ascii_lowercase();
+            }
+        }
+
         let classic = &mut self.classic;
         classic.side_width = clamp_to(classic.side_width, &SIDE_WIDTH);
         classic.list_width = clamp_to(classic.list_width, &LIST_WIDTH);
@@ -300,6 +321,22 @@ impl Settings {
 
 fn clamp_to(value: u16, range: &RangeInclusive<u16>) -> u16 {
     value.clamp(*range.start(), *range.end())
+}
+
+/// Name einer Farbrolle, etwa `accent-fg`.
+fn is_color_role(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_COLOR_ROLE_LEN
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// Farbe als `#rrggbb`. Nichts anderes gelangt in die Stile der Oberfläche.
+fn is_hex_color(color: &str) -> bool {
+    color
+        .strip_prefix('#')
+        .is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 /// Ergebnis des Lesens beim Start.
@@ -424,6 +461,7 @@ mod tests {
         assert!(!loaded.settings.general.intro_seen);
         assert_eq!(loaded.settings.calendar.default_reminder, Some(15));
         assert_eq!(loaded.settings.classic, ClassicSettings::default());
+        assert_eq!(loaded.settings.colors, ColorSettings::default());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -474,6 +512,10 @@ mod tests {
         settings.mail.send_delay_secs = 0;
         settings.calendar.hidden_calendars = vec!["cal-2".into()];
         settings.calendar.default_reminder = None;
+        settings
+            .colors
+            .dark
+            .insert("accent-fg".into(), "#102030".into());
         settings.classic.side_hidden = true;
         settings.classic.list_width = 420;
         settings.notifications.new_mail = false;
@@ -495,6 +537,28 @@ mod tests {
         assert_eq!(loaded.settings, settings);
         assert!(!dir.join("sub").join("settings.json.tmp").exists());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn normalize_keeps_only_hex_colors() {
+        let mut settings = Settings::default();
+        settings.colors.light = [
+            ("accent", "#0A7B5C"),
+            ("bg", "red"),
+            ("text", "#fff"),
+            ("line", "#12345g"),
+            ("muted", "#123456; --bg: url(x)"),
+            ("--accent: x", "#123456"),
+            ("", "#123456"),
+        ]
+        .map(|(role, color)| (role.to_owned(), color.to_owned()))
+        .into();
+        let colors = settings.normalize().colors;
+        assert_eq!(
+            colors.light,
+            BTreeMap::from([("accent".to_owned(), "#0a7b5c".to_owned())])
+        );
+        assert!(colors.dark.is_empty());
     }
 
     #[test]

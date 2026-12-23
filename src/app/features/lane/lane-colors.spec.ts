@@ -1,4 +1,5 @@
-import { SKY, blockColors, contrast } from "./lane-colors";
+import { contrast } from "../../shared/contrast";
+import { SKY, blockColors } from "./lane-colors";
 
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 

@@ -5,6 +5,13 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+
+- Eigene Farben: In den Einstellungen unter „Farben“ bekommt jede Farbrolle ein
+  Feld mit Farbwähler und Hex-Eingabe, getrennt für hell und dunkel. Sie gelten in
+  der Zeitspur und in der klassischen Oberfläche, lassen sich einzeln oder zusammen
+  zurücksetzen, und Daylane warnt vor schlecht lesbarer Schrift
+
 ### Geändert
 
 - Abgelehnte und wartende Änderungen sehen bei Mail, Kalender und Kontakten
@@ -13,6 +20,8 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 - Die klassische Oberfläche nutzt dieselben Farben wie die Zeitspur, also
   Violett statt Blau, auch auf der Anmeldeseite. Dunkel angezeigte Mails haben
   jetzt denselben Hintergrund wie der Rest des Fensters
+- Mails ohne eigene Farben nutzen auch im hellen Design Hintergrund, Schrift und
+  Linkfarbe der App
 
 ### Behoben
 

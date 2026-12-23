@@ -222,11 +222,18 @@ nutzen dieselben Werte; sie unterscheiden sich in Aufbau, Schrift und Formen.
   `color-mix(in srgb, var(--text) 6%, transparent)`.
 - Avatare, Kategorien und Kontomarken bekommen ihren Farbton aus Name oder
   Konto: Das Element trägt die Klasse `dl-hue` und setzt `--hue`.
-- Dunkel angezeigte Mails nennen die dunklen Werte von `--bg`, `--text` und
-  `--accent` selbst (`mail-html.ts`), denn Variablen erreichen ihr iframe nicht.
-  Die Prüfung unten meldet, wenn sie von den Rollen abweichen.
-- Fest bleiben Kalenderfarben aus Outlook, das Logo und der Anmeldeknopf von
-  Microsoft, hell angezeigte Mails und der Druck.
+- Eigene Farben aus den Einstellungen überschreiben die Rollen, die in
+  `src/app/features/settings/color-roles.ts` stehen. `AppColors` setzt sie als
+  Variablen an die Seite. Die Vorgaben liest die App als Text aus `colors.css`;
+  solche Rollen stehen dort deshalb als `--rolle: light-dark(#rrggbb, #rrggbb)`.
+  Eine neue Rolle gehört auch in `color-roles.ts` oder in die Ausnahmen von
+  `color-roles.spec.ts`. Wird sie als Schrift benutzt, gehört sie dort auch in
+  die Prüfung der Kontraste (`TEXT_ON`).
+- Mails ohne eigene Farben bekommen `--bg`, `--text` und `--accent` als Werte ins
+  Dokument (`mail-html.ts`), denn Variablen erreichen ihr iframe nicht.
+- Fest bleiben Kalenderfarben aus Outlook samt der Schrift darauf, der Himmel
+  der Zeitspur, die Markenfläche der Anmeldeseite, das Logo und der Anmeldeknopf
+  von Microsoft, Mails mit eigenen Farben und der Druck.
 
 `npm run check:colors` bricht ab, wenn anderswo eine feste Farbe steht oder eine
 Variable fehlt. Ausnahmen stehen mit Begründung in `scripts/check-colors.mjs`.

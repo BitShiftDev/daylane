@@ -47,6 +47,7 @@ export class DemoSettings {
         general: { ...DEFAULT_SETTINGS.general, ...parsed.general },
         mail: { ...DEFAULT_SETTINGS.mail, ...parsed.mail },
         calendar: { ...DEFAULT_SETTINGS.calendar, ...parsed.calendar },
+        colors: { ...DEFAULT_SETTINGS.colors, ...parsed.colors },
         classic: { ...DEFAULT_SETTINGS.classic, ...parsed.classic },
         notifications: { ...DEFAULT_SETTINGS.notifications, ...parsed.notifications },
         background: { ...DEFAULT_SETTINGS.background, ...parsed.background },

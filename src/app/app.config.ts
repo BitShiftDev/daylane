@@ -7,6 +7,7 @@ import {
 import { provideRouter } from "@angular/router";
 
 import { routes } from "./app.routes";
+import { AppColors } from "./features/settings/app-colors";
 import { SettingsStore } from "./features/settings/settings-store";
 
 export const appConfig: ApplicationConfig = {
@@ -14,6 +15,10 @@ export const appConfig: ApplicationConfig = {
     provideBrowserGlobalErrorListeners(),
     provideRouter(routes),
     // Bereiche und Listen starten gleich mit den gespeicherten Einstellungen.
-    provideAppInitializer(() => inject(SettingsStore).load()),
+    provideAppInitializer(() => {
+      // Setzt die eigenen Farben, sobald sie gelesen sind.
+      inject(AppColors);
+      return inject(SettingsStore).load();
+    }),
   ],
 };

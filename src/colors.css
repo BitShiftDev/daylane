@@ -4,9 +4,10 @@
  * (`npm run check:colors` prüft das). Durchscheinende Töne mischt
  * `color-mix()` aus einer Rolle.
  *
- * Die Zeitspur und die klassische Oberfläche teilen sich diese Werte. Die
- * dunklen Werte von `--bg`, `--text` und `--accent` stehen auch in
- * `mail-html.ts`, denn Variablen erreichen das iframe der Mail nicht.
+ * Die Zeitspur und die klassische Oberfläche teilen sich diese Werte. Wer in
+ * den Einstellungen eigene Farben wählt, überschreibt damit die Rollen aus
+ * `color-roles.ts`; ihre Vorgaben liest die App aus dieser Datei, jede als
+ * `--rolle: light-dark(#rrggbb, #rrggbb)`.
  */
 :root {
   /* ---------- Flächen ---------- */

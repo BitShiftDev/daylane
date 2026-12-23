@@ -1,6 +1,7 @@
 import { signal } from "@angular/core";
 import { render, screen } from "@testing-library/angular";
 
+import { AppColors } from "../settings/app-colors";
 import { ColorScheme } from "../settings/color-scheme";
 import { MailBody } from "./mail-body";
 import { MessageBody } from "./mail-api";
@@ -130,7 +131,7 @@ describe("MailBody", () => {
     const { frame, fixture } = await renderBody({ contentType: "text", content: "Hallo" }, true);
 
     expect(frame.getAttribute("srcdoc")).toContain("color-scheme: dark");
-    expect(frame.classList).toContain("dark");
+    expect(frame.classList).toContain("themed");
     const toggle = screen.getByRole("button", { name: "Mailtext hell anzeigen" });
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
 
@@ -144,6 +145,15 @@ describe("MailBody", () => {
     fixture.componentRef.setInput("body", { contentType: "text", content: "Nächste" });
     await fixture.whenStable();
     expect(frame.getAttribute("srcdoc")).toContain("color-scheme: dark");
+  });
+
+  it("folgt den eigenen Farben der App", async () => {
+    const { frame, fixture } = await renderBody({ contentType: "text", content: "Hallo" });
+    expect(frame.getAttribute("srcdoc")).toContain("background: #ffffff");
+
+    fixture.debugElement.injector.get(AppColors).try("light", "bg", "#fffaf0");
+    await fixture.whenStable();
+    expect(frame.getAttribute("srcdoc")).toContain("background: #fffaf0");
   });
 
   it("lässt Mails mit eigenen Farben hell, ohne Umschalter", async () => {
