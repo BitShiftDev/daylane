@@ -11,6 +11,9 @@
 //!    `{ "clientId": "…", "tenant": "common" }`
 //! 3. Nur für die Client-ID: `DAYLANE_CLIENT_ID` zur Bauzeit
 //!
+//! Verlangt eine Organisation eine eigene App-Registrierung, lässt sie sich beim
+//! Hinzufügen eines Kontos eintragen ([`AuthConfig::with_own_registration`]).
+//!
 //! Jedes Konto merkt sich die Registrierung, mit der es angemeldet wurde, denn
 //! sein Refresh-Token gilt nur für sie ([`AuthConfig::for_account`]). Die
 //! eingebaute Client-ID darf sich deshalb ändern, ohne dass sich jemand neu
@@ -52,8 +55,10 @@ pub struct AuthConfig {
     pub graph_base: Url,
     /// Vorschläge aus `/me/people`; fragt dafür `People.Read` an.
     pub people: bool,
-    /// Was davon jemand eingerichtet hat, statt der Vorgabe zu folgen.
+    /// Was davon in Umgebung oder `config.json` steht, statt der Vorgabe zu folgen.
     set: Set,
+    /// Client-ID und Tenant hat jemand für dieses eine Konto eingetragen.
+    own: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -67,6 +72,8 @@ struct Set {
 pub struct Registration {
     pub client_id: String,
     pub tenant: String,
+    /// Jemand hat sie für dieses Konto selbst eingetragen.
+    pub own: bool,
 }
 
 #[derive(Debug, Clone, thiserror::Error, PartialEq, Eq)]
@@ -79,6 +86,8 @@ pub enum ConfigError {
     InvalidClientId(String),
     #[error("Tenant ungültig: {0}")]
     InvalidTenant(String),
+    #[error("Die Client-ID ist für alle Konten vorgegeben")]
+    FixedClientId,
 }
 
 #[derive(Deserialize, Default)]
@@ -107,6 +116,7 @@ impl AuthConfig {
             graph_base: Url::parse(GRAPH_BASE).expect("feste Adresse"),
             people: false,
             set: Set::default(),
+            own: false,
         })
     }
 
@@ -114,7 +124,37 @@ impl AuthConfig {
         Registration {
             client_id: self.client_id.clone(),
             tenant: self.tenant.clone(),
+            own: self.own,
         }
+    }
+
+    /// Ob ein Konto eine eigene App-Registrierung mitbringen darf. Steht die
+    /// Client-ID in Umgebung oder `config.json`, ist das eine Vorgabe für alle.
+    pub fn allows_own_registration(&self) -> bool {
+        !self.set.client_id
+    }
+
+    /// Der Tenant, auf den Umgebung oder `config.json` alle Konten festlegt.
+    pub fn fixed_tenant(&self) -> Option<&str> {
+        self.set.tenant.then_some(self.tenant.as_str())
+    }
+
+    /// Einrichtung für die Anmeldung eines Kontos mit eigener App-Registrierung.
+    pub fn with_own_registration(
+        &self,
+        client_id: &str,
+        tenant: Option<&str>,
+    ) -> Result<Self, ConfigError> {
+        if !self.allows_own_registration() {
+            return Err(ConfigError::FixedClientId);
+        }
+        let own = Self::new(client_id, self.fixed_tenant().or(tenant))?;
+        Ok(Self {
+            client_id: own.client_id,
+            tenant: own.tenant,
+            own: true,
+            ..self.clone()
+        })
     }
 
     /// Einrichtung für ein Konto, das sich mit `registration` angemeldet hat.
@@ -132,6 +172,7 @@ impl AuthConfig {
             Ok(own) => Self {
                 client_id: own.client_id,
                 tenant: own.tenant,
+                own: registration.own,
                 ..self.clone()
             },
             Err(_) => self.clone(),
@@ -278,6 +319,7 @@ mod tests {
         let own = Registration {
             client_id: OLD.into(),
             tenant: "example.org".into(),
+            own: true,
         };
         let mut config = AuthConfig::new(ID, None).unwrap();
         config.people = true;
@@ -302,6 +344,48 @@ mod tests {
             ..own
         };
         assert_eq!(config.for_account(&broken), config);
+    }
+
+    #[test]
+    fn own_registration_respects_what_is_fixed() {
+        const OWN: &str = "11111111-2222-3333-4444-555555555555";
+        let mut config = AuthConfig::new(ID, None).unwrap();
+        config.people = true;
+        let own = config
+            .with_own_registration(&format!(" {OWN} "), Some("example.org"))
+            .unwrap();
+        assert!(own.people);
+        let expected = Registration {
+            client_id: OWN.into(),
+            tenant: "example.org".into(),
+            own: true,
+        };
+        assert_eq!(own.registration(), expected);
+        assert_eq!(config.for_account(&expected).registration(), expected);
+        let everyone = config.with_own_registration(OWN, None).unwrap();
+        assert_eq!(everyone.tenant, "common");
+        assert!(matches!(
+            config.with_own_registration("meine-app", None),
+            Err(ConfigError::InvalidClientId(_))
+        ));
+        assert!(matches!(
+            config.with_own_registration(OWN, Some("a/b")),
+            Err(ConfigError::InvalidTenant(_))
+        ));
+
+        // Den Tenant gibt die Organisation vor, auch für eigene Registrierungen.
+        config.set.tenant = true;
+        config.tenant = "contoso.example".into();
+        assert_eq!(config.fixed_tenant(), Some("contoso.example"));
+        let bound = config.with_own_registration(OWN, Some("example.org"));
+        assert_eq!(bound.unwrap().tenant, "contoso.example");
+
+        config.set.client_id = true;
+        assert!(!config.allows_own_registration());
+        assert_eq!(
+            config.with_own_registration(OWN, None),
+            Err(ConfigError::FixedClientId)
+        );
     }
 
     #[test]

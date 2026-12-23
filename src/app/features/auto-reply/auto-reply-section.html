@@ -1,8 +1,11 @@
 @if (store.error(); as error) {
   <div class="error" role="alert">
     <p>{{ describe(error) }}</p>
+    @if (error.kind === "adminConsentRequired") {
+      <app-admin-consent-help [request]="{ accountId: store.accountId() ?? undefined }" />
+    }
     @if (error.kind === "reauthRequired") {
-      <button type="button" (click)="session.signIn()">Erneut anmelden</button>
+      <button type="button" (click)="session.renew()">Erneut anmelden</button>
     } @else if (!store.form() && !store.consentMissing()) {
       <button type="button" (click)="store.load()">Erneut versuchen</button>
     }

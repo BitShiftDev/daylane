@@ -65,6 +65,16 @@ pub struct Note {
     pub target: Target,
 }
 
+impl Note {
+    /// Nennt das Konto im Titel; `None`, wenn es nur eins gibt.
+    pub fn for_account(mut self, name: Option<&str>) -> Self {
+        if let Some(name) = name {
+            self.title = format!("{} · {name}", self.title);
+        }
+        self
+    }
+}
+
 /// Ab so vielen neuen Mails auf einmal gibt es eine Sammelmeldung.
 pub const SUMMARY_FROM: usize = 4;
 
@@ -251,6 +261,14 @@ mod tests {
             new_mail_notes("user-1", "inbox", &many)[0].body,
             "Von A, B, C und einem weiteren Absender"
         );
+    }
+
+    #[test]
+    fn account_is_named_only_when_there_are_several() {
+        let note = new_mail_notes("user-1", "inbox", &[mail("m1", Some("Anna"), None)]).remove(0);
+        assert_eq!(note.clone().for_account(None), note);
+        let named = note.for_account(Some("alex@example.org"));
+        assert_eq!(named.title, "Anna · alex@example.org");
     }
 
     #[test]

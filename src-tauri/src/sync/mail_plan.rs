@@ -27,7 +27,7 @@ pub async fn plan(
         .ok_or_else(|| {
             ActionError::Invalid("Einplanen lassen sich nur Mails im Posteingang.".into())
         })?;
-    let mut tx = db.begin().await?;
+    let mut tx = db::begin_write(db).await?;
     let flag = MailOp::SetFlag { flagged: true };
     let changed = queue_one(&mut tx, account_id, op_id, &message, flag).await?;
     db::set_mail_plan(&mut tx, account_id, message_id, start_at, changed).await?;
@@ -46,7 +46,7 @@ pub async fn unplan(
     let Some(message) = db::get_message(db, account_id, message_id).await? else {
         return Ok(false);
     };
-    let mut tx = db.begin().await?;
+    let mut tx = db::begin_write(db).await?;
     let changed = clear(&mut tx, account_id, &message, || op_id.to_owned()).await?;
     tx.commit().await?;
     Ok(changed)

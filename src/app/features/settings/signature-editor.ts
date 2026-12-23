@@ -1,12 +1,12 @@
-import { Component, DestroyRef, computed, effect, inject, linkedSignal, untracked } from "@angular/core";
+import { Component, DestroyRef, computed, effect, inject, input, linkedSignal, untracked } from "@angular/core";
 
 import { MailEditor } from "../mail/mail-editor";
-import { SettingsStore } from "./settings-store";
+import { SignatureStore } from "./signature-store";
 
 /** So lange nach der letzten Eingabe wird die Signatur gespeichert. */
 export const SIGNATURE_SAVE_DELAY_MS = 600;
 
-/** Editor für die Signatur; speichert von selbst, spätestens beim Verlassen. */
+/** Editor für die Signatur eines Kontos; speichert von selbst, spätestens beim Verlassen. */
 @Component({
   selector: "app-signature-editor",
   imports: [MailEditor],
@@ -19,9 +19,11 @@ export const SIGNATURE_SAVE_DELAY_MS = 600;
   `,
 })
 export class SignatureEditor {
-  private readonly store = inject(SettingsStore);
+  private readonly store = inject(SignatureStore);
 
-  private readonly stored = computed(() => this.store.settings().mail.signature);
+  readonly accountId = input.required<string>();
+
+  private readonly stored = computed(() => this.store.of(this.accountId()));
   protected readonly text = linkedSignal(() => this.stored());
   private timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -38,6 +40,6 @@ export class SignatureEditor {
 
   protected save(): void {
     clearTimeout(this.timer);
-    this.store.update("mail", { signature: this.text() });
+    this.store.set(this.accountId(), this.text());
   }
 }

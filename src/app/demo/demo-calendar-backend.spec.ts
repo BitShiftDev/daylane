@@ -1,4 +1,5 @@
 import type { EventInput, Recurrence } from "../features/calendar/calendar-api";
+import { workAccount } from "./demo-accounts";
 import { DemoCalendarBackend } from "./demo-calendar-backend";
 
 function input(recurrence: Recurrence): EventInput {
@@ -24,7 +25,7 @@ function input(recurrence: Recurrence): EventInput {
 }
 
 function days(recurrence: Partial<Recurrence>): string[] {
-  const backend = new DemoCalendarBackend(true);
+  const backend = new DemoCalendarBackend(workAccount(), true);
   backend.createEvent(
     input({ kind: "weekly", interval: 1, weekdays: [], until: null, count: null, ...recurrence }),
   );

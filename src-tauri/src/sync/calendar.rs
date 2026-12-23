@@ -56,7 +56,7 @@ pub async fn sync_calendar_list<P: Provider>(
         full: true,
         ..SyncReport::default()
     };
-    let mut tx = db.begin().await?;
+    let mut tx = db::begin_write(db).await?;
     let known = db::calendar_ids(&mut tx, account_id).await?;
     let current: HashSet<&str> = calendars.iter().map(|c| c.id.as_str()).collect();
     let before = db::list_calendars_in(&mut tx, account_id).await?;

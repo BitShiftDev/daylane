@@ -106,6 +106,7 @@ async fn sign_in_completes_pkce_flow_and_stores_refresh_token() {
         &config(&server),
         &http_client(),
         store.clone(),
+        None,
         browser("code=code-123", seen.clone()),
         Duration::from_secs(10),
     )
@@ -158,6 +159,7 @@ async fn sign_in_reports_denial_and_stores_nothing() {
         &config(&server),
         &http_client(),
         store.clone(),
+        None,
         browser(
             "error=access_denied&error_description=The%20user%20cancelled",
             Arc::default(),
@@ -182,6 +184,7 @@ async fn sign_in_fails_cleanly_when_browser_cannot_open() {
         &config(&server),
         &http_client(),
         Arc::new(MemoryStore::default()),
+        None,
         |_: &str| Err(AuthError::Browser("kein Browser".into())),
         Duration::from_secs(10),
     )
@@ -436,7 +439,103 @@ async fn consent_of_another_account_changes_nothing() {
             Duration::from_secs(10),
         )
         .await;
-    assert!(matches!(result, Err(AuthError::OtherAccount(_))));
+    assert!(matches!(result, Err(AuthError::OtherAccount { .. })));
     assert_eq!(store.load("user-1").unwrap().as_deref(), Some("rt-1"));
     assert_eq!(store.load("user-2").unwrap(), None);
+}
+
+/// Meldet mit einem nachgebauten Browser an, der sofort `reply` zurückgibt.
+async fn sign_in_with(
+    server: &MockServer,
+    store: Arc<MemoryStore>,
+    expected: Option<&Account>,
+    reply: &'static str,
+    seen: Arc<Mutex<Seen>>,
+) -> Result<Account, AuthError> {
+    let timeout = Duration::from_secs(10);
+    let open = browser(reply, seen);
+    sign_in(
+        &config(server),
+        &http_client(),
+        store,
+        expected,
+        open,
+        timeout,
+    )
+    .await
+    .map(|(account, _)| account)
+}
+
+#[tokio::test]
+async fn signing_in_again_accepts_only_the_same_account() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(TOKEN_PATH))
+        .respond_with(ResponseTemplate::new(200).set_body_json(token_json("at-x", "rt-x")))
+        .mount(&server)
+        .await;
+    mount_account(&server, "user-2").await;
+    let expected = |id: &str| Account {
+        id: id.into(),
+        email: "jana@example.org".into(),
+        display_name: None,
+    };
+    let store = Arc::new(MemoryStore::default());
+    store.save("user-1", "rt-1").unwrap();
+    let seen = Arc::new(Mutex::new(Seen::default()));
+
+    let other = expected("user-1");
+    let result = sign_in_with(&server, store.clone(), Some(&other), "code=c", seen.clone()).await;
+    assert!(
+        matches!(&result, Err(AuthError::OtherAccount { expected, .. }) if expected == "jana@example.org"),
+        "{result:?}"
+    );
+    assert_eq!(store.load("user-1").unwrap().as_deref(), Some("rt-1"));
+    assert_eq!(store.load("user-2").unwrap(), None);
+    let params = std::mem::take(&mut seen.lock().unwrap().params);
+    assert!(params.contains(&("login_hint".into(), "jana@example.org".into())));
+    assert!(!params.iter().any(|(k, _)| k == "prompt"));
+
+    let same = expected("user-2");
+    let account = sign_in_with(&server, store.clone(), Some(&same), "code=c", seen)
+        .await
+        .unwrap();
+    assert_eq!(account.id, "user-2");
+    assert_eq!(store.load("user-2").unwrap().as_deref(), Some("rt-x"));
+}
+
+#[tokio::test]
+async fn missing_admin_consent_is_told_apart_from_a_refusal() {
+    let server = MockServer::start().await;
+    let result = |reply| sign_in_with(&server, Arc::default(), None, reply, Arc::default());
+
+    // So kommt es aus Entra zurück: mit Trace-ID in den nächsten Zeilen.
+    let blocked = "error=access_denied&error_description=\
+                   AADSTS90094%3A%20Admin%20consent%20is%20required.%0D%0ATrace%20ID%3A%201";
+    match result(blocked).await {
+        Err(AuthError::AdminConsentRequired(reason)) => {
+            assert_eq!(reason, "AADSTS90094: Admin consent is required.");
+        }
+        other => panic!("erwartet AdminConsentRequired, war {other:?}"),
+    }
+    for reply in [
+        "error=access_denied&error_description=AADSTS65004%3A%20User%20declined%20to%20consent",
+        "error=access_denied&error_description=AADSTS900944",
+        "error=access_denied",
+    ] {
+        let result = result(reply).await;
+        assert!(matches!(result, Err(AuthError::Denied { .. })), "{reply}");
+    }
+
+    // Auch beim Einlösen des Codes.
+    Mock::given(method("POST"))
+        .and(path(TOKEN_PATH))
+        .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({
+            "error": "invalid_grant",
+            "error_description": "AADSTS65001: The user or administrator has not consented.",
+        })))
+        .mount(&server)
+        .await;
+    let result = result("code=c").await;
+    assert!(matches!(result, Err(AuthError::AdminConsentRequired(_))));
 }

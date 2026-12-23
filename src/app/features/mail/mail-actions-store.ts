@@ -1,7 +1,7 @@
-import { Service, computed, inject, resource, signal } from "@angular/core";
+import { Service, computed, inject, resource } from "@angular/core";
 
-import { CommandError, toCommandError } from "../../shared/command-error";
 import { onAccountEvent } from "../account/account-events";
+import { AccountErrors } from "../account/per-account";
 import { SessionStore } from "../account/session-store";
 import { SettingsStore } from "../settings/settings-store";
 import { ComposeStore } from "./compose-store";
@@ -47,9 +47,9 @@ export class MailActionsStore {
       : 0,
   );
 
-  private readonly errorState = signal<CommandError | null>(null);
+  private readonly errors = new AccountErrors();
   /** Warum die letzte Aktion nicht ausgeführt wurde. */
-  readonly error = this.errorState.asReadonly();
+  readonly error = this.errors.shown;
 
   constructor() {
     onAccountEvent(MAIL_CHANGES_EVENT, () => this.changes.reload());
@@ -104,6 +104,7 @@ export class MailActionsStore {
    */
   async applyTo(entries: readonly MailListEntry[], action: MailAction): Promise<boolean> {
     const searching = this.mail.searching();
+    const wholeConversations = this.mail.threaded() && !searching;
     const byFolder = new Map<string, string[]>();
     for (const entry of entries) {
       const folderId = searching ? entry.latest.folderId : this.mail.selectedFolderId();
@@ -111,14 +112,13 @@ export class MailActionsStore {
         byFolder.set(folderId, [...(byFolder.get(folderId) ?? []), entry.latest.id]);
       }
     }
-    return this.change(async () => {
-      const accountId = this.session.requireAccountId();
+    return this.change(async (accountId) => {
       for (const [folderId, messageIds] of byFolder) {
         await this.api.applyMailAction(
           accountId,
           folderId,
           messageIds,
-          this.mail.threaded() && !searching,
+          wholeConversations,
           action,
         );
         if (searching) {
@@ -129,45 +129,29 @@ export class MailActionsStore {
   }
 
   /** Führt Änderungen an Mails aus und liest danach alles neu; `false` bei einem Fehler. */
-  async change(run: () => Promise<void>): Promise<boolean> {
+  async change(run: (accountId: string) => Promise<void>): Promise<boolean> {
     // „Rückgängig“ gilt ab jetzt dieser Änderung, nicht mehr einer verworfenen Mail.
     this.compose.finishDiscard();
     this.sending.yieldShortcut();
-    this.errorState.set(null);
-    try {
-      await run();
-      return true;
-    } catch (error) {
-      this.errorState.set(toCommandError(error));
-      return false;
-    } finally {
-      this.mail.refresh();
-      this.changes.reload();
-    }
+    const done = await this.errors.attempt(run);
+    this.mail.refresh();
+    this.changes.reload();
+    return done;
   }
 
   async retry(id: string): Promise<void> {
-    await this.run(() => this.api.retryMailChange(this.session.requireAccountId(), id));
+    await this.errors.attempt((accountId) => this.api.retryMailChange(accountId, id));
+    this.changes.reload();
   }
 
   /** Verwirft eine Änderung; die Mail zeigt danach wieder den Stand des Anbieters. */
   async discard(id: string): Promise<void> {
-    await this.run(() => this.api.discardMailChange(this.session.requireAccountId(), id));
+    await this.errors.attempt((accountId) => this.api.discardMailChange(accountId, id));
+    this.changes.reload();
     this.mail.refresh();
   }
 
   dismissError(): void {
-    this.errorState.set(null);
-  }
-
-  private async run(action: () => Promise<void>): Promise<void> {
-    this.errorState.set(null);
-    try {
-      await action();
-    } catch (error) {
-      this.errorState.set(toCommandError(error));
-    } finally {
-      this.changes.reload();
-    }
+    this.errors.setShown();
   }
 }

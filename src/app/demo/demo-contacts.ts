@@ -10,6 +10,7 @@ import type {
 } from "../features/contacts/contacts-api";
 import { CONTACT_CHANGES_EVENT } from "../features/contacts/contacts-store";
 import type { CommandError } from "../shared/command-error";
+import type { DemoAccount } from "./demo-accounts";
 import { emitForAccount } from "./demo-events";
 
 /** So lange „übermittelt“ die Demo eine Änderung an einem Kontakt. */
@@ -21,7 +22,7 @@ const FOLDERS: Omit<ContactFolderSummary, "contactCount">[] = [
   { id: "demo-cf-family", name: "Familie", isDefault: false },
 ];
 
-function contact(overrides: Partial<ContactDetail> & Pick<ContactDetail, "id">): ContactDetail {
+export function contact(overrides: Partial<ContactDetail> & Pick<ContactDetail, "id">): ContactDetail {
   return {
     folderId: "demo-cf-default",
     name: null,
@@ -202,33 +203,40 @@ export class DemoContacts {
   private readonly changes: DemoChange[] = [];
   private nextId = 1;
 
-  constructor(private readonly offline: boolean) {}
+  private readonly entries: ContactDetail[];
+
+  constructor(
+    private readonly data: DemoAccount,
+    private readonly offline: boolean,
+  ) {
+    this.entries = data.contacts;
+  }
 
   create(input: ContactInput): string {
     const id = `local:demo-${this.nextId++}`;
     const folderId = input.folderId ?? "demo-cf-default";
     const created = { ...applyInput(contact({ id, folderId }), input), isPending: true };
-    DEMO_CONTACTS.push(created);
+    this.entries.push(created);
     this.queue("create", created, null);
     return id;
   }
 
   update(contactId: string, input: ContactInput): void {
-    const index = DEMO_CONTACTS.findIndex((c) => c.id === contactId);
+    const index = this.entries.findIndex((c) => c.id === contactId);
     if (index < 0) {
       throw notFound();
     }
-    const before = DEMO_CONTACTS[index];
-    DEMO_CONTACTS[index] = { ...applyInput(before, input), isPending: true };
-    this.queue("update", DEMO_CONTACTS[index], before);
+    const before = this.entries[index];
+    this.entries[index] = { ...applyInput(before, input), isPending: true };
+    this.queue("update", this.entries[index], before);
   }
 
   delete(contactId: string): void {
-    const index = DEMO_CONTACTS.findIndex((c) => c.id === contactId);
+    const index = this.entries.findIndex((c) => c.id === contactId);
     if (index < 0) {
       throw notFound();
     }
-    const [before] = DEMO_CONTACTS.splice(index, 1);
+    const [before] = this.entries.splice(index, 1);
     // Ein neuer Kontakt, der noch wartet, verschwindet ohne Aufruf.
     const unsent = this.changes.findIndex((c) => c.contactId === contactId && c.kind === "create");
     if (unsent >= 0 && this.changes[unsent].attempts === 0) {
@@ -258,12 +266,12 @@ export class DemoContacts {
       return;
     }
     const [change] = this.changes.splice(index, 1);
-    const current = DEMO_CONTACTS.findIndex((c) => c.id === change.contactId);
+    const current = this.entries.findIndex((c) => c.id === change.contactId);
     if (current >= 0) {
-      DEMO_CONTACTS.splice(current, 1);
+      this.entries.splice(current, 1);
     }
     if (change.before) {
-      DEMO_CONTACTS.push({ ...change.before, isPending: false });
+      this.entries.push({ ...change.before, isPending: false });
     }
   }
 
@@ -303,7 +311,7 @@ export class DemoContacts {
           "HTTP 400 (ErrorInvalidRequest): Die Demo lehnt Kontakte mit „abgelehnt“ im Namen ab.";
       } else {
         this.changes.splice(this.changes.indexOf(change), 1);
-        const stored = DEMO_CONTACTS.find((c) => c.id === change.contactId);
+        const stored = this.entries.find((c) => c.id === change.contactId);
         if (stored && change.kind === "create") {
           const newId = `demo-ct-new-${this.nextId++}`;
           summaryOut.created.push({ localId: stored.id, id: newId });
@@ -316,7 +324,7 @@ export class DemoContacts {
           stored.isPending = false;
         }
       }
-      emitForAccount(CONTACT_CHANGES_EVENT, summaryOut);
+      emitForAccount(this.data.account.id, CONTACT_CHANGES_EVENT, summaryOut);
     }, APPLY_DELAY_MS);
   }
 
@@ -329,20 +337,20 @@ export class DemoContacts {
   folders(): ContactFolderSummary[] {
     return FOLDERS.map((f) => ({
       ...f,
-      contactCount: DEMO_CONTACTS.filter((c) => c.folderId === f.id).length,
+      contactCount: this.entries.filter((c) => c.folderId === f.id).length,
     }));
   }
 
   contacts(folderId: string | null, query: string | null): ContactSummary[] {
     const words = normalize(query ?? "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-    return DEMO_CONTACTS.filter((c) => !folderId || c.folderId === folderId)
+    return this.entries.filter((c) => !folderId || c.folderId === folderId)
       .filter((c) => words.every((w) => searchWords(c).some((t) => t.startsWith(w))))
       .map(summary)
       .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "", "de", { sensitivity: "base" }));
   }
 
   detail(contactId: string): ContactDetail | Promise<never> {
-    const found = DEMO_CONTACTS.find((c) => c.id === contactId);
+    const found = this.entries.find((c) => c.id === contactId);
     return found ?? Promise.reject<never>(notFound());
   }
 }

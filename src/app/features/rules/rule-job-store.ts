@@ -1,7 +1,7 @@
-import { Service, computed, inject, linkedSignal, resource, signal } from "@angular/core";
+import { Service, computed, inject, resource } from "@angular/core";
 
-import { CommandError, toCommandError } from "../../shared/command-error";
-import { onAccountEvent } from "../account/account-events";
+import { onAnyAccountEvent } from "../account/account-events";
+import { AccountErrors, PerAccount } from "../account/per-account";
 import { SessionStore } from "../account/session-store";
 import { RULE_JOB_EVENT, RuleJob, RulesApi } from "./rules-api";
 
@@ -18,16 +18,13 @@ export class RuleJobStore {
   });
 
   /** Aus Ereignissen; gilt vor dem gelesenen Stand. `null`: Meldung geschlossen. */
-  private readonly live = linkedSignal<unknown, RuleJob | null | undefined>({
-    source: () => this.session.account()?.id,
-    computation: () => undefined,
-  });
+  private readonly live = new PerAccount<RuleJob | null | undefined>(undefined);
 
   readonly job = computed<RuleJob | null>(() => {
     if (!this.session.account()) {
       return null;
     }
-    const live = this.live();
+    const live = this.live.shown();
     return live !== undefined ? live : this.stored.hasValue() ? this.stored.value() : null;
   });
 
@@ -36,12 +33,12 @@ export class RuleJobStore {
     return status === "running" || status === "waiting";
   });
 
-  private readonly errorState = signal<CommandError | null>(null);
+  private readonly errors = new AccountErrors();
   /** Warum sich ein Lauf nicht starten ließ. */
-  readonly error = this.errorState.asReadonly();
+  readonly error = this.errors.shown;
 
   constructor() {
-    onAccountEvent<RuleJob>(RULE_JOB_EVENT, (job) => this.live.set(job));
+    onAnyAccountEvent<RuleJob>(RULE_JOB_EVENT, (job, accountId) => this.live.set(accountId, job));
   }
 
   /** `false`, wenn der Lauf nicht beginnen konnte; den Grund nennt `error`. */
@@ -58,38 +55,29 @@ export class RuleJobStore {
   }
 
   async cancel(): Promise<void> {
-    try {
-      await this.api.cancelJob(this.session.requireAccountId());
-    } catch (error) {
-      this.errorState.set(toCommandError(error));
-    }
+    await this.errors.attempt((accountId) => this.api.cancelJob(accountId));
   }
 
   /** Schließt die Meldung zu einem beendeten Lauf. */
   dismiss(): void {
-    this.live.set(null);
+    this.live.setShown(null);
   }
 
   dismissError(): void {
-    this.errorState.set(null);
+    this.errors.setShown();
   }
 
-  private async begin(
+  private begin(
     kind: RuleJob["kind"],
     send: (accountId: string) => Promise<RuleJob>,
   ): Promise<boolean> {
-    this.errorState.set(null);
-    try {
-      const job = await send(this.session.requireAccountId());
+    return this.errors.attempt(async (accountId) => {
+      const job = await send(accountId);
       // Ein kurzer Lauf kann schon gemeldet haben, dass er fertig ist.
-      const live = this.live();
+      const live = this.live.of(accountId);
       if (live?.runId !== job.runId || live.kind !== kind) {
-        this.live.set(job);
+        this.live.set(accountId, job);
       }
-      return true;
-    } catch (error) {
-      this.errorState.set(toCommandError(error));
-      return false;
-    }
+    });
   }
 }

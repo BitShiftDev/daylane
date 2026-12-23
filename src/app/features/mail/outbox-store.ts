@@ -1,7 +1,7 @@
-import { Service, computed, inject, resource, signal } from "@angular/core";
+import { Service, computed, inject, resource } from "@angular/core";
 
-import { CommandError, toCommandError } from "../../shared/command-error";
 import { onAccountEvent } from "../account/account-events";
+import { AccountErrors } from "../account/per-account";
 import { SessionStore } from "../account/session-store";
 import { MailApi, OutboxItem, OutgoingMail } from "./mail-api";
 
@@ -22,9 +22,9 @@ export class OutboxStore {
   /** Einträge oder eine leere Liste, solange nichts geladen ist. */
   readonly list = computed(() => (this.items.hasValue() ? this.items.value() : []));
 
-  private readonly errorState = signal<CommandError | null>(null);
+  private readonly errors = new AccountErrors();
   /** Fehler beim Erneut-Versuchen oder Verwerfen. */
-  readonly error = this.errorState.asReadonly();
+  readonly error = this.errors.shown;
 
   constructor() {
     onAccountEvent(OUTBOX_CHANGED_EVENT, () => this.items.reload());
@@ -38,21 +38,12 @@ export class OutboxStore {
   }
 
   async retry(id: string): Promise<void> {
-    await this.run(() => this.api.retryOutboxItem(this.session.requireAccountId(), id));
+    await this.errors.attempt((accountId) => this.api.retryOutboxItem(accountId, id));
+    this.items.reload();
   }
 
   async discard(id: string): Promise<void> {
-    await this.run(() => this.api.discardOutboxItem(this.session.requireAccountId(), id));
-  }
-
-  private async run(action: () => Promise<void>): Promise<void> {
-    this.errorState.set(null);
-    try {
-      await action();
-    } catch (error) {
-      this.errorState.set(toCommandError(error));
-    } finally {
-      this.items.reload();
-    }
+    await this.errors.attempt((accountId) => this.api.discardOutboxItem(accountId, id));
+    this.items.reload();
   }
 }

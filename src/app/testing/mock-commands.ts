@@ -4,7 +4,7 @@ import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 
 import { namedAccount, needsAccount } from "../demo/account-commands";
-import type { Account, AuthStatus } from "../features/account/account-api";
+import type { AuthStatus, SignedInAccount } from "../features/account/account-api";
 import { SessionStore } from "../features/account/session-store";
 import type {
   ContactDetail,
@@ -133,10 +133,19 @@ export class MockCommands {
   }
 }
 
-export const ACCOUNT: Account = {
+export const ACCOUNT: SignedInAccount = {
   id: "user-1",
   email: "alex.neumann@example.org",
   displayName: "Alex Neumann",
+  ownRegistration: null,
+};
+
+/** Ein zweites Konto, etwa privat neben dem der Firma. */
+export const OTHER_ACCOUNT: SignedInAccount = {
+  id: "user-2",
+  email: "post@example.com",
+  displayName: null,
+  ownRegistration: null,
 };
 
 /** Wartet nach `render`, bis das Konto geladen ist; im Programm ist es das immer schon. */
@@ -152,6 +161,8 @@ export function status(overrides: Partial<AuthStatus> = {}): AuthStatus {
     problem: null,
     configPath: "/home/test/.config/io.github.BitShiftDev.daylane/config.json",
     setAside: null,
+    ownRegistrationAllowed: true,
+    fixedTenant: null,
     ...overrides,
   };
 }

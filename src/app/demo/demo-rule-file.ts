@@ -1,7 +1,6 @@
-import type { SavedFile } from "../features/mail/mail-api";
+import type { FolderSummary, SavedFile } from "../features/mail/mail-api";
 import type { MailRule, ReadRule, RuleAction, RuleDefinition } from "../features/rules/rules-api";
 import type { CommandError } from "../shared/command-error";
-import { DEMO_FOLDERS } from "./demo-data";
 
 const FORMAT = "daylane-mail-rules";
 const FILE_NAME = "Daylane-Regeln.json";
@@ -15,13 +14,16 @@ interface FileRule {
 }
 
 /** Sichert Regeln als Download des Browsers, im selben Format wie `rule_file.rs`. */
-export function exportRules(rules: readonly MailRule[]): SavedFile {
+export function exportRules(
+  rules: readonly MailRule[],
+  folders: readonly FolderSummary[],
+): SavedFile {
   const file = {
     format: FORMAT,
     version: 1,
     rules: rules.flatMap(({ name, enabled, definition }): FileRule[] =>
       definition
-        ? [{ name, enabled, definition: { ...definition, actions: definition.actions.map(toFile) } }]
+        ? [{ name, enabled, definition: { ...definition, actions: definition.actions.map((a) => toFile(a, folders)) } }]
         : [],
     ),
   };
@@ -38,6 +40,7 @@ export function exportRules(rules: readonly MailRule[]): SavedFile {
 export function readRules(
   content: string,
   present: readonly MailRule[],
+  folders: readonly FolderSummary[],
 ): ReadRule[] | Promise<never> {
   const file = parse(content);
   if (file?.format !== FORMAT || !Array.isArray(file.rules)) {
@@ -47,8 +50,8 @@ export function readRules(
     } satisfies CommandError);
   }
   return file.rules.map(({ name, enabled, definition: stored }): ReadRule => {
-    const missing = stored.actions.find((a) => a.action === "move" && !folderAt(a.folder));
-    const definition = { ...stored, actions: stored.actions.map(fromFile) };
+    const missing = stored.actions.find((a) => a.action === "move" && !folderAt(a.folder, folders));
+    const definition = { ...stored, actions: stored.actions.map((a) => fromFile(a, folders)) };
     return {
       name,
       enabled,
@@ -68,22 +71,24 @@ function parse(content: string): { format?: string; rules?: FileRule[] } | null 
   }
 }
 
-function toFile(action: RuleAction): FileAction {
-  return action.action === "move" ? { action: "move", folder: pathOf(action.folderId) } : action;
-}
-
-function fromFile(action: FileAction): RuleAction {
+function toFile(action: RuleAction, folders: readonly FolderSummary[]): FileAction {
   return action.action === "move"
-    ? { action: "move", folderId: folderAt(action.folder) ?? "" }
+    ? { action: "move", folder: pathOf(action.folderId, folders) }
     : action;
 }
 
-function pathOf(id: string): string[] {
-  const folder = DEMO_FOLDERS.find((f) => f.id === id);
-  return folder ? [...pathOf(folder.parentId ?? ""), folder.name] : [];
+function fromFile(action: FileAction, folders: readonly FolderSummary[]): RuleAction {
+  return action.action === "move"
+    ? { action: "move", folderId: folderAt(action.folder, folders) ?? "" }
+    : action;
 }
 
-function folderAt(path: string[]): string | null {
+function pathOf(id: string, folders: readonly FolderSummary[]): string[] {
+  const folder = folders.find((f) => f.id === id);
+  return folder ? [...pathOf(folder.parentId ?? "", folders), folder.name] : [];
+}
+
+function folderAt(path: string[], folders: readonly FolderSummary[]): string | null {
   const wanted = path.join("\n").toLowerCase();
-  return DEMO_FOLDERS.find((f) => pathOf(f.id).join("\n").toLowerCase() === wanted)?.id ?? null;
+  return folders.find((f) => pathOf(f.id, folders).join("\n").toLowerCase() === wanted)?.id ?? null;
 }

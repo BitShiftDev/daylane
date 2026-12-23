@@ -92,6 +92,10 @@ pub enum ErrorKind {
     ReauthRequired,
     /// Für diese Funktion fehlt noch eine Zustimmung bei Microsoft.
     ConsentRequired,
+    /// Dieser Zugriff braucht einmal die Zustimmung der IT.
+    AdminConsentRequired,
+    /// Im Browser war ein anderes Konto angemeldet als das gemeinte.
+    OtherAccount,
     Cancelled,
     Denied,
     Network,
@@ -124,6 +128,8 @@ impl From<AuthError> for CommandError {
             AuthError::Config(_) => ErrorKind::NotConfigured,
             AuthError::ReauthRequired => ErrorKind::ReauthRequired,
             AuthError::ConsentRequired => ErrorKind::ConsentRequired,
+            AuthError::AdminConsentRequired(_) => ErrorKind::AdminConsentRequired,
+            AuthError::OtherAccount { .. } => ErrorKind::OtherAccount,
             AuthError::Denied { .. } => ErrorKind::Denied,
             AuthError::Network(_) | AuthError::TimedOut(_) => ErrorKind::Network,
             _ => ErrorKind::Other,
@@ -174,24 +180,57 @@ fn now_seconds() -> i64 {
 #[serde(rename_all = "camelCase")]
 pub struct AuthStatus {
     /// Angemeldete Konten in der Reihenfolge ihrer Anmeldung; leer, wenn abgemeldet.
-    accounts: Vec<Account>,
+    accounts: Vec<SignedInAccount>,
     /// Ohne Client-ID ist keine Anmeldung möglich.
     configured: bool,
     /// Warum die Anmeldung nicht möglich ist (Konfiguration, Schlüsselbund).
     problem: Option<String>,
     /// Wo die Konfigurationsdatei erwartet wird.
     config_path: String,
+    /// Ein Konto darf eine eigene App-Registrierung mitbringen.
+    own_registration_allowed: bool,
+    /// Der Tenant, auf den die Einrichtung alle Konten festlegt.
+    fixed_tenant: Option<String>,
     /// Wo die bisherige Datenbank jetzt liegt, falls sie sich bei diesem Start
     /// nicht öffnen ließ und Daylane deshalb leer beginnt.
     set_aside: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignedInAccount {
+    #[serde(flatten)]
+    account: Account,
+    /// Die App-Registrierung, die jemand für dieses Konto eingetragen hat.
+    own_registration: Option<OwnRegistration>,
+}
+
+/// Eigene App-Registrierung für ein einzelnes Konto.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnRegistration {
+    client_id: String,
+    #[serde(default)]
+    tenant: Option<String>,
 }
 
 #[tauri::command]
 pub async fn auth_status(state: State<'_, AppState>) -> CommandResult<AuthStatus> {
     let mut accounts = Vec::new();
     for account in state.accounts.all() {
-        accounts.extend(db::get_account(&state.db, account.id()).await?);
+        let Some(profile) = db::get_account(&state.db, account.id()).await? else {
+            continue;
+        };
+        let registration = account.registration();
+        accounts.push(SignedInAccount {
+            account: profile,
+            own_registration: registration.own.then_some(OwnRegistration {
+                client_id: registration.client_id,
+                tenant: Some(registration.tenant),
+            }),
+        });
     }
+    let config = state.config.as_ref().ok();
     let problem = match (&state.config, &state.store) {
         (Err(e), _) => Some(e.to_string()),
         (_, Err(e)) => Some(format!("Schlüsselbund nicht verfügbar: {e}")),
@@ -202,6 +241,8 @@ pub async fn auth_status(state: State<'_, AppState>) -> CommandResult<AuthStatus
         configured: state.config.is_ok(),
         problem,
         config_path: state.config_path.display().to_string(),
+        own_registration_allowed: config.is_some_and(AuthConfig::allows_own_registration),
+        fixed_tenant: config.and_then(AuthConfig::fixed_tenant).map(str::to_owned),
         set_aside: state
             .set_aside
             .as_ref()
@@ -221,7 +262,8 @@ fn browser(app: AppHandle) -> impl FnOnce(&str) -> Result<(), AuthError> {
 /// Eine Runde durch den Browser, die noch auf die Rückkehr wartet.
 struct BrowserRound {
     task: tokio::task::AbortHandle,
-    /// Konto, für das jemand zustimmen soll; `None` bei einer Anmeldung.
+    /// Konto, für das jemand zustimmen oder sich neu anmelden soll; `None`,
+    /// wenn ein Konto dazukommt.
     account_id: Option<String>,
 }
 
@@ -263,12 +305,51 @@ impl AppState {
     }
 }
 
-/// Öffnet die Anmeldeseite im Systembrowser und wartet auf die Rückkehr.
-/// Meldet sich ein anderes Konto an als bisher, werden die alten Daten gelöscht.
-/// Der Abruf im Hintergrund beginnt für ein neues Konto damit.
+impl AppState {
+    /// Einrichtung für eine Anmeldung: eine eingetragene App-Registrierung, bei
+    /// einer neuen Anmeldung von `account` dessen eigene, sonst die geltende.
+    fn sign_in_config(
+        &self,
+        account: Option<&AccountState>,
+        own: Option<&OwnRegistration>,
+    ) -> CommandResult<AuthConfig> {
+        let config = self
+            .config
+            .as_ref()
+            .map_err(|e| AuthError::from(e.clone()))?;
+        if let Some(own) = own {
+            return config
+                .with_own_registration(&own.client_id, own.tenant.as_deref())
+                .map_err(|e| CommandError::new(ErrorKind::Invalid, e.to_string()));
+        }
+        Ok(match account.map(AccountState::registration) {
+            Some(registration) if registration.own => config.for_account(&registration),
+            _ => config.clone(),
+        })
+    }
+}
+
+/// Öffnet die Anmeldeseite im Systembrowser und wartet auf die Rückkehr. Das
+/// Konto kommt zu den vorhandenen dazu, und sein Abruf im Hintergrund beginnt.
+/// Mit `account_id` meldet sich dieses Konto neu an; kommt aus dem Browser ein
+/// anderes zurück, ändert sich nichts (`OtherAccount`).
 #[tauri::command]
-pub async fn sign_in(app: AppHandle, state: State<'_, AppState>) -> CommandResult<Account> {
-    let config = state.config.clone().map_err(AuthError::from)?;
+pub async fn sign_in(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    account_id: Option<String>,
+    registration: Option<OwnRegistration>,
+) -> CommandResult<Account> {
+    let known = account_id.map(|id| state.account(&id)).transpose()?;
+    let config = state.sign_in_config(known.as_deref(), registration.as_ref())?;
+    let expected = match &known {
+        Some(account) => Some(
+            db::get_account(&state.db, account.id())
+                .await?
+                .ok_or_else(accounts::signed_out)?,
+        ),
+        None => None,
+    };
     let store = state
         .store
         .clone()
@@ -277,12 +358,14 @@ pub async fn sign_in(app: AppHandle, state: State<'_, AppState>) -> CommandResul
 
     let open = browser(app.clone());
     let (account, session) = state
-        .in_browser(None, async move {
-            auth::sign_in(&config, &http, store, open, auth::SIGN_IN_TIMEOUT).await
+        .in_browser(known.as_ref().map(|a| a.id()), async move {
+            let timeout = auth::SIGN_IN_TIMEOUT;
+            auth::sign_in(&config, &http, store, expected.as_ref(), open, timeout).await
         })
         .await?;
     if let Some(added) = state.admit(&account, session).await? {
-        run_in_background(&app, &added);
+        // Den ersten Abgleich beginnt die Oberfläche, denn sie zeigt das Konto gleich.
+        run_in_background(&app, &added, FirstSync::ByInterface);
     }
     Ok(account)
 }
@@ -293,11 +376,12 @@ pub fn cancel_sign_in(state: State<'_, AppState>) {
 }
 
 /// Entfernt das Token aus dem Schlüsselbund und alle Daten des Kontos aus der
-/// Datenbank. Laufende Abgleiche bricht es ab, statt auf sie zu warten.
+/// Datenbank. Seine laufenden Abgleiche bricht es ab, statt auf sie zu warten;
+/// andere Konten bleiben, wie sie sind.
 #[tauri::command]
 pub async fn sign_out(state: State<'_, AppState>, account_id: String) -> CommandResult<()> {
     // Sonst legte eine Zustimmung, die noch kommt, das Token wieder ab.
-    state.stop_browser_round(|round| round.account_id.as_ref().is_none_or(|id| *id == account_id));
+    state.stop_browser_round(|round| round.account_id.as_ref() == Some(&account_id));
     state.dismiss(&account_id).await
 }
 
@@ -473,15 +557,17 @@ fn spawn_prefetch(account: Arc<AccountState>) {
 ///
 /// Ohne eigenen Server gibt es keine Push-Nachrichten von Graph, deshalb wird
 /// gefragt; den Abstand bestimmen die Einstellungen. Ändert er sich, beginnt
-/// die Wartezeit mit dem neuen Abstand von vorn. Den Abruf beim Start übernimmt
-/// die Oberfläche.
-async fn auto_sync(app: AppHandle, account: Arc<AccountState>) {
+/// die Wartezeit mit dem neuen Abstand von vorn. Den ersten Abruf des Kontos,
+/// das die Oberfläche zeigt, übernimmt sie; die übrigen beginnen kurz danach.
+async fn auto_sync(app: AppHandle, account: Arc<AccountState>, first: FirstSync) {
     let state = app.state::<AppState>();
     let mut settings_changed = state.settings_changed.subscribe();
+    let mut first_wait = first.wait();
     loop {
+        let interval = state.settings().sync_interval();
         tokio::select! {
             () = account.sign_out_signal.raised() => return,
-            () = tokio::time::sleep(state.settings().sync_interval()) => {}
+            () = tokio::time::sleep(first_wait.unwrap_or(interval)) => first_wait = None,
             _ = settings_changed.changed() => continue,
         }
         process_outbox(&app, &account).await;
@@ -759,7 +845,7 @@ mod search;
 mod send_later;
 mod settings;
 
-use accounts::{AccountState, Accounts, emit_for, run_in_background};
+use accounts::{AccountState, Accounts, FirstSync, emit_for, run_in_background};
 use calendar::spawn_pending_changes;
 
 pub use accounts::run_accounts;

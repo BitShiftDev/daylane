@@ -7,6 +7,10 @@ export type ErrorKind =
   | "consentRequired"
   | "cancelled"
   | "denied"
+  /** Die Organisation lässt Daylane erst nach einer Freigabe durch ihre IT zu. */
+  | "adminConsentRequired"
+  /** Statt des erwarteten Kontos hat sich ein anderes angemeldet. */
+  | "otherAccount"
   | "network"
   | "notFound"
   | "invalid"

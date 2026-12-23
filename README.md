@@ -1,7 +1,7 @@
 # Daylane
 
-Desktop-Client für Linux mit Mail, Kalender und Kontakten eines
-Microsoft-365-Kontos. Gebaut mit Tauri 2 (Rust) und Angular 22, lizenziert
+Desktop-Client für Linux mit Mail, Kalender und Kontakten aus einem oder
+mehreren Microsoft-365-Konten. Gebaut mit Tauri 2 (Rust) und Angular 22, lizenziert
 unter GPL-3.0-or-later.
 
 ![Der Tag als Zeitspur, darunter die offenen Mails](docs/screenshots/mail.png)
@@ -28,6 +28,8 @@ unter GPL-3.0-or-later.
   Schreiben, Antworten, Weiterleiten, Entwürfe, Anhänge, Bilder im Text,
   Signatur, Senden rückgängig machen oder später senden, lokale Suche und
   Suche beim Anbieter, Archivieren, Verschieben, Kennzeichnen
+- **Mehrere Konten:** Private und Konten beliebig vieler Organisationen
+  nebeneinander, mit eigener Signatur, oben im Fenster umschaltbar
 - **Ordner und Druck:** Ordner anlegen, umbenennen und löschen; Mails drucken
   oder als PDF sichern
 - **Mail-Regeln:** Neue Mails verschieben, archivieren, kennzeichnen oder mit

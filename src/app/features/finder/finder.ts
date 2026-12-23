@@ -120,13 +120,19 @@ export class Finder {
     },
   });
   /** Beim Weitertippen bleiben die letzten Treffer stehen, bis die neuen da sind. */
-  private readonly found = linkedSignal<{ typed: boolean; found: Found | null }, Found | null>({
+  private readonly found = linkedSignal<
+    { accountId: string | undefined; typed: boolean; found: Found | null },
+    Found | null
+  >({
     source: () => ({
+      accountId: this.session.account()?.id,
       typed: this.query() !== "",
       found: this.search.hasValue() ? this.search.value() : null,
     }),
-    computation: ({ typed, found }, previous) =>
-      typed ? (found ?? previous?.value ?? null) : null,
+    computation: ({ accountId, typed, found }, previous) => {
+      const kept = previous && previous.source.accountId === accountId ? previous.value : null;
+      return typed ? (found ?? kept) : null;
+    },
   });
 
   private readonly folderItems = computed<FinderItem[]>(() =>
@@ -174,7 +180,7 @@ export class Finder {
         this.showCalendar("dayGridMonth"),
       ),
       this.command("areaContacts", "contacts", everyone.title, everyone.also, everyone.run),
-      this.command("areaSettings", "settings", "Einstellungen", "Konto Optionen", () =>
+      this.command("areaSettings", "settings", "Einstellungen", "Konten Optionen", () =>
         this.workspace.select("settings"),
       ),
       {
@@ -190,6 +196,16 @@ export class Finder {
         ),
         stays: true,
       },
+      ...this.session
+        .accounts()
+        .filter((account) => !this.session.shows(account.id))
+        .map((account) => ({
+          id: `account:${account.id}`,
+          icon: "contacts" as const,
+          title: `Konto ${account.email} zeigen`,
+          also: `wechseln umschalten ${account.displayName ?? ""}`,
+          run: () => this.session.show(account.id),
+        })),
       { id: "layout", icon: "undo", ...otherLayout },
     ];
   });

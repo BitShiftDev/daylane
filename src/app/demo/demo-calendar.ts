@@ -1,3 +1,4 @@
+import type { Account } from "../features/account/account-api";
 import type {
   CalendarSummary,
   EventDetail,
@@ -40,14 +41,14 @@ export const DEMO_CALENDARS: CalendarSummary[] = [
 ];
 
 /** Montag der laufenden Woche, 0 Uhr Ortszeit. */
-function monday(now: Date): Date {
+export function monday(now: Date): Date {
   const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
   return d;
 }
 
 /** UTC-Zeit im Format des Kerns für Tag `day` (0 = Montag) um `hh:mm` Ortszeit. */
-function at(base: Date, day: number, hh: number, mm = 0): string {
+export function at(base: Date, day: number, hh: number, mm = 0): string {
   const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + day, hh, mm);
   return d.toISOString().replace(/\.\d{3}Z$/, "Z");
 }
@@ -59,7 +60,7 @@ function allDay(base: Date, day: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T00:00:00Z`;
 }
 
-function event(partial: Partial<EventSummary> & Pick<EventSummary, "id" | "subject" | "start" | "end">): EventSummary {
+export function event(partial: Partial<EventSummary> & Pick<EventSummary, "id" | "subject" | "start" | "end">): EventSummary {
   return {
     calendarId: "cal-default",
     isAllDay: false,
@@ -290,10 +291,11 @@ export const DEMO_EVENT_DETAILS: Record<string, EventDetail> = {
 
 const JANA = { name: "Jana Köhler", address: "jana.koehler@example.org" };
 
-export function demoEventDetail(id: string): EventDetail {
+/** `account` hat die Termine angelegt, zu denen es keinen Eintrag gibt. */
+export function demoEventDetail(id: string, account: Account): EventDetail {
   return (
     DEMO_EVENT_DETAILS[id] ?? {
-      organizer: { name: "Alex Neumann", address: "alex.neumann@example.org" },
+      organizer: { name: account.displayName, address: account.email },
       attendees: id.startsWith("jana-")
         ? [{ ...JANA, kind: "required", response: "accepted" }]
         : [],

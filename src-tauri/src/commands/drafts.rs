@@ -12,7 +12,7 @@ use crate::auth;
 use crate::db::{self, DraftSaved, OutboxEntry};
 use crate::graph::Provider;
 use crate::model::{ComposeKind, DraftContent, Recipient};
-use crate::sync::outbox::as_html;
+use crate::sync::outbox::{SenderChange, as_html, change_sender};
 use crate::text;
 
 /// Länge der Vorschau eines Entwurfs in der Liste.
@@ -229,6 +229,38 @@ pub async fn adopt_draft(
         .ok_or_else(not_found)?;
     let has_remote_attachments = local.and_then(|m| m.has_attachments).unwrap_or(false);
     detail(&state, account_id, entry, has_remote_attachments).await
+}
+
+/// Sendet einen neuen Entwurf von einem anderen Konto: Er zieht samt Anhängen
+/// zu `sender_id` um. Antworten gehören zum Konto ihrer Bezugsmail.
+#[tauri::command]
+pub async fn change_draft_sender(
+    state: State<'_, AppState>,
+    account_id: String,
+    id: String,
+    sender_id: String,
+) -> CommandResult<()> {
+    let account = state.account(&account_id)?;
+    let sender = state.account(&sender_id)?;
+    if account.id() == sender.id() {
+        return Ok(());
+    }
+    // Sonst lüde ein Lauf der Outbox den Entwurf noch beim alten Konto hoch.
+    let _outbox = account.outbox_lock.lock().await;
+    let changed =
+        change_sender(&state.db, &account.graph()?, account.id(), &id, sender.id()).await?;
+    match changed {
+        SenderChange::Changed => Ok(()),
+        SenderChange::NotPossible => Err(CommandError::new(
+            ErrorKind::NotFound,
+            "Den Entwurf gibt es nicht mehr.",
+        )),
+        SenderChange::FilesAtProvider => Err(CommandError::new(
+            ErrorKind::Invalid,
+            "Dieser Entwurf hat Anhänge, die nur im Postfach liegen. Lade sie herunter und \
+             hänge sie an eine neue Mail an.",
+        )),
+    }
 }
 
 pub(super) async fn detail(

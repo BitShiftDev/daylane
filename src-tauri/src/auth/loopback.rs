@@ -146,7 +146,9 @@ fn evaluate(target: &str, expected_state: &str) -> (Response, Option<Outcome>) {
         return (Response::BadRequest, None);
     }
     if let Some(error) = param("error") {
+        // Die erste Zeile genügt; danach folgen Trace- und Korrelations-IDs.
         let description = param("error_description").unwrap_or_default();
+        let description = description.lines().next().unwrap_or_default().to_owned();
         return (
             Response::Denied,
             Some(Err(AuthError::Denied { error, description })),

@@ -7,12 +7,40 @@
   </header>
 
   <div class="fields">
+    @if (sender(); as address) {
+      @if (draft().kind === "new") {
+        <label for="compose-from">Von</label>
+        <select
+          id="compose-from"
+          #from
+          aria-describedby="compose-from-error"
+          [disabled]="f().submitting()"
+          (change)="changeSender(from)"
+        >
+          @for (account of session.accounts(); track account.id) {
+            <option [value]="account.id" [selected]="account.id === draft().accountId">
+              {{ account.email }}
+            </option>
+          }
+        </select>
+        <p id="compose-from-error" class="field-error" role="alert" [hidden]="!senderError()">
+          @if (senderError(); as error) {
+            {{ describeError(error) }}
+          }
+        </p>
+      } @else {
+        <span class="from-label">Von</span>
+        <span class="from">{{ address }}</span>
+      }
+    }
+
     <label for="compose-to">An</label>
     <div class="field">
       <app-recipient-field
         #toField
         inputId="compose-to"
         describedBy="compose-to-error"
+        [accountId]="draft().accountId"
         [formField]="f.to"
       />
       @if (!showBcc()) {
@@ -26,7 +54,12 @@
     </p>
 
     <label for="compose-cc">Cc</label>
-    <app-recipient-field inputId="compose-cc" describedBy="compose-cc-error" [formField]="f.cc" />
+    <app-recipient-field
+      inputId="compose-cc"
+      describedBy="compose-cc-error"
+      [accountId]="draft().accountId"
+      [formField]="f.cc"
+    />
     <p id="compose-cc-error" class="field-error" [hidden]="!(f.cc().touched() && f.cc().invalid())">
       @for (error of f.cc().errors(); track error.kind) {
         {{ error.message }}
@@ -38,6 +71,7 @@
       <app-recipient-field
         inputId="compose-bcc"
         describedBy="compose-bcc-error"
+        [accountId]="draft().accountId"
         [formField]="f.bcc"
       />
       <p

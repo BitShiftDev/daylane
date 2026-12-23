@@ -1,8 +1,9 @@
 import { Service, computed, effect, inject, signal, untracked } from "@angular/core";
 
 import { Clock } from "../../shared/clock";
-import { CommandError, toCommandError } from "../../shared/command-error";
+import { toCommandError } from "../../shared/command-error";
 import { AccountApi } from "../account/account-api";
+import { AccountErrors, PerAccount } from "../account/per-account";
 import { SessionStore } from "../account/session-store";
 import { SettingsStore } from "../settings/settings-store";
 import { AutoReply, AutoReplyApi } from "./auto-reply-api";
@@ -28,46 +29,36 @@ export class AutoReplyStore {
   readonly accountId = computed(() => this.session.account()?.id ?? null);
   private readonly hour = computed(() => Math.floor(this.clock.now().getTime() / HOUR_MS));
 
-  /** Mit dem Konto, zu dem sie gehört: Nach einem Wechsel gilt sie nicht mehr. */
-  private readonly loaded = signal<{ accountId: string | null; reply: AutoReply } | null>(null);
+  private readonly loaded = new PerAccount<AutoReply | null>(null);
   /** `null`, solange sie nicht geladen ist. */
-  readonly reply = computed(() => {
-    const loaded = this.loaded();
-    return loaded && loaded.accountId === this.accountId() ? loaded.reply : null;
-  });
+  readonly reply = this.loaded.shown;
   readonly active = computed(() => {
     const reply = this.reply();
     return reply !== null && isActive(reply, this.clock.now());
   });
 
-  private readonly draftState = signal<{ accountId: string | null; form: AutoReplyForm } | null>(null);
-  private readonly draft = computed(() => {
-    const draft = this.draftState();
-    return draft && draft.accountId === this.accountId() ? draft.form : null;
-  });
-  /** Es gibt Eingaben, die noch nicht gespeichert sind; sie überstehen einen Wechsel des Bereichs. */
-  readonly unsaved = computed(() => this.reply() !== null && this.draft() !== null);
+  private readonly drafts = new PerAccount<AutoReplyForm | null>(null);
+  /** Es gibt Eingaben, die noch nicht gespeichert sind; sie überstehen einen Wechsel des Bereichs oder Kontos. */
+  readonly unsaved = computed(() => this.reply() !== null && this.drafts.shown() !== null);
   readonly form = computed(() => {
     const reply = this.reply();
-    return reply && (this.draft() ?? toForm(reply, untracked(this.clock.now)));
+    return reply && (this.drafts.shown() ?? toForm(reply, untracked(this.clock.now)));
   });
   private readonly versionState = signal(0);
   /** Zählt hoch, wenn das Formular von außen einen neuen Stand bekommt; die Editoren entstehen dann neu. */
   readonly version = this.versionState.asReadonly();
 
-  private readonly consentState = signal<string | null>(null);
+  private readonly consent = new PerAccount<"unknown" | "missing">("unknown");
   /** Microsoft braucht erst eine Zustimmung. */
-  readonly consentMissing = computed(
-    () => this.consentState() !== null && this.consentState() === this.accountId(),
-  );
+  readonly consentMissing = computed(() => this.consent.shown() === "missing");
 
   /** Laufende Anfrage; Speichern wartet auf sie, statt verloren zu gehen. */
-  private running: Promise<void> = Promise.resolve();
-  private readonly busyState = signal<Busy>("idle");
-  readonly busy = this.busyState.asReadonly();
+  private readonly running = new PerAccount<Promise<void>>(Promise.resolve());
+  private readonly busyStates = new PerAccount<Busy>("idle");
+  readonly busy = this.busyStates.shown;
 
-  private readonly errorState = signal<CommandError | null>(null);
-  readonly error = this.errorState.asReadonly();
+  private readonly errors = new AccountErrors();
+  readonly error = this.errors.shown;
 
   constructor() {
     effect(() => {
@@ -89,14 +80,14 @@ export class AutoReplyStore {
   edit(patch: Partial<AutoReplyForm>): void {
     const form = this.form();
     if (form) {
-      this.draftState.set({ accountId: this.accountId(), form: { ...form, ...patch } });
+      this.drafts.setShown({ ...form, ...patch });
     }
   }
 
   discard(): void {
-    this.draftState.set(null);
+    this.drafts.setShown(null);
     this.versionState.update((v) => v + 1);
-    this.errorState.set(null);
+    this.errors.setShown();
   }
 
   /** Speichert die Eingaben; `true`, wenn sie jetzt gelten. */
@@ -127,7 +118,7 @@ export class AutoReplyStore {
     let saved = false;
     await this.run("saving", async (accountId) => {
       const current = await this.api.save(accountId, reply);
-      this.draftState.update((draft) => (draft?.accountId === accountId ? null : draft));
+      this.drafts.set(accountId, null);
       this.accept(accountId, current);
       saved = true;
     });
@@ -135,9 +126,9 @@ export class AutoReplyStore {
   }
 
   private accept(accountId: string, reply: AutoReply): void {
-    this.loaded.set({ accountId, reply });
-    this.consentState.set(null);
-    if (!this.draft()) {
+    this.loaded.set(accountId, reply);
+    this.consent.set(accountId, "unknown");
+    if (!this.drafts.of(accountId)) {
       this.versionState.update((v) => v + 1);
     }
     this.remember(accountId, true);
@@ -161,14 +152,15 @@ export class AutoReplyStore {
     if (!accountId) {
       return;
     }
-    while (this.busyState() !== "idle") {
+    while (this.busyStates.of(accountId) !== "idle") {
       if (busy === "loading") {
         return;
       }
-      await this.running;
+      await this.running.of(accountId);
     }
-    this.running = this.perform(busy, accountId, action);
-    await this.running;
+    const running = this.perform(busy, accountId, action);
+    this.running.set(accountId, running);
+    await running;
   }
 
   private async perform(
@@ -176,21 +168,21 @@ export class AutoReplyStore {
     accountId: string,
     action: (accountId: string) => Promise<void>,
   ): Promise<void> {
-    this.busyState.set(busy);
-    this.errorState.set(null);
+    this.busyStates.set(accountId, busy);
+    this.errors.set(accountId, null);
     try {
       await action(accountId);
     } catch (error) {
       const commandError = toCommandError(error);
       if (commandError.kind === "consentRequired") {
-        this.loaded.set(null);
-        this.consentState.set(accountId);
+        this.loaded.set(accountId, null);
+        this.consent.set(accountId, "missing");
         this.remember(accountId, false);
       } else if (commandError.kind !== "cancelled") {
-        this.errorState.set(commandError);
+        this.errors.set(accountId, commandError);
       }
     } finally {
-      this.busyState.set("idle");
+      this.busyStates.set(accountId, "idle");
     }
   }
 }

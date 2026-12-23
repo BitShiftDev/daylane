@@ -7,6 +7,16 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Hinzugefügt
 
+- Mehrere Konten: In den Einstellungen unter „Konten“ kommen weitere dazu, privat
+  oder aus beliebig vielen Organisationen, und jedes lässt sich einzeln
+  abmelden. Oben im Fenster schaltet man um; Mail, Kalender, Kontakte und Regeln
+  zeigen das gewählte Konto. Abgerufen, gesendet und erinnert wird für alle, und
+  Benachrichtigungen nennen das Konto. Was schon da ist, bleibt beim ersten
+- Neue Mails: Mit mehreren Konten steht der Absender dabei und lässt sich
+  wechseln. Antworten kommen immer von dem Konto, in dem die Mail liegt
+- Verlangt eine Organisation die Freigabe durch einen Administrator, erklärt
+  Daylane das und nennt den Link für die IT. Schreibt sie eine eigene
+  App-Registrierung vor, trägt man deren Client-ID beim Anmelden ein
 - Signatur unter neuen Mails und Antworten, in den Einstellungen unter „Mail“
 - „Rückgängig“ nach dem Senden: Eine Mail wartet zehn Sekunden (einstellbar),
   bevor sie hinausgeht
@@ -46,8 +56,9 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
   mit „…“
 - Einstellungen in Gruppen statt einer langen Liste: Die Leiste öffnet je einen
   Abschnitt, darin steht Zusammengehöriges unter einer eigenen Überschrift
-- Unterbau für mehrere Konten: Jeder Abruf und jede Aktion nennt ihr Konto. Zu
-  sehen ist davon noch nichts
+- Jedes Konto hat seine eigene Signatur; die bisherige gehört dem ersten
+- Meldet sich beim erneuten Anmelden ein anderes Konto an, ersetzt es das alte
+  nicht mehr: Daylane ändert nichts und fragt nach
 - Bringt eine neue Version eine andere eingebaute Client-ID mit, bleibt man
   angemeldet
 

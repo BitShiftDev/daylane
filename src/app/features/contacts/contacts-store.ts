@@ -3,7 +3,8 @@ import { Service, computed, inject, linkedSignal, resource, signal } from "@angu
 import { CommandError, toCommandError } from "../../shared/command-error";
 import { FormDraft } from "../../shared/form-draft";
 import { UnsavedQuestion } from "../../shared/unsaved-question";
-import { onAccountEvent } from "../account/account-events";
+import { onAccountEvent, onAnyAccountEvent } from "../account/account-events";
+import { AccountErrors, PerAccount } from "../account/per-account";
 import { SessionStore } from "../account/session-store";
 import { resourceError } from "../mail/mail-store";
 import { ContactEditor, ContactFormModel, ContactPrefill } from "./contact-form-model";
@@ -68,10 +69,17 @@ export class ContactsStore {
     this.folders.hasValue() ? this.folders.value().reduce((n, f) => n + f.contactCount, 0) : 0,
   );
 
-  private readonly searchInput = signal("");
+  /** Ein Kontowechsel beendet die Suche. */
+  private readonly searchInput = linkedSignal({
+    source: () => this.session.account()?.id,
+    computation: () => "",
+  });
   /** Eingabe im Suchfeld, sofort. */
   readonly searchText = this.searchInput.asReadonly();
-  private readonly searchQuery = signal("");
+  private readonly searchQuery = linkedSignal({
+    source: () => this.session.account()?.id,
+    computation: () => "",
+  });
   /** Suchbegriff nach kurzer Pause; leer, solange nicht gesucht wird. */
   readonly query = this.searchQuery.asReadonly();
   readonly searching = computed(() => this.searchQuery().length > 0);
@@ -88,9 +96,16 @@ export class ContactsStore {
   });
 
   /** Letzte geladene Liste; beim Tippen bleibt sie stehen, bis die neue da ist. */
-  readonly list = linkedSignal<ContactSummary[] | undefined, ContactSummary[] | null>({
-    source: () => (this.contacts.hasValue() ? this.contacts.value() : undefined),
-    computation: (current, previous) => current ?? previous?.value ?? null,
+  readonly list = linkedSignal<
+    { accountId: string | undefined; contacts: ContactSummary[] | null },
+    ContactSummary[] | null
+  >({
+    source: () => ({
+      accountId: this.session.account()?.id,
+      contacts: this.contacts.hasValue() ? this.contacts.value() : null,
+    }),
+    computation: ({ accountId, contacts }, previous) =>
+      contacts ?? (previous && previous.source.accountId === accountId ? previous.value : null),
   });
 
   readonly listError = computed(() => resourceError(this.contacts.error()));
@@ -130,24 +145,21 @@ export class ContactsStore {
       : 0,
   );
 
-  private readonly editorState = linkedSignal<unknown, ContactEditor | null>({
-    source: () => this.session.account()?.id,
-    computation: () => null,
-  });
+  private readonly editors = new PerAccount<ContactEditor | null>(null);
   /** Offenes Formular; solange es offen ist, ersetzt es die Details. */
-  readonly editor = this.editorState.asReadonly();
+  readonly editor = this.editors.shown;
   /** Ungespeicherte Eingaben im offenen Formular. */
   readonly formDraft = new FormDraft<ContactEditor, ContactFormModel>(this.editor);
 
-  private readonly actionErrorState = signal<CommandError | null>(null);
+  private readonly actionErrors = new AccountErrors();
   /** Fehler der letzten Aktion (löschen, erneut versuchen, verwerfen). */
-  readonly actionError = this.actionErrorState.asReadonly();
+  readonly actionError = this.actionErrors.shown;
 
-  private readonly pending = signal(0);
-  readonly syncing = computed(() => this.pending() > 0);
+  private readonly pending = new PerAccount(0);
+  readonly syncing = computed(() => this.pending.shown() > 0);
 
-  private readonly errorState = signal<CommandError | null>(null);
-  readonly error = this.errorState.asReadonly();
+  private readonly errors = new AccountErrors();
+  readonly error = this.errors.shown;
 
   /** Ergebnis des letzten Abgleichs; ein Kontowechsel setzt es zurück. */
   readonly lastSync = linkedSignal<string | undefined, ContactsSyncSummary | null>({
@@ -159,34 +171,26 @@ export class ContactsStore {
     onAccountEvent<ContactsSyncSummary>(CONTACTS_SYNCED_EVENT, (summary) =>
       this.onBackgroundSync(summary),
     );
-    onAccountEvent<ContactChangesSummary>(CONTACT_CHANGES_EVENT, (summary) =>
-      this.onChangesApplied(summary),
+    onAnyAccountEvent<ContactChangesSummary>(CONTACT_CHANGES_EVENT, (summary, accountId) =>
+      this.onChangesApplied(summary, accountId),
     );
-    onAccountEvent<CommandError>(CONTACTS_SYNC_FAILED_EVENT, (error) => {
-      // Netzfehler im Hintergrund bleiben still; nur eine abgelaufene Anmeldung zählt.
-      if (error.kind === "reauthRequired") {
-        this.errorState.set(error);
-      }
-    });
+    onAnyAccountEvent<CommandError>(CONTACTS_SYNC_FAILED_EVENT, (error, accountId) =>
+      this.errors.noteSyncFailed(accountId, error),
+    );
   }
 
   /** Kontaktordner und Kontakte sofort abgleichen. */
   async syncAll(): Promise<void> {
-    this.pending.update((n) => n + 1);
-    this.errorState.set(null);
-    try {
-      const accountId = this.session.requireAccountId();
+    const shown = this.session.account()?.id;
+    this.pending.update(shown, (n) => n + 1);
+    await this.errors.attempt(async (accountId) => {
       const summary = await this.api.syncContacts(accountId);
-      if (!this.session.shows(accountId)) {
-        return;
+      if (this.session.shows(accountId)) {
+        this.lastSync.set(summary);
+        this.reload();
       }
-      this.lastSync.set(summary);
-      this.reload();
-    } catch (error) {
-      this.errorState.set(toCommandError(error));
-    } finally {
-      this.pending.update((n) => n - 1);
-    }
+    });
+    this.pending.update(shown, (n) => n - 1);
   }
 
   /** Zeigt die Kontakte eines Ordners, mit `null` alle. */
@@ -198,7 +202,7 @@ export class ContactsStore {
   select(contactId: string | null): void {
     this.leaveEditor(() => {
       this.selectedId.set(contactId);
-      this.actionErrorState.set(null);
+      this.actionErrors.setShown();
     });
   }
 
@@ -208,15 +212,15 @@ export class ContactsStore {
     const folderId = folder && !folder.isDefault ? folder.id : null;
     this.leaveEditor(() => {
       this.selectedId.set(null);
-      this.actionErrorState.set(null);
-      this.editorState.set({ mode: "create", folderId, prefill });
+      this.actionErrors.setShown();
+      this.editors.setShown({ mode: "create", folderId, prefill });
     });
   }
 
   /** Öffnet das Formular für den gewählten Kontakt. */
   startEdit(): void {
     if (this.detail.hasValue()) {
-      this.editorState.set({ mode: "edit", contact: this.detail.value() });
+      this.editors.setShown({ mode: "edit", contact: this.detail.value() });
     }
   }
 
@@ -227,31 +231,36 @@ export class ContactsStore {
 
   /** Schließt das Formular und führt danach `then` aus; mit Eingaben beides erst nach Rückfrage. */
   leaveEditor(then: () => void): void {
+    const accountId = this.session.account()?.id;
     this.unsaved.ask(this.formDraft.unsaved(), "Der Kontakt", () => {
-      this.editorState.set(null);
+      this.editors.set(accountId, null);
       then();
     });
   }
 
   /** Legt einen Kontakt an und wählt ihn aus. Wirft den Fehler des Kerns. */
   async createContact(input: ContactInput): Promise<void> {
-    const id = await this.api.createContact(this.session.requireAccountId(), input);
-    this.editorState.set(null);
-    this.selectedId.set(id);
+    const accountId = this.session.requireAccountId();
+    const id = await this.api.createContact(accountId, input);
+    this.editors.set(accountId, null);
+    if (this.session.shows(accountId)) {
+      this.selectedId.set(id);
+    }
     this.afterChange();
   }
 
   /** Ändert einen Kontakt. Wirft den Fehler des Kerns. */
   async updateContact(contactId: string, input: ContactInput): Promise<void> {
-    await this.api.updateContact(this.session.requireAccountId(), contactId, input);
-    this.editorState.set(null);
+    const accountId = this.session.requireAccountId();
+    await this.api.updateContact(accountId, contactId, input);
+    this.editors.set(accountId, null);
     this.afterChange();
   }
 
   /** Löscht einen Kontakt; Fehler stehen in `actionError`. */
   async deleteContact(contactId: string): Promise<boolean> {
-    return this.act(async () => {
-      await this.api.deleteContact(this.session.requireAccountId(), contactId);
+    return this.act(async (accountId) => {
+      await this.api.deleteContact(accountId, contactId);
       if (this.selectedId() === contactId) {
         this.selectedId.set(null);
       }
@@ -259,16 +268,16 @@ export class ContactsStore {
   }
 
   async retryChange(id: string): Promise<void> {
-    await this.act(() => this.api.retryContactChange(this.session.requireAccountId(), id));
+    await this.act((accountId) => this.api.retryContactChange(accountId, id));
   }
 
   /** Verwirft eine Änderung; danach gilt wieder der Stand des Anbieters. */
   async discardChange(id: string): Promise<void> {
-    await this.act(() => this.api.discardContactChange(this.session.requireAccountId(), id));
+    await this.act((accountId) => this.api.discardContactChange(accountId, id));
   }
 
   dismissActionError(): void {
-    this.actionErrorState.set(null);
+    this.actionErrors.setShown();
   }
 
   search(text: string): void {
@@ -279,7 +288,12 @@ export class ContactsStore {
       this.searchQuery.set("");
       return;
     }
-    this.searchTimer = setTimeout(() => this.searchQuery.set(query), CONTACT_SEARCH_DELAY_MS);
+    const accountId = this.session.account()?.id;
+    this.searchTimer = setTimeout(() => {
+      if (accountId === this.session.account()?.id) {
+        this.searchQuery.set(query);
+      }
+    }, CONTACT_SEARCH_DELAY_MS);
   }
 
   clearSearch(): void {
@@ -310,7 +324,7 @@ export class ContactsStore {
   }
 
   dismissError(): void {
-    this.errorState.set(null);
+    this.errors.setShown();
   }
 
   private onBackgroundSync(summary: ContactsSyncSummary): void {
@@ -324,32 +338,28 @@ export class ContactsStore {
    * Nach angenommenen Änderungen: Neue Kontakte heißen jetzt wie beim
    * Anbieter, Auswahl und Formular folgen ihnen.
    */
-  private onChangesApplied(summary: ContactChangesSummary | null): void {
-    for (const { localId, id } of summary?.created ?? []) {
-      if (this.selectedId() === localId) {
+  private onChangesApplied(summary: ContactChangesSummary, accountId: string): void {
+    const shown = this.session.shows(accountId);
+    for (const { localId, id } of summary.created ?? []) {
+      if (shown && this.selectedId() === localId) {
         this.selectedId.set(id);
       }
-      const editor = this.editorState();
+      const editor = this.editors.of(accountId);
       if (editor?.mode === "edit" && editor.contact.id === localId) {
         const renamed: ContactEditor = { mode: "edit", contact: { ...editor.contact, id } };
         this.formDraft.move(editor, renamed);
-        this.editorState.set(renamed);
+        this.editors.set(accountId, renamed);
       }
     }
-    this.afterChange();
-  }
-
-  private async act(action: () => Promise<void>): Promise<boolean> {
-    this.actionErrorState.set(null);
-    try {
-      await action();
-      return true;
-    } catch (error) {
-      this.actionErrorState.set(toCommandError(error));
-      return false;
-    } finally {
+    if (shown) {
       this.afterChange();
     }
+  }
+
+  private async act(action: (accountId: string) => Promise<void>): Promise<boolean> {
+    const done = await this.actionErrors.attempt(action);
+    this.afterChange();
+    return done;
   }
 
   private afterChange(): void {

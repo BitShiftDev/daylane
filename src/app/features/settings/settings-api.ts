@@ -15,6 +15,8 @@ export interface Settings {
     startArea: StartArea;
     /** Zuletzt geöffneter Bereich, für `startArea: "last"`. */
     lastArea: WorkArea;
+    /** ID des zuletzt gezeigten Kontos; `null`, solange niemand umgeschaltet hat. */
+    lastAccount: string | null;
     theme: Theme;
     layout: Layout;
     /** Die Einführung in „Angekommen“ ist weggeklickt. */
@@ -27,8 +29,10 @@ export interface Settings {
     suggestRules: boolean;
     /** Bedenkzeit nach „Senden“ in Sekunden; 0 sendet sofort. */
     sendDelaySecs: number;
-    /** Signatur als HTML; leer, wenn es keine gibt. */
+    /** Signatur aus der Zeit mit nur einem Konto; `SignatureStore` übergibt sie dem ersten. */
     signature: string;
+    /** Signaturen als HTML je Konto-ID; ohne Eintrag gibt es keine. */
+    signatures: Readonly<Record<string, string>>;
     signatureOnReplies: boolean;
     /** Konten, die der Abwesenheitsnotiz schon zugestimmt haben; nur für sie fragt Daylane beim Start nach ihr. */
     autoReplyAccounts: string[];
@@ -84,6 +88,7 @@ export const DEFAULT_SETTINGS: Settings = {
   general: {
     startArea: "last",
     lastArea: "mail",
+    lastAccount: null,
     theme: "system",
     layout: "lane",
     introSeen: false,
@@ -94,6 +99,7 @@ export const DEFAULT_SETTINGS: Settings = {
     suggestRules: true,
     sendDelaySecs: 10,
     signature: "",
+    signatures: {},
     signatureOnReplies: true,
     autoReplyAccounts: [],
   },

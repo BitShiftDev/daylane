@@ -19,7 +19,7 @@ für Microsoft 365; Daylane ändert daran nichts.
 
 | Kategorie | Beispiele | Betroffene | Herkunft | Zweck |
 | --- | --- | --- | --- | --- |
-| Kontodaten | Name, Mailadresse, Objekt-ID des angemeldeten Kontos; Client-ID, Tenant und Zeitpunkt seiner Anmeldung | Benutzer | Microsoft Graph `/me`, Daylane | Anzeige, Zuordnung der Daten zum Konto, Anmeldung erneuern |
+| Kontodaten | Name, Mailadresse, Objekt-ID jedes angemeldeten Kontos; Client-ID, Tenant und Zeitpunkt seiner Anmeldung | Benutzer | Microsoft Graph `/me`, Daylane | Anzeige, Zuordnung der Daten zum Konto, Anmeldung erneuern |
 | Mails | Absender, Empfänger, Betreff, Text, Zeitpunkte, Kennzeichen, Ordner | Benutzer und Korrespondenten | Microsoft Graph | Lesen, Schreiben, Offline-Zugriff, Suche |
 | Anhänge | Dateien und Bilder im Text ausgehender Mails bis zum Senden; empfangene Anhänge nur auf Abruf | Benutzer und Korrespondenten | Benutzer bzw. Graph | Senden; Speichern auf ausdrücklichen Wunsch |
 | Termine | Titel, Zeit, Ort, Teilnehmende und ihre Antworten, Beschreibung, Besprechungslink | Benutzer und Teilnehmende | Microsoft Graph | Kalenderanzeige, Termine bearbeiten, Erinnerungen |
@@ -32,7 +32,7 @@ für Microsoft 365; Daylane ändert daran nichts.
 | Mail-Regeln | Namen, Mailadressen und Texte in Bedingungen, Zielordner, Kategorien, Mails, auf die eine Regel noch wartet | Benutzer und Korrespondenten | Benutzer | Neue Mails sortieren; bleiben lokal, beim Anbieter kommt nur das Ergebnis an (Ordner, gelesen, gekennzeichnet, Kategorien) |
 | Vorschläge für Mail-Regeln | Absender von Hand weggeräumter Mails, Zielordner, Zeitpunkt, ob ungelesen; Absender mit abgelehntem Vorschlag | Korrespondenten | Daylane | Regeln vorschlagen; bleibt lokal, höchstens 90 Tage, Abschalten löscht es. Abgelehnte Absender bleiben bis zum Abmelden |
 | Verlauf der Mail-Regeln | Welche Regel welche Mail wann verändert hat, Ordner davor und danach, vergebene Kategorien, zutreffende Bedingungen | Benutzer und Korrespondenten | Daylane | Nachvollziehen und zurücknehmen; bleibt lokal, höchstens 90 Tage und nur solange es die Mail gibt |
-| Einstellungen | Design, Abrufabstand, ausgeblendete Kalender | Benutzer | Benutzer | Bedienung |
+| Einstellungen | Design, Abrufabstand, ausgeblendete Kalender, Signatur je Konto, zuletzt gezeigtes Konto | Benutzer | Benutzer | Bedienung |
 
 Besondere Kategorien (Art. 9 DSGVO) können in Mails und Terminen enthalten
 sein, werden von Daylane aber nicht gesondert ausgewertet.
@@ -64,7 +64,7 @@ Alle Daten bleiben auf dem Rechner des Benutzers, im Profil des Benutzers:
 | Access-Token | nur im Arbeitsspeicher | endet mit dem Prozess |
 | Gespeicherte Anhänge, als PDF gesicherte Mails und gesicherte Mail-Regeln | Download-Ordner | wie andere Dateien des Benutzers, nicht von Daylane verschlüsselt |
 | PDF einer Mail, während es entsteht | `~/.local/share/io.github.BitShiftDev.daylane/pdf` | Ordnerrechte `0700`; unverschlüsselt, danach sofort gelöscht |
-| Einstellungen | `~/.config/io.github.BitShiftDev.daylane/settings.json` | Benutzerrechte, nicht verschlüsselt; enthält die Signatur und, wenn die Abwesenheitsnotiz eingerichtet ist, die Konto-ID, aber keine Inhalte aus dem Postfach |
+| Einstellungen | `~/.config/io.github.BitShiftDev.daylane/settings.json` | Benutzerrechte, nicht verschlüsselt; enthält die Signaturen und die IDs der Konten, zu denen sie gehören, das zuletzt gezeigte Konto und welche der Abwesenheitsnotiz zugestimmt haben, aber keine Inhalte aus dem Postfach |
 
 Umfang der lokalen Kopie: Ordner und Mail-Metadaten der abgeglichenen Ordner,
 Texte der 50 neuesten Mails im Posteingang und der 20 neuesten gesendeten
@@ -78,13 +78,14 @@ dadurch auch auf die Kopie.
 
 | Anlass | Was gelöscht wird |
 | --- | --- |
-| Abmelden | Refresh-Token im Schlüsselbund, Access-Token im Speicher, alle Daten des Kontos in der Datenbank samt Outbox, Entwürfen, Anhängen und Mail-Regeln samt Verlauf und Vorschlägen. Als Datei gesicherte Regeln bleiben im Download-Ordner |
+| Abmelden eines Kontos | Nur seine Daten, die anderer Konten bleiben: Refresh-Token im Schlüsselbund, Access-Token im Speicher, alle Daten des Kontos in der Datenbank samt Outbox, Entwürfen, Anhängen und Mail-Regeln samt Verlauf und Vorschlägen. Als Datei gesicherte Regeln bleiben im Download-Ordner |
 | Löschung in Microsoft 365 | Entsprechende lokale Mail, Termin oder Kontakt beim nächsten Abgleich |
 | Termine außerhalb des Zeitraums | Werden beim Verschieben des Zeitraums (Monatswechsel) entfernt |
 | Deinstallation | Paket entfernen und die Ordner aus [betrieb.md](betrieb.md#speicherorte) löschen |
 
 Nicht automatisch gelöscht werden Anhänge und PDFs, die der Benutzer selbst in
-den Download-Ordner gespeichert hat, sowie `config.json` und `settings.json`.
+den Download-Ordner gespeichert hat, sowie `config.json` und `settings.json`,
+auch nicht die Signatur eines abgemeldeten Kontos.
 Auch eine frühere Datenbank, die sich nicht öffnen ließ (`daylane-alt-…`), bleibt
 verschlüsselt liegen, bis der Benutzer sie löscht.
 
@@ -92,19 +93,20 @@ verschlüsselt liegen, bis der Benutzer sie löscht.
 
 Auskunft, Berichtigung und Löschung richten sich an den Verantwortlichen und
 werden in Microsoft 365 umgesetzt; Daylane übernimmt Änderungen beim nächsten
-Abgleich. Die lokale Kopie lässt sich jederzeit durch Abmelden vollständig
-löschen.
+Abgleich. Die lokale Kopie eines Kontos lässt sich jederzeit durch Abmelden
+vollständig löschen.
 
 ## Technische und organisatorische Maßnahmen
 
 | Maßnahme | Umsetzung |
 | --- | --- |
-| Zugriffskontrolle | Anmeldung über Entra ID mit MFA und bedingtem Zugriff der Organisation; nur delegierte Rechte auf das eigene Postfach |
+| Zugriffskontrolle | Anmeldung über Entra ID mit MFA und bedingtem Zugriff der Organisation; nur delegierte Rechte auf die Postfächer der angemeldeten Konten |
 | Weitergabekontrolle | Nur HTTPS zu Microsoft; keine weiteren Empfänger |
 | Datensparsamkeit | Texte nur für neueste und geöffnete Mails, fester Zeitraum für Termine, Personenvorschläge nur mit Schalter und ohne Speicherung, keine Telemetrie |
 | Schutz vor Tracking | Externe Bilder blockiert, `no-referrer` |
 | Vertraulichkeit lokal | Verschlüsselte Datenbank (SQLCipher), Schlüssel und Tokens im Schlüsselbund, Ordnerrechte `0700` |
-| Löschbarkeit | Abmelden löscht alle Kontodaten |
+| Trennung | Jeder Datensatz, jedes Kommando und jedes Token gehört zu genau einem Konto |
+| Löschbarkeit | Abmelden löscht alle Daten dieses Kontos |
 | Datenschutz durch Technik (Art. 25) | Datenschutzfreundliche Vorgaben: externe Bilder aus, Personenvorschläge aus |
 
 ## Hinweise für den Einsatz in Organisationen

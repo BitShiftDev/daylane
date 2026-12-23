@@ -88,7 +88,7 @@ describe("Workspace", () => {
     await renderClassic();
     screen.getByRole("button", { name: "Einstellungen" }).click();
 
-    expect(await screen.findByRole("heading", { name: "Konto" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Konten" })).toBeTruthy();
     expect(screen.queryByRole("navigation", { name: "Ordner" })).toBeNull();
     expect(commands.count("update_settings")).toBe(0);
   });
@@ -173,7 +173,7 @@ describe("Workspace", () => {
       await press("3", { ctrlKey: true });
       expect(await screen.findByRole("navigation", { name: "Kontaktordner" })).toBeTruthy();
       await press("4", { ctrlKey: true });
-      expect(await screen.findByRole("heading", { name: "Konto" })).toBeTruthy();
+      expect(await screen.findByRole("heading", { name: "Konten" })).toBeTruthy();
       await press("1", { ctrlKey: true });
       await fixture.whenStable();
       expect(await screen.findByRole("navigation", { name: "Ordner" })).toBeTruthy();

@@ -1,5 +1,6 @@
 import { Service, computed, inject, linkedSignal, signal } from "@angular/core";
 
+import { SessionStore } from "../account/session-store";
 import { ComposeStore } from "../mail/compose-store";
 import { MailAction } from "../mail/mail-api";
 import { FolderChanges } from "../mail/folder-changes";
@@ -25,9 +26,13 @@ export class FolderStore {
   private readonly undoing = inject(MailUndo);
   private readonly folderChanges = inject(FolderChanges);
   private readonly plans = inject(PlanStore);
+  private readonly session = inject(SessionStore);
 
   /** Jemand hat die Ordner geöffnet; dann steht auch der Posteingang als Ordner da. */
-  private readonly requested = signal(false);
+  private readonly requested = linkedSignal<unknown, boolean>({
+    source: () => this.session.account()?.id,
+    computation: () => false,
+  });
   /** Ordner oder Treffer sind zu sehen statt „Angekommen“. */
   readonly shown = computed(() => {
     const folder = this.mail.selectedFolder();

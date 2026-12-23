@@ -120,6 +120,7 @@ describe("Regeln ohne Aufwand", () => {
     it("öffnet sich auch, wenn der übliche Ordner nicht zu ermitteln ist", async () => {
       commands.fails("sender_folder", { kind: "other", message: "x" });
       await render(RuleDialog);
+      await signedIn();
       await TestBed.inject(RuleStarter).fromMail(
         message({ id: "m", fromAddress: "a@shop.example" }),
       );

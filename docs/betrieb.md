@@ -13,7 +13,7 @@ Microsoft Entra, Konfiguration, Speicherorte, Abmelden und Deinstallation.
 | Schlüsselbund | Ein Secret-Service-Dienst auf dem Sitzungsbus: GNOME Keyring, KWallet (ab 5.97) oder KeePassXC. Ohne ihn startet Daylane nicht (Schlüssel der Datenbank, Refresh-Token). |
 | Benachrichtigungen | Optional `org.freedesktop.Notifications` (in GNOME und KDE vorhanden) |
 | Netzwerk | HTTPS (Port 443) zu `login.microsoftonline.com` und `graph.microsoft.com`; der System-Proxy wird genutzt. Für die Anmeldung zusätzlich ein Browser auf demselben Rechner. |
-| Konto | Microsoft-365-Konto (Arbeits-, Schul- oder privates Konto, je nach `tenant`) |
+| Konten | Ein oder mehrere Microsoft-Konten nebeneinander (Arbeit, Schule oder privat, auch aus verschiedenen Organisationen), je nach `tenant` |
 
 Die lokale Kopie von Mails, Terminen und Kontakten ist mit SQLCipher
 verschlüsselt; der Schlüssel liegt im Schlüsselbund. Ohne erreichbaren
@@ -78,11 +78,48 @@ Benutzerzustimmung), geht ohne sie nur die Abwesenheitsnotiz nicht. Anmeldung un
 Abgleich brauchen die Berechtigung nicht.
 
 Daylane nutzt ausschließlich delegierte Berechtigungen: Es sieht immer nur
-das Postfach des angemeldeten Benutzers, nie fremde Postfächer, und braucht
+die Postfächer der angemeldeten Konten, nie fremde Postfächer, und braucht
 keine Anwendungsberechtigungen. Von Eingeladenen erfährt es nur, wann sie belegt
 sind, soweit sie das in Outlook freigeben. Bedingter Zugriff (Conditional Access), MFA
 und Sitzungsrichtlinien der Organisation gelten wie für jeden anderen Client,
 weil die Anmeldung im Browser bei Microsoft stattfindet.
+
+### Freigabe durch die IT
+
+Viele Organisationen lassen Benutzer einer neuen App nicht selbst zustimmen. Die
+Anmeldung endet dann mit „Administratorgenehmigung erforderlich“, und Daylane
+zeigt, was zu tun ist. Zwei Wege führen weiter:
+
+**Daylane für die Organisation freigeben.** Das geht einmal für alle und ohne
+eigene Registrierung:
+
+1. Den Link öffnen, den Daylane anzeigt. Er hat die Form
+   `https://login.microsoftonline.com/<Organisation>/adminconsent?client_id=<Client-ID>`.
+   `<Organisation>` ist die Tenant-ID, eine bestätigte Domain oder
+   `organizations`; dann gilt die Organisation des Kontos, mit dem man sich
+   anmeldet.
+2. Mit einem Konto anmelden, das Anwendungen für alle zustimmen darf, etwa als
+   Cloudanwendungsadministrator, Anwendungsadministrator oder Administrator für
+   privilegierte Rollen.
+3. Berechtigungen mit der Tabelle oben vergleichen und zustimmen. Danach leitet
+   Microsoft auf `http://localhost` weiter; dass der Browser dort nichts findet,
+   ist normal.
+4. Wer Daylane nutzt, meldet sich noch einmal an.
+
+Steht Daylane schon unter den Unternehmensanwendungen, geht es auch im Entra
+Admin Center: „Entra ID“ → „Unternehmens-Apps“ → „Alle Anwendungen“ → Daylane →
+„Berechtigungen“ → Administratorzustimmung erteilen. Dort lässt sich auch
+festlegen, wer die App benutzen darf, und die Zustimmung wieder entziehen.
+
+**Eine eigene App-Registrierung verwenden.** So behält die Organisation
+Berechtigungen und Zugriff ganz in der eigenen Hand. Anlegen wie oben
+beschrieben, dann den Benutzern Client-ID und Tenant (Tenant-ID oder Domain)
+nennen. Sie tragen beides unter „Mit eigener App-Registrierung anmelden“ ein, auf
+der Anmeldeseite oder unter Einstellungen → Konten. Das gilt nur für dieses eine
+Konto; andere daneben behalten ihre Registrierung.
+
+Quellen: [Administratorzustimmung](https://learn.microsoft.com/de-de/entra/identity/enterprise-apps/grant-admin-consent),
+[Fehlercodes](https://learn.microsoft.com/de-de/entra/identity-platform/reference-error-codes).
 
 ## Konfiguration
 
@@ -111,6 +148,12 @@ Daylane merkt sich deshalb zu jedem Konto Client-ID und Tenant seiner
 Anmeldung. Bringt ein neues Paket eine andere eingebaute Client-ID mit, bleibt
 das Konto angemeldet. Was in der Umgebungsvariable oder in `config.json`
 steht, geht immer vor; eine andere Client-ID dort verlangt eine neue Anmeldung.
+
+Eine Client-ID aus der Umgebungsvariable oder aus `config.json` gilt für alle
+Konten; eine eigene je Konto lässt sich dann nicht eintragen. Steht dort ein
+bestimmter Tenant, können nur Konten dieser Organisation dazukommen, private
+also nicht. Wer mehrere Organisationen oder private Konten nebeneinander
+braucht, lässt `tenant` weg oder auf `common`.
 
 Alle übrigen Einstellungen (Design, Abrufabstand, Benachrichtigungen usw.)
 ändert man in der App; sie stehen in `settings.json` daneben (siehe
@@ -145,9 +188,10 @@ Daylane mit dem Namen der App-Registrierung.
 
 ## Abmelden, Zugriff entziehen, Deinstallieren
 
-- **Abmelden** (Einstellungen → Konto) löscht das Refresh-Token aus dem
-  Schlüsselbund und alle Daten des Kontos aus der Datenbank, auch Entwürfe
-  und noch nicht gesendete Mails. `config.json`, `settings.json` und eine
+- **Abmelden** (Einstellungen → Konten) gilt für ein einzelnes Konto. Es löscht
+  dessen Refresh-Token aus dem Schlüsselbund und alle seine Daten aus der
+  Datenbank, auch Entwürfe und noch nicht gesendete Mails. Die anderen Konten
+  laufen weiter. `config.json`, `settings.json` und eine
   beiseitegelegte frühere Datenbank (`daylane-alt-…`) bleiben.
   Ein laufender Abgleich wird dafür abgebrochen.
 - **Zugriff zentral entziehen:** In Entra ID die Sitzungen des Benutzers
@@ -157,7 +201,7 @@ Daylane mit dem Namen der App-Registrierung.
   rund einer Stunde ab. Die lokale Kopie bleibt bis zum Abmelden erhalten.
 - **Deinstallieren:** Paket entfernen (`sudo apt remove daylane` bzw.
   `sudo dnf remove daylane`), danach die Ordner aus „Speicherorte“ löschen.
-  Vorher abmelden, sonst bleibt das Refresh-Token im Schlüsselbund
+  Vorher alle Konten abmelden, sonst bleiben ihre Refresh-Tokens im Schlüsselbund
   (dann den Eintrag `io.github.BitShiftDev.daylane` dort von Hand löschen).
   Den Schlüssel der Datenbank (`database-key`) dort ebenfalls löschen.
 
@@ -168,7 +212,9 @@ Daylane mit dem Namen der App-Registrierung.
 | Hinweis auf fehlende Client-ID | `config.json` fehlt oder `clientId` ist leer, siehe „Konfiguration“ |
 | Daylane startet nicht, Meldung „Schlüsselbund nicht erreichbar“, oder die Anmeldung bricht mit Fehler zum Schlüsselbund ab | Kein Secret-Service-Dienst aktiv; GNOME Keyring oder KeePassXC mit Secret-Service-Integration starten |
 | „Daylane beginnt mit leeren Daten“ | Der Eintrag `database-key` im Schlüsselbund fehlt oder passt nicht zur Datenbank, oder die Datei ist beschädigt. Mails, Termine und Kontakte kommen nach dem Anmelden neu. Nicht gesendete Mails und Mail-Regeln stehen nur in `daylane-alt-…`: Mit dem alten Schlüssel im Schlüsselbund (etwa aus einer Sicherung) Daylane beenden, die Datei samt `-wal` und `-shm` in `daylane.sqlite` umbenennen und neu starten. Sonst kann sie gelöscht werden |
-| `AADSTS65001` (Zustimmung fehlt) | Administrator muss den Berechtigungen zustimmen |
+| „Deine Organisation muss Daylane erst freigeben“, `AADSTS65001`, `AADSTS90094` | Ein Administrator muss zustimmen, siehe „Freigabe durch die IT“ |
+| `AADSTS50194` (App nur für eine Organisation) | Die Registrierung lässt nur ihre eigene Organisation zu; als Tenant deren Tenant-ID oder Domain eintragen statt `common` |
+| „Anmeldung abgelaufen“ bei einem Konto | Nur dieses Konto erneut anmelden, oben im Fenster oder unter Einstellungen → Konten; die anderen laufen weiter |
 | `AADSTS50011` (Redirect-URI) | In der Registrierung fehlt `http://localhost` unter „Mobile und Desktop“ |
 | Anmeldung wartet und läuft nach fünf Minuten ab | Der Browser konnte `http://localhost:<Port>` nicht erreichen (z. B. Proxy ohne Ausnahme für `localhost`) |
 | Keine Benachrichtigungen | Kein `org.freedesktop.Notifications` auf dem Sitzungsbus |

@@ -6,6 +6,8 @@ import { ShortcutGroup, ariaShortcuts, withShortcut } from "../../shared/shortcu
 import { ShortcutHelp } from "../../shared/shortcuts/shortcut-help";
 import { ShortcutService, registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { UnsavedQuestionDialog } from "../../shared/unsaved-question";
+import { AccountSwitcher } from "../account/account-switcher";
+import { SessionStore } from "../account/session-store";
 import { CalendarShell } from "../calendar/calendar-shell";
 import { PaneStore } from "../classic/pane-store";
 import { QuickFind } from "../classic/quick-find";
@@ -33,6 +35,7 @@ import { WorkspaceStore } from "./workspace-store";
 @Component({
   selector: "app-workspace",
   imports: [
+    AccountSwitcher,
     Icon,
     LaneHeader,
     LaneCalendar,
@@ -63,6 +66,7 @@ import { WorkspaceStore } from "./workspace-store";
         @if (area() !== "settings") {
           <h1 class="visually-hidden">Daylane</h1>
         }
+        <app-account-switcher />
         <button
           #sideToggle
           type="button"
@@ -121,38 +125,41 @@ import { WorkspaceStore } from "./workspace-store";
       <div class="area"><ng-container [ngTemplateOutlet]="content" /></div>
     }
     <ng-template #content>
-      @switch (area()) {
-        @case ("mail") {
-          @if (lane()) {
-            <app-lane-mail />
-          } @else {
-            <app-mail-shell />
-          }
-        }
-        @case ("calendar") {
-          @if (lane()) {
-            @defer {
-              <app-lane-calendar />
-            } @loading (minimum 0ms) {
-              <p class="loading">Kalender wird geladen …</p>
-            }
-          } @else {
-            @defer {
-              <app-calendar-shell />
-            } @loading (minimum 0ms) {
-              <p class="loading">Kalender wird geladen …</p>
+      <!-- Für jedes Konto entsteht die Ansicht neu, damit nichts vom vorigen stehen bleibt. -->
+      @for (id of shownAccount(); track id) {
+        @switch (area()) {
+          @case ("mail") {
+            @if (lane()) {
+              <app-lane-mail />
+            } @else {
+              <app-mail-shell />
             }
           }
-        }
-        @case ("contacts") {
-          @if (lane()) {
-            <app-lane-people />
-          } @else {
-            <app-contacts-shell />
+          @case ("calendar") {
+            @if (lane()) {
+              @defer {
+                <app-lane-calendar />
+              } @loading (minimum 0ms) {
+                <p class="loading">Kalender wird geladen …</p>
+              }
+            } @else {
+              @defer {
+                <app-calendar-shell />
+              } @loading (minimum 0ms) {
+                <p class="loading">Kalender wird geladen …</p>
+              }
+            }
           }
-        }
-        @case ("settings") {
-          <app-settings-page />
+          @case ("contacts") {
+            @if (lane()) {
+              <app-lane-people />
+            } @else {
+              <app-contacts-shell />
+            }
+          }
+          @case ("settings") {
+            <app-settings-page />
+          }
         }
       }
     </ng-template>
@@ -176,19 +183,19 @@ import { WorkspaceStore } from "./workspace-store";
       gap: 0.4rem;
       padding: 0.8rem 0.45rem;
     }
-    .rail button {
+    .rail > button {
       display: flex;
       padding: 0.55rem;
       border-radius: 10px;
       color: var(--muted);
     }
-    .rail button:hover:not(:disabled, .active) {
+    .rail > button:hover:not(:disabled, .active) {
       background: color-mix(in srgb, var(--text) 6%, transparent);
     }
-    .rail button.bottom {
+    .rail > button.bottom {
       margin-top: auto;
     }
-    .rail button.active {
+    .rail > button.active {
       background: var(--selected-bg);
       color: var(--selected-fg);
     }
@@ -207,12 +214,17 @@ export class Workspace {
   /** Hört ab jetzt auf Klicks auf Meldungen. */
   private readonly notifications = inject(NotificationRouter);
   private readonly settings = inject(SettingsStore);
+  private readonly session = inject(SessionStore);
   protected readonly shortcuts = inject(ShortcutService);
   protected readonly panes = inject(PaneStore);
   private readonly document = inject(DOCUMENT);
   private readonly sideToggle = viewChild<ElementRef<HTMLElement>>("sideToggle");
   protected readonly areas = AREAS;
   protected readonly area = this.workspace.area;
+  protected readonly shownAccount = computed(() => {
+    const id = this.session.account()?.id;
+    return id === undefined ? [] : [id];
+  });
   protected readonly lane = computed(() => this.settings.settings().general.layout === "lane");
   protected readonly helpTitle = withShortcut("Tastenkürzel", "help");
   protected readonly sideTitle = withShortcut("Seitenleiste ein- oder ausblenden", "toggleSide");

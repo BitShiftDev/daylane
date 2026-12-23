@@ -29,7 +29,7 @@ pub async fn sync_contact_folders<P: Provider>(
         full: true,
         ..SyncReport::default()
     };
-    let mut tx = db.begin().await?;
+    let mut tx = db::begin_write(db).await?;
     let before = db::list_contact_folders_in(&mut tx, account_id).await?;
     let current: HashSet<&str> = folders.iter().map(|f| f.id.as_str()).collect();
     for (position, folder) in folders.iter().enumerate() {

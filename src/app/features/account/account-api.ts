@@ -8,14 +8,36 @@ export interface Account {
   displayName: string | null;
 }
 
+/** Eigene App-Registrierung; ohne Mandanten gilt der aus `config.json`. */
+export interface OwnRegistration {
+  clientId: string;
+  tenant: string | null;
+}
+
+export interface SignedInAccount extends Account {
+  /** Die eigene App-Registrierung des Kontos; `null`, wenn die von Daylane gilt. */
+  ownRegistration: OwnRegistration | null;
+}
+
+/** Was eine Anmeldung bewirken soll; ohne Angaben kommt ein Konto dazu. */
+export interface SignInRequest {
+  /** Nur dieses Konto erneut anmelden; mit einem anderen scheitert es. */
+  accountId?: string;
+  registration?: OwnRegistration;
+}
+
 export interface AuthStatus {
   /** Angemeldete Konten in der Reihenfolge ihrer Anmeldung. */
-  accounts: Account[];
+  accounts: SignedInAccount[];
   configured: boolean;
   problem: string | null;
   configPath: string;
   /** Hier liegt die bisherige Datenbank, falls sie sich beim Start nicht öffnen ließ; sonst `null`. */
   setAside: string | null;
+  /** Ob sich ein Konto mit einer eigenen App-Registrierung anmelden darf. */
+  ownRegistrationAllowed: boolean;
+  /** Mandant, auf den `config.json` alle Konten festlegt; sonst `null`. */
+  fixedTenant: string | null;
 }
 
 /** Tauri-Kommandos rund um die Anmeldung. */
@@ -25,8 +47,8 @@ export class AccountApi {
     return invoke("auth_status");
   }
 
-  signIn(): Promise<Account> {
-    return invoke("sign_in");
+  signIn({ accountId, registration }: SignInRequest = {}): Promise<Account> {
+    return invoke("sign_in", { accountId: accountId ?? null, registration: registration ?? null });
   }
 
   cancelSignIn(): Promise<void> {

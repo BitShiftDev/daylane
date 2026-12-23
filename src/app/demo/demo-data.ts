@@ -10,18 +10,19 @@ import { looksLikePerson } from "./sender-kind";
 
 /** Erfundene Beispieldaten für den Demo-Modus; Adressen unter example.org. */
 
-export const DEMO_ACCOUNT: Account = {
+/** Das Konto der Arbeit; Mails und Termine der Demo gehören ihm, wenn nichts anderes dabeisteht. */
+export const WORK_ACCOUNT: Account = {
   id: "demo-user",
   email: "alex.neumann@example.org",
   displayName: "Alex Neumann",
 };
 
 /** Zeitpunkt vor `hours` Stunden, damit „heute“ und „gestern“ in der Liste stimmen. */
-function ago(hours: number): string {
+export function ago(hours: number): string {
   return new Date(Date.now() - hours * 3_600_000).toISOString();
 }
 
-function folder(
+export function folder(
   id: string,
   name: string,
   role: FolderSummary["role"],
@@ -41,7 +42,7 @@ export const DEMO_FOLDERS: FolderSummary[] = [
   folder("deleted-id", "Gelöschte Elemente", "deleteditems"),
 ];
 
-function message(overrides: Partial<MessageSummary> & { id: string }): MessageSummary {
+export function message(overrides: Partial<MessageSummary> & { id: string }): MessageSummary {
   return {
     folderId: "inbox-id",
     conversationId: null,

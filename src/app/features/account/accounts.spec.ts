@@ -5,8 +5,10 @@ import {
   ACCOUNT,
   FOLDERS,
   MockCommands,
+  OTHER_ACCOUNT as OTHER,
   conversation,
   message,
+  outboxItem,
   status,
 } from "../../testing/mock-commands";
 import {
@@ -32,15 +34,13 @@ import {
   MailStore,
 } from "../mail/mail-store";
 import { OUTBOX_CHANGED_EVENT, OutboxStore } from "../mail/outbox-store";
+import { SendUndo } from "../mail/send-undo";
 import { RuleJobStore } from "../rules/rule-job-store";
 import { RULE_JOB_EVENT } from "../rules/rules-api";
 import { RulesStore } from "../rules/rules-store";
 import { NOTIFICATION_OPENED_EVENT, NotificationRouter } from "../workspace/notification-router";
-import { WorkspaceStore } from "../workspace/workspace-store";
-import type { Account } from "./account-api";
+import { AccountOverview } from "./account-overview";
 import { SessionStore } from "./session-store";
-
-const OTHER: Account = { id: "user-2", email: "post@example.com", displayName: null };
 
 const RULE = { id: "r-1", name: "Regel", enabled: true, definition: null, problem: null };
 
@@ -79,10 +79,10 @@ describe("Mehrere Konten", () => {
 
   /** Ab jetzt zeigt die Oberfläche das andere Konto. */
   async function switchAccount(): Promise<void> {
-    commands.returns("auth_status", status({ accounts: [OTHER, ACCOUNT] }));
     const session = TestBed.inject(SessionStore);
-    session.status.reload();
-    await vi.waitFor(() => expect(session.account()).toEqual(OTHER));
+    session.show(OTHER.id);
+    await settle();
+    expect(session.account()).toEqual(OTHER);
   }
 
   it("zeigt das zuerst angemeldete und fragt nur nach ihm", async () => {
@@ -101,9 +101,6 @@ describe("Mehrere Konten", () => {
     const jobs = TestBed.inject(RuleJobStore);
     TestBed.inject(MailActionsStore);
     TestBed.inject(OutboxStore);
-    TestBed.inject(NotificationRouter);
-    const workspace = TestBed.inject(WorkspaceStore);
-    workspace.select("contacts");
     await settle();
     const before = commands.calls.length;
 
@@ -120,7 +117,6 @@ describe("Mehrere Konten", () => {
       [CONTACTS_SYNC_FAILED_EVENT, expired],
       [CONTACT_CHANGES_EVENT, { created: [] }],
       [RULE_JOB_EVENT, { runId: "run-1", kind: "sort", status: "running" }],
-      [NOTIFICATION_OPENED_EVENT, { kind: "folder", folderId: "news-id" }],
     ];
     for (const [event, content] of events) {
       await commands.emit(event, content, OTHER.id);
@@ -135,7 +131,6 @@ describe("Mehrere Konten", () => {
     expect(contacts.lastSync()).toBeNull();
     expect(contacts.error()).toBeNull();
     expect(jobs.job()).toBeNull();
-    expect(workspace.area()).toBe("contacts");
 
     // Dieselben Ereignisse zum gezeigten Konto kommen an.
     for (const [event, content] of events) {
@@ -146,7 +141,6 @@ describe("Mehrere Konten", () => {
     expect(calendar.error()?.kind).toBe("reauthRequired");
     expect(contacts.error()?.kind).toBe("reauthRequired");
     expect(jobs.job()?.runId).toBe("run-1");
-    expect(workspace.area()).toBe("mail");
     await settle();
   });
 
@@ -234,14 +228,109 @@ describe("Mehrere Konten", () => {
     await settle();
   });
 
-  it("meldet das gezeigte Konto ab", async () => {
+  it("meldet nur das genannte Konto ab und zeigt dann das andere", async () => {
     commands.returns("sign_out", null);
     const session = TestBed.inject(SessionStore);
     await settle();
 
-    await session.signOut();
+    commands.returns("auth_status", status({ accounts: [OTHER] }));
+    await session.signOut(ACCOUNT.id);
+    await settle();
 
     expect(accountsOf("sign_out")).toEqual([ACCOUNT.id]);
+    expect(session.account()).toEqual(OTHER);
+  });
+
+  it("wechselt nach einem Klick auf eine Meldung zu ihrem Konto", async () => {
+    TestBed.inject(NotificationRouter);
+    const mail = TestBed.inject(MailStore);
     await settle();
+    const target = { kind: "folder", folderId: "news-id" };
+
+    await commands.emit(NOTIFICATION_OPENED_EVENT, target, "abgemeldet");
+    expect(TestBed.inject(SessionStore).account()).toEqual(ACCOUNT);
+
+    await commands.emit(NOTIFICATION_OPENED_EVENT, target, OTHER.id);
+    await settle();
+
+    expect(TestBed.inject(SessionStore).account()).toEqual(OTHER);
+    expect(mail.selectedFolderId()).toBe("news-id");
+    expect(commands.calls.filter((c) => c.cmd === "folder_conversations").at(-1)).toMatchObject({
+      accountId: OTHER.id,
+      args: { folderId: "news-id" },
+    });
+  });
+
+  it("beginnt nach einem Wechsel wieder im Posteingang", async () => {
+    const mail = TestBed.inject(MailStore);
+    await settle();
+    mail.selectedFolderId.set("news-id");
+    await settle();
+
+    await switchAccount();
+
+    expect(mail.selectedFolderId()).toBe("inbox-id");
+  });
+
+  it("lässt eine angefangene Mail beim Wechsel offen, bis sich ihr Konto abmeldet", async () => {
+    commands.returns("sign_out", null);
+    const compose = TestBed.inject(ComposeStore);
+    await settle();
+    compose.openNew();
+
+    await switchAccount();
+    expect(compose.draft()?.accountId).toBe(ACCOUNT.id);
+
+    commands.returns("auth_status", status({ accounts: [OTHER] }));
+    await TestBed.inject(SessionStore).signOut(ACCOUNT.id);
+    expect(compose.draft()).toBeNull();
+  });
+
+  it("holt eine gesendete Mail auch nach einem Wechsel zu ihrem Konto zurück", async () => {
+    commands.fails("recall_outbox_item", { kind: "invalid", message: "zu spät" });
+    const undo = TestBed.inject(SendUndo);
+    await settle();
+    const nextAttemptAt = new Date(Date.now() + 60_000).toISOString();
+    undo.offer(ACCOUNT.id, outboxItem({ nextAttemptAt }), false);
+
+    await switchAccount();
+    await undo.undo();
+
+    expect(accountsOf("recall_outbox_item")).toEqual([ACCOUNT.id]);
+    await settle();
+  });
+
+  it("merkt sich eine abgelaufene Anmeldung nur bei ihrem Konto", async () => {
+    commands.returns("sign_in", OTHER);
+    const session = TestBed.inject(SessionStore);
+    const mail = TestBed.inject(MailStore);
+    const overview = TestBed.inject(AccountOverview);
+    await settle();
+
+    const expired = { kind: "reauthRequired", message: "abgelaufen" };
+    await commands.emit(MAIL_SYNC_FAILED_EVENT, expired, OTHER.id);
+    expect(overview.expired(OTHER.id)).toBe(true);
+    expect(overview.expired(ACCOUNT.id)).toBe(false);
+    expect(overview.attention()).toBe(true);
+    expect(mail.error()).toBeNull();
+
+    await switchAccount();
+    expect(mail.error()?.kind).toBe("reauthRequired");
+
+    await session.renew();
+    await settle();
+    expect(commands.calls.find((c) => c.cmd === "sign_in")?.args).toMatchObject({
+      accountId: OTHER.id,
+    });
+    expect(mail.error()).toBeNull();
+    expect(overview.expired(OTHER.id)).toBe(false);
+  });
+
+  it("zählt Ungelesenes je Konto", async () => {
+    const overview = TestBed.inject(AccountOverview);
+    await settle();
+
+    expect(new Set(accountsOf("mail_folders"))).toEqual(new Set([ACCOUNT.id, OTHER.id]));
+    expect(overview.unread(OTHER.id)).toBe(2);
   });
 });

@@ -30,11 +30,11 @@ export class RuleSuggestionStore {
 
   /** Bleibt beim Neuladen stehen, statt zu flackern. */
   private readonly current = linkedSignal<
-    { enabled: boolean; value: RuleSuggestion | null | undefined },
+    { accountId: string | undefined; value: RuleSuggestion | null | undefined },
     RuleSuggestion | null
   >({
     source: () => ({
-      enabled: this.enabled() && !!this.session.account(),
+      accountId: this.enabled() ? this.session.account()?.id : undefined,
       // Ein Vorschlag ist nie wichtig genug für eine Fehlermeldung.
       value: this.loaded.hasValue()
         ? this.loaded.value()
@@ -42,8 +42,13 @@ export class RuleSuggestionStore {
           ? null
           : undefined,
     }),
-    computation: ({ enabled, value }, previous) =>
-      enabled ? (value === undefined ? (previous?.value ?? null) : value) : null,
+    computation: ({ accountId, value }, previous) => {
+      if (!accountId) {
+        return null;
+      }
+      const kept = previous && previous.source.accountId === accountId ? previous.value : null;
+      return value === undefined ? kept : value;
+    },
   });
   readonly suggestion = this.current.asReadonly();
 

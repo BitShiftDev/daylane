@@ -354,7 +354,7 @@ async fn pull<T: Target>(
 
     loop {
         let page = fetch_with_retry(target, cursor.as_deref()).await?;
-        let mut tx = db.begin().await?;
+        let mut tx = db::begin_write(db).await?;
 
         for change in &page.changes {
             match change {

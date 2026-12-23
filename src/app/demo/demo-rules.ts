@@ -1,4 +1,6 @@
+import type { ContactDetail } from "../features/contacts/contacts-api";
 import type {
+  FolderSummary,
   MailAction,
   MessageDetail,
   MessageSummary,
@@ -26,8 +28,8 @@ import {
   type TidyPreview,
 } from "../features/rules/rules-api";
 import type { CommandError } from "../shared/command-error";
-import { DEMO_CONTACTS } from "./demo-contacts";
-import { DEMO_ACCOUNT, DEMO_DETAILS, DEMO_FOLDERS } from "./demo-data";
+import type { DemoAccount } from "./demo-accounts";
+import { DEMO_DETAILS } from "./demo-data";
 import { emitForAccount } from "./demo-events";
 
 type Detail = (messageId: string) => MessageDetail;
@@ -45,7 +47,7 @@ export interface DemoMailbox {
 }
 
 /** Ein Eintrag im Protokoll, wie `rule_log` in der Datenbank. */
-interface DemoLogEntry {
+export interface DemoLogEntry {
   id: number;
   messageId: string;
   runId: string | null;
@@ -58,6 +60,7 @@ interface DemoLogEntry {
 
 /** Eine Mail, wie die Bedingungen sie sehen. */
 interface Facts {
+  data: DemoAccount;
   message: MessageSummary;
   detail: MessageDetail;
   /** Mailtext ohne HTML; `null`, solange er nicht geladen ist. */
@@ -76,89 +79,10 @@ interface Change {
  * in der Demo keine an; eine schon sortierte steht im Verlauf.
  */
 export class DemoRules {
-  private rules: MailRule[] = [
-    {
-      id: "demo-rule-1",
-      name: "Tickets nach Projekte",
-      enabled: true,
-      definition: {
-        version: 1,
-        when: {
-          type: "group",
-          mode: "all",
-          items: [
-            {
-              type: "group",
-              mode: "all",
-              items: [{ type: "from", matching: "contains", values: ["ticketsystem", "noreply@"] }],
-            },
-            {
-              type: "group",
-              mode: "none",
-              items: [{ type: "importance", level: "high" }],
-            },
-          ],
-        },
-        actions: [{ action: "markRead" }, { action: "move", folderId: "projects-id" }],
-        stop: false,
-      },
-      problem: null,
-    },
-    {
-      id: "demo-rule-2",
-      name: "Gelesene Newsletter archivieren",
-      enabled: true,
-      definition: {
-        version: 1,
-        when: {
-          type: "group",
-          mode: "all",
-          items: [
-            {
-              type: "group",
-              mode: "all",
-              items: [
-                { type: "sender", kind: "automatic" },
-                {
-                  type: "group",
-                  mode: "any",
-                  items: [
-                    { type: "from", matching: "contains", values: ["newsletter"] },
-                    { type: "body", matching: "contains", values: ["abbestellen", "abmelden"] },
-                  ],
-                },
-              ],
-            },
-          ],
-        },
-        actions: [{ action: "archive" }],
-        stop: false,
-        wait: { days: 7, onlyRead: true },
-      },
-      problem: null,
-    },
-  ];
+  private rules: MailRule[];
   private nextId = 3;
 
-  private log: DemoLogEntry[] = [
-    {
-      id: 1,
-      messageId: "tickets-sorted",
-      runId: null,
-      at: new Date(Date.now() - 4 * 3_600_000).toISOString(),
-      steps: [
-        {
-          ruleId: "demo-rule-1",
-          ruleName: "Tickets nach Projekte",
-          effects: ["move", "read"],
-          because: [{ type: "from", matching: "contains", values: ["ticketsystem", "noreply@"] }],
-        },
-      ],
-      from: "inbox-id",
-      to: "projects-id",
-      undone: false,
-    },
-  ];
+  private log: DemoLogEntry[];
   private nextEntry = 2;
   private readonly runs: Pick<RuleRun, "id" | "at" | "ruleName" | "folder">[] = [];
   private currentJob: RuleJob | null = null;
@@ -166,11 +90,17 @@ export class DemoRules {
   /** Mails, deren Text die Demo als schon geladen behandelt. */
   private readonly loaded = new Set(Object.keys(DEMO_DETAILS));
 
-  constructor(private readonly mailbox: DemoMailbox) {}
+  constructor(
+    private readonly data: DemoAccount,
+    private readonly mailbox: DemoMailbox,
+  ) {
+    this.rules = [...data.rules];
+    this.log = [...data.ruleLog];
+  }
 
   list(): MailRule[] {
-    const trashed = trashedFolders(DEMO_FOLDERS);
-    return this.rules.map((rule) => ({ ...rule, problem: problemOf(rule, trashed) }));
+    const trashed = trashedFolders(this.data.folders);
+    return this.rules.map((rule) => ({ ...rule, problem: problemOf(rule, this.data.folders, trashed) }));
   }
 
   save(id: string | null, name: string, definition: RuleDefinition): string {
@@ -304,7 +234,7 @@ export class DemoRules {
       withoutText: withoutText.length,
       matched: changes.length,
       byRule,
-      hits: changes.map(({ message, steps, to }) => ({ message, steps, toFolder: folderName(to) })),
+      hits: changes.map(({ message, steps, to }) => ({ message, steps, toFolder: folderName(this.data.folders, to) })),
     };
   }
 
@@ -314,7 +244,7 @@ export class DemoRules {
       id: `demo-run-${this.nextEntry++}`,
       at: new Date().toISOString(),
       ruleName: this.rules.find((r) => r.id === ruleId)?.name ?? null,
-      folder: folderName(folderId),
+      folder: folderName(this.data.folders, folderId),
     };
     this.runs.push(run);
     return this.begin(
@@ -379,8 +309,8 @@ export class DemoRules {
         setTimeout(next, TIDY_DELAY_MS);
       }
       this.currentJob = job;
-      emitForAccount(RULE_JOB_EVENT, job);
-      emitForAccount(MAIL_CHANGES_EVENT);
+      emitForAccount(this.data.account.id, RULE_JOB_EVENT, job);
+      emitForAccount(this.data.account.id, MAIL_CHANGES_EVENT);
     };
     setTimeout(next, TIDY_DELAY_MS);
     return job;
@@ -411,7 +341,7 @@ export class DemoRules {
     const text = this.loaded.has(message.id)
       ? detail.body.content.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").toLowerCase()
       : null;
-    return { message, detail, text };
+    return { data: this.data, message, detail, text };
   }
 
   /** Wie `rules::evaluate`: Das erste Verschieben gewinnt, Markieren dürfen alle. */
@@ -450,7 +380,7 @@ export class DemoRules {
         }
         done.add(effect);
         if (effect === "move") {
-          const target = destination(action);
+          const target = destination(this.data.folders, action);
           to = target === message.folderId ? null : target;
         }
         const changes =
@@ -539,8 +469,8 @@ export class DemoRules {
       message,
       at: e.at,
       steps: e.steps,
-      fromFolder: folderName(e.from),
-      toFolder: folderName(e.to),
+      fromFolder: folderName(this.data.folders, e.from),
+      toFolder: folderName(this.data.folders, e.to),
       undone: e.undone,
       undoable: !e.undone && untouched,
     };
@@ -557,18 +487,22 @@ function isOver({ days, onlyRead }: RuleWait, message: MessageSummary): boolean 
   return age >= days * 86_400_000 && (message.isRead || !onlyRead) && !message.isFlagged;
 }
 
-function folderName(id: string | null): string | null {
-  return DEMO_FOLDERS.find((f) => f.id === id)?.name ?? null;
+function folderName(folders: readonly FolderSummary[], id: string | null): string | null {
+  return folders.find((f) => f.id === id)?.name ?? null;
 }
 
 /** Wie `Targets::destination` in `rules.rs`. */
-function problemOf({ definition }: MailRule, trashed: ReadonlySet<string>): string | null {
+function problemOf(
+  { definition }: MailRule,
+  folders: readonly FolderSummary[],
+  trashed: ReadonlySet<string>,
+): string | null {
   for (const action of definition?.actions ?? []) {
     if (action.action === "move") {
       if (trashed.has(action.folderId)) {
         return "Der Zielordner liegt in „Gelöschte Elemente“.";
       }
-      if (folderName(action.folderId) === null) {
+      if (folderName(folders, action.folderId) === null) {
         return "Den Zielordner gibt es nicht mehr.";
       }
     }
@@ -576,14 +510,17 @@ function problemOf({ definition }: MailRule, trashed: ReadonlySet<string>): stri
   return null;
 }
 
-function destination(action: RuleDefinition["actions"][number]): string | null {
+function destination(
+  folders: readonly FolderSummary[],
+  action: RuleDefinition["actions"][number],
+): string | null {
   switch (action.action) {
     case "move":
       return action.folderId;
     case "archive":
-      return DEMO_FOLDERS.find((f) => f.role === "archive")?.id ?? null;
+      return folders.find((f) => f.role === "archive")?.id ?? null;
     case "trash":
-      return DEMO_FOLDERS.find((f) => f.role === "deleteditems")?.id ?? null;
+      return folders.find((f) => f.role === "deleteditems")?.id ?? null;
     default:
       return null;
   }
@@ -627,8 +564,8 @@ export function coversSender({ definition }: MailRule, address: string, name: st
 
 /** `null`: Ohne den Mailtext lässt es sich nicht sagen. */
 function matches(condition: Condition, facts: Facts): boolean | null {
-  const { message, detail, text } = facts;
-  const own = (list: Recipient[]) => list.some((r) => r.address === DEMO_ACCOUNT.email);
+  const { message, detail, text, data } = facts;
+  const own = (list: Recipient[]) => list.some((r) => r.address === data.account.email);
   switch (condition.type) {
     case "group": {
       const results = condition.items.map((c) => matches(c, facts));
@@ -640,7 +577,7 @@ function matches(condition: Condition, facts: Facts): boolean | null {
       return results.includes(null) ? null : condition.mode !== "any";
     }
     case "contact":
-      return condition.known === isContact(message.fromAddress);
+      return condition.known === isContact(data.contacts, message.fromAddress);
     case "sender":
       return message.fromPerson === (condition.kind === "person");
     case "body":
@@ -694,9 +631,9 @@ function textMatches({ matching, values }: TextCondition, texts: (string | null)
   });
 }
 
-function isContact(address: string | null): boolean {
+function isContact(contacts: readonly ContactDetail[], address: string | null): boolean {
   const wanted = address?.toLowerCase();
-  return DEMO_CONTACTS.some((c) =>
+  return contacts.some((c) =>
     c.emailAddresses.some((e) => e.address?.toLowerCase() === wanted),
   );
 }

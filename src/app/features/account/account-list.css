@@ -1,0 +1,91 @@
+.card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+li + li,
+.card > * + * {
+  border-top: 1px solid var(--line);
+}
+
+/* Leer, wenn keine eigene Registrierung erlaubt ist. */
+app-own-registration:empty {
+  display: none;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  min-height: 3.4rem;
+  padding: 0.6rem 1rem;
+}
+
+.text {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 0.92em;
+  line-height: 1.45;
+}
+
+.expired {
+  color: var(--error-fg);
+  font-size: 0.92em;
+  font-weight: 600;
+}
+
+code {
+  font-size: 0.87em;
+}
+
+:is(.sign-out, .add) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.step {
+  padding: 0.9rem 1rem;
+  background: var(--error-bg);
+}
+
+.step p {
+  margin: 0 0 0.6rem;
+}
+
+.backup {
+  margin-bottom: 0.8rem;
+}
+
+.buttons {
+  display: flex;
+  gap: 0.5rem;
+}
+
+button.danger {
+  border-color: var(--error-fg);
+  background: var(--bg);
+  color: var(--error-fg);
+}
+
+:host-context([data-layout="lane"]) button {
+  min-height: 2.75rem;
+  border-radius: 10px;
+  font-weight: 600;
+}

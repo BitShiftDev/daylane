@@ -8,7 +8,7 @@
 
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex as StdMutex, RwLock as StdRwLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
@@ -17,7 +17,7 @@ use tokio::sync::{Mutex, Notify};
 use super::interrupt::SignOutSignal;
 use super::rule_jobs::JobSlot;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
-use crate::auth::{self, KeyringStore, Session};
+use crate::auth::{self, KeyringStore, Registration, Session};
 use crate::db::{self, Db, StoredAccount};
 use crate::graph::http::GraphClient;
 use crate::model::Account;
@@ -95,6 +95,11 @@ impl AccountState {
         self.session.read().expect("Sperre nicht vergiftet").clone()
     }
 
+    /// App-Registrierung, zu der das Token dieses Kontos gehört.
+    pub(super) fn registration(&self) -> Registration {
+        self.current_session().config().registration()
+    }
+
     /// Zugang zum Anbieter mit den Tokens dieses Kontos.
     pub(super) fn graph(&self) -> CommandResult<GraphClient<Arc<KeyringSession>>> {
         let session = self.session()?;
@@ -167,7 +172,7 @@ impl AppState {
         for stored in db::list_accounts(&self.db).await? {
             if let Some(account) = self.restore(&stored) {
                 if stored.registration.is_none() {
-                    let registration = account.current_session().config().registration();
+                    let registration = account.registration();
                     db::set_registration(&self.db, account.id(), &registration).await?;
                 }
                 self.accounts.push(account);
@@ -193,20 +198,15 @@ impl AppState {
         )))
     }
 
-    /// Übernimmt eine erfolgreiche Anmeldung. Andere Konten entfernt sie samt
-    /// ihren Daten: Noch zeigt die Oberfläche nur eins. Gibt den Zustand
-    /// zurück, wenn das Konto neu dazukam.
+    /// Übernimmt eine erfolgreiche Anmeldung; andere Konten bleiben. War das
+    /// Konto schon da, bekommt es nur die neue Sitzung und behält seine Daten.
+    /// Gibt den Zustand zurück, wenn es neu dazukam.
     pub(super) async fn admit(
         &self,
         account: &Account,
         session: KeyringSession,
     ) -> CommandResult<Option<Arc<AccountState>>> {
         let _changing = self.accounts.changing.lock().await;
-        for other in db::list_accounts(&self.db).await? {
-            if other.account.id != account.id {
-                self.remove(&other).await?;
-            }
-        }
         db::upsert_account(
             &self.db,
             &account.id,
@@ -225,6 +225,16 @@ impl AppState {
         let added = Arc::new(AccountState::new(self.db.clone(), session));
         self.accounts.push(added.clone());
         Ok(Some(added))
+    }
+
+    /// Mailadresse des Kontos, wenn sie etwas unterscheidet: Mit nur einem
+    /// Konto muss es niemand nennen.
+    pub(super) async fn distinguishing_name(&self, id: &str) -> Option<String> {
+        if self.accounts.all().len() < 2 {
+            return None;
+        }
+        let account = db::get_account(&self.db, id).await.ok()??;
+        Some(account.email)
     }
 
     /// Meldet ein Konto ab; die anderen merken davon nichts.
@@ -291,17 +301,56 @@ pub(super) fn emit_for(
 
 // ---------- Hintergrund ----------
 
+/// Wer nach dem Start der App oder einer Anmeldung zuerst abruft.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum FirstSync {
+    /// Die Oberfläche, denn sie zeigt das Konto gerade.
+    ByInterface,
+    /// Der Hintergrund, kurz nachdem das gezeigte Konto an der Reihe war.
+    Soon,
+}
+
+impl FirstSync {
+    /// Wartezeit bis zum ersten Abruf im Hintergrund; `None`: ein ganzer Abstand.
+    pub(super) fn wait(self) -> Option<Duration> {
+        match self {
+            FirstSync::ByInterface => None,
+            FirstSync::Soon => Some(Duration::from_secs(5)),
+        }
+    }
+}
+
 /// Startet den Abruf und das Senden im Hintergrund für alle Konten; beim Start
 /// der App. Später angemeldete beginnen mit ihrer Anmeldung.
 pub fn run_accounts(app: &AppHandle) {
-    for account in app.state::<AppState>().accounts.all() {
-        run_in_background(app, &account);
+    let state = app.state::<AppState>();
+    let accounts = state.accounts.all();
+    let shown = shown_at_start(&accounts, state.settings().general.last_account.as_deref());
+    for account in &accounts {
+        let first = if Some(account.id()) == shown {
+            FirstSync::ByInterface
+        } else {
+            FirstSync::Soon
+        };
+        run_in_background(app, account, first);
     }
+}
+
+/// Das Konto, mit dem die Oberfläche beginnt: das zuletzt gezeigte, sonst das erste.
+pub(super) fn shown_at_start<'a>(
+    accounts: &'a [Arc<AccountState>],
+    last: Option<&str>,
+) -> Option<&'a str> {
+    accounts
+        .iter()
+        .find(|a| Some(a.id()) == last)
+        .or(accounts.first())
+        .map(|a| a.id())
 }
 
 /// Jedes Konto läuft für sich: Ist eins offline oder seine Anmeldung
 /// abgelaufen, geht es bei den anderen weiter.
-pub(super) fn run_in_background(app: &AppHandle, account: &Arc<AccountState>) {
-    tauri::async_runtime::spawn(super::auto_sync(app.clone(), account.clone()));
+pub(super) fn run_in_background(app: &AppHandle, account: &Arc<AccountState>, first: FirstSync) {
+    tauri::async_runtime::spawn(super::auto_sync(app.clone(), account.clone(), first));
     tauri::async_runtime::spawn(super::send_scheduled(app.clone(), account.clone()));
 }

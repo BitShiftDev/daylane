@@ -1,0 +1,88 @@
+import type { Account } from "../features/account/account-api";
+import type { CalendarSummary, EventSummary } from "../features/calendar/calendar-api";
+import type { ContactDetail } from "../features/contacts/contacts-api";
+import type { FolderSummary, MessageSummary } from "../features/mail/mail-api";
+import type { MailRule } from "../features/rules/rules-api";
+import { DEMO_CALENDARS, demoBusyDay, demoEvents } from "./demo-calendar";
+import { DEMO_CONTACTS } from "./demo-contacts";
+import { DEMO_FOLDERS, DEMO_MESSAGES, WORK_ACCOUNT } from "./demo-data";
+import {
+  CLUB_ACCOUNT,
+  CLUB_MESSAGES,
+  PRIVATE_ACCOUNT,
+  PRIVATE_CALENDARS,
+  PRIVATE_CONTACTS,
+  PRIVATE_FOLDERS,
+  PRIVATE_MESSAGES,
+  privateEvents,
+} from "./demo-private-data";
+import type { DemoFiling } from "./demo-rule-habits";
+import type { DemoLogEntry } from "./demo-rules";
+import { WORK_RULES, WORK_RULE_LOG } from "./demo-work-rules";
+
+/** Womit ein Konto der Demo beginnt. Ordner, Mails und Kontakte ändert die Demo an Ort und Stelle. */
+export interface DemoAccount {
+  account: Account;
+  folders: FolderSummary[];
+  messages: MessageSummary[];
+  contacts: ContactDetail[];
+  calendars: readonly CalendarSummary[];
+  events: readonly EventSummary[];
+  rules: readonly MailRule[];
+  ruleLog: readonly DemoLogEntry[];
+  filings: readonly DemoFiling[];
+}
+
+/** Arbeit: das ausführliche Konto; `busyDay` überlädt den heutigen Tag mit Terminen. */
+export function workAccount(busyDay = false): DemoAccount {
+  return {
+    account: WORK_ACCOUNT,
+    folders: copies(DEMO_FOLDERS),
+    messages: [...DEMO_MESSAGES],
+    contacts: copies(DEMO_CONTACTS),
+    calendars: DEMO_CALENDARS,
+    events: [...demoEvents(), ...(busyDay ? demoBusyDay() : [])],
+    rules: WORK_RULES,
+    ruleLog: WORK_RULE_LOG,
+    filings: Array.from({ length: 2 }, () => ({
+      address: "buchhaltung@example.org",
+      name: "Buchhaltung",
+      folderId: "projects-id",
+      unread: false,
+    })),
+  };
+}
+
+/** Das zweite, private Konto derselben Person. */
+export function privateAccount(): DemoAccount {
+  return {
+    ...emptyAccount(PRIVATE_ACCOUNT),
+    folders: copies(PRIVATE_FOLDERS),
+    messages: [...PRIVATE_MESSAGES],
+    contacts: copies(PRIVATE_CONTACTS),
+    events: privateEvents(),
+  };
+}
+
+/** Kommt mit „Konto hinzufügen“ dazu: ein Konto einer weiteren Organisation. */
+export function clubAccount(): DemoAccount {
+  return { ...emptyAccount(CLUB_ACCOUNT), messages: [...CLUB_MESSAGES] };
+}
+
+function emptyAccount(account: Account): DemoAccount {
+  return {
+    account,
+    folders: copies(PRIVATE_FOLDERS),
+    messages: [],
+    contacts: [],
+    calendars: PRIVATE_CALENDARS,
+    events: [],
+    rules: [],
+    ruleLog: [],
+    filings: [],
+  };
+}
+
+function copies<T extends object>(items: readonly T[]): T[] {
+  return items.map((item) => ({ ...item }));
+}

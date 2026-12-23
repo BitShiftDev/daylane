@@ -9,7 +9,7 @@ import {
   untracked,
 } from "@angular/core";
 
-import { CommandError, toCommandError } from "../../shared/command-error";
+import { AccountErrors } from "../account/per-account";
 import { SessionStore } from "../account/session-store";
 import { ComposeStore } from "../mail/compose-store";
 import { moveTargets } from "../mail/folder-tree";
@@ -80,9 +80,9 @@ export class ArrivedStore {
       ),
   );
 
-  private readonly errorState = signal<CommandError | null>(null);
+  private readonly errors = new AccountErrors();
   /** Warum sich eine Sortierung oder der Ordner für Erledigtes nicht merken ließ. */
-  readonly error = this.errorState.asReadonly();
+  readonly error = this.errors.shown;
 
   private readonly inbox = computed(() => {
     const folder = this.mail.selectedFolder();
@@ -253,8 +253,8 @@ export class ArrivedStore {
   async chooseDoneFolder(folderId: string): Promise<void> {
     const pending = this.pendingDone();
     this.pendingState.set(null);
-    const saved = await this.save(() =>
-      this.api.setDoneFolder(this.session.requireAccountId(), folderId),
+    const saved = await this.errors.attempt((accountId) =>
+      this.api.setDoneFolder(accountId, folderId),
     );
     if (saved && this.state.hasValue()) {
       this.state.value.update((s) => s && { ...s, doneFolderId: folderId });
@@ -360,8 +360,7 @@ export class ArrivedStore {
       );
       this.movesState.update((n) => n + 1);
     }
-    const saved = await this.save(async () => {
-      const accountId = this.session.requireAccountId();
+    const saved = await this.errors.attempt(async (accountId) => {
       for (const address of addresses) {
         await this.api.setSenderGroup(accountId, address, isPerson);
       }
@@ -372,7 +371,7 @@ export class ArrivedStore {
   }
 
   dismissError(): void {
-    this.errorState.set(null);
+    this.errors.setShown();
   }
 
   private async act(entries: MailListEntry[], action: MailAction, text: string): Promise<void> {
@@ -405,16 +404,5 @@ export class ArrivedStore {
     }
     this.leaving.update((ids) => new Set([...ids, ...entries.map((e) => e.latest.id)]));
     this.movesState.update((n) => n + 1);
-  }
-
-  private async save(run: () => Promise<void>): Promise<boolean> {
-    this.errorState.set(null);
-    try {
-      await run();
-      return true;
-    } catch (error) {
-      this.errorState.set(toCommandError(error));
-      return false;
-    }
   }
 }
