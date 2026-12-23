@@ -69,7 +69,7 @@ describe("Regeln nachvollziehen", () => {
       .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("mail_folders", FOLDERS)
       .returns("folder_conversations", [])
-      .returns("mail_changes", [])
+      .returns("pending_changes", [])
       .returns("message_detail", detail())
       .returns("mail_rules", [rule("a", true), rule("b", false)]);
   });

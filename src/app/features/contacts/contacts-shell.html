@@ -79,13 +79,13 @@
       class="quiet tool"
       [title]="hints.sync.title"
       [attr.aria-keyshortcuts]="hints.sync.keys"
-      (click)="store.syncAll()"
-      [disabled]="store.syncing()"
+      (click)="store.sync.syncAll()"
+      [disabled]="store.sync.syncing()"
     >
       <dl-icon
         name="refresh"
         [size]="18"
-        [label]="store.syncing() ? 'Wird abgeglichen …' : 'Abgleichen'"
+        [label]="store.sync.syncing() ? 'Wird abgeglichen …' : 'Abgleichen'"
       />
     </button>
     @if (panes.sideHidden()) {
@@ -104,7 +104,7 @@
     }
   </header>
 
-  <app-contact-notices />
+  <app-area-notices [area]="store" />
 
   @if (store.list(); as list) {
     <app-contact-list

@@ -89,7 +89,7 @@ describe("Tastenkürzel in der Mail", () => {
       .returns("message_detail", detail())
       .returns("outbox_items", [])
       .returns("drafts", [])
-      .returns("mail_changes", [])
+      .returns("pending_changes", [])
       .returns("apply_mail_action", 1);
   });
 

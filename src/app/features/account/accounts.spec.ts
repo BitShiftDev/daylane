@@ -58,14 +58,12 @@ describe("Mehrere Konten", () => {
       .returns("mail_folders", FOLDERS)
       .returns("folder_conversations", [conversation()])
       .returns("folder_messages", [message()])
-      .returns("mail_changes", [])
+      .returns("pending_changes", [])
       .returns("outbox_items", [])
       .returns("mail_plans", [])
       .returns("calendars", [])
-      .returns("calendar_changes", [])
       .returns("contact_folders", [])
-      .returns("contacts", [])
-      .returns("contact_changes", []);
+      .returns("contacts", []);
   });
 
   afterEach(() => {
@@ -126,10 +124,10 @@ describe("Mehrere Konten", () => {
     expect(commands.calls.slice(before)).toEqual([]);
     expect(mail.lastSync()).toBeNull();
     expect(mail.error()).toBeNull();
-    expect(calendar.lastSync()).toBeNull();
-    expect(calendar.error()).toBeNull();
-    expect(contacts.lastSync()).toBeNull();
-    expect(contacts.error()).toBeNull();
+    expect(calendar.sync.lastSync()).toBeNull();
+    expect(calendar.sync.errors.shown()).toBeNull();
+    expect(contacts.sync.lastSync()).toBeNull();
+    expect(contacts.sync.errors.shown()).toBeNull();
     expect(jobs.job()).toBeNull();
 
     // Dieselben Ereignisse zum gezeigten Konto kommen an.
@@ -138,8 +136,8 @@ describe("Mehrere Konten", () => {
     }
     expect(mail.lastSync()).toEqual({ foldersChanged: 1, messagesChanged: 1 });
     expect(mail.error()?.kind).toBe("reauthRequired");
-    expect(calendar.error()?.kind).toBe("reauthRequired");
-    expect(contacts.error()?.kind).toBe("reauthRequired");
+    expect(calendar.sync.errors.shown()?.kind).toBe("reauthRequired");
+    expect(contacts.sync.errors.shown()?.kind).toBe("reauthRequired");
     expect(jobs.job()?.runId).toBe("run-1");
     await settle();
   });

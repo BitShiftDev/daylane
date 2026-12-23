@@ -24,6 +24,7 @@ import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { OwnAccount } from "../account/own-account";
 import { syncOnOpen } from "../account/sync-on-open";
+import { AreaNotices } from "../areas/area-notices";
 import { onArrival } from "../classic/classic-navigator";
 import { EventDesk } from "../classic/event-desk";
 import { MoveQuestion } from "../classic/move-question";
@@ -34,7 +35,6 @@ import { UndoToast } from "../lane/undo-toast";
 import { SettingsStore } from "../settings/settings-store";
 import { timeZoneLabel } from "./calendar-format";
 import { CalendarList } from "./calendar-list";
-import { CalendarNotices } from "./calendar-notices";
 import { CalendarPanel } from "./calendar-panel";
 import { CalendarStore, CalendarView } from "./calendar-store";
 import { nextFullHour } from "./event-form-model";
@@ -73,7 +73,7 @@ const HINTS = {
     Icon,
     MiniMonth,
     CalendarList,
-    CalendarNotices,
+    AreaNotices,
     CalendarPanel,
     MoveQuestion,
     PaneDivider,
@@ -176,7 +176,7 @@ export class CalendarShell implements OnInit {
   });
 
   constructor() {
-    syncOnOpen(this.store, inject(OwnAccount));
+    syncOnOpen(this.store.sync, inject(OwnAccount));
     registerShortcuts({
       calendarNew: () => {
         // Ein offenes Formular bliebe sonst ungespeichert zurück.
@@ -207,7 +207,7 @@ export class CalendarShell implements OnInit {
         void this.desk.undo();
         return true;
       },
-      calendarSync: () => void this.store.syncAll(),
+      calendarSync: () => void this.store.sync.syncAll(),
     });
     // Schließen sich Details oder Formular, ginge der Fokus verloren; er kehrt
     // zum gewählten Termin zurück, sonst dorthin, von wo aus geöffnet wurde.

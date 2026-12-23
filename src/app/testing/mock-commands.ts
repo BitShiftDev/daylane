@@ -4,6 +4,7 @@ import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 
 import { namedAccount, needsAccount } from "../demo/account-commands";
+import type { PendingChange } from "../features/areas/pending-changes-api";
 import type { AuthStatus, SignedInAccount } from "../features/account/account-api";
 import { SessionStore } from "../features/account/session-store";
 import type {
@@ -14,7 +15,6 @@ import type {
 import type {
   ConversationSummary,
   FolderSummary,
-  MailChange,
   MessageDetail,
   MessageSummary,
   OutboxItem,
@@ -313,9 +313,11 @@ export function outboxItem(overrides: Partial<OutboxItem> = {}): OutboxItem {
   };
 }
 
-export function mailChange(overrides: Partial<MailChange> = {}): MailChange {
+/** Eine abgelehnte Änderung, ohne Angabe an einer Mail. */
+export function pendingChange(overrides: Partial<PendingChange> = {}): PendingChange {
   return {
     id: "change-1",
+    area: "mail",
     action: "move",
     folderName: "Projekte",
     folderRole: null,

@@ -325,8 +325,8 @@ Eine ungelesene Konversation gilt beim Öffnen als gelesen.
   verschoben wurde. Dasselbe gilt für Treffer der Suche beim Anbieter.
 - Offline warten Aktionen wie Termine (30 s bis 30 min, bei `429` laut
   `Retry-After`) und werden mit jedem Abruf vor dem Abgleich verschickt.
-  Lehnt Graph eine ab, steht sie links unter „Nicht ausgeführt“ mit
-  „Erneut versuchen“ und „Verwerfen“; spätere Änderungen an derselben Mail
+  Lehnt Graph eine ab, steht sie unter den Ordnern (ohne Seitenleiste und in
+  der Zeitspur über der Liste) mit „Erneut versuchen“ und „Verwerfen“; spätere Änderungen an derselben Mail
   warten. Verwerfen holt die Mail beim Anbieter neu, damit lokal wieder
   sein Stand gilt; ohne Verbindung bleibt die Änderung stehen.
 

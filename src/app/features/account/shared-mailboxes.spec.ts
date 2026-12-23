@@ -39,13 +39,11 @@ describe("Geteilte Postfächer", () => {
       .returns("auth_status", status({ accounts: [ACCOUNT, OTHER, MAILBOX] }))
       .returns("mail_folders", FOLDERS)
       .returns("folder_conversations", [conversation()])
-      .returns("mail_changes", [])
+      .returns("pending_changes", [])
       .returns("outbox_items", [])
       .returns("calendars", [])
-      .returns("calendar_changes", [])
       .returns("contact_folders", [])
       .returns("contacts", [])
-      .returns("contact_changes", [])
       .returns("sync_mail", { foldersChanged: 0, messagesChanged: 0 })
       .returns("apply_mail_action", 1)
       .returns("allow_shared_mailboxes", null)
@@ -89,12 +87,12 @@ describe("Geteilte Postfächer", () => {
     await settle();
 
     expect(accountsOf("folder_conversations")).toEqual(new Set([MAILBOX.id]));
-    for (const cmd of ["calendars", "calendar_changes", "contacts", "contact_folders", "auto_reply"]) {
+    for (const cmd of ["calendars", "pending_changes", "contacts", "contact_folders", "auto_reply"]) {
       expect(accountsOf(cmd), cmd).toEqual(new Set([ACCOUNT.id]));
     }
 
     await commands.emit(CALENDAR_SYNCED_EVENT, { calendarsChanged: 1, eventsChanged: 0 }, ACCOUNT.id);
-    expect(calendar.lastSync()).not.toBeNull();
+    expect(calendar.sync.lastSync()).not.toBeNull();
   });
 
   it.each([

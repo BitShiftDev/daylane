@@ -1,3 +1,4 @@
+import type { ChangeArea, PendingChange } from "../features/areas/pending-changes-api";
 import type { AutoReply } from "../features/auto-reply/auto-reply-api";
 import type { ContactInput } from "../features/contacts/contacts-api";
 import type { ArrivedState } from "../features/lane/arrived-api";
@@ -66,6 +67,13 @@ export interface DemoDraft {
   images: InlineImage[];
 }
 
+/** Eigene Änderungen eines Bereichs, die auf den „Anbieter“ warten. */
+interface DemoChanges {
+  list(): PendingChange[];
+  retry(id: string): unknown;
+  discard(id: string): unknown;
+}
+
 /** Eine Mail in der Outbox mit dem Entwurf, zu dem sie wieder werden kann. */
 interface DemoOutgoing {
   item: OutboxItem;
@@ -92,6 +100,7 @@ export class DemoAccountBackend {
   private readonly calendar: DemoCalendarBackend;
   private readonly actions: DemoMailActions;
   private readonly contacts: DemoContacts;
+  private readonly changes: Record<ChangeArea, DemoChanges>;
   private readonly rules: DemoRules;
   private readonly habits: DemoRuleHabits;
   private readonly autoReply: DemoAutoReply;
@@ -109,6 +118,7 @@ export class DemoAccountBackend {
     this.calendar = new DemoCalendarBackend(data, offline);
     this.actions = new DemoMailActions(data, offline);
     this.contacts = new DemoContacts(data, offline);
+    this.changes = { mail: this.actions, calendar: this.calendar, contacts: this.contacts };
     this.habits = new DemoRuleHabits(data);
     this.rules = new DemoRules(data, {
       messages: this.messages,
@@ -237,12 +247,6 @@ export class DemoAccountBackend {
           args["scope"] as EditScope,
           args["response"] as EventResponse,
         );
-      case "calendar_changes":
-        return this.calendar.calendarChanges();
-      case "retry_calendar_change":
-        return this.calendar.retry(args["id"] as string);
-      case "discard_calendar_change":
-        return this.calendar.discard(args["id"] as string);
       case "apply_mail_action":
         return this.applyByHand(
           args["folderId"] as string,
@@ -250,12 +254,12 @@ export class DemoAccountBackend {
           args["wholeConversations"] as boolean,
           args["action"] as MailAction,
         );
-      case "mail_changes":
-        return this.actions.list();
-      case "retry_mail_change":
-        return this.actions.retry(args["id"] as string);
-      case "discard_mail_change":
-        return this.actions.discard(args["id"] as string);
+      case "pending_changes":
+        return this.changes[args["area"] as ChangeArea].list();
+      case "retry_pending_change":
+        return this.withChange(args["id"] as string).retry(args["id"] as string);
+      case "discard_pending_change":
+        return this.withChange(args["id"] as string).discard(args["id"] as string);
       case "person_history":
         return this.personHistory(args["addresses"] as string[]);
       case "arrived_state":
@@ -349,12 +353,6 @@ export class DemoAccountBackend {
         return this.contacts.update(args["contactId"] as string, args["contact"] as ContactInput);
       case "delete_contact":
         return this.contacts.delete(args["contactId"] as string);
-      case "contact_changes":
-        return this.contacts.list();
-      case "retry_contact_change":
-        return this.contacts.retry(args["id"] as string);
-      case "discard_contact_change":
-        return this.contacts.discard(args["id"] as string);
       case "suggest_recipients":
         return demoSuggestions(
           args["query"] as string,
@@ -370,6 +368,15 @@ export class DemoAccountBackend {
       default:
         throw new Error(`Demo kennt das Kommando ${cmd} nicht`);
     }
+  }
+
+  /** Der Bereich, in dem die Änderung `id` wartet. */
+  private withChange(id: string): DemoChanges {
+    const found = Object.values(this.changes).find((c) => c.list().some((change) => change.id === id));
+    if (!found) {
+      throw { kind: "notFound", message: "Die Änderung wartet nicht mehr." } satisfies CommandError;
+    }
+    return found;
   }
 
   private online<T>(value: T): T | Promise<never> {

@@ -43,7 +43,7 @@ describe("LaneFolder", () => {
       .returns("sync_folder", 0)
       .returns("message_detail", detail())
       .returns("outbox_items", [])
-      .returns("mail_changes", [])
+      .returns("pending_changes", [])
       .returns("mail_plans", [])
       .handles("apply_mail_action", (args) => {
         const ids = args["messageIds"] as string[];

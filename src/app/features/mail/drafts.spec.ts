@@ -91,7 +91,7 @@ describe("Entwürfe", () => {
       .returns("outbox_items", [])
       .returns("suggest_recipients", [])
       .returns("suggest_people", [])
-      .returns("mail_changes", [])
+      .returns("pending_changes", [])
       .returns("apply_mail_action", 1)
       .returns("drafts", [])
       .returns("save_draft", "d-1");

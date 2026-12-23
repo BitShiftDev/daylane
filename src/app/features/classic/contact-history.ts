@@ -193,7 +193,7 @@ export class ContactHistory {
       const accounts = this.session.shownIds();
       const addresses = this.addresses();
       return accounts.length > 0 && addresses.length > 0
-        ? { accounts, addresses, revision: this.mail.revision(), events: this.calendar.lastSync() }
+        ? { accounts, addresses, revision: this.mail.revision(), events: this.calendar.sync.lastSync() }
         : undefined;
     },
     loader: async ({ params }) => ({

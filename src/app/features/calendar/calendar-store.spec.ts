@@ -1,7 +1,7 @@
 import { ApplicationRef } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 
-import { ACCOUNT, MockCommands, settingsState, status } from "../../testing/mock-commands";
+import { ACCOUNT, MockCommands, pendingChange, settingsState, status } from "../../testing/mock-commands";
 import { SettingsStore } from "../settings/settings-store";
 import type { CalendarEvents, CalendarSummary, EventSummary } from "./calendar-api";
 import {
@@ -69,7 +69,7 @@ describe("CalendarStore", () => {
           event({ id: "orphan", calendarId: "cal-unknown" }),
         ]),
       )
-      .returns("calendar_changes", [])
+      .returns("pending_changes", [])
       .returns("event_detail", {
         organizer: null,
         attendees: [],
@@ -197,10 +197,10 @@ describe("CalendarStore", () => {
     store.setRange(WEEK);
     await settle();
 
-    await store.syncAll();
+    await store.sync.syncAll();
     await settle();
 
-    expect(store.lastSync()).toEqual({ calendarsChanged: 1, eventsChanged: 4 });
+    expect(store.sync.lastSync()).toEqual({ calendarsChanged: 1, eventsChanged: 4 });
     expect(commands.count("calendars")).toBe(2);
     expect(commands.count("calendar_events")).toBe(2);
   });
@@ -209,10 +209,10 @@ describe("CalendarStore", () => {
     commands.fails("sync_calendar", { kind: "network", message: "offline" });
     const store = await createStore();
 
-    await store.syncAll();
+    await store.sync.syncAll();
 
-    expect(store.error()).toEqual({ kind: "network", message: "offline" });
-    expect(store.syncing()).toBe(false);
+    expect(store.sync.errors.shown()).toEqual({ kind: "network", message: "offline" });
+    expect(store.sync.syncing()).toBe(false);
   });
 
   it("lädt nach einem Abgleich im Hintergrund nur bei Änderungen neu", async () => {
@@ -228,17 +228,17 @@ describe("CalendarStore", () => {
     await settle();
     expect(commands.count("calendar_events")).toBe(2);
     expect(commands.count("calendars")).toBe(1);
-    expect(store.lastSync()).toEqual({ calendarsChanged: 0, eventsChanged: 2 });
+    expect(store.sync.lastSync()).toEqual({ calendarsChanged: 0, eventsChanged: 2 });
   });
 
   it("meldet im Hintergrund nur eine abgelaufene Anmeldung", async () => {
     const store = await createStore();
 
     await commands.emit(CALENDAR_SYNC_FAILED_EVENT, { kind: "network", message: "offline" });
-    expect(store.error()).toBeNull();
+    expect(store.sync.errors.shown()).toBeNull();
 
     await commands.emit(CALENDAR_SYNC_FAILED_EVENT, { kind: "reauthRequired", message: "abgelaufen" });
-    expect(store.error()?.kind).toBe("reauthRequired");
+    expect(store.sync.errors.shown()?.kind).toBe("reauthRequired");
   });
 
   describe("eigene Änderungen", () => {
@@ -275,7 +275,7 @@ describe("CalendarStore", () => {
       expect(store.editor()).toBeNull();
       expect(store.selectedEventId()).toBe("local:op-1");
       expect(commands.count("calendar_events")).toBe(2);
-      expect(commands.count("calendar_changes")).toBe(2);
+      expect(commands.count("pending_changes")).toBe(2);
     });
 
     it("öffnet das Formular für den gewählten Termin samt Details", async () => {
@@ -308,21 +308,21 @@ describe("CalendarStore", () => {
     });
 
     it("zeigt abgelehnte und wartende Änderungen und lädt nach Meldung neu", async () => {
-      commands.returns("calendar_changes", [
-        { id: "op-1", kind: "update", subject: "A", status: "failed", attempts: 1, lastError: "HTTP 400", createdAt: "", nextAttemptAt: "" },
-        { id: "op-2", kind: "create", subject: "B", status: "queued", attempts: 2, lastError: "offline", createdAt: "", nextAttemptAt: "" },
-        { id: "op-3", kind: "delete", subject: "C", status: "queued", attempts: 0, lastError: null, createdAt: "", nextAttemptAt: "" },
+      commands.returns("pending_changes", [
+        pendingChange({ area: "calendar", id: "op-1", action: "update", subject: "A", status: "failed", attempts: 1, lastError: "HTTP 400" }),
+        pendingChange({ area: "calendar", id: "op-2", action: "create", subject: "B", status: "queued", attempts: 2, lastError: "offline" }),
+        pendingChange({ area: "calendar", id: "op-3", action: "delete", subject: "C", status: "queued", attempts: 0, lastError: null }),
       ]);
       const store = await createStore();
       store.setRange(WEEK);
       await settle();
-      expect(store.failedChanges().map((c) => c.id)).toEqual(["op-1"]);
+      expect(store.changes.failed().map((c) => c.id)).toEqual(["op-1"]);
       // Nur schon vergeblich versuchte Änderungen warten auf die Verbindung.
-      expect(store.deferredChanges()).toBe(1);
+      expect(store.changes.deferred()).toBe(1);
 
       await commands.emit(CALENDAR_CHANGES_EVENT);
       await settle();
-      expect(commands.count("calendar_changes")).toBe(2);
+      expect(commands.count("pending_changes")).toBe(2);
       expect(commands.count("calendar_events")).toBe(2);
     });
   });

@@ -10,6 +10,7 @@ import { AccountTag } from "../account/account-tag";
 import { OwnAccount } from "../account/own-account";
 import { SessionStore } from "../account/session-store";
 import { syncOnOpen } from "../account/sync-on-open";
+import { AreaNotices } from "../areas/area-notices";
 import {
   UNNAMED_CONTACT,
   avatarHue,
@@ -18,7 +19,6 @@ import {
   secondaryLine,
 } from "../contacts/contact-format";
 import { ContactForm } from "../contacts/contact-form";
-import { ContactNotices } from "../contacts/contact-notices";
 import { emptyContactsView } from "../contacts/contacts-empty";
 import { ContactsStore } from "../contacts/contacts-store";
 import { PersonPage } from "./person-page";
@@ -43,10 +43,10 @@ const HINTS = {
  */
 @Component({
   selector: "app-lane-people",
-  imports: [AccountTag, ContactForm, ContactNotices, EmptyState, Icon, PersonPage],
+  imports: [AccountTag, AreaNotices, ContactForm, EmptyState, Icon, PersonPage],
   template: `
     @if (store.editor(); as editor) {
-      <app-contact-notices class="notices" />
+      <app-area-notices class="notices" [area]="store" />
       <div class="form"><app-contact-form [editor]="editor" /></div>
     } @else if (people.shown()) {
       <app-person-page />
@@ -79,13 +79,13 @@ const HINTS = {
           class="quiet symbol"
           [title]="hints.sync.title"
           [attr.aria-keyshortcuts]="hints.sync.keys"
-          [disabled]="store.syncing()"
-          (click)="store.syncAll()"
+          [disabled]="store.sync.syncing()"
+          (click)="store.sync.syncAll()"
         >
           <dl-icon
             name="refresh"
             [size]="20"
-            [label]="store.syncing() ? 'Wird abgeglichen …' : 'Abgleichen'"
+            [label]="store.sync.syncing() ? 'Wird abgeglichen …' : 'Abgleichen'"
           />
         </button>
         <button
@@ -98,7 +98,7 @@ const HINTS = {
           Neuer Kontakt
         </button>
       </header>
-      <app-contact-notices class="notices" />
+      <app-area-notices class="notices" [area]="store" />
       <div class="wide">
         @if (store.list(); as list) {
           @if (list.length > 0) {
@@ -169,13 +169,13 @@ export class LanePeople {
   protected readonly empty = computed(() =>
     emptyContactsView({
       searching: this.store.searching(),
-      firstSync: this.store.syncing() && !this.store.lastSync(),
+      firstSync: this.store.sync.syncing() && !this.store.sync.lastSync(),
       inFolder: this.store.selectedFolder() !== null,
     }),
   );
 
   constructor() {
-    syncOnOpen(this.store, inject(OwnAccount));
+    syncOnOpen(this.store.sync, inject(OwnAccount));
     registerShortcuts({
       contactsNew: () => {
         // Ein offenes Formular bliebe sonst ungespeichert zurück.
@@ -192,7 +192,7 @@ export class LanePeople {
         // Auf der Seite einer Person gibt es keinen Filter; dann übernimmt das Suchfeld oben.
         return field !== undefined;
       },
-      contactsSync: () => void this.store.syncAll(),
+      contactsSync: () => void this.store.sync.syncAll(),
       contactsListNext: () => this.step(1),
       contactsListPrevious: () => this.step(-1),
     });

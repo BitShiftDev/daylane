@@ -74,7 +74,7 @@ export class PersonStore {
       const addresses = this.addresses();
       const accounts = this.session.shownIds();
       return accounts.length > 0 && addresses.length > 0
-        ? { accounts, addresses, revision: this.mail.revision(), events: this.calendar.lastSync() }
+        ? { accounts, addresses, revision: this.mail.revision(), events: this.calendar.sync.lastSync() }
         : undefined;
     },
     loader: ({ params }) => this.histories.read(params.accounts, params.addresses),

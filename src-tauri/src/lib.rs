@@ -1,5 +1,7 @@
 pub mod auth;
 pub mod civil;
+#[cfg(test)]
+mod command_lists;
 pub mod commands;
 pub mod db;
 pub mod graph;
@@ -119,13 +121,10 @@ pub fn run() {
             commands::update_event,
             commands::delete_event,
             commands::respond_to_event,
-            commands::calendar_changes,
-            commands::retry_calendar_change,
-            commands::discard_calendar_change,
             commands::apply_mail_action,
-            commands::mail_changes,
-            commands::retry_mail_change,
-            commands::discard_mail_change,
+            commands::pending_changes,
+            commands::retry_pending_change,
+            commands::discard_pending_change,
             commands::arrived_state,
             commands::set_sender_group,
             commands::set_done_folder,
@@ -162,9 +161,6 @@ pub fn run() {
             commands::create_contact,
             commands::update_contact,
             commands::delete_contact,
-            commands::contact_changes,
-            commands::retry_contact_change,
-            commands::discard_contact_change,
             commands::person_history,
             commands::suggest_recipients,
             commands::suggest_people,

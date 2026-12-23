@@ -86,7 +86,7 @@ export class LaneToday {
   );
 
   constructor() {
-    syncOnOpen(this.store, inject(OwnAccount));
+    syncOnOpen(this.store.sync, inject(OwnAccount));
     effect(() => {
       const start = this.today();
       untracked(() =>

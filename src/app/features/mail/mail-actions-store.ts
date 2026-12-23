@@ -1,12 +1,13 @@
-import { Service, computed, inject, resource } from "@angular/core";
+import { Service, inject } from "@angular/core";
 
 import { onAccountEvent } from "../account/account-events";
-import { Owned, OwnedId, groupBy, loadOwned } from "../account/owned";
+import { groupBy } from "../account/owned";
 import { AccountErrors } from "../account/per-account";
 import { SessionStore } from "../account/session-store";
+import { PendingChanges } from "../areas/pending-changes";
 import { SettingsStore } from "../settings/settings-store";
 import { ComposeStore } from "./compose-store";
-import { MailAction, MailApi, MailChange } from "./mail-api";
+import { MailAction, MailApi } from "./mail-api";
 import { MAIL_CHANGES_EVENT, MailListEntry, MailStore } from "./mail-store";
 import { SendUndo } from "./send-undo";
 
@@ -37,7 +38,7 @@ export function byPlace(entries: readonly MailListEntry[]): Place[] {
  * Mail-Aktionen: Gelesen und Ungelesen, Kennzeichnen, Verschieben,
  * Archivieren und Löschen, für eine Zeile oder mehrere. Sie wirken sofort, der
  * Rust-Kern schickt sie im Hintergrund an den Anbieter; was er ablehnt, steht
- * in `failedChanges`.
+ * in `changes`.
  */
 @Service()
 export class MailActionsStore {
@@ -49,22 +50,7 @@ export class MailActionsStore {
   private readonly settings = inject(SettingsStore);
 
   /** Änderungen an Mails, die noch nicht beim Anbieter sind. */
-  readonly changes = resource({
-    params: () => this.session.shownIds(),
-    loader: ({ params: ids }) => loadOwned(ids, (id) => this.api.mailChanges(id)),
-  });
-
-  /** Vom Anbieter abgelehnte Änderungen; warten auf „Erneut versuchen“ oder „Verwerfen“. */
-  readonly failedChanges = computed<(MailChange & Owned)[]>(() =>
-    this.changes.hasValue() ? this.changes.value().filter((c) => c.status === "failed") : [],
-  );
-
-  /** Zahl der Änderungen, die schon einmal am Netz gescheitert sind und warten. */
-  readonly deferredChanges = computed(() =>
-    this.changes.hasValue()
-      ? this.changes.value().filter((c) => c.status === "queued" && c.attempts > 0).length
-      : 0,
-  );
+  readonly changes = new PendingChanges("mail", () => this.mail.refresh());
 
   private readonly errors = new AccountErrors();
   /** Warum die letzte Aktion nicht ausgeführt wurde. */
@@ -156,18 +142,6 @@ export class MailActionsStore {
     this.mail.refresh();
     this.changes.reload();
     return done;
-  }
-
-  async retry({ accountId, id }: OwnedId): Promise<void> {
-    await this.errors.attempt(() => this.api.retryMailChange(accountId, id), accountId);
-    this.changes.reload();
-  }
-
-  /** Verwirft eine Änderung; die Mail zeigt danach wieder den Stand des Anbieters. */
-  async discard({ accountId, id }: OwnedId): Promise<void> {
-    await this.errors.attempt(() => this.api.discardMailChange(accountId, id), accountId);
-    this.changes.reload();
-    this.mail.refresh();
   }
 
   dismissError(): void {

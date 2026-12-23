@@ -135,15 +135,15 @@ describe("ContactsStore", () => {
     const store = await createStore();
     const before = commands.count("contacts");
 
-    await store.syncAll();
+    await store.sync.syncAll();
     await settle();
-    expect(store.lastSync()).toEqual({ foldersChanged: 0, contactsChanged: 0 });
+    expect(store.sync.lastSync()).toEqual({ foldersChanged: 0, contactsChanged: 0 });
     expect(commands.count("contacts")).toBe(before + 1);
 
     commands.fails("sync_contacts", { kind: "network", message: "offline" });
-    await store.syncAll();
-    expect(store.error()?.kind).toBe("network");
-    expect(store.syncing()).toBe(false);
+    await store.sync.syncAll();
+    expect(store.sync.errors.shown()?.kind).toBe("network");
+    expect(store.sync.syncing()).toBe(false);
   });
 
   it("lädt nach einem Abgleich im Hintergrund nur bei Änderungen neu", async () => {
@@ -153,7 +153,7 @@ describe("ContactsStore", () => {
     await commands.emit(CONTACTS_SYNCED_EVENT, { foldersChanged: 0, contactsChanged: 0 });
     await settle();
     expect(commands.count("contacts")).toBe(before);
-    expect(store.lastSync()).not.toBeNull();
+    expect(store.sync.lastSync()).not.toBeNull();
 
     await commands.emit(CONTACTS_SYNCED_EVENT, { foldersChanged: 0, contactsChanged: 2 });
     await settle();
@@ -164,9 +164,9 @@ describe("ContactsStore", () => {
     const store = await createStore();
 
     await commands.emit(CONTACTS_SYNC_FAILED_EVENT, { kind: "network", message: "offline" });
-    expect(store.error()).toBeNull();
+    expect(store.sync.errors.shown()).toBeNull();
 
     await commands.emit(CONTACTS_SYNC_FAILED_EVENT, { kind: "reauthRequired", message: "abgelaufen" });
-    expect(store.error()?.kind).toBe("reauthRequired");
+    expect(store.sync.errors.shown()?.kind).toBe("reauthRequired");
   });
 });

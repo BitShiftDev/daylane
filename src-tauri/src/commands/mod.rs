@@ -868,6 +868,7 @@ mod contacts;
 mod drafts;
 mod folders;
 mod interrupt;
+mod interval;
 mod joint;
 #[cfg(test)]
 mod joint_tests;
@@ -876,6 +877,7 @@ mod mailboxes;
 #[cfg(test)]
 mod mailboxes_tests;
 mod notifications;
+mod pending_changes;
 mod people;
 mod plans;
 mod print;
@@ -890,7 +892,7 @@ mod send_later;
 mod settings;
 
 use accounts::{AccountState, Accounts, FirstSync, emit_for, run_in_background};
-use calendar::spawn_pending_changes;
+use pending_changes::{process_pending_changes, spawn_pending_changes};
 
 pub use accounts::run_accounts;
 pub use arrived::*;
@@ -905,6 +907,7 @@ pub use joint::*;
 pub use mail_actions::*;
 pub use mailboxes::*;
 pub use notifications::*;
+pub use pending_changes::*;
 pub use people::*;
 pub use plans::*;
 pub use print::*;

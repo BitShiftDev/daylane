@@ -253,12 +253,5 @@
     <p class="notice error" role="alert">{{ describeError(error) }}</p>
   }
 
-  @if (actions.failedChanges().length > 0 || actions.deferredChanges() > 0) {
-    <app-mail-changes-panel
-      [failed]="actions.failedChanges()"
-      [deferred]="actions.deferredChanges()"
-      (retried)="actions.retry($event)"
-      (discarded)="actions.discard($event)"
-    />
-  }
+  <app-area-notices [area]="actions" />
 </ng-template>

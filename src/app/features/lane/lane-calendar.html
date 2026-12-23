@@ -49,13 +49,13 @@
     class="quiet symbol sync"
     [title]="hints.sync.title"
     [attr.aria-keyshortcuts]="hints.sync.keys"
-    [disabled]="store.syncing()"
-    (click)="store.syncAll()"
+    [disabled]="store.sync.syncing()"
+    (click)="store.sync.syncAll()"
   >
     <dl-icon
       name="refresh"
       [size]="20"
-      [label]="store.syncing() ? 'Wird abgeglichen …' : 'Abgleichen'"
+      [label]="store.sync.syncing() ? 'Wird abgeglichen …' : 'Abgleichen'"
     />
   </button>
   @if (canCreate()) {
@@ -71,7 +71,7 @@
   }
 </header>
 
-<app-calendar-notices class="notices" />
+<app-area-notices class="notices" [area]="store" />
 
 <section class="lane" #lane aria-labelledby="lane-title">
   @if (month()) {

@@ -6,7 +6,7 @@ use std::future::Future;
 use tauri::{AppHandle, State};
 
 use super::accounts::{AccountState, KeyringGraph};
-use super::calendar::process_pending_changes;
+use super::pending_changes::process_pending_changes;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::sync::folder_ops::{self, FolderError, Trashed};
 

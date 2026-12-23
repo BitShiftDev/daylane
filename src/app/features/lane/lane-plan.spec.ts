@@ -49,10 +49,9 @@ describe("Mails einplanen", () => {
       .returns("sync_mail", { foldersChanged: 0, messagesChanged: 0 })
       .returns("message_detail", detail())
       .returns("outbox_items", [])
-      .returns("mail_changes", [])
+      .returns("pending_changes", [])
       .returns("arrived_state", { since: "2026-12-01T00:00:00Z", doneFolderId: null, senders: [] })
       .returns("sync_calendar", { calendarsChanged: 0, eventsChanged: 0 })
-      .returns("calendar_changes", [])
       .returns("calendars", [
         { id: "cal", name: "Kalender", color: "auto", hexColor: null, isDefault: true, canEdit: true, teamsMeetings: true },
       ])

@@ -2,19 +2,18 @@
 //! und Details für die Oberfläche, dazu Anlegen, Ändern und Löschen über die
 //! allgemeine Outbox (`pending_op`).
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
 use super::accounts::{AccountState, emit_for};
-use super::calendar::spawn_pending_changes;
-use super::mail_actions::not_discarded;
+use super::pending_changes::spawn_pending_changes;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::auth;
 use crate::db;
 use crate::graph::ProviderError;
-use crate::model::{Contact, ContactFields, PendingChange, PostalAddress, Recipient};
+use crate::model::{Contact, ContactFields, PostalAddress, Recipient};
 use crate::sync::outbox::is_plausible_address;
 use crate::sync::{self, SyncError, contact_ops};
 
@@ -61,13 +60,7 @@ impl AccountState {
         force: bool,
     ) -> CommandResult<Option<ContactsSyncSummary>> {
         let _sync = self.contacts_lock.lock().await;
-        let due = force
-            || self
-                .contacts_synced
-                .lock()
-                .expect("Sperre nicht vergiftet")
-                .is_none_or(|at| at.elapsed() >= CONTACTS_INTERVAL);
-        if !due {
+        if !force && !self.contacts_interval.is_due() {
             return Ok(None);
         }
         let account_id = self.id();
@@ -86,7 +79,7 @@ impl AccountState {
                 Err(e) => return Err(e.into()),
             }
         }
-        *self.contacts_synced.lock().expect("Sperre nicht vergiftet") = Some(Instant::now());
+        self.contacts_interval.done();
         Ok(Some(ContactsSyncSummary {
             folders_changed: folders_report.upserted + folders_report.removed,
             contacts_changed,
@@ -656,103 +649,6 @@ impl ContactChangesSummary {
                 .collect(),
         }
     }
-}
-
-#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub enum ContactChangeStatus {
-    /// Wartet auf den nächsten Versuch.
-    Queued,
-    /// Vom Anbieter abgelehnt; wartet auf „Erneut versuchen“ oder „Verwerfen“.
-    Failed,
-}
-
-/// Eine eigene Änderung an einem Kontakt, die noch nicht beim Anbieter ist.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ContactChange {
-    id: String,
-    contact_id: String,
-    /// `create`, `update` oder `delete`.
-    kind: &'static str,
-    name: String,
-    status: ContactChangeStatus,
-    attempts: i64,
-    last_error: Option<String>,
-    created_at: String,
-    next_attempt_at: String,
-}
-
-/// Eigene Änderungen an Kontakten, die noch nicht beim Anbieter angekommen
-/// sind, älteste zuerst.
-#[tauri::command]
-pub async fn contact_changes(
-    state: State<'_, AppState>,
-    account_id: String,
-) -> CommandResult<Vec<ContactChange>> {
-    let account = state.person(&account_id)?;
-    let ops = db::list_pending_ops(&state.db, account.id()).await?;
-    Ok(ops
-        .into_iter()
-        .filter_map(|op| {
-            let PendingChange::Contact(contact_op) = &op.op else {
-                return None;
-            };
-            Some(ContactChange {
-                kind: contact_op.kind(),
-                id: op.id,
-                contact_id: op.target_id,
-                name: op.label,
-                status: match op.status {
-                    db::PendingStatus::Queued => ContactChangeStatus::Queued,
-                    db::PendingStatus::Failed => ContactChangeStatus::Failed,
-                },
-                attempts: op.attempts,
-                last_error: op.last_error,
-                created_at: op.created_at,
-                next_attempt_at: op.next_attempt_at,
-            })
-        })
-        .collect())
-}
-
-/// Versucht eine wartende oder abgelehnte Änderung an einem Kontakt sofort erneut.
-#[tauri::command]
-pub async fn retry_contact_change(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    account_id: String,
-    id: String,
-) -> CommandResult<()> {
-    let account = state.person(&account_id)?;
-    if !db::requeue_op(&state.db, account.id(), &id).await? {
-        return Err(CommandError::new(
-            ErrorKind::NotFound,
-            "Die Änderung wartet nicht mehr.",
-        ));
-    }
-    spawn_pending_changes(app, account);
-    Ok(())
-}
-
-/// Verwirft eine Änderung an einem Kontakt. Der Kontakt wird beim Anbieter
-/// neu geholt, damit lokal wieder sein Stand gilt; offline schlägt das mit
-/// `network` fehl, und die Änderung bleibt stehen.
-#[tauri::command]
-pub async fn discard_contact_change(
-    state: State<'_, AppState>,
-    account_id: String,
-    id: String,
-) -> CommandResult<()> {
-    let account = state.person(&account_id)?;
-    let discard = async {
-        let _pending = account.pending_lock.lock().await;
-        contact_ops::discard(&state.db, &account.graph()?, account.id(), &id)
-            .await
-            .map_err(not_discarded)
-    };
-    account.sign_out_signal.run(discard).await?;
-    Ok(())
 }
 
 /// Name, unter dem ein Kontakt in Liste und Details steht.

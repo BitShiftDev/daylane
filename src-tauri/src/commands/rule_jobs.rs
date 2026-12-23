@@ -16,7 +16,7 @@ use tauri::{AppHandle, State};
 use tokio::sync::watch;
 
 use super::accounts::{AccountState, emit_for};
-use super::calendar::{send_pending_changes, spawn_pending_changes};
+use super::pending_changes::{send_pending_changes, spawn_pending_changes};
 use super::rules::NO_CONTACTS;
 use super::{AppState, CommandError, CommandResult, ErrorKind, MessageSummary, now_seconds};
 use crate::auth::{self, AuthError};

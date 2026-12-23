@@ -1,5 +1,5 @@
+import type { ChangeAction, PendingChange } from "../features/areas/pending-changes-api";
 import type {
-  ContactChange,
   ContactChangesSummary,
   ContactDetail,
   ContactFolderSummary,
@@ -187,7 +187,7 @@ export const DEMO_CONTACTS: ContactDetail[] = [
 ];
 
 /** Eine wartende Änderung samt Zustand davor, damit „Verwerfen“ ihn wiederherstellt. */
-type DemoChange = ContactChange & { before: ContactDetail | null };
+type DemoChange = PendingChange & { contactId: string; before: ContactDetail | null };
 
 /**
  * Kontakte des Demo-Modus: Ordner, Liste, Suche und Details wie die
@@ -238,7 +238,7 @@ export class DemoContacts {
     }
     const [before] = this.entries.splice(index, 1);
     // Ein neuer Kontakt, der noch wartet, verschwindet ohne Aufruf.
-    const unsent = this.changes.findIndex((c) => c.contactId === contactId && c.kind === "create");
+    const unsent = this.changes.findIndex((c) => c.contactId === contactId && c.action === "create");
     if (unsent >= 0 && this.changes[unsent].attempts === 0) {
       this.changes.splice(unsent, 1);
       return;
@@ -246,8 +246,8 @@ export class DemoContacts {
     this.queue("delete", before, before);
   }
 
-  list(): ContactChange[] {
-    return this.changes.map(({ before: _before, ...change }) => change);
+  list(): PendingChange[] {
+    return this.changes.map(({ contactId: _contactId, before: _before, ...change }) => change);
   }
 
   retry(id: string): void {
@@ -275,13 +275,16 @@ export class DemoContacts {
     }
   }
 
-  private queue(kind: ContactChange["kind"], c: ContactDetail, before: ContactDetail | null): void {
+  private queue(action: ChangeAction, c: ContactDetail, before: ContactDetail | null): void {
     const now = new Date().toISOString();
     const change: DemoChange = {
       id: `demo-contact-change-${this.nextId++}`,
+      area: "contacts",
+      action,
+      subject: summary(c).name ?? "",
+      folderName: null,
+      folderRole: null,
       contactId: c.id,
-      kind,
-      name: summary(c).name ?? "",
       status: "queued",
       attempts: 0,
       lastError: null,
@@ -305,14 +308,14 @@ export class DemoContacts {
       }
       change.attempts += 1;
       const summaryOut: ContactChangesSummary = { created: [] };
-      if (change.name.includes("abgelehnt") && change.attempts === 1) {
+      if (change.subject.includes("abgelehnt") && change.attempts === 1) {
         change.status = "failed";
         change.lastError =
           "HTTP 400 (ErrorInvalidRequest): Die Demo lehnt Kontakte mit „abgelehnt“ im Namen ab.";
       } else {
         this.changes.splice(this.changes.indexOf(change), 1);
         const stored = this.entries.find((c) => c.id === change.contactId);
-        if (stored && change.kind === "create") {
+        if (stored && change.action === "create") {
           const newId = `demo-ct-new-${this.nextId++}`;
           summaryOut.created.push({ localId: stored.id, id: newId });
           for (const later of this.changes.filter((c) => c.contactId === stored.id)) {

@@ -5,6 +5,12 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
+### Geändert
+
+- Abgelehnte und wartende Änderungen sehen bei Mail, Kalender und Kontakten
+  jetzt gleich aus. Scheitert „Erneut versuchen“ oder „Verwerfen“, steht der
+  Grund direkt darunter, auch im Kalender
+
 ## [0.3.0] – 2026-12-23
 
 Mehrere Konten und geteilte Postfächer, einzeln oder zusammen in einem

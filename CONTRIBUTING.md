@@ -32,6 +32,7 @@ Issue willkommen, Änderungen als Pull Request.
   Lizenz, die `src-tauri/deny.toml` bzw. die Dependency Review erlaubt.
 - Neue Tauri-Kommandos brauchen einen eigenen Eintrag in
   `src-tauri/capabilities/default.json` und prüfen ihre Argumente im Kern.
+  Ob alle Listen übereinstimmen, prüft `cargo test`.
 - Sicherheitslücken nicht als Issue, sondern wie in [SECURITY.md](SECURITY.md)
   beschrieben melden.
 

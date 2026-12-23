@@ -103,19 +103,6 @@ export interface ContactInput {
   personalNotes: string;
 }
 
-/** Eine eigene Änderung an einem Kontakt, die noch nicht beim Anbieter ist. */
-export interface ContactChange {
-  id: string;
-  contactId: string;
-  kind: "create" | "update" | "delete";
-  name: string;
-  status: "queued" | "failed";
-  attempts: number;
-  lastError: string | null;
-  createdAt: string;
-  nextAttemptAt: string;
-}
-
 /** Inhalt des Ereignisses `contact-changes`. */
 export interface ContactChangesSummary {
   /** Neue Kontakte, die der Anbieter angelegt hat: lokale und neue ID. */
@@ -158,19 +145,5 @@ export class ContactsApi {
 
   deleteContact(accountId: string, contactId: string): Promise<void> {
     return invoke("delete_contact", { accountId, contactId });
-  }
-
-  /** Eigene Änderungen, die noch nicht beim Anbieter sind, älteste zuerst. */
-  contactChanges(accountId: string): Promise<ContactChange[]> {
-    return invoke("contact_changes", { accountId });
-  }
-
-  retryContactChange(accountId: string, id: string): Promise<void> {
-    return invoke("retry_contact_change", { accountId, id });
-  }
-
-  /** Verwirft eine Änderung; danach gilt wieder der Stand des Anbieters. */
-  discardContactChange(accountId: string, id: string): Promise<void> {
-    return invoke("discard_contact_change", { accountId, id });
   }
 }

@@ -8,11 +8,11 @@ import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { AccountTag } from "../account/account-tag";
 import { SessionStore } from "../account/session-store";
+import { AreaNotices } from "../areas/area-notices";
 import { describeWhen, eventTitle } from "../calendar/calendar-format";
 import { CalendarStore } from "../calendar/calendar-store";
 import { ContactDetailPanel } from "../contacts/contact-detail";
 import { avatarHue, folderName, initials, roleLine } from "../contacts/contact-format";
-import { ContactNotices } from "../contacts/contact-notices";
 import { ContactsStore } from "../contacts/contacts-store";
 import { MailStore } from "../mail/mail-store";
 import { receivedFull, receivedLabel } from "../mail/received-label";
@@ -30,7 +30,7 @@ const BACK: ShortcutId = "personClose";
  */
 @Component({
   selector: "app-person-page",
-  imports: [AccountTag, ContactDetailPanel, ContactNotices, Icon, NgTemplateOutlet],
+  imports: [AccountTag, AreaNotices, ContactDetailPanel, Icon, NgTemplateOutlet],
   templateUrl: "./person-page.html",
   styleUrls: ["./lane-page.css", "./person-page.css"],
 })

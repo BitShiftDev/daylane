@@ -18,6 +18,7 @@ import { AccountTag } from "../account/account-tag";
 import { OwnAccount } from "../account/own-account";
 import { SessionStore } from "../account/session-store";
 import { syncOnOpen } from "../account/sync-on-open";
+import { AreaNotices } from "../areas/area-notices";
 import { onArrival } from "../classic/classic-navigator";
 import { ContactHistory } from "../classic/contact-history";
 import { PaneDivider } from "../classic/pane-divider";
@@ -30,7 +31,6 @@ import { ContactDetailPanel } from "./contact-detail";
 import { ContactForm } from "./contact-form";
 import { folderName } from "./contact-format";
 import { ContactList } from "./contact-list";
-import { ContactNotices } from "./contact-notices";
 import { NO_CONTACT_SELECTED, emptyContactsView } from "./contacts-empty";
 import { ContactsStore } from "./contacts-store";
 
@@ -60,7 +60,7 @@ const HINTS = {
     ContactDetailPanel,
     ContactForm,
     ContactHistory,
-    ContactNotices,
+    AreaNotices,
     EmptyState,
     PaneDivider,
   ],
@@ -121,7 +121,7 @@ export class ContactsShell {
   protected readonly emptyList = computed(() =>
     emptyContactsView({
       searching: this.store.searching(),
-      firstSync: this.store.syncing() && !this.store.lastSync(),
+      firstSync: this.store.sync.syncing() && !this.store.sync.lastSync(),
       inFolder: this.store.selectedFolder() !== null,
     }),
   );
@@ -139,7 +139,7 @@ export class ContactsShell {
   });
 
   constructor() {
-    syncOnOpen(this.store, inject(OwnAccount));
+    syncOnOpen(this.store.sync, inject(OwnAccount));
     registerShortcuts({
       contactsNew: () => {
         // Ein offenes Formular bliebe sonst ungespeichert zurück.
@@ -150,7 +150,7 @@ export class ContactsShell {
         return true;
       },
       contactsSearch: () => this.focusSearch(),
-      contactsSync: () => void this.store.syncAll(),
+      contactsSync: () => void this.store.sync.syncAll(),
     });
     // Nach Speichern, Abbrechen oder Löschen verschwindet das Formular bzw.
     // die Detailansicht mit dem Fokus; er kehrt dann in die Liste zurück.

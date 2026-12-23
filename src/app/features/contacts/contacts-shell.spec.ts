@@ -9,6 +9,7 @@ import {
   contactDetail,
   contactSummary,
   message,
+  pendingChange,
   status,
 } from "../../testing/mock-commands";
 import { UnsavedQuestion } from "../../shared/unsaved-question";
@@ -16,24 +17,8 @@ import { ComposeStore } from "../mail/compose-store";
 import { CalendarStore } from "../calendar/calendar-store";
 import { MailStore } from "../mail/mail-store";
 import { WorkspaceStore } from "../workspace/workspace-store";
-import type { ContactChange } from "./contacts-api";
 import { ContactsShell } from "./contacts-shell";
 import { CONTACT_CHANGES_EVENT, ContactsStore } from "./contacts-store";
-
-function failedChange(overrides: Partial<ContactChange> = {}): ContactChange {
-  return {
-    id: "op-9",
-    contactId: "ct-anna",
-    kind: "update",
-    name: "Anna Berger",
-    status: "failed",
-    attempts: 1,
-    lastError: "HTTP 400 (ErrorInvalidRequest): ungültig",
-    createdAt: "2026-12-13T08:00:00Z",
-    nextAttemptAt: "2026-12-13T08:00:00Z",
-    ...overrides,
-  };
-}
 
 const CALENDAR = {
   id: "cal-default",
@@ -71,7 +56,7 @@ describe("ContactsShell", () => {
       )
       .returns("contact_detail", contactDetail())
       .returns("sync_contacts", { foldersChanged: 0, contactsChanged: 0 })
-      .returns("contact_changes", [])
+      .returns("pending_changes", [])
       .returns("mail_folders", FOLDERS)
       .returns("calendars", [CALENDAR])
       .returns("person_history", { messages: [], events: [] });
@@ -281,9 +266,11 @@ describe("ContactsShell", () => {
 
   it("zeigt abgelehnte Änderungen mit Erneut versuchen und Verwerfen", async () => {
     commands
-      .returns("contact_changes", [failedChange()])
-      .returns("retry_contact_change", null)
-      .returns("discard_contact_change", null);
+      .returns("pending_changes", [
+        pendingChange({ area: "contacts", action: "update", subject: "Anna Berger", folderName: null, lastError: "HTTP 400 (ErrorInvalidRequest): ungültig" }),
+      ])
+      .returns("retry_pending_change", null)
+      .returns("discard_pending_change", null);
     const { fixture } = await renderShell();
 
     const alert = await screen.findByText(/Änderung von „Anna Berger“ abgelehnt/);
@@ -293,9 +280,9 @@ describe("ContactsShell", () => {
     screen.getByRole("button", { name: "Verwerfen" }).click();
     await fixture.whenStable();
 
-    expect(commands.calls.filter((c) => c.cmd.endsWith("_contact_change")).map((c) => c.cmd)).toEqual([
-      "retry_contact_change",
-      "discard_contact_change",
+    expect(commands.calls.filter((c) => c.cmd.endsWith("_pending_change")).map((c) => c.cmd)).toEqual([
+      "retry_pending_change",
+      "discard_pending_change",
     ]);
   });
 
@@ -308,7 +295,7 @@ describe("ContactsShell", () => {
     await fixture.whenStable();
 
     expect(store.selectedId()).toBe("ct-new");
-    expect(commands.count("contact_changes")).toBeGreaterThan(1);
+    expect(commands.count("pending_changes")).toBeGreaterThan(1);
   });
 
   it("fragt nach, bevor ein anderer Kontakt Eingaben verdrängt", async () => {

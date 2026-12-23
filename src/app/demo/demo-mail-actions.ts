@@ -1,8 +1,7 @@
+import type { ChangeAction, PendingChange } from "../features/areas/pending-changes-api";
 import type {
   FolderSummary,
   MailAction,
-  MailChange,
-  MailChangeAction,
   MessageSummary,
 } from "../features/mail/mail-api";
 import type { MailPlan } from "../features/lane/plan-api";
@@ -19,7 +18,7 @@ export const DEMO_REJECTING_FOLDER = "news-id";
 const INBOX = "inbox-id";
 
 /** Eine wartende Änderung samt dem Stand der Mail davor, für „Verwerfen“. */
-interface DemoChange extends MailChange {
+interface DemoChange extends PendingChange {
   before: MessageSummary;
   destination: string | null;
 }
@@ -130,7 +129,7 @@ export class DemoMailActions {
     return this.planned.has(messageId);
   }
 
-  list(): MailChange[] {
+  list(): PendingChange[] {
     return this.changes.map(({ before: _before, destination: _destination, ...change }) => change);
   }
 
@@ -193,7 +192,7 @@ export class DemoMailActions {
     destination: string | null,
   ): boolean {
     let next: MessageSummary | null = { ...message };
-    let kind: MailChangeAction;
+    let kind: ChangeAction;
     switch (action.action) {
       case "markRead":
       case "markUnread":
@@ -225,7 +224,7 @@ export class DemoMailActions {
   private record(
     message: MessageSummary,
     next: MessageSummary | null,
-    kind: MailChangeAction,
+    kind: ChangeAction,
     destination: string | null,
   ): void {
     const at = this.messages.findIndex((m) => m.id === message.id);
@@ -237,7 +236,8 @@ export class DemoMailActions {
     const target = this.folders.find((f) => f.id === destination);
     const now = new Date().toISOString();
     const change: DemoChange = {
-      id: `demo-change-${this.nextId++}`,
+      id: `demo-mail-change-${this.nextId++}`,
+      area: "mail",
       action: kind,
       folderName: kind === "move" ? (target?.name ?? null) : null,
       folderRole: kind === "move" ? (target?.role ?? null) : null,

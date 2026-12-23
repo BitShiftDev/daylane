@@ -170,6 +170,10 @@ Angular: Vitest mit jsdom und Angular Testing Library, Testdateien als
 `src/app/testing/mock-commands.ts` über `mockIPC` von Tauri. Ruft die
 Oberfläche ein Kommando zu Postfachdaten ohne Konto auf, scheitert der Test;
 Kommandos, die keines brauchen, stehen in `src/app/demo/account-commands.ts`.
+Jedes Kommando steht in `lib.rs`, `build.rs`, `capabilities/default.json` und
+als `invoke("…")` in der Oberfläche. Die Freigaben trägt man bewusst von Hand
+ein; fehlt irgendwo ein Eintrag oder ist einer übrig, nennt ihn
+`src-tauri/src/command_lists.rs`. Der Name muss dafür fest im Aufruf stehen.
 Dass sich zwei Konten nicht in die Quere kommen, prüfen
 `commands/accounts_tests.rs` im Kern und `accounts.spec.ts` in der Oberfläche.
 `mail-html.spec.ts` enthält die Sammlung bösartiger und kaputter Mails.
@@ -285,7 +289,8 @@ Dependency Review.
 ## Aufbau
 
 - `src/app/features/{mail,calendar,contacts}`: Angular-Oberfläche je Bereich,
-  `src/app/features/workspace` schaltet zwischen ihnen um,
+  `src/app/features/areas` enthält, was sie teilen (eigene Änderungen, Abgleich,
+  Meldungsleiste), `src/app/features/workspace` schaltet zwischen ihnen um,
   `src/app/features/classic` hält die Spalten der klassischen Oberfläche,
   `src/app/features/finder` das Suchfeld für alles
 - `src/app/shared/icons`: eigenes Icon-Set (`icons.ts`) und `<dl-icon name="…" />`;
