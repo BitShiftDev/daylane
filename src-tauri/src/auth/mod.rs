@@ -48,8 +48,12 @@ pub enum AuthError {
     /// Die Anmeldung gilt, aber einer Berechtigung hat noch niemand zugestimmt.
     #[error("Dafür fehlt noch deine Zustimmung bei Microsoft")]
     ConsentRequired,
-    #[error("Im Browser war ein anderes Konto angemeldet, bitte mit {0} zustimmen")]
-    OtherAccount(String),
+    /// Zustimmen dürfen in dieser Organisation nur Admins. Enthält, was
+    /// Microsoft dazu sagt.
+    #[error("Deine Organisation muss Daylane erst freigeben: {0}")]
+    AdminConsentRequired(String),
+    #[error("Im Browser war {found} angemeldet, erwartet war {expected}")]
+    OtherAccount { expected: String, found: String },
     #[error("Netzwerkfehler: {0}")]
     Network(String),
     #[error("Unerwartete Antwort: {0}")]
@@ -134,19 +138,20 @@ impl<S: SecretStore> Session<S> {
         open_browser: impl FnOnce(&str) -> Result<(), AuthError>,
         timeout: Duration,
     ) -> Result<(), AuthError> {
+        let expected = Account {
+            id: self.account_id.clone(),
+            email: email.to_owned(),
+            display_name: None,
+        };
         let granted = authorize(
             &self.config,
             &self.http,
             &self.config.mailbox_scopes(),
-            // Das Konto steht fest; die Kontoauswahl wäre nur ein Schritt mehr.
-            ("login_hint", email),
+            Some(&expected),
             open_browser,
             timeout,
         )
         .await?;
-        if granted.account.id != self.account_id {
-            return Err(AuthError::OtherAccount(email.to_owned()));
-        }
         let mut cache = self.cache.lock().await;
         self.save_refresh_token(&granted.refresh_token).await?;
         cache.refresh = Some(granted.refresh_token);
@@ -257,11 +262,14 @@ impl<S: SecretStore> AccessTokens for MailboxSettingsTokens<S> {
     }
 }
 
-/// Meldet ein Konto an. `open_browser` öffnet die übergebene Adresse im Systembrowser.
+/// Meldet ein Konto an. `open_browser` öffnet die übergebene Adresse im
+/// Systembrowser. Mit `expected` darf es nur dieses Konto sein; meldet sich ein
+/// anderes an, bleibt alles, wie es ist.
 pub async fn sign_in<S: SecretStore>(
     config: &AuthConfig,
     http: &reqwest::Client,
     store: Arc<S>,
+    expected: Option<&Account>,
     open_browser: impl FnOnce(&str) -> Result<(), AuthError>,
     timeout: Duration,
 ) -> Result<(Account, Session<S>), AuthError> {
@@ -273,7 +281,7 @@ pub async fn sign_in<S: SecretStore>(
         config,
         http,
         &config.scopes(),
-        ("prompt", "select_account"),
+        expected,
         open_browser,
         timeout,
     )
@@ -296,13 +304,14 @@ struct Granted {
     refresh_token: String,
 }
 
-/// Authorization Code Flow mit PKCE für `scopes`. `hint` ist eine weitere
-/// Angabe für die Anmeldeseite, etwa welches Konto gemeint ist.
+/// Authorization Code Flow mit PKCE für `scopes`. Ohne `expected` zeigt
+/// Microsoft die Kontoauswahl; mit ihm steht das Konto fest, und die Auswahl
+/// wäre nur ein Schritt mehr.
 async fn authorize(
     config: &AuthConfig,
     http: &reqwest::Client,
     scopes: &str,
-    hint: (&str, &str),
+    expected: Option<&Account>,
     open_browser: impl FnOnce(&str) -> Result<(), AuthError>,
     timeout: Duration,
 ) -> Result<Granted, AuthError> {
@@ -312,12 +321,23 @@ async fn authorize(
     let state = random_token();
 
     let mut url = authorize_url(config, &redirect_uri, &pkce.challenge, &state, scopes);
-    url.query_pairs_mut().append_pair(hint.0, hint.1);
+    match expected {
+        Some(account) => url
+            .query_pairs_mut()
+            .append_pair("login_hint", &account.email),
+        None => url
+            .query_pairs_mut()
+            .append_pair("prompt", "select_account"),
+    };
     open_browser(url.as_str())?;
-    let code = loopback.wait(&state, timeout).await?;
+    let code = loopback
+        .wait(&state, timeout)
+        .await
+        .map_err(explain_denial)?;
 
-    let tokens =
-        token::exchange_code(http, config, &code, &pkce.verifier, &redirect_uri, scopes).await?;
+    let tokens = token::exchange_code(http, config, &code, &pkce.verifier, &redirect_uri, scopes)
+        .await
+        .map_err(explain_denial)?;
     let refresh_token = tokens.refresh_token.ok_or_else(|| {
         AuthError::InvalidResponse("kein Refresh-Token erhalten (fehlt offline_access?)".into())
     })?;
@@ -327,11 +347,48 @@ async fn authorize(
             graph::ProviderError::Auth(auth) => auth,
             other => AuthError::InvalidResponse(format!("Profil nicht abrufbar: {other}")),
         })?;
+    if let Some(expected) = expected
+        && expected.id != account.id
+    {
+        return Err(AuthError::OtherAccount {
+            expected: expected.email.clone(),
+            found: account.email,
+        });
+    }
     Ok(Granted {
         account,
         access: (tokens.access_token, tokens.expires_at),
         refresh_token,
     })
+}
+
+/// Fehlernummern, mit denen Microsoft sagt, dass ein Admin zustimmen muss
+/// (`AADSTS…`): gesperrte Zustimmung (90093), Zustimmung nur durch Admins
+/// (90094), dasselbe mit Antrag an die IT (90095), dasselbe für Apps, die
+/// Microsoft als riskant einstuft (900941, 900981), und gar keine Zustimmung
+/// (65001).
+/// <https://learn.microsoft.com/entra/identity-platform/reference-error-codes>
+const ADMIN_CONSENT_CODES: &[&str] = &["90093", "90094", "90095", "900941", "900981", "65001"];
+
+/// Erkennt an der Fehlernummer, dass die Zustimmung der IT fehlt.
+fn explain_denial(e: AuthError) -> AuthError {
+    match e {
+        AuthError::Denied { description, .. }
+            if error_code(&description).is_some_and(|c| ADMIN_CONSENT_CODES.contains(&c)) =>
+        {
+            AuthError::AdminConsentRequired(description)
+        }
+        other => other,
+    }
+}
+
+/// `90094` aus „AADSTS90094: …“.
+fn error_code(description: &str) -> Option<&str> {
+    let (_, rest) = description.split_once("AADSTS")?;
+    let end = rest
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len());
+    Some(&rest[..end])
 }
 
 fn authorize_url(

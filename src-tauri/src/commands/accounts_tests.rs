@@ -25,6 +25,8 @@ use crate::rules::{Condition, Definition, RuleAction, TextMatch};
 use crate::sync::{contact_ops, mail_ops, mail_plan, pending};
 
 const CLIENT_ID: &str = "0b6f2c1e-1d2a-4c3b-9e8f-123456789abc";
+/// Eine Organisation mit eigener App-Registrierung.
+const OWN_CLIENT_ID: &str = "11111111-2222-3333-4444-555555555555";
 const NEXT_YEAR: &str = "2027-06-01T09:00:00Z";
 
 /// Zwei angemeldete Konten. Der Schlüsselbund gilt für alle Tests zugleich,
@@ -532,7 +534,7 @@ async fn commands_reach_only_the_account_they_name() {
 
     // Abmelden trifft ein Konto; das andere bleibt samt Reihenfolge.
     let status = auth_status(state()).await.unwrap();
-    let ids: Vec<_> = status.accounts.iter().map(|a| &a.id).collect();
+    let ids: Vec<_> = status.accounts.iter().map(|a| &a.account.id).collect();
     assert_eq!(ids, [&a, &b]);
     sign_out(state(), id()).await.unwrap();
     watch.after("sign_out").await;
@@ -540,7 +542,7 @@ async fn commands_reach_only_the_account_they_name() {
     assert_eq!(keyring().load(&a).unwrap(), None);
     assert!(keyring().load(&b).unwrap().is_some());
     let status = auth_status(state()).await.unwrap();
-    let ids: Vec<_> = status.accounts.iter().map(|a| &a.id).collect();
+    let ids: Vec<_> = status.accounts.iter().map(|a| &a.account.id).collect();
     assert_eq!(ids, [&b]);
     let gone = outbox_items(state(), id()).await.unwrap_err();
     assert_eq!(gone.kind, ErrorKind::SignedOut);
@@ -678,36 +680,257 @@ async fn signing_out_stops_only_the_syncs_of_that_account() {
     pair.close().await;
 }
 
+/// Übernimmt eine Anmeldung, wie `sign_in` es nach dem Browser tut.
+async fn admit(state: &AppState, id: &str, config: AuthConfig) -> Option<Arc<AccountState>> {
+    let account = Account {
+        id: id.into(),
+        email: format!("{id}@neu.example"),
+        display_name: None,
+    };
+    let session = Session::restore(config, http_client(), keyring(), id.into());
+    state.admit(&account, session).await.unwrap()
+}
+
 #[tokio::test]
-async fn signing_in_again_keeps_locks_and_another_account_replaces_the_data() {
+async fn signing_in_again_changes_only_the_session_of_that_account() {
     let pair = Pair::new("anmelden", no_graph).await;
     let state = &pair.state;
-    let sign_in = |id: &str, tenant: &str| {
-        let mut config = config(&pair.server);
-        config.tenant = tenant.into();
-        let account = Account {
-            id: id.into(),
-            email: "neu@example.org".into(),
-            display_name: None,
-        };
-        let session = Session::restore(config, http_client(), keyring(), id.into());
-        async move { state.admit(&account, session).await.unwrap() }
-    };
-    // Noch bleibt nach einer Anmeldung genau ein Konto (Phase 1).
-    let before = pair.account(&pair.b);
-    assert!(sign_in(&pair.b, "example.org").await.is_none());
-    assert!(Arc::ptr_eq(&before, &pair.account(&pair.b)));
-    assert_eq!(before.session().unwrap().config().tenant, "example.org");
-    assert!(state.account(&pair.a).is_err());
-    let stored = db::list_accounts(&state.db).await.unwrap();
-    assert_eq!(stored.len(), 1);
-    assert_eq!(stored[0].account.email, "neu@example.org");
-    assert!(!snapshot(&state.db, &pair.b).await["message"].is_empty());
+    let mut watch = Watch::new(&pair).await;
+    let before = pair.account(&pair.a);
+    let own = config(&pair.server)
+        .with_own_registration(OWN_CLIENT_ID, Some("example.org"))
+        .unwrap();
+    assert!(admit(state, &pair.a, own).await.is_none());
+    watch.after("Neu anmelden").await;
 
-    let added = sign_in("anmelden-c", "common").await.unwrap();
-    assert_eq!(added.id(), "anmelden-c");
-    assert!(before.session().is_err());
-    assert!(snapshot(&state.db, &pair.b).await["message"].is_empty());
+    // Sperren und Daten bleiben, nur Sitzung und Adresse sind neu.
+    assert!(Arc::ptr_eq(&before, &pair.account(&pair.a)));
+    assert_eq!(before.session().unwrap().config().tenant, "example.org");
+    assert_eq!(watch.a["message"].len(), 2);
+    let stored = db::list_accounts(&state.db).await.unwrap();
+    let emails: Vec<_> = stored.iter().map(|s| s.account.email.as_str()).collect();
+    assert_eq!(
+        emails,
+        ["anmelden-a@neu.example", "anmelden-b@example.org"],
+        "die Reihenfolge bleibt"
+    );
+    pair.close().await;
+}
+
+/// Privat, Organisation und eine Organisation mit eigener App-Registrierung
+/// nebeneinander: Eine weitere Anmeldung nimmt niemandem etwas weg.
+#[tokio::test]
+async fn further_accounts_join_with_their_own_registration() {
+    let pair = Pair::new("dazu", no_graph).await;
+    let state = &pair.state;
+    let before = [&pair.a, &pair.b];
+    let data = |id: String| async move { snapshot(&state.db, &id).await };
+    let (a, b) = (data(pair.a.clone()).await, data(pair.b.clone()).await);
+
+    let input = OwnRegistration {
+        client_id: OWN_CLIENT_ID.to_uppercase(),
+        tenant: Some("contoso.example".into()),
+    };
+    let own = state.sign_in_config(None, Some(&input)).unwrap();
+    let added = admit(state, "dazu-c", own).await.unwrap();
+    let common = state.sign_in_config(None, None).unwrap();
+    admit(state, "dazu-d", common).await.unwrap();
+
+    let ids: Vec<_> = state
+        .accounts
+        .all()
+        .iter()
+        .map(|a| a.id().to_owned())
+        .collect();
+    assert_eq!(ids, [before[0], before[1], "dazu-c", "dazu-d"]);
+    assert_eq!(data(pair.a.clone()).await, a);
+    assert_eq!(data(pair.b.clone()).await, b);
+    assert!(pair.account(&pair.a).session().is_ok());
+
+    // Eine neue Anmeldung nimmt wieder die eigene Registrierung, sonst die geltende.
+    let expected = auth::Registration {
+        client_id: OWN_CLIENT_ID.into(),
+        tenant: "contoso.example".into(),
+        own: true,
+    };
+    assert_eq!(added.registration(), expected);
+    let again = state.sign_in_config(Some(&added), None).unwrap();
+    assert_eq!(again.registration(), expected);
+    let old_built_in = auth::Registration {
+        own: false,
+        ..expected.clone()
+    };
+    let known = config(&pair.server).for_account(&old_built_in);
+    admit(state, &pair.a, known).await;
+    let a = pair.account(&pair.a);
+    assert_eq!(a.registration().client_id, OWN_CLIENT_ID);
+    let again = state.sign_in_config(Some(&a), None).unwrap();
+    assert_eq!(again.registration().client_id, CLIENT_ID);
+
+    // Nach einem Neustart gilt das alles noch.
+    let restarted = app_state(&pair.server, state.db.clone()).await;
+    assert_eq!(restarted.accounts.all().len(), 4);
+    assert_eq!(
+        restarted.account("dazu-c").unwrap().registration(),
+        expected
+    );
+    pair.close().await;
+}
+
+#[tokio::test]
+async fn unusable_own_registration_is_an_invalid_input() {
+    let pair = Pair::new("eigene-id", no_graph).await;
+    for (client_id, tenant) in [("meine-app", None), (OWN_CLIENT_ID, Some("a/b"))] {
+        let input = OwnRegistration {
+            client_id: client_id.into(),
+            tenant: tenant.map(Into::into),
+        };
+        let error = pair.state.sign_in_config(None, Some(&input)).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Invalid);
+    }
+    pair.close().await;
+}
+
+/// Abmelden schreibt die Datei neu, damit nichts zurückbleibt. Das andere
+/// Konto gleicht währenddessen weiter ab, und nichts davon darf scheitern.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cleaning_up_after_signing_out_does_not_disturb_other_accounts() {
+    let pair = Pair::new("aufraeumen", no_graph).await;
+    let db = pair.state.db.clone();
+    // Genug, damit das Aufräumen eine Weile dauert.
+    let body = MessageBody {
+        content_type: crate::model::BodyType::Text,
+        content: "Vertraulich ".repeat(20_000),
+    };
+    for i in 0..60 {
+        let message = Message {
+            id: format!("viel-{i}"),
+            folder_id: "inbox".into(),
+            ..Message::default()
+        };
+        let mut conn = db.acquire().await.unwrap();
+        db::upsert_message(&mut conn, &pair.a, &message)
+            .await
+            .unwrap();
+        drop(conn);
+        db::store_message_body(&db, &pair.a, &message.id, &body)
+            .await
+            .unwrap();
+    }
+    let path = pair.dir.join("test.sqlite");
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let writers: Vec<_> = (0..3)
+        .map(|writer| {
+            let (db, b, done) = (db.clone(), pair.b.clone(), done.clone());
+            tokio::spawn(async move {
+                let mut rounds = 0;
+                while !done.load(std::sync::atomic::Ordering::Relaxed) || rounds < 5 {
+                    let mails = [db::get_message(&db, &b, "m-1").await?.unwrap()];
+                    mail_ops::queue_action(&db, &b, &mails, &MailAction::Flag, || {
+                        format!("op-{writer}-{rounds}")
+                    })
+                    .await
+                    .unwrap();
+                    let subject = format!("Runde {rounds}");
+                    let id = format!("d-{writer}");
+                    db::save_draft(&db, &b, &id, ComposeKind::New, None, &content(&subject))
+                        .await?;
+                    rounds += 1;
+                }
+                Ok::<_, sqlx::Error>(rounds)
+            })
+        })
+        .collect();
+
+    pair.state.dismiss(&pair.a).await.unwrap();
+    done.store(true, std::sync::atomic::Ordering::Relaxed);
+    for writer in writers {
+        assert!(writer.await.unwrap().unwrap() >= 5);
+    }
+    let of_a = snapshot(&db, &pair.a).await;
+    assert!(of_a.values().all(Vec::is_empty));
+    // 14 MB Mailtexte sind aus der Datei verschwunden, nicht nur freigegeben;
+    // was die anderen inzwischen schrieben, darf darin stehen.
+    let size = std::fs::metadata(&path).unwrap().len();
+    assert!(size < 5_000_000, "{size}");
+    pair.close().await;
+}
+
+#[tokio::test]
+async fn draft_moves_to_another_sender_with_its_files() {
+    let mut pair = Pair::new("absender", mailbox).await;
+    let (a, b) = (pair.a.clone(), pair.b.clone());
+    let app: tauri::App<MockRuntime> = tauri::test::mock_app();
+    let spare = app_state(&pair.server, pair.state.db.clone()).await;
+    app.manage(std::mem::replace(&mut pair.state, spare));
+    let state = || app.state::<AppState>();
+    let db = &pair.state.db;
+    db::save_draft(db, &a, "neu", ComposeKind::New, None, &content("Umzug"))
+        .await
+        .unwrap();
+    let file = FileInfo {
+        name: "Plan.txt",
+        content_type: "text/plain",
+        content_id: None,
+    };
+    db::add_attachment(db, &a, "neu", "an-9", file, b"Plan")
+        .await
+        .unwrap();
+    db::save_draft(
+        db,
+        &a,
+        "antwort",
+        ComposeKind::Reply,
+        Some("m-1"),
+        &content("Re"),
+    )
+    .await
+    .unwrap();
+
+    change_draft_sender(state(), a.clone(), "neu".into(), b.clone())
+        .await
+        .unwrap();
+    assert_eq!(db::get_outbox(db, &a, "neu").await.unwrap(), None);
+    let moved = open_draft(state(), b.clone(), "neu".into()).await.unwrap();
+    let moved = text_of(&moved);
+    assert!(
+        moved.contains("Umzug") && moved.contains("Plan.txt"),
+        "{moved}"
+    );
+    let bytes = db::attachment_chunk(db, &b, "neu", "an-9", 0, 100)
+        .await
+        .unwrap();
+    assert_eq!(bytes, b"Plan");
+
+    // Antworten bleiben beim Konto ihrer Bezugsmail.
+    let error = change_draft_sender(state(), a.clone(), "antwort".into(), b.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::NotFound);
+    assert!(db::get_outbox(db, &a, "antwort").await.unwrap().is_some());
+    pair.close().await;
+}
+
+#[tokio::test]
+async fn background_starts_soon_for_accounts_the_window_does_not_show() {
+    let pair = Pair::new("erster-abruf", no_graph).await;
+    let accounts = pair.state.accounts.all();
+    let shown = |last| accounts::shown_at_start(&accounts, last);
+    assert_eq!(shown(None), Some(pair.a.as_str()));
+    assert_eq!(shown(Some(&pair.b)), Some(pair.b.as_str()));
+    assert_eq!(
+        shown(Some("abgemeldet")),
+        Some(pair.a.as_str()),
+        "wie die Oberfläche: sonst das erste"
+    );
+    assert_eq!(FirstSync::ByInterface.wait(), None);
+    assert!(FirstSync::Soon.wait().unwrap() < Duration::from_secs(60));
+
+    // Meldungen nennen das Konto, solange es mehrere gibt.
+    let name = pair.state.distinguishing_name(&pair.b).await;
+    assert_eq!(name, Some(format!("{}@example.org", pair.b)));
+    pair.state.dismiss(&pair.a).await.unwrap();
+    assert_eq!(pair.state.distinguishing_name(&pair.b).await, None);
     pair.close().await;
 }
 
@@ -720,8 +943,9 @@ async fn restart_uses_the_registration_an_account_signed_in_with() {
         assert_eq!(stored.registration.unwrap().client_id, CLIENT_ID);
     }
     let own = auth::Registration {
-        client_id: "11111111-2222-3333-4444-555555555555".into(),
+        client_id: OWN_CLIENT_ID.into(),
         tenant: "example.org".into(),
+        own: true,
     };
     db::set_registration(db, &pair.b, &own).await.unwrap();
 

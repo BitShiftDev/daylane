@@ -232,7 +232,7 @@ async fn finish(
     op: &PendingOp,
     event: Option<Event>,
 ) -> Result<(), Step> {
-    let mut tx = db.begin().await?;
+    let mut tx = db::begin_write(db).await?;
     db::delete_op(&mut tx, account_id, &op.id).await?;
     if let Some(event) = event
         && !db::event_has_pending_op(
@@ -279,7 +279,7 @@ async fn create<P: Provider>(
         .await?;
 
     let local_id = db::local_event_id(&op.id);
-    let mut tx = db.begin().await?;
+    let mut tx = db::begin_write(db).await?;
     db::delete_op(&mut tx, account_id, &op.id).await?;
     db::delete_event(&mut tx, account_id, &local_id).await?;
     db::retarget_ops(&mut tx, account_id, &op.target_id, &created.id).await?;
@@ -347,7 +347,7 @@ pub async fn queue_create(
         fields,
         recurrence,
     };
-    let mut tx = db.begin().await?;
+    let mut tx = db::begin_write(db).await?;
     db::upsert_event(
         &mut tx,
         account_id,
@@ -400,7 +400,7 @@ pub async fn queue_update(
         .clone()
         .or_else(|| event.subject.clone())
         .unwrap_or_default();
-    let mut tx = db.begin().await?;
+    let mut tx = db::begin_write(db).await?;
     let target = match (scope, &event.series_master_id) {
         (EditScope::Series, Some(master)) => {
             db::update_series_local(&mut tx, account_id, master, &local.change, local.shift)
@@ -476,7 +476,7 @@ pub async fn queue_delete(
     event: &Event,
     scope: EditScope,
 ) -> sqlx::Result<()> {
-    let mut tx = db.begin().await?;
+    let mut tx = db::begin_write(db).await?;
     let target = match (scope, &event.series_master_id) {
         (EditScope::Series, Some(master)) => {
             db::delete_series(&mut tx, account_id, master).await?;
@@ -525,7 +525,7 @@ pub async fn queue_respond(
         response_status: Some(response.status().to_owned()),
         ..Event::default()
     };
-    let mut tx = db.begin().await?;
+    let mut tx = db::begin_write(db).await?;
     let target = match (scope, &event.series_master_id) {
         (EditScope::Series, Some(master)) => {
             db::update_series_local(&mut tx, account_id, master, &change, None).await?;
@@ -566,7 +566,7 @@ pub async fn discard_op(db: &Db, account_id: &str, op_id: &str) -> sqlx::Result<
     if !matches!(op.op, PendingChange::Event(_)) {
         return Ok(None);
     }
-    let mut tx = db.begin().await?;
+    let mut tx = db::begin_write(db).await?;
     if matches!(op.op, PendingChange::Event(EventOp::Create { .. })) {
         db::delete_event(&mut tx, account_id, &op.target_id).await?;
         db::delete_ops_for_target(&mut tx, account_id, &op.target_id).await?;

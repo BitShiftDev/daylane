@@ -96,6 +96,7 @@ pub fn run() {
             commands::drafts,
             commands::open_draft,
             commands::adopt_draft,
+            commands::change_draft_sender,
             commands::add_attachment,
             commands::remove_attachment,
             commands::message_attachments,

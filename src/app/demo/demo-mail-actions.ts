@@ -8,7 +8,7 @@ import type {
 import type { MailPlan } from "../features/lane/plan-api";
 import { MAIL_CHANGES_EVENT } from "../features/mail/mail-store";
 import type { CommandError } from "../shared/command-error";
-import { DEMO_FOLDERS } from "./demo-data";
+import type { DemoAccount } from "./demo-accounts";
 import { emitForAccount } from "./demo-events";
 
 /** So lange braucht die Demo, bis der „Anbieter“ eine Änderung annimmt. */
@@ -36,11 +36,16 @@ export class DemoMailActions {
   private readonly planned = new Map<string, { start: string; flagged: boolean }>();
   private nextId = 1;
 
-  /** `messages` ist die Liste der Demo; Aktionen ändern sie an Ort und Stelle. */
+  private readonly folders: FolderSummary[];
+  /** Aktionen ändern die Liste an Ort und Stelle. */
+  private readonly messages: MessageSummary[];
+
   constructor(
-    private readonly messages: MessageSummary[],
+    private readonly data: DemoAccount,
     private readonly offline: boolean,
-  ) {}
+  ) {
+    ({ folders: this.folders, messages: this.messages } = data);
+  }
 
   apply(
     folderId: string,
@@ -52,7 +57,7 @@ export class DemoMailActions {
     if (affected.length === 0 && messageIds.length > 0) {
       return reject("notFound", "Die Mail gibt es nicht mehr.");
     }
-    const role = (r: FolderSummary["role"]) => DEMO_FOLDERS.find((f) => f.role === r)?.id ?? null;
+    const role = (r: FolderSummary["role"]) => this.folders.find((f) => f.role === r)?.id ?? null;
     let destination: string | null = null;
     if (action.action === "archive") {
       destination = role("archive");
@@ -229,7 +234,7 @@ export class DemoMailActions {
     } else {
       this.messages.splice(at, 1);
     }
-    const target = DEMO_FOLDERS.find((f) => f.id === destination);
+    const target = this.folders.find((f) => f.id === destination);
     const now = new Date().toISOString();
     const change: DemoChange = {
       id: `demo-change-${this.nextId++}`,
@@ -266,7 +271,7 @@ export class DemoMailActions {
       } else {
         this.changes.splice(this.changes.indexOf(change), 1);
       }
-      emitForAccount(MAIL_CHANGES_EVENT);
+      emitForAccount(this.data.account.id, MAIL_CHANGES_EVENT);
     }, APPLY_DELAY_MS);
   }
 }

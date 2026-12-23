@@ -39,6 +39,7 @@ Protokollierung) gelten unverändert.
 | B10 | Verwundbare oder gekaperte Abhängigkeit | Lockfiles (`package-lock.json`, `Cargo.lock`), `npm ci` und `--locked` in der CI, Dependabot mit sieben Tagen Wartezeit, `npm audit`, `cargo audit`, `cargo deny`, Dependency Review in Pull Requests | `.github/`, `src-tauri/deny.toml` |
 | B11 | Manipulierte Release-Pakete | Pakete werden nur in GitHub Actions gebaut, Actions auf Commit-SHA gepinnt, SHA256-Prüfsummen und signierter Herkunftsnachweis (Artifact Attestation) je Paket, SBOM im Release | `.github/workflows/release.yml` |
 | B12 | Secrets im Repository | Keine Secrets nötig; die Client-ID ist öffentlich. gitleaks in der CI über die ganze Historie, GitHub Secret Scanning mit Push Protection | `.github/workflows/security.yml` |
+| B13 | Daten oder Aktionen landen beim falschen Konto (etwa privat statt Arbeit) | Jedes Kommando nennt sein Konto, der Kern prüft, ob es angemeldet ist. Eigene Sitzung und eigenes Token je Konto; Entwürfe ziehen nur auf ausdrückliche Wahl um. Der Absender steht im Formular, Antworten bleiben beim Konto der Mail. Meldet sich ein anderes Konto an als erwartet, ändert sich nichts. Eine Organisation kann mit `tenant` fremde Konten ausschließen | `src-tauri/src/commands/accounts.rs`, `commands/accounts_tests.rs`, `src/app/features/account/` |
 
 ## Zur Client-ID
 
@@ -48,7 +49,9 @@ Client hat kein Secret; Schutz entsteht durch Redirect-URI, PKCE und die
 Zustimmung des Benutzers bzw. Administrators. Wer die Anmeldung auf die eigene
 Organisation beschränken will, setzt die Registrierung auf „nur diese
 Organisation“ und `tenant` auf die eigene Tenant-ID (siehe
-[betrieb.md](betrieb.md#entra-app-registrierung)).
+[betrieb.md](betrieb.md#entra-app-registrierung)). Eine Client-ID, die jemand für
+ein einzelnes Konto einträgt, prüft der Kern auf ihre Form. Angemeldet wird auch
+damit nur bei `login.microsoftonline.com`.
 
 ## Restrisiken
 

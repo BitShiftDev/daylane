@@ -36,6 +36,7 @@
     "allow-drafts",
     "allow-open-draft",
     "allow-adopt-draft",
+    "allow-change-draft-sender",
     "allow-add-attachment",
     "allow-remove-attachment",
     "allow-message-attachments",

@@ -194,7 +194,8 @@ describe.each<Layout>(["classic", "lane"])("Ordner ändern (%s)", (layout) => {
       .returns("restore_mail_folder", null);
     const fixture = await open();
     const nextAttemptAt = new Date(Date.now() + 60_000).toISOString();
-    TestBed.inject(SendUndo).offer({ id: "out-1", subject: "Angebot", nextAttemptAt } as OutboxItem, false);
+    const item = { id: "out-1", subject: "Angebot", nextAttemptAt } as OutboxItem;
+    TestBed.inject(SendUndo).offer(ACCOUNT.id, item, false);
     const dialog = await choose("Belege", "Löschen …");
     await fixture.whenStable();
     within(dialog).getByRole("button", { name: "Löschen" }).click();

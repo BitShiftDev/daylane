@@ -3,6 +3,7 @@ import { Component, computed, inject, input, output } from "@angular/core";
 import { Clock } from "../../shared/clock";
 import { Icon } from "../../shared/icons/icon";
 import { withShortcut } from "../../shared/shortcuts/shortcut-catalog";
+import { AccountSwitcher } from "../account/account-switcher";
 import type { AreaItem } from "../workspace/areas";
 import type { Area } from "../workspace/workspace-store";
 import { LaneFinder } from "./lane-finder";
@@ -11,11 +12,11 @@ const DATE = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric",
 
 /**
  * Kopfzeile der Zeitspur: das heutige Datum, die Bereiche, das
- * Suchfeld und rechts Einstellungen und Tastenkürzel. Ersetzt die Leiste links.
+ * Suchfeld und rechts Einstellungen, Tastenkürzel und Konto. Ersetzt die Leiste links.
  */
 @Component({
   selector: "app-lane-header",
-  imports: [Icon, LaneFinder],
+  imports: [AccountSwitcher, Icon, LaneFinder],
   template: `
     <header>
       <h1 class="visually-hidden">Daylane</h1>
@@ -58,6 +59,7 @@ const DATE = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric",
         >
           <dl-icon name="keyboard" [size]="22" label="Tastenkürzel" />
         </button>
+        <app-account-switcher [labelled]="true" />
       </div>
     </header>
   `,

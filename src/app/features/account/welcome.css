@@ -228,6 +228,12 @@ pre {
   overflow: auto;
 }
 
+app-own-registration {
+  --own-registration-padding: 0.75rem 0 0;
+  display: block;
+  margin-top: 0.5rem;
+}
+
 .note {
   margin: 0.75rem 0 0;
   color: var(--muted);

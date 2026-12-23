@@ -1,7 +1,8 @@
 import { Service, computed, inject, linkedSignal, resource, signal } from "@angular/core";
 
 import { CommandError, describeError, toCommandError } from "../../shared/command-error";
-import { onAccountEvent } from "../account/account-events";
+import { onAccountEvent, onAnyAccountEvent } from "../account/account-events";
+import { AccountErrors, PerAccount } from "../account/per-account";
 import { SessionStore } from "../account/session-store";
 import { SettingsStore } from "../settings/settings-store";
 import { ComposeStore } from "./compose-store";
@@ -149,10 +150,13 @@ export class MailStore {
   );
 
   /** Gewählter Ordner; bleibt nach dem Neuladen erhalten, sonst der Posteingang. */
-  readonly selectedFolderId = linkedSignal<FolderSummary[], string | null>({
-    source: this.folderList,
-    computation: (folders, previous) => {
-      const kept = previous?.value;
+  readonly selectedFolderId = linkedSignal<
+    { accountId: string | undefined; folders: FolderSummary[] },
+    string | null
+  >({
+    source: () => ({ accountId: this.session.account()?.id, folders: this.folderList() }),
+    computation: ({ accountId, folders }, previous) => {
+      const kept = previous && previous.source.accountId === accountId ? previous.value : null;
       if (kept && folders.some((f) => f.id === kept)) {
         return kept;
       }
@@ -219,10 +223,17 @@ export class MailStore {
     },
   });
 
-  private readonly searchInput = signal("");
+  /** Ein Kontowechsel beendet die Suche. */
+  private readonly searchInput = linkedSignal({
+    source: () => this.session.account()?.id,
+    computation: () => "",
+  });
   /** Eingabe im Suchfeld, sofort. */
   readonly searchText = this.searchInput.asReadonly();
-  private readonly searchQuery = signal("");
+  private readonly searchQuery = linkedSignal({
+    source: () => this.session.account()?.id,
+    computation: () => "",
+  });
   /** Suchbegriff nach kurzer Pause; leer, solange nicht gesucht wird. */
   readonly query = this.searchQuery.asReadonly();
   readonly searching = computed(() => this.searchQuery().trim().length > 0);
@@ -277,9 +288,16 @@ export class MailStore {
       : entries;
   });
 
-  /** Gewählte Zeile; Ordnerwechsel, Gruppierung oder neue Suche heben sie auf. */
+  private readonly place = () => [
+    this.session.account()?.id,
+    this.selectedFolderId(),
+    this.threaded(),
+    this.searchQuery(),
+  ];
+
+  /** Gewählte Zeile; Konto- und Ordnerwechsel, Gruppierung oder neue Suche heben sie auf. */
   readonly selectedKey = linkedSignal<unknown, string | null>({
-    source: () => [this.selectedFolderId(), this.threaded(), this.searchQuery()],
+    source: this.place,
     computation: () => null,
   });
 
@@ -289,13 +307,13 @@ export class MailStore {
    * solange nur `selectedKey` gilt. Hebt sich auf wie `selectedKey`.
    */
   readonly checkedKeys = linkedSignal<unknown, ReadonlySet<string>>({
-    source: () => [this.selectedFolderId(), this.threaded(), this.searchQuery()],
+    source: this.place,
     computation: () => new Set(),
   });
 
   /** Ausgangszeile für Umschalt+Klick: die zuletzt angeklickte. */
   private readonly anchorKey = linkedSignal<unknown, string | null>({
-    source: () => [this.selectedFolderId(), this.threaded(), this.searchQuery()],
+    source: this.place,
     computation: () => null,
   });
 
@@ -388,12 +406,12 @@ export class MailStore {
   /** Zählt, wie oft Liste und Verlauf neu gelesen wurden; wer mehr zu Mails anzeigt, liest dann mit. */
   readonly revision = this.revisionState.asReadonly();
 
-  private readonly pending = signal(0);
-  /** Ein Abgleich läuft. */
-  readonly syncing = computed(() => this.pending() > 0);
+  private readonly pending = new PerAccount(0);
+  /** Ein Abgleich des gezeigten Kontos läuft. */
+  readonly syncing = computed(() => this.pending.shown() > 0);
 
-  private readonly errorState = signal<CommandError | null>(null);
-  readonly error = this.errorState.asReadonly();
+  private readonly errors = new AccountErrors();
+  readonly error = this.errors.shown;
 
   /** Ergebnis des letzten vollständigen Abrufs; ein Kontowechsel setzt es zurück. */
   readonly lastSync = linkedSignal<string | undefined, SyncSummary | null>({
@@ -403,8 +421,8 @@ export class MailStore {
 
   constructor() {
     onAccountEvent<SyncSummary>(MAIL_SYNCED_EVENT, (summary) => this.onBackgroundSync(summary));
-    onAccountEvent<CommandError>(MAIL_SYNC_FAILED_EVENT, (error) =>
-      this.onBackgroundSyncFailed(error),
+    onAnyAccountEvent<CommandError>(MAIL_SYNC_FAILED_EVENT, (error, accountId) =>
+      this.errors.noteSyncFailed(accountId, error),
     );
     // Angenommene Änderungen bringen den Stand des Anbieters, verworfene den alten.
     onAccountEvent(MAIL_CHANGES_EVENT, () => this.refresh());
@@ -423,8 +441,7 @@ export class MailStore {
    * Ordner, wenn er keiner von beiden ist.
    */
   async syncAll(): Promise<void> {
-    await this.run(async () => {
-      const accountId = this.session.requireAccountId();
+    await this.run(async (accountId) => {
       const summary = await this.api.syncMail(accountId);
       if (!this.session.shows(accountId)) {
         return;
@@ -443,8 +460,8 @@ export class MailStore {
   async selectFolder(folderId: string): Promise<void> {
     this.clearSearch();
     this.selectedFolderId.set(folderId);
-    await this.run(async () => {
-      if ((await this.api.syncFolder(this.session.requireAccountId(), folderId)) > 0) {
+    await this.run(async (accountId) => {
+      if ((await this.api.syncFolder(accountId, folderId)) > 0) {
         this.reloadMail();
       }
     });
@@ -557,7 +574,12 @@ export class MailStore {
       this.searchQuery.set("");
       return;
     }
-    this.searchTimer = setTimeout(() => this.searchQuery.set(text.trim()), SEARCH_DELAY_MS);
+    const accountId = this.session.account()?.id;
+    this.searchTimer = setTimeout(() => {
+      if (accountId === this.session.account()?.id) {
+        this.searchQuery.set(text.trim());
+      }
+    }, SEARCH_DELAY_MS);
   }
 
   /** Sucht ohne Pause, etwa nach „Alle Treffer anzeigen“. */
@@ -597,7 +619,7 @@ export class MailStore {
     try {
       await this.api.openLink(url);
     } catch (error) {
-      this.errorState.set(toCommandError(error));
+      this.errors.setShown(toCommandError(error));
     }
   }
 
@@ -675,30 +697,15 @@ export class MailStore {
     }
   }
 
-  /**
-   * Nur eine abgelaufene Anmeldung wird gemeldet. Netzfehler im Hintergrund
-   * bleiben still, sonst erschiene offline jede Minute eine Meldung.
-   */
-  private onBackgroundSyncFailed(error: CommandError): void {
-    if (error.kind === "reauthRequired") {
-      this.errorState.set(error);
-    }
-  }
-
   dismissError(): void {
-    this.errorState.set(null);
+    this.errors.setShown();
   }
 
-  private async run(action: () => Promise<void>): Promise<void> {
-    this.pending.update((n) => n + 1);
-    this.errorState.set(null);
-    try {
-      await action();
-    } catch (error) {
-      this.errorState.set(toCommandError(error));
-    } finally {
-      this.pending.update((n) => n - 1);
-    }
+  private async run(action: (accountId: string) => Promise<void>): Promise<void> {
+    const shown = this.session.account()?.id;
+    this.pending.update(shown, (n) => n + 1);
+    await this.errors.attempt(action);
+    this.pending.update(shown, (n) => n - 1);
   }
 }
 

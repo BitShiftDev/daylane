@@ -330,7 +330,7 @@ pub async fn delete_forever<P: Provider>(
     }
     provider.delete_mail_folder(folder_id).await?;
     doomed.insert(folder_id.to_owned());
-    let mut tx = db.begin().await?;
+    let mut tx = db::begin_write(db).await?;
     for id in &doomed {
         db::delete_folder(&mut tx, account_id, id).await?;
     }

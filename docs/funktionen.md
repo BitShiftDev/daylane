@@ -25,6 +25,38 @@ Ein Ordner zeigt zuerst die neuesten 2000 Zeilen aus der lokalen Datenbank und
 lädt beim Scrollen je 2000 ältere dazu, in der Zeitspur mit „Weitere anzeigen“
 (`MailStore.loadMore`).
 
+## Mehrere Konten
+
+Daylane hält beliebig viele Microsoft-Konten nebeneinander, private und solche
+aus verschiedenen Organisationen (`src/app/features/account/`, im Kern
+`commands/accounts.rs`).
+
+- **Hinzufügen und abmelden:** unter Einstellungen → Konten. Eine weitere
+  Anmeldung ändert an den vorhandenen Konten nichts. Abmelden entfernt nur das
+  gewählte Konto samt seinen lokalen Daten.
+- **Umschalten:** Ab zwei Konten steht oben im Fenster (klassisch oben in der
+  Leiste) das gezeigte Konto; ein Klick öffnet die Auswahl mit der Zahl
+  ungelesener Mails. Über das Suchfeld geht es mit „Konto … zeigen“. Mail,
+  Kalender, Kontakte, Regeln und Abwesenheitsnotiz gehören zum gezeigten Konto.
+  Daylane merkt sich, welches zuletzt zu sehen war.
+- **Im Hintergrund** laufen alle Konten: Abrufen, Senden, Regeln, Erinnerungen
+  und Benachrichtigungen. Ein Punkt am Umschalter sagt, dass es in einem anderen
+  Ungelesenes gibt oder seine Anmeldung abgelaufen ist.
+- **Schreiben:** Eine neue Mail beginnt mit dem gezeigten Konto; „Von“ wechselt
+  es. Ein gespeicherter Entwurf zieht samt Anhängen um, die Signatur wechselt
+  mit. Antworten und Weiterleitungen kommen immer von dem Konto, in dem die Mail
+  liegt. Ein offenes Formular behält sein Konto, auch wenn man umschaltet.
+- **Abgelaufene Anmeldung:** steht beim betroffenen Konto; nur dieses meldet man
+  erneut an. Meldet sich dabei ein anderes an, ändert Daylane nichts und fragt,
+  ob es als weiteres dazukommen soll.
+- **Freigabe durch die IT:** Lässt eine Organisation Daylane nicht ohne
+  Administrator zu, zeigt Daylane die Schritte und den Link für die IT. Bricht
+  man Microsofts Seite dazu ab, meldet sie nur „abgelehnt“; die Hilfe steht dann
+  eingeklappt dabei.
+- **Eigene App-Registrierung:** Client-ID und Tenant lassen sich beim Anmelden
+  je Konto eintragen, außer `config.json` gibt die Client-ID vor (siehe
+  [betrieb.md](betrieb.md#freigabe-durch-die-it)).
+
 ## Schreiben und Senden
 
 „Neue Mail“, „Antworten“, „Allen antworten“ und „Weiterleiten“ öffnen das
@@ -34,7 +66,8 @@ sendet.
 
 ### Signatur
 
-Die Signatur aus den Einstellungen steht unter neuen Mails und, wenn man es
+Jedes Konto hat seine eigene Signatur; die Einstellungen zeigen die des
+gewählten Kontos. Sie steht unter neuen Mails und, wenn man es
 nicht abschaltet, unter Antworten und Weiterleitungen über dem Zitat. Sie
 gehört dort zum Text und lässt sich ändern oder löschen. Steht nur sie im
 Formular, gilt es als leer und wird nicht als Entwurf gespeichert. Schon
@@ -596,9 +629,9 @@ damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
 
 | Abschnitt | Was sich einstellen lässt |
 | --- | --- |
-| Konto | Angemeldetes Konto, Abmelden (mit Rückfrage); eingeklappt unter „Technische Angaben“: Client-ID, Tenant, Vorschläge vom Anbieter und die Pfade der beiden Dateien |
+| Konten | [Angemeldete Konten](#mehrere-konten), jedes einzeln abmelden (mit Rückfrage) oder erneut anmelden, weitere hinzufügen, auch mit eigener App-Registrierung; eingeklappt unter „Technische Angaben“: Client-ID, Tenant, Vorschläge vom Anbieter und die Pfade der beiden Dateien |
 | Allgemein | Oberfläche (Zeitspur oder klassisch), Design (wie im System, hell, dunkel), Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte) |
-| Mail | Nach Konversationen gruppieren, ungelesene Mails beim Öffnen als gelesen markieren, Bedenkzeit nach „Senden“, Signatur |
+| Mail | Nach Konversationen gruppieren, ungelesene Mails beim Öffnen als gelesen markieren, Bedenkzeit nach „Senden“, Signatur des gezeigten Kontos |
 | Abwesenheit | [Abwesenheitsnotiz](#abwesenheitsnotiz); liegt bei Microsoft, nicht in `settings.json` |
 | Regeln | [Mail-Regeln](#mail-regeln) anlegen, ordnen, pausieren und löschen, Verlauf, vorhandene Mails aufräumen, sichern und laden; liegen in der Datenbank, nicht in `settings.json`. Dazu, ob Daylane Regeln vorschlägt |
 | Kalender | Erster Tag der Woche, ab wann Tag und Woche gezeigt werden, Erinnerung neuer Termine und ganztägiger Termine |
@@ -606,7 +639,7 @@ damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
 | Hintergrund | Abstand der Abrufe (eine Minute bis eine Stunde), bei geschlossenem Fenster weiterlaufen, Daylane beenden |
 
 Daneben stehen in der Datei, was die Oberfläche sich merkt: zuletzt
-genutzter Bereich, Ansicht des Kalenders, ausgeblendete Kalender, ob die
+genutzter Bereich, zuletzt gezeigtes Konto (`lastAccount`), Ansicht des Kalenders, ausgeblendete Kalender, ob die
 Einführung weggeklickt ist, welche Konten der Abwesenheitsnotiz zugestimmt haben
 (`autoReplyAccounts`) und die Spalten der klassischen Oberfläche
 (`classic`: Breiten und ob die Seitenleiste ausgeblendet ist).
@@ -778,7 +811,8 @@ Für alle Teile gilt:
 Meldungen zeigt der Rust-Kern direkt über `org.freedesktop.Notifications` auf
 dem Sitzungsbus (`src-tauri/src/notify/`), ohne Notification-Plugin: Nur so
 kommt ein Klick auf die Meldung zurück. Ein Klick holt das Fenster nach vorn
-und öffnet die Mail, den Posteingang oder den Termin. Das Aktivierungstoken des
+und öffnet die Mail, den Posteingang oder den Termin. Mit mehreren Konten nennt
+jede Meldung ihres, und der Klick schaltet dorthin um. Das Aktivierungstoken des
 Servers geht an GTK, damit Wayland das Fenster nach vorn lässt. Fehlt der
 Dienst, bleiben Meldungen stumm, und die Konsole sagt das einmal.
 

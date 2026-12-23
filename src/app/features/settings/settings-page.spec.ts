@@ -154,12 +154,12 @@ describe("SettingsPage", () => {
   it("zeigt immer nur einen Abschnitt und wechselt aus der Leiste, samt Fokus", async () => {
     await renderPage();
     const headings = () => screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(headings()).toEqual(["Konto"]);
+    expect(headings()).toEqual(["Konten"]);
 
     await open("Kalender");
     expect(headings()).toEqual(["Kalender"]);
     expect(screen.getByRole("button", { name: "Kalender" }).getAttribute("aria-current")).toBe("page");
-    expect(screen.getByRole("button", { name: "Konto" }).hasAttribute("aria-current")).toBe(false);
+    expect(screen.getByRole("button", { name: "Konten" }).hasAttribute("aria-current")).toBe(false);
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Kalender" }));
     expect(screen.getByRole("group", { name: "Erinnerungen" })).toBeTruthy();
   });
@@ -206,7 +206,7 @@ describe("SettingsPage", () => {
     await fixture.whenStable();
     screen.getByRole("textbox", { name: "Signatur" }).dispatchEvent(new Event("focusout", { bubbles: true }));
     await fixture.whenStable();
-    expect(commands.savedSettings()?.mail.signature).toBe("<p>Viele Grüße</p>");
+    expect(commands.savedSettings()?.mail.signatures).toEqual({ [ACCOUNT.id]: "<p>Viele Grüße</p>" });
     expect(screen.queryByRole("button", { name: "Bild einfügen" })).toBeNull();
   });
 });

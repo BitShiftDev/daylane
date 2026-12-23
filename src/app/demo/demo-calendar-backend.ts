@@ -15,8 +15,8 @@ import { CALENDAR_CHANGES_EVENT } from "../features/calendar/calendar-store";
 import { addDays, splitWall, wallToUtc } from "../features/calendar/calendar-time";
 import { weekdayOf } from "../features/calendar/event-form-model";
 import type { CommandError } from "../shared/command-error";
-import { DEMO_ACCOUNT } from "./demo-data";
-import { demoBusyDay, demoEventDetail, demoEvents } from "./demo-calendar";
+import type { DemoAccount } from "./demo-accounts";
+import { demoEventDetail } from "./demo-calendar";
 import { emitForAccount } from "./demo-events";
 
 /** So lange „übermittelt“ die Demo eine Änderung an den Anbieter. */
@@ -47,7 +47,7 @@ interface Snapshot {
  * Änderungen in der Warteschlange.
  */
 export class DemoCalendarBackend {
-  private events: EventSummary[] = demoEvents();
+  private events: EventSummary[];
   private details = new Map<string, EventDetail>();
   /** Serie je Termin; Vorkommen derselben Serie teilen den Schlüssel. */
   private readonly series = new Map<string, string>();
@@ -55,12 +55,10 @@ export class DemoCalendarBackend {
   private nextId = 1;
 
   constructor(
+    private readonly data: DemoAccount,
     private readonly offline: boolean,
-    busyDay = false,
   ) {
-    if (busyDay) {
-      this.events.push(...demoBusyDay());
-    }
+    this.events = [...data.events];
     for (const e of this.events) {
       if (e.isRecurring) {
         this.series.set(e.id, e.id.replace(/-[^-]*$/, ""));
@@ -114,7 +112,7 @@ export class DemoCalendarBackend {
       if (!/@example\.(org|com)$/.test(key)) {
         return { address, busy: null };
       }
-      const own = key === DEMO_ACCOUNT.email.toLowerCase();
+      const own = key === this.data.account.email.toLowerCase();
       const events = own
         ? this.events.filter((e) => e.calendarId === "cal-default" && e.responseStatus !== "declined")
         : this.eventsWith((a) => a?.toLowerCase() === key);
@@ -126,7 +124,7 @@ export class DemoCalendarBackend {
   }
 
   eventDetail(id: string): EventDetail {
-    return structuredClone(this.details.get(id) ?? demoEventDetail(id));
+    return structuredClone(this.details.get(id) ?? demoEventDetail(id, this.data.account));
   }
 
   createEvent(input: EventInput): string {
@@ -152,7 +150,7 @@ export class DemoCalendarBackend {
     const created = input.recurrence ? this.occurrences(base, input) : [base];
     this.events.push(...created);
     const detail: EventDetail = {
-      organizer: { name: DEMO_ACCOUNT.displayName, address: DEMO_ACCOUNT.email },
+      organizer: { name: this.data.account.displayName, address: this.data.account.email },
       attendees: input.attendees.map((a) => ({
         name: a.name,
         address: a.address,
@@ -354,7 +352,7 @@ export class DemoCalendarBackend {
           }
         }
       }
-      emitForAccount(CALENDAR_CHANGES_EVENT);
+      emitForAccount(this.data.account.id, CALENDAR_CHANGES_EVENT);
     }, APPLY_DELAY_MS);
   }
 }

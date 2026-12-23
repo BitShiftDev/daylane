@@ -1,0 +1,90 @@
+<div class="card">
+  <ul>
+    @for (account of session.accounts(); track account.id) {
+      <li>
+        <div class="row">
+          <app-account-mark [account]="account" />
+          <span class="text">
+            <span [id]="'account-' + $index">{{ account.displayName ?? account.email }}</span>
+            @if (account.displayName) {
+              <span class="hint">{{ account.email }}</span>
+            }
+            @if (account.ownRegistration; as own) {
+              <span class="hint">Eigene App-Registrierung <code>{{ own.clientId }}</code></span>
+            }
+            @if (overview.expired(account.id)) {
+              <span class="expired">Anmeldung abgelaufen</span>
+            }
+          </span>
+          @if (overview.expired(account.id)) {
+            <button
+              type="button"
+              [attr.aria-describedby]="'account-' + $index"
+              [disabled]="session.busy() !== 'idle'"
+              (click)="session.signIn({ accountId: account.id })"
+            >
+              Erneut anmelden
+            </button>
+          }
+          <button
+            type="button"
+            class="sign-out"
+            [attr.aria-describedby]="'account-' + $index"
+            [disabled]="leaving() === account.id || session.busy() !== 'idle'"
+            (click)="leaving.set(account.id)"
+          >
+            <dl-icon name="sign-out" [size]="16" />
+            Abmelden
+          </button>
+        </div>
+        @if (leaving() === account.id) {
+          <div class="step" role="group" aria-label="Abmelden bestätigen" dlStep>
+            <p>
+              Abmelden entfernt {{ session.several() ? account.email : "das Konto" }} und alle auf diesem
+              Rechner davon gespeicherten Mails, Termine und Kontakte, auch noch nicht gesendete Mails
+              und Änderungen, dazu die Regeln des Kontos. Beim Anbieter bleibt alles erhalten.
+              {{
+                session.several()
+                  ? "Die anderen Konten und die Einstellungen bleiben auch."
+                  : "Die Einstellungen bleiben auch."
+              }}
+            </p>
+            @if (hasRules()) {
+              <app-rule-backup
+                class="backup"
+                label="Regeln vorher als Datei sichern"
+                [accountId]="account.id"
+              />
+            }
+            <div class="buttons">
+              <button type="button" class="danger" dlStepFocus (click)="signOut(account.id)">
+                Abmelden
+              </button>
+              <button type="button" class="quiet" (click)="leaving.set(null)">Abbrechen</button>
+            </div>
+          </div>
+        }
+      </li>
+    }
+  </ul>
+  <div class="row">
+    <p class="text" id="add-account-hint">
+      <span>Weiteres Konto</span>
+      <span class="hint">
+        Privat, Schule oder Arbeit, auch aus verschiedenen Organisationen. Jedes Konto behält seine
+        eigenen Mails, Termine, Kontakte und Regeln.
+      </span>
+    </p>
+    <button
+      type="button"
+      class="add"
+      aria-describedby="add-account-hint"
+      [disabled]="session.busy() !== 'idle'"
+      (click)="session.signIn()"
+    >
+      <dl-icon name="plus" [size]="16" />
+      Konto hinzufügen
+    </button>
+  </div>
+  <app-own-registration />
+</div>

@@ -21,14 +21,14 @@
 
   <description>
     <p>
-      Daylane is a desktop client for the mail, calendar and contacts of a
-      Microsoft 365 account. It keeps an encrypted local copy, so everything
+      Daylane is a desktop client for the mail, calendar and contacts of
+      one or more Microsoft 365 accounts. It keeps an encrypted local copy, so everything
       that has been synchronised stays readable offline, and changes wait in
       an outbox until the connection is back.
     </p>
     <p xml:lang="de">
-      Daylane ist ein Desktop-Client für Mail, Kalender und Kontakte eines
-      Microsoft-365-Kontos. Es hält eine verschlüsselte lokale Kopie, sodass
+      Daylane ist ein Desktop-Client für Mail, Kalender und Kontakte aus
+      einem oder mehreren Microsoft-365-Konten. Es hält eine verschlüsselte lokale Kopie, sodass
       alles Abgeglichene offline lesbar bleibt, und Änderungen warten in einer
       Outbox, bis die Verbindung zurück ist.
     </p>
@@ -37,6 +37,8 @@
       <li xml:lang="de">Zeitspur: Der Tag läuft über die ganze Breite, darunter die offenen Mails, und eine Mail lässt sich in eine freie Lücke legen; eine klassische Oberfläche gibt es in den Einstellungen</li>
       <li>Mail: folders, conversations, safe HTML display, writing, replying, drafts, attachments and search</li>
       <li xml:lang="de">Mail: Ordner, Konversationen, abgesicherte HTML-Anzeige, Schreiben, Antworten, Entwürfe, Anhänge und Suche</li>
+      <li>Several accounts side by side, private and from different organisations, each with its own signature</li>
+      <li xml:lang="de">Mehrere Konten nebeneinander, privat und aus verschiedenen Organisationen, jedes mit eigener Signatur</li>
       <li>Mail rules: sort new and existing mail, with preview, history and undo</li>
       <li xml:lang="de">Mail-Regeln: neue und vorhandene Mails sortieren, mit Vorschau, Verlauf und „Rückgängig“</li>
       <li>Calendar: day, week and month views, invitations, recurring events and reminders</li>

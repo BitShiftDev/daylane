@@ -1,4 +1,4 @@
-import { Service, computed, inject, linkedSignal } from "@angular/core";
+import { Service, computed, inject, linkedSignal, signal } from "@angular/core";
 
 import { SessionStore } from "../account/session-store";
 import { planLabel } from "../lane/plan-format";
@@ -10,6 +10,7 @@ import { OutboxStore } from "./outbox-store";
 export const SCHEDULED_NOTE_MS = 10_000;
 
 interface Waiting {
+  accountId: string;
   id: string;
   text: string;
 }
@@ -17,7 +18,7 @@ interface Waiting {
 /**
  * „Rückgängig“ nach „Senden“: Während der Bedenkzeit, oder kurz nach „Später
  * senden“, holt es die Mail zurück ins Formular. Danach steht eine geplante
- * Mail im Postausgang.
+ * Mail im Postausgang. Wer das Konto wechselt, kann trotzdem noch zurücknehmen.
  */
 @Service()
 export class SendUndo {
@@ -25,26 +26,26 @@ export class SendUndo {
   private readonly compose = inject(ComposeStore);
   private readonly outbox = inject(OutboxStore);
 
-  private readonly state = linkedSignal<unknown, Waiting | null>({
-    source: () => this.session.account()?.id,
-    computation: () => null,
-  });
+  private readonly state = signal<Waiting | null>(null);
   /** Zuletzt gesendete Mail, solange die Meldung zu ihr dasteht. */
-  readonly step = this.state.asReadonly();
+  readonly step = computed(() => {
+    const waiting = this.state();
+    return waiting && this.session.knows(waiting.accountId) ? waiting : null;
+  });
 
   /** Seit dem Senden gab es keine andere Aktion; dann gilt ihm das Kürzel. */
-  private readonly latest = linkedSignal(() => this.state() !== null);
+  private readonly latest = linkedSignal(() => this.step() !== null);
 
   /** Mails im Postausgang ohne die, zu der gerade die Meldung dasteht. */
   readonly otherOutbox = computed(() => {
-    const id = this.state()?.id;
+    const id = this.step()?.id;
     return this.outbox.list().filter((item) => item.id !== id);
   });
 
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   /** Bietet „Rückgängig“ für `item` an, sofern es nicht sofort hinausgeht. */
-  offer(item: OutboxItem, scheduled: boolean): void {
+  offer(accountId: string, item: OutboxItem, scheduled: boolean): void {
     this.dismiss();
     const at = new Date(item.nextAttemptAt);
     const wait = at.getTime() - Date.now();
@@ -56,6 +57,7 @@ export class SendUndo {
     const subject = item.subject.trim();
     const when = scheduled ? planLabel(at, new Date()) : "gleich";
     this.state.set({
+      accountId,
       id: item.id,
       text: `${subject ? `„${subject}“` : "Die Mail"} wird ${when} gesendet`,
     });
@@ -69,7 +71,7 @@ export class SendUndo {
 
   /** Die Aktion eben gehörte noch zum Senden; das Kürzel gilt wieder ihm. */
   reclaimShortcut(): void {
-    this.latest.set(this.state() !== null);
+    this.latest.set(this.step() !== null);
   }
 
   /**
@@ -77,7 +79,7 @@ export class SendUndo {
    * Aktion, für die `undoAction` steht (`null`, wenn es keine gibt).
    */
   undoLatest(undoAction: (() => unknown) | null): boolean {
-    if (this.state() && (this.latest() || !undoAction)) {
+    if (this.step() && (this.latest() || !undoAction)) {
       void this.undo();
       return true;
     }
@@ -86,18 +88,22 @@ export class SendUndo {
   }
 
   async undo(): Promise<void> {
-    const id = this.state()?.id;
-    if (id) {
-      await this.recall(id);
+    const waiting = this.step();
+    if (waiting) {
+      await this.reopen(waiting.accountId, waiting.id);
     }
   }
 
-  /** Öffnet eine wartende Mail wieder im Formular; sie wird dann nicht gesendet. */
+  /** Öffnet eine wartende Mail des gezeigten Kontos wieder im Formular; sie wird dann nicht gesendet. */
   async recall(id: string): Promise<void> {
+    await this.reopen(this.session.requireAccountId(), id);
+  }
+
+  private async reopen(accountId: string, id: string): Promise<void> {
     if (this.state()?.id === id) {
       this.dismiss();
     }
-    await this.compose.recall(id);
+    await this.compose.recall(accountId, id);
     this.outbox.items.reload();
   }
 

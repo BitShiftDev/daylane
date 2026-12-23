@@ -1,6 +1,7 @@
 import { Injector, Service, effect, inject, untracked } from "@angular/core";
 
-import { onAccountEvent } from "../account/account-events";
+import { onAnyAccountEvent } from "../account/account-events";
+import { SessionStore } from "../account/session-store";
 import { CalendarStore } from "../calendar/calendar-store";
 import { MailActionsStore } from "../mail/mail-actions-store";
 import type { MessageSummary } from "../mail/mail-api";
@@ -17,8 +18,8 @@ export type NotificationTarget =
   | { kind: "event"; eventId: string; start: string; allDay: boolean };
 
 /**
- * Führt nach einem Klick auf eine Meldung zur Mail, zum Ordner oder zum
- * Termin. Das Fenster holt der Rust-Kern schon nach vorn.
+ * Führt nach einem Klick auf eine Meldung zu ihrem Konto und dort zur Mail,
+ * zum Ordner oder zum Termin. Das Fenster holt der Rust-Kern schon nach vorn.
  */
 @Service()
 export class NotificationRouter {
@@ -29,7 +30,13 @@ export class NotificationRouter {
   private readonly injector = inject(Injector);
 
   constructor() {
-    onAccountEvent<NotificationTarget>(NOTIFICATION_OPENED_EVENT, (target) => this.open(target));
+    const session = inject(SessionStore);
+    onAnyAccountEvent<NotificationTarget>(NOTIFICATION_OPENED_EVENT, (target, accountId) => {
+      if (session.knows(accountId)) {
+        session.show(accountId);
+        this.open(target);
+      }
+    });
   }
 
   open(target: NotificationTarget): void {

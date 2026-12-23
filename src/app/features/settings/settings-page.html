@@ -32,48 +32,10 @@
   }
 
   <section id="settings-account" [hidden]="current() !== 'settings-account'" aria-labelledby="settings-account-title">
-    <h2 id="settings-account-title" tabindex="-1">Konto</h2>
-    <div class="card">
-      @if (session.account(); as account) {
-        <div class="row">
-          <span class="text">
-            <span>{{ account.displayName ?? account.email }}</span>
-            @if (account.displayName) {
-              <span class="hint">{{ account.email }}</span>
-            }
-          </span>
-          <button
-            type="button"
-            class="sign-out"
-            (click)="confirmingSignOut.set(true)"
-            [disabled]="confirmingSignOut() || session.busy() !== 'idle'"
-          >
-            <dl-icon name="sign-out" [size]="16" />
-            Abmelden
-          </button>
-        </div>
-        @if (confirmingSignOut()) {
-          <div class="step" role="group" aria-label="Abmelden bestätigen" dlStep>
-            <p>
-              Abmelden entfernt das Konto und alle auf diesem Rechner gespeicherten
-              Mails, Termine und Kontakte, auch noch nicht gesendete Mails und
-              Änderungen, dazu deine Regeln. Beim Anbieter bleibt alles erhalten, und die
-              Einstellungen bleiben auch.
-            </p>
-            @if (rules.rules()?.length) {
-              <app-rule-backup class="backup" label="Regeln vorher als Datei sichern" />
-            }
-            <div class="buttons">
-              <button type="button" class="danger" dlStepFocus (click)="signOut()">Abmelden</button>
-              <button type="button" class="quiet" (click)="confirmingSignOut.set(false)">
-                Abbrechen
-              </button>
-            </div>
-          </div>
-        }
-      }
-
-      @if (store.setup(); as setup) {
+    <h2 id="settings-account-title" tabindex="-1">Konten</h2>
+    <app-account-list />
+    @if (store.setup(); as setup) {
+      <div class="card">
         <details>
           <summary>
             <dl-icon name="chevron-right" [size]="16" />
@@ -97,8 +59,8 @@
             Die Vorschläge brauchen danach eine neue Anmeldung.
           </p>
         </details>
-      }
-    </div>
+      </div>
+    }
   </section>
 
   <section id="settings-general" [hidden]="current() !== 'settings-general'" aria-labelledby="settings-general-title">
@@ -206,9 +168,11 @@
     <h3 id="settings-signature-title">Signatur</h3>
     <div class="card" role="group" aria-labelledby="settings-signature-title">
       <div class="row stacked">
-        <app-signature-editor />
+        @if (session.account(); as account) {
+          <app-signature-editor [accountId]="account.id" />
+        }
         <p class="hint">
-          Sie steht unter jeder neuen Mail und lässt sich dort noch ändern. Umschalt+Enter beginnt
+          Sie steht unter jeder neuen Mail{{ from() }} und lässt sich dort noch ändern. Umschalt+Enter beginnt
           eine neue Zeile ohne Abstand.
         </p>
       </div>
@@ -230,11 +194,13 @@
 
   <section id="settings-absence" [hidden]="current() !== 'settings-absence'" aria-labelledby="settings-absence-title">
     <h2 id="settings-absence-title" tabindex="-1">Abwesenheit</h2>
+    <ng-container [ngTemplateOutlet]="ownedBy" [ngTemplateOutletContext]="{ $implicit: 'Die Notiz gilt für' }" />
     <app-auto-reply-section [open]="current() === 'settings-absence'" />
   </section>
 
   <section id="settings-rules" [hidden]="current() !== 'settings-rules'" aria-labelledby="settings-rules-title">
     <h2 id="settings-rules-title" tabindex="-1">Regeln</h2>
+    <ng-container [ngTemplateOutlet]="ownedBy" [ngTemplateOutletContext]="{ $implicit: 'Die Regeln gelten für' }" />
     <app-rules-section />
   </section>
 
@@ -397,3 +363,9 @@
     </div>
   </section>
 </main>
+
+<ng-template #ownedBy let-text>
+  @if (shownAddress(); as address) {
+    <p class="hint">{{ text }} {{ address }}. Ein anderes Konto wählst du oben im Fenster.</p>
+  }
+</ng-template>

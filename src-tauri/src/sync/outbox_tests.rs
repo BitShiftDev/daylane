@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use super::outbox::insert_above_quote;
+use super::outbox::{SenderChange, change_sender, insert_above_quote};
 use super::*;
 use crate::db::{OutboxEntry, OutboxStatus};
 use crate::graph::UPLOAD_CHUNK_SIZE;
@@ -825,4 +825,58 @@ async fn closing_the_app_hurries_only_what_is_about_to_go() {
     assert_eq!(provider.sent().len(), 1);
     assert_eq!(provider.sent()[0].marker.as_deref(), Some("gleich"));
     assert_eq!(entry(&db, "morgen").await.attempts, 0);
+}
+
+const OTHER: &str = "acc-2";
+
+/// Ein neuer Entwurf mit einer Datei, wie er beim Anbieter von `ACCOUNT` liegt.
+async fn uploaded_draft(db: &Db, provider: &ScriptedProvider) -> String {
+    db::upsert_account(db, OTHER, "alex@privat.example", None)
+        .await
+        .unwrap();
+    save(db, "out-1", ComposeKind::New, None, &content("Entwurf")).await;
+    attach(db, "out-1", "att-1", "Plan.txt", b"Plan").await;
+    process_outbox(db, provider, ACCOUNT).await.unwrap();
+    entry(db, "out-1").await.remote_draft_id.unwrap()
+}
+
+#[tokio::test]
+async fn draft_with_another_sender_leaves_the_old_mailbox() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    uploaded_draft(&db, &provider).await;
+
+    let changed = change_sender(&db, &provider, ACCOUNT, "out-1", OTHER)
+        .await
+        .unwrap();
+    assert_eq!(changed, SenderChange::Changed);
+    assert!(provider.drafts().is_empty());
+    assert_eq!(db::get_outbox(&db, ACCOUNT, "out-1").await.unwrap(), None);
+
+    // Im neuen Postfach entsteht er samt Datei neu.
+    let other = ScriptedProvider::default();
+    let report = process_outbox(&db, &other, OTHER).await.unwrap();
+    assert_eq!(report.drafts_uploaded, 1);
+    let files = db::outbox_attachments(&db, OTHER, "out-1").await.unwrap();
+    assert_eq!(files.len(), 1);
+    assert!(files[0].remote_id.is_some());
+}
+
+#[tokio::test]
+async fn draft_keeps_its_sender_when_files_would_get_lost() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    let draft_id = uploaded_draft(&db, &provider).await;
+    // In Outlook hat jemand noch etwas angehängt.
+    provider
+        .add_attachment(&draft_id, file("Outlook.pdf", None), b"PDF")
+        .await
+        .unwrap();
+    let change = || change_sender(&db, &provider, ACCOUNT, "out-1", OTHER);
+    assert_eq!(change().await.unwrap(), SenderChange::FilesAtProvider);
+
+    // Offline lässt sich das nicht prüfen; dann bleibt er auch.
+    provider.fault("list_attachments", Fault::Fail(network()));
+    assert!(change().await.is_err());
+    assert!(entry(&db, "out-1").await.remote_draft_id.is_some());
 }

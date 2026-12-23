@@ -18,6 +18,7 @@ import { FormField, FormRoot, form, required, submit, validate } from "@angular/
 import { CommandError, describeError, toCommandError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
 import { StepFocus } from "../../shared/step-focus";
+import { SessionStore } from "../account/session-store";
 import { toCoreUtc } from "../calendar/calendar-time";
 import { ComposeDraft } from "./compose-draft";
 import { ComposeStore } from "./compose-store";
@@ -87,6 +88,7 @@ function recipientError(line: string) {
 })
 export class ComposeForm {
   private readonly outbox = inject(OutboxStore);
+  protected readonly session = inject(SessionStore);
   private readonly compose = inject(ComposeStore);
   private readonly sending = inject(SendUndo);
   private readonly api = inject(MailApi);
@@ -205,6 +207,15 @@ export class ComposeForm {
       : `Die Mail von ${from} wird unter deinem Text zitiert.`;
   });
 
+  /**
+   * Adresse, von der die Mail kommt, sobald es mehrere Konten gibt. Antworten
+   * und Weiterleitungen gehen immer von dem Konto aus, in dem die Mail liegt.
+   */
+  protected readonly sender = computed(() =>
+    this.session.distinguishingName(this.draft().accountId),
+  );
+  protected readonly senderError = signal<CommandError | null>(null);
+
   /** Warum das letzte Speichern des Entwurfs scheiterte. */
   protected readonly saveError = signal<CommandError | null>(null);
   /** Schließen ging nicht, weil sich der Entwurf nicht speichern ließ. */
@@ -261,6 +272,30 @@ export class ComposeForm {
     } finally {
       this.sendAt = null;
     }
+  }
+
+  /** Schickt die Mail von einem anderen Konto; ein gespeicherter Entwurf zieht dorthin um. */
+  protected async changeSender(field: HTMLSelectElement): Promise<void> {
+    const accountId = field.value;
+    clearTimeout(this.saveTimer);
+    this.senderError.set(null);
+    await this.attachRun;
+    await this.persist(false);
+    // In der Reihe mit dem Speichern, damit kein Entwurf beim alten Konto neu entsteht.
+    this.saving = this.saving.then(async () => {
+      const draft = this.draft();
+      const id = this.outboxId();
+      try {
+        if (id) {
+          await this.api.changeDraftSender(draft.accountId, id, accountId);
+        }
+        this.compose.changeSender(this.currentDraft(), accountId);
+      } catch (error) {
+        field.value = draft.accountId;
+        this.senderError.set(toCommandError(error));
+      }
+    });
+    await this.saving;
   }
 
   /** Schließt das Formular; Getipptes bleibt als Entwurf erhalten. */
@@ -460,7 +495,7 @@ export class ComposeForm {
         sendAt: this.sendAt && toCoreUtc(this.sendAt),
       });
       this.finished = true;
-      this.sending.offer(item, this.sendAt !== null);
+      this.sending.offer(draft.accountId, item, this.sendAt !== null);
       if (this.outboxId()) {
         this.compose.notifyDraftsChanged();
       }

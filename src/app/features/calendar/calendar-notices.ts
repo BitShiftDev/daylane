@@ -22,7 +22,7 @@ const CHANGE_LABELS: Record<string, string> = {
       <div class="notice error" role="alert">
         <p>{{ describeError(error) }}</p>
         @if (error.kind === "reauthRequired") {
-          <button type="button" (click)="session.signIn()">Erneut anmelden</button>
+          <button type="button" (click)="session.renew()">Erneut anmelden</button>
         }
         <button type="button" class="quiet" (click)="store.dismissError()">
           <dl-icon name="close" [size]="16" label="Meldung schließen" />

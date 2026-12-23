@@ -110,7 +110,7 @@ pub async fn queue_action(
             _ => None,
         };
 
-    let mut tx = db.begin().await?;
+    let mut tx = db::begin_write(db).await?;
     let mut changed = 0;
     for message in messages {
         let op = match action {
@@ -274,14 +274,14 @@ pub(super) async fn apply<P: Provider>(
         }
         MailOp::Delete => {
             provider.delete_message(target).await?;
-            let mut tx = db.begin().await?;
+            let mut tx = db::begin_write(db).await?;
             db::delete_op(&mut tx, account_id, &op.id).await?;
             tx.commit().await?;
             return Ok(None);
         }
     };
 
-    let mut tx = db.begin().await?;
+    let mut tx = db::begin_write(db).await?;
     db::delete_op(&mut tx, account_id, &op.id).await?;
     let new_id = match result {
         Some(message) => {
@@ -325,7 +325,7 @@ pub async fn discard<P: Provider>(
         return Ok(false);
     }
     let current = with_retry(|| provider.get_message(&op.target_id)).await?;
-    let mut tx = db.begin().await?;
+    let mut tx = db::begin_write(db).await?;
     db::delete_op(&mut tx, account_id, &op.id).await?;
     match current {
         Some(message) => db::upsert_synced_message(&mut tx, account_id, &message).await?,

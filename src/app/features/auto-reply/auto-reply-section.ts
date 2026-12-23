@@ -2,6 +2,7 @@ import { Component, ElementRef, computed, effect, inject, input, signal, untrack
 
 import { Clock } from "../../shared/clock";
 import { CommandError, describeError } from "../../shared/command-error";
+import { AdminConsentHelp } from "../account/admin-consent-help";
 import { SessionStore } from "../account/session-store";
 import { MailEditor } from "../mail/mail-editor";
 import type { AutoReplyAudience } from "./auto-reply-api";
@@ -20,7 +21,7 @@ const AUDIENCES: { value: AutoReplyAudience; label: string }[] = [
  */
 @Component({
   selector: "app-auto-reply-section",
-  imports: [MailEditor],
+  imports: [AdminConsentHelp, MailEditor],
   templateUrl: "./auto-reply-section.html",
   styleUrl: "./auto-reply-section.css",
 })
@@ -83,10 +84,14 @@ export class AutoReplySection {
     this.status()?.nativeElement.focus();
   }
 
-  /** Eine Ablehnung heißt meist, dass die IT zustimmen muss. */
   protected describe(error: CommandError): string {
-    return error.kind === "denied"
-      ? `Microsoft hat die Zustimmung nicht erteilt: ${error.message}`
-      : describeError(error);
+    switch (error.kind) {
+      case "adminConsentRequired":
+        return "Die Abwesenheitsnotiz muss deine IT erst freigeben.";
+      case "denied":
+        return `Microsoft hat die Zustimmung nicht erteilt: ${error.message}`;
+      default:
+        return describeError(error);
+    }
   }
 }

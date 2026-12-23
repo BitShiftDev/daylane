@@ -73,8 +73,16 @@ Konto“ kennt er nicht. Jedes Kommando zu Postfachdaten nennt in `accountId` se
 Konto, jedes Ereignis und jede Benachrichtigung ebenso; so trifft eine Aktion
 nie das falsche, auch wenn die Oberfläche inzwischen ein anderes zeigt. Welches
 sie zeigt, steht in `SessionStore`, und `onAccountEvent` überhört Ereignisse
-der übrigen. Noch ist immer höchstens ein Konto angemeldet: Meldet sich ein
-anderes an, ersetzt es das bisherige.
+der übrigen. Für alle auf einmal hören nur der Umschalter (Ungelesenes,
+abgelaufene Anmeldungen: `AccountOverview`) und der Klick auf eine
+Benachrichtigung (`onAnyAccountEvent`). Beim Umschalten entstehen die Ansichten
+neu. Was je Konto stehen bleiben muss, etwa Fehler und angefangene Formulare,
+liegt in `PerAccount` (`features/account/per-account.ts`).
+
+Eine weitere Anmeldung löscht nichts. Meldet sich beim Erneuern ein anderes
+Konto an als erwartet, verwirft der Kern dessen Tokens und meldet
+`otherAccount`. Zu jedem Konto merkt er sich Client-ID und Tenant und ob jemand
+sie selbst eingetragen hat (`account.own_registration`).
 
 **Abgleich.** Ein Hintergrundtakt (Vorgabe eine Minute, einstellbar bis eine
 Stunde) holt Änderungen über Graph-Delta-Abfragen und schreibt sie in SQLite.

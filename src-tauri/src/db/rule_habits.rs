@@ -3,7 +3,7 @@
 
 use sqlx::Row;
 
-use super::{Db, discarded_folders};
+use super::{Db, begin_write, discarded_folders};
 
 /// So lange zählt, was jemand von Hand weggeräumt hat.
 const KEEP: &str = "-90 days";
@@ -19,7 +19,7 @@ pub struct Filing {
 }
 
 pub async fn insert_filings(db: &Db, account_id: &str, filings: &[Filing]) -> sqlx::Result<()> {
-    let mut tx = db.begin().await?;
+    let mut tx = begin_write(db).await?;
     for filing in filings {
         sqlx::query(
             "INSERT INTO rule_filing (account_id, address, name, folder_id, unread)

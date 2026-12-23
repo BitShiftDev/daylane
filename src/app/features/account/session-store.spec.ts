@@ -80,7 +80,7 @@ describe("SessionStore", () => {
     const store = await createStore();
 
     commands.returns("auth_status", status());
-    await store.signOut();
+    await store.signOut(ACCOUNT.id);
     await settle();
 
     expect(store.account()).toBeNull();

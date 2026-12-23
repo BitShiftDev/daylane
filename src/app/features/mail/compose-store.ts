@@ -4,7 +4,15 @@ import { CommandError, toCommandError } from "../../shared/command-error";
 import { SessionStore } from "../account/session-store";
 import type { UndoStep } from "../lane/mail-undo";
 import { SettingsStore } from "../settings/settings-store";
-import { ComposeDraft, draftFor, draftFromDetail, newDraft, reopenedDraft } from "./compose-draft";
+import { SignatureStore } from "../settings/signature-store";
+import {
+  ComposeDraft,
+  draftFor,
+  draftFromDetail,
+  newDraft,
+  reopenedDraft,
+  withSignature,
+} from "./compose-draft";
 import {
   ComposeKind,
   DraftDetail,
@@ -36,15 +44,23 @@ function storedDiscard(accountId: string): StoredDraft | null {
   }
 }
 
-/** Das offene Verfassen-Formular. Es ersetzt den Lesebereich, bis es gesendet oder verworfen ist. */
+/**
+ * Das offene Verfassen-Formular. Es ersetzt den Lesebereich, bis es gesendet
+ * oder verworfen ist, und behält sein Konto, auch wenn jemand umschaltet.
+ */
 @Service()
 export class ComposeStore {
   private readonly session = inject(SessionStore);
   private readonly api = inject(MailApi);
   private readonly settings = inject(SettingsStore);
+  private readonly signatures = inject(SignatureStore);
 
   private readonly draftState = signal<ComposeDraft | null>(null);
-  readonly draft = this.draftState.asReadonly();
+  /** Mit dem Abmelden ihres Kontos verschwindet auch die offene Mail. */
+  readonly draft = computed(() => {
+    const draft = this.draftState();
+    return draft && this.session.knows(draft.accountId) ? draft : null;
+  });
   /** Höchstens ein Formular; als Liste, damit jedes neue Formular frisch entsteht. */
   readonly open = computed(() => {
     const draft = this.draft();
@@ -59,12 +75,11 @@ export class ComposeStore {
   /** Warum sich ein Entwurf nicht öffnen ließ. */
   readonly openError = this.openErrorState.asReadonly();
 
-  private readonly strandedState = linkedSignal<unknown, readonly ComposeDraft[]>({
-    source: () => this.session.account()?.id,
-    computation: () => [],
-  });
-  /** Mails, deren Formular schon weg ist, die sich aber nicht speichern ließen. */
-  readonly stranded = this.strandedState.asReadonly();
+  private readonly strandedState = signal<readonly ComposeDraft[]>([]);
+  /** Mails aller Konten, deren Formular schon weg ist, die sich aber nicht speichern ließen. */
+  readonly stranded = computed(() =>
+    this.strandedState().filter((d) => this.session.knows(d.accountId)),
+  );
 
   private readonly discardedState = linkedSignal<unknown, ComposeDraft | null>({
     source: () => this.session.account()?.id,
@@ -104,14 +119,14 @@ export class ComposeStore {
 
   openNew(): void {
     this.openErrorState.set(null);
-    this.draftState.set(newDraft(this.session.requireAccountId(), this.mailSettings().signature));
+    this.draftState.set(this.newDraft());
   }
 
   /** Neue Mail an `to`, etwa aus den Kontakten. */
   openNewTo(to: readonly Recipient[]): void {
     this.openErrorState.set(null);
     this.draftState.set({
-      ...newDraft(this.session.requireAccountId(), this.mailSettings().signature),
+      ...this.newDraft(),
       to: formatRecipients(to),
     });
   }
@@ -127,36 +142,57 @@ export class ComposeStore {
       return;
     }
     this.openErrorState.set(null);
-    const { signature, signatureOnReplies } = this.mailSettings();
-    this.draftState.set(
-      draftFor(account, kind, source, detail, signatureOnReplies ? signature : ""),
-    );
+    const signature = this.settings.settings().mail.signatureOnReplies
+      ? this.signatures.of(account.id)
+      : "";
+    this.draftState.set(draftFor(account, kind, source, detail, signature));
   }
 
   /** Wie `openFor`, lädt aber die Empfänger; offline ohne gespeicherten Text geht es ohne sie. */
   async openForMessage(kind: Exclude<ComposeKind, "new">, source: MessageSummary): Promise<void> {
+    const accountId = this.session.requireAccountId();
     let detail: MessageDetail | null = null;
     try {
-      detail = await this.api.messageDetail(this.session.requireAccountId(), source.id);
+      detail = await this.api.messageDetail(accountId, source.id);
     } catch {
       // Dann antwortet man nur dem Absender.
     }
-    this.openFor(kind, source, detail);
+    if (this.session.shows(accountId)) {
+      this.openFor(kind, source, detail);
+    }
+  }
+
+  /**
+   * Dieselbe offene Mail, ab jetzt aus dem Konto `accountId` und mit dessen
+   * Signatur. `draft` ist ihr Stand im Formular; einen gespeicherten Entwurf
+   * hat der Aufrufer schon umgezogen.
+   */
+  changeSender(draft: ComposeDraft, accountId: string): void {
+    if (this.draft()?.id !== draft.id) {
+      return;
+    }
+    const [before, after] = [this.signatures.of(draft.accountId), this.signatures.of(accountId)];
+    this.draftState.set({
+      ...draft,
+      accountId,
+      body: withSignature(draft.body, before, after),
+      emptyBody: withSignature(draft.emptyBody, before, after),
+    });
   }
 
   /** Öffnet einen lokalen Entwurf zum Weiterbearbeiten. */
   openDraft(outboxId: string): Promise<void> {
-    return this.load((accountId) => this.api.openDraft(accountId, outboxId));
+    return this.load(this.session.account()?.id, (id) => this.api.openDraft(id, outboxId));
   }
 
   /** Öffnet einen Entwurf aus dem Entwurfsordner, auch einen in Outlook angefangenen. */
   adoptDraft(messageId: string): Promise<void> {
-    return this.load((accountId) => this.api.adoptDraft(accountId, messageId));
+    return this.load(this.session.account()?.id, (id) => this.api.adoptDraft(id, messageId));
   }
 
   /** Holt eine Mail zurück, die noch nicht gesendet ist, und öffnet sie wieder. */
-  recall(outboxId: string): Promise<void> {
-    return this.load((accountId) => this.api.recallOutboxItem(accountId, outboxId));
+  recall(accountId: string, outboxId: string): Promise<void> {
+    return this.load(accountId, (id) => this.api.recallOutboxItem(id, outboxId));
   }
 
   /** Ein Entwurf wurde gespeichert, gesendet oder verworfen. */
@@ -209,8 +245,8 @@ export class ComposeStore {
    * bleibt eine Mail, die sich nicht speichern ließ, unter `stranded`.
    */
   keep(draft: ComposeDraft): void {
-    if (!this.session.account()) {
-      this.close();
+    if (!this.session.knows(draft.accountId)) {
+      this.draftState.update((open) => (open?.id === draft.id ? null : open));
     } else if (this.draft()?.id === draft.id) {
       this.draftState.set(draft);
     } else if (draft.unsaved) {
@@ -228,8 +264,9 @@ export class ComposeStore {
     this.openErrorState.set(null);
   }
 
-  private mailSettings() {
-    return this.settings.settings().mail;
+  private newDraft(): ComposeDraft {
+    const accountId = this.session.requireAccountId();
+    return newDraft(accountId, this.signatures.of(accountId));
   }
 
   private forgetDiscarded(): void {
@@ -250,10 +287,15 @@ export class ComposeStore {
     this.notifyDraftsChanged();
   }
 
-  private async load(fetch: (accountId: string) => Promise<DraftDetail>): Promise<void> {
+  private async load(
+    accountId: string | undefined,
+    fetch: (accountId: string) => Promise<DraftDetail>,
+  ): Promise<void> {
+    if (!accountId) {
+      return;
+    }
     this.openErrorState.set(null);
     try {
-      const accountId = this.session.requireAccountId();
       const detail = await fetch(accountId);
       if (detail.id === this.discardedId()) {
         // Über die Suche doch wieder geöffnet: Dann gilt das Verwerfen nicht mehr.

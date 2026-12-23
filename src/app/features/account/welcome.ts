@@ -2,13 +2,14 @@ import { Component, inject, input } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
 import { AuthStatus } from "./account-api";
+import { OwnRegistrationForm } from "./own-registration";
 import { SessionStore } from "./session-store";
 import { WelcomeHero } from "./welcome-hero";
 
 /** Startseite ohne Konto: Einrichtung der Client-ID oder Anmeldung. */
 @Component({
   selector: "app-welcome",
-  imports: [Icon, WelcomeHero],
+  imports: [Icon, OwnRegistrationForm, WelcomeHero],
   templateUrl: "./welcome.html",
   styleUrl: "./welcome.css",
 })

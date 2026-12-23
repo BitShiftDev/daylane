@@ -62,6 +62,8 @@ export class RuleBackup {
   private readonly mailApi = inject(MailApi);
 
   readonly label = input("Als Datei sichern");
+  /** Konto, dessen Regeln in die Datei kommen; ohne Angabe das gezeigte. */
+  readonly accountId = input<string>();
 
   protected readonly saving = signal(false);
   protected readonly file = signal<SavedFile | null>(null);
@@ -75,7 +77,9 @@ export class RuleBackup {
     this.saving.set(true);
     this.file.set(null);
     await this.attempt(async () =>
-      this.file.set(await this.api.exportRules(this.session.requireAccountId())),
+      this.file.set(
+        await this.api.exportRules(this.accountId() ?? this.session.requireAccountId()),
+      ),
     );
     this.saving.set(false);
   }

@@ -106,7 +106,9 @@ pub(super) async fn notify_new_mail(
         return;
     };
     let notifier = app.state::<Notifier>();
+    let name = state.distinguishing_name(account.id()).await;
     for note in notify::new_mail_notes(account.id(), folder_id, &mails) {
+        let note = note.for_account(name.as_deref());
         if let Err(e) = notifier.show(&note).await {
             report_once(&e);
             return;
@@ -159,9 +161,11 @@ async fn check_reminders(app: &AppHandle, account_id: &str) {
         {
             return;
         }
-        if let Some(note) = reminders::reminder_note(account_id, event, now, &tz)
-            && let Err(e) = notifier.show(&note).await
-        {
+        let Some(note) = reminders::reminder_note(account_id, event, now, &tz) else {
+            continue;
+        };
+        let name = state.distinguishing_name(account_id).await;
+        if let Err(e) = notifier.show(&note.for_account(name.as_deref())).await {
             report_once(&e);
         }
     }

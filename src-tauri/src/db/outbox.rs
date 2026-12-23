@@ -3,7 +3,7 @@
 
 use sqlx::Row;
 
-use super::{Db, from_json, to_json};
+use super::{Db, begin_write, from_json, to_json};
 use crate::model::{ComposeKind, DraftContent, FileInfo, Recipient};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -326,7 +326,7 @@ pub async fn save_draft(
     source_message_id: Option<&str>,
     content: &DraftContent,
 ) -> sqlx::Result<DraftSaved> {
-    let mut tx = db.begin().await?;
+    let mut tx = begin_write(db).await?;
     let status: Option<String> =
         sqlx::query_scalar("SELECT status FROM outbox WHERE account_id = ? AND id = ?")
             .bind(account_id)
@@ -365,6 +365,49 @@ pub async fn save_draft(
     Ok(saved)
 }
 
+/// Legt einen Entwurf samt Anhängen zu einem anderen Konto; der Anbieter kennt
+/// ihn dort noch nicht. `false`, wenn es keinen Entwurf mit dieser ID gibt.
+pub async fn move_draft(db: &Db, account_id: &str, id: &str, to: &str) -> sqlx::Result<bool> {
+    let mut tx = begin_write(db).await?;
+    let moved = sqlx::query(
+        "INSERT INTO outbox (account_id, id, kind, subject, to_recipients, cc_recipients,
+             bcc_recipients, body_html, status, revision, created_at, updated_at)
+         SELECT ?3, id, kind, subject, to_recipients, cc_recipients,
+             bcc_recipients, body_html, status, revision + 1, created_at,
+             strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         FROM outbox WHERE account_id = ?1 AND id = ?2 AND status = 'draft'",
+    )
+    .bind(account_id)
+    .bind(id)
+    .bind(to)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected()
+        > 0;
+    if !moved {
+        return Ok(false);
+    }
+    sqlx::query(
+        "INSERT INTO outbox_attachment (account_id, outbox_id, id, name, content_type,
+             content_id, size, content, created_at)
+         SELECT ?3, outbox_id, id, name, content_type, content_id, size, content, created_at
+         FROM outbox_attachment WHERE account_id = ?1 AND outbox_id = ?2 AND removed = 0
+         ORDER BY created_at, rowid",
+    )
+    .bind(account_id)
+    .bind(id)
+    .bind(to)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("DELETE FROM outbox WHERE account_id = ? AND id = ?")
+        .bind(account_id)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
 async fn update_content(
     conn: &mut sqlx::SqliteConnection,
     account_id: &str,
@@ -399,7 +442,7 @@ pub async fn queue_draft(
     content: &DraftContent,
     send_at: Option<&str>,
 ) -> sqlx::Result<bool> {
-    let mut tx = db.begin().await?;
+    let mut tx = begin_write(db).await?;
     let is_draft: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM outbox WHERE account_id = ? AND id = ? AND status = 'draft')",
     )
@@ -577,7 +620,7 @@ pub async fn add_attachment(
     file: FileInfo<'_>,
     content: &[u8],
 ) -> sqlx::Result<bool> {
-    let mut tx = db.begin().await?;
+    let mut tx = begin_write(db).await?;
     let inserted = sqlx::query(
         "INSERT INTO outbox_attachment (account_id, outbox_id, id, name, content_type, content_id,
              size, content)
@@ -611,7 +654,7 @@ pub async fn remove_attachment(
     outbox_id: &str,
     id: &str,
 ) -> sqlx::Result<()> {
-    let mut tx = db.begin().await?;
+    let mut tx = begin_write(db).await?;
     sqlx::query(
         "DELETE FROM outbox_attachment
          WHERE account_id = ? AND outbox_id = ? AND id = ?

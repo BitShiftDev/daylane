@@ -78,6 +78,8 @@ export class RecipientField implements FormValueControl<string> {
   /** `id` der Fehlermeldung zum Feld. */
   readonly describedBy = input<string | null>(null);
   readonly placeholder = input("");
+  /** Konto, aus dem die Vorschläge kommen; ohne Angabe das gezeigte. */
+  readonly accountId = input<string>();
   readonly touch = output<void>();
 
   private readonly field = viewChild.required<ElementRef<HTMLInputElement>>("field");
@@ -99,27 +101,33 @@ export class RecipientField implements FormValueControl<string> {
     return text && !text.includes("<") ? text : undefined;
   });
 
+  /** Wonach in welchem Konto zu suchen ist. */
+  private readonly lookup = computed(
+    () => {
+      const accountId = this.accountId() ?? this.session.account()?.id;
+      const query = this.query();
+      return accountId && query ? { accountId, query } : undefined;
+    },
+    { equal: (a, b) => a?.accountId === b?.accountId && a?.query === b?.query },
+  );
+
   private readonly local = resource({
-    params: () => this.query(),
-    loader: async ({ params, abortSignal }) => {
+    params: () => this.lookup(),
+    loader: async ({ params: { accountId, query }, abortSignal }) => {
       await pause(SUGGEST_DELAY_MS, abortSignal);
-      return this.api.suggestRecipients(this.session.requireAccountId(), params, SUGGESTION_LIMIT);
+      return this.api.suggestRecipients(accountId, query, SUGGESTION_LIMIT);
     },
   });
 
   private readonly directory = resource({
     params: () => {
-      const query = this.query();
-      return query && query.length >= PEOPLE_MIN_LENGTH ? query : undefined;
+      const lookup = this.lookup();
+      return lookup && lookup.query.length >= PEOPLE_MIN_LENGTH ? lookup : undefined;
     },
-    loader: async ({ params, abortSignal }) => {
+    loader: async ({ params: { accountId, query }, abortSignal }) => {
       await pause(PEOPLE_DELAY_MS, abortSignal);
       try {
-        return await this.api.suggestPeople(
-          this.session.requireAccountId(),
-          params,
-          SUGGESTION_LIMIT,
-        );
+        return await this.api.suggestPeople(accountId, query, SUGGESTION_LIMIT);
       } catch {
         // Offline oder ohne Berechtigung: Die lokalen Vorschläge genügen.
         return [];

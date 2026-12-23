@@ -52,7 +52,7 @@
     "active": true,
     "targets": "all",
     "shortDescription": "Mail, Kalender und Kontakte für Microsoft 365",
-    "longDescription": "Desktop-Client für Linux mit Mail, Kalender und Kontakten eines Microsoft-365-Kontos.",
+    "longDescription": "Desktop-Client für Linux mit Mail, Kalender und Kontakten aus einem oder mehreren Microsoft-365-Konten.",
     "category": "Productivity",
     "publisher": "BitShiftDev",
     "homepage": "https://github.com/BitShiftDev/daylane",

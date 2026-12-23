@@ -1,0 +1,41 @@
+import { Component, inject, resource, signal } from "@angular/core";
+
+import { Icon } from "../../shared/icons/icon";
+import { StepFocus } from "../../shared/step-focus";
+import { RuleBackup } from "../rules/rule-backup";
+import { RulesApi } from "../rules/rules-api";
+import { AccountMark } from "./account-mark";
+import { AccountOverview } from "./account-overview";
+import { OwnRegistrationForm } from "./own-registration";
+import { SessionStore } from "./session-store";
+
+/** Alle angemeldeten Konten: jedes einzeln abmelden oder erneut anmelden, und weitere hinzufügen. */
+@Component({
+  selector: "app-account-list",
+  imports: [AccountMark, Icon, OwnRegistrationForm, RuleBackup, StepFocus],
+  templateUrl: "./account-list.html",
+  styleUrl: "./account-list.css",
+})
+export class AccountList {
+  protected readonly session = inject(SessionStore);
+  protected readonly overview = inject(AccountOverview);
+  private readonly rulesApi = inject(RulesApi);
+
+  /** Konto, bei dem die Rückfrage vor dem Abmelden offen ist; sie nennt, was dabei verschwindet. */
+  protected readonly leaving = signal<string | null>(null);
+
+  private readonly rules = resource({
+    params: () => this.leaving() ?? undefined,
+    loader: ({ params: accountId }) => this.rulesApi.rules(accountId),
+  });
+
+  /** Das Konto, das gerade geht, hat Regeln; sie stehen nur hier. */
+  protected hasRules(): boolean {
+    return this.rules.hasValue() && this.rules.value().length > 0;
+  }
+
+  protected async signOut(accountId: string): Promise<void> {
+    this.leaving.set(null);
+    await this.session.signOut(accountId);
+  }
+}

@@ -33,10 +33,13 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use crate::db::{self, Db, OutboxAttachment, OutboxEntry};
+use super::SyncError;
+use crate::db::{self, Db, OutboxAttachment, OutboxEntry, OutboxStatus};
 use crate::graph::{Provider, ProviderError, SMALL_ATTACHMENT_LIMIT, UPLOAD_CHUNK_SIZE};
 use crate::inline::referenced_ids;
-use crate::model::{BodyType, ComposeKind, DraftContent, MessageBody, UploadProgress};
+use crate::model::{
+    BodyType, ComposeKind, DraftContent, MessageBody, RemoteAttachment, UploadProgress,
+};
 
 /// Erste Wartezeit nach einem vorübergehenden Fehler; verdoppelt sich je Versuch.
 const FIRST_BACKOFF: Duration = Duration::from_secs(30);
@@ -333,6 +336,60 @@ async fn sync_attachments<P: Provider>(
         }
     }
     Ok(())
+}
+
+/// Was aus dem Wunsch wurde, einen Entwurf von einem anderen Konto zu senden.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SenderChange {
+    Changed,
+    /// Es gibt keinen solchen Entwurf, oder er antwortet auf eine Mail des Kontos.
+    NotPossible,
+    /// Der Entwurf hat Anhänge, die nur beim Anbieter liegen (etwa in Outlook
+    /// angehängt); beim Wechsel gingen sie verloren.
+    FilesAtProvider,
+}
+
+/// Legt den Entwurf `id` von einem Konto zu einem anderen. `provider` gehört
+/// zum bisherigen; dort verschwindet der Entwurf danach.
+pub async fn change_sender<P: Provider>(
+    db: &Db,
+    provider: &P,
+    from: &str,
+    id: &str,
+    to: &str,
+) -> Result<SenderChange, SyncError> {
+    let entry = db::get_outbox(db, from, id).await?;
+    let Some(entry) =
+        entry.filter(|e| e.status == OutboxStatus::Draft && e.kind == ComposeKind::New)
+    else {
+        return Ok(SenderChange::NotPossible);
+    };
+    if let Some(draft_id) = &entry.remote_draft_id
+        && let Some(remote) = provider.list_attachments(draft_id).await?
+    {
+        let local = db::outbox_attachments(db, from, id).await?;
+        if !remote.iter().all(|r| is_known(&local, r)) {
+            return Ok(SenderChange::FilesAtProvider);
+        }
+    }
+    if !db::move_draft(db, from, id, to).await? {
+        return Ok(SenderChange::NotPossible);
+    }
+    if let Some(draft_id) = &entry.remote_draft_id {
+        // Fehler hier lassen nur einen Entwurf zurück; der Wechsel gilt trotzdem.
+        let _ = provider.delete_message(draft_id).await;
+        db::delete_message(db, from, draft_id).await?;
+    }
+    Ok(SenderChange::Changed)
+}
+
+/// Ob der Anhang beim Anbieter eine Kopie eines lokalen ist. Bei einem Upload
+/// mit offenem Ausgang entscheidet der Name.
+fn is_known(local: &[OutboxAttachment], remote: &RemoteAttachment) -> bool {
+    local.iter().any(|l| match &l.remote_id {
+        Some(id) => *id == remote.id,
+        None => l.upload_attempted && l.name == remote.name,
+    })
 }
 
 /// Ein Anhang am Entwurf mit dem Namen von `attachment`, bei Bildern im Text mit

@@ -13,11 +13,21 @@ export type AccountEvent<T = unknown> = T & { accountId: string };
  */
 export function onAccountEvent<T>(name: string, handle: (payload: T) => void): void {
   const session = inject(SessionStore);
-  const listener = listen<AccountEvent<T>>(name, ({ payload: { accountId, ...content } }) => {
+  onAnyAccountEvent<T>(name, (payload, accountId) => {
     if (session.shows(accountId)) {
-      handle(content as T);
+      handle(payload);
     }
   });
+}
+
+/** Wie `onAccountEvent`, aber für alle Konten, auch die gerade nicht gezeigten. */
+export function onAnyAccountEvent<T>(
+  name: string,
+  handle: (payload: T, accountId: string) => void,
+): void {
+  const listener = listen<AccountEvent<T>>(name, ({ payload: { accountId, ...content } }) =>
+    handle(content as T, accountId),
+  );
   inject(DestroyRef).onDestroy(() => {
     void listener.then((unlisten) => unlisten()).catch(() => undefined);
   });

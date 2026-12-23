@@ -191,12 +191,6 @@ select {
   line-height: 1.45;
 }
 
-.sign-out {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-}
-
 summary {
   display: flex;
   align-items: center;
@@ -222,34 +216,6 @@ details[open] summary dl-icon {
 
 details .hint {
   padding: 0.8rem 1rem 1rem;
-}
-
-.step {
-  padding: 0.9rem 1rem;
-  background: var(--error-bg);
-}
-
-.step p {
-  margin: 0 0 0.6rem;
-}
-
-.backup {
-  margin-bottom: 0.8rem;
-}
-
-.buttons {
-  display: flex;
-  gap: 0.5rem;
-}
-
-button.danger {
-  background: var(--error-bg);
-  color: var(--error-fg);
-  border-color: var(--error-fg);
-}
-
-.step button.danger {
-  background: var(--bg);
 }
 
 .facts {

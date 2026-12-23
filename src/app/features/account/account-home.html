@@ -1,14 +1,4 @@
-@if (store.error(); as error) {
-  <div class="notice error" role="alert">
-    <p>{{ describeError(error) }}</p>
-    @if (error.kind === "reauthRequired") {
-      <button type="button" (click)="store.signIn()">Erneut anmelden</button>
-    }
-    <button type="button" class="quiet" (click)="store.dismissError()">
-      Schließen
-    </button>
-  </div>
-}
+<app-session-notice />
 
 @if (store.status.hasValue()) {
   @let status = store.status.value();
@@ -18,5 +8,5 @@
     <app-welcome [status]="status" />
   }
 } @else if (store.status.error()) {
-  <p class="notice error" role="alert">Status konnte nicht gelesen werden.</p>
+  <p class="error" role="alert">Status konnte nicht gelesen werden.</p>
 }

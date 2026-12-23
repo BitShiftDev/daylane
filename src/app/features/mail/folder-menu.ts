@@ -1,8 +1,17 @@
 import { Menu, MenuItem, MenuTrigger } from "@angular/aria/menu";
-import { Component, ElementRef, computed, effect, inject, input, viewChild } from "@angular/core";
+import {
+  Component,
+  ElementRef,
+  afterRenderEffect,
+  computed,
+  inject,
+  input,
+  viewChild,
+} from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
 import { IconName } from "../../shared/icons/icons";
+import { hideMenu, showMenu } from "../../shared/menu-popover";
 import { FolderChanges } from "./folder-changes";
 import { FolderRole, FolderSummary } from "./mail-api";
 
@@ -27,9 +36,6 @@ const TRASHED: readonly FolderEntry[] = [
 
 /** Standardordner, unter denen niemand eigene Ordner anlegt. */
 const WITHOUT_SUBFOLDERS = new Set<FolderRole>(["drafts", "outbox", "junkemail", "deleteditems"]);
-
-/** Abstand des Menüs zum Fensterrand, in Pixeln. */
-const MARGIN = 8;
 
 /** Menü „…“ einer Zeile der Ordnerliste; leer, wo sich nichts ändern lässt. */
 @Component({
@@ -133,13 +139,14 @@ export class FolderMenu {
   });
 
   constructor() {
-    effect(() => {
+    // Erst nach dem Zeichnen hat das Menü seine Größe.
+    afterRenderEffect(() => {
       const menu = this.menu();
       const button = this.button()?.nativeElement;
       if (menu.visible() && button) {
-        place(menu.element, button);
-      } else if (isShown(menu.element)) {
-        menu.element.hidePopover();
+        showMenu(menu.element, button);
+      } else {
+        hideMenu(menu.element);
       }
     });
   }
@@ -168,20 +175,4 @@ export class FolderMenu {
         break;
     }
   }
-}
-
-/** Unter dem Knopf, unten im Fenster darüber. jsdom kennt keine Popover. */
-function place(menu: HTMLElement, button: HTMLElement): void {
-  if (typeof menu.showPopover === "function" && !isShown(menu)) {
-    menu.showPopover();
-  }
-  const anchor = button.getBoundingClientRect();
-  const { width, height } = menu.getBoundingClientRect();
-  const below = anchor.bottom + height + MARGIN <= window.innerHeight;
-  menu.style.top = `${below ? anchor.bottom : Math.max(MARGIN, anchor.top - height)}px`;
-  menu.style.left = `${Math.min(anchor.left, window.innerWidth - width - MARGIN)}px`;
-}
-
-function isShown(menu: HTMLElement): boolean {
-  return typeof menu.showPopover === "function" && menu.matches(":popover-open");
 }

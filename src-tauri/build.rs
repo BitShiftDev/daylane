@@ -43,6 +43,7 @@ fn main() {
             "drafts",
             "open_draft",
             "adopt_draft",
+            "change_draft_sender",
             "add_attachment",
             "remove_attachment",
             "message_attachments",

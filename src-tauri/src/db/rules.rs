@@ -4,7 +4,7 @@
 
 use sqlx::{Row, SqliteConnection};
 
-use super::Db;
+use super::{Db, begin_write};
 use crate::civil;
 use crate::rules::{Definition, Rule, Wait};
 
@@ -61,7 +61,7 @@ pub struct NewRule {
 
 /// Legt Regeln in dieser Folge am Ende der Reihenfolge an, alle oder keine.
 pub async fn insert_mail_rules(db: &Db, account_id: &str, rules: &[NewRule]) -> sqlx::Result<()> {
-    let mut tx = db.begin().await?;
+    let mut tx = begin_write(db).await?;
     for rule in rules {
         sqlx::query(
             "INSERT INTO mail_rule (account_id, id, position, name, enabled, definition)

@@ -1,4 +1,4 @@
-import { Service, computed, inject, signal } from "@angular/core";
+import { Service, computed, inject, linkedSignal } from "@angular/core";
 
 import { SessionStore } from "../account/session-store";
 import { trashedFolders } from "../mail/folder-tree";
@@ -27,7 +27,10 @@ export class RuleStarter {
   private readonly mail = inject(MailStore);
   private readonly session = inject(SessionStore);
 
-  private readonly startState = signal<RuleStart | null>(null);
+  private readonly startState = linkedSignal<unknown, RuleStart | null>({
+    source: () => this.session.account()?.id,
+    computation: () => null,
+  });
   readonly start = this.startState.asReadonly();
 
   private readonly ownAddress = computed(() => this.session.account()?.email ?? null);
@@ -37,7 +40,12 @@ export class RuleStarter {
   }
 
   async fromMail(message: MessageSummary): Promise<void> {
-    const folderId = this.ownFolder(message) ?? (await this.usualFolder(message.fromAddress ?? ""));
+    const accountId = this.session.requireAccountId();
+    const folderId =
+      this.ownFolder(message) ?? (await this.usualFolder(accountId, message.fromAddress ?? ""));
+    if (!this.session.shows(accountId)) {
+      return;
+    }
     this.startState.set({
       draft: draftFromMail(message, folderId),
       offers: offersFromMail(message),
@@ -60,9 +68,9 @@ export class RuleStarter {
   }
 
   /** Ohne diese Auskunft wählt man den Ordner selbst. */
-  private async usualFolder(address: string): Promise<string | null> {
+  private async usualFolder(accountId: string, address: string): Promise<string | null> {
     try {
-      return await this.api.senderFolder(this.session.requireAccountId(), address);
+      return await this.api.senderFolder(accountId, address);
     } catch {
       return null;
     }

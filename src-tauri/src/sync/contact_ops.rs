@@ -40,7 +40,7 @@ pub async fn queue_create(
     label: &str,
 ) -> sqlx::Result<String> {
     let target = db::local_event_id(op_id);
-    let mut tx = db.begin().await?;
+    let mut tx = db::begin_write(db).await?;
     db::upsert_contact(
         &mut tx,
         account_id,
@@ -77,7 +77,7 @@ pub async fn queue_update(
     label: &str,
 ) -> sqlx::Result<()> {
     let target = contact.id.as_str();
-    let mut tx = db.begin().await?;
+    let mut tx = db::begin_write(db).await?;
     db::upsert_contact(
         &mut tx,
         account_id,
@@ -138,7 +138,7 @@ pub async fn queue_delete(
     label: &str,
 ) -> sqlx::Result<()> {
     let target = contact.id.as_str();
-    let mut tx = db.begin().await?;
+    let mut tx = db::begin_write(db).await?;
     db::delete_contact(&mut tx, account_id, target).await?;
     if target.starts_with(LOCAL_PREFIX)
         && db::drop_unstarted_target(&mut tx, account_id, target).await?
@@ -183,7 +183,7 @@ pub(super) async fn apply<P: Provider>(
         }
         ContactOp::Delete => {
             provider.delete_contact(target).await?;
-            let mut tx = db.begin().await?;
+            let mut tx = db::begin_write(db).await?;
             db::delete_op(&mut tx, account_id, &op.id).await?;
             tx.commit().await?;
             Ok(None)
@@ -226,7 +226,7 @@ async fn finish(
     let stored_folder = db::get_contact(db, account_id, target)
         .await?
         .map(|c| c.folder_id);
-    let mut tx = db.begin().await?;
+    let mut tx = db::begin_write(db).await?;
     db::delete_op(&mut tx, account_id, &op.id).await?;
     match contact {
         Some(mut contact) => {
@@ -274,7 +274,7 @@ async fn create<P: Provider>(
             .unwrap_or_default();
     }
 
-    let mut tx = db.begin().await?;
+    let mut tx = db::begin_write(db).await?;
     db::delete_op(&mut tx, account_id, &op.id).await?;
     db::delete_contact(&mut tx, account_id, &op.target_id).await?;
     db::retarget_ops(&mut tx, account_id, &op.target_id, &created.id).await?;
@@ -323,7 +323,7 @@ pub async fn discard<P: Provider>(
     };
     let target = op.target_id.as_str();
     if matches!(contact_op, ContactOp::Create { .. }) {
-        let mut tx = db.begin().await?;
+        let mut tx = db::begin_write(db).await?;
         db::delete_contact(&mut tx, account_id, target).await?;
         db::delete_ops_for_target(&mut tx, account_id, target).await?;
         tx.commit().await?;
@@ -331,7 +331,7 @@ pub async fn discard<P: Provider>(
     }
     // Ein neuer Kontakt, dessen Anlegen noch unterwegs ist, kommt mit ihm.
     if target.starts_with(LOCAL_PREFIX) {
-        let mut tx = db.begin().await?;
+        let mut tx = db::begin_write(db).await?;
         db::delete_op(&mut tx, account_id, &op.id).await?;
         tx.commit().await?;
         return Ok(true);
@@ -341,7 +341,7 @@ pub async fn discard<P: Provider>(
         .await?
         .map(|c| c.folder_id);
     let current = with_retry(|| provider.get_contact(target)).await?;
-    let mut tx = db.begin().await?;
+    let mut tx = db::begin_write(db).await?;
     db::delete_op(&mut tx, account_id, &op.id).await?;
     if !db::has_pending_op(&mut tx, account_id, target).await? {
         match current {

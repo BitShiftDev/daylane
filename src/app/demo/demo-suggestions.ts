@@ -1,6 +1,7 @@
-import type { MessageDetail, MessageSummary, Recipient } from "../features/mail/mail-api";
+import type { MessageDetail, Recipient } from "../features/mail/mail-api";
 import type { RecipientSuggestion } from "../features/mail/suggestions-api";
-import { DEMO_CONTACTS, normalize } from "./demo-contacts";
+import type { DemoAccount } from "./demo-accounts";
+import { normalize } from "./demo-contacts";
 
 /** Erfundene Personen „vom Anbieter“, damit die Demo alle Herkünfte zeigt. */
 const DEMO_PEOPLE: Recipient[] = [
@@ -25,8 +26,7 @@ function matches(query: string, texts: (string | null)[]): boolean {
 export function demoSuggestions(
   query: string,
   limit: number,
-  own: string,
-  messages: readonly MessageSummary[],
+  { account: { email: own }, contacts, messages }: DemoAccount,
   details: Readonly<Record<string, MessageDetail>>,
   sent: readonly Recipient[],
 ): RecipientSuggestion[] {
@@ -44,7 +44,7 @@ export function demoSuggestions(
       found.set(key, { name: r.name, address, source, score });
     }
   };
-  for (const c of DEMO_CONTACTS) {
+  for (const c of contacts) {
     for (const e of c.emailAddresses) {
       add({ name: c.name ?? e.name, address: e.address }, "contact", 20);
     }

@@ -1,6 +1,6 @@
 import type { MailAction, MessageSummary } from "../features/mail/mail-api";
 import type { MailRule, RuleSuggestion } from "../features/rules/rules-api";
-import { DEMO_ACCOUNT, DEMO_FOLDERS } from "./demo-data";
+import type { DemoAccount } from "./demo-accounts";
 
 const INBOX = "inbox-id";
 
@@ -8,7 +8,7 @@ const INBOX = "inbox-id";
 const FILED = 3;
 const CLEARED = 5;
 
-interface Filing {
+export interface DemoFiling {
   address: string;
   name: string | null;
   folderId: string;
@@ -17,24 +17,23 @@ interface Filing {
 
 /**
  * Vorschläge für Regeln im Demo-Modus, angelehnt an `sync/rule_habits.rs`.
- * Zwei Rechnungen gelten schon als nach „Projekte“ verschoben; mit der dritten
- * erscheint der Vorschlag.
+ * Beim Konto der Arbeit gelten zwei Rechnungen schon als nach „Projekte“
+ * verschoben; mit der dritten erscheint der Vorschlag.
  */
 export class DemoRuleHabits {
-  private filings: Filing[] = Array.from({ length: 2 }, () => ({
-    address: "buchhaltung@example.org",
-    name: "Buchhaltung",
-    folderId: "projects-id",
-    unread: false,
-  }));
+  private filings: DemoFiling[];
   private readonly declined = new Set<string>();
+
+  constructor(private readonly data: DemoAccount) {
+    this.filings = [...data.filings];
+  }
 
   /** `messages` sind die Mails, wie sie vor der Aktion waren. */
   remember(messages: readonly MessageSummary[], action: MailAction): void {
     const target = destination(action);
     const senders = new Map(messages.map((m) => [m.fromAddress?.toLowerCase(), m]));
     for (const [address, message] of senders) {
-      if (!target || !address || address === DEMO_ACCOUNT.email) {
+      if (!target || !address || address === this.data.account.email) {
         continue;
       }
       if (target === INBOX && message.folderId !== INBOX) {
@@ -59,7 +58,7 @@ export class DemoRuleHabits {
       const { folderId, name } = own[0];
       const end = own.findIndex((f) => f.folderId !== folderId);
       const streak = end === -1 ? own : own.slice(0, end);
-      const role = DEMO_FOLDERS.find((f) => f.id === folderId)?.role ?? null;
+      const role = this.data.folders.find((f) => f.id === folderId)?.role ?? null;
       const habit =
         role === null
           ? streak.length >= FILED

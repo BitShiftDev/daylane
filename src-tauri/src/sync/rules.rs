@@ -33,9 +33,6 @@ const FORBIDDEN_ROLES: &[&str] = &["inbox", "drafts", "outbox"];
 /// Diese Ordner räumt keine Regel auf: Eigenes, Junk und schon Gelöschtes.
 const UNSORTED_ROLES: &[&str] = &["drafts", "outbox", "sentitems", "junkemail", "deleteditems"];
 
-/// Sperrt sofort zum Schreiben: Zwischen Lesen und Ändern kommt niemand dazwischen.
-const WRITE: &str = "BEGIN IMMEDIATE";
-
 /// Die Ordner des Kontos als Ziele für Regeln.
 pub async fn rule_targets(db: &Db, account_id: &str) -> sqlx::Result<Targets> {
     let entries = db::list_folder_entries(db, account_id).await?;
@@ -332,7 +329,7 @@ pub async fn run_rules<P: Provider>(
         {
             continue;
         }
-        let mut tx = db.begin_with(WRITE).await?;
+        let mut tx = db::begin_write(db).await?;
         db::unmark_for_rules(&mut tx, account_id, &id).await?;
         if let Some(message) = db::find_message(&mut tx, account_id, &id)
             .await?
@@ -391,7 +388,7 @@ async fn run_waiting<P: Provider>(
             if !sorter.decidable(texts, &message, moment).await? {
                 continue;
             }
-            let mut tx = db.begin_with(WRITE).await?;
+            let mut tx = db::begin_write(db).await?;
             if let Some(message) = db::find_message(&mut tx, account_id, &id)
                 .await?
                 .filter(in_inbox)
@@ -488,7 +485,7 @@ pub async fn sort_existing(
     now: i64,
     mut next_id: impl FnMut() -> String,
 ) -> sqlx::Result<usize> {
-    let mut tx = db.begin_with(WRITE).await?;
+    let mut tx = db::begin_write(db).await?;
     let planned = db::planned_messages(&mut *tx, &sorter.account_id).await?;
     let mut sorted = 0;
     for id in message_ids.iter().filter(|&id| !planned.contains(id)) {
@@ -516,7 +513,7 @@ pub async fn undo(
     entries: &[i64],
     mut next_id: impl FnMut() -> String,
 ) -> sqlx::Result<usize> {
-    let mut tx = db.begin_with(WRITE).await?;
+    let mut tx = db::begin_write(db).await?;
     let mut undone = 0;
     for &id in entries {
         let Some(undo) = db::take_rule_undo(&mut tx, account_id, id).await? else {

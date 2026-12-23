@@ -1,6 +1,7 @@
-import { Service, computed, inject, linkedSignal, resource, signal } from "@angular/core";
+import { Service, computed, inject, linkedSignal, resource } from "@angular/core";
 
-import { CommandError, toCommandError } from "../../shared/command-error";
+import { toCommandError } from "../../shared/command-error";
+import { AccountErrors } from "../account/per-account";
 import { SessionStore } from "../account/session-store";
 import { resourceError } from "../mail/mail-store";
 import { MailRule, RuleDefinition, RuleToLoad, RulesApi } from "./rules-api";
@@ -17,16 +18,22 @@ export class RulesStore {
   });
 
   /** `null`, bis die Regeln gelesen sind. Umsortieren und Pausieren zeigen sich hier sofort. */
-  private readonly list = linkedSignal<MailRule[] | null, MailRule[] | null>({
-    source: () => (this.stored.hasValue() ? this.stored.value() : null),
-    computation: (rules, previous) =>
-      rules ?? (this.session.account() ? (previous?.value ?? null) : null),
+  private readonly list = linkedSignal<
+    { accountId: string | undefined; rules: MailRule[] | null },
+    MailRule[] | null
+  >({
+    source: () => ({
+      accountId: this.session.account()?.id,
+      rules: this.stored.hasValue() ? this.stored.value() : null,
+    }),
+    computation: ({ accountId, rules }, previous) =>
+      rules ?? (previous && previous.source.accountId === accountId ? previous.value : null),
   });
   readonly rules = this.list.asReadonly();
 
-  private readonly actionError = signal<CommandError | null>(null);
+  private readonly errors = new AccountErrors();
   /** Warum das Lesen oder die letzte Änderung fehlschlug. */
-  readonly error = computed(() => this.actionError() ?? resourceError(this.stored.error()));
+  readonly error = computed(() => this.errors.shown() ?? resourceError(this.stored.error()));
 
   /** Änderungen hintereinander, damit keine ältere eine neuere überholt. */
   private queue: Promise<void> = Promise.resolve();
@@ -95,7 +102,7 @@ export class RulesStore {
   }
 
   dismissError(): void {
-    this.actionError.set(null);
+    this.errors.setShown();
   }
 
   /** Zeigt die Änderung sofort; schlägt sie fehl, gilt wieder der gespeicherte Stand. */
@@ -107,13 +114,13 @@ export class RulesStore {
     if (!accountId) {
       return this.queue;
     }
-    this.actionError.set(null);
+    this.errors.set(accountId, null);
     this.list.update((rules) => rules && show(rules));
     this.queue = this.queue.then(async () => {
       try {
         await send(accountId);
       } catch (error) {
-        this.actionError.set(toCommandError(error));
+        this.errors.set(accountId, toCommandError(error));
         await this.reload(accountId);
       }
     });
@@ -127,7 +134,7 @@ export class RulesStore {
         this.list.set(rules);
       }
     } catch (error) {
-      this.actionError.set(toCommandError(error));
+      this.errors.set(accountId, toCommandError(error));
     }
   }
 }

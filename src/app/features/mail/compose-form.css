@@ -93,8 +93,16 @@ header button {
   gap: 0.4rem 0.75rem;
 }
 
-.fields label {
+.fields label,
+.from-label {
   color: var(--muted);
+}
+
+.from {
+  overflow: hidden;
+  padding: 0.4rem 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .field {
@@ -107,7 +115,8 @@ header button {
   flex: 1;
 }
 
-input {
+input,
+select {
   font: inherit;
   min-width: 0;
   padding: 0.4rem 0.6rem;
@@ -117,9 +126,15 @@ input {
   color: inherit;
 }
 
-input:focus-visible {
+input:focus-visible,
+select:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -1px;
+}
+
+select {
+  justify-self: start;
+  max-width: 100%;
 }
 
 input[aria-invalid="true"] {

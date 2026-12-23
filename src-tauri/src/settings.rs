@@ -11,6 +11,7 @@
 //! unsinnige Werte rückt `normalize` zurecht. Ist die Datei gar nicht lesbar,
 //! wird sie als `settings.json.bak` beiseitegelegt und mit Vorgaben begonnen.
 
+use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -98,6 +99,8 @@ pub struct GeneralSettings {
     pub layout: Layout,
     /// Die Einführung in „Angekommen“ ist weggeklickt.
     pub intro_seen: bool,
+    /// Zuletzt gezeigtes Konto (ID beim Anbieter); mit ihm beginnt der nächste Start.
+    pub last_account: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,7 +114,11 @@ pub struct MailSettings {
     pub suggest_rules: bool,
     /// So lange wartet eine Mail nach „Senden“, damit man sie zurückholen kann; 0 sendet sofort.
     pub send_delay_secs: u32,
-    /// Signatur als HTML aus dem Editor; leer, wenn es keine gibt.
+    /// Signaturen als HTML aus dem Editor, je Konto (ID beim Anbieter). Wer
+    /// keine hat, steht nicht darin.
+    pub signatures: BTreeMap<String, String>,
+    /// Bis Version 1.0 die Signatur des einzigen Kontos. Die Oberfläche gibt
+    /// sie dem ersten Konto und leert sie dann.
     pub signature: String,
     /// Die Signatur steht auch unter Antworten und Weiterleitungen.
     pub signature_on_replies: bool,
@@ -130,6 +137,7 @@ impl Default for MailSettings {
             mark_read_on_open: true,
             suggest_rules: true,
             send_delay_secs: DEFAULT_SEND_DELAY_SECS,
+            signatures: BTreeMap::new(),
             signature: String::new(),
             signature_on_replies: true,
             auto_reply_accounts: Vec::new(),
@@ -246,6 +254,11 @@ impl Settings {
         auto_reply.retain(|id| !id.is_empty());
         auto_reply.sort();
         auto_reply.dedup();
+
+        self.mail
+            .signatures
+            .retain(|id, html| !id.is_empty() && !html.is_empty());
+        self.general.last_account.take_if(|id| id.is_empty());
 
         let calendar = &mut self.calendar;
         if calendar.first_day > 6 {

@@ -38,7 +38,7 @@
       <button
         type="button"
         class="quiet"
-        (click)="session.signOut()"
+        (click)="session.signOut(account.id)"
         [disabled]="session.busy() !== 'idle'"
       >
         <dl-icon name="sign-out" [size]="18" label="Abmelden" />

@@ -6,9 +6,10 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions};
-use sqlx::{Row, SqliteConnection};
+use sqlx::{Row, Sqlite, SqliteConnection, Transaction};
 
 use crate::auth::Registration;
 use crate::model::{Account, BodyType, MailFolder, Message, MessageBody, Recipient};
@@ -37,6 +38,17 @@ pub use rule_log::*;
 pub use rules::*;
 
 pub type Db = SqlitePool;
+
+/// So lange wartet ein Zugriff, bis ein anderer fertig geschrieben hat. Das
+/// Aufräumen nach dem Abmelden schreibt die ganze Datei neu; so lange müssen
+/// die Abgleiche der anderen Konten aushalten.
+const BUSY_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Beginnt eine Transaktion, die schreibt. Sie sperrt sofort: Finge sie lesend
+/// an und schriebe inzwischen ein anderes Konto, scheiterte sie, ohne zu warten.
+pub async fn begin_write(db: &Db) -> sqlx::Result<Transaction<'static, Sqlite>> {
+    db.begin_with("BEGIN IMMEDIATE").await
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum DbError {
@@ -86,9 +98,12 @@ async fn open_encrypted(path: &Path, key: &DbKey) -> Result<Db, DbError> {
         .pragma("key", key.pragma_value())
         .create_if_missing(true)
         .journal_mode(SqliteJournalMode::Wal)
+        .busy_timeout(BUSY_TIMEOUT)
         .foreign_keys(true);
     let pool = SqlitePoolOptions::new()
-        .max_connections(4)
+        // Genug, damit mehrere Konten zugleich abgleichen und die Oberfläche liest.
+        .max_connections(8)
+        .acquire_timeout(BUSY_TIMEOUT)
         .connect_with(options)
         .await?;
     sqlx::migrate!("./migrations").run(&pool).await?;
@@ -158,9 +173,10 @@ pub async fn set_registration(
     account_id: &str,
     registration: &Registration,
 ) -> sqlx::Result<()> {
-    sqlx::query("UPDATE account SET client_id = ?, tenant = ? WHERE id = ?")
+    sqlx::query("UPDATE account SET client_id = ?, tenant = ?, own_registration = ? WHERE id = ?")
         .bind(&registration.client_id)
         .bind(&registration.tenant)
+        .bind(registration.own)
         .bind(account_id)
         .execute(db)
         .await?;
@@ -170,7 +186,7 @@ pub async fn set_registration(
 /// Alle Konten in der Reihenfolge, in der sie dazukamen.
 pub async fn list_accounts(db: &Db) -> sqlx::Result<Vec<StoredAccount>> {
     let rows = sqlx::query(
-        "SELECT id, email, display_name, client_id, tenant FROM account
+        "SELECT id, email, display_name, client_id, tenant, own_registration FROM account
          ORDER BY signed_in_at IS NOT NULL, signed_in_at, rowid",
     )
     .fetch_all(db)
@@ -179,6 +195,7 @@ pub async fn list_accounts(db: &Db) -> sqlx::Result<Vec<StoredAccount>> {
         .map(|r| {
             let client_id: Option<String> = r.try_get("client_id")?;
             let tenant: Option<String> = r.try_get("tenant")?;
+            let own: bool = r.try_get("own_registration")?;
             Ok(StoredAccount {
                 account: Account {
                     id: r.try_get("id")?,
@@ -187,7 +204,11 @@ pub async fn list_accounts(db: &Db) -> sqlx::Result<Vec<StoredAccount>> {
                 },
                 registration: client_id
                     .zip(tenant)
-                    .map(|(client_id, tenant)| Registration { client_id, tenant }),
+                    .map(|(client_id, tenant)| Registration {
+                        client_id,
+                        tenant,
+                        own,
+                    }),
             })
         })
         .collect()
@@ -217,7 +238,9 @@ pub async fn own_address(db: &Db, account_id: &str) -> sqlx::Result<String> {
 }
 
 /// Entfernt ein Konto samt aller Daten (über `ON DELETE CASCADE`) und
-/// überschreibt die frei gewordenen Seiten, damit nichts in der Datei zurückbleibt.
+/// überschreibt die frei gewordenen Seiten, damit nichts in der Datei
+/// zurückbleibt. Andere Konten lesen dabei weiter; was sie schreiben wollen,
+/// wartet, bis die Datei neu geschrieben ist (`BUSY_TIMEOUT`).
 pub async fn remove_account(db: &Db, id: &str) -> sqlx::Result<()> {
     sqlx::query("DELETE FROM account WHERE id = ?")
         .bind(id)
@@ -375,7 +398,7 @@ pub async fn set_well_known_folder(
     name: &str,
     folder_id: &str,
 ) -> sqlx::Result<bool> {
-    let mut tx = db.begin().await?;
+    let mut tx = begin_write(db).await?;
     sqlx::query(
         "UPDATE mail_folder SET well_known_name = NULL
          WHERE account_id = ? AND well_known_name = ? AND id <> ?",
@@ -1142,7 +1165,7 @@ pub async fn backfill_search_text(db: &Db) -> sqlx::Result<usize> {
         if rows.is_empty() {
             return Ok(done);
         }
-        let mut tx = db.begin().await?;
+        let mut tx = begin_write(db).await?;
         for r in &rows {
             let content_type: String = r.try_get("content_type")?;
             let body = MessageBody {
@@ -1253,7 +1276,7 @@ pub async fn person_messages(
 /// ausstehende eigene Änderungen bleiben (siehe `upsert_synced_message`).
 /// Kennt die Suche eine neue Mail vor dem Abgleich, warten die Regeln auch auf sie.
 pub async fn upsert_messages(db: &Db, account_id: &str, messages: &[Message]) -> sqlx::Result<()> {
-    let mut tx = db.begin().await?;
+    let mut tx = begin_write(db).await?;
     for message in messages {
         let known = message_exists(&mut tx, account_id, &message.id).await?;
         upsert_synced_message(&mut tx, account_id, message).await?;
@@ -1766,6 +1789,7 @@ mod tests {
         let registration = Registration {
             client_id: "11111111-2222-3333-4444-555555555555".into(),
             tenant: "example.org".into(),
+            own: true,
         };
         set_registration(&db, "b", &registration).await.unwrap();
 

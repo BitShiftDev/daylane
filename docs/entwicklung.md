@@ -29,7 +29,8 @@ npm run start:demo
 
 Dann <http://localhost:1420> im Browser öffnen. Ordner, Mails und
 Konversationen sind erfunden; nach einem Neuladen ist alles wieder im
-Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
+Ausgangszustand. Angemeldet sind zwei Konten, Arbeit und privat; „Konto
+hinzufügen“ bringt ein drittes. Schreiben, Antworten und Weiterleiten funktionieren:
 
 - Gesendete Mails warten die Bedenkzeit ab (so lange geht „Rückgängig“) und
   landen etwa zwei Sekunden danach in „Gesendete Elemente“ bzw. in ihrer Konversation.
@@ -114,6 +115,9 @@ Weitere Zustände über den Parameter `demo`:
 | Adresse | Zeigt |
 | --- | --- |
 | `http://localhost:1420/?demo=abgemeldet` | Anmeldeseite |
+| `http://localhost:1420/?demo=ein-konto` | Nur ein Konto, ohne Umschalter; „Konto hinzufügen“ bringt weitere |
+| `http://localhost:1420/?demo=abgelaufen` | Die Anmeldung des privaten Kontos läuft gleich nach dem Start ab |
+| `http://localhost:1420/?demo=freigabe` | Anmeldeseite; Anmelden scheitert an der fehlenden Freigabe durch die IT, mit eigener App-Registrierung klappt es |
 | `http://localhost:1420/?demo=ohne-client-id` | Hinweis auf die fehlende Client-ID |
 | `http://localhost:1420/?demo=alte-datenbank` | Anmeldeseite mit dem Hinweis auf eine beiseitegelegte Datenbank |
 | `http://localhost:1420/?demo=voller-tag` | Überladener heutiger Tag: viele gleichzeitige, sehr kurze, frühe, späte und über Mitternacht laufende Termine |
@@ -122,7 +126,8 @@ Weitere Zustände über den Parameter `demo`:
 Der Demo-Modus steckt nur in diesem Build (`demo` in `angular.json` ersetzt
 `src/app/demo/demo-mode.ts` durch `demo-mode.enabled.ts`); `npm run tauri dev`
 und Release-Builds enthalten ihn nicht. Die Beispieldaten liegen in
-`src/app/demo/demo-data.ts`. Was der echte Rust-Kern tut (Sync, Outbox,
+`src/app/demo/demo-data.ts` und `demo-private-data.ts`; `demo-accounts.ts` setzt
+daraus die Konten zusammen. Was der echte Rust-Kern tut (Sync, Outbox,
 Graph), prüft die Demo nicht, dafür gibt es die Tests (siehe „Tests“).
 
 ## Tests

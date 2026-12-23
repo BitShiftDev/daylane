@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from "@angular/common";
 import {
   Component,
   DOCUMENT,
@@ -7,21 +8,18 @@ import {
   computed,
   inject,
   linkedSignal,
-  signal,
   viewChild,
 } from "@angular/core";
 
 import { describeError } from "../../shared/command-error";
 import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
-import { StepFocus } from "../../shared/step-focus";
+import { AccountList } from "../account/account-list";
 import { SessionStore } from "../account/session-store";
 import { AutoReplySection } from "../auto-reply/auto-reply-section";
 import { describeReminder } from "../calendar/calendar-format";
 import { REMINDER_OPTIONS, reminderValue } from "../calendar/event-form-model";
-import { RuleBackup } from "../rules/rule-backup";
 import { RulesSection } from "../rules/rules-section";
-import { RulesStore } from "../rules/rules-store";
 import { WorkspaceStore } from "../workspace/workspace-store";
 import { LayoutChoice } from "./layout-choice";
 import { Layout, Settings, SettingsApi, StartArea, Theme } from "./settings-api";
@@ -35,7 +33,7 @@ interface Option<T> {
 
 /** Abschnitte in der Reihenfolge der Leiste; zu sehen ist immer nur einer. */
 const SECTIONS = [
-  { id: "settings-account", label: "Konto" },
+  { id: "settings-account", label: "Konten" },
   { id: "settings-general", label: "Allgemein" },
   { id: "settings-mail", label: "Mail" },
   { id: "settings-absence", label: "Abwesenheit" },
@@ -101,20 +99,27 @@ function withCurrent<T>(options: Option<T>[], current: T, label: (value: T) => s
 }
 
 /**
- * Einstellungen: Konto, Allgemein, Mail, Abwesenheit, Regeln, Kalender, Benachrichtigungen
+ * Einstellungen: Konten, Allgemein, Mail, Abwesenheit, Regeln, Kalender, Benachrichtigungen
  * und Abruf im Hintergrund, je Abschnitt eine Ansicht. Jede Änderung wirkt sofort und wird gespeichert;
  * einen Knopf zum Speichern haben nur der Editor für Regeln und die Abwesenheitsnotiz.
  */
 @Component({
   selector: "app-settings-page",
-  imports: [AutoReplySection, Icon, LayoutChoice, RuleBackup, RulesSection, SignatureEditor, StepFocus],
+  imports: [
+    AccountList,
+    AutoReplySection,
+    Icon,
+    LayoutChoice,
+    NgTemplateOutlet,
+    RulesSection,
+    SignatureEditor,
+  ],
   templateUrl: "./settings-page.html",
   styleUrl: "./settings-page.css",
 })
 export class SettingsPage {
   protected readonly store = inject(SettingsStore);
   protected readonly session = inject(SessionStore);
-  protected readonly rules = inject(RulesStore);
   private readonly api = inject(SettingsApi);
   private readonly workspace = inject(WorkspaceStore);
   private readonly document = inject(DOCUMENT);
@@ -154,8 +159,15 @@ export class SettingsPage {
     return options;
   });
 
-  /** Rückfrage vor dem Abmelden, weil es die lokalen Daten löscht. */
-  protected readonly confirmingSignOut = signal(false);
+  /** Wem Signatur, Notiz und Regeln gehören; `null` bei nur einem Konto. */
+  protected readonly shownAddress = computed(() => {
+    const account = this.session.account();
+    return account && this.session.distinguishingName(account.id);
+  });
+  protected readonly from = computed(() => {
+    const address = this.shownAddress();
+    return address ? ` von ${address}` : "";
+  });
 
   protected readonly reminderValue = reminderValue;
 
@@ -183,7 +195,8 @@ export class SettingsPage {
   }
 
   protected open(id: SectionId): void {
-    this.current.set(id);
+    // Merkt es sich auch, damit ein Kontowechsel hier bleibt.
+    this.workspace.openSettings(id);
     // Vorher ist der Abschnitt noch ausgeblendet und nimmt keinen Fokus an.
     afterNextRender(
       () => {
@@ -257,10 +270,5 @@ export class SettingsPage {
 
   protected quit(): void {
     void this.api.quit();
-  }
-
-  protected async signOut(): Promise<void> {
-    this.confirmingSignOut.set(false);
-    await this.session.signOut();
   }
 }

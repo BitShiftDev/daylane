@@ -1,5 +1,5 @@
 //! Einstellungen für die Oberfläche: lesen und speichern (`settings.json`),
-//! dazu, was die Seite „Einstellungen“ unter „Konto“ über die Einrichtung zeigt.
+//! dazu, was die Seite „Einstellungen“ unter „Konten“ über die Einrichtung zeigt.
 
 use serde::Serialize;
 use tauri::State;

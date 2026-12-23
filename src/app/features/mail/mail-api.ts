@@ -362,6 +362,11 @@ export class MailApi {
     return invoke("recall_outbox_item", { accountId, id });
   }
 
+  /** Verschickt einen Entwurf von einem anderen Konto; er zieht samt Anhängen dorthin um. */
+  changeDraftSender(accountId: string, id: string, senderId: string): Promise<void> {
+    return invoke("change_draft_sender", { accountId, id, senderId });
+  }
+
   /** Nimmt eine Mail aus der Outbox und löscht ihren Entwurf beim Anbieter. */
   discardOutboxItem(accountId: string, id: string): Promise<void> {
     return invoke("discard_outbox_item", { accountId, id });
