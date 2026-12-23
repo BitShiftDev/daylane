@@ -1,8 +1,7 @@
 /**
  * Prüft, dass die Oberfläche ihre Farben nur über die Farbrollen aus
  * `src/colors.css` bezieht: keine festen Farben im übrigen Code und kein
- * Verweis auf eine Variable, die es nicht gibt. Dunkel angezeigte Mails, die
- * keine Variablen erreichen, müssen dieselben Werte nennen wie die Rollen.
+ * Verweis auf eine Variable, die es nicht gibt.
  *
  * Aufruf: `npm run check:colors`
  */
@@ -20,7 +19,7 @@ const FIXED = new Map([
   ["src/app/features/account/welcome.html", "Logo von Microsoft"],
   ["src/app/features/calendar/calendar-format.ts", "Kalenderfarben aus Outlook"],
   ["src/app/features/mail/mail-print.ts", "Druck, immer dunkel auf weiß"],
-  ["src/app/features/mail/mail-html.ts", "eigenes Dokument im iframe, Variablen der App erreichen es nicht"],
+  ["src/app/features/mail/mail-html.ts", "Mails mit eigenen Farben, schwarz auf weiß"],
   ["src/app/features/mail/mail-body.css", "Grund wie im Mail-Dokument"],
 ]);
 
@@ -71,21 +70,6 @@ for (const { path, text } of files) {
       }
     }
   });
-}
-
-const textOf = (path) => files.find((file) => file.path === path).text;
-const MAIL = "src/app/features/mail/mail-html.ts";
-const mailDark = /DARK_STYLE = `([^`]*)`/.exec(textOf(MAIL))?.[1] ?? "";
-for (const [role, rule] of [
-  ["--bg", /html \{[^}]*background: (#\w+)/],
-  ["--text", /html \{[^}]*(?<!-)color: (#\w+)/],
-  ["--accent", /\ba \{[^}]*(?<!-)color: (#\w+)/],
-]) {
-  const expected = new RegExp(`^\\s*${role}: light-dark\\([^,]+, (#\\w+)\\);`, "m").exec(textOf(ROLES))?.[1];
-  const actual = rule.exec(mailDark)?.[1];
-  if (!expected || actual !== expected) {
-    problems.push(`${MAIL}: dunkle Mails nutzen ${actual}, ${role} ist dunkel ${expected}`);
-  }
 }
 
 if (problems.length > 0) {

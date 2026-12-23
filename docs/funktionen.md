@@ -686,6 +686,7 @@ damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
 | --- | --- |
 | Konten | [Angemeldete Konten](#mehrere-konten), jedes einzeln abmelden (mit Rückfrage) oder erneut anmelden, weitere hinzufügen, auch mit eigener App-Registrierung; [geteilte Postfächer](#geteilte-postfächer) hinzufügen, entfernen und einstellen, was Daylane darin von selbst tut; eingeklappt unter „Technische Angaben“: Client-ID, Tenant, Vorschläge vom Anbieter und die Pfade der beiden Dateien |
 | Allgemein | Oberfläche (Zeitspur oder klassisch), Design (wie im System, hell, dunkel), Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte) |
+| Farben | [Eigene Farben](#eigene-farben) je Farbrolle, getrennt für hell und dunkel |
 | Mail | Nach Konversationen gruppieren, ungelesene Mails beim Öffnen als gelesen markieren (geteilte Postfächer haben dafür einen eigenen Schalter), Bedenkzeit nach „Senden“, Signatur des gezeigten Kontos |
 | Abwesenheit | [Abwesenheitsnotiz](#abwesenheitsnotiz); liegt bei Microsoft, nicht in `settings.json` |
 | Regeln | [Mail-Regeln](#mail-regeln) anlegen, ordnen, pausieren und löschen, Verlauf, vorhandene Mails aufräumen, sichern und laden; liegen in der Datenbank, nicht in `settings.json`. Dazu, ob Daylane Regeln vorschlägt |
@@ -710,6 +711,29 @@ Einführung weggeklickt ist, welche Konten der Abwesenheitsnotiz zugestimmt habe
   ausgeblendete Kalender), speichert es und löscht die alten Schlüssel.
 - Ein geänderter Abrufabstand gilt sofort: Die Wartezeit beginnt mit dem
   neuen Abstand von vorn.
+
+### Eigene Farben
+
+Unter „Farben“ bekommt jede Farbrolle ein Feld mit Farbwähler und Hex-Eingabe
+(`#35245c`, auch ohne `#` oder kurz als `#abc`). Beide Oberflächen nutzen
+dieselben Farben. Zuerst stehen die Hauptfarben da, der Rest unter
+„Weitere Farben“.
+
+- Hell und dunkel sind getrennt. Ein kleines Beispiel zeigt auch die Farben des
+  Designs, das gerade nicht zu sehen ist.
+- Der Farbwähler wirkt schon beim Ausprobieren, gespeichert wird die fertige Wahl.
+- Jede Farbe lässt sich einzeln auf die Vorgabe zurücksetzen, ein Design auch im
+  Ganzen, mit „Rückgängig“.
+- Hat eine Schrift weniger als 4,5 : 1 Kontrast zu ihrer Fläche, warnt Daylane und
+  bietet die Vorgabe für das Paar an. Die Warnung selbst steht immer in den
+  Vorgaben, damit sie lesbar bleibt.
+- Neue Rollen lassen sich nicht anlegen. Fest bleiben Kalenderfarben aus Outlook,
+  der Himmel der Zeitspur, die Markenfläche der Anmeldeseite, Mails mit eigenen
+  Farben und der Druck.
+
+In `settings.json` stehen nur Abweichungen, etwa
+`"colors": {"light": {"accent": "#0a6b52"}, "dark": {}}`. Der Kern verwirft
+alles, was nicht `#rrggbb` ist.
 - Client-ID, Tenant und `people` bleiben in `config.json` (siehe
   [betrieb.md](betrieb.md#konfiguration)); die Seite zeigt sie nur an.
 
@@ -974,10 +998,10 @@ Mail-HTML ist fremder Inhalt und wird dreifach abgesichert:
 Links öffnet das Kommando `open_link` im Systembrowser, aber nur für `http`,
 `https` und `mailto`.
 
-Im dunklen Design erscheinen Mails ohne eigene Farben dunkel, reiner Text
-immer. Setzt eine Mail selbst Text- oder Hintergrundfarben (im `style`, in
+Mails ohne eigene Farben erscheinen in den Farben der App, im dunklen Design
+also dunkel, reiner Text immer. Setzt eine Mail selbst Text- oder Hintergrundfarben (im `style`, in
 einem Stylesheet, über `bgcolor`, `<font color>` oder Attribute am `<body>`),
-bleibt sie hell, denn ihre Farben wären auf dunklem Grund oft unlesbar. Mit
+steht sie auf Weiß, denn ihre Farben wären auf anderem Grund oft unlesbar. Mit
 dem Knopf oben rechts im Mailtext („Mailtext hell anzeigen“) lässt sich eine
 dunkel gezeigte Mail hell anzeigen, etwa wenn ein Logo verschwindet; die
 nächste Mail beginnt wieder dunkel.

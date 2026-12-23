@@ -10,6 +10,9 @@ export type Layout = "lane" | "classic";
 /** Ansichten, Namen wie in FullCalendar. */
 export type CalendarView = "timeGridDay" | "timeGridWeek" | "dayGridMonth";
 
+/** Eigene Farben (`#rrggbb`) je Farbrolle ohne `--`; ohne Eintrag gilt die Vorgabe aus `colors.css`. */
+export type CustomColors = Readonly<Record<string, string>>;
+
 export interface Settings {
   general: {
     startArea: StartArea;
@@ -49,6 +52,11 @@ export interface Settings {
     /** Minuten vor Beginn; `null` ohne Erinnerung. */
     defaultReminder: number | null;
     defaultAllDayReminder: number | null;
+  };
+  /** Eigene Farben, getrennt für das helle und das dunkle Design. */
+  colors: {
+    light: CustomColors;
+    dark: CustomColors;
   };
   /** Spalten der klassischen Oberfläche, Breiten in Pixeln. */
   classic: {
@@ -113,6 +121,10 @@ export const DEFAULT_SETTINGS: Settings = {
     dayStartMinutes: 7 * 60 + 30,
     defaultReminder: 15,
     defaultAllDayReminder: 24 * 60,
+  },
+  colors: {
+    light: {},
+    dark: {},
   },
   classic: { sideHidden: false, sideWidth: 216, listWidth: 360 },
   notifications: { newMail: true, reminders: true },

@@ -1,0 +1,95 @@
+<div class="bar">
+  <fieldset>
+    <legend class="visually-hidden">Farben bearbeiten für</legend>
+    @for (option of schemes; track option.value) {
+      <label>
+        <input
+          class="visually-hidden"
+          type="radio"
+          name="settings-color-scheme"
+          [value]="option.value"
+          [checked]="option.value === scheme()"
+          (change)="scheme.set(option.value)"
+        />
+        <dl-icon [name]="option.icon" [size]="16" />
+        {{ option.label }}
+      </label>
+    }
+  </fieldset>
+  @if (backup()) {
+    <button type="button" (click)="restore()">Rückgängig</button>
+  } @else {
+    <button type="button" [attr.aria-disabled]="!anyChanged()" (click)="resetAll()">
+      {{ scheme() === "dark" ? "Dunkle" : "Helle" }} Farben zurücksetzen
+    </button>
+  }
+</div>
+<p class="hint">
+  Eigene Farben gelten in der Zeitspur und in der klassischen Oberfläche.
+  @if (scheme() === "dark" && !appearance.dark()) {
+    Daylane ist gerade hell; diese Farben siehst du jetzt nur im Beispiel.
+  } @else if (scheme() === "light" && appearance.dark()) {
+    Daylane ist gerade dunkel; diese Farben siehst du jetzt nur im Beispiel.
+  }
+</p>
+
+<div class="sample" aria-hidden="true" [style.color-scheme]="scheme()">
+  <div class="side"><b>Posteingang</b><span>Entwürfe</span></div>
+  <div class="sheet">
+    <p class="line"><strong>Anna Berger</strong><span class="muted">9:41</span></p>
+    <p>Der Entwurf ist fertig, siehe <span class="link">Projektplan</span>.</p>
+    <p class="line"><span class="button">Antworten</span><span class="button plain">Archivieren</span></p>
+  </div>
+</div>
+
+<h3 id="settings-main-colors-title">Hauptfarben</h3>
+<div class="card" role="group" aria-labelledby="settings-main-colors-title">
+  <ng-container [ngTemplateOutlet]="fields" [ngTemplateOutletContext]="{ $implicit: mainRoles }" />
+</div>
+
+<div class="card">
+  <details>
+    <summary>
+      <dl-icon name="chevron-right" [size]="16" />
+      Weitere Farben
+    </summary>
+    @for (group of moreRoles; track group.label) {
+      <div role="group" [attr.aria-label]="group.label">
+        <h4 aria-hidden="true">{{ group.label }}</h4>
+        <ng-container [ngTemplateOutlet]="fields" [ngTemplateOutletContext]="{ $implicit: group.roles }" />
+      </div>
+    }
+  </details>
+</div>
+
+<!-- Unten angeheftet: So rückt kein Feld weg, das jemand gerade anklickt. -->
+<div class="status" role="status">
+  @if (problems().length > 0) {
+    <!-- In den Vorgaben, damit der Weg zurück auch bei unlesbaren Farben zu sehen ist. -->
+    <div class="warning" [style]="defaults">
+      <p>Schlecht lesbar (gut ist ein Kontrast ab 4,5 : 1):</p>
+      <ul>
+        @for (problem of problems(); track problem.text) {
+          <li>
+            <span>{{ problem.message }}</span>
+            <button type="button" [attr.aria-label]="'Vorgabe für ' + problem.names" (click)="resetProblem(problem)">
+              Vorgabe
+            </button>
+          </li>
+        }
+      </ul>
+    </div>
+  }
+</div>
+
+<ng-template #fields let-roles>
+  @for (role of roles; track role.id) {
+    <app-color-field
+      [role]="role"
+      [color]="colorOf(role.id)"
+      [changed]="isChanged(role.id)"
+      (tried)="colors.try(scheme(), role.id, $event)"
+      (picked)="pick(role.id, $event)"
+    />
+  }
+</ng-template>

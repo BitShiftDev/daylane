@@ -145,7 +145,10 @@ describe("mailDocument", () => {
   });
 });
 
-describe("eigene Farben und dunkles Design", () => {
+describe("eigene Farben und Farben der App", () => {
+  const LIGHT = { dark: false, bg: "#fffaf0", text: "#112233", accent: "#0a7b5c" };
+  const DARK = { dark: true, bg: "#101418", text: "#eef2f5", accent: "#7fe0c0" };
+
   it.each([
     ["Textfarbe im style", '<p style="color: #333">Text</p>'],
     ["Hintergrund im style", '<table><tr><td style="background-color:#fff">x</td></tr></table>'],
@@ -167,22 +170,31 @@ describe("eigene Farben und dunkles Design", () => {
     expect(sanitizeMailHtml(html, false).ownColors).toBe(false);
   });
 
-  it("wird dunkel nur auf Wunsch und nur ohne eigene Farben", () => {
+  it("nimmt die Farben der App nur auf Wunsch und nur ohne eigene Farben", () => {
     const plain = { contentType: "html", content: "<p>Hallo</p>" } as const;
     const colored = { contentType: "html", content: '<p style="color: red">Hallo</p>' } as const;
     const text = { contentType: "text", content: "Hallo" } as const;
 
-    expect(mailDocument(plain, false).dark).toBe(false);
-    expect(mailDocument(plain, false, true).dark).toBe(true);
-    expect(mailDocument(text, false, true).dark).toBe(true);
-    expect(mailDocument(colored, false, true)).toMatchObject({ dark: false, ownColors: true });
+    expect(mailDocument(plain, false)).toMatchObject({ dark: false, themed: false });
+    expect(mailDocument(plain, false, LIGHT)).toMatchObject({ dark: false, themed: true });
+    expect(mailDocument(plain, false, DARK).dark).toBe(true);
+    expect(mailDocument(text, false, DARK).dark).toBe(true);
+    expect(mailDocument(colored, false, DARK)).toMatchObject({ dark: false, themed: false, ownColors: true });
+  });
+
+  it("nennt Grund, Schrift und Links mit ihren Werten, Variablen gelten im iframe nicht", () => {
+    const { html } = mailDocument({ contentType: "text", content: "Hallo" }, false, LIGHT);
+
+    expect(html).toContain("background: #fffaf0; color: #112233");
+    expect(html).toContain("a { color: #0a7b5c; }");
+    expect(html).not.toContain("var(--");
   });
 
   it("setzt das Farbschema im Dokument", () => {
     const body = { contentType: "text", content: "Hallo" } as const;
 
     expect(mailDocument(body, false).html).toContain("color-scheme: light");
-    expect(mailDocument(body, false, true).html).toContain("color-scheme: dark");
+    expect(mailDocument(body, false, DARK).html).toContain("color-scheme: dark");
   });
 });
 

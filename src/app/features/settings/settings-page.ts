@@ -22,6 +22,7 @@ import { describeReminder } from "../calendar/calendar-format";
 import { REMINDER_OPTIONS, reminderValue } from "../calendar/event-form-model";
 import { RulesSection } from "../rules/rules-section";
 import { WorkspaceStore } from "../workspace/workspace-store";
+import { ColorSettings } from "./color-settings";
 import { LayoutChoice } from "./layout-choice";
 import { Layout, Settings, SettingsApi, StartArea, Theme } from "./settings-api";
 import { SettingsStore } from "./settings-store";
@@ -36,6 +37,7 @@ interface Option<T> {
 const SECTIONS = [
   { id: "settings-account", label: "Konten" },
   { id: "settings-general", label: "Allgemein" },
+  { id: "settings-colors", label: "Farben" },
   { id: "settings-mail", label: "Mail" },
   { id: "settings-absence", label: "Abwesenheit" },
   { id: "settings-rules", label: "Regeln" },
@@ -100,7 +102,7 @@ function withCurrent<T>(options: Option<T>[], current: T, label: (value: T) => s
 }
 
 /**
- * Einstellungen: Konten, Allgemein, Mail, Abwesenheit, Regeln, Kalender, Benachrichtigungen
+ * Einstellungen: Konten, Allgemein, Farben, Mail, Abwesenheit, Regeln, Kalender, Benachrichtigungen
  * und Abruf im Hintergrund, je Abschnitt eine Ansicht. Jede Änderung wirkt sofort und wird gespeichert;
  * einen Knopf zum Speichern haben nur der Editor für Regeln und die Abwesenheitsnotiz.
  */
@@ -109,6 +111,7 @@ function withCurrent<T>(options: Option<T>[], current: T, label: (value: T) => s
   imports: [
     AccountList,
     AutoReplySection,
+    ColorSettings,
     Icon,
     LayoutChoice,
     NgTemplateOutlet,

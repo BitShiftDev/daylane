@@ -15,7 +15,7 @@ iframe {
   background: #ffffff;
 }
 
-iframe.dark {
+iframe.themed {
   background: var(--bg);
 }
 

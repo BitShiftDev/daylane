@@ -111,6 +111,11 @@
     </div>
   </section>
 
+  <section id="settings-colors" [hidden]="current() !== 'settings-colors'" aria-labelledby="settings-colors-title">
+    <h2 id="settings-colors-title" tabindex="-1">Farben</h2>
+    <app-color-settings />
+  </section>
+
   <section id="settings-mail" [hidden]="current() !== 'settings-mail'" aria-labelledby="settings-mail-title">
     <h2 id="settings-mail-title" tabindex="-1">Mail</h2>
     <h3 id="settings-reading-title">Lesen</h3>

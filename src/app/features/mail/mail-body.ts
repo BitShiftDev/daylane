@@ -12,9 +12,10 @@ import { DomSanitizer } from "@angular/platform-browser";
 
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutService } from "../../shared/shortcuts/shortcut-service";
+import { AppColors } from "../settings/app-colors";
 import { ColorScheme } from "../settings/color-scheme";
 import { MessageBody } from "./mail-api";
-import { InlineImages, mailDocument } from "./mail-html";
+import { InlineImages, MailColors, mailDocument } from "./mail-html";
 
 /** Links, die die App im Systembrowser bzw. Mailprogramm öffnet. */
 const OPENABLE = /^(?:https?|mailto):/i;
@@ -23,9 +24,9 @@ const OPENABLE = /^(?:https?|mailto):/i;
  * Mailtext in einem abgeschotteten iframe, so hoch wie sein Inhalt. Mehrere
  * Mails einer Konversation stehen so untereinander und scrollen gemeinsam.
  *
- * Im dunklen Design erscheinen Mails ohne eigene Farben dunkel; ein Knopf
- * zeigt sie hell, etwa wenn ein Logo auf dunklem Grund verschwindet. Mails mit
- * eigenen Farben bleiben immer hell.
+ * Mails ohne eigene Farben erscheinen in denen der App, im dunklen Design also
+ * dunkel; ein Knopf zeigt sie dann hell, etwa wenn ein Logo auf dunklem Grund
+ * verschwindet. Mails mit eigenen Farben stehen immer auf Weiß.
  *
  * `sandbox` erlaubt keine Skripte, keine Formulare, keine Popups und keine
  * Navigation des Hauptfensters. `allow-same-origin` braucht die App nur, um
@@ -49,7 +50,7 @@ const OPENABLE = /^(?:https?|mailto):/i;
         title="Mailtext"
         sandbox="allow-same-origin"
         referrerpolicy="no-referrer"
-        [class.dark]="doc().dark"
+        [class.themed]="doc().themed"
         [srcdoc]="srcdoc()"
         [style.height.px]="height()"
         (load)="attach(frame)"
@@ -85,6 +86,7 @@ export class MailBody {
   private readonly sanitizer = inject(DomSanitizer);
   private readonly shortcuts = inject(ShortcutService);
   private readonly scheme = inject(ColorScheme);
+  private readonly appColors = inject(AppColors);
 
   /** Externe Bilder erst nach Klick; jede neue Mail beginnt wieder blockiert. */
   protected readonly allowRemote = linkedSignal({
@@ -101,13 +103,21 @@ export class MailBody {
     computation: () => false,
   });
 
+  /** Farben der App für den Mailtext; `null` zeigt ihn schwarz auf weiß. Gleich bleibende laden ihn nicht neu. */
+  private readonly colors = computed<MailColors | null>(
+    () => {
+      const dark = this.scheme.dark();
+      if (dark && this.light()) {
+        return null;
+      }
+      const { bg, text, accent } = this.appColors.palettes()[dark ? "dark" : "light"];
+      return { dark, bg, text, accent };
+    },
+    { equal: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
+  );
+
   protected readonly doc = computed(() =>
-    mailDocument(
-      this.body(),
-      this.allowRemote(),
-      this.scheme.dark() && !this.light(),
-      this.images(),
-    ),
+    mailDocument(this.body(), this.allowRemote(), this.colors(), this.images()),
   );
 
   /** Umschalten lohnt nur im dunklen Design und bei Mails ohne eigene Farben. */
