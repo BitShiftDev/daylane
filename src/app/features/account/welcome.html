@@ -2,6 +2,19 @@
 
 <main class="panel">
   @let s = status();
+  @if (s.setAside; as path) {
+    <section class="set-aside" aria-labelledby="set-aside-title">
+      <h2 id="set-aside-title">Daylane beginnt mit leeren Daten</h2>
+      <p>
+        Die bisherige lokale Datenbank ließ sich nicht öffnen: Sie passt nicht zum
+        Schlüssel im Schlüsselbund oder ist beschädigt. Mails, Termine und Kontakte
+        lädt Daylane nach dem Anmelden neu. Nicht gesendete Mails und deine
+        Mail-Regeln stehen nur in der alten Datei. Sie ist nicht gelöscht, sondern
+        liegt hier:
+      </p>
+      <code class="path">{{ path }}</code>
+    </section>
+  }
   @if (!s.configured) {
     <section class="card setup" aria-labelledby="setup-title">
       <p class="eyebrow">Einrichtung</p>

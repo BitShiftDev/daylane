@@ -7,8 +7,10 @@
 //!
 //! Eine unverschlüsselte Datenbank aus früheren Versionen wird beim Start
 //! einmalig in eine verschlüsselte übernommen. Fehlt der Schlüssel zu einer
-//! verschlüsselten Datenbank, lässt sie sich nicht mehr lesen; dann beginnt
-//! die App mit einer leeren Datenbank (die Daten liegen ohnehin bei Microsoft).
+//! verschlüsselten Datenbank, lässt sie sich nicht mehr lesen; dann legt die App
+//! sie unter anderem Namen beiseite und beginnt mit einer leeren. Mails, Termine
+//! und Kontakte kommen neu von Microsoft, nicht Gesendetes und Regeln stehen nur
+//! in der alten Datei.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -110,6 +112,32 @@ pub(super) fn remove_files(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Benennt die Datenbank samt WAL- und SHM-Datei um, etwa in
+/// `daylane-alt-20261223-091500.sqlite`, und gibt den neuen Pfad zurück.
+pub(super) fn set_aside(path: &Path) -> std::io::Result<PathBuf> {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let stamp = jiff::Timestamp::now()
+        .to_zoned_datetime(jiff::tz::TimeZone::system())
+        .strftime("%Y%m%d-%H%M%S");
+    let target = (0..)
+        .map(|n| match n {
+            0 => path.with_file_name(format!("{stem}-alt-{stamp}.sqlite")),
+            n => path.with_file_name(format!("{stem}-alt-{stamp}-{n}.sqlite")),
+        })
+        .find(|candidate| !candidate.exists())
+        .expect("endlose Folge von Namen");
+    // Die Hauptdatei zuletzt: Bricht es vorher ab, versucht es der nächste Start erneut.
+    for suffix in ["-wal", "-shm", ""] {
+        match std::fs::rename(sibling(path, suffix), sibling(&target, suffix)) {
+            Err(e) if suffix.is_empty() || e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(e);
+            }
+            _ => {}
+        }
+    }
+    Ok(target)
+}
+
 /// Übernimmt eine unverschlüsselte Datenbank in eine verschlüsselte Datei
 /// (`sqlcipher_export`) und ersetzt die alte. Bricht die App dabei ab, bleibt
 /// die alte Datei unverändert und der nächste Start versucht es erneut.
@@ -194,7 +222,7 @@ mod tests {
     async fn database_file_is_encrypted_and_needs_the_key() {
         let path = temp_db("enc");
         let key = DbKey::random();
-        let db = crate::db::open(&path, &key, true).await.unwrap();
+        let db = crate::db::open(&path, &key, true).await.unwrap().db;
         crate::db::upsert_account(&db, "id-1", "anna@example.org", Some("Anna"))
             .await
             .unwrap();
@@ -204,16 +232,45 @@ mod tests {
         assert!(!is_plaintext(&path));
         assert!(!bytes.windows(16).any(|w| w == b"anna@example.org"));
 
-        let db = crate::db::open(&path, &key, false).await.unwrap();
+        let db = crate::db::open(&path, &key, false).await.unwrap().db;
         assert_eq!(account_count(&db).await, 1);
         db.close().await;
 
-        // Ein anderer Schlüssel liest nichts und beginnt leer.
-        let db = crate::db::open(&path, &DbKey::random(), false)
+        // Ein anderer Schlüssel liest nichts und beginnt leer; die alte Datei bleibt.
+        let opened = crate::db::open(&path, &DbKey::random(), false)
             .await
             .unwrap();
-        assert_eq!(account_count(&db).await, 0);
+        assert_eq!(account_count(&opened.db).await, 0);
+        opened.db.close().await;
+        let old = opened.set_aside.expect("alte Datei beiseitegelegt");
+        let db = crate::db::open(&old, &key, false).await.unwrap().db;
+        assert_eq!(account_count(&db).await, 1);
         db.close().await;
+    }
+
+    #[tokio::test]
+    async fn lost_key_sets_the_database_aside() {
+        let path = temp_db("lost");
+        let old_key = DbKey::random();
+        let opened = crate::db::open(&path, &old_key, true).await.unwrap();
+        assert_eq!(opened.set_aside, None);
+        opened.db.close().await;
+        let before = std::fs::read(&path).unwrap();
+
+        let opened = crate::db::open(&path, &DbKey::random(), true)
+            .await
+            .unwrap();
+        opened.db.close().await;
+        let first = opened.set_aside.expect("alte Datei beiseitegelegt");
+        assert_eq!(std::fs::read(&first).unwrap(), before);
+
+        // Gleich noch einmal: Die erste Kopie wird nicht überschrieben.
+        let opened = crate::db::open(&path, &DbKey::random(), true)
+            .await
+            .unwrap();
+        opened.db.close().await;
+        assert_ne!(opened.set_aside.unwrap(), first);
+        assert_eq!(std::fs::read(&first).unwrap(), before);
     }
 
     #[tokio::test]
@@ -236,7 +293,7 @@ mod tests {
         assert!(is_plaintext(&path));
 
         let key = DbKey::random();
-        let db = crate::db::open(&path, &key, true).await.unwrap();
+        let db = crate::db::open(&path, &key, true).await.unwrap().db;
         assert_eq!(account_count(&db).await, 1);
         db.close().await;
         assert!(!is_plaintext(&path));

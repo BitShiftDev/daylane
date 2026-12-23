@@ -13,6 +13,8 @@ export interface AuthStatus {
   configured: boolean;
   problem: string | null;
   configPath: string;
+  /** Hier liegt die bisherige Datenbank, falls sie sich beim Start nicht öffnen ließ; sonst `null`. */
+  setAside: string | null;
 }
 
 /** Tauri-Kommandos rund um die Anmeldung. */

@@ -28,6 +28,8 @@ type KeyringSession = Session<KeyringStore>;
 
 pub struct AppState {
     db: Db,
+    /// Bisherige Datenbank, falls sie sich beim Start nicht öffnen ließ.
+    set_aside: Option<PathBuf>,
     config: Result<AuthConfig, ConfigError>,
     config_path: PathBuf,
     store: Result<Arc<KeyringStore>, String>,
@@ -65,7 +67,8 @@ pub struct AppState {
 impl AppState {
     /// Liest Konfiguration und Konto. Ein angemeldetes Konto wird ohne
     /// Netzwerkzugriff wiederhergestellt; das Token holt erst der erste Abgleich.
-    pub async fn load(db: Db, config_dir: PathBuf) -> Result<Self, sqlx::Error> {
+    pub async fn load(opened: db::Opened, config_dir: PathBuf) -> Result<Self, sqlx::Error> {
+        let db::Opened { db, set_aside } = opened;
         let config = AuthConfig::load(&config_dir);
         let settings_path = config_dir.join(crate::settings::SETTINGS_FILE);
         let settings = SettingsSlot::from(crate::settings::load(&settings_path));
@@ -84,6 +87,7 @@ impl AppState {
         };
         Ok(Self {
             db,
+            set_aside,
             config,
             config_path: config_dir.join(auth::config::CONFIG_FILE),
             store,
@@ -220,6 +224,9 @@ pub struct AuthStatus {
     problem: Option<String>,
     /// Wo die Konfigurationsdatei erwartet wird.
     config_path: String,
+    /// Wo die bisherige Datenbank jetzt liegt, falls sie sich bei diesem Start
+    /// nicht öffnen ließ und Daylane deshalb leer beginnt.
+    set_aside: Option<String>,
 }
 
 #[tauri::command]
@@ -238,6 +245,10 @@ pub async fn auth_status(state: State<'_, AppState>) -> CommandResult<AuthStatus
         configured: state.config.is_ok(),
         problem,
         config_path: state.config_path.display().to_string(),
+        set_aside: state
+            .set_aside
+            .as_ref()
+            .map(|path| path.display().to_string()),
     })
 }
 
@@ -336,8 +347,9 @@ pub async fn sign_out(state: State<'_, AppState>) -> CommandResult<()> {
 
 // ---------- Mail ----------
 
-/// Höchstzahl der Mails, die die Liste eines Ordners auf einmal bekommt.
-const MAX_FOLDER_MESSAGES: u32 = 5000;
+/// Höchstzahl der Zeilen, die die Liste eines Ordners bekommt. Die Oberfläche
+/// beginnt mit weniger und fragt beim Scrollen nach mehr.
+const MAX_FOLDER_MESSAGES: u32 = 200_000;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
