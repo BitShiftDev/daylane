@@ -57,6 +57,7 @@ import { RuleStarter } from "../rules/rule-starter";
       <dl-icon name="flag" [size]="18" />
       Kennzeichnen
     </button>
+    @if (targets(); as targets) {
     <label [title]="title('Verschieben', 'mailMove')">
       <dl-icon name="folder-move" [size]="18" />
       <select
@@ -66,11 +67,12 @@ import { RuleStarter } from "../rules/rule-starter";
         (change)="move(target)"
       >
         <option value="" selected>Verschieben …</option>
-        @for (t of targets(); track t.id) {
+        @for (t of targets; track t.id) {
           <option [value]="t.id">{{ t.label }}</option>
         }
       </select>
     </label>
+    }
     @if (ruleSource(); as message) {
       <button type="button" class="rule" (click)="rules.fromMail(message)">
         <dl-icon name="settings" [size]="18" />
@@ -87,6 +89,7 @@ import { RuleStarter } from "../rules/rule-starter";
 })
 export class LaneMailActions {
   readonly entries = input.required<readonly MailListEntry[]>();
+  /** Ordner des Kontos, in dem die Mails liegen. */
   readonly folders = input<readonly FolderSummary[]>([]);
   /** Alle Absender stehen unter „Von Menschen“; `null` bietet das Umsortieren nicht an. */
   readonly person = input<boolean | null>(null);
@@ -101,7 +104,7 @@ export class LaneMailActions {
   /** `true`: Absender zu „Von Menschen“. */
   readonly regrouped = output<boolean>();
 
-  private readonly target = viewChild.required<ElementRef<HTMLSelectElement>>("target");
+  private readonly target = viewChild<ElementRef<HTMLSelectElement>>("target");
 
   protected readonly rules = inject(RuleStarter);
 
@@ -110,8 +113,14 @@ export class LaneMailActions {
 
   protected readonly unread = computed(() => this.entries().some((e) => e.unreadCount > 0));
   protected readonly flagged = computed(() => this.entries().every((e) => e.isFlagged));
-  /** Suchtreffer können in verschiedenen Ordnern liegen; dann fehlt keiner als Ziel. */
+  /**
+   * Suchtreffer können in verschiedenen Ordnern liegen; dann fehlt keiner als
+   * Ziel. `null` bei Mails aus mehreren Konten: Verschieben geht nur innerhalb von einem.
+   */
   protected readonly targets = computed(() => {
+    if (new Set(this.entries().map((e) => e.latest.accountId)).size > 1) {
+      return null;
+    }
     const ids = new Set(this.entries().map((e) => e.latest.folderId));
     return moveTargets(this.folders(), ids.size === 1 ? [...ids][0] : null);
   });
@@ -127,14 +136,18 @@ export class LaneMailActions {
   });
 
   /** V: Fokus auf die Ordnerauswahl und, wo der Browser es kann, gleich aufklappen. */
-  openMove(): void {
-    const select = this.target().nativeElement;
+  openMove(): boolean {
+    const select = this.target()?.nativeElement;
+    if (!select) {
+      return false;
+    }
     select.focus();
     try {
       select.showPicker?.();
     } catch {
       // Ohne Nutzergeste oder ohne Unterstützung bleibt es beim Fokus.
     }
+    return true;
   }
 
   protected move(select: HTMLSelectElement): void {

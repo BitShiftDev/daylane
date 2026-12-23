@@ -75,16 +75,16 @@
       />
       @if (opened().length > 0) {
         <aside aria-label="Aktionen zur geöffneten Mail">
-          @for (entry of opened(); track entry.latest.id) {
+          @for (entry of opened(); track entry.key) {
             <app-plan-panel
-              [messageId]="entry.latest.id"
-              (picked)="store.plan(entry.latest.id, $event)"
-              (unplanned)="store.unplan(entry.latest.id)"
+              [mail]="planKey(entry)"
+              (picked)="store.plan(planKey(entry), $event)"
+              (unplanned)="store.unplan(planKey(entry))"
             />
           }
           <app-lane-mail-actions
             [entries]="opened()"
-            [folders]="folderList()"
+            [folders]="mail.foldersFor(opened())"
             [person]="isPersons(opened())"
             (done)="store.done(opened())"
             (acted)="store.apply(opened(), $event)"
@@ -164,7 +164,10 @@
 <div class="dock">
   @if (store.pendingDone()) {
     <div class="card" role="group" aria-label="Ordner für Erledigtes wählen" dlStep>
-      <p>Dein Postfach hat keinen Archivordner. Wohin sollen erledigte Mails?</p>
+      <p>
+        {{ pendingAccount() ?? "Dein Postfach" }} hat keinen Archivordner. Wohin sollen erledigte
+        Mails?
+      </p>
       <select #doneFolder aria-label="Ordner für Erledigtes">
         @for (t of doneTargets(); track t.id) {
           <option [value]="t.id">{{ t.label }}</option>
@@ -186,7 +189,7 @@
       <app-lane-mail-actions
         class="row"
         [entries]="store.selection.entries()"
-        [folders]="folderList()"
+        [folders]="mail.foldersFor(store.selection.entries())"
         [person]="isPersons(store.selection.entries())"
         (done)="store.done(store.selection.entries())"
         (acted)="store.apply(store.selection.entries(), $event)"

@@ -9,8 +9,9 @@ import { EmptyState, EmptyView } from "../../shared/empty-state";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { focusRow, focusedRowKey, revealRow } from "../../shared/virtual-rows";
 
+import { AccountTag } from "../account/account-tag";
 import { UNNAMED_CONTACT, avatarHue, initials, secondaryLine } from "./contact-format";
-import { ContactSummary } from "./contacts-api";
+import type { OwnedContact } from "./contacts-store";
 
 /** Zeilenhöhe in Pixeln; Virtual Scroll braucht sie fest. */
 export const CONTACT_ROW_HEIGHT = 56;
@@ -22,7 +23,7 @@ export const CONTACT_ROW_HEIGHT = 56;
  */
 @Component({
   selector: "app-contact-list",
-  imports: [CdkVirtualScrollViewport, CdkFixedSizeVirtualScroll, CdkVirtualForOf, EmptyState],
+  imports: [CdkVirtualScrollViewport, CdkFixedSizeVirtualScroll, CdkVirtualForOf, AccountTag, EmptyState],
   template: `
     @if (rows().length === 0) {
       <dl-empty-state [view]="empty()" />
@@ -39,6 +40,7 @@ export const CONTACT_ROW_HEIGHT = 56;
             >
               <span class="avatar" [style.--hue]="row.hue" aria-hidden="true">{{ row.initials }}</span>
               <span class="name">{{ row.name }}</span>
+              <app-account-tag [accountId]="row.accountId" />
               @if (row.secondary) {
                 <span class="secondary">{{ row.secondary }}</span>
               }
@@ -67,7 +69,7 @@ export const CONTACT_ROW_HEIGHT = 56;
     }
     button {
       display: grid;
-      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-columns: auto minmax(0, 1fr) auto;
       grid-template-rows: auto auto;
       align-content: center;
       column-gap: 0.7rem;
@@ -109,6 +111,12 @@ export const CONTACT_ROW_HEIGHT = 56;
     .name {
       font-weight: 600;
     }
+    app-account-tag {
+      grid-row: 1 / 3;
+      grid-column: 3;
+      align-self: center;
+      margin-left: 0.5rem;
+    }
     .secondary {
       color: var(--muted);
       font-size: 0.9em;
@@ -118,7 +126,7 @@ export const CONTACT_ROW_HEIGHT = 56;
 export class ContactList {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
-  readonly contacts = input.required<ContactSummary[]>();
+  readonly contacts = input.required<OwnedContact[]>();
   readonly selectedId = input<string | null>(null);
   /** Was die leere Liste zeigt. */
   readonly empty = input<EmptyView>({ icon: "contacts", title: "Keine Kontakte in diesem Ordner" });
@@ -135,6 +143,7 @@ export class ContactList {
   protected readonly rows = computed(() =>
     this.contacts().map((c) => ({
       id: c.id,
+      accountId: c.accountId,
       name: c.name ?? UNNAMED_CONTACT,
       initials: initials(c.name),
       hue: avatarHue(c.id),

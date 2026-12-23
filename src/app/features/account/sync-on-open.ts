@@ -1,4 +1,4 @@
-import { Signal, computed, effect, inject, untracked } from "@angular/core";
+import { Signal, effect, inject, untracked } from "@angular/core";
 
 import type { ShownAccount } from "./own-account";
 import { SessionStore } from "./session-store";
@@ -18,9 +18,8 @@ export function syncOnOpen(
   store: SyncedStore,
   session: ShownAccount = inject(SessionStore),
 ): void {
-  const accountId = computed(() => session.account()?.id);
   effect(() => {
-    if (accountId()) {
+    if (session.view()) {
       untracked(() => {
         if (!store.lastSync()) {
           void store.syncAll();

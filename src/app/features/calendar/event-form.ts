@@ -15,6 +15,9 @@ import { FormField, FormRoot, disabled, form, hidden, max, min, submit, validate
 
 import { CommandError, describeError, toCommandError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { OwnAccount } from "../account/own-account";
+import { groupBy } from "../account/owned";
+import { SessionStore } from "../account/session-store";
 import { MailEditor } from "../mail/mail-editor";
 import { RecipientField } from "../mail/recipient-field";
 import { parseRecipients } from "../mail/recipients";
@@ -71,6 +74,8 @@ function numberError(limit: number) {
 })
 export class EventForm {
   private readonly store = inject(CalendarStore);
+  private readonly session = inject(SessionStore);
+  private readonly own = inject(OwnAccount);
   private readonly settings = inject(SettingsStore);
 
   readonly editor = input.required<EventEditor>();
@@ -85,9 +90,29 @@ export class EventForm {
   protected readonly repeatEndOptions = REPEAT_END_OPTIONS;
   protected readonly describeError = describeError;
 
-  private readonly defaultCalendarId = computed(
-    () => this.calendars().find((c) => c.isDefault)?.id ?? this.calendars()[0]?.id ?? "",
+  /** Unter „Alle Konten“ nach Konto, sonst eine Gruppe ohne Namen. */
+  protected readonly calendarGroups = computed(() =>
+    groupBy(this.calendars(), (c) => c.accountId).map((calendars) => ({
+      account: this.session.shownName(calendars[0].accountId),
+      calendars,
+    })),
   );
+
+  /** Der Standardkalender, unter „Alle Konten“ der des Kontos, von dem auch neue Mails kommen. */
+  private readonly defaultCalendarId = computed(() => {
+    const calendars = this.calendars();
+    const defaults = calendars.filter((c) => c.isDefault);
+    const accountId = this.own.account()?.id;
+    const chosen = defaults.find((c) => c.accountId === accountId) ?? defaults[0] ?? calendars[0];
+    return chosen?.id ?? "";
+  });
+
+  /** Konto, in dem der Termin steht oder stehen wird. */
+  protected readonly accountId = computed(() => {
+    const editor = this.editor();
+    const key = editor.mode === "edit" ? editor.event.calendarId : this.model().calendarId;
+    return this.calendars().find((c) => c.id === key)?.accountId ?? this.own.account()?.id;
+  });
 
   /** Erinnerungen neuer Termine aus den Einstellungen. */
   private readonly reminderDefaults = computed<ReminderDefaults>(() => {

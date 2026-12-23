@@ -14,7 +14,7 @@ export interface OwnRegistration {
   tenant: string | null;
 }
 
-/** Was Daylane in einem geteilten Postfach von selbst tut; am Anfang nichts. */
+/** Was Daylane mit einem geteilten Postfach von selbst tut; am Anfang nichts. */
 export interface MailboxOptions {
   /** Neue Mails melden. */
   notify: boolean;
@@ -22,6 +22,8 @@ export interface MailboxOptions {
   markRead: boolean;
   /** Regeln anwenden und vorschlagen. */
   rules: boolean;
+  /** Unter „Alle Konten“ mitzeigen. */
+  joint: boolean;
 }
 
 /** Ein geteiltes Postfach läuft über die Anmeldung eines Kontos. */

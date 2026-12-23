@@ -14,7 +14,9 @@ import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { AccountTag } from "../account/account-tag";
 import { OwnAccount } from "../account/own-account";
+import { SessionStore } from "../account/session-store";
 import { syncOnOpen } from "../account/sync-on-open";
 import { onArrival } from "../classic/classic-navigator";
 import { ContactHistory } from "../classic/contact-history";
@@ -52,6 +54,7 @@ const HINTS = {
 @Component({
   selector: "app-contacts-shell",
   imports: [
+    AccountTag,
     Icon,
     ContactList,
     ContactDetailPanel,
@@ -92,6 +95,7 @@ export class ContactsShell {
   });
 
   protected readonly describeError = describeError;
+  private readonly session = inject(SessionStore);
   protected readonly hints = HINTS;
   protected readonly folderName = folderName;
 
@@ -127,7 +131,11 @@ export class ContactsShell {
     const detail = this.store.detail.hasValue() ? this.store.detail.value() : null;
     const folders = this.store.folders.hasValue() ? this.store.folders.value() : [];
     const folder = folders.find((f) => f.id === detail?.folderId);
-    return folder && folders.length > 1 ? folderName(folder) : null;
+    if (!folder || folders.length < 2) {
+      return null;
+    }
+    const account = this.session.shownName(folder.accountId);
+    return account ? `${folderName(folder)} in ${account}` : folderName(folder);
   });
 
   constructor() {

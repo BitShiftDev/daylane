@@ -2,7 +2,6 @@ import { Component, computed, inject, input, resource, signal } from "@angular/c
 
 import { CommandError, describeError, toCommandError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
-import { SessionStore } from "../account/session-store";
 import { formatSize } from "./file-size";
 import { MailApi, RemoteAttachment, SavedFile } from "./mail-api";
 import { resourceError } from "./mail-store";
@@ -74,6 +73,7 @@ type SaveResult =
   styleUrl: "./message-attachments.css",
 })
 export class MessageAttachments {
+  readonly accountId = input.required<string>();
   readonly messageId = input.required<string>();
   /**
    * Der Anbieter meldet Anhänge. Dateien, die nur als eingebettet markiert
@@ -83,13 +83,9 @@ export class MessageAttachments {
   readonly announced = input(true);
 
   private readonly api = inject(MailApi);
-  private readonly session = inject(SessionStore);
 
   protected readonly list = resource({
-    params: () => {
-      const accountId = this.session.account()?.id;
-      return accountId ? { accountId, messageId: this.messageId() } : undefined;
-    },
+    params: () => ({ accountId: this.accountId(), messageId: this.messageId() }),
     loader: ({ params }) => this.api.messageAttachments(params.accountId, params.messageId),
   });
 
@@ -125,7 +121,7 @@ export class MessageAttachments {
     this.setResult(attachment.id, { state: "saving" });
     try {
       const file = await this.api.saveAttachment(
-        this.session.requireAccountId(),
+        this.accountId(),
         this.messageId(),
         attachment,
       );

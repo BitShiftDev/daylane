@@ -1,5 +1,7 @@
-import { Component, computed, input, linkedSignal, output, signal, viewChildren } from "@angular/core";
+import { Component, computed, inject, input, linkedSignal, output, signal, viewChildren } from "@angular/core";
 
+import { AccountTag } from "../account/account-tag";
+import { SessionStore } from "../account/session-store";
 import { FolderSummary, MessageSummary } from "./mail-api";
 import type { PrintMode } from "./mail-printer";
 import { conversationSubject } from "./subject";
@@ -11,12 +13,18 @@ import { ComposeRequest, PersonLink, ThreadMessage } from "./thread-message";
  */
 @Component({
   selector: "app-conversation-view",
-  imports: [ThreadMessage],
+  imports: [AccountTag, ThreadMessage],
   template: `
     <header class="thread-head">
       <h2>{{ subject() }}</h2>
       @if (messages().length > 1) {
         <p class="muted">{{ messages().length }} Mails in dieser Konversation</p>
+      }
+      @if (account(); as account) {
+        <p class="muted account">
+          <app-account-tag aria-hidden="true" [accountId]="account.id" />
+          <span>In {{ account.name }}</span>
+        </p>
       }
     </header>
     <ol class="thread">
@@ -45,6 +53,8 @@ import { ComposeRequest, PersonLink, ThreadMessage } from "./thread-message";
   styleUrl: "./conversation-view.css",
 })
 export class ConversationView {
+  private readonly session = inject(SessionStore);
+
   /** Mails der Konversation, älteste zuerst. */
   readonly messages = input.required<MessageSummary[]>();
   /** Angezeigter Ordner; Mails aus anderen Ordnern tragen dessen Namen. */
@@ -57,6 +67,13 @@ export class ConversationView {
   readonly linkOpened = output<string>();
   readonly personOpened = output<PersonLink>();
   readonly composed = output<ComposeRequest>();
+
+  /** Konto der Konversation; `null`, solange nur eines zu sehen ist. */
+  protected readonly account = computed(() => {
+    const id = this.messages().at(-1)?.accountId;
+    const name = id && this.session.shownName(id);
+    return id && name ? { id, name } : null;
+  });
 
   /** Mehrere Mails: Betreff ohne „AW:“ usw., eine Mail: ihr Betreff, wie er ist. */
   protected readonly subject = computed(() => {

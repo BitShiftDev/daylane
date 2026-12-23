@@ -204,7 +204,7 @@ describe("MailStore", () => {
       await vi.waitFor(() => expect(store.searching()).toBe(true));
       const reads = commands.count("folder_conversations");
 
-      store.openMessage("inbox-id", "msg-1", "conv-1");
+      store.openMessage({ accountId: ACCOUNT.id, folderId: "inbox-id", id: "msg-1", conversationId: "conv-1" });
       await settle();
 
       expect(store.searching()).toBe(false);
@@ -218,11 +218,11 @@ describe("MailStore", () => {
     it("wählt ungruppiert die Mail selbst, ohne Konversation ihren eigenen Schlüssel", async () => {
       signedIn();
       const store = await createStore();
-      store.openMessage("inbox-id", "msg-1", null);
+      store.openMessage({ accountId: ACCOUNT.id, folderId: "inbox-id", id: "msg-1", conversationId: null });
       expect(store.selectedKey()).toBe("#msg-1");
 
       TestBed.inject(SettingsStore).update("mail", { threaded: false });
-      store.openMessage("inbox-id", "msg-1", "conv-1");
+      store.openMessage({ accountId: ACCOUNT.id, folderId: "inbox-id", id: "msg-1", conversationId: "conv-1" });
       await settle();
       expect(store.selectedKey()).toBe("msg-1");
       expect(store.selectedEntry()?.latest.id).toBe("msg-1");

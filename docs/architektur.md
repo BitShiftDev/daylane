@@ -79,6 +79,19 @@ Benachrichtigung (`onAnyAccountEvent`). Beim Umschalten entstehen die Ansichten
 neu. Was je Konto stehen bleiben muss, etwa Fehler und angefangene Formulare,
 liegt in `PerAccount` (`features/account/per-account.ts`).
 
+**Alle Konten.** Die gemeinsame Ansicht ist eine Sache der Oberfläche:
+`SessionStore.joint` sagt, ob sie gilt, `shownIds`, welche Konten zu sehen sind.
+Kalender, Kontakte und Suche fragen den Kern je Konto und legen die Antworten
+zusammen (`loadOwned`). Das liest nur lokal, ein Konto ohne Verbindung hält die
+anderen also nicht auf. Nur den
+Posteingang mischt der Kern (`commands/joint.rs`), weil die neuesten Mails aller
+Konten nur gemeinsam sortiert und begrenzt stimmen. Die IDs vom Anbieter sind
+nur je Konto eindeutig. Deshalb tragen `MessageSummary` und die gemischten
+Listen das Konto mit, und Kalender, Termine und Kontakte haben in der
+Oberfläche Schlüssel aus Konto und ID (`ownedKey`); vor jedem Kommando löst
+`resolve` sie wieder auf. Welche Zeiten belegt sind, rechnet `CalendarStore.occupying`
+immer aus allen eigenen Konten.
+
 Eine weitere Anmeldung löscht nichts. Meldet sich beim Erneuern ein anderes
 Konto an als erwartet, verwirft der Kern dessen Tokens und meldet
 `otherAccount`. Zu jedem Konto merkt er sich Client-ID und Tenant und ob jemand

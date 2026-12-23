@@ -28,15 +28,16 @@ export class RuleStarter {
   private readonly session = inject(SessionStore);
 
   private readonly startState = linkedSignal<unknown, RuleStart | null>({
-    source: () => this.session.account()?.id,
+    source: () => this.session.view(),
     computation: () => null,
   });
   readonly start = this.startState.asReadonly();
 
   private readonly ownAddress = computed(() => this.session.account()?.email ?? null);
 
+  /** Regeln gelten für ein Konto; unter „Alle Konten“ gibt es sie nicht. */
   offeredFor(message: MessageSummary): boolean {
-    return canMakeRule(message, this.ownAddress());
+    return !this.session.joint() && canMakeRule(message, this.ownAddress());
   }
 
   async fromMail(message: MessageSummary): Promise<void> {
@@ -62,7 +63,7 @@ export class RuleStarter {
 
   /** Liegt die Mail schon in einem eigenen Ordner, sollen die nächsten wohl auch dorthin. */
   private ownFolder({ folderId }: MessageSummary): string | null {
-    const folders = this.mail.folders.hasValue() ? this.mail.folders.value() : [];
+    const folders = this.mail.folderList();
     const own = folders.some((f) => f.id === folderId && f.role === null);
     return own && !trashedFolders(folders).has(folderId) ? folderId : null;
   }

@@ -1,8 +1,7 @@
 import { Service, inject } from "@angular/core";
 
-import { SessionStore } from "../account/session-store";
 import { MailAction, MailApi, MessageSummary } from "../mail/mail-api";
-import { removes } from "../mail/mail-actions-store";
+import { Place, byPlace, removes } from "../mail/mail-actions-store";
 import { MailListEntry, MailStore } from "../mail/mail-store";
 import { conversationSubject } from "../mail/subject";
 import { PlanApi } from "./plan-api";
@@ -16,6 +15,12 @@ export interface UndoStep {
   run: () => Promise<unknown>;
 }
 
+/** Wie sich eine Aktion zurücknehmen lässt und für welche Zeilen. */
+export interface Reversal {
+  entries: MailListEntry[];
+  run: () => Promise<void>;
+}
+
 /** Gegenaktionen zu Mail-Aktionen, damit sich jede zurücknehmen lässt. */
 @Service()
 export class MailUndo {
@@ -23,23 +28,41 @@ export class MailUndo {
   private readonly mail = inject(MailStore);
   private readonly planApi = inject(PlanApi);
   private readonly plans = inject(PlanStore);
-  private readonly session = inject(SessionStore);
 
   /**
    * Ermittelt vor `action`, wie sie sich zurücknehmen lässt; `null`, wenn sie
-   * nichts ändert oder endgültig ist. Alle `entries` stehen in `folderId`.
-   * Mit dem Wegräumen verliert eine Mail im Rust-Kern ihren Platz im Tag;
-   * „Rückgängig“ gibt ihn zurück.
+   * nichts ändert oder endgültig ist. `entries` nennt danach nur die Zeilen,
+   * für die „Rückgängig“ gilt. Mit dem Wegräumen verliert eine Mail im
+   * Rust-Kern ihren Platz im Tag; „Rückgängig“ gibt ihn zurück.
    */
-  async prepare(
-    entries: readonly MailListEntry[],
+  async prepare(entries: readonly MailListEntry[], action: MailAction): Promise<Reversal | null> {
+    const steps = await Promise.all(
+      byPlace(entries).map(async (place) => ({
+        entries: place.entries,
+        run: await this.prepareIn(place, action),
+      })),
+    );
+    const possible = steps.filter((s) => s.run !== null);
+    if (possible.length === 0) {
+      return null;
+    }
+    return {
+      entries: possible.flatMap((s) => s.entries),
+      run: async () => {
+        for (const step of possible) {
+          await step.run?.();
+        }
+      },
+    };
+  }
+
+  private async prepareIn(
+    { accountId, folderId, entries }: Place,
     action: MailAction,
-    folderId: string,
   ): Promise<(() => Promise<void>) | null> {
-    const accountId = this.session.requireAccountId();
     const active = this.plans.active();
-    const planned = removes(action) ? entries.flatMap((e) => active.get(e.latest.id) ?? []) : [];
-    if (action.action === "delete" && this.folder(folderId)?.role === "deleteditems") {
+    const planned = removes(action) ? entries.flatMap((e) => active.get(this.plans.keyOf(e.latest)) ?? []) : [];
+    if (action.action === "delete" && this.folder(accountId, folderId)?.role === "deleteditems") {
       return null;
     }
     const reverse = await this.reverse(accountId, entries, action, folderId);
@@ -56,7 +79,7 @@ export class MailUndo {
 
   /** Etwa „Rechnung Dezember“ gelöscht oder „3 Mails archiviert“. */
   describe(entries: readonly MailListEntry[], action: MailAction): string {
-    return describe(entries, this.verb(action));
+    return describe(entries, this.verb(action, entries[0]?.latest.accountId));
   }
 
   /**
@@ -117,7 +140,7 @@ export class MailUndo {
     return threads.flat();
   }
 
-  private verb(action: MailAction): string {
+  private verb(action: MailAction, accountId: string | undefined): string {
     switch (action.action) {
       case "archive":
         return "archiviert";
@@ -132,15 +155,14 @@ export class MailUndo {
       case "unflag":
         return "nicht mehr gekennzeichnet";
       case "move": {
-        const name = this.folder(action.folderId)?.name;
+        const name = this.folder(accountId, action.folderId)?.name;
         return name ? `nach „${name}“ verschoben` : "verschoben";
       }
     }
   }
 
-  private folder(id: string) {
-    const folders = this.mail.folders.hasValue() ? this.mail.folders.value() : [];
-    return folders.find((f) => f.id === id);
+  private folder(accountId: string | undefined, id: string) {
+    return this.mail.foldersOf(accountId).find((f) => f.id === id);
   }
 }
 

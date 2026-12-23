@@ -10,11 +10,11 @@ import { ContactsStore } from "./contacts-store";
   selector: "app-contact-notices",
   imports: [Icon],
   template: `
-    @if (store.error(); as error) {
+    @if (store.problem(); as problem) {
       <div class="notice error" role="alert">
-        <p>{{ describeError(error) }}</p>
-        @if (error.kind === "reauthRequired") {
-          <button type="button" (click)="session.renew()">Erneut anmelden</button>
+        <p>{{ nameOf(problem.accountId) }}{{ describeError(problem.error) }}</p>
+        @if (problem.error.kind === "reauthRequired") {
+          <button type="button" (click)="session.renew(problem.accountId)">Erneut anmelden</button>
         }
         <button type="button" class="quiet" (click)="store.dismissError()">
           <dl-icon name="close" [size]="16" label="Meldung schließen" />
@@ -25,11 +25,11 @@ import { ContactsStore } from "./contacts-store";
     @for (change of store.failedChanges(); track change.id) {
       <div class="notice error" role="alert">
         <p>
-          {{ changeLabels[change.kind] }} von „{{ change.name || "(Ohne Namen)" }}“ abgelehnt:
+          {{ nameOf(change.accountId) }}{{ changeLabels[change.kind] }} von „{{ change.name || "(Ohne Namen)" }}“ abgelehnt:
           {{ change.lastError }}
         </p>
-        <button type="button" (click)="store.retryChange(change.id)">Erneut versuchen</button>
-        <button type="button" class="quiet" (click)="store.discardChange(change.id)">Verwerfen</button>
+        <button type="button" (click)="store.retryChange(change)">Erneut versuchen</button>
+        <button type="button" class="quiet" (click)="store.discardChange(change)">Verwerfen</button>
       </div>
     }
     @if (store.deferredChanges() > 0) {
@@ -80,4 +80,10 @@ export class ContactNotices {
     update: "Änderung",
     delete: "Löschen",
   } as const;
+
+  /** Unter „Alle Konten“ steht davor, wen es betrifft. */
+  protected nameOf(accountId: string | undefined): string {
+    const name = accountId && this.session.shownName(accountId);
+    return name ? `${name}: ` : "";
+  }
 }

@@ -1,5 +1,6 @@
 import { Component, computed, inject, output } from "@angular/core";
 
+import { SessionStore } from "../account/session-store";
 import { MailApi } from "../mail/mail-api";
 import { EditScope } from "./calendar-api";
 import { canChange } from "./calendar-format";
@@ -22,6 +23,7 @@ import { EventForm } from "./event-form";
       <app-event-detail
         [event]="event"
         [calendar]="store.selectedCalendar()"
+        [account]="account()"
         [detail]="store.detail.hasValue() ? store.detail.value() : null"
         [detailError]="store.detailError()"
         [canEdit]="canEdit()"
@@ -54,6 +56,12 @@ import { EventForm } from "./event-form";
 export class CalendarPanel {
   protected readonly store = inject(CalendarStore);
   private readonly mailApi = inject(MailApi);
+  private readonly session = inject(SessionStore);
+
+  protected readonly account = computed(() => {
+    const calendar = this.store.selectedCalendar();
+    return calendar && this.session.shownName(calendar.accountId);
+  });
 
   /** Der gewählte Termin wird gleich gelöscht. */
   readonly removing = output<void>();

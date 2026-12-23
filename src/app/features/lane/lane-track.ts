@@ -236,7 +236,7 @@ export class LaneTrack {
  * die Uhrzeit, die sichtbar hinter dem Titel steht; bei mehrtägigen Terminen
  * folgt sie auch im Namen für Screenreader und Sprachsteuerung direkt auf ihn.
  */
-export function describe({ event, color }: VisibleEvent, clock: string | null = null) {
+export function describe({ event, color, account }: VisibleEvent, clock: string | null = null) {
   // Durchgestrichen ist die Absage schon zu sehen; das Wort nähme dem Titel den Platz.
   const title = eventTitle({ ...event, isCancelled: false });
   const when = describeWhen(event);
@@ -248,6 +248,7 @@ export function describe({ event, color }: VisibleEvent, clock: string | null = 
       eventTitle(event),
       ...(when.time === "Mehrtägig" ? [clock, when.date] : [when.time]),
       event.location,
+      account,
     ]
       .filter(Boolean)
       .join(", "),

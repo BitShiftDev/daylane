@@ -6,7 +6,9 @@ import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { AccountTag } from "../account/account-tag";
 import { OwnAccount } from "../account/own-account";
+import { SessionStore } from "../account/session-store";
 import { syncOnOpen } from "../account/sync-on-open";
 import {
   UNNAMED_CONTACT,
@@ -41,7 +43,7 @@ const HINTS = {
  */
 @Component({
   selector: "app-lane-people",
-  imports: [ContactForm, ContactNotices, EmptyState, Icon, PersonPage],
+  imports: [AccountTag, ContactForm, ContactNotices, EmptyState, Icon, PersonPage],
   template: `
     @if (store.editor(); as editor) {
       <app-contact-notices class="notices" />
@@ -67,7 +69,7 @@ const HINTS = {
             <option value="" [selected]="!store.selectedFolder()">Alle Kontakte</option>
             @for (f of folders(); track f.id) {
               <option [value]="f.id" [selected]="f.id === store.selectedFolderId()">
-                {{ folderName(f) }} ({{ f.contactCount }})
+                {{ folderName(f) }} ({{ f.contactCount }}){{ inAccount(f.accountId) }}
               </option>
             }
           </select>
@@ -105,7 +107,7 @@ const HINTS = {
                 <li>
                   <button type="button" [attr.data-id]="row.id" (click)="open(row.id)">
                     <span class="avatar" [style.--hue]="row.hue" aria-hidden="true">{{ row.initials }}</span>
-                    <b>{{ row.name }}</b>
+                    <b><span>{{ row.name }}</span><app-account-tag [accountId]="row.accountId" /></b>
                     <small>{{ row.secondary }}</small>
                   </button>
                 </li>
@@ -128,6 +130,7 @@ const HINTS = {
 export class LanePeople {
   protected readonly store = inject(ContactsStore);
   protected readonly people = inject(PersonStore);
+  private readonly session = inject(SessionStore);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   private readonly title = viewChild<ElementRef<HTMLElement>>("title");
@@ -144,6 +147,11 @@ export class LanePeople {
   protected readonly folders = computed(() =>
     this.store.folders.hasValue() ? this.store.folders.value() : [],
   );
+  /** Unter „Alle Konten“ steht hinter einem Ordner, wem er gehört. */
+  protected inAccount(accountId: string): string {
+    const name = this.session.shownName(accountId);
+    return name ? ` in ${name}` : "";
+  }
   private readonly limit = linkedSignal({
     source: () => `${this.store.selectedFolderId()}\n${this.store.query()}`,
     computation: () => PEOPLE_STEP,
@@ -151,6 +159,7 @@ export class LanePeople {
   protected readonly rows = computed(() =>
     (this.store.list() ?? []).slice(0, this.limit()).map((c) => ({
       id: c.id,
+      accountId: c.accountId,
       name: c.name ?? UNNAMED_CONTACT,
       initials: initials(c.name),
       hue: avatarHue(c.email?.toLowerCase() ?? c.id),

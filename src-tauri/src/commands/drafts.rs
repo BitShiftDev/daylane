@@ -272,7 +272,7 @@ pub(super) async fn detail(
     let source = match &entry.source_message_id {
         Some(source_id) => db::get_message(&state.db, account_id, source_id)
             .await?
-            .map(MessageSummary::from),
+            .map(|m| MessageSummary::of(account_id, m)),
         None => None,
     };
     let attachments = db::outbox_attachments(&state.db, account_id, &entry.id)

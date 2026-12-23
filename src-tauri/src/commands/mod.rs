@@ -690,6 +690,7 @@ pub async fn mail_folders(
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MessageSummary {
+    account_id: String,
     id: String,
     folder_id: String,
     conversation_id: Option<String>,
@@ -723,13 +724,17 @@ pub async fn folder_messages(
         limit.min(MAX_FOLDER_MESSAGES).into(),
     )
     .await?;
-    Ok(messages.into_iter().map(MessageSummary::from).collect())
+    Ok(messages
+        .into_iter()
+        .map(|m| MessageSummary::of(account.id(), m))
+        .collect())
 }
 
-impl From<Message> for MessageSummary {
-    fn from(m: Message) -> Self {
+impl MessageSummary {
+    fn of(account_id: &str, m: Message) -> Self {
         let address = m.from.as_ref().and_then(|f| f.address.as_deref());
         Self {
+            account_id: account_id.to_owned(),
             from_person: looks_like_person(address.unwrap_or_default()),
             id: m.id,
             folder_id: m.folder_id,
@@ -760,6 +765,18 @@ pub struct ConversationSummary {
     is_flagged: bool,
 }
 
+impl ConversationSummary {
+    fn of(account_id: &str, e: db::ConversationEntry) -> Self {
+        Self {
+            latest: MessageSummary::of(account_id, e.latest),
+            message_count: e.message_count,
+            unread_count: e.unread_count,
+            has_attachments: e.has_attachments,
+            is_flagged: e.is_flagged,
+        }
+    }
+}
+
 /// Konversationen mit Mails im Ordner, nach ihrer neuesten Mail dort sortiert.
 #[tauri::command]
 pub async fn folder_conversations(
@@ -778,13 +795,7 @@ pub async fn folder_conversations(
     .await?;
     Ok(entries
         .into_iter()
-        .map(|e| ConversationSummary {
-            latest: e.latest.into(),
-            message_count: e.message_count,
-            unread_count: e.unread_count,
-            has_attachments: e.has_attachments,
-            is_flagged: e.is_flagged,
-        })
+        .map(|e| ConversationSummary::of(account.id(), e))
         .collect())
 }
 
@@ -806,7 +817,10 @@ pub async fn conversation_messages(
             "Die Mail gibt es nicht mehr.",
         ));
     }
-    Ok(messages.into_iter().map(MessageSummary::from).collect())
+    Ok(messages
+        .into_iter()
+        .map(|m| MessageSummary::of(account.id(), m))
+        .collect())
 }
 
 #[derive(Debug, Serialize)]
@@ -854,6 +868,9 @@ mod contacts;
 mod drafts;
 mod folders;
 mod interrupt;
+mod joint;
+#[cfg(test)]
+mod joint_tests;
 mod mail_actions;
 mod mailboxes;
 #[cfg(test)]
@@ -884,6 +901,7 @@ pub use calendar::*;
 pub use contacts::*;
 pub use drafts::*;
 pub use folders::*;
+pub use joint::*;
 pub use mail_actions::*;
 pub use mailboxes::*;
 pub use notifications::*;

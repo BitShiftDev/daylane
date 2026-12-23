@@ -9,14 +9,15 @@ import {
   untracked,
 } from "@angular/core";
 
+import { groupBy } from "../account/owned";
 import { AccountErrors } from "../account/per-account";
 import { SessionStore } from "../account/session-store";
 import { ComposeStore } from "../mail/compose-store";
 import { moveTargets } from "../mail/folder-tree";
-import { MailAction } from "../mail/mail-api";
+import type { MailAction, MessageSummary } from "../mail/mail-api";
 import { MailActionsStore, removes } from "../mail/mail-actions-store";
 import { MailListEntry, MailStore } from "../mail/mail-store";
-import { ArrivedApi } from "./arrived-api";
+import { ArrivedApi, ArrivedState } from "./arrived-api";
 import { MailUndo, UndoStep, describe, entrySubject } from "./mail-undo";
 import { planLabel } from "./plan-format";
 import { PlanApi, planTime } from "./plan-api";
@@ -32,8 +33,18 @@ export type GroupId = "people" | "automatic";
 
 /** Erledigte Mails, die auf die Wahl des Zielordners warten. */
 interface PendingDone {
+  /** Das Konto ohne Archivordner; gefragt wird nach einem aus ihm. */
+  accountId: string;
   entries: MailListEntry[];
+  /** Mails aus weiteren Konten ohne Zielordner; danach wird als Nächstes gefragt. */
+  later: MailListEntry[][];
   text: string | null;
+}
+
+/** Eine Aktion für Mails eines Kontos. */
+interface Step {
+  entries: MailListEntry[];
+  action: MailAction;
 }
 
 /**
@@ -53,29 +64,42 @@ export class ArrivedStore {
   private readonly compose = inject(ComposeStore);
   private readonly session = inject(SessionStore);
 
-  private readonly accountId = computed(() => this.session.account()?.id);
-
-  private readonly state = resource({
-    params: () => this.accountId(),
-    loader: ({ params: accountId }) => this.api.state(accountId),
+  /** Was „Angekommen“ je gezeigtem Konto gespeichert hat. */
+  private readonly states = resource({
+    params: () => this.session.shownIds(),
+    loader: async ({ params: ids }) =>
+      new Map(await Promise.all(ids.map(async (id) => [id, await this.api.state(id)] as const))),
   });
   /** Gilt, falls sich der gespeicherte Beginn nicht lesen lässt. */
   private readonly fallbackSince = Date.now() - WEEK_MS;
 
-  /** Ab wann eine Mail als angekommen gilt; `null`, bis es gelesen ist. */
-  readonly since = computed(() => {
-    if (this.state.hasValue()) {
-      return Date.parse(this.state.value().since);
+  /** Ab wann eine Mail als angekommen gilt, je Konto; `null`, bis es gelesen ist. */
+  private readonly since = computed<ReadonlyMap<string, number> | null>(() => {
+    if (this.states.hasValue()) {
+      const states = [...this.states.value()];
+      return new Map(states.map(([id, state]) => [id, Date.parse(state.since)]));
     }
-    return this.state.error() ? this.fallbackSince : null;
+    return this.states.error()
+      ? new Map(this.session.shownIds().map((id) => [id, this.fallbackSince]))
+      : null;
   });
 
+  /** Ob die Mail neu genug für „Angekommen“ ist; `false`, bis das bekannt ist. */
+  isRecent({ accountId, receivedAt }: MessageSummary): boolean {
+    const since = this.since();
+    return (
+      since !== null &&
+      (!receivedAt || Date.parse(receivedAt) >= (since.get(accountId) ?? this.fallbackSince))
+    );
+  }
+
+  /** Von Hand sortierte Absender je Konto. */
   private readonly senders = computed(
     () =>
       new Map(
-        (this.state.hasValue() ? this.state.value().senders : []).map((s) => [
-          s.address,
-          s.isPerson,
+        [...(this.states.hasValue() ? this.states.value() : [])].map(([id, { senders }]) => [
+          id,
+          new Map(senders.map((s) => [s.address, s.isPerson])),
         ]),
       ),
   );
@@ -94,7 +118,7 @@ export class ArrivedStore {
   );
 
   /**
-   * Gerade weggeräumte Mails (`latest.id`), damit sie sofort verschwinden.
+   * Gerade weggeräumte Mails (`key` der Zeile), damit sie sofort verschwinden.
    * Sobald die Liste neu gelesen ist, gilt wieder nur sie.
    */
   private readonly leaving = linkedSignal<unknown, ReadonlySet<string>>({
@@ -105,22 +129,21 @@ export class ArrivedStore {
   /** Alles Angekommene, neueste zuerst; `null`, bis es geladen ist. */
   readonly entries = computed<MailListEntry[] | null>(() => {
     const entries = this.inboxEntries();
-    const since = this.since();
-    if (!entries || since === null || !this.plans.ready()) {
+    if (!entries || this.since() === null || !this.plans.ready()) {
       return null;
     }
     const planned = this.plans.active();
     const leaving = this.leaving();
     return entries.filter(
-      ({ latest }) =>
-        !leaving.has(latest.id) &&
-        !planned.has(latest.id) &&
-        (!latest.receivedAt || Date.parse(latest.receivedAt) >= since),
+      ({ key, latest }) =>
+        !leaving.has(key) &&
+        !planned.has(this.plans.keyOf(latest)) &&
+        this.isRecent(latest),
     );
   });
 
   private readonly limits = linkedSignal<unknown, Record<GroupId, number>>({
-    source: this.accountId,
+    source: this.session.view,
     computation: () => ({ people: GROUP_STEP, automatic: GROUP_STEP }),
   });
 
@@ -148,7 +171,7 @@ export class ArrivedStore {
   readonly moves = this.movesState.asReadonly();
 
   private readonly undoState = linkedSignal<unknown, UndoStep | null>({
-    source: this.accountId,
+    source: this.session.view,
     computation: () => null,
   });
   /** Letzte Aktion, solange sie sich zurücknehmen lässt; auch eine verworfene Mail. */
@@ -157,7 +180,7 @@ export class ArrivedStore {
   );
 
   private readonly pendingState = linkedSignal<unknown, PendingDone | null>({
-    source: this.accountId,
+    source: this.session.view,
     computation: () => null,
   });
   /** „Erledigt“ wartet darauf, dass jemand einen Zielordner wählt. */
@@ -168,15 +191,16 @@ export class ArrivedStore {
     effect(() => {
       const since = this.since();
       const oldest = this.inboxEntries()?.at(-1)?.latest.receivedAt;
-      if (since !== null && oldest && Date.parse(oldest) >= since && this.mail.hasMore()) {
+      const earliest = since && Math.min(...since.values());
+      if (earliest !== null && oldest && Date.parse(oldest) >= earliest && this.mail.hasMore()) {
         untracked(() => this.mail.loadMore());
       }
     });
   }
 
   isPerson(entry: MailListEntry): boolean {
-    const { fromAddress, fromPerson } = entry.latest;
-    return this.senders().get(fromAddress?.toLowerCase() ?? "") ?? fromPerson;
+    const { accountId, fromAddress, fromPerson } = entry.latest;
+    return this.senders().get(accountId)?.get(fromAddress?.toLowerCase() ?? "") ?? fromPerson;
   }
 
   showMore(group: GroupId): void {
@@ -194,21 +218,23 @@ export class ArrivedStore {
   }
 
   /** Öffnet eine eingeplante Mail über ihren Zettel auf der Spur. */
-  openPlanned(messageId: string): void {
-    const entry = this.byMessage(messageId);
+  openPlanned(plan: string): void {
+    const entry = this.byPlan(plan);
     if (entry) {
       this.open(entry.key);
     }
   }
 
-  /** Mail-ID einer eingeplanten Zeile, um ihren Zettel wiederzufinden. */
+  /** Schlüssel des Zettels (`PlanStore.keyOf`) einer eingeplanten Zeile, um ihn wiederzufinden. */
   plannedId(key: string | null): string | null {
-    const id = this.inboxEntries()?.find((e) => e.key === key)?.latest.id;
-    return id && this.plans.active().has(id) ? id : null;
+    const entry = this.inboxEntries()?.find((e) => e.key === key);
+    const plan = entry && this.plans.keyOf(entry.latest);
+    return plan && this.plans.active().has(plan) ? plan : null;
   }
 
-  private byMessage(messageId: string): MailListEntry | undefined {
-    return this.inboxEntries()?.find((e) => e.latest.id === messageId);
+  /** Zeile zu einem Schlüssel aus `PlanStore.keyOf`. */
+  private byPlan(plan: string): MailListEntry | undefined {
+    return this.inboxEntries()?.find((e) => this.plans.keyOf(e.latest) === plan);
   }
 
   /** Zurück zur Liste; eine angefangene Antwort bleibt als Entwurf. */
@@ -231,40 +257,59 @@ export class ArrivedStore {
 
   /**
    * „Erledigt“ archiviert. Ohne Archivordner geht es in den einmal gewählten
-   * Ordner; gibt es auch den nicht, fragt die Ansicht erst danach.
+   * Ordner; gibt es auch den nicht, fragt die Ansicht erst danach. Aus
+   * mehreren Konten geht jede Mail in den Ordner ihres eigenen.
    */
   async done(entries: MailListEntry[], text: string | null = null): Promise<void> {
-    const folders = this.mail.folders.hasValue() ? this.mail.folders.value() : [];
-    const chosen = this.state.hasValue() ? this.state.value().doneFolderId : null;
-    if (folders.some((f) => f.role === "archive")) {
-      await this.act(entries, { action: "archive" }, text ?? describe(entries, "erledigt"));
-    } else if (chosen && moveTargets(folders, null).some((t) => t.id === chosen)) {
-      await this.act(
-        entries,
-        { action: "move", folderId: chosen },
-        text ?? describe(entries, "erledigt"),
-      );
-    } else if (entries.length > 0) {
-      this.pendingState.set({ entries, text });
+    const steps: Step[] = [];
+    const homeless: MailListEntry[][] = [];
+    for (const own of groupBy(entries, (e) => e.latest.accountId)) {
+      const action = this.doneAction(own[0].latest.accountId);
+      if (action) {
+        steps.push({ entries: own, action });
+      } else {
+        homeless.push(own);
+      }
     }
+    await this.run(steps, text ?? describe(steps.flatMap((s) => s.entries), "erledigt"));
+    if (homeless.length > 0) {
+      const [first, ...later] = homeless;
+      this.pendingState.set({ accountId: first[0].latest.accountId, entries: first, later, text });
+    }
+  }
+
+  private doneAction(accountId: string): MailAction | null {
+    const folders = this.mail.foldersOf(accountId);
+    if (folders.some((f) => f.role === "archive")) {
+      return { action: "archive" };
+    }
+    const chosen = this.states.hasValue() && this.states.value().get(accountId)?.doneFolderId;
+    return chosen && moveTargets(folders, null).some((t) => t.id === chosen)
+      ? { action: "move", folderId: chosen }
+      : null;
   }
 
   /** Merkt sich den Ordner für Erledigtes und räumt das Wartende dorthin. */
   async chooseDoneFolder(folderId: string): Promise<void> {
     const pending = this.pendingDone();
     this.pendingState.set(null);
-    const saved = await this.errors.attempt((accountId) =>
-      this.api.setDoneFolder(accountId, folderId),
-    );
-    if (saved && this.state.hasValue()) {
-      this.state.value.update((s) => s && { ...s, doneFolderId: folderId });
+    if (!pending) {
+      return;
     }
-    if (saved && pending) {
-      await this.act(
-        pending.entries,
-        { action: "move", folderId },
-        pending.text ?? describe(pending.entries, "erledigt"),
+    const { accountId, entries, later, text } = pending;
+    const saved = await this.errors.attempt(
+      () => this.api.setDoneFolder(accountId, folderId),
+      accountId,
+    );
+    if (saved) {
+      this.patchState(accountId, { doneFolderId: folderId });
+      await this.run(
+        [{ entries, action: { action: "move", folderId } }],
+        text ?? describe(entries, "erledigt"),
       );
+      if (later.length > 0) {
+        await this.done(later.flat(), text);
+      }
     }
   }
 
@@ -273,18 +318,19 @@ export class ArrivedStore {
   }
 
   /** Legt eine Mail auf eine Zeit oder verlegt sie dorthin; sie verschwindet aus der Liste. */
-  async plan(messageId: string, start: Date): Promise<void> {
-    const entry = this.byMessage(messageId);
+  async plan(plan: string, start: Date): Promise<void> {
+    const entry = this.byPlan(plan);
     if (!entry) {
       return;
     }
-    const accountId = this.session.requireAccountId();
     const { latest } = entry;
-    const before = this.plans.active().get(messageId);
+    const { accountId, id: messageId } = latest;
+    const before = this.plans.active().get(plan);
     this.undoState.set(null);
     this.takeAway([entry]);
     this.plans.put({ ...latest, messageId, start: planTime(start) });
-    if (await this.actions.change(() => this.planApi.plan(accountId, messageId, planTime(start)))) {
+    const save = () => this.planApi.plan(accountId, messageId, planTime(start));
+    if (await this.actions.change(save, accountId)) {
       this.undoState.set({
         text: `„${entrySubject(entry)}“ liegt ${planLabel(start, new Date())}`,
         key: entry.key,
@@ -299,16 +345,17 @@ export class ArrivedStore {
   }
 
   /** Nimmt einer Mail ihren Platz; geöffnet bleibt sie. */
-  async unplan(messageId: string): Promise<void> {
-    const entry = this.byMessage(messageId);
-    const before = this.plans.active().get(messageId);
+  async unplan(plan: string): Promise<void> {
+    const entry = this.byPlan(plan);
+    const before = this.plans.active().get(plan);
     if (!entry || !before) {
       return;
     }
-    const accountId = this.session.requireAccountId();
+    const { accountId, id: messageId } = entry.latest;
     this.undoState.set(null);
-    this.plans.remove([messageId]);
-    if (await this.actions.change(() => this.planApi.unplan(accountId, messageId))) {
+    this.plans.remove([entry.latest]);
+    const save = () => this.planApi.unplan(accountId, messageId);
+    if (await this.actions.change(save, accountId)) {
       this.undoState.set({
         text: `„${entrySubject(entry)}“ liegt wieder bei „Angekommen“`,
         key: entry.key,
@@ -319,7 +366,7 @@ export class ArrivedStore {
 
   /** Führt eine andere Aktion aus der Leiste aus. */
   apply(entries: MailListEntry[], action: MailAction): Promise<void> {
-    return this.act(entries, action, this.undoing.describe(entries, action));
+    return this.run([{ entries, action }], this.undoing.describe(entries, action));
   }
 
   async undo(): Promise<void> {
@@ -344,29 +391,38 @@ export class ArrivedStore {
 
   /** Sortiert die Absender von `entries` in die andere Gruppe, auch für künftige Mails. */
   async regroup(entries: MailListEntry[], isPerson: boolean): Promise<void> {
-    const addresses = new Set(
-      entries.map((e) => e.latest.fromAddress?.toLowerCase()).filter((a): a is string => !!a),
-    );
-    if (this.state.hasValue()) {
-      this.state.value.update(
-        (s) =>
-          s && {
-            ...s,
-            senders: [
-              ...s.senders.filter((x) => !addresses.has(x.address)),
-              ...[...addresses].map((address) => ({ address, isPerson })),
-            ],
-          },
+    for (const own of groupBy(entries, (e) => e.latest.accountId)) {
+      const { accountId } = own[0].latest;
+      const addresses = new Set(
+        own.map((e) => e.latest.fromAddress?.toLowerCase()).filter((a): a is string => !!a),
       );
-      this.movesState.update((n) => n + 1);
-    }
-    const saved = await this.errors.attempt(async (accountId) => {
-      for (const address of addresses) {
-        await this.api.setSenderGroup(accountId, address, isPerson);
+      const known = this.states.hasValue() && this.states.value().get(accountId);
+      if (known) {
+        this.patchState(accountId, {
+          senders: [
+            ...known.senders.filter((x) => !addresses.has(x.address)),
+            ...[...addresses].map((address) => ({ address, isPerson })),
+          ],
+        });
+        this.movesState.update((n) => n + 1);
       }
-    });
-    if (!saved) {
-      this.state.reload();
+      const saved = await this.errors.attempt(async () => {
+        for (const address of addresses) {
+          await this.api.setSenderGroup(accountId, address, isPerson);
+        }
+      }, accountId);
+      if (!saved) {
+        this.states.reload();
+      }
+    }
+  }
+
+  private patchState(accountId: string, change: Partial<ArrivedState>): void {
+    if (this.states.hasValue()) {
+      this.states.value.update((states) => {
+        const known = states?.get(accountId);
+        return known ? new Map(states).set(accountId, { ...known, ...change }) : states;
+      });
     }
   }
 
@@ -374,24 +430,42 @@ export class ArrivedStore {
     this.errors.setShown();
   }
 
-  private async act(entries: MailListEntry[], action: MailAction, text: string): Promise<void> {
-    const folder = this.inbox();
-    if (!folder || entries.length === 0) {
+  /** Führt `steps` aus, jeden für ein Konto; „Rückgängig“ nimmt alle zusammen zurück. */
+  private async run(steps: readonly Step[], text: string): Promise<void> {
+    const entries = steps.flatMap((s) => s.entries);
+    if (!this.inbox() || entries.length === 0) {
       return;
     }
     this.undoState.set(null);
-    const prepared = this.undoing.prepare(entries, action, folder.id);
-    if (removes(action)) {
-      this.takeAway(entries);
-      this.plans.remove(entries.map((e) => e.latest.id));
+    const prepared = Promise.all(steps.map((s) => this.undoing.prepare(s.entries, s.action)));
+    const removed = steps.filter((s) => removes(s.action)).flatMap((s) => s.entries);
+    if (removed.length > 0) {
+      this.takeAway(removed);
+      this.plans.remove(removed.map((e) => e.latest));
     }
-    const run = await prepared;
-    if (await this.actions.applyTo(entries, action)) {
-      if (run) {
-        this.undoState.set({ text, key: entries[0].key, run });
+    const reversals = await prepared;
+    const undo: (() => Promise<void>)[] = [];
+    let failed = false;
+    for (const [index, { entries, action }] of steps.entries()) {
+      if (await this.actions.applyTo(entries, action)) {
+        undo.push(...(reversals[index] ? [reversals[index].run] : []));
+      } else {
+        failed = true;
       }
-    } else {
+    }
+    if (failed) {
       this.leaving.set(new Set());
+    }
+    if (undo.length > 0) {
+      this.undoState.set({
+        text,
+        key: entries[0].key,
+        run: async () => {
+          for (const run of undo) {
+            await run();
+          }
+        },
+      });
     }
   }
 
@@ -402,7 +476,7 @@ export class ArrivedStore {
     if (keys.has(this.mail.selectedKey() ?? "")) {
       this.close();
     }
-    this.leaving.update((ids) => new Set([...ids, ...entries.map((e) => e.latest.id)]));
+    this.leaving.update((ids) => new Set([...ids, ...keys]));
     this.movesState.update((n) => n + 1);
   }
 }

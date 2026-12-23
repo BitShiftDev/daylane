@@ -28,11 +28,11 @@ pub struct RuleEntry {
     undoable: bool,
 }
 
-impl From<RuleLogEntry> for RuleEntry {
-    fn from(e: RuleLogEntry) -> Self {
+impl RuleEntry {
+    fn of(account_id: &str, e: RuleLogEntry) -> Self {
         Self {
             id: e.id,
-            message: e.message.into(),
+            message: MessageSummary::of(account_id, e.message),
             at: e.at,
             steps: e.steps,
             from_folder: e.from_folder,
@@ -103,11 +103,16 @@ pub struct RuleHistory {
 
 /// Führt beide Arten von Einträgen nach der Zeit zusammen. Beide Listen sind
 /// um eins länger als `limit` gelesen, damit `more` stimmt.
-fn merge(entries: Vec<RuleLogEntry>, runs: Vec<RuleRunSummary>, limit: usize) -> RuleHistory {
+fn merge(
+    account_id: &str,
+    entries: Vec<RuleLogEntry>,
+    runs: Vec<RuleRunSummary>,
+    limit: usize,
+) -> RuleHistory {
     let mut items: Vec<HistoryItem> = entries
         .into_iter()
         .map(|e| HistoryItem::Mail {
-            entry: Box::new(e.into()),
+            entry: Box::new(RuleEntry::of(account_id, e)),
         })
         .chain(runs.into_iter().map(|r| HistoryItem::Run { run: r.into() }))
         .collect();
@@ -132,7 +137,7 @@ pub async fn rule_history(
     let rule_id = rule_id.as_deref();
     let entries = db::arrival_rule_log(&state.db, account_id, rule_id, fetch).await?;
     let runs = db::rule_runs(&state.db, account_id, rule_id, fetch).await?;
-    Ok(merge(entries, runs, limit as usize))
+    Ok(merge(account_id, entries, runs, limit as usize))
 }
 
 /// Die Mails eines Laufs, neueste zuerst.
@@ -146,7 +151,10 @@ pub async fn rule_run_entries(
     let account = state.account(&account_id)?;
     let limit = limit.min(MAX_ENTRIES).into();
     let entries = db::run_rule_log(&state.db, account.id(), &run_id, limit).await?;
-    Ok(entries.into_iter().map(RuleEntry::from).collect())
+    Ok(entries
+        .into_iter()
+        .map(|e| RuleEntry::of(account.id(), e))
+        .collect())
 }
 
 /// Warum eine Mail ist, wo und wie sie ist; `None`, wenn keine Regel sie
@@ -159,7 +167,7 @@ pub async fn message_rule_entry(
 ) -> CommandResult<Option<RuleEntry>> {
     let account = state.account(&account_id)?;
     let entry = db::rule_log_of_message(&state.db, account.id(), &message_id).await?;
-    Ok(entry.map(RuleEntry::from))
+    Ok(entry.map(|e| RuleEntry::of(account.id(), e)))
 }
 
 /// Nimmt zurück, was die Regeln an einer Mail geändert haben.
@@ -210,6 +218,7 @@ mod tests {
         };
         let history = |limit| {
             merge(
+                "konto",
                 vec![entry(3, "2026-12-03"), entry(1, "2026-12-01")],
                 vec![run.clone()],
                 limit,

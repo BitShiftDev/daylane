@@ -14,26 +14,30 @@ const PLACE = "main :is(app-lane-reader, h2[tabindex='-1'])";
 
 /**
  * Über den Mails, solange die Abwesenheitsnotiz an ist, damit niemand
- * vergisst, sie auszuschalten. Für ein geteiltes Postfach gilt sie nicht.
+ * vergisst, sie auszuschalten. Für ein geteiltes Postfach gilt sie nicht;
+ * unter „Alle Konten“ steht sie für jedes Konto da, das eine hat.
  */
 @Component({
   selector: "app-auto-reply-note",
   imports: [Icon],
   template: `
-    @if (store.active() && !session.account()?.mailbox) {
+    @for (note of notes(); track note.accountId) {
       <div class="note" role="group" aria-label="Abwesenheitsnotiz">
         <dl-icon name="reply" [size]="18" />
         <div class="text">
-          <p>{{ text() }}</p>
-          @if (failed() && store.error(); as error) {
+          @if (note.account) {
+            <p class="account">{{ note.account }}</p>
+          }
+          <p>{{ note.text }}</p>
+          @if (failedIn() === note.accountId && store.errorOf(note.accountId); as error) {
             <p class="problem" role="alert">{{ describeError(error) }}</p>
           }
         </div>
         <div class="buttons">
-          <button type="button" [disabled]="store.busy() === 'saving'" (click)="turnOff()">
+          <button type="button" [disabled]="store.savingIn(note.accountId)" (click)="turnOff(note.accountId)">
             Ausschalten
           </button>
-          <button type="button" class="quiet" (click)="workspace.openSettings('settings-absence')">
+          <button type="button" class="quiet" (click)="change(note.accountId)">
             Ändern …
           </button>
         </div>
@@ -63,6 +67,11 @@ const PLACE = "main :is(app-lane-reader, h2[tabindex='-1'])";
       margin: 0;
       line-height: 1.45;
     }
+    .account {
+      color: var(--muted);
+      font-size: 0.92em;
+      overflow-wrap: anywhere;
+    }
     .problem {
       color: var(--error-fg);
     }
@@ -86,23 +95,28 @@ export class AutoReplyNote {
   private readonly document = inject(DOCUMENT);
   protected readonly describeError = describeError;
 
-  protected readonly text = computed(() => {
-    const reply = this.store.reply();
-    return reply ? describeReply(reply, this.clock.now()) : "";
-  });
+  protected readonly notes = computed(() =>
+    !this.session.joint() && this.session.account()?.mailbox
+      ? []
+      : this.store.activeIn().map((accountId) => ({
+          accountId,
+          account: this.session.shownName(accountId),
+          text: describeReply(this.store.replyOf(accountId)!, this.clock.now()),
+        })),
+  );
 
-  /** Das Ausschalten schlug fehl. Dass das Nachfragen im Hintergrund scheitert, gehört nicht hierher. */
-  protected readonly failed = signal(false);
+  /** Konto, bei dem das Ausschalten fehlschlug. Dass das Nachfragen im Hintergrund scheitert, gehört nicht hierher. */
+  protected readonly failedIn = signal<string | null>(null);
 
   constructor() {
     let used = false;
     rescueFocus(
       () => {
-        used = this.store.busy() === "saving" || used;
-        return this.store.active();
+        used = this.store.activeIn().some((id) => this.store.savingIn(id)) || used;
+        return this.store.activeIn();
       },
       () => {
-        if (used && !this.store.active()) {
+        if (used && !this.store.activeIn().some((id) => this.store.savingIn(id))) {
           used = false;
           this.document.querySelector<HTMLElement>(PLACE)?.focus();
         }
@@ -110,8 +124,18 @@ export class AutoReplyNote {
     );
   }
 
-  protected async turnOff(): Promise<void> {
-    this.failed.set(false);
-    this.failed.set(!(await this.store.turnOff()));
+  protected async turnOff(accountId: string): Promise<void> {
+    this.failedIn.set(null);
+    if (!(await this.store.turnOff(accountId))) {
+      this.failedIn.set(accountId);
+    }
+  }
+
+  /** Die Einstellungen zeigen immer nur ein Konto. */
+  protected change(accountId: string): void {
+    if (this.session.joint()) {
+      this.session.show(accountId);
+    }
+    this.workspace.openSettings("settings-absence");
   }
 }

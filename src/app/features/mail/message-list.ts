@@ -26,9 +26,10 @@ import { RowScrollStrategy } from "../../shared/row-scroll-strategy";
 import { withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { focusRow, focusedRowKey, revealSpan } from "../../shared/virtual-rows";
+import { AccountTag } from "../account/account-tag";
 import { avatarHue, initials } from "../contacts/contact-format";
 import { startMailDrag } from "../lane/mail-drag";
-import { MailAction } from "./mail-api";
+import { MailAction, MessageSummary } from "./mail-api";
 import { EMPTY_FOLDER } from "./mail-empty";
 import { MailCategories } from "./mail-categories";
 import { MailListEntry } from "./mail-store";
@@ -80,6 +81,7 @@ export interface QuickAction {
 @Component({
   selector: "app-message-list",
   imports: [
+    AccountTag,
     MailCategories,
     CdkVirtualScrollViewport,
     CdkVirtualForOf,
@@ -106,11 +108,11 @@ export class MessageList {
   readonly now = input<Date>();
   /** Nach Heute, Gestern und Älter gliedern; nur sinnvoll, wenn die neuesten Zeilen oben stehen. */
   readonly sectioned = input(false);
-  /** Ordner, in denen eine Zeile kein „Archivieren“ bzw. „Löschen“ anbietet; ohne Archiv fehlt es überall. */
-  readonly archiveId = input<string | null>(null);
-  readonly trashId = input<string | null>(null);
-  /** Namen der Ordner je ID; gesetzt, zeigt jede Zeile ihren Ordner (Suchtreffer). */
-  readonly folderNames = input<ReadonlyMap<string, string> | null>(null);
+  /** Ob eine Zeile „Archivieren“ bzw. „Löschen“ anbietet. */
+  readonly canArchive = input<(message: MessageSummary) => boolean>(() => false);
+  readonly canTrash = input<(message: MessageSummary) => boolean>(() => true);
+  /** Name des Ordners einer Mail; gesetzt, zeigt ihn jede Zeile (Suchtreffer). */
+  readonly folderName = input<((message: MessageSummary) => string | null) | null>(null);
   /** Was die leere Liste zeigt. */
   readonly empty = input<EmptyView>(EMPTY_FOLDER);
   /** ID der Überschrift, die die Liste benennt. */
@@ -169,9 +171,9 @@ export class MessageList {
 
   protected readonly rows = computed(() => {
     const now = new Date(this.today());
-    const folders = this.folderNames();
-    const archiveId = this.archiveId();
-    const trashId = this.trashId();
+    const folderName = this.folderName();
+    const canArchive = this.canArchive();
+    const canTrash = this.canTrash();
     const groups = this.sectioned() ? this.entries().map((e) => dayGroup(e.latest.receivedAt, now)) : [];
     // Steht alles unter „Älter“, sagt die Überschrift nichts.
     const sectioned = groups.some((g) => g !== "older");
@@ -184,8 +186,9 @@ export class MessageList {
         key: e.key,
         position: index + 1,
         startsSection: group && group !== groups[index - 1] ? SECTION_TITLES[group] : null,
-        canArchive: archiveId !== null && m.folderId !== archiveId,
-        canDelete: m.folderId !== trashId,
+        accountId: m.accountId,
+        canArchive: canArchive(m),
+        canDelete: canTrash(m),
         isRead: e.unreadCount === 0,
         hasAttachments: e.hasAttachments,
         isFlagged: e.isFlagged,
@@ -196,7 +199,7 @@ export class MessageList {
         subject: subject || "(kein Betreff)",
         preview: m.preview ?? "",
         categories: m.categories,
-        folder: folders ? (folders.get(m.folderId) ?? null) : null,
+        folder: folderName?.(m) ?? null,
         isDraft: !!e.draft,
         receivedAt: m.receivedAt,
         received: group === "yesterday" ? timeLabel(m.receivedAt) : receivedLabel(m.receivedAt, now),

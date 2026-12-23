@@ -1,6 +1,8 @@
-import { Component, computed, input, output } from "@angular/core";
+import { Component, computed, inject, input, output } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
+import type { Owned, OwnedId } from "../account/owned";
+import { SessionStore } from "../account/session-store";
 import { MailChange } from "./mail-api";
 
 /** Was eine Änderung tut, wie man es in der Oberfläche liest. */
@@ -44,16 +46,19 @@ export function describeMailChange(change: MailChange): string {
         Nicht ausgeführt ({{ rows().length }})
       </h3>
       <ul aria-labelledby="mail-changes-title">
-        @for (r of rows(); track r.id) {
+        @for (r of rows(); track r.change) {
           <li class="failed">
             <span class="subject">{{ r.subject }}</span>
             <span class="muted to">{{ r.action }}</span>
+            @if (r.account) {
+              <span class="muted to">{{ r.account }}</span>
+            }
             <span class="status">Abgelehnt: {{ r.error }}</span>
             <span class="actions">
-              <button type="button" class="quiet" (click)="retried.emit(r.id)">
+              <button type="button" class="quiet" (click)="retried.emit(r.change)">
                 Erneut versuchen
               </button>
-              <button type="button" class="quiet" (click)="discarded.emit(r.id)">Verwerfen</button>
+              <button type="button" class="quiet" (click)="discarded.emit(r.change)">Verwerfen</button>
             </span>
           </li>
         }
@@ -73,15 +78,18 @@ export function describeMailChange(change: MailChange): string {
 })
 export class MailChangesPanel {
   /** Abgelehnte Änderungen. */
-  readonly failed = input.required<MailChange[]>();
+  readonly failed = input.required<(MailChange & Owned)[]>();
   /** Zahl der Änderungen, die auf eine Verbindung warten. */
   readonly deferred = input(0);
-  readonly retried = output<string>();
-  readonly discarded = output<string>();
+  readonly retried = output<OwnedId>();
+  readonly discarded = output<OwnedId>();
+
+  private readonly session = inject(SessionStore);
 
   protected readonly rows = computed(() =>
     this.failed().map((c) => ({
-      id: c.id,
+      change: c,
+      account: this.session.shownName(c.accountId),
       subject: c.subject || "(kein Betreff)",
       action: describeMailChange(c),
       error: c.lastError ?? "unbekannter Fehler",

@@ -7,7 +7,7 @@ use sqlx::sqlite::SqliteRow;
 
 use super::{Db, begin_write};
 
-/// Was Daylane in einem geteilten Postfach von selbst tut. Am Anfang nichts.
+/// Was Daylane mit einem geteilten Postfach von selbst tut. Am Anfang nichts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MailboxOptions {
@@ -17,6 +17,9 @@ pub struct MailboxOptions {
     pub mark_read: bool,
     /// Regeln anwenden und vorschlagen.
     pub rules: bool,
+    /// Unter „Alle Konten“ mitzeigen.
+    #[serde(default)]
+    pub joint: bool,
 }
 
 /// Wie ein geteiltes Postfach in der Datenbank steht.
@@ -39,6 +42,7 @@ pub(super) fn stored_mailbox(row: &SqliteRow) -> sqlx::Result<Option<StoredMailb
             notify: row.try_get("mailbox_notify")?,
             mark_read: row.try_get("mailbox_mark_read")?,
             rules: row.try_get("mailbox_rules")?,
+            joint: row.try_get("mailbox_joint")?,
         },
     }))
 }
@@ -81,12 +85,14 @@ pub async fn set_mailbox_options(db: &Db, id: &str, options: MailboxOptions) -> 
         }
     }
     sqlx::query(
-        "UPDATE account SET mailbox_notify = ?, mailbox_mark_read = ?, mailbox_rules = ?
+        "UPDATE account SET mailbox_notify = ?, mailbox_mark_read = ?, mailbox_rules = ?,
+                            mailbox_joint = ?
          WHERE id = ? AND shared_via IS NOT NULL",
     )
     .bind(options.notify)
     .bind(options.mark_read)
     .bind(options.rules)
+    .bind(options.joint)
     .bind(id)
     .execute(&mut *tx)
     .await?;

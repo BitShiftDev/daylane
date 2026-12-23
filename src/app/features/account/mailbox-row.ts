@@ -33,6 +33,7 @@ export class MailboxRow {
     { key: "notify", label: "Neue Mails melden" },
     { key: "markRead", label: "Beim Öffnen als gelesen markieren" },
     { key: "rules", label: "Regeln anwenden" },
+    { key: "joint", label: "Unter „Alle Konten“ mit anzeigen" },
   ];
 
   /** Die Rückfrage vor dem Entfernen ist offen. */

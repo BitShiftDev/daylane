@@ -40,7 +40,7 @@
             @if (row.startsSection) {
               <span class="visually-hidden">{{ row.startsSection }}: </span>
             }
-            <span class="from">{{ row.from }}</span>
+            <span class="from"><app-account-tag [accountId]="row.accountId" />{{ row.from }}</span>
             <span class="meta">
               @if (row.folder) {
                 <span class="folder">{{ row.folder }}</span>

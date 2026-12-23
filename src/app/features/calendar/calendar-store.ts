@@ -5,7 +5,9 @@ import { FormDraft } from "../../shared/form-draft";
 import { UnsavedQuestion } from "../../shared/unsaved-question";
 import { onAccountEvent, onAnyAccountEvent } from "../account/account-events";
 import { OwnAccount } from "../account/own-account";
-import { AccountErrors, PerAccount } from "../account/per-account";
+import { Owned, OwnedId, loadOwned } from "../account/owned";
+import { AccountErrors, PerAccount, PerView } from "../account/per-account";
+import { SessionStore } from "../account/session-store";
 import { resourceError } from "../mail/mail-store";
 import { CalendarView } from "../settings/settings-api";
 import { SettingsStore } from "../settings/settings-store";
@@ -44,10 +46,17 @@ export interface VisibleRange {
   anchor: Date;
 }
 
+/** Ein Kalender und das Konto, dem er gehört. */
+export type OwnedCalendar = CalendarSummary & Owned;
+
 /** Ein Termin eines eingeblendeten Kalenders mit dessen Farbe. */
 export interface VisibleEvent {
   event: EventSummary;
   color: string;
+  /** Adresse des Kontos; `null`, solange nur eines zu sehen ist. */
+  account?: string | null;
+  /** Adresse des Kontos, wenn der Termin gerade nicht zu sehen ist (`occupying`). */
+  elsewhere?: string;
 }
 
 /** Neuer Platz eines gezogenen Termins, solange die geladenen Termine ihn noch nicht kennen. */
@@ -66,27 +75,39 @@ export type EventEditor =
 /**
  * Kalender, Termine des sichtbaren Zeitraums, Abgleich und eigene Änderungen
  * (anlegen, ändern, löschen, auf Einladungen antworten) für die Kalenderansicht.
+ *
+ * Die IDs von Kalendern und Terminen sind hier überall Schlüssel aus
+ * `OwnAccount.keyOf`: Unter „Alle Konten“ sagen sie auch, zu welchem Konto
+ * etwas gehört. Erst auf dem Weg zum Kern werden daraus wieder dessen IDs.
  */
 @Service()
 export class CalendarStore {
   private readonly api = inject(CalendarApi);
   private readonly session = inject(OwnAccount);
+  private readonly accounts = inject(SessionStore);
   private readonly settings = inject(SettingsStore);
   private readonly unsaved = inject(UnsavedQuestion);
 
   readonly calendars = resource({
-    params: () => this.session.account()?.id,
-    loader: ({ params: accountId }) => this.api.calendars(accountId),
+    params: () => this.shownIds(),
+    loader: async ({ params: ids }): Promise<OwnedCalendar[]> =>
+      (await loadOwned(ids, (id) => this.api.calendars(id))).map((calendar) => ({
+        ...calendar,
+        id: this.session.keyOf(calendar.accountId, calendar.id),
+      })),
   });
 
   private readonly calendarList = computed(() =>
     this.calendars.hasValue() ? this.calendars.value() : [],
   );
 
-  /** IDs der ausgeblendeten Kalender; gemerkt in den Einstellungen. */
-  readonly hidden = computed<ReadonlySet<string>>(
-    () => new Set(this.settings.settings().calendar.hiddenCalendars),
-  );
+  /** Ausgeblendete Kalender; ihre IDs merken sich die Einstellungen, für alle Konten zusammen. */
+  readonly hidden = computed<ReadonlySet<string>>(() => {
+    const ids = this.settings.settings().calendar.hiddenCalendars;
+    return new Set(
+      this.session.shownIds().flatMap((account) => ids.map((id) => this.session.keyOf(account, id))),
+    );
+  });
 
   /** Kalender, in denen sich Termine anlegen lassen; der Standardkalender zuerst. */
   readonly editableCalendars = computed(() => this.calendarList().filter((c) => c.canEdit));
@@ -105,24 +126,24 @@ export class CalendarStore {
   /** Termine des sichtbaren Zeitraums aus der lokalen Datenbank. */
   readonly events = resource({
     params: () => {
-      const accountId = this.session.account()?.id;
+      const ids = this.shownIds();
       const range = this.rangeState();
-      return accountId && range ? { accountId, start: range.start, end: range.end } : undefined;
+      return ids && range ? { ids, start: range.start, end: range.end } : undefined;
     },
-    loader: ({ params }) => this.api.calendarEvents(params.accountId, params.start, params.end),
+    loader: ({ params: { ids, start, end } }) => this.loadEvents(ids, start, end),
   });
 
   /** Letzte geladene Termine; beim Blättern bleiben sie stehen, bis die neuen da sind. */
   private readonly loaded = linkedSignal<
-    { accountId: string | undefined; events: CalendarEvents | null },
+    { view: string | undefined; events: CalendarEvents | null },
     CalendarEvents | null
   >({
     source: () => ({
-      accountId: this.session.account()?.id,
+      view: this.session.view(),
       events: this.events.hasValue() ? this.events.value() : null,
     }),
-    computation: ({ accountId, events }, previous) =>
-      events ?? (previous && previous.source.accountId === accountId ? previous.value : null),
+    computation: ({ view, events }, previous) =>
+      events ?? (previous && previous.source.view === view ? previous.value : null),
   });
 
   /** Geladene Termine der sichtbaren Kalender mit deren Farbe. */
@@ -131,7 +152,49 @@ export class CalendarStore {
     const colors = this.colors();
     return (this.loaded()?.events ?? [])
       .filter((e) => !hidden.has(e.calendarId) && colors.has(e.calendarId))
-      .map((event) => ({ event, color: colors.get(event.calendarId)! }));
+      .map((event) => ({
+        event,
+        color: colors.get(event.calendarId)!,
+        account: this.accountName(event),
+      }));
+  });
+
+  /**
+   * Termine der eigenen Konten, die gerade nicht zu sehen sind, im selben
+   * Zeitraum: Auch sie belegen Zeit. Mit nur einem Konto gibt es keine.
+   */
+  readonly unseen = resource({
+    params: () => {
+      const ids = this.unseenIds();
+      const range = this.rangeState();
+      return ids.length > 0 && range ? { ids, start: range.start, end: range.end } : undefined;
+    },
+    loader: async ({ params: { ids, start, end } }) => {
+      const loaded = ids.map(async (accountId) => {
+        const { events } = await this.api.calendarEvents(accountId, start, end);
+        return events.map((event) => ({ event, accountId }));
+      });
+      return (await Promise.all(loaded)).flat();
+    },
+  });
+  private readonly unseenIds = computed(
+    () => this.accounts.ownAccounts().map((a) => a.id).filter((id) => !this.session.shows(id)),
+    { equal: (a, b) => a.join("\n") === b.join("\n") },
+  );
+  /** Alles, was Zeit belegen kann: die sichtbaren Termine und die aus den anderen eigenen Konten. */
+  readonly occupying = computed<VisibleEvent[]>(() => {
+    const hidden = new Set(this.settings.settings().calendar.hiddenCalendars);
+    const unseen = this.unseen.hasValue() ? this.unseen.value() : [];
+    return [
+      ...this.visibleEvents(),
+      ...unseen
+        .filter(({ event }) => !hidden.has(event.calendarId))
+        .map(({ event, accountId }) => ({
+          event,
+          color: "",
+          elsewhere: this.accounts.find(accountId)?.email ?? "",
+        })),
+    ];
   });
 
   private readonly movePreview = linkedSignal<CalendarEvents | null, MovePreview | null>({
@@ -165,7 +228,7 @@ export class CalendarStore {
   });
 
   private readonly selectedId = linkedSignal<string | undefined, string | null>({
-    source: () => this.session.account()?.id,
+    source: () => this.session.view(),
     computation: () => null,
   });
   readonly selectedEventId = this.selectedId.asReadonly();
@@ -176,36 +239,35 @@ export class CalendarStore {
     return id ? (this.loaded()?.events.find((e) => e.id === id) ?? null) : null;
   });
 
-  readonly selectedCalendar = computed<CalendarSummary | null>(() => {
+  readonly selectedCalendar = computed<OwnedCalendar | null>(() => {
     const event = this.selectedEvent();
     return event ? (this.calendarList().find((c) => c.id === event.calendarId) ?? null) : null;
   });
 
   private readonly detailParams = computed(
     () => {
-      const accountId = this.session.account()?.id;
-      const eventId = this.selectedEvent()?.id;
-      return accountId && eventId ? { accountId, eventId } : undefined;
+      const key = this.selectedEvent()?.id;
+      return key ? this.session.resolve(key) : undefined;
     },
-    { equal: (a, b) => a?.accountId === b?.accountId && a?.eventId === b?.eventId },
+    { equal: (a, b) => a?.accountId === b?.accountId && a?.id === b?.id },
   );
 
   /** Teilnehmende, Text und Besprechungslink des gewählten Termins. */
   readonly detail = resource({
     params: () => this.detailParams(),
-    loader: ({ params }) => this.api.eventDetail(params.accountId, params.eventId),
+    loader: ({ params }) => this.api.eventDetail(params.accountId, params.id),
   });
 
   readonly detailError = computed(() => resourceError(this.detail.error()));
 
   /** Eigene Änderungen, die noch nicht beim Anbieter sind. */
   readonly changes = resource({
-    params: () => this.session.account()?.id,
-    loader: ({ params: accountId }) => this.api.calendarChanges(accountId),
+    params: () => this.shownIds(),
+    loader: ({ params: ids }) => loadOwned(ids, (id) => this.api.calendarChanges(id)),
   });
 
   /** Vom Anbieter abgelehnte Änderungen; sie warten auf „Erneut versuchen“ oder „Verwerfen“. */
-  readonly failedChanges = computed<CalendarChange[]>(() =>
+  readonly failedChanges = computed<(CalendarChange & Owned)[]>(() =>
     this.changes.hasValue() ? this.changes.value().filter((c) => c.status === "failed") : [],
   );
 
@@ -219,7 +281,7 @@ export class CalendarStore {
       : 0,
   );
 
-  private readonly editors = new PerAccount<EventEditor | null>(null, this.session);
+  private readonly editors = new PerView<EventEditor | null>(null, this.session);
   /** Offenes Formular; solange es offen ist, ersetzt es die Details. */
   readonly editor = this.editors.shown;
   /** Ungespeicherte Eingaben im offenen Formular. */
@@ -230,20 +292,28 @@ export class CalendarStore {
   readonly actionError = this.actionErrors.shown;
 
   private readonly pending = new PerAccount(0, this.session);
-  readonly syncing = computed(() => this.pending.shown() > 0);
+  /** Ein Abgleich eines gezeigten Kontos läuft. */
+  readonly syncing = computed(() => this.session.shownIds().some((id) => this.pending.of(id) > 0));
 
   private readonly errors = new AccountErrors(this.session);
   readonly error = this.errors.shown;
+  /** Der Fehler samt dem Konto, bei dem er auftrat. */
+  readonly problem = this.errors.shownFrom;
 
   /** Ergebnis des letzten Abgleichs; ein Kontowechsel setzt es zurück. */
   readonly lastSync = linkedSignal<string | undefined, CalendarSyncSummary | null>({
-    source: () => this.session.account()?.id,
+    source: () => this.session.view(),
     computation: () => null,
   });
 
   constructor() {
     onAccountEvent<CalendarSyncSummary>(CALENDAR_SYNCED_EVENT, (summary) => this.onBackgroundSync(summary), this.session);
     onAccountEvent(CALENDAR_CHANGES_EVENT, () => this.afterChange(), this.session);
+    onAnyAccountEvent(CALENDAR_SYNCED_EVENT, (_, accountId) => {
+      if (this.unseenIds().includes(accountId)) {
+        this.unseen.reload();
+      }
+    });
     onAnyAccountEvent<CommandError>(CALENDAR_SYNC_FAILED_EVENT, (error, accountId) =>
       this.errors.noteSyncFailed(accountId, error),
     );
@@ -251,8 +321,11 @@ export class CalendarStore {
 
   /** Alle Kalender und ihre Termine abgleichen. */
   async syncAll(): Promise<void> {
-    const shown = this.session.account()?.id;
-    this.pending.update(shown, (n) => n + 1);
+    await Promise.all((this.shownIds() ?? [undefined]).map((id) => this.sync(id)));
+  }
+
+  private async sync(account: string | undefined): Promise<void> {
+    this.pending.update(account, (n) => n + 1);
     await this.errors.attempt(async (accountId) => {
       const summary = await this.api.syncCalendar(accountId);
       if (this.session.shows(accountId)) {
@@ -260,8 +333,8 @@ export class CalendarStore {
         this.calendars.reload();
         this.events.reload();
       }
-    });
-    this.pending.update(shown, (n) => n - 1);
+    }, account);
+    this.pending.update(account, (n) => n - 1);
   }
 
   /** Meldet FullCalendar einen neuen Zeitraum, werden dessen Termine geladen. */
@@ -283,13 +356,14 @@ export class CalendarStore {
     this.settings.update("calendar", { view });
   }
 
-  toggleCalendar(id: string): void {
-    const hidden = new Set(this.hidden());
+  toggleCalendar(key: string): void {
+    const { id } = this.session.resolve(key);
+    const hidden = new Set(this.settings.settings().calendar.hiddenCalendars);
     if (!hidden.delete(id)) {
       hidden.add(id);
     }
     this.settings.update("calendar", { hiddenCalendars: [...hidden].sort() });
-    if (hidden.has(id) && this.selectedEvent()?.calendarId === id) {
+    if (hidden.has(id) && this.selectedEvent()?.calendarId === key) {
       this.selectedId.set(null);
     }
   }
@@ -355,30 +429,52 @@ export class CalendarStore {
   }
 
   private leaveEditor(then: () => void): void {
-    const accountId = this.session.account()?.id;
+    const view = this.session.view();
     this.unsaved.ask(this.formDraft.unsaved(), "Der Termin", () => {
-      this.editors.set(accountId, null);
+      this.editors.set(view, null);
       then();
     });
   }
 
-  /** Legt einen Termin an und wählt ihn aus. Wirft den Fehler des Kerns. */
+  /** Legt einen Termin im Konto seines Kalenders an und wählt ihn aus. Wirft den Fehler des Kerns. */
   async createEvent(input: EventInput): Promise<void> {
-    const accountId = this.session.requireAccountId();
-    const id = await this.api.createEvent(accountId, input);
-    this.editors.set(accountId, null);
-    if (this.session.shows(accountId)) {
-      this.selectedId.set(id);
+    const view = this.session.view();
+    const accountId = input.calendarId
+      ? this.session.resolve(input.calendarId).accountId
+      : this.session.requireAccountId();
+    const id = await this.api.createEvent(accountId, this.forCore(input));
+    this.editors.set(view, null);
+    if (this.session.view() === view) {
+      this.selectedId.set(this.session.keyOf(accountId, id));
     }
     this.afterChange();
   }
 
   /** Ändert einen Termin oder seine Serie. Wirft den Fehler des Kerns. */
   async updateEvent(eventId: string, scope: EditScope, input: EventInput): Promise<void> {
-    const accountId = this.session.requireAccountId();
-    await this.api.updateEvent(accountId, eventId, scope, input);
-    this.editors.set(accountId, null);
+    const view = this.session.view();
+    const { accountId, id } = this.session.resolve(eventId);
+    await this.api.updateEvent(accountId, id, scope, this.forCore(input));
+    this.editors.set(view, null);
     this.afterChange();
+  }
+
+  /** Adresse des Kontos, in dem der Termin steht; `null`, solange nur eines zu sehen ist. */
+  accountName(event: EventSummary): string | null {
+    return this.accounts.shownName(this.accountOf(event));
+  }
+
+  accountOf(event: EventSummary): string {
+    return this.session.resolve(event.id).accountId;
+  }
+
+  /** Termin aus dem Kern, wie ihn dieser Store nennt. */
+  adopt(accountId: string, event: EventSummary): EventSummary {
+    return {
+      ...event,
+      id: this.session.keyOf(accountId, event.id),
+      calendarId: this.session.keyOf(accountId, event.calendarId),
+    };
   }
 
   /** Geladener Termin, wie er zuletzt gespeichert war. */
@@ -398,9 +494,9 @@ export class CalendarStore {
 
   /** Details eines Termins; `null` bei einem Fehler, der dann in `error` steht. */
   async readDetail(eventId: string): Promise<EventDetail | null> {
-    const accountId = this.session.account()?.id;
+    const { accountId, id } = this.session.resolve(eventId);
     try {
-      return await this.api.eventDetail(this.session.requireAccountId(), eventId);
+      return await this.api.eventDetail(accountId, id);
     } catch (error) {
       this.errors.set(accountId, toCommandError(error));
       return null;
@@ -412,9 +508,9 @@ export class CalendarStore {
    * bleibt offen. Bei einem Fehler springt er zurück, und der Fehler steht in `error`.
    */
   async moveEvent(eventId: string, scope: EditScope, input: EventInput): Promise<boolean> {
-    const accountId = this.session.account()?.id;
+    const { accountId, id } = this.session.resolve(eventId);
     try {
-      await this.api.updateEvent(this.session.requireAccountId(), eventId, scope, input);
+      await this.api.updateEvent(accountId, id, scope, this.forCore(input));
     } catch (error) {
       this.resetMoved(eventId);
       this.errors.set(accountId, toCommandError(error));
@@ -427,8 +523,9 @@ export class CalendarStore {
 
   /** Löscht einen Termin oder seine Serie; Fehler stehen in `actionError`. */
   async deleteEvent(eventId: string, scope: EditScope): Promise<boolean> {
-    return this.act(async (accountId) => {
-      await this.api.deleteEvent(accountId, eventId, scope);
+    const { accountId, id } = this.session.resolve(eventId);
+    return this.act(accountId, async () => {
+      await this.api.deleteEvent(accountId, id, scope);
       if (this.selectedId() === eventId) {
         this.selectedId.set(null);
       }
@@ -443,35 +540,55 @@ export class CalendarStore {
     comment: string | null,
     sendResponse: boolean,
   ): Promise<boolean> {
-    return this.act((accountId) =>
-      this.api.respondToEvent(
-        accountId,
-        eventId,
-        scope,
-        response,
-        comment,
-        sendResponse,
-      ),
+    const { accountId, id } = this.session.resolve(eventId);
+    return this.act(accountId, () =>
+      this.api.respondToEvent(accountId, id, scope, response, comment, sendResponse),
     );
   }
 
-  async retryChange(id: string): Promise<void> {
-    await this.act((accountId) => this.api.retryCalendarChange(accountId, id));
+  async retryChange({ accountId, id }: OwnedId): Promise<void> {
+    await this.act(accountId, () => this.api.retryCalendarChange(accountId, id));
   }
 
   /** Verwirft eine Änderung; danach gilt wieder der Stand des Anbieters. */
-  async discardChange(id: string): Promise<void> {
-    await this.act((accountId) => this.api.discardCalendarChange(accountId, id));
+  async discardChange({ accountId, id }: OwnedId): Promise<void> {
+    await this.act(accountId, () => this.api.discardCalendarChange(accountId, id));
   }
 
   dismissActionError(): void {
     this.actionErrors.setShown();
   }
 
-  private async act(action: (accountId: string) => Promise<void>): Promise<boolean> {
-    const done = await this.actionErrors.attempt(action);
+  private async act(accountId: string, action: () => Promise<void>): Promise<boolean> {
+    const done = await this.actionErrors.attempt(action, accountId);
     this.afterChange();
     return done;
+  }
+
+  /** Abgeglichen ist nur, was es in allen Konten ist. */
+  private async loadEvents(ids: readonly string[], start: Date, end: Date): Promise<CalendarEvents> {
+    const loaded = await Promise.all(
+      ids.map(async (accountId) => {
+        const result = await this.api.calendarEvents(accountId, start, end);
+        return { ...result, events: result.events.map((e) => this.adopt(accountId, e)) };
+      }),
+    );
+    return loaded.reduce((all, one) => ({
+      events: [...all.events, ...one.events].sort((a, b) => a.start.localeCompare(b.start)),
+      syncedFrom: all.syncedFrom > one.syncedFrom ? all.syncedFrom : one.syncedFrom,
+      syncedUntil: all.syncedUntil < one.syncedUntil ? all.syncedUntil : one.syncedUntil,
+    }));
+  }
+
+  /** Die Eingaben eines Formulars mit der Kalender-ID des Kerns. */
+  private forCore(input: EventInput): EventInput {
+    return { ...input, calendarId: input.calendarId && this.session.resolve(input.calendarId).id };
+  }
+
+  /** `undefined` ohne Konto. */
+  private shownIds(): readonly string[] | undefined {
+    const ids = this.session.shownIds();
+    return ids.length > 0 ? ids : undefined;
   }
 
   /** Nach eigenen Änderungen: Termine, Änderungen und Details neu laden. */

@@ -226,13 +226,13 @@ describe("MessageList", () => {
 
   it("bietet Schnellaktionen nur an, wo sie gehen", async () => {
     const { container, rerender } = await render(MessageList, {
-      inputs: { entries: [entry()], now: NOW, archiveId: "archive-id", trashId: "trash-id" },
+      inputs: { entries: [entry()], now: NOW, canArchive: () => true },
     });
     await screen.findByText("Anna Berger");
     const titles = () => [...container.querySelectorAll<HTMLElement>(".quick > span")].map((q) => q.title);
     expect(titles()).toEqual(["Kennzeichnen (Einfg)", "Archivieren (E)", "Löschen (Entf)"]);
 
-    await rerender({ inputs: { archiveId: null, trashId: "inbox-id" }, partialUpdate: true });
+    await rerender({ inputs: { canArchive: () => false, canTrash: () => false }, partialUpdate: true });
     expect(titles()).toEqual(["Kennzeichnen (Einfg)"]);
 
     await rerender({ inputs: { checkedKeys: new Set(["x", "y"]) }, partialUpdate: true });

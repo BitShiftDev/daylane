@@ -3,11 +3,13 @@ import { Component, computed, inject, input, linkedSignal, resource } from "@ang
 import { Clock } from "../../shared/clock";
 import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { AccountTag } from "../account/account-tag";
 import { SessionStore } from "../account/session-store";
 import { describeWhen, eventTitle } from "../calendar/calendar-format";
 import { CalendarStore } from "../calendar/calendar-store";
 import type { ContactDetail } from "../contacts/contacts-api";
-import { PeopleApi } from "../lane/people-api";
+import type { EventSummary } from "../calendar/calendar-api";
+import { PersonHistories } from "../lane/person-histories";
 import { PersonMail, personSections } from "../lane/person-sections";
 import { dayName } from "../lane/plan-format";
 import type { MessageSummary } from "../mail/mail-api";
@@ -23,7 +25,7 @@ export const HISTORY_STEP = 5;
 /** Nächste gemeinsame Termine und letzte Mails eines Kontakts, aus der lokalen Datenbank. */
 @Component({
   selector: "app-contact-history",
-  imports: [Icon],
+  imports: [AccountTag, Icon],
   template: `
     @if (error(); as error) {
       <p class="none" role="alert">{{ describeError(error) }}</p>
@@ -33,9 +35,9 @@ export const HISTORY_STEP = 5;
         <ul>
           @for (row of s.events; track row.key) {
             <li>
-              <button type="button" (click)="router.open(row.target)">
+              <button type="button" (click)="openEvent(row.event)">
                 <dl-icon name="calendar" [size]="16" [style.color]="row.color" />
-                <b>{{ row.title }}</b>
+                <b>{{ row.title }} <app-account-tag [accountId]="row.accountId" /></b>
                 <time [title]="row.whenFull">{{ row.when }}</time>
                 <span class="detail">{{ row.detail }}</span>
               </button>
@@ -62,6 +64,7 @@ export const HISTORY_STEP = 5;
                   @if (row.count > 1) {
                     <span class="count" [title]="row.count + ' Mails'">{{ row.count }}</span>
                   }
+                  <app-account-tag [accountId]="row.message.accountId" />
                 </b>
                 <time [title]="row.whenFull">{{ row.when }}</time>
                 <span class="detail">{{ row.detail }}</span>
@@ -169,13 +172,13 @@ export const HISTORY_STEP = 5;
 export class ContactHistory {
   readonly contact = input.required<ContactDetail>();
 
-  private readonly api = inject(PeopleApi);
+  private readonly histories = inject(PersonHistories);
   private readonly calendar = inject(CalendarStore);
   private readonly mail = inject(MailStore);
   private readonly session = inject(SessionStore);
   private readonly navigator = inject(ClassicNavigator);
   private readonly clock = inject(Clock);
-  protected readonly router = inject(NotificationRouter);
+  private readonly router = inject(NotificationRouter);
 
   protected readonly describeError = describeError;
 
@@ -187,15 +190,15 @@ export class ContactHistory {
 
   private readonly history = resource({
     params: () => {
-      const account = this.session.account()?.id;
+      const accounts = this.session.shownIds();
       const addresses = this.addresses();
-      return account && addresses.length > 0
-        ? { account, addresses, revision: this.mail.revision(), events: this.calendar.lastSync() }
+      return accounts.length > 0 && addresses.length > 0
+        ? { accounts, addresses, revision: this.mail.revision(), events: this.calendar.lastSync() }
         : undefined;
     },
     loader: async ({ params }) => ({
       of: params.addresses.join("\n"),
-      ...(await this.api.history(params.account, params.addresses)),
+      ...(await this.histories.read(params.accounts, params.addresses)),
     }),
   });
   protected readonly error = computed(() => resourceError(this.history.error()));
@@ -224,13 +227,12 @@ export class ContactHistory {
     // „Offen“ gibt es nur in der Zeitspur; ohne Beginn und Plätze zählt jede Mail zu „Bisher“.
     const { upcoming, past } = personSections(history, {
       now,
-      inboxId: null,
-      since: null,
-      plans: new Map(),
+      inInbox: () => false,
+      isRecent: () => false,
+      planOf: () => undefined,
       colors: new Map([...this.calendar.colors()].filter(([id]) => !hidden.has(id))),
     });
     const mails = past.filter((item): item is PersonMail => item.kind === "mail");
-    const own = this.session.account()?.email.toLowerCase();
     const limits = this.limits();
     return {
       events: upcoming.slice(0, limits.events).map(({ key, event, color }) => {
@@ -240,16 +242,12 @@ export class ContactHistory {
         return {
           key,
           color,
+          event,
+          accountId: this.calendar.accountOf(event),
           title: eventTitle(event),
           detail: [when.time, event.location].filter(Boolean).join(", "),
           when: dayName(day, now),
           whenFull: when.date,
-          target: {
-            kind: "event" as const,
-            eventId: event.id,
-            start: event.start,
-            allDay: event.isAllDay,
-          },
         };
       }),
       moreEvents: upcoming.length > limits.events,
@@ -258,8 +256,7 @@ export class ContactHistory {
         message,
         count,
         title: conversationSubject(message.subject) || "(kein Betreff)",
-        detail:
-          (message.fromAddress?.toLowerCase() === own ? "Du: " : "") + (message.preview ?? ""),
+        detail: (this.session.isOwn(message) ? "Du: " : "") + (message.preview ?? ""),
         when: receivedLabel(at, now),
         whenFull: receivedFull(at),
       })),
@@ -269,6 +266,10 @@ export class ContactHistory {
 
   protected more(section: "events" | "mails"): void {
     this.limits.update((l) => ({ ...l, [section]: l[section] + HISTORY_STEP }));
+  }
+
+  protected openEvent(event: EventSummary): void {
+    this.router.showEvent(event);
   }
 
   protected openMail(message: MessageSummary): void {

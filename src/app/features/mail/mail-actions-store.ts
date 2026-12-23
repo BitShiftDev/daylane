@@ -1,6 +1,7 @@
 import { Service, computed, inject, resource } from "@angular/core";
 
 import { onAccountEvent } from "../account/account-events";
+import { Owned, OwnedId, groupBy, loadOwned } from "../account/owned";
 import { AccountErrors } from "../account/per-account";
 import { SessionStore } from "../account/session-store";
 import { SettingsStore } from "../settings/settings-store";
@@ -12,6 +13,24 @@ import { SendUndo } from "./send-undo";
 /** Aktionen, nach denen die Mail nicht mehr im Ordner steht. */
 export function removes(action: MailAction): boolean {
   return action.action === "archive" || action.action === "delete" || action.action === "move";
+}
+
+/** Zeilen, die in demselben Ordner desselben Kontos stehen. */
+export interface Place {
+  accountId: string;
+  folderId: string;
+  entries: MailListEntry[];
+}
+
+/** Zerlegt Zeilen nach Konto und Ordner; Ordner-IDs gelten nur in ihrem Konto. */
+export function byPlace(entries: readonly MailListEntry[]): Place[] {
+  return groupBy(entries, ({ latest }) => `${latest.accountId} ${latest.folderId}`).map(
+    (group) => ({
+      accountId: group[0].latest.accountId,
+      folderId: group[0].latest.folderId,
+      entries: group,
+    }),
+  );
 }
 
 /**
@@ -31,12 +50,12 @@ export class MailActionsStore {
 
   /** Änderungen an Mails, die noch nicht beim Anbieter sind. */
   readonly changes = resource({
-    params: () => this.session.account()?.id,
-    loader: ({ params: accountId }) => this.api.mailChanges(accountId),
+    params: () => this.session.shownIds(),
+    loader: ({ params: ids }) => loadOwned(ids, (id) => this.api.mailChanges(id)),
   });
 
   /** Vom Anbieter abgelehnte Änderungen; warten auf „Erneut versuchen“ oder „Verwerfen“. */
-  readonly failedChanges = computed<MailChange[]>(() =>
+  readonly failedChanges = computed<(MailChange & Owned)[]>(() =>
     this.changes.hasValue() ? this.changes.value().filter((c) => c.status === "failed") : [],
   );
 
@@ -64,7 +83,7 @@ export class MailActionsStore {
   open(key: string): void {
     this.mail.selectEntry(key);
     const entry = this.mail.selectedEntry();
-    const mailbox = this.session.account()?.mailbox;
+    const mailbox = entry && this.session.find(entry.latest.accountId)?.mailbox;
     const markRead = mailbox ? mailbox.markRead : this.settings.settings().mail.markReadOnOpen;
     if (markRead && entry && !entry.draft && entry.unreadCount > 0) {
       void this.applyTo([entry], { action: "markRead" });
@@ -101,21 +120,16 @@ export class MailActionsStore {
    * Wendet eine Aktion auf `entries` an, ohne danach eine andere Zeile zu
    * öffnen. In der nach Konversationen gruppierten Liste gilt sie der ganzen
    * Konversation (wie genau, entscheidet der Rust-Kern), sonst der einzelnen
-   * Mail; Suchtreffer gehen je Ordner an den Kern. `false`, wenn sie
-   * nicht (ganz) ausgeführt wurde; den Grund nennt `error`.
+   * Mail. Zeilen aus mehreren Ordnern oder Konten gehen je Ordner an den
+   * Kern. `false`, wenn sie nicht (ganz) ausgeführt wurde; den Grund nennt `error`.
    */
   async applyTo(entries: readonly MailListEntry[], action: MailAction): Promise<boolean> {
     const searching = this.mail.searching();
     const wholeConversations = this.mail.threaded() && !searching;
-    const byFolder = new Map<string, string[]>();
-    for (const entry of entries) {
-      const folderId = searching ? entry.latest.folderId : this.mail.selectedFolderId();
-      if (folderId) {
-        byFolder.set(folderId, [...(byFolder.get(folderId) ?? []), entry.latest.id]);
-      }
-    }
-    return this.change(async (accountId) => {
-      for (const [folderId, messageIds] of byFolder) {
+    const places = byPlace(entries);
+    return this.change(async () => {
+      for (const { accountId, folderId, entries } of places) {
+        const messageIds = entries.map((e) => e.latest.id);
         await this.api.applyMailAction(
           accountId,
           folderId,
@@ -124,31 +138,34 @@ export class MailActionsStore {
           action,
         );
         if (searching) {
-          messageIds.forEach((id) => this.mail.patchSearchResults(id, action));
+          entries.forEach((e) => this.mail.patchSearchResults(e.latest, action));
         }
       }
-    });
+    }, places[0]?.accountId);
   }
 
-  /** Führt Änderungen an Mails aus und liest danach alles neu; `false` bei einem Fehler. */
-  async change(run: (accountId: string) => Promise<void>): Promise<boolean> {
+  /**
+   * Führt Änderungen an Mails aus und liest danach alles neu; `false` bei
+   * einem Fehler, der dann bei `accountId` steht, ohne Angabe beim gezeigten Konto.
+   */
+  async change(run: () => Promise<void>, accountId?: string): Promise<boolean> {
     // „Rückgängig“ gilt ab jetzt dieser Änderung, nicht mehr einer verworfenen Mail.
     this.compose.finishDiscard();
     this.sending.yieldShortcut();
-    const done = await this.errors.attempt(run);
+    const done = await this.errors.attempt(run, accountId);
     this.mail.refresh();
     this.changes.reload();
     return done;
   }
 
-  async retry(id: string): Promise<void> {
-    await this.errors.attempt((accountId) => this.api.retryMailChange(accountId, id));
+  async retry({ accountId, id }: OwnedId): Promise<void> {
+    await this.errors.attempt(() => this.api.retryMailChange(accountId, id), accountId);
     this.changes.reload();
   }
 
   /** Verwirft eine Änderung; die Mail zeigt danach wieder den Stand des Anbieters. */
-  async discard(id: string): Promise<void> {
-    await this.errors.attempt((accountId) => this.api.discardMailChange(accountId, id));
+  async discard({ accountId, id }: OwnedId): Promise<void> {
+    await this.errors.attempt(() => this.api.discardMailChange(accountId, id), accountId);
     this.changes.reload();
     this.mail.refresh();
   }

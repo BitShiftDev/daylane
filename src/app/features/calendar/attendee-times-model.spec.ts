@@ -92,6 +92,18 @@ describe("inviteeTimes", () => {
     expect(states({ "jana@example.org": [own, own] })).toEqual(["busy"]);
   });
 
+  it("zählt in der eigenen Zeile auch, was in anderen eigenen Konten belegt ist", () => {
+    const own = [{ address: "alex@privat.example", busy: [busy("05T07:30", "05T08:30")] }];
+    const answers = [ME, JANA].map(({ address }) => ({ address, busy: [] }));
+    const result = inviteeTimes([ME, JANA], answers, EVENT, null, own);
+    expect(result.map((p) => p.availability)).toEqual(["busy", "free"]);
+
+    // Ist das andere Konto selbst eingeladen, steht der Termin dort noch einmal.
+    const original = { ...EVENT, addresses: new Set(["alex@privat.example"]) };
+    const twice = [{ address: "alex@privat.example", busy: [busy("05T07:00", "05T08:00")] }];
+    expect(inviteeTimes([ME], answers, EVENT, original, twice)[0].availability).toBe("free");
+  });
+
   it("beschreibt ganze und mehrere Tage", () => {
     const text = (b: BusyTime) =>
       describeAvailability(times({ "jana@example.org": [b] }, EVENT)[0], EVENT, BERLIN);

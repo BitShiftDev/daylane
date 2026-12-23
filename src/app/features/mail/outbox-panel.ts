@@ -2,11 +2,15 @@ import { Component, computed, inject, input, output } from "@angular/core";
 
 import { Clock } from "../../shared/clock";
 import { Icon } from "../../shared/icons/icon";
+import type { Owned, OwnedId } from "../account/owned";
+import { SessionStore } from "../account/session-store";
 import { planLabel } from "../lane/plan-format";
 import { OutboxItem } from "./mail-api";
 
 interface OutboxRow {
-  id: string;
+  item: OutboxItem & Owned;
+  /** Adresse des Kontos, wenn mehrere zu sehen sind. */
+  account: string | null;
   subject: string;
   to: string;
   status: string;
@@ -26,7 +30,7 @@ export function isScheduled(item: OutboxItem): boolean {
   );
 }
 
-function row(item: OutboxItem, now: Date): OutboxRow {
+function row(item: OutboxItem & Owned, account: string | null, now: Date): OutboxRow {
   const failed = item.status === "failed";
   const scheduled = isScheduled(item);
   const status = failed
@@ -37,7 +41,8 @@ function row(item: OutboxItem, now: Date): OutboxRow {
         ? "Wird gesendet …"
         : "Wartet auf Verbindung";
   return {
-    id: item.id,
+    item,
+    account,
     subject: item.subject || "(kein Betreff)",
     to: item.to.map((r) => r.name || r.address).join(", "),
     status,
@@ -57,19 +62,22 @@ function row(item: OutboxItem, now: Date): OutboxRow {
       Postausgang ({{ rows().length }})
     </h3>
     <ul aria-labelledby="outbox-title">
-      @for (r of rows(); track r.id) {
+      @for (r of rows(); track r.item) {
         <li [class.failed]="r.failed">
           <span class="subject">{{ r.subject }}</span>
           <span class="muted to">An: {{ r.to }}</span>
+          @if (r.account) {
+            <span class="muted to">Von: {{ r.account }}</span>
+          }
           <span class="status" [attr.title]="r.detail">{{ r.status }}</span>
           <span class="actions">
-            <button type="button" class="quiet" (click)="retried.emit(r.id)">
+            <button type="button" class="quiet" (click)="retried.emit(r.item)">
               {{ r.scheduled ? "Jetzt senden" : "Erneut versuchen" }}
             </button>
             @if (r.scheduled) {
-              <button type="button" class="quiet" (click)="recalled.emit(r.id)">Bearbeiten</button>
+              <button type="button" class="quiet" (click)="recalled.emit(r.item)">Bearbeiten</button>
             } @else {
-              <button type="button" class="quiet" (click)="discarded.emit(r.id)">Verwerfen</button>
+              <button type="button" class="quiet" (click)="discarded.emit(r.item)">Verwerfen</button>
             }
           </span>
         </li>
@@ -79,14 +87,19 @@ function row(item: OutboxItem, now: Date): OutboxRow {
   styleUrl: "./outbox-panel.css",
 })
 export class OutboxPanel {
-  readonly items = input.required<OutboxItem[]>();
-  readonly retried = output<string>();
-  readonly discarded = output<string>();
+  readonly items = input.required<(OutboxItem & Owned)[]>();
+  readonly retried = output<OwnedId>();
+  readonly discarded = output<OwnedId>();
   /** Eine geplante Mail soll zurück ins Formular. */
-  readonly recalled = output<string>();
+  readonly recalled = output<OwnedId>();
 
   private readonly clock = inject(Clock);
+  private readonly session = inject(SessionStore);
 
   /** `clock.now` lässt eine Mail zur vollen Minute von „geplant“ zu „wird gesendet“ wechseln. */
-  protected readonly rows = computed(() => this.items().map((item) => row(item, this.clock.now())));
+  protected readonly rows = computed(() => 
+    this.items().map((item) =>
+      row(item, this.session.shownName(item.accountId), this.clock.now()),
+    ),
+  );
 }

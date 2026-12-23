@@ -35,7 +35,7 @@ describe("Anhänge einer Mail", () => {
         canOpen: true,
       })
       .returns("open_saved_file", null);
-    const { fixture } = await render(MessageAttachments, { inputs: { messageId: "msg-1" } });
+    const { fixture } = await render(MessageAttachments, { inputs: { accountId: "user-1", messageId: "msg-1" } });
     const list = await screen.findByRole("list", { name: "Anhänge" });
     expect(list.textContent).toContain("240 KB");
     expect(list.textContent).toContain("Link in die Cloud");
@@ -60,7 +60,7 @@ describe("Anhänge einer Mail", () => {
     commands
       .returns("message_attachments", [{ ...PDF, name: "setup.sh" }])
       .returns("save_attachment", { path: "/d/setup.sh", name: "setup.sh", canOpen: false });
-    const { fixture } = await render(MessageAttachments, { inputs: { messageId: "msg-1" } });
+    const { fixture } = await render(MessageAttachments, { inputs: { accountId: "user-1", messageId: "msg-1" } });
 
     (await screen.findByRole("button", { name: "Speichern setup.sh" })).click();
     await fixture.whenStable();
@@ -71,7 +71,7 @@ describe("Anhänge einer Mail", () => {
 
   it("sagt offline, dass die Anhänge fehlen", async () => {
     commands.fails("message_attachments", { kind: "network", message: "offline" });
-    await render(MessageAttachments, { inputs: { messageId: "msg-1" } });
+    await render(MessageAttachments, { inputs: { accountId: "user-1", messageId: "msg-1" } });
 
     expect(await screen.findByText("Anhänge sind offline nicht verfügbar.")).toBeTruthy();
   });

@@ -191,7 +191,8 @@ pub async fn set_registration(
 pub async fn list_accounts(db: &Db) -> sqlx::Result<Vec<StoredAccount>> {
     let rows = sqlx::query(
         "SELECT id, email, display_name, client_id, tenant, own_registration,
-                shared_via, mailbox_notify, mailbox_mark_read, mailbox_rules
+                shared_via, mailbox_notify, mailbox_mark_read, mailbox_rules,
+                mailbox_joint
          FROM account
          ORDER BY signed_in_at IS NOT NULL, signed_in_at, rowid",
     )

@@ -8,7 +8,8 @@ import { ContactsStore } from "../contacts/contacts-store";
 import { MailStore, resourceError } from "../mail/mail-store";
 import type { Area } from "../workspace/workspace-store";
 import { ArrivedStore } from "./arrived-store";
-import { PeopleApi, PersonHistory } from "./people-api";
+import type { PersonHistory } from "./people-api";
+import { PersonHistories } from "./person-histories";
 import { personSections } from "./person-sections";
 import { PlanStore } from "./plan-store";
 
@@ -26,7 +27,7 @@ interface Person {
  */
 @Service()
 export class PersonStore {
-  private readonly api = inject(PeopleApi);
+  private readonly histories = inject(PersonHistories);
   private readonly contacts = inject(ContactsStore);
   private readonly calendar = inject(CalendarStore);
   private readonly mail = inject(MailStore);
@@ -35,11 +36,9 @@ export class PersonStore {
   private readonly session = inject(SessionStore);
   private readonly clock = inject(Clock);
 
-  private readonly accountId = computed(() => this.session.account()?.id);
-
   /** Aus einer Mail oder der Suche geöffnet, also über die Adresse. */
   private readonly person = linkedSignal<unknown, Person | null>({
-    source: this.accountId,
+    source: this.session.view,
     computation: () => null,
   });
   /** Bereich, aus dem die Seite geöffnet wurde; dorthin führt „Zurück“. */
@@ -73,12 +72,12 @@ export class PersonStore {
   private readonly history = resource({
     params: () => {
       const addresses = this.addresses();
-      const account = this.accountId();
-      return account && addresses.length > 0
-        ? { account, addresses, revision: this.mail.revision(), events: this.calendar.lastSync() }
+      const accounts = this.session.shownIds();
+      return accounts.length > 0 && addresses.length > 0
+        ? { accounts, addresses, revision: this.mail.revision(), events: this.calendar.lastSync() }
         : undefined;
     },
-    loader: ({ params }) => this.api.history(params.account, params.addresses),
+    loader: ({ params }) => this.histories.read(params.accounts, params.addresses),
   });
 
   /** Bleibt beim Neulesen derselben Person stehen. */
@@ -103,12 +102,12 @@ export class PersonStore {
       return null;
     }
     const hidden = this.calendar.hidden();
-    const folders = this.mail.folders.hasValue() ? this.mail.folders.value() : [];
+    const plans = this.plans.active();
     return personSections(history, {
       now: this.clock.now(),
-      inboxId: folders.find((f) => f.role === "inbox")?.id ?? null,
-      since: this.arrived.since(),
-      plans: this.plans.active(),
+      inInbox: (m) => this.mail.roleOf(m) === "inbox",
+      isRecent: (m) => this.arrived.isRecent(m),
+      planOf: (m) => plans.get(this.plans.keyOf(m)),
       colors: new Map([...this.calendar.colors()].filter(([id]) => !hidden.has(id))),
     });
   });

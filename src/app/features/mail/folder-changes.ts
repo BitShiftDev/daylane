@@ -41,13 +41,13 @@ export class FolderChanges {
   private readonly session = inject(SessionStore);
 
   private readonly taskState = linkedSignal<unknown, FolderTask | null>({
-    source: () => this.session.account()?.id,
+    source: () => this.session.view(),
     computation: () => null,
   });
   readonly task = this.taskState.asReadonly();
 
   private readonly undoState = linkedSignal<unknown, UndoStep | null>({
-    source: () => this.session.account()?.id,
+    source: () => this.session.view(),
     computation: () => null,
   });
   /** Letzte Änderung an Ordnern, solange sie sich zurücknehmen lässt. */
@@ -64,7 +64,7 @@ export class FolderChanges {
     if (task?.kind !== "delete" || !this.rulesRead()) {
       return null;
     }
-    const folders = this.mail.folders.hasValue() ? this.mail.folders.value() : [];
+    const folders = this.mail.folderList();
     const below = foldersBelow(folders, task.folder.id);
     const gone = new Set([...below, task.folder.id]);
     return {

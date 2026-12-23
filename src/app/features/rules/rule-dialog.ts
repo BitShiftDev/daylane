@@ -147,7 +147,7 @@ export class RuleDialog {
     return step.kind === "edit" ? null : step.ruleId;
   });
   protected readonly folders = computed(() =>
-    this.mail.folders.hasValue() ? this.mail.folders.value() : [],
+    this.mail.folderList(),
   );
 
   /** Das geteilte Postfach wendet noch keine Regeln an. */

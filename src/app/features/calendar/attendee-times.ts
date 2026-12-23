@@ -4,8 +4,10 @@ import { Clock } from "../../shared/clock";
 import { describeError } from "../../shared/command-error";
 import { pause } from "../../shared/pause";
 import { OwnAccount } from "../account/own-account";
+import { SessionStore } from "../account/session-store";
 import { resourceError } from "../mail/mail-store";
 import { parseRecipients } from "../mail/recipients";
+import { SettingsStore } from "../settings/settings-store";
 import {
   Block,
   Invitee,
@@ -20,8 +22,9 @@ import {
   queryWindow,
   summarize,
 } from "./attendee-times-model";
-import { CalendarApi } from "./calendar-api";
+import { AttendeeTimes, CalendarApi } from "./calendar-api";
 import { systemTimeZone } from "./calendar-time";
+import { busyTimes } from "./own-busy";
 
 /** So lange nach der letzten Eingabe fragt das Formular nach. */
 const QUERY_DELAY_MS = 500;
@@ -30,7 +33,8 @@ const QUERY_DELAY_MS = 500;
  * Wer von den Eingeladenen zur Zeit des Termins kann: je Person eine Zeile mit
  * dem Tag als Balken, und andere Zeiten, wenn es nicht passt. Fragt den
  * Anbieter erst, wenn jemand eingeladen ist; geht das nicht, bleibt der Rest
- * des Formulars davon unberührt.
+ * des Formulars davon unberührt. In der eigenen Zeile zählen auch die Termine
+ * der anderen eigenen Konten.
  */
 @Component({
   selector: "app-attendee-times",
@@ -40,8 +44,12 @@ const QUERY_DELAY_MS = 500;
 export class AttendeeTimesPanel {
   private readonly api = inject(CalendarApi);
   private readonly session = inject(OwnAccount);
+  private readonly accounts = inject(SessionStore);
+  private readonly settings = inject(SettingsStore);
   private readonly clock = inject(Clock);
 
+  /** Konto, aus dem eingeladen wird; ohne Angabe das gezeigte. */
+  readonly accountId = input<string>();
   /** Empfängerzeilen aus dem Formular. */
   readonly required = input.required<string>();
   readonly optional = input.required<string>();
@@ -58,10 +66,15 @@ export class AttendeeTimesPanel {
   /** Eine vorgeschlagene Zeit wurde gewählt. */
   readonly picked = output<Span>();
 
+  private readonly account = computed(() => {
+    const id = this.accountId();
+    return (id && this.accounts.find(id)) || this.session.account();
+  });
+
   /** Eingeladene ohne Doppelte, davor das eigene Konto; leer, solange niemand eingeladen ist. */
   private readonly people = computed<Invitee[]>(
     () => {
-      const own = this.session.account()?.email;
+      const own = this.account()?.email;
       const seen = new Set(own ? [own.toLowerCase()] : []);
       const others: Invitee[] = [];
       for (const line of [this.required(), this.optional()]) {
@@ -82,12 +95,12 @@ export class AttendeeTimesPanel {
   /** Was zu fragen ist; bleibt gleich, solange sich nur die Uhrzeit ändert. */
   private readonly query = computed(
     () => {
-      const accountId = this.session.account()?.id;
+      const accountId = this.account()?.id;
       const event = this.event();
       const window = event && queryWindow(event, this.timeZone());
       const addresses = this.people().map((p) => p.address);
       return accountId && window && addresses.length > 0
-        ? { accountId, addresses, window }
+        ? { accountId, addresses, window, others: this.otherIds() }
         : undefined;
     },
     { equal: sameJson },
@@ -97,8 +110,12 @@ export class AttendeeTimesPanel {
     params: () => this.query(),
     loader: async ({ params, abortSignal }) => {
       await pause(QUERY_DELAY_MS, abortSignal);
-      const { accountId, addresses, window } = params;
-      return this.api.attendeeTimes(accountId, addresses, window.start, window.end);
+      const { accountId, addresses, window, others } = params;
+      const [answers, own] = await Promise.all([
+        this.api.attendeeTimes(accountId, addresses, window.start, window.end),
+        Promise.all(others.map((id) => this.busyIn(id, window))),
+      ]);
+      return { answers, own };
     },
   });
 
@@ -109,9 +126,11 @@ export class AttendeeTimesPanel {
 
   private readonly times = computed(() => {
     const event = this.event();
-    return event && this.answers.hasValue()
-      ? inviteeTimes(this.people(), this.answers.value(), event, this.original())
-      : null;
+    if (!event || !this.answers.hasValue()) {
+      return null;
+    }
+    const { answers, own } = this.answers.value();
+    return inviteeTimes(this.people(), answers, event, this.original(), own);
   });
 
   protected readonly summary = computed(() => {
@@ -168,6 +187,22 @@ export class AttendeeTimesPanel {
 
   protected retry(): void {
     this.answers.reload();
+  }
+
+  /** Die übrigen eigenen Konten: Auch wer dort einen Termin hat, kann nicht. */
+  private otherIds(): string[] {
+    const accountId = this.account()?.id;
+    return this.accounts.ownAccounts().map((a) => a.id).filter((id) => id !== accountId);
+  }
+
+  /** Was in einem anderen eigenen Konto belegt ist, aus der lokalen Datenbank. */
+  private async busyIn(accountId: string, { start, end }: Span): Promise<AttendeeTimes> {
+    const { events } = await this.api.calendarEvents(accountId, start, end);
+    const hidden = this.settings.settings().calendar.hiddenCalendars;
+    return {
+      address: this.accounts.find(accountId)?.email ?? "",
+      busy: busyTimes(events.filter((e) => !hidden.includes(e.calendarId))),
+    };
   }
 }
 

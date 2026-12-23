@@ -1,6 +1,7 @@
 import { Service, computed, inject, resource } from "@angular/core";
 
 import { onAccountEvent } from "../account/account-events";
+import { OwnedId, loadOwned } from "../account/owned";
 import { AccountErrors } from "../account/per-account";
 import { SessionStore } from "../account/session-store";
 import { MailApi, OutboxItem, OutgoingMail } from "./mail-api";
@@ -15,8 +16,8 @@ export class OutboxStore {
   private readonly session = inject(SessionStore);
 
   readonly items = resource({
-    params: () => this.session.account()?.id,
-    loader: ({ params: accountId }) => this.api.outboxItems(accountId),
+    params: () => this.session.shownIds(),
+    loader: ({ params: ids }) => loadOwned(ids, (id) => this.api.outboxItems(id)),
   });
 
   /** Einträge oder eine leere Liste, solange nichts geladen ist. */
@@ -37,13 +38,13 @@ export class OutboxStore {
     return item;
   }
 
-  async retry(id: string): Promise<void> {
-    await this.errors.attempt((accountId) => this.api.retryOutboxItem(accountId, id));
+  async retry({ accountId, id }: OwnedId): Promise<void> {
+    await this.errors.attempt(() => this.api.retryOutboxItem(accountId, id), accountId);
     this.items.reload();
   }
 
-  async discard(id: string): Promise<void> {
-    await this.errors.attempt((accountId) => this.api.discardOutboxItem(accountId, id));
+  async discard({ accountId, id }: OwnedId): Promise<void> {
+    await this.errors.attempt(() => this.api.discardOutboxItem(accountId, id), accountId);
     this.items.reload();
   }
 }

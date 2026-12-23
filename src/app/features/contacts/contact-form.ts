@@ -24,6 +24,7 @@ import {
   initialModel,
   toContactInput,
 } from "./contact-form-model";
+import { SessionStore } from "../account/session-store";
 import { ContactsStore } from "./contacts-store";
 
 /**
@@ -41,13 +42,13 @@ import { ContactsStore } from "./contacts-store";
 })
 export class ContactForm {
   private readonly store = inject(ContactsStore);
+  private readonly session = inject(SessionStore);
 
   readonly editor = input.required<ContactEditor>();
 
   private readonly firstField = viewChild<ElementRef<HTMLInputElement>>("firstField");
 
   protected readonly describeError = describeError;
-  protected readonly folderName = folderName;
 
   private readonly initial = computed(() => initialModel(this.editor()));
   protected readonly model = linkedSignal<ContactFormModel>(() => {
@@ -58,7 +59,15 @@ export class ContactForm {
   protected readonly isCreate = computed(() => this.editor().mode === "create");
   protected readonly heading = computed(() => (this.isCreate() ? "Neuer Kontakt" : "Kontakt bearbeiten"));
   protected readonly folders = computed(() =>
-    this.store.folders.hasValue() ? this.store.folders.value() : [],
+    (this.store.folders.hasValue() ? this.store.folders.value() : []).map((folder) => {
+      const account = this.session.shownName(folder.accountId);
+      return {
+        id: folder.id,
+        // Unter „Alle Konten“ gibt es mehrere Standardordner; dort zählt, welcher.
+        value: folder.isDefault && !account ? "" : folder.id,
+        label: account ? `${folderName(folder)} in ${account}` : folderName(folder),
+      };
+    }),
   );
 
   /** Vorschlag im leeren Feld „Anzeigename“. */

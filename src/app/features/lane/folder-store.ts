@@ -30,7 +30,7 @@ export class FolderStore {
 
   /** Jemand hat die Ordner geöffnet; dann steht auch der Posteingang als Ordner da. */
   private readonly requested = linkedSignal<unknown, boolean>({
-    source: () => this.session.account()?.id,
+    source: () => this.session.view(),
     computation: () => false,
   });
   /** Ordner oder Treffer sind zu sehen statt „Angekommen“. */
@@ -39,9 +39,6 @@ export class FolderStore {
     return this.requested() || this.mail.searching() || (folder !== null && folder.role !== "inbox");
   });
 
-  private readonly folderList = computed(() =>
-    this.mail.folders.hasValue() ? this.mail.folders.value() : [],
-  );
   private readonly place = () => [this.mail.selectedFolderId(), this.mail.query()].join("\n");
 
   /** Gerade weggeräumte Zeilen, bis die Liste neu gelesen ist. */
@@ -91,6 +88,8 @@ export class FolderStore {
 
   /** Zeigt die Ordner, auf Wunsch gleich einen bestimmten. */
   show(folderId?: string): void {
+    // Nach einem Kontowechsel erst dessen Folgen eintreten lassen; sonst höben sie die Wahl auf.
+    this.requested();
     this.requested.set(true);
     this.leaveMail();
     if (folderId) {
@@ -109,7 +108,10 @@ export class FolderStore {
     this.requested.set(false);
     this.leaveMail();
     this.mail.clearSearch();
-    const inbox = this.folderList().find((f) => f.role === "inbox");
+    // Unter „Alle Konten“ ist der gemeinsame Posteingang ohnehin gewählt.
+    const inbox = this.session.joint()
+      ? undefined
+      : this.mail.folderList().find((f) => f.role === "inbox");
     if (inbox && inbox.id !== this.mail.selectedFolderId()) {
       void this.mail.selectFolder(inbox.id);
     }
@@ -154,10 +156,10 @@ export class FolderStore {
     return entries.some((e) => this.roleOf(e) === "deleteditems");
   }
 
-  /** Es gibt ein Archiv, und nicht alle Zeilen stehen schon darin. */
+  /** Jedes Konto der Mails hat ein Archiv, und nicht alle Zeilen stehen schon darin. */
   canArchive(entries: readonly MailListEntry[]): boolean {
     return (
-      this.folderList().some((f) => f.role === "archive") &&
+      entries.every((e) => this.roleOf(e) === "archive" || this.mail.canArchive(e.latest)) &&
       entries.some((e) => this.roleOf(e) !== "archive")
     );
   }
@@ -219,37 +221,19 @@ export class FolderStore {
     }
     this.undoState.set(null);
     this.folderChanges.dismissUndo();
-    // Treffer können in verschiedenen Ordnern liegen.
-    const byFolder = new Map<string, MailListEntry[]>();
-    for (const entry of entries) {
-      const id = entry.latest.folderId;
-      byFolder.set(id, [...(byFolder.get(id) ?? []), entry]);
-    }
-    const prepared = Promise.all(
-      [...byFolder].map(async ([folderId, group]) => ({
-        group,
-        run: await this.undoing.prepare(group, action, folderId),
-      })),
-    );
+    const prepared = this.undoing.prepare(entries, action);
     if (removes(action)) {
       this.takeAway(entries);
-      this.plans.remove(entries.map((e) => e.latest.id));
+      this.plans.remove(entries.map((e) => e.latest));
     }
-    const steps = (await prepared).filter((s) => s.run !== null);
+    const reversal = await prepared;
     if (!(await this.actions.applyTo(entries, action))) {
       this.leaving.set(new Set());
-    } else if (steps.length > 0) {
+    } else if (reversal) {
       this.undoState.set({
-        text: this.undoing.describe(
-          steps.flatMap((s) => s.group),
-          action,
-        ),
+        text: this.undoing.describe(reversal.entries, action),
         key: entries[0].key,
-        run: async () => {
-          for (const step of steps) {
-            await step.run?.();
-          }
-        },
+        run: reversal.run,
       });
     }
   }
@@ -270,6 +254,6 @@ export class FolderStore {
   }
 
   private roleOf(entry: MailListEntry) {
-    return this.folderList().find((f) => f.id === entry.latest.folderId)?.role ?? null;
+    return this.mail.roleOf(entry.latest);
   }
 }

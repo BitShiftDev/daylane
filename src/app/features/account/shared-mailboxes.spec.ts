@@ -101,6 +101,9 @@ describe("Geteilte Postfächer", () => {
     { markRead: false, applied: 0 },
     { markRead: true, applied: 1 },
   ])("markieren beim Öffnen nur mit eigenem Schalter ($markRead)", async ({ markRead, applied }) => {
+    commands.returns("folder_conversations", [
+      conversation(message({ accountId: MAILBOX.id })),
+    ]);
     await showMailbox({ markRead });
     const actions = TestBed.inject(MailActionsStore);
     await settle();

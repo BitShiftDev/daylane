@@ -59,6 +59,11 @@ impl AccountState {
         self.mailbox.as_ref().is_none_or(|m| m.options().rules)
     }
 
+    /// Ob es unter „Alle Konten“ steht; ein Konto selbst immer.
+    pub(super) fn joins(&self) -> bool {
+        self.mailbox.as_ref().is_none_or(|m| m.options().joint)
+    }
+
     /// Geteilte Postfächer gibt es nur in Organisationen. Private
     /// Microsoft-Konten erkennt man an ihrer ID aus 16 Hexadezimalziffern.
     fn can_share(&self) -> bool {

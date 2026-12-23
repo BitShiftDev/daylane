@@ -1,7 +1,7 @@
 import { Service, computed, effect, inject, signal, untracked } from "@angular/core";
 
 import { Clock } from "../../shared/clock";
-import { toCommandError } from "../../shared/command-error";
+import { CommandError, toCommandError } from "../../shared/command-error";
 import { AccountApi } from "../account/account-api";
 import { OwnAccount } from "../account/own-account";
 import { AccountErrors, PerAccount } from "../account/per-account";
@@ -32,10 +32,14 @@ export class AutoReplyStore {
   private readonly loaded = new PerAccount<AutoReply | null>(null, this.session);
   /** `null`, solange sie nicht geladen ist. */
   readonly reply = this.loaded.shown;
-  readonly active = computed(() => {
-    const reply = this.reply();
-    return reply !== null && isActive(reply, this.clock.now());
-  });
+  /** Gezeigte Konten, deren Notiz gerade an ist; mehrere gibt es nur unter „Alle Konten“. */
+  readonly activeIn = computed(() =>
+    this.session.shownIds().filter((id) => {
+      const reply = this.loaded.of(id);
+      return reply !== null && isActive(reply, this.clock.now());
+    }),
+  );
+  readonly active = computed(() => this.activeIn().length > 0);
 
   private readonly drafts = new PerAccount<AutoReplyForm | null>(null, this.session);
   /** Es gibt Eingaben, die noch nicht gespeichert sind; sie überstehen einen Wechsel des Bereichs oder Kontos. */
@@ -63,18 +67,32 @@ export class AutoReplyStore {
   constructor() {
     effect(() => {
       this.hour();
-      const accountId = this.accountId();
-      if (accountId && this.settings.settings().mail.autoReplyAccounts.includes(accountId)) {
-        untracked(() => void this.load());
+      const allowed = this.settings.settings().mail.autoReplyAccounts;
+      for (const accountId of this.session.shownIds().filter((id) => allowed.includes(id))) {
+        untracked(() => void this.load(accountId));
       }
     });
   }
 
   /** Lädt den Stand; ungespeicherte Eingaben bleiben. */
-  load(): Promise<void> {
-    return this.run("loading", async (accountId) =>
-      this.accept(accountId, await this.api.load(accountId)),
+  load(accountId = this.accountId()): Promise<void> {
+    return this.run(
+      "loading",
+      async (id) => this.accept(id, await this.api.load(id)),
+      accountId,
     );
+  }
+
+  replyOf(accountId: string): AutoReply | null {
+    return this.loaded.of(accountId);
+  }
+
+  errorOf(accountId: string): CommandError | null {
+    return this.errors.of(accountId);
+  }
+
+  savingIn(accountId: string): boolean {
+    return this.busyStates.of(accountId) === "saving";
   }
 
   edit(patch: Partial<AutoReplyForm>): void {
@@ -93,13 +111,15 @@ export class AutoReplyStore {
   /** Speichert die Eingaben; `true`, wenn sie jetzt gelten. */
   async save(): Promise<boolean> {
     const form = this.form();
-    return form !== null && this.store(toReply(form));
+    return form !== null && this.store(toReply(form), this.accountId());
   }
 
   /** Schaltet die Notiz aus; der Text bleibt für das nächste Mal. */
-  async turnOff(): Promise<boolean> {
-    const reply = this.reply();
-    return reply !== null && this.store({ ...reply, mode: "off", start: null, end: null });
+  async turnOff(accountId = this.accountId()): Promise<boolean> {
+    const reply = accountId && this.loaded.of(accountId);
+    return (
+      !!reply && this.store({ ...reply, mode: "off", start: null, end: null }, accountId)
+    );
   }
 
   /** Holt im Browser die Zustimmung ein und lädt danach. */
@@ -114,14 +134,14 @@ export class AutoReplyStore {
     await this.accountApi.cancelSignIn();
   }
 
-  private async store(reply: AutoReply): Promise<boolean> {
+  private async store(reply: AutoReply, account: string | null): Promise<boolean> {
     let saved = false;
     await this.run("saving", async (accountId) => {
       const current = await this.api.save(accountId, reply);
       this.drafts.set(accountId, null);
       this.accept(accountId, current);
       saved = true;
-    });
+    }, account);
     return saved;
   }
 
@@ -147,8 +167,11 @@ export class AutoReplyStore {
   }
 
   /** `action` bekommt das Konto, das beim Aufruf galt, auch wenn sie erst warten muss. */
-  private async run(busy: Busy, action: (accountId: string) => Promise<void>): Promise<void> {
-    const accountId = this.accountId();
+  private async run(
+    busy: Busy,
+    action: (accountId: string) => Promise<void>,
+    accountId = this.accountId(),
+  ): Promise<void> {
     if (!accountId) {
       return;
     }

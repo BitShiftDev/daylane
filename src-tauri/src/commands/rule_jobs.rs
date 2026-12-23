@@ -497,7 +497,7 @@ pub async fn preview_rule_run(
             .into_iter()
             .take(PREVIEW_LIMIT)
             .map(|c| TidyHit {
-                message: c.message.into(),
+                message: MessageSummary::of(account_id, c.message),
                 steps: c.steps,
                 to_folder: c.destination.and_then(|id| names.get(&id).cloned()),
             })

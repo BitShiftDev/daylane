@@ -49,7 +49,7 @@
       <label for="contact-folder">Ordner</label>
       <select id="contact-folder" [formField]="f.folderId">
         @for (folder of folders(); track folder.id) {
-          <option [value]="folder.isDefault ? '' : folder.id">{{ folderName(folder) }}</option>
+          <option [value]="folder.value">{{ folder.label }}</option>
         }
       </select>
     }

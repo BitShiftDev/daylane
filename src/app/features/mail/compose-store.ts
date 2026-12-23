@@ -82,7 +82,7 @@ export class ComposeStore {
   );
 
   private readonly discardedState = linkedSignal<unknown, ComposeDraft | null>({
-    source: () => this.session.account()?.id,
+    source: () => this.session.view(),
     computation: () => null,
   });
   /**
@@ -131,13 +131,13 @@ export class ComposeStore {
     });
   }
 
-  /** Antwort oder Weiterleitung; `detail` liefert die Empfänger für „Allen antworten“. */
+  /** Antwort oder Weiterleitung aus dem Konto der Mail; `detail` liefert die Empfänger für „Allen antworten“. */
   openFor(
     kind: Exclude<ComposeKind, "new">,
     source: MessageSummary,
     detail: MessageDetail | null,
   ): void {
-    const account = this.session.account();
+    const account = this.session.find(source.accountId);
     if (!account) {
       return;
     }
@@ -150,7 +150,7 @@ export class ComposeStore {
 
   /** Wie `openFor`, lädt aber die Empfänger; offline ohne gespeicherten Text geht es ohne sie. */
   async openForMessage(kind: Exclude<ComposeKind, "new">, source: MessageSummary): Promise<void> {
-    const accountId = this.session.requireAccountId();
+    const { accountId } = source;
     let detail: MessageDetail | null = null;
     try {
       detail = await this.api.messageDetail(accountId, source.id);

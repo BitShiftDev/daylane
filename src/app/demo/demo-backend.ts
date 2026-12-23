@@ -132,6 +132,16 @@ export class DemoBackend {
         return this.authStatus();
       case "sign_in":
         return this.signIn(args as SignInRequest);
+      case "joint_messages":
+        return newestFirst(
+          this.joint().flatMap(({ backend }) => backend.inboxMessages()),
+          (m) => m.receivedAt,
+        ).slice(0, args["limit"] as number);
+      case "joint_conversations":
+        return newestFirst(
+          this.joint().flatMap(({ backend }) => backend.inboxConversations()),
+          (c) => c.latest.receivedAt,
+        ).slice(0, args["limit"] as number);
       case "cancel_sign_in":
         this.cancelSignIn?.();
         this.accounts.forEach(({ backend }) => backend.cancelAllow());
@@ -159,6 +169,11 @@ export class DemoBackend {
       default:
         throw new Error(`Demo kennt das Kommando ${cmd} nicht`);
     }
+  }
+
+  /** Was unter „Alle Konten“ steht. */
+  private joint(): SignedIn[] {
+    return this.accounts.filter(({ mailbox }) => !mailbox || mailbox.joint);
   }
 
   private expire(accountId: string): void {
@@ -213,7 +228,7 @@ export class DemoBackend {
     this.sharing.add(owner.account.id);
     const data = sharedMailbox(owner.data, address);
     const ownerId = owner.account.id;
-    this.keep(data, null, { ownerId, notify: false, markRead: false, rules: false });
+    this.keep(data, null, { ownerId, notify: false, markRead: false, rules: false, joint: false });
     return data.account.id;
   }
 
@@ -301,6 +316,10 @@ export class DemoBackend {
     to.backend.takeDraft(draft);
     return null;
   }
+}
+
+function newestFirst<T>(items: T[], at: (item: T) => string | null): T[] {
+  return items.sort((a, b) => (at(b) ?? "").localeCompare(at(a) ?? ""));
 }
 
 function reject(error: CommandError): Promise<never> {

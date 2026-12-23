@@ -15,7 +15,11 @@ export class RuleSuggestionStore {
   private readonly session = inject(SessionStore);
   private readonly settings = inject(SettingsStore);
 
+  /** Unter „Alle Konten“ wartet ein Vorschlag, bis sein Konto für sich zu sehen ist. */
   private readonly enabled = computed(() => {
+    if (this.session.joint()) {
+      return false;
+    }
     const mailbox = this.session.account()?.mailbox;
     return this.settings.settings().mail.suggestRules && (!mailbox || mailbox.rules);
   });

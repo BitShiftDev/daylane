@@ -2,12 +2,15 @@ import { Component, computed, inject, input, output } from "@angular/core";
 
 import { Clock } from "../../shared/clock";
 import { Icon } from "../../shared/icons/icon";
+import { AccountTag } from "../account/account-tag";
 import { avatarHue, initials } from "../contacts/contact-format";
 import { MailCategories } from "../mail/mail-categories";
+import type { MessageSummary } from "../mail/mail-api";
 import { MailListEntry } from "../mail/mail-store";
 import { receivedFull, receivedLabel } from "../mail/received-label";
 import { entrySubject } from "./mail-undo";
 import { startMailDrag } from "./mail-drag";
+import { PlanStore } from "./plan-store";
 
 /**
  * Eine Gruppe in „Angekommen“ oder die Mails eines Ordners. Ein Klick öffnet die Mail, das Kästchen links
@@ -19,13 +22,13 @@ import { startMailDrag } from "./mail-drag";
  */
 @Component({
   selector: "app-arrived-group",
-  imports: [Icon, MailCategories],
+  imports: [AccountTag, Icon, MailCategories],
   template: `
     <ul [attr.aria-labelledby]="labelledBy()">
       @for (row of rows(); track row.key) {
         <li
           [attr.draggable]="plain() ? null : true"
-          (dragstart)="drag($event, row.id)"
+          (dragstart)="drag($event, row.plan)"
           [class.unread]="row.unread"
           [class.checked]="checked().has(row.key)"
           [class.small]="small()"
@@ -64,6 +67,7 @@ import { startMailDrag } from "./mail-drag";
               }
             </span>
             <span class="who">
+              <app-account-tag [accountId]="row.accountId" />
               {{ row.from }}
               @if (row.folder) {
                 <span class="folder">{{ row.folder }}</span>
@@ -120,6 +124,7 @@ import { startMailDrag } from "./mail-drag";
 })
 export class ArrivedGroup {
   private readonly clock = inject(Clock);
+  private readonly plans = inject(PlanStore);
 
   readonly entries = input.required<readonly MailListEntry[]>();
   readonly checked = input<ReadonlySet<string>>(new Set());
@@ -128,8 +133,8 @@ export class ArrivedGroup {
   readonly small = input(false);
   /** Zeilen eines Ordners oder der Suche: ohne Knöpfe und ohne Ziehen auf die Zeitspur. */
   readonly plain = input(false);
-  /** Ordnernamen je ID, wenn die Zeilen aus verschiedenen Ordnern kommen. */
-  readonly folderNames = input<ReadonlyMap<string, string> | null>(null);
+  /** Name des Ordners einer Mail, wenn die Zeilen aus verschiedenen Ordnern kommen. */
+  readonly folderName = input<((message: MessageSummary) => string | null) | null>(null);
   readonly labelledBy = input.required<string>();
 
   readonly opened = output<string>();
@@ -146,7 +151,8 @@ export class ArrivedGroup {
       const from = latest.fromName || latest.fromAddress || "Unbekannter Absender";
       return {
         key: entry.key,
-        id: latest.id,
+        accountId: latest.accountId,
+        plan: this.plans.keyOf(latest),
         subject: entrySubject(entry),
         from,
         initials: initials(from),
@@ -158,7 +164,7 @@ export class ArrivedGroup {
         hasAttachments: entry.hasAttachments,
         isFlagged: entry.isFlagged,
         isDraft: entry.draft !== undefined,
-        folder: this.folderNames()?.get(latest.folderId) ?? null,
+        folder: this.folderName()?.(latest) ?? null,
         receivedAt: latest.receivedAt,
         received: receivedLabel(latest.receivedAt, now),
         receivedFull: receivedFull(latest.receivedAt),
@@ -172,8 +178,8 @@ export class ArrivedGroup {
     return (rows.find((r) => r.key === active) ?? rows[0])?.key;
   });
 
-  protected drag(event: DragEvent, messageId: string): void {
-    startMailDrag(event, messageId, (event.currentTarget as Element).querySelector(".subject"));
+  protected drag(event: DragEvent, plan: string): void {
+    startMailDrag(event, plan, (event.currentTarget as Element).querySelector(".subject"));
   }
 
   protected choose(event: MouseEvent, key: string): void {

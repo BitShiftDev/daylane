@@ -27,8 +27,8 @@ import {
 } from "../features/settings/settings-api";
 import type { CommandError } from "../shared/command-error";
 
-/** Antwort auf ein Kommando: Wert, Fehler oder eine Funktion der Argumente. */
-type Handler = (args: Record<string, unknown>) => unknown;
+/** Antwort auf ein Kommando: Wert, Fehler oder eine Funktion der Argumente und des Kontos. */
+type Handler = (args: Record<string, unknown>, accountId: string | undefined) => unknown;
 
 interface Call {
   cmd: string;
@@ -60,7 +60,7 @@ export class MockCommands {
       if (!handler) {
         throw new Error(`Kein Testverhalten für Kommando ${cmd}`);
       }
-      return handler(args);
+      return handler(args, accountId);
     }, { shouldMockEvents: true });
     // Fast jede Ansicht gehört zu einem Konto.
     this.returns("auth_status", status({ accounts: [ACCOUNT] }));
@@ -97,6 +97,11 @@ export class MockCommands {
   handles(cmd: string, handler: Handler): this {
     this.handlers.set(cmd, handler);
     return this;
+  }
+
+  /** Kommando antwortet jedem Konto etwas anderes. */
+  perAccount(cmd: string, values: Record<string, unknown>): this {
+    return this.handles(cmd, (_, accountId) => values[accountId ?? ""]);
   }
 
   /** Kommando schlägt mit `error` fehl, wie ein `Err` aus Rust. */
@@ -158,7 +163,7 @@ export const MAILBOX: SignedInAccount = {
   email: "info@example.org",
   displayName: null,
   ownRegistration: null,
-  mailbox: { ownerId: ACCOUNT.id, notify: false, markRead: false, rules: false },
+  mailbox: { ownerId: ACCOUNT.id, notify: false, markRead: false, rules: false, joint: false },
   canShare: false,
 };
 
@@ -231,6 +236,7 @@ export const FOLDERS: FolderSummary[] = [
 
 export function message(overrides: Partial<MessageSummary> = {}): MessageSummary {
   return {
+    accountId: ACCOUNT.id,
     id: "msg-1",
     folderId: "inbox-id",
     conversationId: "conv-1",

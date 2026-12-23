@@ -59,6 +59,8 @@ const RESPONSES: { response: EventResponse; status: string; label: string; icon:
 export class EventDetailPanel {
   readonly event = input.required<EventSummary>();
   readonly calendar = input<CalendarSummary | null>(null);
+  /** Adresse des Kontos, dem der Kalender gehört; `null`, solange nur eines zu sehen ist. */
+  readonly account = input<string | null>(null);
   readonly detail = input<EventDetail | null>(null);
   readonly detailError = input<CommandError | null>(null);
   /** Der Termin lässt sich bearbeiten und löschen (eigener Termin, Kalender beschreibbar). */

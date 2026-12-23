@@ -27,13 +27,14 @@ import { ComposeForm } from "./compose-form";
 import { ComposeStore } from "./compose-store";
 import { ConversationView } from "./conversation-view";
 import { FolderList } from "./folder-list";
+import { JointFolders } from "./joint-folders";
 import { MailAction } from "./mail-api";
 import { MailActionsStore, removes } from "./mail-actions-store";
 import { NO_MAIL_SELECTED, emptyListView } from "./mail-empty";
 import { MailChangesPanel } from "./mail-changes-panel";
 import { MailNotices } from "./mail-notices";
 import type { PrintMode } from "./mail-printer";
-import { MailListEntry, MailStore } from "./mail-store";
+import { MailListEntry, MailStore, describeSearch } from "./mail-store";
 import { MailToolbar, ReplyKind } from "./mail-toolbar";
 import { MessageList } from "./message-list";
 import { OutboxPanel } from "./outbox-panel";
@@ -61,6 +62,7 @@ const HINTS = {
   selector: "app-mail-shell",
   imports: [
     FolderList,
+    JointFolders,
     MessageList,
     ConversationView,
     ComposeForm,
@@ -115,6 +117,7 @@ export class MailShell {
   });
 
   protected readonly describeError = describeError;
+  protected readonly describeSearch = describeSearch;
   protected readonly hints = HINTS;
   protected readonly noSelection = NO_MAIL_SELECTED;
 
@@ -128,17 +131,6 @@ export class MailShell {
     const count = this.store.selectedEntries().length;
     return count === 1 ? "1 Eintrag ausgewählt" : `${count} Einträge ausgewählt`;
   });
-
-  /** Ordnernamen je ID, damit Suchtreffer zeigen, wo sie liegen. */
-  protected readonly folderNames = computed(
-    () =>
-      new Map(
-        (this.store.folders.hasValue() ? this.store.folders.value() : []).map((f) => [
-          f.id,
-          f.name,
-        ]),
-      ),
-  );
 
   protected openFolder(folderId: string): void {
     void this.store.selectFolder(folderId);
@@ -214,15 +206,13 @@ export class MailShell {
       mailArchive: () =>
         this.byKey(
           (row) =>
-            this.desk.archiveId() !== null && row.latest.folderId !== this.desk.archiveId()
-              ? { action: "archive" }
-              : null,
+            this.store.canArchive(row.latest) ? { action: "archive" } : null,
           (toolbar) => toolbar.archiveSelected(),
         ),
       mailDelete: () =>
         this.byKey(
           // Endgültig löscht nur die Leiste, nach einer Rückfrage.
-          (row) => (row.latest.folderId !== this.desk.trashId() ? { action: "delete" } : null),
+          (row) => (this.store.canTrash(row.latest) ? { action: "delete" } : null),
           (toolbar) => toolbar.deleteSelected(),
         ),
       mailRead: () =>

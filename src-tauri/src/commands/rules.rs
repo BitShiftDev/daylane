@@ -222,7 +222,7 @@ pub async fn preview_mail_rule(
                     .map(|r| r.name.clone())
             });
             hits.push(RuleHit {
-                message: message.into(),
+                message: MessageSummary::of(account_id, message),
                 preempted_by,
             });
         }

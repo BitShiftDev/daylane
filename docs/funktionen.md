@@ -57,6 +57,32 @@ aus verschiedenen Organisationen (`src/app/features/account/`, im Kern
   je Konto eintragen, außer `config.json` gibt die Client-ID vor (siehe
   [betrieb.md](betrieb.md#freigabe-durch-die-it)).
 
+### Alle Konten zusammen
+
+Ab zwei Konten steht im Umschalter oben „Alle Konten“, im Suchfeld „Alle Konten
+zeigen“. Daylane merkt sich auch diese Wahl.
+
+- **Was zusammen steht:** „Angekommen“ und der Posteingang, die Zeitspur und der
+  Kalender, die Suche und die Personen. Eine kleine Marke mit den Anfangsbuchstaben
+  sagt an jeder Zeile, zu welchem Konto sie gehört.
+- **Was je Konto bleibt:** Ordner, Regeln und Einstellungen. Unter „Ordner“ stehen
+  die Konten; ein Klick zeigt nur dieses. Vorschläge für Regeln gibt es nur,
+  solange ein einzelnes Konto zu sehen ist.
+- **Aktionen** treffen immer das Konto der Mail, auch bei einer Auswahl über
+  mehrere: „Erledigt“ und Archivieren legen jede in den Ordner ihres eigenen
+  Kontos, „Rückgängig“ holt alle zurück. In einen Ordner verschieben geht nur,
+  wenn alle gewählten Mails in einem Konto liegen.
+- **Doppeltes bleibt doppelt:** Dieselbe Mail oder Einladung in zwei Konten steht
+  zweimal da, denn eine Antwort geht von genau einem aus.
+- **Neuer Termin:** Der Kalender im Formular ist nach Konten gruppiert und
+  bestimmt, von welchem Konto Einladungen ausgehen.
+- **Belegt ist belegt:** Freie Lücken und die eigene Zeile bei den Zeiten der
+  Teilnehmenden rechnen Termine aus allen eigenen Konten ein, auch wenn nur eines
+  zu sehen ist. Titel aus einem Konto, das gerade nicht zu sehen ist, erscheinen
+  dabei nicht.
+- **Geteilte Postfächer** stehen erst dabei, wenn man es beim Postfach einschaltet
+  (Einstellungen → Konten).
+
 ## Geteilte Postfächer
 
 Postfächer wie `info@…`, auf die ein Geschäfts- oder Schulkonto Vollzugriff hat,
@@ -76,7 +102,7 @@ stehen neben den Konten im selben Umschalter, mit eckigem statt rundem Zeichen
   was fehlt.
 - **Nichts von selbst:** Andere sehen, was darin passiert. Deshalb sind „Neue
   Mails melden“, „Beim Öffnen als gelesen markieren“ und „Regeln anwenden“ je
-  Postfach erst einmal aus. Auch das Einplanen auf der Zeitspur kennzeichnet
+  Postfach erst einmal aus, ebenso „Unter „Alle Konten“ mit anzeigen“. Auch das Einplanen auf der Zeitspur kennzeichnet
   die Mail dort nicht.
 - **Zugriff entzogen:** steht beim Postfach. Was schon geladen ist, bleibt
   lesbar; Daylane versucht es höchstens alle 15 Minuten wieder, oder sofort mit
@@ -520,7 +546,9 @@ des Bereichs behält die Eingaben. Für Kontakte gilt dasselbe.
   darunter (werktags zwischen 8 und 18 Uhr in der eigenen Zeitzone, in den
   nächsten acht Tagen, Vorbehalte gelten als belegt). Arbeitszeiten und
   Zeitzonen der anderen berücksichtigen sie nicht. Geprüft wird bei Serien nur
-  der eine Termin, und beim Ändern zählt der Termin selbst nicht mit. Was andere
+  der eine Termin, und beim Ändern zählt der Termin selbst nicht mit. In der
+  eigenen Zeile zählen auch Termine aus den anderen eigenen Konten; die liest
+  Daylane lokal, Microsoft erfährt davon nichts. Was andere
   nicht freigeben, etwa außerhalb der Organisation, steht als „Zeiten nicht
   sichtbar“ da und nie als frei. Es geht nur online und nicht mit privaten
   Microsoft-Konten; speichern lässt sich der Termin trotzdem. Der Kern
@@ -666,7 +694,8 @@ damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
 | Hintergrund | Abstand der Abrufe (eine Minute bis eine Stunde), bei geschlossenem Fenster weiterlaufen, Daylane beenden |
 
 Daneben stehen in der Datei, was die Oberfläche sich merkt: zuletzt
-genutzter Bereich, zuletzt gezeigtes Konto (`lastAccount`), Ansicht des Kalenders, ausgeblendete Kalender, ob die
+genutzter Bereich, zuletzt gezeigtes Konto (`lastAccount`) und ob alle zusammen zu sehen waren
+(`allAccounts`), Ansicht des Kalenders, ausgeblendete Kalender, ob die
 Einführung weggeklickt ist, welche Konten der Abwesenheitsnotiz zugestimmt haben
 (`autoReplyAccounts`) und die Spalten der klassischen Oberfläche
 (`classic`: Breiten und ob die Seitenleiste ausgeblendet ist).
@@ -795,7 +824,7 @@ und Woche (dort als Symbol). Ein Klick auf den Zettel öffnet sie.
   für heute, zwischen 8 und 18 Uhr („Heute, 12:00, nach „Kundentermin“, 1 Std.
   frei“). Klick oder `1` bis `4` legt die Mail dorthin, „Andere Zeit“ nimmt jede
   spätere Uhrzeit. Betrachtet werden acht Tage ohne Wochenenden; belegt sind
-  Termine der eingeblendeten Kalender, außer abgesagten, abgelehnten und als
+  Termine der eingeblendeten Kalender aus allen eigenen Konten, außer abgesagten, abgelehnten und als
   „frei“ oder „arbeitet an anderem Ort“ eingetragenen. Ein ganztägiger Termin,
   der als belegt gilt, sperrt seinen Tag. Eingeplante Mails belegen eine
   Viertelstunde (`free-slots.ts`).

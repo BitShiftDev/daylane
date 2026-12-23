@@ -1,17 +1,23 @@
-import { Component, inject } from "@angular/core";
+import { Component, computed, inject } from "@angular/core";
 
+import { OwnAccount } from "../account/own-account";
+import { SessionStore } from "../account/session-store";
 import { calendarColor } from "./calendar-format";
 import { CalendarStore } from "./calendar-store";
 
-/** Kalender des Kontos zum Ein- und Ausblenden. */
+/** Kalender zum Ein- und Ausblenden, unter „Alle Konten“ nach Konto. */
 @Component({
   selector: "app-calendar-list",
   template: `
     <section aria-labelledby="calendars-title">
       <h2 id="calendars-title">Meine Kalender</h2>
       @if (store.calendars.hasValue()) {
-        <ul>
-          @for (calendar of store.calendars.value(); track calendar.id) {
+        @for (group of groups(); track group.account) {
+          @if (group.account) {
+            <h3>{{ group.account }}</h3>
+          }
+          <ul>
+          @for (calendar of group.calendars; track calendar.id) {
             <li>
               <label [style.--calendar-color]="calendarColor(calendar)">
                 <input
@@ -25,7 +31,8 @@ import { CalendarStore } from "./calendar-store";
           } @empty {
             <li class="muted">Noch keine Kalender abgeglichen.</li>
           }
-        </ul>
+          </ul>
+        }
       }
     </section>
   `,
@@ -34,4 +41,14 @@ import { CalendarStore } from "./calendar-store";
 export class CalendarList {
   protected readonly store = inject(CalendarStore);
   protected readonly calendarColor = calendarColor;
+  private readonly own = inject(OwnAccount);
+  private readonly session = inject(SessionStore);
+
+  protected readonly groups = computed(() => {
+    const calendars = this.store.calendars.hasValue() ? this.store.calendars.value() : [];
+    return this.own.shownIds().map((id) => ({
+      account: this.session.shownName(id),
+      calendars: calendars.filter((c) => c.accountId === id),
+    }));
+  });
 }

@@ -34,7 +34,7 @@ export class EventDesk {
   private readonly session = inject(OwnAccount);
 
   private readonly questionState = linkedSignal<unknown, PendingMove | null>({
-    source: () => this.session.account()?.id,
+    source: () => this.session.view(),
     computation: () => null,
   });
   /** Offene Rückfrage. */
@@ -42,7 +42,7 @@ export class EventDesk {
 
   /** Ein geöffnetes Formular beendet das Angebot; es könnte denselben Termin ändern. */
   private readonly undoState = linkedSignal<unknown, UndoStep | null>({
-    source: () => [this.session.account()?.id, this.store.editor()],
+    source: () => [this.session.view(), this.store.editor()],
     computation: () => null,
   });
   /** Letztes Verschieben, solange es sich zurücknehmen lässt. */

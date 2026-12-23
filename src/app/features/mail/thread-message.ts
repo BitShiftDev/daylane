@@ -3,7 +3,7 @@ import { Component, computed, inject, input, output, resource, viewChild } from 
 
 import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
-import { SessionStore } from "../account/session-store";
+import type { OwnedId } from "../account/owned";
 import { RuleNote } from "../rules/rule-note";
 import { ComposeKind, MailApi, MessageDetail, MessageSummary, Recipient } from "./mail-api";
 import { MailBody } from "./mail-body";
@@ -50,30 +50,30 @@ export class ThreadMessage {
   readonly composed = output<ComposeRequest>();
 
   private readonly api = inject(MailApi);
-  private readonly session = inject(SessionStore);
   private readonly printer = viewChild.required(MailPrinter);
   private readonly body = viewChild(MailBody);
 
   protected readonly remoteAllowed = computed(() => this.body()?.remoteAllowed() ?? false);
 
+  /** Bleibt gleich, wenn sich an der Mail nur etwas ändert, etwa „gelesen“. */
+  private readonly reference = computed<OwnedId>(
+    () => ({ accountId: this.message().accountId, id: this.message().id }),
+    { equal: (a, b) => a.accountId === b.accountId && a.id === b.id },
+  );
+
   /** Empfänger und Text, nur solange die Mail aufgeklappt ist. */
   protected readonly detail = resource({
-    params: () => {
-      const accountId = this.session.account()?.id;
-      return accountId && this.expanded() ? { accountId, messageId: this.message().id } : undefined;
-    },
-    loader: ({ params }) => this.api.messageDetail(params.accountId, params.messageId),
+    params: () => (this.expanded() ? this.reference() : undefined),
+    loader: ({ params }) => this.api.messageDetail(params.accountId, params.id),
   });
 
   /** Bilder im Text, etwa Logos; bis sie da sind (oder offline) steht der Text ohne sie. */
   private readonly inlineImages = resource({
-    params: () => {
-      const accountId = this.session.account()?.id;
-      return accountId && this.detail.hasValue() && hasInlineImages(this.detail.value().body)
-        ? { accountId, messageId: this.message().id }
-        : undefined;
-    },
-    loader: ({ params }) => this.api.messageInlineImages(params.accountId, params.messageId),
+    params: () =>
+      this.detail.hasValue() && hasInlineImages(this.detail.value().body)
+        ? this.reference()
+        : undefined,
+    loader: ({ params }) => this.api.messageInlineImages(params.accountId, params.id),
   });
   protected readonly images = computed(() =>
     inlineImageMap(this.inlineImages.hasValue() ? this.inlineImages.value() : []),

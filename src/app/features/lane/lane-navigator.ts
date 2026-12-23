@@ -1,5 +1,6 @@
 import { Service, inject } from "@angular/core";
 
+import { SessionStore } from "../account/session-store";
 import type { EventSummary } from "../calendar/calendar-api";
 import { ComposeStore } from "../mail/compose-store";
 import type { MessageSummary, Recipient } from "../mail/mail-api";
@@ -14,13 +15,16 @@ import { PersonStore } from "./person-store";
 export class LaneNavigator {
   private readonly workspace = inject(WorkspaceStore);
   private readonly router = inject(NotificationRouter);
+  private readonly session = inject(SessionStore);
   private readonly mail = inject(MailStore);
   private readonly compose = inject(ComposeStore);
   private readonly folders = inject(FolderStore);
   private readonly people = inject(PersonStore);
   private returned = false;
 
-  openFolder(folderId: string): void {
+  /** Ordner zeigt nur ihr eigenes Konto, auch wenn gerade alle zu sehen sind. */
+  openFolder(folderId: string, accountId: string): void {
+    this.session.showOnly(accountId);
     this.folders.show(folderId);
     this.workspace.select("mail");
   }
@@ -35,11 +39,9 @@ export class LaneNavigator {
    * `query` wie bei `NotificationRouter.openMessage`.
    */
   openMail(message: MessageSummary, query: string): void {
-    const { folderId, id } = message;
-    const folders = this.mail.folders.hasValue() ? this.mail.folders.value() : [];
-    if (folders.find((f) => f.id === folderId)?.role === "drafts") {
-      this.openFolder(folderId);
-      void this.compose.adoptDraft(id);
+    if (this.mail.roleOf(message) === "drafts") {
+      this.openFolder(message.folderId, message.accountId);
+      void this.compose.adoptDraft(message.id);
       return;
     }
     this.folders.release();
@@ -47,12 +49,7 @@ export class LaneNavigator {
   }
 
   openEvent(event: EventSummary): void {
-    this.router.open({
-      kind: "event",
-      eventId: event.id,
-      start: event.start,
-      allDay: event.isAllDay,
-    });
+    this.router.showEvent(event);
   }
 
   openPerson(address: string, name: string | null): void {

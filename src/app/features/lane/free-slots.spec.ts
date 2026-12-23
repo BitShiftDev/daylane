@@ -71,6 +71,11 @@ describe("findSlots", () => {
     ]);
   });
 
+  it("verrät von einem Termin in einem anderen Konto nur, wo er steht", () => {
+    const elsewhere = { ...event(0, 11, 12), elsewhere: "post@example.com" };
+    expect(brief(slots([elsewhere]))[1]).toBe("22. 12:00–18:00 nach einem Termin in post@example.com");
+  });
+
   it("überspringt das Wochenende und nach Feierabend den heutigen Tag", () => {
     const found = slots([], { earliest: 19 * 60 });
     expect(found.map((s) => s.day.getDate())).toEqual([23, 24, 25, 28]);

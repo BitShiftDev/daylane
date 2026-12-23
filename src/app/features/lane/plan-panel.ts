@@ -68,7 +68,8 @@ export class PlanPanel {
   private readonly compose = inject(ComposeStore);
   private readonly clock = inject(Clock);
 
-  readonly messageId = input.required<string>();
+  /** Schlüssel der offenen Mail (`PlanStore.keyOf`). */
+  readonly mail = input.required<string>();
 
   readonly picked = output<Date>();
   /** Die Mail soll zurück zu „Angekommen“. */
@@ -78,7 +79,7 @@ export class PlanPanel {
   protected readonly today = computed(() => dayKey(this.clock.now()));
 
   private readonly plannedAt = computed(() => {
-    const plan = this.plans.active().get(this.messageId());
+    const plan = this.plans.active().get(this.mail());
     return plan ? new Date(plan.start) : null;
   });
   protected readonly planned = computed(() => {
@@ -94,7 +95,7 @@ export class PlanPanel {
     const now = this.clock.now();
     const current = this.plannedAt()?.getTime();
     const others = this.slots
-      .suggestionsFor(this.messageId())
+      .suggestionsFor(this.mail())
       .map((slot) => ({ slot, start: slotStart(slot) }))
       .filter(({ start }) => start.getTime() !== current);
     return others.map(({ slot, start }, i) => ({

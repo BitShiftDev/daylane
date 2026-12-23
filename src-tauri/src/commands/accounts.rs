@@ -400,7 +400,7 @@ pub(super) fn emit_for(
 /// Wer nach dem Start der App oder einer Anmeldung zuerst abruft.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum FirstSync {
-    /// Die Oberfläche, denn sie zeigt das Konto gerade.
+    /// Die Oberfläche, denn sie zeigt das Konto gerade, vielleicht neben anderen.
     ByInterface,
     /// Der Hintergrund, kurz nachdem das gezeigte Konto an der Reihe war.
     Soon,
@@ -421,9 +421,11 @@ impl FirstSync {
 pub fn run_accounts(app: &AppHandle) {
     let state = app.state::<AppState>();
     let accounts = state.accounts.all();
-    let shown = shown_at_start(&accounts, state.settings().general.last_account.as_deref());
+    let general = state.settings().general;
+    let joint = general.all_accounts.then(|| state.joint_accounts());
+    let shown = shown_at_start(&accounts, joint.as_deref(), general.last_account.as_deref());
     for account in &accounts {
-        let first = if Some(account.id()) == shown {
+        let first = if shown.contains(&account.id()) {
             FirstSync::ByInterface
         } else {
             FirstSync::Soon
@@ -432,16 +434,23 @@ pub fn run_accounts(app: &AppHandle) {
     }
 }
 
-/// Das Konto, mit dem die Oberfläche beginnt: das zuletzt gezeigte, sonst das erste.
+/// Womit die Oberfläche beginnt: mit allen aus `joint`, sofern es mehrere
+/// sind, sonst mit dem zuletzt gezeigten Konto oder dem ersten.
 pub(super) fn shown_at_start<'a>(
     accounts: &'a [Arc<AccountState>],
+    joint: Option<&'a [Arc<AccountState>]>,
     last: Option<&str>,
-) -> Option<&'a str> {
+) -> Vec<&'a str> {
+    if let Some(joint) = joint.filter(|joint| joint.len() > 1) {
+        return joint.iter().map(|a| a.id()).collect();
+    }
     accounts
         .iter()
         .find(|a| Some(a.id()) == last)
         .or(accounts.first())
         .map(|a| a.id())
+        .into_iter()
+        .collect()
 }
 
 /// Jedes Konto läuft für sich: Ist eins offline oder seine Anmeldung

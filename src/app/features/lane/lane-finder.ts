@@ -52,7 +52,7 @@ export class LaneFinder {
       also: "alte Layout Ansicht umschalten",
       run: () => this.settings.update("general", { layout: "classic" }),
     },
-    openFolder: (id) => this.navigator.openFolder(id),
+    openFolder: (id, accountId) => this.navigator.openFolder(id, accountId),
     openHits: (text) => this.navigator.openHits(text),
     openMail: (message, query) => this.navigator.openMail(message, query),
     openPerson: ({ address, name }) => this.navigator.openPerson(address, name),

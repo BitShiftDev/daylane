@@ -15,6 +15,7 @@ import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { StepFocus } from "../../shared/step-focus";
+import { SessionStore } from "../account/session-store";
 import { syncOnOpen } from "../account/sync-on-open";
 import { ComposeForm } from "../mail/compose-form";
 import { ComposeStore } from "../mail/compose-store";
@@ -84,6 +85,7 @@ const LOADING: EmptyView = { icon: "refresh", title: "Mails werden abgerufen …
 })
 export class Arrived {
   private readonly navigator = inject(LaneNavigator);
+  private readonly session = inject(SessionStore);
   protected readonly store = inject(ArrivedStore);
   protected readonly mail = inject(MailStore);
   protected readonly compose = inject(ComposeStore);
@@ -102,12 +104,18 @@ export class Arrived {
   protected readonly hints = HINTS;
   protected readonly describeError = describeError;
 
-  protected readonly folderList = computed(() =>
-    this.mail.folders.hasValue() ? this.mail.folders.value() : [],
-  );
-  protected readonly doneTargets = computed(() =>
-    moveTargets(this.folderList(), this.mail.selectedFolderId()),
-  );
+  /** Wohin Erledigtes im Konto ohne Archivordner kann. */
+  protected readonly doneTargets = computed(() => {
+    const pending = this.store.pendingDone();
+    return pending
+      ? moveTargets(this.mail.foldersOf(pending.accountId), pending.entries[0].latest.folderId)
+      : [];
+  });
+  /** Name des Kontos, nach dessen Ordner gefragt wird; `null`, solange nur eines zu sehen ist. */
+  protected readonly pendingAccount = computed(() => {
+    const pending = this.store.pendingDone();
+    return pending && this.session.shownName(pending.accountId);
+  });
   protected readonly emptyView = computed(() => {
     const planned = this.plans.active().size;
     if (planned > 0) {
@@ -119,6 +127,10 @@ export class Arrived {
     }
     return this.mail.syncing() ? LOADING : ALL_DONE;
   });
+
+  protected planKey(entry: MailListEntry): string {
+    return this.plans.keyOf(entry.latest);
+  }
 
   /** Die offene Mail als Liste mit höchstens einem Eintrag, für die Aktionen. */
   protected readonly opened = computed(() => {
@@ -166,11 +178,7 @@ export class Arrived {
         this.applyToTargets((entries) => ({
           action: entries.every((e) => e.isFlagged) ? "unflag" : "flag",
         })),
-      mailMove: () => {
-        const bar = this.actionBar();
-        bar?.openMove();
-        return bar !== undefined;
-      },
+      mailMove: () => this.actionBar()?.openMove() ?? false,
       ...this.keys.handlers(),
       mailClearSelection: () => {
         // Ein Formular schließt man mit seinem eigenen Knopf.
