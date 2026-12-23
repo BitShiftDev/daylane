@@ -199,6 +199,31 @@ Testkonto ohne Token; das eigene Profil bleibt unberührt, und nichts geht ins
 Netz. Bilder der Ansichten liegen danach in `dist/package-check`, in der CI als
 Artefakt `paketpruefung` am Lauf.
 
+## Farben
+
+Alle Farben der Oberfläche stehen als Farbrollen in `src/colors.css`, jede mit
+einem Wert für hell und dunkel. Oben stehen die Werte der klassischen
+Oberfläche, darunter belegt die Zeitspur einen Teil davon neu.
+
+| Gruppe | Rollen |
+| --- | --- |
+| Flächen | `--bg`, `--surface`, `--ground`, `--line`, `--shadow`, `--scrim` |
+| Schrift | `--text`, `--muted` |
+| Akzent | `--accent`, `--accent-fg`, `--selected-bg`, `--selected-fg` |
+| Meldungen | `--error-bg`, `--error-fg`, `--warning-bg`, `--warning-fg`, `--notice` |
+| Kalender | `--now`, `--now-fg`, `--slip`, `--slip-line`, `--sky-0` bis `--sky-23` |
+| Anmeldeseite | `--hero-…` |
+
+- Durchscheinende Töne mischt `color-mix()` aus einer Rolle, etwa
+  `color-mix(in srgb, var(--text) 6%, transparent)`.
+- Avatare, Kategorien und Kontomarken bekommen ihren Farbton aus Name oder
+  Konto: Das Element trägt die Klasse `dl-hue` und setzt `--hue`.
+- Fest bleiben Kalenderfarben aus Outlook, das Logo und der Anmeldeknopf von
+  Microsoft, der Mailtext im iframe und der Druck.
+
+`npm run check:colors` bricht ab, wenn anderswo eine feste Farbe steht oder eine
+Variable fehlt. Ausnahmen stehen mit Begründung in `scripts/check-colors.mjs`.
+
 ## CI und Releases
 
 Alle Workflows liegen in `.github/workflows/`, laufen auf Ubuntu 24.04 mit
@@ -207,7 +232,7 @@ und nutzen Actions, die auf einen Commit-SHA gepinnt sind.
 
 | Workflow | Auslöser | Prüft |
 | --- | --- | --- |
-| `ci.yml` | Push auf `main`, Pull Request | Angular: Build (production und Demo), `npm run typecheck`, `npm test`. Rust: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (mit `--locked`, `Cargo.lock` muss also aktuell sein). Linux-Metadaten: `appstreamcli validate` und `desktop-file-validate`, neuester Release-Eintrag der Metainfo passt zur Version. Gebautes Paket: siehe [oben](#gebautes-paket-prüfen) |
+| `ci.yml` | Push auf `main`, Pull Request | Angular: Build (production und Demo), `npm run check:colors`, `npm run typecheck`, `npm test`. Rust: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (mit `--locked`, `Cargo.lock` muss also aktuell sein). Linux-Metadaten: `appstreamcli validate` und `desktop-file-validate`, neuester Release-Eintrag der Metainfo passt zur Version. Gebautes Paket: siehe [oben](#gebautes-paket-prüfen) |
 | `security.yml` | Push auf `main`, Pull Request, montags 05:17 UTC, manuell | `npm audit`, `cargo audit` und `cargo deny` (Schwachstellen, Lizenzen, Herkunft), gitleaks über die ganze Historie, in Pull Requests zusätzlich Dependency Review; SBOM im CycloneDX-Format als Artefakt |
 | `codeql.yml` | Push auf `main`, Pull Request, wöchentlich | Statische Codeanalyse für JavaScript/TypeScript, Rust und die Workflows selbst |
 | `release.yml` | Tag `v*` | Version, CI, Pakete samt Prüfung ihres Inhalts, Prüfsummen, SBOM, Herkunftsnachweis |

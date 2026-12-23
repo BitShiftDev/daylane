@@ -127,8 +127,8 @@ ul {
   width: 2.4rem;
   height: 2.4rem;
   border-radius: 50%;
-  background: light-dark(hsl(var(--hue) 55% 88%), hsl(var(--hue) 30% 30%));
-  color: light-dark(hsl(var(--hue) 50% 25%), hsl(var(--hue) 60% 88%));
+  background: var(--avatar-bg);
+  color: var(--avatar-fg);
   font-size: 0.85rem;
   font-weight: 600;
 }

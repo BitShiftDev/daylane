@@ -93,7 +93,7 @@ const WITHOUT_SUBFOLDERS = new Set<FolderRole>(["drafts", "outbox", "junkemail",
       border-radius: 12px;
       background: var(--bg);
       color: var(--text);
-      box-shadow: 0 10px 30px light-dark(#18203329, #00000080);
+      box-shadow: 0 10px 30px var(--menu-shadow);
     }
     .menu.open {
       display: block;

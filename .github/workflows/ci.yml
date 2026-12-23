@@ -35,6 +35,8 @@ jobs:
         run: npm run build
       - name: Build (Demo)
         run: npx ng build --configuration production,demo --output-path "$RUNNER_TEMP/demo"
+      - name: Farbrollen
+        run: npm run check:colors
       - name: Typprüfung der Tests
         run: npm run typecheck
       - name: Tests

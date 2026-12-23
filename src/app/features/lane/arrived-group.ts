@@ -44,7 +44,7 @@ import { PlanStore } from "./plan-store";
               />
             }
             @if (!small()) {
-              <span class="avatar" aria-hidden="true">{{ row.initials }}</span>
+              <span class="avatar dl-hue" aria-hidden="true">{{ row.initials }}</span>
             }
           </label>
           <button

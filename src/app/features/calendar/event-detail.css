@@ -28,8 +28,8 @@ header {
 }
 
 .status.pending {
-  background: light-dark(#fdf1d9, #3b3018);
-  color: light-dark(#7a4f00, #f5cf83);
+  background: var(--warning-bg);
+  color: var(--warning-fg);
 }
 
 .status.cancelled {

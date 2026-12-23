@@ -62,10 +62,10 @@ const NAMED = 3;
       outline: none;
       background: var(--bg);
       color: var(--text);
-      box-shadow: 0 12px 40px rgb(0 0 0 / 0.25);
+      box-shadow: 0 12px 40px color-mix(in srgb, var(--shadow) 25%, transparent);
     }
     dialog::backdrop {
-      background: rgb(0 0 0 / 0.2);
+      background: color-mix(in srgb, var(--scrim) 20%, transparent);
     }
     h2,
     p,

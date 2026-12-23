@@ -1,10 +1,5 @@
-/** Himmel je Stunde ab Mitternacht im hellen Design; das dunkle mischt ihn ab. */
-export const SKY = [
-  "#a8a2d6", "#a7a3d8", "#a9a6da", "#b1abdc", "#c3b2dd", "#dcbbd6",
-  "#f0c0c3", "#fac9b4", "#fbdcc0", "#f3e8d8", "#dcecf5", "#cde6f8",
-  "#bfdff9", "#bfdff9", "#c9def8", "#d3dbf6", "#ddd2f2", "#e6c4e4",
-  "#d0abdd", "#bfa3da", "#b3a0d8", "#aca0d7", "#a9a1d6", "#a8a2d6",
-] as const;
+/** Himmel je Stunde ab Mitternacht, als Farbrollen aus `colors.css`. */
+export const SKY: readonly string[] = Array.from({ length: 24 }, (_, hour) => `var(--sky-${hour})`);
 
 const WHITE = [255, 255, 255];
 /** Schrift auf hellen Blöcken im dunklen Design, wie `--accent-fg`. */

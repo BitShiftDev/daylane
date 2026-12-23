@@ -62,19 +62,19 @@ h2 {
   align-items: center;
   justify-content: center;
   gap: 0.75rem;
-  border-color: light-dark(#8c8c8c, #5e5e5e);
-  background: light-dark(#ffffff, #2f2f2f);
-  color: light-dark(#3b3b3b, #ffffff);
+  border-color: var(--ms-line);
+  background: var(--ms-bg);
+  color: var(--ms-fg);
   font-size: 1rem;
   font-weight: 600;
-  box-shadow: 0 6px 18px -8px rgb(0 0 0 / 0.35);
+  box-shadow: 0 6px 18px -8px color-mix(in srgb, var(--shadow) 35%, transparent);
   transition: transform 0.12s, border-color 0.12s, box-shadow 0.12s;
 }
 
 .ms-button:hover:not(:disabled) {
   transform: translateY(-1px);
   border-color: var(--accent);
-  box-shadow: 0 10px 24px -10px rgb(0 0 0 / 0.45);
+  box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--shadow) 45%, transparent);
 }
 
 .set-aside {

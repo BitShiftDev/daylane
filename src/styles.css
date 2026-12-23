@@ -5,21 +5,6 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-
-  /* Farben der klassischen Oberfläche; die Zeitspur belegt sie in `lane-theme.css` neu. */
-  --text: light-dark(#182033, #e6eaf3);
-  --bg: light-dark(#ffffff, #181d27);
-  --surface: light-dark(#f2f5fa, #232a37);
-  /* Grund, auf dem Leiste und Ordner stehen; Liste und Lesebereich liegen als Blätter darauf. */
-  --ground: light-dark(#e9eef6, #0f131a);
-  --line: light-dark(#dde3ed, #313a4a);
-  --muted: light-dark(#556075, #a3adc0);
-  --accent: light-dark(#2453c7, #84a8ff);
-  --accent-fg: light-dark(#ffffff, #0e1424);
-  --error-bg: light-dark(#fde8e8, #3a1d1f);
-  --error-fg: light-dark(#8a1c1c, #ffb4b4);
-  --selected-bg: light-dark(#dde7fd, #28365a);
-  --selected-fg: light-dark(#173a94, #c9d7ff);
 }
 
 *,

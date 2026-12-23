@@ -857,7 +857,8 @@ Person eine Seite. Auch ein Klick auf einen Namen in einer Mail öffnet sie;
 
 Für alle Teile gilt:
 
-- Farben und Schrift stehen in `src/lane-theme.css` und gelten nur mit
+- Schriftgröße und Formen stehen in `src/lane-theme.css`, die Farben als
+  [Farbrollen](entwicklung.md#farben) in `src/colors.css`. Beides gilt nur mit
   `data-layout="lane"` an der Seite.
 - Die Schrift Schibsted Grotesk (SIL Open Font License 1.1) liegt unter
   `src/assets/fonts/` und wird mitgeliefert, nicht aus dem Netz geladen.

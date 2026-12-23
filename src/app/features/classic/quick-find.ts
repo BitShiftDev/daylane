@@ -54,14 +54,14 @@ import { ClassicNavigator } from "./classic-navigator";
       border-radius: 14px;
       background: var(--bg);
       color: var(--text);
-      box-shadow: 0 16px 48px rgb(0 0 0 / 0.28);
+      box-shadow: 0 16px 48px color-mix(in srgb, var(--shadow) 28%, transparent);
     }
     dialog[open] {
       display: flex;
       flex-direction: column;
     }
     dialog::backdrop {
-      background: rgb(0 0 0 / 0.2);
+      background: color-mix(in srgb, var(--scrim) 20%, transparent);
     }
   `,
 })

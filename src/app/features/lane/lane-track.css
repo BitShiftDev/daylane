@@ -40,8 +40,8 @@
 
 .sky span {
   padding: 0.5rem 0 0 0.55rem;
-  border-left: 1px solid light-dark(#ffffff90, #ffffff12);
-  background: light-dark(var(--sky), color-mix(in oklab, var(--sky) 24%, #15111d));
+  border-left: 1px solid var(--sky-line);
+  background: light-dark(var(--sky), color-mix(in oklab, var(--sky) 24%, var(--bg)));
 }
 
 /* Über dem Schleier, damit vergangene Stunden lesbar bleiben. */
@@ -209,7 +209,7 @@ button[aria-current] {
 }
 
 .block.beside:hover {
-  background: color-mix(in srgb, var(--fill) 88%, white);
+  background: color-mix(in srgb, var(--fill) 88%, light-dark(var(--bg), var(--text)));
   filter: none;
 }
 
@@ -250,7 +250,7 @@ button[aria-current] {
  */
 :is(.dl-pending, .dl-free, .dl-cancelled, .dl-declined) {
   border: 2px solid var(--fill);
-  background: light-dark(#ffffff, #2b2439);
+  background: var(--slip);
   color: var(--text);
 }
 
@@ -326,7 +326,7 @@ button[aria-current] {
   padding: 0.3rem 0.45rem;
   border-radius: 0 6px 6px 0;
   background: var(--now);
-  color: light-dark(#ffffff, #1b1230);
+  color: var(--now-fg);
   font-size: 0.87rem;
   line-height: 1;
 }
@@ -337,7 +337,7 @@ button[aria-current] {
   z-index: 2;
   border: 2px dashed var(--now);
   border-radius: 8px;
-  background: light-dark(#ffffffb0, #15111db0);
+  background: color-mix(in srgb, var(--bg) 69%, transparent);
   pointer-events: none;
 }
 

@@ -46,7 +46,7 @@
   height: 0.7rem;
   border: 2px solid var(--bg);
   border-radius: 50%;
-  background: light-dark(#c4320a, #ff9a6b);
+  background: var(--notice);
 }
 
 .address {
@@ -79,7 +79,7 @@
   border-radius: 12px;
   background: var(--bg);
   color: var(--text);
-  box-shadow: 0 10px 30px light-dark(#18203329, #00000080);
+  box-shadow: 0 10px 30px var(--menu-shadow);
 }
 
 .menu.open {

@@ -12,7 +12,7 @@ import { avatarHue } from "../contacts/contact-format";
     @if (shown().length > 0) {
       <span class="visually-hidden">Kategorien: </span>
       @for (category of shown(); track category.name) {
-        <span class="category" [style.--hue]="category.hue" [title]="category.name">{{
+        <span class="category dl-hue" [style.--hue]="category.hue" [title]="category.name">{{
           category.name
         }}</span>
       }
@@ -32,8 +32,8 @@ import { avatarHue } from "../contacts/contact-format";
       margin-inline-end: 0.3rem;
       padding: 0 0.45em;
       border-radius: 6px;
-      background: light-dark(hsl(var(--hue) 55% 90%), hsl(var(--hue) 30% 28%));
-      color: light-dark(hsl(var(--hue) 60% 22%), hsl(var(--hue) 60% 88%));
+      background: var(--category-bg);
+      color: var(--category-fg);
       font-size: 0.85rem;
       font-weight: 500;
       line-height: 1.35;

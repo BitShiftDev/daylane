@@ -116,7 +116,7 @@ const LAYOUTS: { value: Layout; label: string; hint: string }[] = [
     }
     .picture.lane i:first-child {
       grid-column: 1 / -1;
-      background: linear-gradient(90deg, #fbdcc0, #bfdff9 40%, #ddd2f2 75%, #d0abdd);
+      background: linear-gradient(90deg, var(--sky-8), var(--sky-12) 40%, var(--sky-16) 75%, var(--sky-18));
     }
     .picture.classic {
       grid-template-columns: 1fr 1.6fr 2.6fr;

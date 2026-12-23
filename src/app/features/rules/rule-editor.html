@@ -138,7 +138,7 @@
           <div class="suggestions" role="group" aria-label="Schon benutzte Kategorien">
             @for (name of suggestions(); track name) {
               <button type="button" class="quiet" (click)="addCategory(name)">
-                <span class="dot" [style.--hue]="hue(name)" aria-hidden="true"></span>
+                <span class="dot dl-hue" [style.--hue]="hue(name)" aria-hidden="true"></span>
                 {{ name }}
               </button>
             }

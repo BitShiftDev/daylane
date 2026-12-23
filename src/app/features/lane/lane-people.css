@@ -61,8 +61,8 @@
   width: 2.9rem;
   height: 2.9rem;
   border-radius: 50%;
-  background: oklch(0.87 0.075 var(--hue));
-  color: #221a33;
+  background: var(--avatar-bg);
+  color: var(--avatar-fg);
   font-weight: 700;
 }
 

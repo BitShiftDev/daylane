@@ -2,7 +2,6 @@
   position: absolute;
   inset: auto 0 0.4rem;
   height: var(--slips-height);
-  --slip-line: light-dark(#35245c, #8f7cc4);
 }
 
 .slip {
@@ -22,7 +21,7 @@
   overflow: hidden;
   border: 1.5px solid var(--slip-line);
   border-radius: 3px 8px 8px;
-  background: light-dark(#ffffff, #2b2439);
+  background: var(--slip);
   color: var(--text);
   font-size: 0.87rem;
   line-height: 1.3;
