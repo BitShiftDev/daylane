@@ -26,7 +26,7 @@ import type { UndoStep } from "./mail-undo";
   host: { role: "status" },
 })
 export class UndoToast {
-  readonly step = input<UndoStep | null>(null);
+  readonly step = input<Pick<UndoStep, "text"> | null>(null);
 
   readonly undone = output<void>();
   readonly dismissed = output<void>();

@@ -144,6 +144,9 @@
   left: 50%;
   z-index: 6;
   max-width: calc(100% - 3rem);
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
   translate: -50%;
   pointer-events: none;
 }

@@ -7,6 +7,12 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Hinzugefügt
 
+- Signatur unter neuen Mails und Antworten, in den Einstellungen unter „Mail“
+- „Rückgängig“ nach dem Senden: Eine Mail wartet zehn Sekunden (einstellbar),
+  bevor sie hinausgeht
+- „Später senden“ zu einem festen Zeitpunkt, solange Daylane dann läuft; sonst
+  geht die Mail beim nächsten Start hinaus
+- Bilder und Bildschirmfotos direkt in den Mailtext einfügen
 - „Rückgängig“ nach dem Verwerfen einer geschriebenen Mail, samt Anhängen
 - Adressvorschläge bei den Teilnehmenden eines Termins, wie beim Schreiben von
   Mails
@@ -35,6 +41,8 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Behoben
 
+- Ein Klick in die leere Fläche unter dem Mailtext setzt die Schreibmarke auch
+  in der Zeitspur
 - In den Einstellungen ließ sich über das Ende hinaus in eine leere Fläche
   rollen
 - Mail-Regeln mit Tastatur und Screenreader: Der Fokus geht nicht mehr verloren,

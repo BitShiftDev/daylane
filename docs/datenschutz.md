@@ -21,7 +21,7 @@ für Microsoft 365; Daylane ändert daran nichts.
 | --- | --- | --- | --- | --- |
 | Kontodaten | Name, Mailadresse, Objekt-ID des angemeldeten Kontos | Benutzer | Microsoft Graph `/me` | Anzeige, Zuordnung der Daten zum Konto |
 | Mails | Absender, Empfänger, Betreff, Text, Zeitpunkte, Kennzeichen, Ordner | Benutzer und Korrespondenten | Microsoft Graph | Lesen, Schreiben, Offline-Zugriff, Suche |
-| Anhänge | Dateien zu ausgehenden Mails bis zum Senden; empfangene Anhänge nur auf Abruf | Benutzer und Korrespondenten | Benutzer bzw. Graph | Senden; Speichern auf ausdrücklichen Wunsch |
+| Anhänge | Dateien und Bilder im Text ausgehender Mails bis zum Senden; empfangene Anhänge nur auf Abruf | Benutzer und Korrespondenten | Benutzer bzw. Graph | Senden; Speichern auf ausdrücklichen Wunsch |
 | Termine | Titel, Zeit, Ort, Teilnehmende und ihre Antworten, Beschreibung, Besprechungslink | Benutzer und Teilnehmende | Microsoft Graph | Kalenderanzeige, Termine bearbeiten, Erinnerungen |
 | Kontakte | Namen, Mailadressen, Telefonnummern, Anschriften, Firma, Geburtstag, Notizen | Kontakte des Benutzers | Microsoft Graph | Anzeige, Bearbeiten, Adressvorschläge |
 | Personenvorschläge (optional) | Namen und Adressen häufiger Kontakte aus `/me/people` | Kontakte des Benutzers | Microsoft Graph, nur mit Schalter `people` | Adressvorschläge; werden nicht gespeichert |
@@ -63,7 +63,7 @@ Alle Daten bleiben auf dem Rechner des Benutzers, im Profil des Benutzers:
 | Access-Token | nur im Arbeitsspeicher | endet mit dem Prozess |
 | Gespeicherte Anhänge, als PDF gesicherte Mails und gesicherte Mail-Regeln | Download-Ordner | wie andere Dateien des Benutzers, nicht von Daylane verschlüsselt |
 | PDF einer Mail, während es entsteht | `~/.local/share/io.github.BitShiftDev.daylane/pdf` | Ordnerrechte `0700`; unverschlüsselt, danach sofort gelöscht |
-| Einstellungen | `~/.config/io.github.BitShiftDev.daylane/settings.json` | Benutzerrechte; enthält keine Inhalte aus dem Postfach |
+| Einstellungen | `~/.config/io.github.BitShiftDev.daylane/settings.json` | Benutzerrechte, nicht verschlüsselt; enthält die Signatur, aber keine Inhalte aus dem Postfach |
 
 Umfang der lokalen Kopie: Ordner und Mail-Metadaten der abgeglichenen Ordner,
 Texte der 50 neuesten Mails im Posteingang und der 20 neuesten gesendeten

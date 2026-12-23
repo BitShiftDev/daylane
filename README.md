@@ -25,7 +25,8 @@ unter GPL-3.0-or-later.
   Lücke im Kalender legen. Wer es gewohnter mag, wählt in den Einstellungen die
   klassische Oberfläche
 - **Mail:** Ordner, Konversationen, Lesen mit abgesicherter HTML-Anzeige,
-  Schreiben, Antworten, Weiterleiten, Entwürfe, Anhänge, lokale Suche und
+  Schreiben, Antworten, Weiterleiten, Entwürfe, Anhänge, Bilder im Text,
+  Signatur, Senden rückgängig machen oder später senden, lokale Suche und
   Suche beim Anbieter, Archivieren, Verschieben, Kennzeichnen
 - **Ordner und Druck:** Ordner anlegen, umbenennen und löschen; Mails drucken
   oder als PDF sichern

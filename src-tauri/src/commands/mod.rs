@@ -45,6 +45,8 @@ pub struct AppState {
     prefetch_lock: Mutex<()>,
     /// Verhindert, dass die Outbox doppelt abgearbeitet oder währenddessen verändert wird.
     outbox_lock: Mutex<()>,
+    /// Eine Mail mit eigenem Zeitpunkt kam in die Outbox; siehe `commands/send_later.rs`.
+    outbox_scheduled: tokio::sync::Notify,
     /// Verhindert, dass zwei Kalenderabgleiche gleichzeitig laufen.
     calendar_lock: Mutex<()>,
     /// Verhindert, dass die allgemeine Outbox doppelt abgearbeitet wird.
@@ -100,6 +102,7 @@ impl AppState {
             sync_lock: Mutex::new(()),
             prefetch_lock: Mutex::new(()),
             outbox_lock: Mutex::new(()),
+            outbox_scheduled: tokio::sync::Notify::new(),
             calendar_lock: Mutex::new(()),
             pending_lock: Mutex::new(()),
             other_calendars_synced: std::sync::Mutex::new(None),
@@ -802,6 +805,7 @@ mod rule_jobs;
 mod rule_log;
 mod rules;
 mod search;
+mod send_later;
 mod settings;
 
 use calendar::spawn_pending_changes;
@@ -825,6 +829,7 @@ pub use rule_jobs::*;
 pub use rule_log::*;
 pub use rules::*;
 pub use search::*;
+pub use send_later::*;
 pub use settings::*;
 
 // ---------- Outbox ----------
@@ -850,6 +855,9 @@ pub struct OutgoingMail {
     bcc: Vec<Recipient>,
     /// HTML aus dem Editor, ohne Zitat; das setzt bei Antworten der Anbieter.
     body_html: String,
+    /// Fester Zeitpunkt (UTC, `YYYY-MM-DDTHH:MM:SSZ`); ohne ihn gilt die Bedenkzeit.
+    #[serde(default)]
+    send_at: Option<String>,
 }
 
 impl OutgoingMail {
@@ -893,6 +901,8 @@ pub struct OutboxItem {
     last_error: Option<String>,
     created_at: String,
     next_attempt_at: String,
+    /// Entwurf beim Anbieter; er steht dort noch im Entwurfsordner.
+    remote_draft_id: Option<String>,
 }
 
 impl From<db::OutboxEntry> for OutboxItem {
@@ -910,6 +920,7 @@ impl From<db::OutboxEntry> for OutboxItem {
             last_error: e.last_error,
             created_at: e.created_at,
             next_attempt_at: e.next_attempt_at,
+            remote_draft_id: e.remote_draft_id,
         }
     }
 }
@@ -940,8 +951,10 @@ fn spawn_outbox(app: AppHandle) {
     tauri::async_runtime::spawn(async move { process_outbox(&app).await });
 }
 
-/// Legt eine Mail in die Outbox und stößt das Senden sofort an. Ohne Netz
-/// bleibt sie dort und wird mit dem nächsten Abruf erneut versucht.
+/// Legt eine Mail in die Outbox. Gesendet wird sie nach der Bedenkzeit aus den
+/// Einstellungen oder zu ihrem eigenen Zeitpunkt; bis dahin holt
+/// `recall_outbox_item` sie zurück. Ohne Netz bleibt sie in der Outbox und wird
+/// mit dem nächsten Abruf erneut versucht.
 #[tauri::command]
 pub async fn queue_mail(
     app: AppHandle,
@@ -949,6 +962,11 @@ pub async fn queue_mail(
     mail: OutgoingMail,
 ) -> CommandResult<OutboxItem> {
     mail.validate()?;
+    let send_at = send_time(
+        mail.send_at.as_deref(),
+        state.settings().mail.send_delay_secs,
+        now_seconds(),
+    )?;
     let session = state.session().await?;
     let account_id = session.account_id();
     let content = DraftContent {
@@ -959,7 +977,9 @@ pub async fn queue_mail(
         body_html: mail.body_html,
     };
     let from_draft = match &mail.id {
-        Some(id) => db::queue_draft(&state.db, account_id, id, &content).await?,
+        Some(id) => {
+            db::queue_draft(&state.db, account_id, id, &content, send_at.as_deref()).await?
+        }
         None => false,
     };
     let id = match (from_draft, mail.id) {
@@ -974,6 +994,7 @@ pub async fn queue_mail(
                 mail.kind,
                 mail.source_message_id.as_deref(),
                 &content,
+                send_at.as_deref(),
             )
             .await?;
             id
@@ -982,7 +1003,11 @@ pub async fn queue_mail(
     let entry = db::get_outbox(&state.db, account_id, &id)
         .await?
         .ok_or_else(|| CommandError::new(ErrorKind::Other, "Outbox-Eintrag fehlt"))?;
-    spawn_outbox(app);
+    if send_at.is_some() {
+        state.outbox_scheduled.notify_one();
+    } else {
+        spawn_outbox(app);
+    }
     Ok(entry.into())
 }
 
@@ -1084,6 +1109,7 @@ mod tests {
             cc: vec![],
             bcc: vec![],
             body_html: String::new(),
+            send_at: None,
         }
     }
 

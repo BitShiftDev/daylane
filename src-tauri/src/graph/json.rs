@@ -12,8 +12,9 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 
 use crate::model::{
-    AttachmentKind, BodyType, Change, DraftContent, MailFolder, Message, MessageBody, MessageFlags,
-    Next, Page, Recipient, RemoteAttachment, RemoteDraft, RemoteDraftContent, UploadProgress,
+    AttachmentKind, BodyType, Change, DraftContent, FileInfo, MailFolder, Message, MessageBody,
+    MessageFlags, Next, Page, Recipient, RemoteAttachment, RemoteDraft, RemoteDraftContent,
+    UploadProgress,
 };
 
 #[derive(Deserialize)]
@@ -308,28 +309,34 @@ pub fn parse_attachments(
 }
 
 /// Inhalt für eine kleine Datei als Anhang, Base64-kodiert.
-pub fn small_attachment_payload(
-    name: &str,
-    content_type: &str,
-    content: &[u8],
-) -> serde_json::Value {
-    serde_json::json!({
+pub fn small_attachment_payload(file: FileInfo<'_>, content: &[u8]) -> serde_json::Value {
+    let mut payload = serde_json::json!({
         "@odata.type": "#microsoft.graph.fileAttachment",
-        "name": name,
-        "contentType": content_type,
+        "name": file.name,
+        "contentType": file.content_type,
         "contentBytes": BASE64.encode(content),
-    })
+    });
+    mark_inline(&mut payload, file);
+    payload
+}
+
+/// Kennzeichnet ein Bild, auf das der Mailtext mit `cid:` verweist.
+fn mark_inline(payload: &mut serde_json::Value, file: FileInfo<'_>) {
+    if let Some(content_id) = file.content_id {
+        payload["isInline"] = true.into();
+        payload["contentId"] = content_id.into();
+    }
 }
 
 /// Inhalt für den Beginn eines Uploads in Teilen.
-pub fn upload_session_payload(name: &str, size: u64) -> serde_json::Value {
-    serde_json::json!({
-        "AttachmentItem": {
-            "attachmentType": "file",
-            "name": name,
-            "size": size,
-        }
-    })
+pub fn upload_session_payload(file: FileInfo<'_>, size: u64) -> serde_json::Value {
+    let mut item = serde_json::json!({
+        "attachmentType": "file",
+        "name": file.name,
+        "size": size,
+    });
+    mark_inline(&mut item, file);
+    serde_json::json!({ "AttachmentItem": item })
 }
 
 /// Adresse für die Teile aus der Antwort auf `createUploadSession`.
@@ -674,9 +681,30 @@ mod tests {
 
     #[test]
     fn small_attachment_is_base64() {
-        let payload = small_attachment_payload("a.txt", "text/plain", b"Hallo");
+        let file = FileInfo {
+            name: "a.txt",
+            content_type: "text/plain",
+            content_id: None,
+        };
+        let payload = small_attachment_payload(file, b"Hallo");
         assert_eq!(payload["contentBytes"], "SGFsbG8=");
         assert_eq!(payload["@odata.type"], "#microsoft.graph.fileAttachment");
+        assert!(payload.get("isInline").is_none());
+    }
+
+    #[test]
+    fn image_in_text_is_marked_inline() {
+        let file = FileInfo {
+            name: "Bild.png",
+            content_type: "image/png",
+            content_id: Some("b-1@daylane"),
+        };
+        let small = small_attachment_payload(file, b"PNG");
+        let large = &upload_session_payload(file, 5_000_000)["AttachmentItem"];
+        for payload in [&small, large] {
+            assert_eq!(payload["isInline"], true);
+            assert_eq!(payload["contentId"], "b-1@daylane");
+        }
     }
 
     #[test]

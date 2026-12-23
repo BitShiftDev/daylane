@@ -163,7 +163,7 @@ describe("Entwürfe", () => {
 
   it("hängt Dateien an einen dafür gespeicherten Entwurf und entfernt sie wieder", async () => {
     commands
-      .returns("add_attachment", { id: "a-1", name: "Notiz.txt", contentType: "text/plain", size: 5 })
+      .returns("add_attachment", { id: "a-1", name: "Notiz.txt", contentType: "text/plain", size: 5, contentId: null })
       .returns("remove_attachment", null);
     const { fixture, container } = await renderShell();
     screen.getByRole("button", { name: "Neue Mail" }).click();
@@ -285,7 +285,7 @@ describe("Entwürfe", () => {
       .returns(
         "open_draft",
         draftDetail({
-          attachments: [{ id: "a-1", name: "Plan.pdf", contentType: "application/pdf", size: 2048 }],
+          attachments: [{ id: "a-1", name: "Plan.pdf", contentType: "application/pdf", size: 2048, contentId: null }],
         }),
       );
     const { fixture } = await renderShell();

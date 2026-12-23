@@ -1644,9 +1644,20 @@ mod tests {
         )
         .await
         .unwrap();
-        add_attachment(&db, "acc-1", "d-1", "a-1", "x.txt", "text/plain", b"geheim")
-            .await
-            .unwrap();
+        add_attachment(
+            &db,
+            "acc-1",
+            "d-1",
+            "a-1",
+            crate::model::FileInfo {
+                name: "x.txt",
+                content_type: "text/plain",
+                content_id: None,
+            },
+            b"geheim",
+        )
+        .await
+        .unwrap();
         let count = |sql: &'static str| {
             let db = db.clone();
             async move {

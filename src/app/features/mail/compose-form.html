@@ -55,11 +55,16 @@
     <input id="compose-subject" type="text" [formField]="f.subject" />
   </div>
 
-  <app-mail-editor [formField]="f.body" label="Text der Mail" />
+  <app-mail-editor
+    [formField]="f.body"
+    label="Text der Mail"
+    [images]="images()"
+    (imagesAdded)="addImages($event)"
+  />
 
-  @if (attachments().length > 0 || attaching().length > 0) {
+  @if (listedAttachments().length > 0 || attaching().length > 0) {
     <ul class="attachments" aria-label="Anhänge">
-      @for (a of attachments(); track a.id) {
+      @for (a of listedAttachments(); track a.id) {
         <li>
           <dl-icon name="attachment" [size]="14" />
           <span class="name">{{ a.name }}</span>
@@ -96,6 +101,15 @@
     <p class="notice error" role="alert">{{ describeError(error) }}</p>
   }
 
+  @if (choosingTime()) {
+    <app-send-later
+      dlStep
+      [busy]="f().submitting()"
+      (picked)="sendLater($event)"
+      (cancelled)="choosingTime.set(false)"
+    />
+  }
+
   <footer>
     <button type="submit" class="primary send" [disabled]="f().submitting()">
       <dl-icon name="send" [size]="16" />
@@ -105,6 +119,15 @@
     @if (offerDone()) {
       <button type="button" [disabled]="f().submitting()" (click)="sendOnly()">Nur senden</button>
     }
+    <button
+      type="button"
+      class="quiet"
+      [attr.aria-expanded]="choosingTime()"
+      (click)="choosingTime.set(!choosingTime())"
+    >
+      <dl-icon name="clock" [size]="16" />
+      Später senden
+    </button>
     <input #fileInput type="file" multiple hidden (change)="filesChosen($event)" />
     <button type="button" class="quiet" (click)="chooseFiles()">
       <dl-icon name="attachment" [size]="16" />
@@ -112,7 +135,7 @@
     </button>
     @if (freeTimes(); as text) {
       <button type="button" class="quiet" [title]="text" (click)="insertFreeTimes(text)">
-        <dl-icon name="clock" [size]="16" />
+        <dl-icon name="calendar" [size]="16" />
         Freie Zeiten einfügen
       </button>
     }
@@ -125,5 +148,5 @@
 </form>
 
 @if (dragging()) {
-  <div class="drop-hint" aria-hidden="true">Dateien hier ablegen, um sie anzuhängen</div>
+  <div class="drop-hint" aria-hidden="true">Dateien hier ablegen, um sie anzuhängen, Bilder im Text, um sie einzufügen</div>
 }

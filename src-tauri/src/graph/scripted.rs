@@ -13,9 +13,9 @@ use std::sync::Mutex;
 use super::{Provider, ProviderError, json};
 use crate::model::{
     AttachmentKind, BodyType, Calendar, Change, ComposeKind, Contact, ContactFields, ContactFolder,
-    DraftContent, Event, EventBody, EventFields, EventResponse, MailFolder, Message, MessageBody,
-    MessageFlags, Page, Recipient, Recurrence, RemoteAttachment, RemoteDraft, RemoteDraftContent,
-    TimeWindow, UploadProgress, ZonedTime,
+    DraftContent, Event, EventBody, EventFields, EventResponse, FileInfo, MailFolder, Message,
+    MessageBody, MessageFlags, Page, Recipient, Recurrence, RemoteAttachment, RemoteDraft,
+    RemoteDraftContent, TimeWindow, UploadProgress, ZonedTime,
 };
 
 pub enum Step {
@@ -43,6 +43,8 @@ pub struct RemoteMail {
     pub is_draft: bool,
     /// Anhänge als (ID, Name, Inhalt).
     pub attachments: Vec<(String, String, Vec<u8>)>,
+    /// Content-IDs eingebetteter Bilder, je ID des Anhangs.
+    pub content_ids: HashMap<String, String>,
 }
 
 impl RemoteMail {
@@ -143,6 +145,7 @@ impl RemoteContact {
 struct Upload {
     draft_id: String,
     name: String,
+    content_id: Option<String>,
     size: u64,
     received: Vec<u8>,
 }
@@ -644,6 +647,7 @@ impl Provider for ScriptedProvider {
                     body_html,
                     is_draft: true,
                     attachments: Vec::new(),
+                    content_ids: HashMap::new(),
                 },
             );
             id
@@ -880,8 +884,8 @@ impl Provider for ScriptedProvider {
                         content_type: None,
                         // Wie Graph: etwas mehr als der Inhalt.
                         size: content.len() as i64 + 200,
-                        is_inline: false,
-                        content_id: None,
+                        is_inline: m.content_ids.contains_key(id),
+                        content_id: m.content_ids.get(id).cloned(),
                         kind: AttachmentKind::File,
                     })
                     .collect()
@@ -907,23 +911,21 @@ impl Provider for ScriptedProvider {
     fn add_attachment(
         &self,
         draft_id: &str,
-        name: &str,
-        _content_type: &str,
+        file: FileInfo<'_>,
         content: &[u8],
     ) -> impl Future<Output = Result<Option<String>, ProviderError>> + Send {
         ready(self.outbox_call("add_attachment", |mailbox| {
             mailbox
                 .get_mut(draft_id)
                 .filter(|m| m.is_draft)
-                .map(|m| attach(m, name, content.to_vec()))
+                .map(|m| attach(m, file.name, file.content_id, content.to_vec()))
         }))
     }
 
     fn create_upload_session(
         &self,
         draft_id: &str,
-        name: &str,
-        _content_type: &str,
+        file: FileInfo<'_>,
         size: u64,
     ) -> impl Future<Output = Result<Option<String>, ProviderError>> + Send {
         let exists = self
@@ -940,7 +942,8 @@ impl Provider for ScriptedProvider {
                     url.clone(),
                     Upload {
                         draft_id: draft_id.to_owned(),
-                        name: name.to_owned(),
+                        name: file.name.to_owned(),
+                        content_id: file.content_id.map(Into::into),
                         size,
                         received: Vec::new(),
                     },
@@ -975,9 +978,14 @@ impl Provider for ScriptedProvider {
                 });
             }
             let upload = uploads.remove(upload_url).expect("eben gefunden");
-            let id = mailbox
-                .get_mut(&upload.draft_id)
-                .map(|m| attach(m, &upload.name, upload.received));
+            let id = mailbox.get_mut(&upload.draft_id).map(|m| {
+                attach(
+                    m,
+                    &upload.name,
+                    upload.content_id.as_deref(),
+                    upload.received,
+                )
+            });
             Ok(UploadProgress::Done { attachment_id: id })
         });
         ready(result.and_then(|r| r))
@@ -1329,12 +1337,15 @@ impl Provider for ScriptedProvider {
 }
 
 /// Hängt `content` an und gibt die neue ID zurück.
-fn attach(mail: &mut RemoteMail, name: &str, content: Vec<u8>) -> String {
+fn attach(mail: &mut RemoteMail, name: &str, content_id: Option<&str>, content: Vec<u8>) -> String {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
     let id = format!(
         "att-{}",
         NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     );
+    if let Some(content_id) = content_id {
+        mail.content_ids.insert(id.clone(), content_id.to_owned());
+    }
     mail.attachments
         .push((id.clone(), name.to_owned(), content));
     id

@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use jiff::tz::TimeZone;
 use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow, Window, WindowEvent};
 
-use super::AppState;
+use super::{AppState, leave};
 use crate::db;
 use crate::notify::desktop::Notifier;
 use crate::notify::{self, reminders};
@@ -65,26 +65,26 @@ fn window_has_focus(app: &AppHandle) -> bool {
     })
 }
 
-/// Schließen versteckt das Fenster nur, wenn die App weiterlaufen soll.
-pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
+/// Schließen versteckt das Fenster sofort. Soll die App nicht weiterlaufen,
+/// beendet sie sich danach, sobald Mails in der Bedenkzeit gesendet sind.
+pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if let WindowEvent::CloseRequested { api, .. } = event
         && window.label() == MAIN_WINDOW
-        && window
-            .app_handle()
-            .state::<AppState>()
-            .settings()
-            .background
-            .keep_running
     {
         api.prevent_close();
         let _ = window.hide();
+        let app = window.app_handle();
+        let settings = app.state::<AppState>().settings();
+        if !settings.background.keep_running {
+            leave(app.clone());
+        }
     }
 }
 
 /// Beendet die App, auch wenn sie bei geschlossenem Fenster weiterliefe.
 #[tauri::command]
 pub fn quit(app: AppHandle) {
-    app.exit(0);
+    leave(app);
 }
 
 /// Meldet neue Mails im Posteingang: `ids` sind die Mails, die der Abgleich

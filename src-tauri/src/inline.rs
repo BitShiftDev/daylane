@@ -25,6 +25,14 @@ const IMAGE_TYPES: &[(&str, &str)] = &[
     ("svg", "image/svg+xml"),
 ];
 
+/// Bildarten, die sich in den eigenen Text einfügen lassen; jedes Mailprogramm zeigt sie.
+const EMBEDDABLE_TYPES: &[&str] = &["image/png", "image/jpeg", "image/gif", "image/webp"];
+
+/// Ob eine Datei als Bild in den eigenen Text darf.
+pub fn is_embeddable(content_type: &str, size: usize) -> bool {
+    EMBEDDABLE_TYPES.contains(&content_type) && size as i64 <= MAX_IMAGE_SIZE
+}
+
 /// Content-IDs, auf die ein Mailtext verweist, klein geschrieben.
 pub fn referenced_ids(body: &MessageBody) -> HashSet<String> {
     if body.content_type != BodyType::Html {

@@ -60,6 +60,7 @@ pub fn run() {
             app.manage(commands::notifier(app.handle()));
             tauri::async_runtime::spawn(commands::backfill_search(app.handle().clone()));
             tauri::async_runtime::spawn(commands::auto_sync(app.handle().clone()));
+            tauri::async_runtime::spawn(commands::send_scheduled(app.handle().clone()));
             tauri::async_runtime::spawn(commands::remind(app.handle().clone()));
             Ok(())
         })
@@ -88,6 +89,7 @@ pub fn run() {
             commands::outbox_items,
             commands::retry_outbox_item,
             commands::discard_outbox_item,
+            commands::recall_outbox_item,
             commands::save_draft,
             commands::drafts,
             commands::open_draft,
@@ -96,6 +98,7 @@ pub fn run() {
             commands::remove_attachment,
             commands::message_attachments,
             commands::message_inline_images,
+            commands::draft_inline_images,
             commands::save_attachment,
             commands::open_saved_file,
             commands::search_messages,

@@ -21,6 +21,7 @@ import { ComposeStore } from "../mail/compose-store";
 import { moveTargets } from "../mail/folder-tree";
 import { ComposeKind, MailAction } from "../mail/mail-api";
 import { MailListEntry, MailStore } from "../mail/mail-store";
+import { SendUndo } from "../mail/send-undo";
 import { SettingsStore } from "../settings/settings-store";
 import { ArrivedGroup } from "./arrived-group";
 import { ArrivedStore } from "./arrived-store";
@@ -86,6 +87,7 @@ export class Arrived implements OnInit {
   protected readonly store = inject(ArrivedStore);
   protected readonly mail = inject(MailStore);
   protected readonly compose = inject(ComposeStore);
+  protected readonly sending = inject(SendUndo);
   protected readonly slots = inject(FreeSlots);
   protected readonly folders = inject(FolderStore);
   protected readonly settings = inject(SettingsStore);
@@ -184,13 +186,8 @@ export class Arrived implements OnInit {
         this.store.selection.clear();
         return true;
       },
-      mailUndo: () => {
-        if (!this.store.undoStep()) {
-          return false;
-        }
-        void this.store.undo();
-        return true;
-      },
+      mailUndo: () =>
+        this.sending.undoLatest(this.store.undoStep() && (() => this.store.undo())),
     });
     // Beim Öffnen beginnt die Mail oben, auch wenn die Liste gescrollt war.
     effect(() => {
@@ -204,6 +201,7 @@ export class Arrived implements OnInit {
         this.compose.open().length,
         this.store.moves(),
         this.store.undoStep(),
+        this.sending.step(),
         this.selecting(),
         this.settings.settings().general.introSeen,
       ],
@@ -235,11 +233,14 @@ export class Arrived implements OnInit {
   }
 
   /** Die Antwort ist unterwegs; mit „erledigen“ räumt sie auch die Mail weg. */
-  protected replySent(done: boolean): void {
+  protected async replySent(done: boolean): Promise<void> {
     const entries = this.opened();
     if (done && entries.length > 0) {
       this.compose.close();
-      void this.store.done(entries, "Antwort gesendet, Mail erledigt");
+      // In der Bedenkzeit steht zum Senden eine eigene Meldung da.
+      const waiting = this.sending.step() !== null;
+      await this.store.done(entries, waiting ? null : "Antwort gesendet, Mail erledigt");
+      this.sending.reclaimShortcut();
     }
   }
 

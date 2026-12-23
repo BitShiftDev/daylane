@@ -3,10 +3,12 @@ import { Service, computed, inject, linkedSignal, signal } from "@angular/core";
 import { SessionStore } from "../account/session-store";
 import type { UndoStep } from "../lane/mail-undo";
 import { RulesStore } from "../rules/rules-store";
+import { ComposeStore } from "./compose-store";
 import { foldersBelow } from "./folder-tree";
 import { FolderOrigin, FolderSummary, MailApi } from "./mail-api";
 import { MailActionsStore } from "./mail-actions-store";
 import { MailStore } from "./mail-store";
+import { SendUndo } from "./send-undo";
 
 /** Was das Fenster zu Ordnern gerade fragt. */
 export type FolderTask =
@@ -33,6 +35,8 @@ export class FolderChanges {
   private readonly api = inject(MailApi);
   private readonly mail = inject(MailStore);
   private readonly actions = inject(MailActionsStore);
+  private readonly compose = inject(ComposeStore);
+  private readonly sending = inject(SendUndo);
   private readonly rules = inject(RulesStore);
   private readonly session = inject(SessionStore);
 
@@ -131,6 +135,9 @@ export class FolderChanges {
   }
 
   private offerRestore(folderId: string, origin: FolderOrigin): void {
+    // „Rückgängig“ gilt ab jetzt dem Ordner, nicht einer verworfenen oder gesendeten Mail.
+    this.compose.finishDiscard();
+    this.sending.yieldShortcut();
     this.undoState.set({
       text: `Ordner „${origin.name}“ gelöscht`,
       key: folderId,

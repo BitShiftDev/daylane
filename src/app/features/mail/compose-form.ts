@@ -17,14 +17,20 @@ import { FormField, FormRoot, form, required, submit, validate } from "@angular/
 
 import { CommandError, describeError, toCommandError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { StepFocus } from "../../shared/step-focus";
+import { toCoreUtc } from "../calendar/calendar-time";
 import { ComposeDraft } from "./compose-draft";
 import { ComposeStore } from "./compose-store";
 import { formatSize } from "./file-size";
+import { dataUrl, isInlineImage, shownWidth } from "./inline-image";
 import { AttachmentItem, MAX_ATTACHMENT_SIZE, MailApi, Recipient } from "./mail-api";
 import { MailEditor } from "./mail-editor";
+import { InlineImages, inlineImageMap } from "./mail-html";
 import { OutboxStore } from "./outbox-store";
 import { RecipientField } from "./recipient-field";
 import { parseRecipients } from "./recipients";
+import { SendLater } from "./send-later";
+import { SendUndo } from "./send-undo";
 
 /** So lange nach der letzten Eingabe wird der Entwurf gespeichert. */
 export const AUTOSAVE_DELAY_MS = 1500;
@@ -64,11 +70,12 @@ function recipientError(line: string) {
  * Formular für eine neue Mail, Antwort oder Weiterleitung. Was man tippt,
  * wird kurz danach als Entwurf gespeichert; Schließen speichert ebenfalls.
  * Senden legt die Mail in die Outbox; von dort geht sie im Hintergrund an den
- * Anbieter. Dateien lassen sich anhängen oder auf das Formular ziehen.
+ * Anbieter, nach der Bedenkzeit oder zu einem gewählten Zeitpunkt. Dateien
+ * lassen sich anhängen oder auf das Formular ziehen, Bilder in den Text setzen.
  */
 @Component({
   selector: "app-compose-form",
-  imports: [FormField, FormRoot, MailEditor, RecipientField, Icon],
+  imports: [FormField, FormRoot, MailEditor, RecipientField, Icon, SendLater, StepFocus],
   templateUrl: "./compose-form.html",
   styleUrl: "./compose-form.css",
   host: {
@@ -81,6 +88,7 @@ function recipientError(line: string) {
 export class ComposeForm {
   private readonly outbox = inject(OutboxStore);
   private readonly compose = inject(ComposeStore);
+  private readonly sending = inject(SendUndo);
   private readonly api = inject(MailApi);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -109,6 +117,12 @@ export class ComposeForm {
   /** ID des gespeicherten Entwurfs; entsteht beim ersten Speichern. */
   private readonly outboxId = linkedSignal(() => this.draft().outboxId);
   protected readonly attachments = linkedSignal<AttachmentItem[]>(() => this.draft().attachments);
+  /** Anhänge ohne die Bilder, die im Text stehen. */
+  protected readonly listedAttachments = computed(() =>
+    this.attachments().filter((a) => a.contentId === null),
+  );
+  /** Bilder, die der Text zeigt. */
+  protected readonly images = signal<InlineImages>(new Map());
   /** Dateien, die gerade angehängt werden. */
   protected readonly attaching = signal<string[]>([]);
   protected readonly attachmentError = signal<string | null>(null);
@@ -139,6 +153,9 @@ export class ComposeForm {
   private finished = false;
   /** „Nur senden“ statt „Senden und erledigen“. */
   private onlySend = false;
+  /** „Später senden“: der gewählte Zeitpunkt. */
+  private sendAt: Date | null = null;
+  protected readonly choosingTime = signal(false);
 
   protected readonly f = form(
     this.model,
@@ -196,7 +213,10 @@ export class ComposeForm {
   protected readonly describeError = describeError;
 
   constructor() {
-    afterNextRender(() => this.focusFirstField());
+    afterNextRender(() => {
+      this.focusFirstField();
+      void this.loadImages();
+    });
     let initial = true;
     effect(() => {
       this.model();
@@ -230,6 +250,16 @@ export class ComposeForm {
       await submit(this.f);
     } finally {
       this.onlySend = false;
+    }
+  }
+
+  /** Legt die Mail ab, damit sie erst zu `at` hinausgeht. */
+  protected async sendLater(at: Date): Promise<void> {
+    this.sendAt = at;
+    try {
+      await submit(this.f);
+    } finally {
+      this.sendAt = null;
     }
   }
 
@@ -304,9 +334,56 @@ export class ComposeForm {
   protected drop(event: DragEvent): void {
     this.dragging.set(false);
     const files = Array.from(event.dataTransfer?.files ?? []);
-    if (files.length > 0) {
+    // Bilder über dem Text hat der Editor schon übernommen.
+    if (files.length > 0 && !event.defaultPrevented) {
       event.preventDefault();
       void this.attach(files);
+    }
+  }
+
+  /** Setzt Bilder in den Text; was dafür nicht taugt, wird angehängt. */
+  protected addImages(files: File[]): Promise<void> {
+    const run = this.placeImages(files.filter(isInlineImage));
+    this.attachRun = Promise.all([this.attachRun, run]);
+    const others = files.filter((file) => !isInlineImage(file));
+    return others.length > 0 ? this.attach(others) : run;
+  }
+
+  private async placeImages(files: File[]): Promise<void> {
+    this.attachmentError.set(null);
+    for (const file of files) {
+      this.attaching.update((names) => [...names, file.name]);
+      try {
+        const id = await this.ensureSaved();
+        const { contentId, ...item } = await this.api.addAttachment(id, file, true);
+        if (!contentId) {
+          throw new Error("Das Bild hat keine Kennung bekommen.");
+        }
+        const [url, width] = await Promise.all([dataUrl(file), shownWidth(file)]);
+        this.attachments.update((list) => [...list, { ...item, contentId }]);
+        this.images.update((images) => new Map(images).set(contentId.toLowerCase(), url));
+        this.editor()?.insertImage({ contentId, alt: file.name.replace(/\.\w+$/, ""), width });
+      } catch (error) {
+        this.attachmentError.set(
+          `„${file.name}“ konnte nicht eingefügt werden: ${describeError(toCommandError(error))}`,
+        );
+      } finally {
+        this.attaching.update((names) => names.filter((n, i) => i !== names.indexOf(file.name)));
+      }
+    }
+  }
+
+  /** Holt die Bilder eines gespeicherten Entwurfs; ohne sie steht dort ihr Alternativtext. */
+  private async loadImages(): Promise<void> {
+    const { outboxId, body } = this.draft();
+    if (!outboxId || !/cid:/i.test(body)) {
+      return;
+    }
+    try {
+      const stored = inlineImageMap(await this.api.draftInlineImages(outboxId));
+      this.images.update((added) => new Map([...stored, ...added]));
+    } catch {
+      // Gesendet werden sie trotzdem.
     }
   }
 
@@ -360,11 +437,13 @@ export class ComposeForm {
     const done = this.offerDone() && !this.onlySend;
     this.sendError.set(null);
     clearTimeout(this.saveTimer);
+    // Ein Bild, das gerade noch abgelegt wird, soll mit.
+    await this.attachRun;
     await this.saving;
     const value = this.model();
     const draft = this.draft();
     try {
-      await this.outbox.queue({
+      const item = await this.outbox.queue({
         id: this.outboxId(),
         kind: draft.kind,
         sourceMessageId: draft.sourceMessageId,
@@ -373,8 +452,10 @@ export class ComposeForm {
         cc: parseRecipients(value.cc).recipients,
         bcc: parseRecipients(value.bcc).recipients,
         bodyHtml: value.body,
+        sendAt: this.sendAt && toCoreUtc(this.sendAt),
       });
       this.finished = true;
+      this.sending.offer(item, this.sendAt !== null);
       if (this.outboxId()) {
         this.compose.notifyDraftsChanged();
       }
@@ -470,7 +551,7 @@ export class ComposeForm {
     // Bei Antworten sind Empfänger und Betreff vorbelegt; erst Text zählt.
     const prefilled = draft.kind !== "new";
     return (
-      !v.body &&
+      (!v.body || v.body === draft.emptyBody) &&
       this.attachments().length === 0 &&
       (prefilled || (!v.to.trim() && !v.cc.trim() && !v.bcc.trim() && !v.subject.trim()))
     );

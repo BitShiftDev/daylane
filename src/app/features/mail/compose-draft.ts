@@ -24,6 +24,8 @@ export interface ComposeDraft {
   subject: string;
   /** Eigener Text als HTML; leer bei einem neuen Formular. */
   body: string;
+  /** Vorbelegter Text (Signatur); steht nur er da, gilt die Mail als leer. */
+  emptyBody: string;
   attachments: AttachmentItem[];
   /** Am Entwurf beim Anbieter hängen Dateien, die nur dort liegen. */
   hasRemoteAttachments: boolean;
@@ -90,7 +92,14 @@ export function replyRecipients(
 
 let nextId = 1;
 
-export function newDraft(): ComposeDraft {
+/** Text einer neuen Mail: eine leere Zeile zum Schreiben, darunter die Signatur. */
+function bodyWith(signature: string): string {
+  return signature ? `<p></p>${signature}` : "";
+}
+
+/** Neue Mail, auf Wunsch mit `signature` (HTML) unter dem Text. */
+export function newDraft(signature = ""): ComposeDraft {
+  const body = bodyWith(signature);
   return {
     id: nextId++,
     kind: "new",
@@ -101,7 +110,8 @@ export function newDraft(): ComposeDraft {
     cc: "",
     bcc: "",
     subject: "",
-    body: "",
+    body,
+    emptyBody: body,
     attachments: [],
     hasRemoteAttachments: false,
   };
@@ -130,16 +140,17 @@ export function draftFromDetail(detail: DraftDetail): ComposeDraft {
   };
 }
 
-/** Antwort oder Weiterleitung zu `source`; `detail` liefert die übrigen Empfänger. */
+/** Antwort oder Weiterleitung zu `source`; `detail` liefert die übrigen Empfänger, `signature` steht darunter. */
 export function draftFor(
   kind: Exclude<ComposeKind, "new">,
   source: MessageSummary,
   detail: MessageDetail | null,
   ownAddress: string | null,
+  signature = "",
 ): ComposeDraft {
   if (kind === "forward") {
     return {
-      ...newDraft(),
+      ...newDraft(signature),
       kind,
       source,
       sourceMessageId: source.id,
@@ -148,7 +159,7 @@ export function draftFor(
   }
   const { to, cc } = replyRecipients(kind, source, detail, ownAddress);
   return {
-    ...newDraft(),
+    ...newDraft(signature),
     kind,
     source,
     sourceMessageId: source.id,

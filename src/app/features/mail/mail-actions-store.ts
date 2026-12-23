@@ -7,6 +7,7 @@ import { SettingsStore } from "../settings/settings-store";
 import { ComposeStore } from "./compose-store";
 import { MailAction, MailApi, MailChange } from "./mail-api";
 import { MAIL_CHANGES_EVENT, MailListEntry, MailStore } from "./mail-store";
+import { SendUndo } from "./send-undo";
 
 /** Aktionen, nach denen die Mail nicht mehr im Ordner steht. */
 export function removes(action: MailAction): boolean {
@@ -24,6 +25,7 @@ export class MailActionsStore {
   private readonly api = inject(MailApi);
   private readonly mail = inject(MailStore);
   private readonly compose = inject(ComposeStore);
+  private readonly sending = inject(SendUndo);
   private readonly session = inject(SessionStore);
   private readonly settings = inject(SettingsStore);
 
@@ -131,6 +133,7 @@ export class MailActionsStore {
   async change(run: () => Promise<void>): Promise<boolean> {
     // „Rückgängig“ gilt ab jetzt dieser Änderung, nicht mehr einer verworfenen Mail.
     this.compose.finishDiscard();
+    this.sending.yieldShortcut();
     this.errorState.set(null);
     try {
       await run();

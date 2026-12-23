@@ -15,7 +15,8 @@ import { FolderStore } from "../lane/folder-store";
 import type { Layout } from "../settings/settings-api";
 import { SettingsStore } from "../settings/settings-store";
 import { Workspace } from "../workspace/workspace";
-import type { FolderSummary } from "./mail-api";
+import type { FolderSummary, OutboxItem } from "./mail-api";
+import { SendUndo } from "./send-undo";
 
 function rule(id: string, name: string, folderId: string, enabled = true): MailRule {
   return {
@@ -184,6 +185,27 @@ describe.each<Layout>(["classic", "lane"])("Ordner ändern (%s)", (layout) => {
       { folderId: "bills-id", parentId: null, name: "Belege" },
     ]);
     expect(screen.queryByText("Ordner „Belege“ gelöscht")).toBeNull();
+  });
+
+  it("nimmt mit dem Kürzel den Ordner zurück, nicht die Mail davor", async () => {
+    commands
+      .returns("mail_rules", [])
+      .returns("trash_mail_folder", { name: "Belege", parentId: null })
+      .returns("restore_mail_folder", null);
+    const fixture = await open();
+    const nextAttemptAt = new Date(Date.now() + 60_000).toISOString();
+    TestBed.inject(SendUndo).offer({ id: "out-1", subject: "Angebot", nextAttemptAt } as OutboxItem, false);
+    const dialog = await choose("Belege", "Löschen …");
+    await fixture.whenStable();
+    within(dialog).getByRole("button", { name: "Löschen" }).click();
+    await screen.findByText("Ordner „Belege“ gelöscht");
+    await fixture.whenStable();
+
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", bubbles: true }));
+    await fixture.whenStable();
+    expect(commands.count("restore_mail_folder")).toBe(1);
+    expect(commands.count("recall_outbox_item")).toBe(0);
+    TestBed.inject(SendUndo).dismiss();
   });
 
   it("löscht endgültig nur, was in „Gelöschte Elemente“ liegt", async () => {

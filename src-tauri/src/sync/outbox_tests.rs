@@ -5,7 +5,7 @@ use super::*;
 use crate::db::{OutboxEntry, OutboxStatus};
 use crate::graph::UPLOAD_CHUNK_SIZE;
 use crate::graph::scripted::{Fault, RemoteMail, ScriptedProvider, server_quote};
-use crate::model::{ComposeKind, DraftContent, Recipient};
+use crate::model::{ComposeKind, DraftContent, FileInfo, Recipient};
 
 const ACCOUNT: &str = "acc-1";
 
@@ -31,7 +31,7 @@ fn content(subject: &str) -> DraftContent {
 }
 
 async fn queue(db: &Db, id: &str, kind: ComposeKind, source: Option<&str>) {
-    db::insert_outbox(db, ACCOUNT, id, kind, source, &content("Termin"))
+    db::insert_outbox(db, ACCOUNT, id, kind, source, &content("Termin"), None)
         .await
         .unwrap();
 }
@@ -345,7 +345,11 @@ async fn edited_reply_draft_updates_the_same_draft_and_is_sent_from_it() {
     assert_eq!(provider.count("update_draft"), 2);
     assert!(provider.drafts()[0].body_html.contains("passt."));
 
-    assert!(db::queue_draft(&db, ACCOUNT, "d-1", &edited).await.unwrap());
+    assert!(
+        db::queue_draft(&db, ACCOUNT, "d-1", &edited, None)
+            .await
+            .unwrap()
+    );
     let report = process_outbox(&db, &provider, ACCOUNT).await.unwrap();
 
     assert_eq!(report.sent, 1);
@@ -420,6 +424,7 @@ async fn adopted_draft_from_outlook_is_sent_without_new_draft() {
             body_html: "<p>In Outlook angefangen</p>".into(),
             is_draft: true,
             attachments: vec![("att-x".into(), "Vertrag.pdf".into(), b"%PDF".to_vec())],
+            content_ids: Default::default(),
         },
     );
     let mut adopted = content("Vertrag");
@@ -434,7 +439,7 @@ async fn adopted_draft_from_outlook_is_sent_without_new_draft() {
 
     adopted.body_html = "<p>In Daylane fertig</p>".into();
     assert!(
-        db::queue_draft(&db, ACCOUNT, "d-1", &adopted)
+        db::queue_draft(&db, ACCOUNT, "d-1", &adopted, None)
             .await
             .unwrap()
     );
@@ -453,9 +458,17 @@ async fn adopted_draft_from_outlook_is_sent_without_new_draft() {
 
 // ---------- Anhänge ----------
 
+fn file<'a>(name: &'a str, content_id: Option<&'a str>) -> FileInfo<'a> {
+    FileInfo {
+        name,
+        content_type: "application/pdf",
+        content_id,
+    }
+}
+
 async fn attach(db: &Db, outbox_id: &str, id: &str, name: &str, content: &[u8]) {
     assert!(
-        db::add_attachment(db, ACCOUNT, outbox_id, id, name, "application/pdf", content)
+        db::add_attachment(db, ACCOUNT, outbox_id, id, file(name, None), content)
             .await
             .unwrap()
     );
@@ -476,7 +489,7 @@ async fn small_and_large_attachments_reach_the_draft_before_sending() {
     attach(&db, "d-1", "a-1", "Notiz.txt", b"klein").await;
     attach(&db, "d-1", "a-2", "Plan.pdf", &large_file()).await;
     assert!(
-        db::queue_draft(&db, ACCOUNT, "d-1", &content("Unterlagen"))
+        db::queue_draft(&db, ACCOUNT, "d-1", &content("Unterlagen"), None)
             .await
             .unwrap()
     );
@@ -508,7 +521,7 @@ async fn lost_answer_to_attachment_upload_does_not_attach_twice() {
     save(&db, "d-1", ComposeKind::New, None, &content("Unterlagen")).await;
     attach(&db, "d-1", "a-1", "Notiz.txt", b"klein").await;
     assert!(
-        db::queue_draft(&db, ACCOUNT, "d-1", &content("Unterlagen"))
+        db::queue_draft(&db, ACCOUNT, "d-1", &content("Unterlagen"), None)
             .await
             .unwrap()
     );
@@ -538,7 +551,7 @@ async fn failed_chunk_starts_the_upload_again() {
     attach(&db, "d-1", "a-1", "Plan.pdf", &large_file()).await;
     provider.fault("upload_chunk", Fault::Fail(network()));
     assert!(
-        db::queue_draft(&db, ACCOUNT, "d-1", &content("Unterlagen"))
+        db::queue_draft(&db, ACCOUNT, "d-1", &content("Unterlagen"), None)
             .await
             .unwrap()
     );
@@ -606,7 +619,7 @@ async fn attachments_are_uploaded_again_when_the_draft_was_deleted() {
     provider.mailbox.lock().unwrap().remove(&first);
 
     assert!(
-        db::queue_draft(&db, ACCOUNT, "d-1", &content("Unterlagen"))
+        db::queue_draft(&db, ACCOUNT, "d-1", &content("Unterlagen"), None)
             .await
             .unwrap()
     );
@@ -626,14 +639,190 @@ async fn attachments_only_go_to_drafts() {
     let db = setup().await;
     queue(&db, "out-1", ComposeKind::New, None).await;
     assert!(
-        !db::add_attachment(&db, ACCOUNT, "out-1", "a-1", "x", "text/plain", b"x")
+        !db::add_attachment(&db, ACCOUNT, "out-1", "a-1", file("x", None), b"x")
             .await
             .unwrap(),
         "schon unterwegs"
     );
     assert!(
-        !db::add_attachment(&db, ACCOUNT, "fehlt", "a-1", "x", "text/plain", b"x")
+        !db::add_attachment(&db, ACCOUNT, "fehlt", "a-1", file("x", None), b"x")
             .await
             .unwrap()
     );
+}
+
+// ---------- Bilder im Text ----------
+
+async fn embed(db: &Db, id: &str, content_id: &str, content: &[u8]) {
+    // Eingefügte Bildschirmfotos heißen alle gleich.
+    let info = file("image.png", Some(content_id));
+    assert!(
+        db::add_attachment(db, ACCOUNT, "d-1", id, info, content)
+            .await
+            .unwrap()
+    );
+}
+
+fn with_images(ids: &[&str]) -> DraftContent {
+    DraftContent {
+        body_html: ids
+            .iter()
+            .map(|id| format!(r#"<p><img src="cid:{id}"></p>"#))
+            .collect(),
+        ..content("Bilder")
+    }
+}
+
+#[tokio::test]
+async fn images_in_text_are_uploaded_with_their_content_id() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    save(&db, "d-1", ComposeKind::New, None, &with_images(&["A@x"])).await;
+    embed(&db, "a-1", "A@x", b"klein").await;
+    process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+
+    let draft = &provider.drafts()[0];
+    let ids: Vec<_> = draft.content_ids.values().collect();
+    assert_eq!(ids, ["A@x"]);
+}
+
+#[tokio::test]
+async fn image_removed_from_text_is_not_sent_but_can_come_back() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    let both = with_images(&["a@x", "b@x"]);
+    save(&db, "d-1", ComposeKind::New, None, &both).await;
+    embed(&db, "a-1", "a@x", b"eins").await;
+    embed(&db, "a-2", "b@x", b"zwei").await;
+    process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+    assert_eq!(provider.drafts()[0].attachments.len(), 2);
+
+    let one = with_images(&["b@x"]);
+    save(&db, "d-1", ComposeKind::New, None, &one).await;
+    process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+    assert_eq!(provider.drafts()[0].attachments[0].2, b"zwei");
+    assert_eq!(provider.drafts()[0].attachments.len(), 1);
+
+    // „Rückgängig“ im Editor holt das Bild zurück.
+    assert!(
+        db::queue_draft(&db, ACCOUNT, "d-1", &both, None)
+            .await
+            .unwrap()
+    );
+    process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+    assert_eq!(provider.sent()[0].attachments.len(), 2);
+}
+
+#[tokio::test]
+async fn lost_answer_does_not_mix_up_images_with_the_same_name() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    let both = with_images(&["a@x", "b@x"]);
+    save(&db, "d-1", ComposeKind::New, None, &both).await;
+    embed(&db, "a-1", "a@x", b"eins").await;
+    embed(&db, "a-2", "b@x", b"zwei").await;
+    provider.fault("add_attachment", Fault::LoseResponse);
+    process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+    process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+
+    let draft = &provider.drafts()[0];
+    assert_eq!(draft.attachments.len(), 2);
+    for (id, _, content) in &draft.attachments {
+        let expected: &[u8] = if draft.content_ids[id] == "a@x" {
+            b"eins"
+        } else {
+            b"zwei"
+        };
+        assert_eq!(content, expected);
+    }
+}
+
+// ---------- Bedenkzeit und späteres Senden ----------
+
+async fn queue_at(db: &Db, id: &str, send_at: &str) {
+    let mail = content("Termin");
+    db::insert_outbox(
+        db,
+        ACCOUNT,
+        id,
+        ComposeKind::New,
+        None,
+        &mail,
+        Some(send_at),
+    )
+    .await
+    .unwrap();
+}
+
+/// Zeitpunkt in `secs` Sekunden, wie ihn die Outbox speichert.
+async fn in_seconds(db: &Db, secs: i64) -> String {
+    sqlx::query_scalar("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)")
+        .bind(format!("{secs:+} seconds"))
+        .fetch_one(db)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn scheduled_mail_waits_for_its_time() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    queue_at(&db, "spaeter", &in_seconds(&db, 3600).await).await;
+    queue_at(&db, "vorbei", &in_seconds(&db, -3600).await).await;
+
+    let overdue = db::next_first_attempt_in(&db, ACCOUNT).await.unwrap();
+    assert!(overdue.unwrap() < 0.0);
+    let report = process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+
+    assert_eq!(report.sent, 1);
+    assert_eq!(provider.sent()[0].marker.as_deref(), Some("vorbei"));
+    let next = db::next_first_attempt_in(&db, ACCOUNT).await.unwrap();
+    assert!((3590.0..=3600.0).contains(&next.unwrap()), "{next:?}");
+}
+
+#[tokio::test]
+async fn recalled_mail_is_a_draft_again_and_never_sent() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    save(&db, "d-1", ComposeKind::New, None, &content("Entwurf")).await;
+    attach(&db, "d-1", "a-1", "Plan.pdf", b"%PDF").await;
+    let soon = in_seconds(&db, 10).await;
+    assert!(
+        db::queue_draft(&db, ACCOUNT, "d-1", &content("Fertig"), Some(&soon))
+            .await
+            .unwrap()
+    );
+
+    assert!(db::recall_outbox(&db, ACCOUNT, "d-1").await.unwrap());
+
+    let draft = entry(&db, "d-1").await;
+    assert_eq!(draft.status, OutboxStatus::Draft);
+    assert_eq!(draft.content.subject, "Fertig");
+    process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+    assert!(provider.sent().is_empty());
+    assert_eq!(provider.drafts()[0].attachment_names(), ["Plan.pdf"]);
+}
+
+#[tokio::test]
+async fn mail_that_is_due_cannot_be_recalled() {
+    let db = setup().await;
+    queue(&db, "out-1", ComposeKind::New, None).await;
+    assert!(!db::recall_outbox(&db, ACCOUNT, "out-1").await.unwrap());
+    assert!(!db::recall_outbox(&db, ACCOUNT, "fehlt").await.unwrap());
+    assert_eq!(entry(&db, "out-1").await.status, OutboxStatus::Queued);
+}
+
+#[tokio::test]
+async fn closing_the_app_hurries_only_what_is_about_to_go() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    queue_at(&db, "gleich", &in_seconds(&db, 8).await).await;
+    queue_at(&db, "morgen", &in_seconds(&db, 86_400).await).await;
+
+    assert_eq!(db::hurry_outbox(&db, ACCOUNT, 30).await.unwrap(), 1);
+    process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+
+    assert_eq!(provider.sent().len(), 1);
+    assert_eq!(provider.sent()[0].marker.as_deref(), Some("gleich"));
+    assert_eq!(entry(&db, "morgen").await.attempts, 0);
 }

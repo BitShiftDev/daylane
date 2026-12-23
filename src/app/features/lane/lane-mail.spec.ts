@@ -8,6 +8,7 @@ import {
   conversation,
   detail,
   message,
+  outboxItem,
   status,
 } from "../../testing/mock-commands";
 import type { ConversationSummary, MailAction } from "../mail/mail-api";
@@ -307,6 +308,42 @@ describe("LaneMail", () => {
     expect(applied()).toHaveLength(archived ? 1 : 0);
     expect(screen.queryByRole("article") === null).toBe(archived);
     expect(screen.queryByText("Antwort gesendet, Mail erledigt") !== null).toBe(archived);
+  });
+
+  it("holt mit Z erst die gesendete Antwort zurück, dann die erledigte Mail", async () => {
+    commands
+      .handles("queue_mail", () =>
+        outboxItem({ subject: "AW: Mittagessen", nextAttemptAt: new Date(Date.now() + 10_000).toISOString() }),
+      )
+      .handles("recall_outbox_item", () => ({
+        id: "out-1",
+        kind: "reply",
+        source: LUNCH.latest,
+        sourceMessageId: "lunch",
+        subject: "AW: Mittagessen",
+        to: [{ name: null, address: "carla@example.org" }],
+        cc: [],
+        bcc: [],
+        bodyHtml: "<p>Gern</p>",
+        attachments: [],
+        hasRemoteAttachments: false,
+      }))
+      .returns("save_draft", "draft-1")
+      .returns("suggest_recipients", []);
+    const fixture = await open();
+    row("Mittagessen").click();
+    await fixture.whenStable();
+    press("r");
+    (await screen.findByRole("button", { name: "Senden und erledigen" })).click();
+    await screen.findByText("„Mittagessen“ erledigt");
+    expect(screen.getByText("„AW: Mittagessen“ wird gleich gesendet")).toBeTruthy();
+
+    await fixture.whenStable();
+    press("z");
+    await screen.findByRole("heading", { name: "Antworten" });
+    expect(commands.count("recall_outbox_item")).toBe(1);
+    expect(applied()).toHaveLength(1);
+    expect(screen.getByText("„Mittagessen“ erledigt")).toBeTruthy();
   });
 
   it("öffnet die Ordner und kehrt zurück", async () => {

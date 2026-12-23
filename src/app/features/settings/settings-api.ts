@@ -25,6 +25,11 @@ export interface Settings {
     markReadOnOpen: boolean;
     /** Regeln vorschlagen, wenn jemand Mails immer wieder gleich wegräumt. */
     suggestRules: boolean;
+    /** Bedenkzeit nach „Senden“ in Sekunden; 0 sendet sofort. */
+    sendDelaySecs: number;
+    /** Signatur als HTML; leer, wenn es keine gibt. */
+    signature: string;
+    signatureOnReplies: boolean;
   };
   calendar: {
     view: CalendarView;
@@ -81,7 +86,14 @@ export const DEFAULT_SETTINGS: Settings = {
     layout: "lane",
     introSeen: false,
   },
-  mail: { threaded: true, markReadOnOpen: true, suggestRules: true },
+  mail: {
+    threaded: true,
+    markReadOnOpen: true,
+    suggestRules: true,
+    sendDelaySecs: 10,
+    signature: "",
+    signatureOnReplies: true,
+  },
   calendar: {
     view: "timeGridWeek",
     hiddenCalendars: [],

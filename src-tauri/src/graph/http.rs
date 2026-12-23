@@ -18,9 +18,9 @@ use super::{Provider, ProviderError, classify_error, json};
 use crate::auth::AccessTokens;
 use crate::model::{
     Account, Calendar, ComposeKind, Contact, ContactFields, ContactFolder, DraftContent, Event,
-    EventBody, EventFields, EventResponse, MailFolder, Message, MessageBody, MessageFlags, Next,
-    Page, Recipient, Recurrence, RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow,
-    UploadProgress, ZonedTime,
+    EventBody, EventFields, EventResponse, FileInfo, MailFolder, Message, MessageBody,
+    MessageFlags, Next, Page, Recipient, Recurrence, RemoteAttachment, RemoteDraft,
+    RemoteDraftContent, TimeWindow, UploadProgress, ZonedTime,
 };
 
 const PREFER_IMMUTABLE_ID: &str = r#"IdType="ImmutableId""#;
@@ -471,12 +471,11 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
     async fn add_attachment(
         &self,
         draft_id: &str,
-        name: &str,
-        content_type: &str,
+        file: FileInfo<'_>,
         content: &[u8],
     ) -> Result<Option<String>, ProviderError> {
         let url = api_url(&self.base, &["me", "messages", draft_id, "attachments"]);
-        let payload = json::small_attachment_payload(name, content_type, content);
+        let payload = json::small_attachment_payload(file, content);
         let Some(body): Option<String> =
             unless_missing(self.request(Method::POST, url, Some(&payload)).await)?
         else {
@@ -494,8 +493,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
     async fn create_upload_session(
         &self,
         draft_id: &str,
-        name: &str,
-        _content_type: &str,
+        file: FileInfo<'_>,
         size: u64,
     ) -> Result<Option<String>, ProviderError> {
         let url = api_url(
@@ -508,7 +506,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
                 "createUploadSession",
             ],
         );
-        let payload = json::upload_session_payload(name, size);
+        let payload = json::upload_session_payload(file, size);
         unless_missing(self.request(Method::POST, url, Some(&payload)).await)?
             .map(|body: String| json::parse_upload_url(&body))
             .transpose()

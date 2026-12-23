@@ -22,12 +22,20 @@
 //! in Teilen. Vor dem Upload wird `upload_attempted` gespeichert. Ging die
 //! Antwort verloren, sucht der nächste Versuch am Entwurf einen Anhang mit
 //! demselben Namen, der noch keinem lokalen gehört, statt ihn doppelt anzuhängen.
+//!
+//! Bilder im Text sind Anhänge mit einer Content-ID, auf die der Text mit
+//! `cid:` verweist. Steht ein Bild nicht (mehr) im Text, geht es nicht hinaus;
+//! lokal bleibt es, falls es über „Rückgängig“ im Editor zurückkommt.
+//!
+//! „Später senden“ und die Bedenkzeit nach „Senden“ sind Mails, deren erster
+//! Versuch in der Zukunft liegt (`next_attempt_at`).
 
 use std::collections::HashSet;
 use std::time::Duration;
 
 use crate::db::{self, Db, OutboxAttachment, OutboxEntry};
 use crate::graph::{Provider, ProviderError, SMALL_ATTACHMENT_LIMIT, UPLOAD_CHUNK_SIZE};
+use crate::inline::referenced_ids;
 use crate::model::{BodyType, ComposeKind, DraftContent, MessageBody, UploadProgress};
 
 /// Erste Wartezeit nach einem vorübergehenden Fehler; verdoppelt sich je Versuch.
@@ -231,7 +239,12 @@ async fn prepare_draft<P: Provider>(
         return Err(Step::DraftVanished);
     }
 
-    sync_attachments(db, provider, account_id, &entry.id, &draft_id).await?;
+    // Das Zitat zählt nicht mit: Seine Bilder verwaltet der Anbieter.
+    let shown = referenced_ids(&MessageBody {
+        content_type: BodyType::Html,
+        content: entry.content.body_html.clone(),
+    });
+    sync_attachments(db, provider, account_id, &entry.id, &draft_id, &shown).await?;
     Ok(draft_id)
 }
 
@@ -243,35 +256,49 @@ async fn lose_draft(db: &Db, account_id: &str, outbox_id: &str) -> sqlx::Result<
 
 /// Bringt die Anhänge des Entwurfs beim Anbieter auf den lokalen Stand:
 /// entfernte löschen, neue hochladen. Anhänge, die der Anbieter selbst
-/// angelegt hat (etwa bei Weiterleitungen), bleiben unberührt.
+/// angelegt hat (etwa bei Weiterleitungen), bleiben unberührt. `shown` sind die
+/// Content-IDs der Bilder, die der Text zeigt.
 async fn sync_attachments<P: Provider>(
     db: &Db,
     provider: &P,
     account_id: &str,
     outbox_id: &str,
     draft_id: &str,
+    shown: &HashSet<String>,
 ) -> Result<(), Step> {
     let attachments = db::outbox_attachments(db, account_id, outbox_id).await?;
+    let wanted = |a: &OutboxAttachment| {
+        !a.removed
+            && a.content_id
+                .as_ref()
+                .is_none_or(|id| shown.contains(&id.to_ascii_lowercase()))
+    };
 
-    for removed in attachments.iter().filter(|a| a.removed) {
-        if let Some(remote_id) = &removed.remote_id {
+    for unwanted in attachments.iter().filter(|a| !wanted(a)) {
+        if let Some(remote_id) = &unwanted.remote_id {
             provider.delete_attachment(draft_id, remote_id).await?;
-        } else if removed.upload_attempted {
+        } else if unwanted.upload_attempted {
             // Ob der Upload ankam, ist offen; ein gleichnamiger Anhang ohne
             // lokalen Besitzer wäre dieser.
-            if let Some(found) = unclaimed_match(provider, draft_id, &attachments, removed).await? {
+            if let Some(found) = unclaimed_match(provider, draft_id, &attachments, unwanted).await?
+            {
                 provider.delete_attachment(draft_id, &found).await?;
             }
         }
-        db::delete_attachment_row(db, account_id, outbox_id, &removed.id).await?;
+        if unwanted.removed {
+            db::delete_attachment_row(db, account_id, outbox_id, &unwanted.id).await?;
+        } else {
+            db::set_attachment_remote_id(db, account_id, outbox_id, &unwanted.id, None).await?;
+        }
     }
 
     let pending: Vec<&OutboxAttachment> = attachments
         .iter()
-        .filter(|a| !a.removed && a.remote_id.is_none())
+        .filter(|a| wanted(a) && a.remote_id.is_none())
         .collect();
     let mut claimed: HashSet<String> = attachments
         .iter()
+        .filter(|a| wanted(a))
         .filter_map(|a| a.remote_id.clone())
         .collect();
     for attachment in pending {
@@ -308,8 +335,8 @@ async fn sync_attachments<P: Provider>(
     Ok(())
 }
 
-/// Ein Anhang am Entwurf mit dem Namen von `attachment`, der keinem lokalen
-/// Anhang gehört. Fehlt der Entwurf, ist er verschwunden.
+/// Ein Anhang am Entwurf mit dem Namen von `attachment`, bei Bildern im Text mit
+/// seiner Content-ID, der keinem lokalen Anhang gehört. Fehlt der Entwurf, ist er verschwunden.
 async fn unclaimed_match<P: Provider>(
     provider: &P,
     draft_id: &str,
@@ -325,7 +352,19 @@ async fn unclaimed_match<P: Provider>(
         .collect();
     Ok(remote
         .into_iter()
-        .find(|r| r.name == attachment.name && !claimed.contains(r.id.as_str()))
+        .find(|r| {
+            let same = match &attachment.content_id {
+                Some(id) => r.content_id.as_ref() == Some(id),
+                // Eingefügte Bilder heißen oft gleich; sie gehören zu ihrer Content-ID.
+                None => {
+                    r.name == attachment.name
+                        && !attachments
+                            .iter()
+                            .any(|a| a.content_id.is_some() && a.content_id == r.content_id)
+                }
+            };
+            same && !claimed.contains(r.id.as_str())
+        })
         .map(|r| r.id))
 }
 
@@ -343,12 +382,7 @@ async fn upload<P: Provider>(
         let content =
             db::attachment_chunk(db, account_id, outbox_id, &attachment.id, 0, size).await?;
         return match provider
-            .add_attachment(
-                draft_id,
-                &attachment.name,
-                &attachment.content_type,
-                &content,
-            )
+            .add_attachment(draft_id, attachment.info(), &content)
             .await?
         {
             Some(id) => Ok(Some(id)),
@@ -357,7 +391,7 @@ async fn upload<P: Provider>(
     }
 
     let Some(url) = provider
-        .create_upload_session(draft_id, &attachment.name, &attachment.content_type, size)
+        .create_upload_session(draft_id, attachment.info(), size)
         .await?
     else {
         return Err(Step::DraftVanished);

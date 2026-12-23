@@ -55,6 +55,7 @@ export class MockCommands {
     // Jede geöffnete Mail fragt nach Anhängen und Bildern im Text.
     this.returns("message_attachments", []);
     this.returns("message_inline_images", []);
+    this.returns("draft_inline_images", []);
     this.handles("update_settings", (args) => args["settings"]);
   }
 
@@ -243,6 +244,7 @@ export function outboxItem(overrides: Partial<OutboxItem> = {}): OutboxItem {
     lastError: null,
     createdAt: "2026-12-10T09:00:00.000Z",
     nextAttemptAt: "2026-12-10T09:00:00.000Z",
+    remoteDraftId: null,
     ...overrides,
   };
 }

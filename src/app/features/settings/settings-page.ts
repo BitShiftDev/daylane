@@ -23,6 +23,7 @@ import { RulesStore } from "../rules/rules-store";
 import { LayoutChoice } from "./layout-choice";
 import { Layout, Settings, SettingsApi, StartArea, Theme } from "./settings-api";
 import { SettingsStore } from "./settings-store";
+import { SignatureEditor } from "./signature-editor";
 
 interface Option<T> {
   value: T;
@@ -76,6 +77,16 @@ const SYNC_INTERVALS: Option<number>[] = [
   { value: 3600, label: "Jede Stunde" },
 ];
 
+/** Bis `MAX_SEND_DELAY_SECS` im Rust-Kern. */
+const SEND_DELAYS: Option<number>[] = [
+  { value: 0, label: "Keine, sofort senden" },
+  ...[5, 10, 20, 30].map((secs) => ({ value: secs, label: sendDelayLabel(secs) })),
+];
+
+function sendDelayLabel(secs: number): string {
+  return `${secs} Sekunden`;
+}
+
 function clockLabel(minutes: number): string {
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")} Uhr`;
 }
@@ -92,7 +103,7 @@ function withCurrent<T>(options: Option<T>[], current: T, label: (value: T) => s
  */
 @Component({
   selector: "app-settings-page",
-  imports: [Icon, LayoutChoice, RuleBackup, RulesSection, StepFocus],
+  imports: [Icon, LayoutChoice, RuleBackup, RulesSection, SignatureEditor, StepFocus],
   templateUrl: "./settings-page.html",
   styleUrl: "./settings-page.css",
 })
@@ -120,6 +131,9 @@ export class SettingsPage {
 
   protected readonly dayStarts = computed(() =>
     withCurrent(DAY_STARTS, this.settings().calendar.dayStartMinutes, clockLabel),
+  );
+  protected readonly sendDelays = computed(() =>
+    withCurrent(SEND_DELAYS, this.settings().mail.sendDelaySecs, sendDelayLabel),
   );
   protected readonly syncIntervals = computed(() =>
     withCurrent(SYNC_INTERVALS, this.settings().background.syncIntervalSecs, (secs) =>
@@ -185,8 +199,18 @@ export class SettingsPage {
     this.store.update("general", { layout });
   }
 
-  protected setMail(key: keyof Settings["mail"], value: boolean): void {
+  protected setMail(
+    key: "threaded" | "markReadOnOpen" | "signatureOnReplies",
+    value: boolean,
+  ): void {
     this.store.update("mail", { [key]: value });
+  }
+
+  protected setSendDelay(value: string): void {
+    const secs = Number(value);
+    if (Number.isInteger(secs)) {
+      this.store.update("mail", { sendDelaySecs: secs });
+    }
   }
 
   protected setNotification(key: keyof Settings["notifications"], value: boolean): void {

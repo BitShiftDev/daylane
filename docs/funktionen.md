@@ -29,7 +29,36 @@ lädt beim Scrollen je 2000 ältere dazu, in der Zeitspur mit „Weitere anzeige
 
 „Neue Mail“, „Antworten“, „Allen antworten“ und „Weiterleiten“ öffnen das
 Formular im Lesebereich; der Text entsteht im Editor (Tiptap, nur einfache
-Formatierungen, Links nur mit `http`, `https` und `mailto`). Strg+Enter sendet.
+Formatierungen, Bilder, Links nur mit `http`, `https` und `mailto`). Strg+Enter
+sendet.
+
+### Signatur
+
+Die Signatur aus den Einstellungen steht unter neuen Mails und, wenn man es
+nicht abschaltet, unter Antworten und Weiterleitungen über dem Zitat. Sie
+gehört dort zum Text und lässt sich ändern oder löschen. Steht nur sie im
+Formular, gilt es als leer und wird nicht als Entwurf gespeichert. Schon
+gespeicherte Entwürfe bleiben, wie sie sind. Bilder kann sie nicht enthalten.
+
+### Bedenkzeit und später senden
+
+Nach „Senden“ wartet die Mail zehn Sekunden (einstellbar: sofort, 5, 10, 20
+oder 30). So lange steht unten „… wird gleich gesendet“, und „Rückgängig“ (Z)
+öffnet sie wieder im Formular, samt Anhängen. Kommt danach eine andere Aktion,
+gilt Z zuerst ihr. Nach „Senden und erledigen“ holt Z zuerst die Antwort
+zurück, dann die erledigte Mail.
+
+„Später senden“ schlägt heute 18 Uhr, morgen 8 Uhr und Montag 8 Uhr vor und
+nimmt jede andere Zeit. Bis dahin steht die Mail im Postausgang, mit „Jetzt
+senden“ und „Bearbeiten“.
+
+Beides ist eine Mail in der Outbox, deren erster Versuch in der Zukunft liegt
+(`next_attempt_at`); `send_scheduled` in `src-tauri/src/commands/send_later.rs`
+wartet darauf. Exchange weiß davon nichts, deshalb muss Daylane zu dieser Zeit
+laufen. Was bei geschlossener App fällig wurde, geht beim nächsten Start
+hinaus. Beendet man Daylane in der Bedenkzeit, verschwindet das Fenster, und
+die Mail geht vorher noch hinaus (höchstens 20 Sekunden; ohne Netz bleibt sie
+in der Outbox).
 
 ### Adressvorschläge
 
@@ -88,7 +117,8 @@ Anbieter; ein schon hochgeladener steht nur einmal da. Ein Klick öffnet den
 Entwurf im Formular. Ein in Outlook angefangener Entwurf wird dabei beim
 Anbieter geholt und als lokaler übernommen; sein Text kommt ganz in den
 Editor, der nur einfache Formatierungen kennt, und Anhänge, die schon am
-Entwurf hängen, gehen beim Senden mit.
+Entwurf hängen, gehen beim Senden mit. Was im Postausgang wartet, steht nicht
+unter „Entwürfe“, auch wenn es beim Anbieter noch einer ist.
 
 ### Anhänge
 
@@ -101,6 +131,21 @@ Aufruf, größere in Teilen von 3,75 MB über eine Upload-Sitzung (höchstens
 kein Token. Ging die Antwort auf einen Upload verloren, ordnet der nächste
 Versuch den schon angekommenen Anhang über seinen Namen zu, statt ihn doppelt
 anzuhängen. Entfernte Anhänge werden beim Anbieter gelöscht.
+
+### Bilder im Text
+
+Ein Bildschirmfoto lässt sich aus der Zwischenablage in den Text einfügen, eine
+Bilddatei darauf ziehen oder mit „Bild einfügen“ wählen (PNG, JPEG, GIF, WebP
+bis 10 MB; anderes wird angehängt). Im HTML steht nur `cid:…`; das Bild selbst
+ist ein Anhang mit dieser Content-ID (`outbox_attachment.content_id`) und geht
+mit `isInline` an Graph. Ein Bild, das nicht mehr im Text steht, wird nicht
+gesendet, bleibt aber bis dahin lokal, damit „Rückgängig“ im Editor es
+zurückholt. Breiter als 720 Pixel zeigt die Mail kein Bild.
+
+Aus eingefügtem HTML übernimmt der Editor nur Bilder, die in der Zwischenablage
+selbst liegen. Bilder aus dem Netz lässt er weg, denn sie zu laden, verriete
+die Adresse. WebKitGTK meldet ein Bildschirmfoto nicht als Datei, sondern fügt
+`<img src="blob:…">` ein; `takePastedImages` in `inline-image.ts` fängt das ab.
 
 Anhänge empfangener Mails stehen über dem Text, ohne die Bilder, die der Text
 selbst zeigt. Die Liste und der Inhalt kommen beim Anbieter (offline nicht
@@ -115,8 +160,8 @@ oder Programme.
 ### Outbox
 
 Senden legt die Mail zuerst lokal in die Outbox (Tabelle `outbox`). Von dort
-geht sie im Hintergrund an Graph, sofort und danach mit jedem Abruf, bis der
-Anbieter sie angenommen hat (`src-tauri/src/sync/outbox.rs`):
+geht sie im Hintergrund an Graph, nach der Bedenkzeit oder zum gewählten
+Zeitpunkt und danach mit jedem Abruf, bis der Anbieter sie angenommen hat (`src-tauri/src/sync/outbox.rs`):
 
 1. Entwurf anlegen: neue Mails mit `POST /me/messages`, Antworten und
    Weiterleitungen mit `createReply`, `createReplyAll` bzw. `createForward`.
@@ -516,7 +561,7 @@ damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
 | --- | --- |
 | Konto | Angemeldetes Konto, Abmelden (mit Rückfrage); eingeklappt unter „Technische Angaben“: Client-ID, Tenant, Vorschläge vom Anbieter und die Pfade der beiden Dateien |
 | Allgemein | Oberfläche (Zeitspur oder klassisch), Design (wie im System, hell, dunkel), Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte) |
-| Mail | Nach Konversationen gruppieren, ungelesene Mails beim Öffnen als gelesen markieren |
+| Mail | Nach Konversationen gruppieren, ungelesene Mails beim Öffnen als gelesen markieren, Bedenkzeit nach „Senden“, Signatur |
 | Regeln | [Mail-Regeln](#mail-regeln) anlegen, ordnen, pausieren und löschen, Verlauf, vorhandene Mails aufräumen, sichern und laden; liegen in der Datenbank, nicht in `settings.json`. Dazu, ob Daylane Regeln vorschlägt |
 | Kalender | Erster Tag der Woche, ab wann Tag und Woche gezeigt werden, Erinnerung neuer Termine und ganztägiger Termine |
 | Benachrichtigungen | Neue Mails, Erinnerungen an Termine |
@@ -626,7 +671,8 @@ weder erledigt noch eingeplant sind. „Ordner“ öffnet die Ordneransicht.
   einem Zielordner und merkt ihn sich (`account.done_folder_id`).
 - **Rückgängig** (`Z`) nimmt die letzte Aktion zurück, bis die nächste folgt oder
   eine Mail geöffnet wird. Zurückgesetzt werden genau die Mails, die sich
-  geändert hatten. Ein Versand lässt sich nicht zurücknehmen.
+  geändert hatten. Ein Versand lässt sich nur in der
+  [Bedenkzeit](#bedenkzeit-und-später-senden) zurücknehmen.
 - **Lesen:** Eine geöffnete Mail nimmt den Platz beider Gruppen ein, die Antwort
   steht unter dem Verlauf. „Senden und erledigen“ (Strg+Enter) räumt die
   beantwortete Mail gleich weg, „Nur senden“ lässt sie liegen. Nach „Erledigt“

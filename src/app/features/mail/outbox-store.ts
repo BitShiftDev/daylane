@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 
 import { CommandError, toCommandError } from "../../shared/command-error";
 import { SessionStore } from "../account/session-store";
-import { MailApi, OutgoingMail } from "./mail-api";
+import { MailApi, OutboxItem, OutgoingMail } from "./mail-api";
 
 /** Ereignis des Rust-Kerns, wenn sich die Outbox verändert hat; Spiegel von `OUTBOX_CHANGED_EVENT`. */
 export const OUTBOX_CHANGED_EVENT = "outbox-changed";
@@ -34,9 +34,10 @@ export class OutboxStore {
   }
 
   /** Legt eine Mail in die Outbox. Fehler (etwa ein ungültiger Empfänger) gehen an den Aufrufer. */
-  async queue(mail: OutgoingMail): Promise<void> {
-    await this.api.queueMail(mail);
+  async queue(mail: OutgoingMail): Promise<OutboxItem> {
+    const item = await this.api.queueMail(mail);
     this.items.reload();
+    return item;
   }
 
   async retry(id: string): Promise<void> {
