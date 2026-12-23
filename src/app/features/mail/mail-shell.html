@@ -208,6 +208,7 @@
         [replyable]="true"
         (acted)="act([entry], $event)"
         (replied)="composeFromThread($event)"
+        (printed)="print($event)"
       />
     }
     <app-conversation-view

@@ -587,6 +587,89 @@ async fn moves_mail_and_returns_it_in_the_destination() {
 }
 
 #[tokio::test]
+async fn changes_mail_folders() {
+    fn folder(id: &str, parent: &str, name: &str) -> serde_json::Value {
+        serde_json::json!({ "id": id, "parentFolderId": parent, "displayName": name })
+    }
+    let server = MockServer::start().await;
+    let answers = [
+        (
+            "POST",
+            "/v1.0/me/mailFolders",
+            serde_json::json!({ "displayName": "Rechnungen" }),
+            folder("f-1", "root", "Rechnungen"),
+        ),
+        (
+            "POST",
+            "/v1.0/me/mailFolders/f-1/childFolders",
+            serde_json::json!({ "displayName": "2026" }),
+            folder("f-2", "f-1", "2026"),
+        ),
+        (
+            "PATCH",
+            "/v1.0/me/mailFolders/f-1",
+            serde_json::json!({ "displayName": "Belege" }),
+            folder("f-1", "root", "Belege"),
+        ),
+        (
+            "POST",
+            "/v1.0/me/mailFolders/f-1/move",
+            serde_json::json!({ "destinationId": "trash" }),
+            folder("f-1", "trash", "Belege"),
+        ),
+    ];
+    for (verb, at, body, answer) in answers {
+        Mock::given(method(verb))
+            .and(path(at))
+            .and(body_json(body))
+            .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("DELETE"))
+        .and(path("/v1.0/me/mailFolders/f-1"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let graph = client(&server, &["t"]);
+    let place = |f: Option<MailFolder>| {
+        let f = f.unwrap();
+        (f.id, f.parent_id.unwrap(), f.display_name.unwrap())
+    };
+    let expected = |id: &str, parent: &str, name: &str| (id.into(), parent.into(), name.into());
+
+    let top = graph.create_mail_folder(None, "Rechnungen").await.unwrap();
+    assert_eq!(place(top), expected("f-1", "root", "Rechnungen"));
+    let below = graph.create_mail_folder(Some("f-1"), "2026").await.unwrap();
+    assert_eq!(place(below), expected("f-2", "f-1", "2026"));
+    let renamed = graph.rename_mail_folder("f-1", "Belege").await.unwrap();
+    assert_eq!(place(renamed), expected("f-1", "root", "Belege"));
+    let moved = graph.move_mail_folder("f-1", "trash").await.unwrap();
+    assert_eq!(place(moved), expected("f-1", "trash", "Belege"));
+    graph.delete_mail_folder("f-1").await.unwrap();
+}
+
+#[tokio::test]
+async fn a_missing_mail_folder_is_no_error() {
+    let server = MockServer::start().await;
+    Mock::given(wiremock::matchers::any())
+        .respond_with(not_found())
+        .mount(&server)
+        .await;
+    let graph = client(&server, &["t"]);
+
+    assert_eq!(
+        graph.create_mail_folder(Some("weg"), "Neu").await.unwrap(),
+        None
+    );
+    assert_eq!(graph.rename_mail_folder("weg", "Neu").await.unwrap(), None);
+    assert_eq!(graph.move_mail_folder("weg", "trash").await.unwrap(), None);
+    graph.delete_mail_folder("weg").await.unwrap();
+}
+
+#[tokio::test]
 async fn fetches_single_mail_with_its_folder() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))

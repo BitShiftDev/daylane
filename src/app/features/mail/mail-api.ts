@@ -21,6 +21,12 @@ export interface FolderSummary {
   totalCount: number;
 }
 
+/** Woher ein gelöschter Ordner kam; `parentId` ist `null` auf oberster Ebene. */
+export interface FolderOrigin {
+  name: string;
+  parentId: string | null;
+}
+
 export interface MessageSummary {
   id: string;
   folderId: string;
@@ -278,6 +284,30 @@ export class MailApi {
     return invoke("mail_folders");
   }
 
+  /** Legt einen Ordner an, ohne `parentId` auf oberster Ebene, und gibt seine ID zurück. */
+  createFolder(parentId: string | null, name: string): Promise<string> {
+    return invoke("create_mail_folder", { parentId, name });
+  }
+
+  renameFolder(folderId: string, name: string): Promise<void> {
+    return invoke("rename_mail_folder", { folderId, name });
+  }
+
+  /** Verschiebt einen Ordner samt Inhalt nach „Gelöschte Elemente“. */
+  trashFolder(folderId: string): Promise<FolderOrigin> {
+    return invoke("trash_mail_folder", { folderId });
+  }
+
+  /** Holt einen Ordner aus „Gelöschte Elemente“ zurück. */
+  restoreFolder(folderId: string, { parentId, name }: FolderOrigin): Promise<void> {
+    return invoke("restore_mail_folder", { folderId, parentId, name });
+  }
+
+  /** Löscht einen Ordner aus „Gelöschte Elemente“ samt Inhalt endgültig. */
+  deleteFolder(folderId: string): Promise<void> {
+    return invoke("delete_mail_folder", { folderId });
+  }
+
   folderMessages(folderId: string, limit: number): Promise<MessageSummary[]> {
     return invoke("folder_messages", { folderId, limit });
   }
@@ -379,6 +409,16 @@ export class MailApi {
       messageId,
       attachment: { id: attachment.id, name: attachment.name, kind: attachment.kind },
     });
+  }
+
+  /** Druckt ein Dokument aus `mail-print.ts`; `false`, wenn der Druckdialog abgebrochen wurde. */
+  printMail(html: string): Promise<boolean> {
+    return invoke("print_mail", { html });
+  }
+
+  /** Sichert ein Dokument als PDF im Download-Ordner; `name` ohne Endung. */
+  saveMailPdf(html: string, name: string): Promise<SavedFile> {
+    return invoke("save_mail_pdf", { html, name });
   }
 
   /** Öffnet einen gespeicherten Anhang oder zeigt ihn im Dateimanager (`reveal`). */

@@ -1,5 +1,5 @@
 import { FOLDERS, folder } from "../../testing/mock-commands";
-import { folderRows } from "./folder-tree";
+import { folderRows, moveTargets, trashedFolders } from "./folder-tree";
 
 const names = (rows: ReturnType<typeof folderRows>) =>
   rows.map((r) => `${"  ".repeat(r.depth)}${r.folder.name}`);
@@ -57,5 +57,26 @@ describe("folderRows", () => {
     );
 
     expect(rows).toMatchObject([{ depth: 0, hasChildren: false }]);
+  });
+});
+
+describe("gelöschte Ordner", () => {
+  const folders = [
+    ...FOLDERS,
+    folder({ id: "trash-id", name: "Gelöschte Elemente", role: "deleteditems" }),
+    folder({ id: "old", parentId: "trash-id", name: "Alt", role: null }),
+    folder({ id: "older", parentId: "old", name: "Noch älter", role: null }),
+  ];
+
+  it("erkennt sie auch tiefer verschachtelt", () => {
+    expect([...trashedFolders(folders)]).toEqual(["old", "older"]);
+    expect(trashedFolders(FOLDERS).size).toBe(0);
+  });
+
+  it("bietet sie nicht als Ziel an", () => {
+    const ids = moveTargets(folders, null).map((t) => t.id);
+    expect(ids).toContain("trash-id");
+    expect(ids).not.toContain("old");
+    expect(ids).not.toContain("older");
   });
 });

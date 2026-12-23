@@ -244,6 +244,33 @@ Eine ungelesene Konversation gilt beim Öffnen als gelesen.
   warten. Verwerfen holt die Mail beim Anbieter neu, damit lokal wieder
   sein Stand gilt; ohne Verbindung bleibt die Änderung stehen.
 
+### Ordner verwalten
+
+Das Menü „…“ an einer Zeile der Ordnerliste (auch per Rechtsklick) legt
+Unterordner an, benennt um und löscht; „Neuer Ordner …“ darunter legt einen auf
+oberster Ebene an. Das gilt in beiden Oberflächen.
+
+- **Direkt beim Anbieter:** Anders als Mail-Aktionen warten diese Änderungen
+  nicht in der Outbox, denn ob ein Name frei ist, weiß nur Graph
+  (`src-tauri/src/sync/folder_ops.rs`). Ohne Verbindung bleibt alles, wie es ist,
+  und das Fenster sagt warum.
+- **Standardordner** wie Posteingang und Archiv lassen sich weder umbenennen
+  noch löschen, auch nicht zusammen mit einem Ordner darüber.
+- **Löschen** verschiebt den Ordner samt Inhalt nach „Gelöschte Elemente“. Ist der
+  Name dort vergeben, bekommt er eine Zahl dahinter. „Rückgängig“ bringt ihn an
+  seinen Platz und zu seinem Namen zurück, „Wiederherstellen“ später auf die
+  oberste Ebene.
+- **Endgültig löschen** geht nur in „Gelöschte Elemente“ und nach einer Rückfrage.
+  Solange eine verschobene Mail noch auf Graph wartet, geschieht nichts: Sie
+  könnte dort noch in dem Ordner liegen und ginge mit ihm verloren.
+- **Regeln:** Sie merken sich die ID des Zielordners und laufen nach dem
+  Umbenennen weiter. Vor dem Löschen nennt das Fenster alle eingeschalteten
+  Regeln, die in den Ordner oder einen darunter verschieben. Sie halten danach
+  an, bis sie einen anderen Ordner haben oder der gelöschte zurück ist.
+- Mails in gelöschten Ordnern zählen wie die direkt in „Gelöschte Elemente“: Sie
+  fehlen in Konversationen und bei Personen. Als Ziel zum Verschieben stehen
+  diese Ordner nicht zur Wahl.
+
 ## Mail-Regeln
 
 Regeln sortieren neue Mails im Posteingang von selbst. Man legt sie in den
@@ -292,7 +319,7 @@ Einstellungen unter „Regeln“ an, für beide Oberflächen gemeinsam
 - **Vorschau:** Der Editor zeigt beim Tippen, auf welche Mails im Posteingang
   die Bedingungen zutreffen und welche frühere Regel zuvorkäme. Vorschau und
   Lauf nutzen dieselbe Auswertung (`src-tauri/src/rules.rs`).
-- **Fehlt der Zielordner**, ist die Regel angehalten, und die Einstellungen
+- **Fehlt der Zielordner** oder liegt er unter „Gelöschte Elemente“, ist die Regel angehalten, und die Einstellungen
   sagen warum. Eine Mail, auf die sie zutrifft, bleibt im Posteingang, damit
   keine spätere Regel sie wegräumt.
 - **Was als neu gilt:** Eine Mail, die Daylane noch nicht kannte und die nicht
@@ -777,7 +804,7 @@ dazu die Strg-Varianten aus Outlook für Windows:
 | Bereich | Kürzel |
 | --- | --- |
 | Allgemein | Strg+1 bis Strg+4 Mail, Kalender, Kontakte bzw. Personen, Einstellungen, Strg+K Suchfeld für alles |
-| Mail | N/Strg+N neu, R/Strg+R antworten, Umschalt+R/Strg+Umschalt+R allen antworten, Umschalt+F/Strg+F weiterleiten, Q gelesen, U/Strg+U ungelesen, Einfg kennzeichnen, E archivieren, Entf löschen, V verschieben, Strg+. und Strg+, nächste und vorige Mail, Esc Auswahl aufheben (Zeitspur: auch zurück zur Liste), Z rückgängig, 1 bis 4 auf einen Vorschlag legen (nur Zeitspur), / oder Strg+E suchen, F9 abrufen |
+| Mail | N/Strg+N neu, R/Strg+R antworten, Umschalt+R/Strg+Umschalt+R allen antworten, Umschalt+F/Strg+F weiterleiten, Q gelesen, U/Strg+U ungelesen, Einfg kennzeichnen, E archivieren, Entf löschen, V verschieben, Strg+P drucken, Strg+. und Strg+, nächste und vorige Mail, Esc Auswahl aufheben (Zeitspur: auch zurück zur Liste), Z rückgängig, 1 bis 4 auf einen Vorschlag legen (nur Zeitspur), / oder Strg+E suchen, F9 abrufen |
 | Mailliste (Fokus in der Liste) | ↑/↓, Pos1, Ende; mit Umschalt die Auswahl erweitern; Enter öffnen; Leertaste zur Auswahl dazu oder heraus; Strg+A alle |
 | Kalender | N/Strg+N neuer Termin, T heute, D, W, M bzw. Strg+Alt+1, 3, 4 Tag, Woche, Monat, ←/→ oder Bild ↑/↓ blättern (in der Monatsübersicht: Tag bzw. Monat wechseln), Esc Details schließen, Z Verschieben rückgängig (nur klassisch), F9 abgleichen |
 | Kontakte | N/Strg+N neu, ↑/↓ in der Liste, / oder Strg+E suchen, Esc Seite der Person schließen (nur Zeitspur), F9 abgleichen |
@@ -824,6 +851,25 @@ bleibt sie hell, denn ihre Farben wären auf dunklem Grund oft unlesbar. Mit
 dem Knopf oben rechts im Mailtext („Mailtext hell anzeigen“) lässt sich eine
 dunkel gezeigte Mail hell anzeigen, etwa wenn ein Logo verschwindet; die
 nächste Mail beginnt wieder dunkel.
+
+### Drucken und als PDF sichern
+
+„Drucken“ öffnet den Druckdialog des Systems, „PDF“ sichert die Mail ohne
+Rückfrage im Download-Ordner, etwa als `2026-12-08 Rechnung Dezember.pdf`. In der
+klassischen Oberfläche steht beides für die neueste Mail unter „Mehr“, sonst über
+der Mail. Gedruckt wird immer eine Mail, nicht der ganze Verlauf.
+
+- Auf dem Blatt stehen Betreff, Absender, Empfänger, Datum und die Namen der
+  Anhänge, darunter die Mail, immer hell (`src/app/features/mail/mail-print.ts`).
+  Die Anhänge selbst sind nicht dabei.
+- Die Mail wird bereinigt wie für die Anzeige. Ihre Stile gelten nur für sie und
+  können den Kopf nicht verändern oder verdecken. Externe Bilder stehen nur auf
+  dem Blatt, wenn sie für diese Mail schon geladen sind.
+- Der Kern druckt aus einer unsichtbaren WebView ohne Skripte, die keinen Links
+  folgt (`src-tauri/src/print.rs`). Laden Bilder länger als 20 Sekunden, druckt er
+  ohne sie. Das PDF entsteht im Datenordner und kommt von dort in den
+  Download-Ordner.
+- Offline geht das für jede Mail, deren Text schon geladen ist.
 
 ## Bedienung mit Tastatur und Screenreader
 

@@ -385,6 +385,49 @@ pub async fn list_folder_entries(db: &Db, account_id: &str) -> sqlx::Result<Vec<
         .collect()
 }
 
+/// Alle Ordner unter `root_id`, auch tiefer verschachtelte, ohne ihn selbst.
+pub fn folders_below(entries: &[FolderEntry], root_id: &str) -> HashSet<String> {
+    let mut below = HashSet::new();
+    let mut parents = vec![root_id];
+    while let Some(parent) = parents.pop() {
+        for entry in entries {
+            let id = entry.folder.id.as_str();
+            // Der Vergleich mit `below` schützt vor einem Kreis.
+            if entry.folder.parent_id.as_deref() == Some(parent)
+                && id != root_id
+                && below.insert(id.to_owned())
+            {
+                parents.push(id);
+            }
+        }
+    }
+    below
+}
+
+/// Gelöschte Ordner, die noch unter „Gelöschte Elemente“ liegen.
+pub fn trashed_folders(entries: &[FolderEntry]) -> HashSet<String> {
+    entries
+        .iter()
+        .find(|e| e.well_known_name.as_deref() == Some("deleteditems"))
+        .map(|trash| folders_below(entries, &trash.folder.id))
+        .unwrap_or_default()
+}
+
+/// Ordner samt Unterordnern, deren Mails als weggeworfen gelten: „Gelöschte
+/// Elemente“ und Junk. Erwartet das Konto als `?1`.
+macro_rules! discarded_folders {
+    () => {
+        "(WITH RECURSIVE discarded (id) AS (
+              SELECT f.id FROM mail_folder f
+              WHERE f.account_id = ?1 AND f.well_known_name IN ('deleteditems', 'junkemail')
+              UNION
+              SELECT f.id FROM mail_folder f JOIN discarded d ON f.parent_id = d.id
+              WHERE f.account_id = ?1)
+          SELECT id FROM discarded)"
+    };
+}
+pub(crate) use discarded_folders;
+
 pub async fn folder_exists(db: &Db, account_id: &str, folder_id: &str) -> sqlx::Result<bool> {
     sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM mail_folder WHERE account_id = ? AND id = ?)")
         .bind(account_id)
@@ -810,10 +853,11 @@ pub async fn delete_synced_message_in_folder(
 /// Erwartet die Mail als `m` und das Konto als `?1`.
 macro_rules! visible_from_folder {
     () => {
-        "(m.folder_id = ?2 OR NOT EXISTS (
-             SELECT 1 FROM mail_folder f
-             WHERE f.account_id = ?1 AND f.id = m.folder_id
-               AND f.well_known_name IN ('deleteditems', 'junkemail')))"
+        concat!(
+            "(m.folder_id = ?2 OR m.folder_id NOT IN ",
+            discarded_folders!(),
+            ")"
+        )
     };
 }
 
@@ -1120,10 +1164,9 @@ pub async fn person_messages(
         " FROM message m
          WHERE m.account_id = ?1 AND COALESCE(m.is_draft, 0) = 0
            AND m.rowid IN (SELECT rowid FROM message_search WHERE message_search MATCH ?2)
-           AND NOT EXISTS (
-                 SELECT 1 FROM mail_folder f
-                 WHERE f.account_id = ?1 AND f.id = m.folder_id
-                   AND f.well_known_name IN ('deleteditems', 'junkemail'))
+           AND m.folder_id NOT IN ",
+        discarded_folders!(),
+        "
            AND (lower(m.from_address) IN (SELECT value FROM json_each(?3))
                 OR EXISTS (
                      SELECT 1

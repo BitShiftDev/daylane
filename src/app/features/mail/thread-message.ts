@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from "@angular/common";
-import { Component, computed, inject, input, output, resource } from "@angular/core";
+import { Component, computed, inject, input, output, resource, viewChild } from "@angular/core";
 
 import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
@@ -8,6 +8,7 @@ import { ComposeKind, MailApi, MessageDetail, MessageSummary, Recipient } from "
 import { MailBody } from "./mail-body";
 import { hasInlineImages, inlineImageMap } from "./mail-html";
 import { MailCategories } from "./mail-categories";
+import { MailPrinter, PrintMode } from "./mail-printer";
 import { MessageAttachments } from "./message-attachments";
 import { resourceError } from "./mail-store";
 import { receivedFull, receivedLabel } from "./received-label";
@@ -18,7 +19,7 @@ import { receivedFull, receivedLabel } from "./received-label";
  */
 @Component({
   selector: "app-thread-message",
-  imports: [MailBody, MailCategories, MessageAttachments, Icon, NgTemplateOutlet, RuleNote],
+  imports: [MailBody, MailCategories, MailPrinter, MessageAttachments, Icon, NgTemplateOutlet, RuleNote],
   templateUrl: "./thread-message.html",
   styleUrl: "./thread-message.css",
   host: {
@@ -35,7 +36,7 @@ export class ThreadMessage {
   readonly folderName = input<string | null>(null);
   /** Namen als Knöpfe, die `personOpened` melden; sonst einfacher Text. */
   readonly linksPeople = input(false);
-  /** Antworten und Weiterleiten in der Mail; ohne, wenn sie schon in einer Leiste darüber stehen. */
+  /** Antworten, Weiterleiten und Drucken in der Mail; ohne, wenn sie schon in einer Leiste darüber stehen. */
   readonly replies = input(true);
   /** Bezugszeitpunkt für „heute“; im Test fest vorgegeben. */
   readonly now = input<Date>(new Date());
@@ -48,6 +49,10 @@ export class ThreadMessage {
   readonly composed = output<ComposeRequest>();
 
   private readonly api = inject(MailApi);
+  private readonly printer = viewChild.required(MailPrinter);
+  private readonly body = viewChild(MailBody);
+
+  protected readonly remoteAllowed = computed(() => this.body()?.remoteAllowed() ?? false);
 
   /** Empfänger und Text, nur solange die Mail aufgeklappt ist. */
   protected readonly detail = resource({
@@ -106,6 +111,11 @@ export class ThreadMessage {
         return describeError(error);
     }
   });
+
+  /** Druckt die Mail oder sichert sie als PDF, auch zugeklappt. */
+  print(mode: PrintMode): void {
+    void this.printer().print(mode);
+  }
 
   protected retry(): void {
     this.detail.reload();

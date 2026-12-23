@@ -7,6 +7,7 @@ import type {
   Recipient,
 } from "../features/mail/mail-api";
 import { MAIL_CHANGES_EVENT } from "../features/mail/mail-store";
+import { trashedFolders } from "../features/mail/folder-tree";
 import {
   RULE_JOB_EVENT,
   type Condition,
@@ -169,7 +170,8 @@ export class DemoRules {
   constructor(private readonly mailbox: DemoMailbox) {}
 
   list(): MailRule[] {
-    return this.rules;
+    const trashed = trashedFolders(DEMO_FOLDERS);
+    return this.rules.map((rule) => ({ ...rule, problem: problemOf(rule, trashed) }));
   }
 
   save(id: string | null, name: string, definition: RuleDefinition): string {
@@ -558,6 +560,21 @@ function isOver({ days, onlyRead }: RuleWait, message: MessageSummary): boolean 
 
 function folderName(id: string | null): string | null {
   return DEMO_FOLDERS.find((f) => f.id === id)?.name ?? null;
+}
+
+/** Wie `Targets::destination` in `rules.rs`. */
+function problemOf({ definition }: MailRule, trashed: ReadonlySet<string>): string | null {
+  for (const action of definition?.actions ?? []) {
+    if (action.action === "move") {
+      if (trashed.has(action.folderId)) {
+        return "Der Zielordner liegt in „Gelöschte Elemente“.";
+      }
+      if (folderName(action.folderId) === null) {
+        return "Den Zielordner gibt es nicht mehr.";
+      }
+    }
+  }
+  return null;
 }
 
 function destination(action: RuleDefinition["actions"][number]): string | null {

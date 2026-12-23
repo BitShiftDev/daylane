@@ -43,6 +43,7 @@ export const SHORTCUTS = {
   mailReply: { group: "mail", label: "Antworten", keys: ["R", "Ctrl+R"] },
   mailReplyAll: { group: "mail", label: "Allen antworten", keys: ["Shift+R", "Ctrl+Shift+R"] },
   mailForward: { group: "mail", label: "Weiterleiten", keys: ["Shift+F", "Ctrl+F"] },
+  mailPrint: { group: "mail", label: "Drucken", keys: ["Ctrl+P"] },
   mailRead: { group: "mail", label: "Als gelesen markieren", keys: ["Q"] },
   mailUnread: { group: "mail", label: "Als ungelesen markieren", keys: ["U", "Ctrl+U"] },
   mailFlag: { group: "mail", label: "Kennzeichnen oder Kennzeichnung entfernen", keys: ["Insert"] },

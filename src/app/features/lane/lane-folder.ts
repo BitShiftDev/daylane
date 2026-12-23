@@ -133,6 +133,7 @@ export class LaneFolder {
       mailReply: () => this.reply("reply"),
       mailReplyAll: () => this.reply("replyAll"),
       mailForward: () => this.reply("forward"),
+      mailPrint: () => this.reader()?.print() ?? false,
       mailNext: () => this.store.openAdjacent(1),
       mailPrevious: () => this.store.openAdjacent(-1),
       mailSync: () => void this.mail.syncAll(),

@@ -1,6 +1,7 @@
-import { Component, computed, input, linkedSignal, output, signal } from "@angular/core";
+import { Component, computed, input, linkedSignal, output, signal, viewChildren } from "@angular/core";
 
 import { FolderSummary, MessageSummary } from "./mail-api";
+import type { PrintMode } from "./mail-printer";
 import { conversationSubject } from "./subject";
 import { ComposeRequest, PersonLink, ThreadMessage } from "./thread-message";
 
@@ -98,6 +99,13 @@ export class ConversationView {
       return null;
     }
     return this.folderNames().get(message.folderId) ?? null;
+  }
+
+  private readonly threadMessages = viewChildren(ThreadMessage);
+
+  /** Druckt die neueste Mail oder sichert sie als PDF. */
+  print(mode: PrintMode): void {
+    this.threadMessages().at(-1)?.print(mode);
   }
 
   protected toggle(id: string): void {

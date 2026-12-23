@@ -171,4 +171,22 @@ describe("LaneFolder", () => {
     await fixture.whenStable();
     expect(count()).toBe(FOLDER_STEP + 3);
   });
+
+  it("druckt die offene Mail mit Strg+P, ohne offene Mail nichts", async () => {
+    commands.returns("print_mail", true);
+    const fixture = await open("news-id");
+    const print = () =>
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "p", ctrlKey: true, bubbles: true, cancelable: true }),
+      );
+    print();
+    await fixture.whenStable();
+    expect(commands.count("print_mail")).toBe(0);
+
+    row("Ausgabe 2").click();
+    await fixture.whenStable();
+    print();
+    await fixture.whenStable();
+    expect(commands.count("print_mail")).toBe(1);
+  });
 });

@@ -227,7 +227,11 @@ pub struct Rule {
 /// Ordner des Postfachs, soweit Regeln sie als Ziel brauchen.
 #[derive(Debug, Clone, Default)]
 pub struct Targets {
+    /// Alle Ordner, in die eine Regel verschieben kann, ohne `trashed`.
     pub folders: HashSet<String>,
+    /// Gelöschte Ordner, die noch unter „Gelöschte Elemente“ liegen. Dorthin
+    /// verschiebt keine Regel, sonst landete neue Post unbemerkt im Papierkorb.
+    pub trashed: HashSet<String>,
     pub archive: Option<String>,
     pub trash: Option<String>,
     /// Ordner, in die keine empfangenen Mails gehören: Posteingang, Entwürfe, Postausgang.
@@ -253,7 +257,11 @@ impl Targets {
                 .folders
                 .get(folder_id)
                 .map(|id| Some(id.as_str()))
-                .ok_or("Den Zielordner gibt es nicht mehr."),
+                .ok_or(if self.trashed.contains(folder_id) {
+                    "Der Zielordner liegt in „Gelöschte Elemente“."
+                } else {
+                    "Den Zielordner gibt es nicht mehr."
+                }),
         }
     }
 }
@@ -959,6 +967,7 @@ mod tests {
             folders: ["inbox", "bills", "trash", "drafts"]
                 .map(String::from)
                 .into(),
+            trashed: ["old"].map(String::from).into(),
             archive: None,
             trash: Some("trash".into()),
             forbidden: ["inbox", "drafts"].map(String::from).into(),

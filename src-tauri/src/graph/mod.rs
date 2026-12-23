@@ -136,6 +136,38 @@ pub trait Provider: Sync {
         destination_id: &str,
     ) -> impl Future<Output = Result<Option<Message>, ProviderError>> + Send;
 
+    /// Legt einen Mailordner an, unter `parent_id` oder ohne auf oberster
+    /// Ebene, und gibt ihn zurück. `None`, wenn es den Elternordner nicht
+    /// mehr gibt. Gleichnamige Geschwister lehnt der Anbieter mit 409 ab.
+    fn create_mail_folder(
+        &self,
+        parent_id: Option<&str>,
+        name: &str,
+    ) -> impl Future<Output = Result<Option<MailFolder>, ProviderError>> + Send;
+
+    /// Benennt einen Mailordner um und gibt ihn zurück. `None`, wenn es ihn
+    /// nicht mehr gibt.
+    fn rename_mail_folder(
+        &self,
+        folder_id: &str,
+        name: &str,
+    ) -> impl Future<Output = Result<Option<MailFolder>, ProviderError>> + Send;
+
+    /// Verschiebt einen Mailordner samt Inhalt; seine ID bleibt. `destination_id`
+    /// darf auch ein Standardname wie `msgfolderroot` sein. `None`, wenn es
+    /// einen der beiden nicht mehr gibt.
+    fn move_mail_folder(
+        &self,
+        folder_id: &str,
+        destination_id: &str,
+    ) -> impl Future<Output = Result<Option<MailFolder>, ProviderError>> + Send;
+
+    /// Löscht einen Mailordner samt Inhalt; fehlt er schon, ist das kein Fehler.
+    fn delete_mail_folder(
+        &self,
+        folder_id: &str,
+    ) -> impl Future<Output = Result<(), ProviderError>> + Send;
+
     /// Betreff, Empfänger und Text eines Entwurfs, etwa um einen in Outlook
     /// angefangenen weiterzubearbeiten. `None`, wenn es ihn nicht mehr gibt.
     fn draft_content(

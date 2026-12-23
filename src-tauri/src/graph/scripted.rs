@@ -180,6 +180,8 @@ pub struct ScriptedProvider {
     pub windows: Mutex<Vec<TimeWindow>>,
     /// Nachgebautes Postfach für Mail-Aktionen (Markieren, Verschieben, Löschen).
     pub remote_messages: Mutex<BTreeMap<String, Message>>,
+    /// Nachgebaute Mailordner für eigene Änderungen an Ordnern.
+    pub remote_folders: Mutex<BTreeMap<String, MailFolder>>,
     /// Verschieben vergibt eine neue ID (`<ID>-moved`) wie Graph ohne
     /// unveränderliche IDs.
     pub moves_change_id: std::sync::atomic::AtomicBool,
@@ -391,6 +393,50 @@ impl ScriptedProvider {
         }
     }
 
+    /// Legt einen Ordner in das nachgebaute Postfach.
+    pub fn put_folder(&self, folder: MailFolder) -> &Self {
+        self.remote_folders
+            .lock()
+            .unwrap()
+            .insert(folder.id.clone(), folder);
+        self
+    }
+
+    /// Name und Elternordner eines Ordners beim Anbieter.
+    pub fn remote_folder(&self, id: &str) -> Option<(String, String)> {
+        self.remote_folders.lock().unwrap().get(id).map(|f| {
+            (
+                f.display_name.clone().unwrap_or_default(),
+                f.parent_id.clone().unwrap_or_default(),
+            )
+        })
+    }
+
+    /// Wie `outbox_call`, für die Ordner. Gleichnamige Geschwister lehnt es
+    /// mit 409 ab, bevor sich etwas ändert.
+    fn folder_call<T>(
+        &self,
+        operation: &str,
+        apply: impl FnOnce(&mut BTreeMap<String, MailFolder>) -> Result<T, ProviderError>,
+    ) -> Result<T, ProviderError> {
+        self.record(operation.to_owned(), None);
+        let fault = self
+            .faults
+            .lock()
+            .unwrap()
+            .get_mut(operation)
+            .and_then(VecDeque::pop_front);
+        let mut folders = self.remote_folders.lock().unwrap();
+        match fault {
+            Some(Fault::Fail(e)) => Err(e),
+            Some(Fault::LoseResponse) => {
+                apply(&mut folders)?;
+                Err(ProviderError::Network("Verbindung abgebrochen".into()))
+            }
+            None => apply(&mut folders),
+        }
+    }
+
     /// Wie `outbox_call`, für den nachgebauten Kalender.
     fn event_call<T>(
         &self,
@@ -485,6 +531,28 @@ impl ScriptedProvider {
             .unwrap()
             .push((resource, cursor.map(str::to_owned)));
     }
+}
+
+/// 409, wenn unter `parent_id` schon ein anderer Ordner so heißt.
+fn check_folder_name(
+    folders: &BTreeMap<String, MailFolder>,
+    id: &str,
+    parent_id: &str,
+    name: &str,
+) -> Result<(), ProviderError> {
+    let taken = folders.values().any(|f| {
+        f.id != id
+            && f.parent_id.as_deref() == Some(parent_id)
+            && f.display_name.as_deref().unwrap_or_default().to_lowercase() == name.to_lowercase()
+    });
+    if taken {
+        return Err(ProviderError::Http {
+            status: 409,
+            code: "ErrorFolderExists".into(),
+            message: "A folder with the specified name already exists.".into(),
+        });
+    }
+    Ok(())
 }
 
 impl Provider for ScriptedProvider {
@@ -696,6 +764,81 @@ impl Provider for ScriptedProvider {
             message.folder_id = destination_id.to_owned();
             messages.insert(new_id, message.clone());
             Some(message)
+        }))
+    }
+
+    /// Die Wurzel des Postfachs heißt hier `root`.
+    fn create_mail_folder(
+        &self,
+        parent_id: Option<&str>,
+        name: &str,
+    ) -> impl Future<Output = Result<Option<MailFolder>, ProviderError>> + Send {
+        ready(self.folder_call("create_mail_folder", |folders| {
+            let parent = parent_id.unwrap_or("root");
+            if parent != "root" && !folders.contains_key(parent) {
+                return Ok(None);
+            }
+            let id = format!("neu-{}", folders.len());
+            check_folder_name(folders, &id, parent, name)?;
+            let folder = MailFolder {
+                id: id.clone(),
+                parent_id: Some(parent.to_owned()),
+                display_name: Some(name.to_owned()),
+                ..MailFolder::default()
+            };
+            folders.insert(id, folder.clone());
+            Ok(Some(folder))
+        }))
+    }
+
+    fn rename_mail_folder(
+        &self,
+        folder_id: &str,
+        name: &str,
+    ) -> impl Future<Output = Result<Option<MailFolder>, ProviderError>> + Send {
+        ready(self.folder_call("rename_mail_folder", |folders| {
+            let Some(mut folder) = folders.get(folder_id).cloned() else {
+                return Ok(None);
+            };
+            let parent = folder.parent_id.clone().unwrap_or_default();
+            check_folder_name(folders, folder_id, &parent, name)?;
+            folder.display_name = Some(name.to_owned());
+            folders.insert(folder_id.to_owned(), folder.clone());
+            Ok(Some(folder))
+        }))
+    }
+
+    fn move_mail_folder(
+        &self,
+        folder_id: &str,
+        destination_id: &str,
+    ) -> impl Future<Output = Result<Option<MailFolder>, ProviderError>> + Send {
+        ready(self.folder_call("move_mail_folder", |folders| {
+            let Some(mut folder) = folders.get(folder_id).cloned() else {
+                return Ok(None);
+            };
+            let destination_id = match destination_id {
+                "msgfolderroot" => "root",
+                id => id,
+            };
+            if destination_id != "root" && !folders.contains_key(destination_id) {
+                return Ok(None);
+            }
+            let name = folder.display_name.clone().unwrap_or_default();
+            check_folder_name(folders, folder_id, destination_id, &name)?;
+            folder.parent_id = Some(destination_id.to_owned());
+            folders.insert(folder_id.to_owned(), folder.clone());
+            Ok(Some(folder))
+        }))
+    }
+
+    fn delete_mail_folder(
+        &self,
+        folder_id: &str,
+    ) -> impl Future<Output = Result<(), ProviderError>> + Send {
+        ready(self.folder_call("delete_mail_folder", |folders| {
+            folders.remove(folder_id);
+            Ok(())
         }))
     }
 

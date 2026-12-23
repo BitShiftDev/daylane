@@ -88,6 +88,30 @@ export function folderRows(
   return rows;
 }
 
+/** Ordner unter `folderId`, auch tiefer verschachtelte, ohne ihn selbst. */
+export function foldersBelow(
+  folders: readonly FolderSummary[],
+  folderId: string,
+): ReadonlySet<string> {
+  const below = new Set<string>();
+  const parents = [folderId];
+  for (let parent = parents.pop(); parent !== undefined; parent = parents.pop()) {
+    for (const { id, parentId } of folders) {
+      if (parentId === parent && id !== folderId && !below.has(id)) {
+        below.add(id);
+        parents.push(id);
+      }
+    }
+  }
+  return below;
+}
+
+/** Gelöschte Ordner, die noch unter „Gelöschte Elemente“ liegen. */
+export function trashedFolders(folders: readonly FolderSummary[]): ReadonlySet<string> {
+  const trash = folders.find((f) => f.role === "deleteditems");
+  return trash ? foldersBelow(folders, trash.id) : new Set();
+}
+
 /** In diese Ordner verschiebt man keine empfangenen Mails. */
 const NO_TARGET_ROLES = new Set<FolderRole>(["drafts", "outbox"]);
 
@@ -97,12 +121,18 @@ export interface MoveTarget {
   label: string;
 }
 
-/** Zielordner für empfangene Mails als Baum; ohne `own`, den Ordner, in dem sie schon stehen. */
+/**
+ * Zielordner für empfangene Mails als Baum; ohne `own`, den Ordner, in dem sie
+ * schon stehen, und ohne gelöschte Ordner.
+ */
 export function moveTargets(folders: readonly FolderSummary[], own: string | null): MoveTarget[] {
+  const trashed = trashedFolders(folders);
   return folderRows(folders, new Set())
     .filter(
       ({ folder }) =>
-        folder.id !== own && !(folder.role && NO_TARGET_ROLES.has(folder.role)),
+        folder.id !== own &&
+        !trashed.has(folder.id) &&
+        !(folder.role && NO_TARGET_ROLES.has(folder.role)),
     )
     .map((r) => ({ id: r.folder.id, label: "\u2003".repeat(r.depth) + r.folder.name }));
 }

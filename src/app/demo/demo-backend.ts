@@ -46,6 +46,7 @@ import {
 import { DEMO_CALENDARS } from "./demo-calendar";
 import { DemoCalendarBackend } from "./demo-calendar-backend";
 import { DemoContacts } from "./demo-contacts";
+import { DemoFolders, discardedFolders } from "./demo-folders";
 import { DemoMailActions } from "./demo-mail-actions";
 import { exportRules, readRules } from "./demo-rule-file";
 import { DemoRuleHabits } from "./demo-rule-habits";
@@ -96,6 +97,7 @@ export class DemoBackend {
     doneFolderId: null,
     senders: [],
   };
+  private readonly folderChanges = new DemoFolders(this.messages);
   private readonly calendar: DemoCalendarBackend;
   private readonly actions: DemoMailActions;
   private readonly contacts: DemoContacts;
@@ -151,6 +153,26 @@ export class DemoBackend {
         return this.online(0);
       case "mail_folders":
         return this.folders();
+      case "create_mail_folder":
+        return this.changeFolders(() =>
+          this.folderChanges.create(args["parentId"] as string | null, args["name"] as string),
+        );
+      case "rename_mail_folder":
+        return this.changeFolders(() =>
+          this.folderChanges.rename(args["folderId"] as string, args["name"] as string),
+        );
+      case "trash_mail_folder":
+        return this.changeFolders(() => this.folderChanges.trash(args["folderId"] as string));
+      case "restore_mail_folder":
+        return this.changeFolders(() =>
+          this.folderChanges.restore(
+            args["folderId"] as string,
+            args["parentId"] as string | null,
+            args["name"] as string,
+          ),
+        );
+      case "delete_mail_folder":
+        return this.changeFolders(() => this.folderChanges.delete(args["folderId"] as string));
       case "folder_messages":
         return this.inFolder(args["folderId"] as string);
       case "folder_conversations":
@@ -196,6 +218,10 @@ export class DemoBackend {
         return this.drafts.get(args["id"] as string)?.images ?? [];
       case "save_attachment":
         return this.saveAttachment(args["attachment"] as RemoteAttachment);
+      case "print_mail":
+        return printInBrowser(args["html"] as string);
+      case "save_mail_pdf":
+        return savePage(args["html"] as string, args["name"] as string);
       case "open_saved_file":
         console.info("Daylane-Demo: Öffnen", args["path"]);
         return null;
@@ -401,6 +427,11 @@ export class DemoBackend {
         unreadCount: inFolder.filter((m) => !m.isRead).length,
       };
     });
+  }
+
+  /** Ordner ändern sich nur mit Verbindung. */
+  private changeFolders<T>(change: () => T): T | Promise<never> {
+    return this.offline ? this.online(null as never) : change();
   }
 
   private inFolder(folderId: string): MessageSummary[] {
@@ -659,7 +690,10 @@ export class DemoBackend {
   }
 
   private senderFolder(address: string): string | null {
-    const own = new Set(DEMO_FOLDERS.filter((f) => f.role === null).map((f) => f.id));
+    const discarded = discardedFolders();
+    const own = new Set(
+      DEMO_FOLDERS.filter((f) => f.role === null && !discarded.has(f.id)).map((f) => f.id),
+    );
     return this.messages.find((m) => m.fromAddress === address && own.has(m.folderId))?.folderId ?? null;
   }
 
@@ -685,11 +719,10 @@ export class DemoBackend {
   private personHistory(addresses: string[]): PersonHistory {
     const wanted = new Set(addresses.map((a) => a.toLowerCase()));
     const known = (address: string | null) => wanted.has(address?.toLowerCase() ?? "");
-    const hidden = new Set(
-      DEMO_FOLDERS.filter((f) => ["drafts", "deleteditems", "junkemail"].includes(f.role ?? "")).map(
-        (f) => f.id,
-      ),
-    );
+    const hidden = new Set([
+      ...discardedFolders(),
+      ...DEMO_FOLDERS.filter((f) => f.role === "drafts").map((f) => f.id),
+    ]);
     return {
       messages: this.messages
         .filter((m) => {
@@ -811,4 +844,31 @@ function sentCopy(draft: DemoDraft): MessageSummary {
     categories: [],
     fromPerson: true,
   };
+}
+
+/** Druckdialog des Browsers für `html`, wie `print.rs` ohne Skripte. */
+function printInBrowser(html: string): Promise<boolean> {
+  const frame = document.createElement("iframe");
+  frame.setAttribute("sandbox", "allow-same-origin allow-modals");
+  frame.style.cssText = "position: fixed; right: 100%; width: 210mm; height: 297mm;";
+  frame.srcdoc = html;
+  return new Promise((resolve) => {
+    frame.addEventListener("load", () => {
+      frame.contentWindow?.print();
+      frame.remove();
+      resolve(true);
+    });
+    document.body.append(frame);
+  });
+}
+
+/** Ein PDF kann die Demo nicht erzeugen; sie lädt dieselbe Seite als HTML herunter. */
+function savePage(html: string, name: string): SavedFile {
+  const file = name.replace(/[/\\:*?"<>|]/g, "_");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  link.download = `${file}.html`;
+  link.click();
+  URL.revokeObjectURL(link.href);
+  return { path: `~/Downloads/${file}.pdf`, name: `${file}.pdf`, canOpen: true };
 }

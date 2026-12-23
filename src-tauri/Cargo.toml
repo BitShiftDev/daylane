@@ -61,3 +61,5 @@ zbus = "5"
 futures-lite = "2"
 # Fenster nach einem Klick auf eine Benachrichtigung mit dem Token aktivieren (Wayland).
 gtk = "0.19"
+# Mails drucken und als PDF sichern; dieselbe Bibliothek, mit der Tauri das Fenster baut.
+webkit2gtk = "3.1"

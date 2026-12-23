@@ -28,6 +28,8 @@ unter GPL-3.0-or-later.
   Schreiben, Antworten, Weiterleiten, Entwürfe, Anhänge, Bilder im Text,
   Signatur, Senden rückgängig machen oder später senden, lokale Suche und
   Suche beim Anbieter, Archivieren, Verschieben, Kennzeichnen
+- **Ordner und Druck:** Ordner anlegen, umbenennen und löschen; Mails drucken
+  oder als PDF sichern
 - **Mail-Regeln:** Neue Mails verschieben, archivieren, kennzeichnen oder mit
   Kategorien versehen, mit Vorschau vor dem Speichern, Verlauf und
   „Rückgängig“; auch für vorhandene Mails. Vorschläge für Regeln sind

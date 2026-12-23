@@ -7,6 +7,8 @@ pub mod inline;
 pub mod meeting;
 pub mod model;
 pub mod notify;
+#[cfg(target_os = "linux")]
+pub mod print;
 pub mod rule_file;
 pub mod rules;
 pub mod senders;
@@ -71,6 +73,13 @@ pub fn run() {
             commands::sync_mail,
             commands::sync_folder,
             commands::mail_folders,
+            commands::create_mail_folder,
+            commands::rename_mail_folder,
+            commands::trash_mail_folder,
+            commands::restore_mail_folder,
+            commands::delete_mail_folder,
+            commands::print_mail,
+            commands::save_mail_pdf,
             commands::folder_messages,
             commands::folder_conversations,
             commands::conversation_messages,

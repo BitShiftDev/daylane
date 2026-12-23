@@ -95,6 +95,13 @@ const FORBIDDEN_TAGS = [
   "portal",
 ];
 
+/** Bilder, reiner Text und Zitate, auf dem Bildschirm wie im Druck. */
+export const CONTENT_STYLE = `
+img { max-width: 100%; height: auto; }
+pre.plain { margin: 0; font: inherit; white-space: pre-wrap; }
+blockquote { margin: 0 0 0 0.5rem; padding-left: 0.75rem; border-left: 3px solid #c8ccd6; }
+`;
+
 /** Grundgestaltung; die Mail selbst darf sie überschreiben. */
 const BASE_STYLE = `
 body {
@@ -103,10 +110,7 @@ body {
   font: 14px/1.5 system-ui, sans-serif;
   overflow-wrap: anywhere;
 }
-img { max-width: 100%; height: auto; }
-pre.plain { margin: 0; font: inherit; white-space: pre-wrap; }
-blockquote { margin: 0 0 0 0.5rem; padding-left: 0.75rem; border-left: 3px solid #c8ccd6; }
-`;
+${CONTENT_STYLE}`;
 
 /** Farben für hell; die Mail darf sie überschreiben. */
 const LIGHT_STYLE = `
@@ -313,7 +317,7 @@ function isRemote(attribute: string, value: string): boolean {
   return REMOTE_URL.test(value);
 }
 
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
   return text
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")

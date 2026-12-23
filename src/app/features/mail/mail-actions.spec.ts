@@ -105,6 +105,20 @@ describe("Mail-Aktionen", () => {
 
   afterEach(() => commands.clear());
 
+  it("druckt die offene Mail aus dem Menü oder sichert sie als PDF", async () => {
+    commands
+      .returns("print_mail", true)
+      .returns("save_mail_pdf", { path: "/d/Mail.pdf", name: "Mail.pdf", canOpen: true });
+    const { fixture } = await renderShell();
+    await open("Anna Berger", fixture);
+
+    await choose("Drucken …", fixture);
+    expect(commands.count("print_mail")).toBe(1);
+    await choose("Als PDF sichern", fixture);
+    expect(commands.count("save_mail_pdf")).toBe(1);
+    expect(screen.getByText("„Mail.pdf“ liegt im Download-Ordner.")).toBeTruthy();
+  });
+
   it("markiert eine ungelesene Konversation beim Öffnen als gelesen, eine gelesene nicht", async () => {
     const { fixture } = await renderShell();
 

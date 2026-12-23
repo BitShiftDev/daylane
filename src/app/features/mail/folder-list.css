@@ -59,6 +59,44 @@ li {
   color: var(--selected-fg);
 }
 
+.new-folder {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  margin-top: 0.25rem;
+  padding: 0.4rem 0.6rem 0.4rem 1.6rem;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  text-align: left;
+}
+
+.new-folder:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text);
+}
+
+/* Das Menü steht über dem rechten Rand der Zeile, wo sonst die Zahl steht. */
+app-folder-menu {
+  position: absolute;
+  top: 50%;
+  right: 0.25rem;
+  translate: 0 -50%;
+  opacity: 0;
+}
+
+li:hover app-folder-menu,
+app-folder-menu:focus-within {
+  opacity: 1;
+}
+
+li:hover .unread,
+li:has(app-folder-menu:focus-within) .unread {
+  visibility: hidden;
+}
+
 /* Symbol und Name sollen beim Darüberziehen kein `dragleave` auslösen. */
 .folder > * {
   pointer-events: none;
