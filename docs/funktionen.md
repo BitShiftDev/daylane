@@ -453,6 +453,19 @@ des Bereichs behält die Eingaben. Für Kontakte gilt dasselbe.
   Online-Besprechung mehr. Das Formular zeigt deshalb nur den eigenen Text, und
   vor dem Ändern liest der Kern den Text beim Anbieter und hängt die Einwahl
   wieder an (`src-tauri/src/meeting.rs`).
+- **Zeiten der Teilnehmenden:** Sobald jemand eingeladen ist, fragt das Formular
+  mit `POST /me/calendar/getSchedule`, wer wann belegt ist, das eigene Konto
+  eingeschlossen. `Calendars.ReadWrite` reicht dafür. Je Person zeigt eine Zeile
+  den Tag als Balken; passt die Zeit nicht allen, stehen bis zu drei andere
+  darunter (werktags zwischen 8 und 18 Uhr in der eigenen Zeitzone, in den
+  nächsten acht Tagen, Vorbehalte gelten als belegt). Arbeitszeiten und
+  Zeitzonen der anderen berücksichtigen sie nicht. Geprüft wird bei Serien nur
+  der eine Termin, und beim Ändern zählt der Termin selbst nicht mit. Was andere
+  nicht freigeben, etwa außerhalb der Organisation, steht als „Zeiten nicht
+  sichtbar“ da und nie als frei. Es geht nur online und nicht mit privaten
+  Microsoft-Konten; speichern lässt sich der Termin trotzdem. Der Kern
+  (`src-tauri/src/commands/availability.rs`) gibt nur Zeiten und Status weiter,
+  keine Titel und Orte, und speichert nichts.
 - **Serien ändern:** Ein geändertes Vorkommen wird beim Anbieter zur Ausnahme. Für
   die ganze Serie lassen sich Titel, Ort, Teilnehmende usw. sowie Uhrzeit
   und Dauer ändern, nicht der Tag und nicht die Wiederholung: Der Kern holt Beginn und Ende der

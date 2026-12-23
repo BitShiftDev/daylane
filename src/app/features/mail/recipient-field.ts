@@ -21,6 +21,7 @@ import { FormValueControl } from "@angular/forms/signals";
 
 import { Icon } from "../../shared/icons/icon";
 import { IconName } from "../../shared/icons/icons";
+import { pause } from "../../shared/pause";
 import { insertRecipient, otherAddresses, recipientSegment } from "./recipients";
 import {
   RecipientSuggestion,
@@ -49,21 +50,6 @@ const SOURCE_LABELS: Record<SuggestionSource, string> = {
   recent: "aus deinen Mails",
   directory: "vom Anbieter",
 };
-
-/** Wartet `ms`; bricht ab, sobald eine neue Eingabe die Suche überholt. */
-function pause(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener(
-      "abort",
-      () => {
-        clearTimeout(timer);
-        reject(signal.reason);
-      },
-      { once: true },
-    );
-  });
-}
 
 /**
  * Empfängerzeile (An, Cc, Bcc) mit Adressvorschlägen. Der Wert bleibt die

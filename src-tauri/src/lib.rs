@@ -109,6 +109,7 @@ pub fn run() {
             commands::calendars,
             commands::calendar_events,
             commands::event_detail,
+            commands::attendee_times,
             commands::create_event,
             commands::update_event,
             commands::delete_event,

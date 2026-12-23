@@ -48,6 +48,7 @@
     "allow-calendars",
     "allow-calendar-events",
     "allow-event-detail",
+    "allow-attendee-times",
     "allow-create-event",
     "allow-update-event",
     "allow-delete-event",

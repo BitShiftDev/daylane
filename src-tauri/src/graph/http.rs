@@ -20,7 +20,7 @@ use crate::model::{
     Account, AutoReply, Calendar, ComposeKind, Contact, ContactFields, ContactFolder, DraftContent,
     Event, EventBody, EventFields, EventResponse, FileInfo, MailFolder, Message, MessageBody,
     MessageFlags, Next, Page, Recipient, Recurrence, RemoteAttachment, RemoteDraft,
-    RemoteDraftContent, TimeWindow, UploadProgress, ZonedTime,
+    RemoteDraftContent, Schedule, TimeWindow, UploadProgress, ZonedTime,
 };
 
 const PREFER_IMMUTABLE_ID: &str = r#"IdType="ImmutableId""#;
@@ -59,6 +59,8 @@ const CONTACT_FIELDS: &str = "parentFolderId,displayName,givenName,middleName,su
 const SEARCH_LIMIT: &str = "50";
 /// So viele Personen liefert `/me/people` je Anfrage höchstens.
 const PEOPLE_LIMIT: &str = "10";
+/// So viele Adressen beantwortet `getSchedule` je Anfrage höchstens.
+const SCHEDULE_LIMIT: usize = 20;
 /// Frist für den Inhalt eines Anhangs, statt der kurzen für gewöhnliche
 /// Aufrufe: 150 MB brauchen auf einer langsamen Leitung lange. Kommt gar
 /// nichts mehr an, bricht der Client schon früher ab (`auth::http_client`).
@@ -892,6 +894,23 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
             .append_pair("$select", "displayName,scoredEmailAddresses")
             .append_pair("$top", PEOPLE_LIMIT);
         json::parse_people(&self.get(url).await?)
+    }
+
+    async fn schedules(
+        &self,
+        addresses: &[String],
+        window: &TimeWindow,
+    ) -> Result<Vec<Schedule>, ProviderError> {
+        let mut schedules = Vec::new();
+        for some in addresses.chunks(SCHEDULE_LIMIT) {
+            let url = api_url(&self.base, &["me", "calendar", "getSchedule"]);
+            let payload = json::schedule_payload(some, window);
+            let response = self
+                .send_with(Method::POST, url, Some(&payload), &[PREFER_UTC])
+                .await?;
+            schedules.extend(json::parse_schedules(&read_body(response).await?, window)?);
+        }
+        Ok(schedules)
     }
 }
 

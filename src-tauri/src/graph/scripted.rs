@@ -15,7 +15,7 @@ use crate::model::{
     AttachmentKind, BodyType, Calendar, Change, ComposeKind, Contact, ContactFields, ContactFolder,
     DraftContent, Event, EventBody, EventFields, EventResponse, FileInfo, MailFolder, Message,
     MessageBody, MessageFlags, Page, Recipient, Recurrence, RemoteAttachment, RemoteDraft,
-    RemoteDraftContent, TimeWindow, UploadProgress, ZonedTime,
+    RemoteDraftContent, Schedule, TimeWindow, UploadProgress, ZonedTime,
 };
 
 pub enum Step {
@@ -1332,6 +1332,15 @@ impl Provider for ScriptedProvider {
         query: &str,
     ) -> impl Future<Output = Result<Vec<Recipient>, ProviderError>> + Send {
         self.record(format!("people:{query}"), None);
+        ready(Ok(Vec::new()))
+    }
+
+    fn schedules(
+        &self,
+        addresses: &[String],
+        _window: &TimeWindow,
+    ) -> impl Future<Output = Result<Vec<Schedule>, ProviderError>> + Send {
+        self.record(format!("schedules:{}", addresses.join(",")), None);
         ready(Ok(Vec::new()))
     }
 }

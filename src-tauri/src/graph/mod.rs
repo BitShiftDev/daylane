@@ -14,7 +14,7 @@ use std::time::Duration;
 use crate::model::{
     Calendar, ComposeKind, Contact, ContactFields, ContactFolder, DraftContent, Event, EventBody,
     EventFields, EventResponse, FileInfo, MailFolder, Message, MessageBody, MessageFlags, Page,
-    Recipient, Recurrence, RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow,
+    Recipient, Recurrence, RemoteAttachment, RemoteDraft, RemoteDraftContent, Schedule, TimeWindow,
     UploadProgress, ZonedTime,
 };
 
@@ -363,6 +363,15 @@ pub trait Provider: Sync {
         &self,
         query: &str,
     ) -> impl Future<Output = Result<Vec<Recipient>, ProviderError>> + Send;
+
+    /// Belegte Zeiten der Adressen im Zeitraum `window`, soweit die
+    /// jeweilige Person sie freigibt. Reihenfolge und
+    /// Vollständigkeit sind nicht zugesichert.
+    fn schedules(
+        &self,
+        addresses: &[String],
+        window: &TimeWindow,
+    ) -> impl Future<Output = Result<Vec<Schedule>, ProviderError>> + Send;
 }
 
 /// Dateien unter dieser Größe gehen in einem Aufruf an den Anbieter, größere

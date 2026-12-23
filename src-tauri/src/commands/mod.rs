@@ -826,6 +826,7 @@ pub async fn message_detail(
 mod arrived;
 mod attachments;
 mod auto_reply;
+mod availability;
 mod calendar;
 mod contacts;
 mod drafts;
@@ -852,6 +853,7 @@ use interrupt::SignOutSignal;
 pub use arrived::*;
 pub use attachments::*;
 pub use auto_reply::*;
+pub use availability::*;
 pub use calendar::*;
 pub use contacts::*;
 pub use drafts::*;

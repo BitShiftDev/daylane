@@ -29,6 +29,9 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
   Rechnungen und Belege
 - Ordner mit mehr als 2000 Mails laden ältere beim Scrollen nach
 - Termine als Teams-Besprechung anlegen oder nachträglich dazu machen
+- Zeiten der Teilnehmenden: Beim Einladen steht im Terminformular, wer dann Zeit
+  hat, mit dem Tag als Balken und Vorschlägen, wann es allen passt. Dafür ist
+  keine weitere Berechtigung nötig; mit privaten Microsoft-Konten geht es nicht
 - Feinere Serien: Abstand (etwa alle zwei Wochen), mehrere Wochentage und ein
   Ende nach einer festen Anzahl von Terminen
 
