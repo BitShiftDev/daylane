@@ -226,11 +226,11 @@ Vor dem Tag die Version in `package.json`, `src-tauri/Cargo.toml` und
 (englisch und deutsch) ergänzen; die CI bricht sonst ab. Die Bilder dort
 zeigen auf den Tag der neuen Version, also auch deren Adressen und Bildtexte
 anpassen. Die Version steht außerdem in `package-lock.json`,
-`src-tauri/Cargo.lock`, `README.md` und im „Stand“ von `datenschutz.md` und
-`sicherheitskonzept.md`.
+`src-tauri/Cargo.lock`, `README.md`, `betrieb.md` und im „Stand“ von
+`datenschutz.md` und `sicherheitskonzept.md`.
 
 ```bash
-git tag v0.2.0 && git push origin v0.2.0
+git tag v0.3.0 && git push origin v0.3.0
 ```
 
 `release.yml` prüft, dass der Tag zur Version in `package.json`,
@@ -246,7 +246,7 @@ laufen und legt einen Release-Entwurf an mit:
   für jedes Paket, prüfbar mit `gh attestation verify <Datei> --repo BitShiftDev/daylane`
 
 Der Entwurf wird erst nach Durchsicht von Hand veröffentlicht. Tags mit
-Bindestrich (`v0.2.0-beta.1`) werden Vorabversionen. Die Client-ID kommt aus
+Bindestrich (`v0.3.0-beta.1`) werden Vorabversionen. Die Client-ID kommt aus
 der Repository-Variable `DAYLANE_CLIENT_ID`; sie ist kein Geheimnis (siehe
 [sicherheitskonzept.md](sicherheitskonzept.md)).
 

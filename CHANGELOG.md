@@ -5,6 +5,15 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
+## [0.3.0] – 2026-12-23
+
+Mehrere Konten und geteilte Postfächer, einzeln oder zusammen in einem
+Posteingang, Teams-Besprechungen, Abwesenheitsnotiz und ein Senden, das sich
+zurücknehmen lässt.
+
+Beim ersten Start erweitert Daylane die lokale Datenbank. Danach lässt sie sich
+mit 0.2.0 nicht mehr öffnen. Die Anmeldung und alle Daten bleiben.
+
 ### Hinzugefügt
 
 - Mehrere Konten: In den Einstellungen unter „Konten“ kommen weitere dazu, privat
@@ -27,7 +36,8 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 - Verlangt eine Organisation die Freigabe durch einen Administrator, erklärt
   Daylane das und nennt den Link für die IT. Schreibt sie eine eigene
   App-Registrierung vor, trägt man deren Client-ID beim Anmelden ein
-- Signatur unter neuen Mails und Antworten, in den Einstellungen unter „Mail“
+- Signatur unter neuen Mails und Antworten, für jedes Konto eine eigene, in den
+  Einstellungen unter „Mail“
 - „Rückgängig“ nach dem Senden: Eine Mail wartet zehn Sekunden (einstellbar),
   bevor sie hinausgeht
 - „Später senden“ zu einem festen Zeitpunkt, solange Daylane dann läuft; sonst
@@ -66,7 +76,6 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
   mit „…“
 - Einstellungen in Gruppen statt einer langen Liste: Die Leiste öffnet je einen
   Abschnitt, darin steht Zusammengehöriges unter einer eigenen Überschrift
-- Jedes Konto hat seine eigene Signatur; die bisherige gehört dem ersten
 - Meldet sich beim erneuten Anmelden ein anderes Konto an, ersetzt es das alte
   nicht mehr: Daylane ändert nichts und fragt nach
 - Bringt eine neue Version eine andere eingebaute Client-ID mit, bleibt man
@@ -74,8 +83,6 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Behoben
 
-- Mit nur einem Konto stand die Auswahl zum Umschalten dauernd offen und
-  verdeckte Knöpfe oben im Fenster
 - Ein Klick in die leere Fläche unter dem Mailtext setzt die Schreibmarke auch
   in der Zeitspur
 - In den Einstellungen ließ sich über das Ende hinaus in eine leere Fläche
@@ -248,6 +255,7 @@ Offline-Kopie, Outbox, Suche, Benachrichtigungen und Einstellungen.
   `docs/funktionen.md`, Projektplan und Mockup nach `docs/planung/`
 - Alle GitHub Actions auf Commit-SHA gepinnt
 
-[Unveröffentlicht]: https://github.com/BitShiftDev/daylane/compare/v0.2.0...HEAD
+[Unveröffentlicht]: https://github.com/BitShiftDev/daylane/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/BitShiftDev/daylane/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/BitShiftDev/daylane/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/BitShiftDev/daylane/releases/tag/v0.1.0

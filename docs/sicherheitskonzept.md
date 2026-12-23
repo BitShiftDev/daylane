@@ -1,6 +1,6 @@
 # Sicherheitskonzept
 
-Stand: Version 0.2.0, Dezember 2026. Dieses Dokument beschreibt Schutzbedarf,
+Stand: Version 0.3.0, Dezember 2026. Dieses Dokument beschreibt Schutzbedarf,
 Bedrohungen, die umgesetzten Maßnahmen mit Verweis auf den Code, die
 verbleibenden Risiken und wie die Sicherheit laufend geprüft wird. Die
 Architektur steht in [architektur.md](architektur.md), der Datenschutz in
@@ -8,7 +8,7 @@ Architektur steht in [architektur.md](architektur.md), der Datenschutz in
 
 ## Geltungsbereich und Schutzbedarf
 
-Daylane ist ein lokaler Client für das Microsoft-365-Postfach eines
+Daylane ist ein lokaler Client für die Microsoft-365-Konten eines
 einzelnen Benutzers. Es betreibt keinen Server, speichert keine Daten bei
 Dritten und hat keine eigenen Benutzerkonten. Schützenswert sind:
 
