@@ -357,6 +357,40 @@ pub struct ZonedTime {
     pub time_zone: String,
 }
 
+/// Abwesenheitsnotiz: die automatische Antwort des Postfachs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoReply {
+    pub mode: AutoReplyMode,
+    /// Beginn und Ende (`YYYY-MM-DDTHH:MM:SSZ`), nur bei `Scheduled`.
+    pub start: Option<String>,
+    pub end: Option<String>,
+    /// HTML für Absender aus der eigenen Organisation.
+    pub internal_message: String,
+    /// HTML für alle anderen Absender.
+    pub external_message: String,
+    pub external_audience: AutoReplyAudience,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AutoReplyMode {
+    Off,
+    /// An, bis jemand sie ausschaltet.
+    Always,
+    /// An von `start` bis `end`; den Wechsel erledigt der Anbieter.
+    Scheduled,
+}
+
+/// Welche Absender außerhalb der Organisation eine Antwort bekommen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AutoReplyAudience {
+    None,
+    Contacts,
+    All,
+}
+
 /// Wiederholung eines neuen Termins, ausgehend von seinem Beginn: täglich,
 /// wöchentlich an festen Wochentagen, monatlich am selben Tag, jährlich am
 /// selben Datum.

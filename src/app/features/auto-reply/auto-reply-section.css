@@ -1,0 +1,179 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+/* Karten, Zeilen und Schalter wie in den Einstellungen. */
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.card > .row + .row {
+  border-top: 1px solid var(--line);
+}
+
+.padded {
+  padding: 1rem;
+}
+
+.padded > * + * {
+  margin-top: 0.6rem;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+  min-height: 3.4rem;
+  padding: 0.6rem 1rem;
+}
+
+.row.stacked {
+  flex-direction: column;
+  align-items: stretch;
+  padding-block: 0.8rem;
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.times {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+
+.times > div {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.times span {
+  min-width: 3.5rem;
+}
+
+h3,
+p {
+  margin: 0;
+}
+
+.fields > h3 {
+  margin-top: 0.9rem;
+  color: var(--muted);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.padded h3 {
+  font-size: 1rem;
+}
+
+p {
+  line-height: 1.45;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 0.92em;
+}
+
+select,
+.times input {
+  padding: 0.35rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+}
+
+select {
+  flex: none;
+  width: 16rem;
+}
+
+:is(select, input, .status):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+[role="switch"] {
+  position: relative;
+  flex: none;
+  width: 2.5rem;
+  height: 1.45rem;
+  margin: 0;
+  border: 1px solid var(--muted);
+  border-radius: 1rem;
+  appearance: none;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+[role="switch"]::before {
+  position: absolute;
+  top: 50%;
+  left: 0.2rem;
+  width: 0.95rem;
+  height: 0.95rem;
+  border-radius: 50%;
+  background: var(--muted);
+  content: "";
+  translate: 0 -50%;
+}
+
+[role="switch"]:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+[role="switch"]:checked::before {
+  left: calc(100% - 1.15rem);
+  background: var(--accent-fg);
+}
+
+app-mail-editor {
+  --editor-min-height: 7rem;
+  max-height: 20rem;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+  background: var(--error-bg);
+  color: var(--error-fg);
+}
+
+:host-context([data-layout="lane"]) :is(select, .times input, .buttons button, .error button) {
+  min-height: 2.75rem;
+  border-radius: 10px;
+}
+
+:host-context([data-layout="lane"]) :is(.buttons, .error) button {
+  font-weight: 600;
+}

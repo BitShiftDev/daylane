@@ -32,6 +32,11 @@ pub const SCOPES: &str =
 /// Zusätzliche Berechtigung für Vorschläge aus `/me/people`, nur mit Schalter.
 pub const PEOPLE_SCOPE: &str = "People.Read";
 
+/// Berechtigung für die Abwesenheitsnotiz. Die Anmeldung fragt sie nicht an,
+/// sondern erst, wer die Notiz einrichtet (`Session::allow_mailbox_settings`):
+/// Muss in einer Organisation die IT zustimmen, betrifft das nur die Notiz.
+pub const MAILBOX_SETTINGS_SCOPE: &str = "MailboxSettings.ReadWrite";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthConfig {
     pub client_id: String,
@@ -124,6 +129,11 @@ impl AuthConfig {
         } else {
             SCOPES.to_owned()
         }
+    }
+
+    /// Wie `scopes`, dazu die Einstellungen des Postfachs.
+    pub fn mailbox_scopes(&self) -> String {
+        format!("{} {MAILBOX_SETTINGS_SCOPE}", self.scopes())
     }
 
     pub fn authorize_endpoint(&self) -> Url {

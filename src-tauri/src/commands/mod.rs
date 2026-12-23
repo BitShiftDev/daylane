@@ -3,6 +3,7 @@
 //! Die Oberfläche bekommt nur fertige Daten und Fehlerarten, nie Tokens.
 //! Welche Kommandos sie aufrufen darf, regelt `capabilities/default.json`.
 
+use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -142,6 +143,8 @@ pub enum ErrorKind {
     NotConfigured,
     SignedOut,
     ReauthRequired,
+    /// Für diese Funktion fehlt noch eine Zustimmung bei Microsoft.
+    ConsentRequired,
     Cancelled,
     Denied,
     Network,
@@ -173,6 +176,7 @@ impl From<AuthError> for CommandError {
         let kind = match &e {
             AuthError::Config(_) => ErrorKind::NotConfigured,
             AuthError::ReauthRequired => ErrorKind::ReauthRequired,
+            AuthError::ConsentRequired => ErrorKind::ConsentRequired,
             AuthError::Denied { .. } => ErrorKind::Denied,
             AuthError::Network(_) | AuthError::TimedOut(_) => ErrorKind::Network,
             _ => ErrorKind::Other,
@@ -258,6 +262,53 @@ pub async fn auth_status(state: State<'_, AppState>) -> CommandResult<AuthStatus
     })
 }
 
+/// Öffnet eine Adresse im Systembrowser.
+fn browser(app: AppHandle) -> impl FnOnce(&str) -> Result<(), AuthError> {
+    move |url| {
+        app.opener()
+            .open_url(url, None::<&str>)
+            .map_err(|e| AuthError::Browser(e.to_string()))
+    }
+}
+
+impl AppState {
+    /// Führt eine Runde durch den Browser aus, die `cancel_sign_in` beenden
+    /// kann. Eine frühere, die noch wartet, endet damit.
+    async fn in_browser<T: Send + 'static>(
+        &self,
+        work: impl Future<Output = Result<T, AuthError>> + Send + 'static,
+    ) -> CommandResult<T> {
+        let task = tokio::spawn(work);
+        if let Some(previous) = self
+            .sign_in_task
+            .lock()
+            .expect("Sperre nicht vergiftet")
+            .replace(task.abort_handle())
+        {
+            previous.abort();
+        }
+        match task.await {
+            Ok(result) => Ok(result?),
+            Err(e) if e.is_cancelled() => Err(CommandError::new(
+                ErrorKind::Cancelled,
+                "Anmeldung abgebrochen",
+            )),
+            Err(e) => Err(CommandError::new(ErrorKind::Other, e.to_string())),
+        }
+    }
+
+    fn stop_browser_round(&self) {
+        if let Some(task) = self
+            .sign_in_task
+            .lock()
+            .expect("Sperre nicht vergiftet")
+            .take()
+        {
+            task.abort();
+        }
+    }
+}
+
 /// Öffnet die Anmeldeseite im Systembrowser und wartet auf die Rückkehr.
 /// Meldet sich ein anderes Konto an als bisher, werden die alten Daten gelöscht.
 #[tauri::command]
@@ -269,33 +320,11 @@ pub async fn sign_in(app: AppHandle, state: State<'_, AppState>) -> CommandResul
         .map_err(|e| CommandError::new(ErrorKind::Other, format!("Schlüsselbund: {e}")))?;
     let http = state.http.clone();
 
-    let task = tokio::spawn(async move {
-        let open = move |url: &str| {
-            app.opener()
-                .open_url(url, None::<&str>)
-                .map_err(|e| AuthError::Browser(e.to_string()))
-        };
-        auth::sign_in(&config, &http, store, open, auth::SIGN_IN_TIMEOUT).await
-    });
-    if let Some(previous) = state
-        .sign_in_task
-        .lock()
-        .expect("Sperre nicht vergiftet")
-        .replace(task.abort_handle())
-    {
-        previous.abort();
-    }
-
-    let (account, session) = match task.await {
-        Ok(result) => result?,
-        Err(e) if e.is_cancelled() => {
-            return Err(CommandError::new(
-                ErrorKind::Cancelled,
-                "Anmeldung abgebrochen",
-            ));
-        }
-        Err(e) => return Err(CommandError::new(ErrorKind::Other, e.to_string())),
-    };
+    let (account, session) = state
+        .in_browser(async move {
+            auth::sign_in(&config, &http, store, browser(app), auth::SIGN_IN_TIMEOUT).await
+        })
+        .await?;
 
     let mut current = state.session.write().await;
     if let Some(previous) = db::current_account(&state.db).await?
@@ -320,14 +349,7 @@ pub async fn sign_in(app: AppHandle, state: State<'_, AppState>) -> CommandResul
 
 #[tauri::command]
 pub fn cancel_sign_in(state: State<'_, AppState>) {
-    if let Some(task) = state
-        .sign_in_task
-        .lock()
-        .expect("Sperre nicht vergiftet")
-        .take()
-    {
-        task.abort();
-    }
+    state.stop_browser_round();
 }
 
 /// Entfernt das Token aus dem Schlüsselbund und alle Daten des Kontos aus der
@@ -335,6 +357,8 @@ pub fn cancel_sign_in(state: State<'_, AppState>) {
 #[tauri::command]
 pub async fn sign_out(state: State<'_, AppState>) -> CommandResult<()> {
     let _signing_out = state.sign_out_signal.raise();
+    // Sonst legte eine Zustimmung, die noch kommt, das Token wieder ab.
+    state.stop_browser_round();
     let _sync = state.sync_lock.lock().await;
     let _calendar = state.calendar_lock.lock().await;
     let _pending = state.pending_lock.lock().await;
@@ -389,6 +413,19 @@ impl MailSync {
 }
 
 impl AppState {
+    /// Wie `graph`, aber mit Tokens, die auch für die Einstellungen des
+    /// Postfachs gelten; ohne Zustimmung scheitert jeder Aufruf.
+    fn mailbox_settings(
+        &self,
+        session: &Arc<KeyringSession>,
+    ) -> GraphClient<auth::MailboxSettingsTokens<KeyringStore>> {
+        GraphClient::new(
+            session.http().clone(),
+            session.config().graph_base.clone(),
+            auth::MailboxSettingsTokens(session.clone()),
+        )
+    }
+
     fn graph(&self, session: &Arc<KeyringSession>) -> GraphClient<Arc<KeyringSession>> {
         GraphClient::new(
             session.http().clone(),
@@ -788,6 +825,7 @@ pub async fn message_detail(
 
 mod arrived;
 mod attachments;
+mod auto_reply;
 mod calendar;
 mod contacts;
 mod drafts;
@@ -813,6 +851,7 @@ use interrupt::SignOutSignal;
 
 pub use arrived::*;
 pub use attachments::*;
+pub use auto_reply::*;
 pub use calendar::*;
 pub use contacts::*;
 pub use drafts::*;

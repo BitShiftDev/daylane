@@ -6,6 +6,7 @@ import {
   afterNextRender,
   computed,
   inject,
+  linkedSignal,
   signal,
   viewChild,
 } from "@angular/core";
@@ -15,11 +16,13 @@ import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { StepFocus } from "../../shared/step-focus";
 import { SessionStore } from "../account/session-store";
+import { AutoReplySection } from "../auto-reply/auto-reply-section";
 import { describeReminder } from "../calendar/calendar-format";
 import { REMINDER_OPTIONS, reminderValue } from "../calendar/event-form-model";
 import { RuleBackup } from "../rules/rule-backup";
 import { RulesSection } from "../rules/rules-section";
 import { RulesStore } from "../rules/rules-store";
+import { WorkspaceStore } from "../workspace/workspace-store";
 import { LayoutChoice } from "./layout-choice";
 import { Layout, Settings, SettingsApi, StartArea, Theme } from "./settings-api";
 import { SettingsStore } from "./settings-store";
@@ -35,6 +38,7 @@ const SECTIONS = [
   { id: "settings-account", label: "Konto" },
   { id: "settings-general", label: "Allgemein" },
   { id: "settings-mail", label: "Mail" },
+  { id: "settings-absence", label: "Abwesenheit" },
   { id: "settings-rules", label: "Regeln" },
   { id: "settings-calendar", label: "Kalender" },
   { id: "settings-notifications", label: "Benachrichtigungen" },
@@ -97,13 +101,13 @@ function withCurrent<T>(options: Option<T>[], current: T, label: (value: T) => s
 }
 
 /**
- * Einstellungen: Konto, Allgemein, Mail, Regeln, Kalender, Benachrichtigungen
+ * Einstellungen: Konto, Allgemein, Mail, Abwesenheit, Regeln, Kalender, Benachrichtigungen
  * und Abruf im Hintergrund, je Abschnitt eine Ansicht. Jede Änderung wirkt sofort und wird gespeichert;
- * einen Knopf zum Speichern hat nur der Editor für Regeln.
+ * einen Knopf zum Speichern haben nur der Editor für Regeln und die Abwesenheitsnotiz.
  */
 @Component({
   selector: "app-settings-page",
-  imports: [Icon, LayoutChoice, RuleBackup, RulesSection, SignatureEditor, StepFocus],
+  imports: [AutoReplySection, Icon, LayoutChoice, RuleBackup, RulesSection, SignatureEditor, StepFocus],
   templateUrl: "./settings-page.html",
   styleUrl: "./settings-page.css",
 })
@@ -112,6 +116,7 @@ export class SettingsPage {
   protected readonly session = inject(SessionStore);
   protected readonly rules = inject(RulesStore);
   private readonly api = inject(SettingsApi);
+  private readonly workspace = inject(WorkspaceStore);
   private readonly document = inject(DOCUMENT);
   private readonly injector = inject(Injector);
 
@@ -158,13 +163,21 @@ export class SettingsPage {
   private readonly content = viewChild.required<ElementRef<HTMLElement>>("content");
 
   /** Abschnitt, der gerade offen ist. Die anderen bleiben ausgeblendet bestehen, samt einer halb fertigen Regel. */
-  protected readonly current = signal<SectionId>("settings-account");
+  protected readonly current = linkedSignal<SectionId>(() => {
+    const section = this.workspace.settingsRequest()?.section;
+    return SECTIONS.find((s) => s.id === section)?.id ?? SECTIONS[0].id;
+  });
 
   constructor() {
     // Der Bereich davor ist mit dem Fokus verschwunden.
     rescueFocus(
-      () => null,
-      () => this.title()?.nativeElement.focus(),
+      () => this.workspace.settingsRequest(),
+      () => {
+        const requested = this.workspace.settingsRequest()
+          ? this.document.getElementById(`${this.current()}-title`)
+          : null;
+        (requested ?? this.title()?.nativeElement)?.focus();
+      },
       () => true,
     );
   }

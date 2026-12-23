@@ -63,7 +63,7 @@ Alle Daten bleiben auf dem Rechner des Benutzers, im Profil des Benutzers:
 | Access-Token | nur im Arbeitsspeicher | endet mit dem Prozess |
 | Gespeicherte Anhänge, als PDF gesicherte Mails und gesicherte Mail-Regeln | Download-Ordner | wie andere Dateien des Benutzers, nicht von Daylane verschlüsselt |
 | PDF einer Mail, während es entsteht | `~/.local/share/io.github.BitShiftDev.daylane/pdf` | Ordnerrechte `0700`; unverschlüsselt, danach sofort gelöscht |
-| Einstellungen | `~/.config/io.github.BitShiftDev.daylane/settings.json` | Benutzerrechte, nicht verschlüsselt; enthält die Signatur, aber keine Inhalte aus dem Postfach |
+| Einstellungen | `~/.config/io.github.BitShiftDev.daylane/settings.json` | Benutzerrechte, nicht verschlüsselt; enthält die Signatur und, wenn die Abwesenheitsnotiz eingerichtet ist, die Konto-ID, aber keine Inhalte aus dem Postfach |
 
 Umfang der lokalen Kopie: Ordner und Mail-Metadaten der abgeglichenen Ordner,
 Texte der 50 neuesten Mails im Posteingang und der 20 neuesten gesendeten

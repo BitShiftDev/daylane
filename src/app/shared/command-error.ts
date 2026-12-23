@@ -3,6 +3,8 @@ export type ErrorKind =
   | "notConfigured"
   | "signedOut"
   | "reauthRequired"
+  /** Für diese Funktion fehlt noch eine Zustimmung bei Microsoft. */
+  | "consentRequired"
   | "cancelled"
   | "denied"
   | "network"

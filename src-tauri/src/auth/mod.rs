@@ -45,6 +45,11 @@ pub enum AuthError {
     TimedOut(u64),
     #[error("Anmeldung abgelaufen, bitte neu anmelden")]
     ReauthRequired,
+    /// Die Anmeldung gilt, aber einer Berechtigung hat noch niemand zugestimmt.
+    #[error("Dafür fehlt noch deine Zustimmung bei Microsoft")]
+    ConsentRequired,
+    #[error("Im Browser war ein anderes Konto angemeldet, bitte mit {0} zustimmen")]
+    OtherAccount(String),
     #[error("Netzwerkfehler: {0}")]
     Network(String),
     #[error("Unerwartete Antwort: {0}")]
@@ -85,6 +90,8 @@ pub struct Session<S: SecretStore> {
 #[derive(Default)]
 struct Cache {
     access: Option<(String, Instant)>,
+    /// Token, das auch für die Einstellungen des Postfachs gilt.
+    mailbox: Option<(String, Instant)>,
     /// Erst beim ersten Bedarf aus dem Schlüsselbund geladen.
     refresh: Option<String>,
 }
@@ -118,6 +125,68 @@ impl<S: SecretStore> Session<S> {
         &self.http
     }
 
+    /// Holt im Browser die Zustimmung zu `MAILBOX_SETTINGS_SCOPE` ein, für das
+    /// Konto dieser Sitzung mit der Adresse `email`. Lehnt jemand ab, bleibt
+    /// die Anmeldung, wie sie ist.
+    pub async fn allow_mailbox_settings(
+        &self,
+        email: &str,
+        open_browser: impl FnOnce(&str) -> Result<(), AuthError>,
+        timeout: Duration,
+    ) -> Result<(), AuthError> {
+        let granted = authorize(
+            &self.config,
+            &self.http,
+            &self.config.mailbox_scopes(),
+            // Das Konto steht fest; die Kontoauswahl wäre nur ein Schritt mehr.
+            ("login_hint", email),
+            open_browser,
+            timeout,
+        )
+        .await?;
+        if granted.account.id != self.account_id {
+            return Err(AuthError::OtherAccount(email.to_owned()));
+        }
+        let mut cache = self.cache.lock().await;
+        self.save_refresh_token(&granted.refresh_token).await?;
+        cache.refresh = Some(granted.refresh_token);
+        cache.mailbox = Some(granted.access);
+        Ok(())
+    }
+
+    /// Holt mit dem Refresh-Token ein Access-Token für `scopes` und legt ein
+    /// neues Refresh-Token gleich ab.
+    async fn renew(&self, cache: &mut Cache, scopes: &str) -> Result<(String, Instant), AuthError> {
+        let refresh_token = match cache.refresh.clone() {
+            Some(token) => token,
+            None => {
+                let store = self.store.clone();
+                let id = self.account_id.clone();
+                blocking(move || store.load(&id))
+                    .await?
+                    .ok_or(AuthError::ReauthRequired)?
+            }
+        };
+
+        let tokens = token::refresh(&self.http, &self.config, &refresh_token, scopes).await?;
+        let refresh_token = match tokens.refresh_token {
+            Some(rotated) if rotated != refresh_token => {
+                self.save_refresh_token(&rotated).await?;
+                rotated
+            }
+            _ => refresh_token,
+        };
+        cache.refresh = Some(refresh_token);
+        Ok((tokens.access_token, tokens.expires_at))
+    }
+
+    async fn save_refresh_token(&self, token: &str) -> Result<(), AuthError> {
+        let store = self.store.clone();
+        let id = self.account_id.clone();
+        let token = token.to_owned();
+        blocking(move || store.save(&id, &token)).await
+    }
+
     /// Entfernt das Refresh-Token aus dem Schlüsselbund.
     pub async fn forget(&self) -> Result<(), AuthError> {
         *self.cache.lock().await = Cache::default();
@@ -137,37 +206,53 @@ impl<S: SecretStore> AccessTokens for Session<S> {
             return Ok(token.clone());
         }
 
-        let refresh_token = match cache.refresh.clone() {
-            Some(token) => token,
-            None => {
-                let store = self.store.clone();
-                let id = self.account_id.clone();
-                blocking(move || store.load(&id))
-                    .await?
-                    .ok_or(AuthError::ReauthRequired)?
-            }
-        };
-
-        let tokens = token::refresh(&self.http, &self.config, &refresh_token).await?;
-        let refresh_token = match tokens.refresh_token {
-            Some(rotated) if rotated != refresh_token => {
-                let store = self.store.clone();
-                let id = self.account_id.clone();
-                let saved = rotated.clone();
-                blocking(move || store.save(&id, &saved)).await?;
-                rotated
-            }
-            _ => refresh_token,
-        };
-        cache.refresh = Some(refresh_token);
-        cache.access = Some((tokens.access_token.clone(), tokens.expires_at));
-        Ok(tokens.access_token)
+        let access = self.renew(&mut cache, &self.config.scopes()).await?;
+        cache.access = Some(access.clone());
+        Ok(access.0)
     }
 
     async fn invalidate(&self, token: &str) {
         let mut cache = self.cache.lock().await;
         if cache.access.as_ref().is_some_and(|(t, _)| t == token) {
             cache.access = None;
+        }
+    }
+}
+
+/// Tokens einer Sitzung, die auch für die Einstellungen des Postfachs gelten.
+/// Getrennt von den übrigen, damit eine fehlende Zustimmung den Abgleich nicht
+/// anhält: Dann meldet nur diese Quelle `ConsentRequired`.
+pub struct MailboxSettingsTokens<S: SecretStore>(pub Arc<Session<S>>);
+
+impl<S: SecretStore> AccessTokens for MailboxSettingsTokens<S> {
+    async fn access_token(&self) -> Result<String, AuthError> {
+        // Zuerst das gewöhnliche Token: Ist die Anmeldung selbst abgelaufen,
+        // zeigt sich das hier, und der Fehler danach heißt „nicht zugestimmt“.
+        self.0.access_token().await?;
+
+        let mut cache = self.0.cache.lock().await;
+        if let Some((token, expires_at)) = &cache.mailbox
+            && Instant::now() < *expires_at
+        {
+            return Ok(token.clone());
+        }
+        let scopes = self.0.config.mailbox_scopes();
+        let access = self
+            .0
+            .renew(&mut cache, &scopes)
+            .await
+            .map_err(|e| match e {
+                AuthError::ReauthRequired => AuthError::ConsentRequired,
+                other => other,
+            })?;
+        cache.mailbox = Some(access.clone());
+        Ok(access.0)
+    }
+
+    async fn invalidate(&self, token: &str) {
+        let mut cache = self.0.cache.lock().await;
+        if cache.mailbox.as_ref().is_some_and(|(t, _)| t == token) {
+            cache.mailbox = None;
         }
     }
 }
@@ -180,16 +265,60 @@ pub async fn sign_in<S: SecretStore>(
     open_browser: impl FnOnce(&str) -> Result<(), AuthError>,
     timeout: Duration,
 ) -> Result<(Account, Session<S>), AuthError> {
+    let Granted {
+        account,
+        access,
+        refresh_token,
+    } = authorize(
+        config,
+        http,
+        &config.scopes(),
+        ("prompt", "select_account"),
+        open_browser,
+        timeout,
+    )
+    .await?;
+
+    let session = Session::restore(config.clone(), http.clone(), store, account.id.clone());
+    session.save_refresh_token(&refresh_token).await?;
+    *session.cache.lock().await = Cache {
+        access: Some(access),
+        mailbox: None,
+        refresh: Some(refresh_token),
+    };
+    Ok((account, session))
+}
+
+/// Was eine Runde durch den Browser ergibt; gespeichert ist davon noch nichts.
+struct Granted {
+    account: Account,
+    access: (String, Instant),
+    refresh_token: String,
+}
+
+/// Authorization Code Flow mit PKCE für `scopes`. `hint` ist eine weitere
+/// Angabe für die Anmeldeseite, etwa welches Konto gemeint ist.
+async fn authorize(
+    config: &AuthConfig,
+    http: &reqwest::Client,
+    scopes: &str,
+    hint: (&str, &str),
+    open_browser: impl FnOnce(&str) -> Result<(), AuthError>,
+    timeout: Duration,
+) -> Result<Granted, AuthError> {
     let loopback = Loopback::bind().await?;
     let redirect_uri = loopback.redirect_uri();
     let pkce = Pkce::generate();
     let state = random_token();
 
-    open_browser(authorize_url(config, &redirect_uri, &pkce.challenge, &state).as_str())?;
+    let mut url = authorize_url(config, &redirect_uri, &pkce.challenge, &state, scopes);
+    url.query_pairs_mut().append_pair(hint.0, hint.1);
+    open_browser(url.as_str())?;
     let code = loopback.wait(&state, timeout).await?;
 
-    let tokens = token::exchange_code(http, config, &code, &pkce.verifier, &redirect_uri).await?;
-    let refresh_token = tokens.refresh_token.clone().ok_or_else(|| {
+    let tokens =
+        token::exchange_code(http, config, &code, &pkce.verifier, &redirect_uri, scopes).await?;
+    let refresh_token = tokens.refresh_token.ok_or_else(|| {
         AuthError::InvalidResponse("kein Refresh-Token erhalten (fehlt offline_access?)".into())
     })?;
     let account = graph::http::me(http, &config.graph_base, &tokens.access_token)
@@ -198,37 +327,30 @@ pub async fn sign_in<S: SecretStore>(
             graph::ProviderError::Auth(auth) => auth,
             other => AuthError::InvalidResponse(format!("Profil nicht abrufbar: {other}")),
         })?;
-
-    let saved_store = store.clone();
-    let id = account.id.clone();
-    let saved = refresh_token.clone();
-    blocking(move || saved_store.save(&id, &saved)).await?;
-
-    let session = Session {
-        config: config.clone(),
-        http: http.clone(),
-        store,
-        account_id: account.id.clone(),
-        cache: tokio::sync::Mutex::new(Cache {
-            access: Some((tokens.access_token, tokens.expires_at)),
-            refresh: Some(refresh_token),
-        }),
-    };
-    Ok((account, session))
+    Ok(Granted {
+        account,
+        access: (tokens.access_token, tokens.expires_at),
+        refresh_token,
+    })
 }
 
-fn authorize_url(config: &AuthConfig, redirect_uri: &str, challenge: &str, state: &str) -> Url {
+fn authorize_url(
+    config: &AuthConfig,
+    redirect_uri: &str,
+    challenge: &str,
+    state: &str,
+    scopes: &str,
+) -> Url {
     let mut url = config.authorize_endpoint();
     url.query_pairs_mut()
         .append_pair("client_id", &config.client_id)
         .append_pair("response_type", "code")
         .append_pair("response_mode", "query")
         .append_pair("redirect_uri", redirect_uri)
-        .append_pair("scope", &config.scopes())
+        .append_pair("scope", scopes)
         .append_pair("state", state)
         .append_pair("code_challenge", challenge)
-        .append_pair("code_challenge_method", "S256")
-        .append_pair("prompt", "select_account");
+        .append_pair("code_challenge_method", "S256");
     url
 }
 

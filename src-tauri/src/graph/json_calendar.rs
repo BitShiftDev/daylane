@@ -71,7 +71,7 @@ struct GraphEvent {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct GraphDateTime {
+pub(super) struct GraphDateTime {
     date_time: String,
     time_zone: Option<String>,
 }
@@ -190,7 +190,7 @@ fn event(e: GraphEvent, calendar_id: &str) -> Result<Event, ProviderError> {
 /// `{"dateTime": "2026-12-09T13:00:00.0000000", "timeZone": "UTC"}` →
 /// `2026-12-09T13:00:00Z`. Eine andere Zeitzone heißt, der Server hat die
 /// angefragte nicht beachtet; umrechnen kann der Client sie nicht sicher.
-fn utc_time(value: GraphDateTime) -> Result<String, ProviderError> {
+pub(super) fn utc_time(value: GraphDateTime) -> Result<String, ProviderError> {
     let zone = value.time_zone.as_deref().unwrap_or("UTC");
     if !matches!(zone, "UTC" | "Etc/UTC" | "tzone://Microsoft/Utc") {
         return Err(ProviderError::InvalidResponse(format!(

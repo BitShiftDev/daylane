@@ -101,6 +101,8 @@ Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
   „Texte laden und prüfen“ etwas zu tun hat. Eine schon sortierte liegt in „Projekte“.
 - Verschiebt man „Rechnung Dezember“ nach „Projekte“, schlägt die Demo eine
   Regel vor; zwei frühere Rechnungen gelten schon als dorthin verschoben.
+- Unter Einstellungen → Abwesenheit „stimmt“ die Demo nach zwei Sekunden selbst zu;
+  nach einem Neuladen fehlt die Zustimmung wieder und die Notiz ist aus.
 - Eingeplante Mails gelten in der Demo bis zum Neuladen. Viele Zettel neben
   vielen Terminen zeigt `?demo=voller-tag`.
 

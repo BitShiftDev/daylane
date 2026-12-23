@@ -125,7 +125,9 @@ async fn sign_in_completes_pkce_flow_and_stores_refresh_token() {
     assert_eq!(seen.get("client_id"), CLIENT_ID);
     assert_eq!(seen.get("response_type"), "code");
     assert_eq!(seen.get("code_challenge_method"), "S256");
-    assert!(seen.get("scope").contains("offline_access"));
+    // Die Abwesenheitsnotiz braucht mehr; bei der Anmeldung fragt das niemand an.
+    assert_eq!(seen.get("scope"), config::SCOPES);
+    assert_eq!(seen.get("prompt"), "select_account");
     assert!(seen.get("redirect_uri").starts_with("http://localhost:"));
 
     // Token-Anfrage: Verifier passt zur Challenge, Redirect stimmt überein.
@@ -309,4 +311,132 @@ async fn other_token_errors_keep_their_description() {
         }
         other => panic!("erwartet Denied, war {:?}", other.map(|_| ())),
     }
+}
+
+async fn mount_account(server: &MockServer, id: &str) {
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": id,
+            "displayName": null,
+            "mail": "alex.neumann@example.org",
+            "userPrincipalName": "alex.neumann@example.org",
+        })))
+        .mount(server)
+        .await;
+}
+
+fn mailbox_scope_requested() -> impl wiremock::Match {
+    body_string_contains(config::MAILBOX_SETTINGS_SCOPE)
+}
+
+#[tokio::test]
+async fn missing_consent_leaves_the_session_usable() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(TOKEN_PATH))
+        .and(mailbox_scope_requested())
+        .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({
+            "error": "invalid_grant",
+            "error_description": "AADSTS65001: The user or administrator has not consented.",
+        })))
+        .with_priority(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(TOKEN_PATH))
+        .respond_with(ResponseTemplate::new(200).set_body_json(token_json("at-1", "rt-2")))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let (session, store) = restored(&server, Some("rt-1"));
+    let session = Arc::new(session);
+    let result = MailboxSettingsTokens(session.clone()).access_token().await;
+    assert!(matches!(result, Err(AuthError::ConsentRequired)));
+    assert_eq!(session.access_token().await.unwrap(), "at-1");
+    assert_eq!(store.load("user-1").unwrap().as_deref(), Some("rt-2"));
+}
+
+#[tokio::test]
+async fn expired_session_is_not_mistaken_for_missing_consent() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(TOKEN_PATH))
+        .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({
+            "error": "invalid_grant",
+        })))
+        .mount(&server)
+        .await;
+    let (session, _) = restored(&server, Some("rt-1"));
+    let result = MailboxSettingsTokens(Arc::new(session))
+        .access_token()
+        .await;
+    assert!(matches!(result, Err(AuthError::ReauthRequired)));
+}
+
+#[tokio::test]
+async fn consent_adds_the_scope_for_the_same_account() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(TOKEN_PATH))
+        .and(body_string_contains("grant_type=authorization_code"))
+        .and(mailbox_scope_requested())
+        .respond_with(ResponseTemplate::new(200).set_body_json(token_json("at-mbx", "rt-2")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(TOKEN_PATH))
+        .and(body_string_contains("grant_type=refresh_token"))
+        .and(body_string_contains("refresh_token=rt-2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(token_json("at-1", "rt-2")))
+        .mount(&server)
+        .await;
+    mount_account(&server, "user-1").await;
+
+    let (session, store) = restored(&server, Some("rt-1"));
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    session
+        .allow_mailbox_settings(
+            "alex.neumann@example.org",
+            browser("code=c", seen.clone()),
+            Duration::from_secs(10),
+        )
+        .await
+        .unwrap();
+
+    let seen = std::mem::take(&mut *seen.lock().unwrap());
+    assert_eq!(seen.get("login_hint"), "alex.neumann@example.org");
+    assert_eq!(
+        seen.get("scope"),
+        format!("{} {}", config::SCOPES, config::MAILBOX_SETTINGS_SCOPE)
+    );
+    assert_eq!(store.load("user-1").unwrap().as_deref(), Some("rt-2"));
+    let tokens = MailboxSettingsTokens(Arc::new(session));
+    assert_eq!(tokens.access_token().await.unwrap(), "at-mbx");
+}
+
+#[tokio::test]
+async fn consent_of_another_account_changes_nothing() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(TOKEN_PATH))
+        .respond_with(ResponseTemplate::new(200).set_body_json(token_json("at-x", "rt-x")))
+        .mount(&server)
+        .await;
+    mount_account(&server, "user-2").await;
+
+    let (session, store) = restored(&server, Some("rt-1"));
+    let result = session
+        .allow_mailbox_settings(
+            "alex.neumann@example.org",
+            browser("code=c", Arc::default()),
+            Duration::from_secs(10),
+        )
+        .await;
+    assert!(matches!(result, Err(AuthError::OtherAccount(_))));
+    assert_eq!(store.load("user-1").unwrap().as_deref(), Some("rt-1"));
+    assert_eq!(store.load("user-2").unwrap(), None);
 }

@@ -2,6 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 
 import type { AuthStatus } from "../features/account/account-api";
+import type { AutoReply } from "../features/auto-reply/auto-reply-api";
 import type { ContactInput } from "../features/contacts/contacts-api";
 import type { ArrivedState } from "../features/lane/arrived-api";
 import type { PersonHistory } from "../features/lane/people-api";
@@ -43,6 +44,7 @@ import {
   DEMO_MESSAGES,
   DEMO_REMOTE_DRAFTS,
 } from "./demo-data";
+import { DemoAutoReply } from "./demo-auto-reply";
 import { DEMO_CALENDARS } from "./demo-calendar";
 import { DemoCalendarBackend } from "./demo-calendar-backend";
 import { DemoContacts } from "./demo-contacts";
@@ -104,6 +106,7 @@ export class DemoBackend {
   private readonly rules: DemoRules;
   private readonly habits = new DemoRuleHabits();
   private readonly settings: DemoSettings;
+  private readonly autoReply: DemoAutoReply;
 
   private constructor(variant: string | null) {
     this.setAside = variant === "alte-datenbank";
@@ -125,6 +128,7 @@ export class DemoBackend {
       categorize: (id, add, remove) => this.actions.categorize(id, add, remove),
     });
     this.settings = new DemoSettings(this.configured);
+    this.autoReply = new DemoAutoReply(this.offline);
   }
 
   static install(variant: string | null): DemoBackend {
@@ -143,7 +147,14 @@ export class DemoBackend {
         this.signedIn = true;
         return DEMO_ACCOUNT;
       case "cancel_sign_in":
+        this.autoReply.cancel();
         return null;
+      case "auto_reply":
+        return this.autoReply.load();
+      case "save_auto_reply":
+        return this.autoReply.save(args["reply"] as AutoReply);
+      case "allow_auto_reply":
+        return this.autoReply.allow();
       case "sign_out":
         this.signedIn = false;
         return null;

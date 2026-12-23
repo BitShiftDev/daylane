@@ -56,6 +56,8 @@ export class MockCommands {
     this.returns("message_attachments", []);
     this.returns("message_inline_images", []);
     this.returns("draft_inline_images", []);
+    // Die Einstellungen fragen danach, sobald der Abschnitt aufgeht.
+    this.fails("auto_reply", { kind: "consentRequired", message: "Zustimmung fehlt" });
     this.handles("update_settings", (args) => args["settings"]);
   }
 

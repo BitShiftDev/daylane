@@ -1,0 +1,177 @@
+@if (store.error(); as error) {
+  <div class="error" role="alert">
+    <p>{{ describe(error) }}</p>
+    @if (error.kind === "reauthRequired") {
+      <button type="button" (click)="session.signIn()">Erneut anmelden</button>
+    } @else if (!store.form() && !store.consentMissing()) {
+      <button type="button" (click)="store.load()">Erneut versuchen</button>
+    }
+  </div>
+}
+
+@if (store.consentMissing()) {
+  <div class="card padded" role="group" aria-labelledby="absence-consent-title">
+    <h3 id="absence-consent-title">Einmal bei Microsoft zustimmen</h3>
+    <p>
+      Die Notiz gehört zu den Einstellungen deines Postfachs. Damit Daylane sie lesen und ändern
+      darf, fragt Microsoft dich im Browser einmal nach der Zustimmung.
+    </p>
+    <p class="hint">
+      In Firmen und Schulen muss das manchmal die IT freigeben. Alles andere in Daylane läuft auch
+      ohne diese Zustimmung weiter.
+    </p>
+    <div class="buttons">
+      @if (store.busy() === "allowing") {
+        <p role="status">Warte auf deine Zustimmung im Browser …</p>
+        <button type="button" (click)="store.cancelAllow()">Abbrechen</button>
+      } @else {
+        <button type="button" class="primary" (click)="store.allow()">Im Browser zustimmen</button>
+      }
+    </div>
+  </div>
+} @else if (store.form(); as form) {
+  <p #status class="status" role="status" tabindex="-1">{{ statusText() }}</p>
+  <div class="fields" [inert]="store.busy() === 'saving'">
+    <div class="card">
+      <div class="row">
+        <div class="text">
+          <label for="absence-on">Automatisch antworten</label>
+          <p class="hint" id="absence-on-hint">
+            Microsoft verschickt die Antworten, auch wenn Daylane nicht läuft.
+          </p>
+        </div>
+        <input
+          id="absence-on"
+          type="checkbox"
+          role="switch"
+          aria-describedby="absence-on-hint"
+          #on
+          [checked]="form.on"
+          (change)="store.edit({ on: on.checked })"
+        />
+      </div>
+      @if (form.on) {
+        <div class="row">
+          <div class="text">
+            <label for="absence-scheduled">Nur in einem Zeitraum</label>
+          </div>
+          <input
+            id="absence-scheduled"
+            type="checkbox"
+            role="switch"
+            #scheduled
+            [checked]="form.scheduled"
+            (change)="store.edit({ scheduled: scheduled.checked })"
+          />
+        </div>
+        @if (form.scheduled) {
+          <div class="row times">
+            <div role="group" aria-labelledby="absence-start">
+              <span id="absence-start">Beginn</span>
+              <input
+                #startDate
+                type="date"
+                aria-label="Tag"
+                [value]="form.startDate"
+                (change)="store.edit({ startDate: startDate.value })"
+              />
+              <input
+                #startTime
+                type="time"
+                aria-label="Uhrzeit"
+                [value]="form.startTime"
+                (change)="store.edit({ startTime: startTime.value })"
+              />
+            </div>
+            <div role="group" aria-labelledby="absence-end">
+              <span id="absence-end">Ende</span>
+              <input
+                #endDate
+                type="date"
+                aria-label="Tag"
+                [value]="form.endDate"
+                (change)="store.edit({ endDate: endDate.value })"
+              />
+              <input
+                #endTime
+                type="time"
+                aria-label="Uhrzeit"
+                [value]="form.endTime"
+                (change)="store.edit({ endTime: endTime.value })"
+              />
+            </div>
+          </div>
+        }
+      }
+    </div>
+
+    @if (form.on) {
+      <h3>Antwort</h3>
+      <div class="card">
+        <div class="row stacked">
+          @for (text of [{ version: store.version() }]; track text.version) {
+            <app-mail-editor
+              label="Text der Antwort"
+              [value]="form.message"
+              (valueChange)="store.edit({ message: $event })"
+            />
+          }
+        </div>
+        <div class="row">
+          <div class="text">
+            <label for="absence-audience">Wer außerhalb deiner Organisation eine Antwort bekommt</label>
+          </div>
+          <select id="absence-audience" #audience (change)="setAudience(audience.value)">
+            @for (option of audiences; track option.value) {
+              <option [value]="option.value" [selected]="option.value === form.audience">
+                {{ option.label }}
+              </option>
+            }
+          </select>
+        </div>
+        @if (form.audience !== "none") {
+          <div class="row">
+            <div class="text">
+              <label for="absence-own-external">Anderer Text für Absender von außerhalb</label>
+            </div>
+            <input
+              id="absence-own-external"
+              type="checkbox"
+              role="switch"
+              #ownExternal
+              [checked]="form.ownExternal"
+              (change)="store.edit({ ownExternal: ownExternal.checked })"
+            />
+          </div>
+          @if (form.ownExternal) {
+            <div class="row stacked">
+              @for (text of [{ version: store.version() }]; track text.version) {
+                <app-mail-editor
+                  label="Text für Absender von außerhalb"
+                  [value]="form.externalMessage"
+                  (valueChange)="store.edit({ externalMessage: $event })"
+                />
+              }
+            </div>
+          }
+        }
+      </div>
+    }
+  </div>
+
+  @if (problem(); as problem) {
+    <p class="error" role="alert">{{ problem }}</p>
+  }
+  @if (store.unsaved()) {
+    <div class="buttons">
+      <button type="button" class="primary" [disabled]="store.busy() === 'saving'" (click)="save()">
+        {{ store.busy() === "saving" ? "Wird gespeichert …" : "Speichern" }}
+      </button>
+      <button type="button" class="quiet" [disabled]="store.busy() === 'saving'" (click)="discard()">
+        Verwerfen
+      </button>
+    </div>
+  }
+} @else if (!store.error()) {
+  <p class="hint" role="status">Wird geladen …</p>
+}
