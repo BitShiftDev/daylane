@@ -216,9 +216,61 @@ describe("Entwürfe", () => {
     screen.getByRole("button", { name: "Verwerfen" }).click();
     await fixture.whenStable();
 
+    // Solange „Rückgängig“ dasteht, bleibt der Entwurf im Kern; die Liste lässt ihn weg.
+    await screen.findByText("„Angebot“ verworfen");
+    expect(commands.count("discard_outbox_item")).toBe(0);
+    await waitFor(() => expect(screen.queryByText("An: Anna Berger")).toBeNull());
+
+    screen.getByRole("button", { name: "Meldung schließen" }).click();
+    await fixture.whenStable();
+
     expect(commands.calls.find((c) => c.cmd === "discard_outbox_item")?.args).toEqual({
       id: "d-1",
     });
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("holt eine verworfene Mail samt Ungespeichertem zurück", async () => {
+    commands.returns("save_draft", "d-9");
+    const { fixture } = await renderShell();
+    screen.getByRole("button", { name: "Neue Mail" }).click();
+    await fixture.whenStable();
+    type(field("Betreff"), "Angebot für Halle 3");
+    await fixture.whenStable();
+    screen.getByRole("button", { name: "Verwerfen" }).click();
+    await fixture.whenStable();
+    expect(screen.queryByRole("textbox", { name: "Betreff" })).toBeNull();
+
+    screen.getByRole("button", { name: "Rückgängig" }).click();
+    await fixture.whenStable();
+
+    expect(field("Betreff").value).toBe("Angebot für Halle 3");
+    expect(screen.queryByText("„Angebot für Halle 3“ verworfen")).toBeNull();
+    // Das neue Formular speichert, was vorher noch nicht gespeichert war.
+    await waitFor(() => expect(commands.count("save_draft")).toBe(1), {
+      timeout: AUTOSAVE_DELAY_MS + 1000,
+    });
+    expect(commands.count("discard_outbox_item")).toBe(0);
+  });
+
+  it("verwirft ein leeres Formular ohne Meldung", async () => {
+    const { fixture } = await renderShell();
+    screen.getByRole("button", { name: "Neue Mail" }).click();
+    await fixture.whenStable();
+    screen.getByRole("button", { name: "Verwerfen" }).click();
+    await fixture.whenStable();
+
+    expect(screen.queryByRole("button", { name: "Rückgängig" })).toBeNull();
+  });
+
+  it("löscht nach einem Neustart, was beim Beenden noch verworfen war", async () => {
+    localStorage.setItem("daylane.discardedDraft", "d-7");
+    commands.returns("discard_outbox_item", null);
+    await renderShell();
+
+    await waitFor(() => expect(commands.count("discard_outbox_item")).toBe(1));
+    expect(commands.calls.find((c) => c.cmd === "discard_outbox_item")?.args).toEqual({ id: "d-7" });
+    expect(localStorage.getItem("daylane.discardedDraft")).toBeNull();
   });
 
   it("zeigt lokale Entwürfe im Entwurfsordner und öffnet sie zum Weiterschreiben", async () => {

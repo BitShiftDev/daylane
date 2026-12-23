@@ -131,6 +131,8 @@ export class ComposeForm {
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   /** Speichern nacheinander, damit das erste Speichern nur einen Entwurf anlegt. */
   private saving: Promise<void> = Promise.resolve();
+  /** Laufendes Anhängen; „Verwerfen“ wartet darauf, damit „Rückgängig“ alle Anhänge kennt. */
+  private attachRun: Promise<unknown> = Promise.resolve();
   private dirty = false;
   /** Gesendet, verworfen oder geschlossen: nichts mehr speichern. */
   private finished = false;
@@ -195,7 +197,9 @@ export class ComposeForm {
       this.model();
       if (initial) {
         initial = false;
-        return;
+        if (!untracked(this.draft).unsaved) {
+          return;
+        }
       }
       untracked(() => this.changed());
     });
@@ -236,19 +240,19 @@ export class ComposeForm {
     this.closed.emit();
   }
 
-  /** Verwirft die Mail samt gespeichertem Entwurf. */
+  /** Verwirft die Mail samt gespeichertem Entwurf; `ComposeStore` bietet „Rückgängig“ an. */
   protected async discard(): Promise<void> {
     clearTimeout(this.saveTimer);
     this.finished = true;
+    await this.attachRun;
     await this.saving;
-    const id = this.outboxId();
-    if (id) {
-      try {
-        await this.api.discardOutboxItem(id);
-      } catch {
-        // Offline bleibt höchstens der Entwurf beim Anbieter zurück.
-      }
-      this.compose.notifyDraftsChanged();
+    if (this.outboxId() !== null || !this.isEmpty()) {
+      this.compose.discard({
+        ...this.draft(),
+        ...this.model(),
+        outboxId: this.outboxId(),
+        attachments: this.attachments(),
+      });
     }
     this.closed.emit();
   }
@@ -286,7 +290,13 @@ export class ComposeForm {
   }
 
   /** Hängt Dateien an; der Entwurf wird dafür gespeichert, falls nötig. */
-  async attach(files: File[]): Promise<void> {
+  attach(files: File[]): Promise<void> {
+    const run = this.attachAll(files);
+    this.attachRun = Promise.all([this.attachRun, run]);
+    return run;
+  }
+
+  private async attachAll(files: File[]): Promise<void> {
     this.attachmentError.set(null);
     const tooLarge = files.filter((f) => f.size > MAX_ATTACHMENT_SIZE);
     if (tooLarge.length > 0) {

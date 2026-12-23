@@ -23,8 +23,8 @@ import {
   SyncSummary,
 } from "./mail-api";
 
-/** So viele Zeilen lädt die Liste eines Ordners aus der Datenbank. */
-export const FOLDER_MESSAGE_LIMIT = 2000;
+/** So viele Zeilen lädt die Liste eines Ordners zuerst und mit jedem Nachladen mehr. */
+export const FOLDER_MESSAGE_STEP = 2000;
 
 /** Ereignisse des Abrufs im Hintergrund, Spiegel der Konstanten in `src-tauri/src/commands`. */
 export const MAIL_SYNCED_EVENT = "mail-synced";
@@ -174,6 +174,18 @@ export class MailStore {
   /** Der Entwurfsordner ist gewählt; er zeigt jede Mail einzeln und die lokalen Entwürfe. */
   readonly inDrafts = computed(() => this.selectedFolder()?.role === "drafts");
 
+  /** So viele Zeilen liest die Liste; wächst mit `loadMore`, bis Ordner oder Gruppierung wechseln. */
+  private readonly limit = linkedSignal<unknown, number>({
+    source: () => [this.session.account()?.id, this.selectedFolderId(), this.threaded()],
+    computation: () => FOLDER_MESSAGE_STEP,
+  });
+  /** Der letzte Lesevorgang schöpfte `limit` aus. */
+  private readonly full = signal(false);
+  /** Der Ordner hat ältere Mails, die `loadMore` nachlädt. */
+  readonly hasMore = computed(
+    () => !this.searching() && this.entries.hasValue() && this.full(),
+  );
+
   /** Zeilen der Mailliste des gewählten Ordners. */
   readonly entries = resource({
     params: () => {
@@ -185,21 +197,27 @@ export class MailStore {
         ? { folderId, threaded: false, drafts: this.compose.draftsChanged() }
         : { folderId, threaded: this.threaded(), drafts: null };
     },
-    loader: async ({ params }) => {
+    loader: async ({ params, abortSignal }) => {
+      const limit = this.limit();
+      const note = <T>(rows: T[]): T[] => {
+        if (!abortSignal.aborted) {
+          this.full.set(rows.length >= limit);
+        }
+        return rows;
+      };
       if (params.drafts !== null) {
         const [local, remote] = await Promise.all([
           this.api.drafts(),
-          this.api.folderMessages(params.folderId, FOLDER_MESSAGE_LIMIT),
+          this.api.folderMessages(params.folderId, limit).then(note),
         ]);
-        return mergeDrafts(local, remote, params.folderId);
+        const discarded = this.compose.discardedId();
+        return mergeDrafts(local, remote, params.folderId).filter(
+          (e) => e.key !== `draft:${discarded}`,
+        );
       }
       return params.threaded
-        ? (await this.api.folderConversations(params.folderId, FOLDER_MESSAGE_LIMIT)).map(
-            conversationEntry,
-          )
-        : (await this.api.folderMessages(params.folderId, FOLDER_MESSAGE_LIMIT)).map(
-            messageEntry,
-          );
+        ? note(await this.api.folderConversations(params.folderId, limit)).map(conversationEntry)
+        : note(await this.api.folderMessages(params.folderId, limit)).map(messageEntry);
     },
   });
 
@@ -384,6 +402,14 @@ export class MailStore {
         void listener.then((unlisten) => unlisten()).catch(() => undefined);
       }
     });
+  }
+
+  /** Lädt ältere Mails des Ordners dazu; die Liste behält bis dahin ihren Stand. */
+  loadMore(): void {
+    if (this.hasMore() && !this.entries.isLoading()) {
+      this.limit.update((n) => n + FOLDER_MESSAGE_STEP);
+      this.entries.reload();
+    }
   }
 
   /**

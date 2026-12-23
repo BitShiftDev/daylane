@@ -52,6 +52,9 @@ const HINTS = {
   unflag: withShortcut("Kennzeichnung entfernen", "mailFlag"),
 };
 
+/** So viele Zeilen vor dem Ende meldet die Liste, dass sie mehr braucht. */
+const END_MARGIN = 30;
+
 /** Schnellaktion einer Zeile. */
 export interface QuickAction {
   key: string;
@@ -126,6 +129,8 @@ export class MessageList {
   /** `key` der Zeile, die jemand zu ziehen beginnt. */
   readonly dragStarted = output<string>();
   readonly dragEnded = output<void>();
+  /** Das Ende der Liste ist nah; gibt es ältere Mails, ist jetzt Zeit, sie zu laden. */
+  readonly endReached = output<void>();
 
   private readonly viewport = viewChild(CdkVirtualScrollViewport);
 
@@ -231,6 +236,12 @@ export class MessageList {
       mailListToggle: (event) => this.emitFocused(event, this.toggled),
     });
     effect(() => this.scrolling.setHeights(this.items().map((item) => item.height)));
+    effect(() => {
+      const end = this.renderedRange()?.end ?? 0;
+      if (end > 0 && end >= this.items().length - END_MARGIN) {
+        this.endReached.emit();
+      }
+    });
     // Öffnet sich eine Zeile von außen (Strg+., Meldung), rückt sie ins Bild.
     effect(() => {
       const key = this.selectedKey();

@@ -12,7 +12,7 @@ import {
 } from "../../testing/mock-commands";
 import { SettingsStore } from "../settings/settings-store";
 import {
-  FOLDER_MESSAGE_LIMIT,
+  FOLDER_MESSAGE_STEP,
   MAIL_SYNCED_EVENT,
   MAIL_SYNC_FAILED_EVENT,
   MailStore,
@@ -86,9 +86,39 @@ describe("MailStore", () => {
     ]);
     expect(commands.calls.find((c) => c.cmd === "folder_conversations")?.args).toEqual({
       folderId: "inbox-id",
-      limit: FOLDER_MESSAGE_LIMIT,
+      limit: FOLDER_MESSAGE_STEP,
     });
     expect(commands.count("folder_messages")).toBe(0);
+  });
+
+  it("lädt ältere Mails nach, bis der Ordner zu Ende ist, und beginnt je Ordner neu", async () => {
+    const all = Array.from({ length: FOLDER_MESSAGE_STEP + 5 }, (_, i) =>
+      conversation(message({ id: `m-${i}`, conversationId: `c-${i}` })),
+    );
+    signedIn().handles("folder_conversations", (args) => all.slice(0, args["limit"] as number));
+    const limits = () =>
+      commands.calls.filter((c) => c.cmd === "folder_conversations").map((c) => c.args["limit"]);
+    const store = await createStore();
+    expect(store.listEntries()).toHaveLength(FOLDER_MESSAGE_STEP);
+    expect(store.hasMore()).toBe(true);
+
+    store.loadMore();
+    store.loadMore();
+    // Die Liste verschwindet beim Nachladen nicht.
+    expect(store.listEntries()).toHaveLength(FOLDER_MESSAGE_STEP);
+    await settle();
+
+    expect(store.listEntries()).toHaveLength(FOLDER_MESSAGE_STEP + 5);
+    expect(store.hasMore()).toBe(false);
+    expect(limits()).toEqual([FOLDER_MESSAGE_STEP, 2 * FOLDER_MESSAGE_STEP]);
+    store.loadMore();
+    await settle();
+    expect(limits()).toHaveLength(2);
+
+    commands.returns("sync_folder", 0);
+    await store.selectFolder("archive-id");
+    await settle();
+    expect(limits().at(-1)).toBe(FOLDER_MESSAGE_STEP);
   });
 
   it("gibt Mails ohne Konversation einen eigenen Schlüssel", async () => {
