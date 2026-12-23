@@ -34,18 +34,19 @@ pub struct AttendeeTimes {
 #[tauri::command]
 pub async fn attendee_times(
     state: State<'_, AppState>,
+    account_id: String,
     addresses: Vec<String>,
     start: String,
     end: String,
 ) -> CommandResult<Vec<AttendeeTimes>> {
-    let session = state.session().await?;
+    let account = state.account(&account_id)?;
     let addresses = checked_addresses(addresses)?;
     let window = checked_window(&start, &end)?;
     if addresses.is_empty() {
         return Ok(Vec::new());
     }
-    let found = state
-        .graph(&session)
+    let found = account
+        .graph()?
         .schedules(&addresses, &window)
         .await
         .map_err(refusal)?;

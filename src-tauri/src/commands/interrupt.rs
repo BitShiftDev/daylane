@@ -6,7 +6,7 @@ use tokio::sync::watch;
 
 use super::{CommandError, CommandResult, ErrorKind};
 
-/// Ob gerade abgemeldet wird. Wer im Hintergrund länger mit dem Anbieter
+/// Ob ein Konto abgemeldet ist oder es gerade wird. Wer im Hintergrund länger mit dem Anbieter
 /// spricht, tut das mit `run` und gibt seine Sperren dann sofort frei.
 pub(super) struct SignOutSignal(watch::Sender<bool>);
 
@@ -21,29 +21,29 @@ impl SignOutSignal {
         &self,
         work: impl Future<Output = CommandResult<T>>,
     ) -> CommandResult<T> {
-        let mut signing_out = self.0.subscribe();
         tokio::select! {
             biased;
-            _ = signing_out.wait_for(|raised| *raised) => {
+            () = self.raised() => {
                 Err(CommandError::new(ErrorKind::SignedOut, "Abgemeldet"))
             }
             result = work => result,
         }
     }
 
-    /// Bricht alles ab, was mit `run` läuft oder beginnt, solange der
-    /// Rückgabewert lebt.
-    pub(super) fn raise(&self) -> Raised<'_> {
+    /// Bricht alles ab, was mit `run` läuft oder noch beginnt. Das bleibt so;
+    /// nach einer neuen Anmeldung hat das Konto ein neues Signal.
+    pub(super) fn raise(&self) {
         self.0.send_replace(true);
-        Raised(&self.0)
     }
-}
 
-pub(super) struct Raised<'a>(&'a watch::Sender<bool>);
+    pub(super) fn is_raised(&self) -> bool {
+        *self.0.borrow()
+    }
 
-impl Drop for Raised<'_> {
-    fn drop(&mut self) {
-        self.0.send_replace(false);
+    /// Wartet, bis jemand abmeldet.
+    pub(super) async fn raised(&self) {
+        // Der Sender lebt so lange wie `self`, deshalb kommt hier kein Fehler.
+        let _ = self.0.subscribe().wait_for(|raised| *raised).await;
     }
 }
 
@@ -74,7 +74,9 @@ mod tests {
             tokio::task::yield_now().await;
         }
 
-        let raised = signal.raise();
+        assert!(!signal.is_raised());
+        signal.raise();
+        signal.raised().await;
         let held = tokio::time::timeout(Duration::from_secs(5), lock.lock())
             .await
             .expect("Abmelden wartet auf den Abgleich");
@@ -84,9 +86,6 @@ mod tests {
             assert_eq!(result.unwrap_err().kind, ErrorKind::SignedOut);
         }
         drop(held);
-        drop(raised);
-
-        // Nach der nächsten Anmeldung läuft wieder alles.
-        assert_eq!(signal.run(async { Ok(1) }).await.unwrap(), 1);
+        assert!(signal.is_raised());
     }
 }

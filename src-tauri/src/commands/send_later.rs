@@ -5,10 +5,13 @@
 //! Gesendet wird nur, solange Daylane läuft; was bei geschlossener App fällig
 //! wurde, geht beim nächsten Start hinaus.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager, State};
+use tokio::task::JoinSet;
 
+use super::accounts::AccountState;
 use super::drafts::detail;
 use super::{AppState, CommandError, CommandResult, DraftDetail, ErrorKind, process_outbox};
 use crate::civil::{format_wall, parse_utc};
@@ -51,10 +54,11 @@ pub(super) fn send_time(
 #[tauri::command]
 pub async fn recall_outbox_item(
     state: State<'_, AppState>,
+    account_id: String,
     id: String,
 ) -> CommandResult<DraftDetail> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let too_late = || {
         CommandError::new(
             ErrorKind::Invalid,
@@ -70,31 +74,31 @@ pub async fn recall_outbox_item(
     detail(&state, account_id, entry, false).await
 }
 
-/// Sendet Mails, sobald ihr Zeitpunkt da ist, solange die App läuft. Alles
-/// andere in der Outbox (Entwürfe, erneute Versuche) übernimmt der Abruf.
-pub async fn send_scheduled(app: AppHandle) {
-    let state = app.state::<AppState>();
+/// Sendet die Mails eines Kontos, sobald ihr Zeitpunkt da ist, bis es
+/// abgemeldet wird. Alles andere in der Outbox (Entwürfe, erneute Versuche)
+/// übernimmt der Abruf.
+pub(super) async fn send_scheduled(app: AppHandle, account: Arc<AccountState>) {
     loop {
-        if state.next_send_in().await.is_some_and(|secs| secs <= 0.0) {
-            process_outbox(&app).await;
+        if account.next_send_in().await.is_some_and(|secs| secs <= 0.0) {
+            process_outbox(&app, &account).await;
         }
-        // Was trotzdem noch fällig ist, etwa abgemeldet, wartet eine Runde.
-        let wait = state
+        // Was trotzdem noch fällig ist, wartet eine Runde.
+        let wait = account
             .next_send_in()
             .await
             .filter(|secs| *secs > 0.0)
             .map_or(TICK, |secs| Duration::from_secs_f64(secs).min(TICK));
         tokio::select! {
+            () = account.sign_out_signal.raised() => return,
             () = tokio::time::sleep(wait) => {}
-            () = state.outbox_scheduled.notified() => {}
+            () = account.outbox_scheduled.notified() => {}
         }
     }
 }
 
-impl AppState {
+impl AccountState {
     async fn next_send_in(&self) -> Option<f64> {
-        let session = self.session().await.ok()?;
-        db::next_first_attempt_in(&self.db, session.account_id())
+        db::next_first_attempt_in(&self.db, self.id())
             .await
             .ok()
             .flatten()
@@ -102,19 +106,22 @@ impl AppState {
 }
 
 /// Beendet die App. Mails in der Bedenkzeit gehen vorher noch hinaus, denn für
-/// den, der „Senden“ gedrückt hat, sind sie gesendet.
+/// den, der „Senden“ gedrückt hat, sind sie gesendet. Die Konten senden
+/// gleichzeitig, damit ein langsames die anderen nicht aufhält.
 pub(super) fn leave(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
-        let hurried = match state.session().await {
-            Ok(session) => db::hurry_outbox(&state.db, session.account_id(), MAX_SEND_DELAY_SECS)
+        let mut sending = JoinSet::new();
+        for account in state.accounts.all() {
+            let hurried = db::hurry_outbox(&state.db, account.id(), MAX_SEND_DELAY_SECS)
                 .await
-                .unwrap_or_default(),
-            Err(_) => 0,
-        };
-        if hurried > 0 {
-            let _ = tokio::time::timeout(FLUSH_TIMEOUT, process_outbox(&app)).await;
+                .unwrap_or_default();
+            if hurried > 0 {
+                let app = app.clone();
+                sending.spawn(async move { process_outbox(&app, &account).await });
+            }
         }
+        let _ = tokio::time::timeout(FLUSH_TIMEOUT, sending.join_all()).await;
         app.exit(0);
     });
 }

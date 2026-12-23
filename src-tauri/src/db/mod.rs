@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions};
 use sqlx::{Row, SqliteConnection};
 
+use crate::auth::Registration;
 use crate::model::{Account, BodyType, MailFolder, Message, MessageBody, Recipient};
 
 mod arrived;
@@ -124,6 +125,14 @@ pub async fn open_in_memory() -> Db {
 
 // ---------- Konten ----------
 
+/// Ein Konto, wie es in der Datenbank steht.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredAccount {
+    pub account: Account,
+    /// `None` bei Konten von vor Version 18 der Datenbank.
+    pub registration: Option<Registration>,
+}
+
 pub async fn upsert_account(
     db: &Db,
     id: &str,
@@ -131,7 +140,8 @@ pub async fn upsert_account(
     display_name: Option<&str>,
 ) -> sqlx::Result<()> {
     sqlx::query(
-        "INSERT INTO account (id, email, display_name) VALUES (?, ?, ?)
+        "INSERT INTO account (id, email, display_name, signed_in_at)
+         VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
          ON CONFLICT (id) DO UPDATE SET email = excluded.email, display_name = excluded.display_name",
     )
     .bind(id)
@@ -142,9 +152,51 @@ pub async fn upsert_account(
     Ok(())
 }
 
-/// Das angemeldete Konto. Version 1.0 kennt genau eins.
-pub async fn current_account(db: &Db) -> sqlx::Result<Option<Account>> {
-    let row = sqlx::query("SELECT id, email, display_name FROM account ORDER BY rowid LIMIT 1")
+/// Merkt sich, zu welcher App-Registrierung das Token eines Kontos gehört.
+pub async fn set_registration(
+    db: &Db,
+    account_id: &str,
+    registration: &Registration,
+) -> sqlx::Result<()> {
+    sqlx::query("UPDATE account SET client_id = ?, tenant = ? WHERE id = ?")
+        .bind(&registration.client_id)
+        .bind(&registration.tenant)
+        .bind(account_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Alle Konten in der Reihenfolge, in der sie dazukamen.
+pub async fn list_accounts(db: &Db) -> sqlx::Result<Vec<StoredAccount>> {
+    let rows = sqlx::query(
+        "SELECT id, email, display_name, client_id, tenant FROM account
+         ORDER BY signed_in_at IS NOT NULL, signed_in_at, rowid",
+    )
+    .fetch_all(db)
+    .await?;
+    rows.iter()
+        .map(|r| {
+            let client_id: Option<String> = r.try_get("client_id")?;
+            let tenant: Option<String> = r.try_get("tenant")?;
+            Ok(StoredAccount {
+                account: Account {
+                    id: r.try_get("id")?,
+                    email: r.try_get("email")?,
+                    display_name: r.try_get("display_name")?,
+                },
+                registration: client_id
+                    .zip(tenant)
+                    .map(|(client_id, tenant)| Registration { client_id, tenant }),
+            })
+        })
+        .collect()
+}
+
+/// Ein Konto; `None`, wenn es inzwischen abgemeldet ist.
+pub async fn get_account(db: &Db, id: &str) -> sqlx::Result<Option<Account>> {
+    let row = sqlx::query("SELECT id, email, display_name FROM account WHERE id = ?")
+        .bind(id)
         .fetch_optional(db)
         .await?;
     row.map(|r| {
@@ -155,6 +207,13 @@ pub async fn current_account(db: &Db) -> sqlx::Result<Option<Account>> {
         })
     })
     .transpose()
+}
+
+/// Mailadresse eines Kontos, also „ich“ in seinem Postfach; leer, wenn es
+/// inzwischen abgemeldet ist.
+pub async fn own_address(db: &Db, account_id: &str) -> sqlx::Result<String> {
+    let account = get_account(db, account_id).await?;
+    Ok(account.map(|a| a.email).unwrap_or_default())
 }
 
 /// Entfernt ein Konto samt aller Daten (über `ON DELETE CASCADE`) und
@@ -1679,12 +1738,51 @@ mod tests {
     #[tokio::test]
     async fn removing_account_deletes_all_its_data() {
         let db = with_folders().await;
-        assert_eq!(
-            current_account(&db).await.unwrap().unwrap().email,
-            "alex@example.org"
-        );
+        assert_eq!(own_address(&db, "acc-1").await.unwrap(), "alex@example.org");
         remove_account(&db, "acc-1").await.unwrap();
-        assert_eq!(current_account(&db).await.unwrap(), None);
+        assert_eq!(get_account(&db, "acc-1").await.unwrap(), None);
+        assert_eq!(own_address(&db, "acc-1").await.unwrap(), "");
         assert!(list_folders(&db, "acc-1").await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn accounts_keep_their_order_and_registration() {
+        let db = open_in_memory().await;
+        // Ein Konto von vor der Migration steht vorn, auch wenn seine ID hinten läge.
+        sqlx::query("INSERT INTO account (id, email) VALUES ('z', 'z@example.org')")
+            .execute(&db)
+            .await
+            .unwrap();
+        upsert_account(&db, "b", "b@example.org", None)
+            .await
+            .unwrap();
+        upsert_account(&db, "a", "a@example.org", None)
+            .await
+            .unwrap();
+        // Eine erneute Anmeldung ändert die Adresse, nicht den Platz.
+        upsert_account(&db, "b", "neu@example.org", Some("B"))
+            .await
+            .unwrap();
+        let registration = Registration {
+            client_id: "11111111-2222-3333-4444-555555555555".into(),
+            tenant: "example.org".into(),
+        };
+        set_registration(&db, "b", &registration).await.unwrap();
+
+        let accounts = list_accounts(&db).await.unwrap();
+        let ids: Vec<_> = accounts.iter().map(|a| a.account.id.as_str()).collect();
+        assert_eq!(ids, ["z", "b", "a"]);
+        assert_eq!(accounts[1].account.email, "neu@example.org");
+        assert_eq!(accounts[0].registration, None);
+        assert_eq!(accounts[1].registration, Some(registration));
+
+        remove_account(&db, "z").await.unwrap();
+        let ids: Vec<_> = list_accounts(&db)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|a| a.account.id)
+            .collect();
+        assert_eq!(ids, ["b", "a"]);
     }
 }

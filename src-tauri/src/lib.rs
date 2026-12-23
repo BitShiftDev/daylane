@@ -59,8 +59,7 @@ pub fn run() {
             app.manage(state);
             app.manage(commands::notifier(app.handle()));
             tauri::async_runtime::spawn(commands::backfill_search(app.handle().clone()));
-            tauri::async_runtime::spawn(commands::auto_sync(app.handle().clone()));
-            tauri::async_runtime::spawn(commands::send_scheduled(app.handle().clone()));
+            commands::run_accounts(app.handle());
             tauri::async_runtime::spawn(commands::remind(app.handle().clone()));
             Ok(())
         })

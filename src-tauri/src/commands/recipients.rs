@@ -58,18 +58,16 @@ pub struct RecipientSuggestion {
 #[tauri::command]
 pub async fn suggest_recipients(
     state: State<'_, AppState>,
+    account_id: String,
     query: String,
     limit: Option<usize>,
 ) -> CommandResult<Vec<RecipientSuggestion>> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let (Some(fts), Some(matcher)) = (db::fts_query(&query), Matcher::new(&query)) else {
         return Ok(Vec::new());
     };
-    let own = db::current_account(&state.db)
-        .await?
-        .map(|a| a.email)
-        .unwrap_or_default();
+    let own = db::own_address(&state.db, account_id).await?;
     let contacts = db::suggest_contacts(&state.db, account_id, &fts, CONTACT_CANDIDATES).await?;
     let uses = db::address_uses(&state.db, account_id, &own, &fts, MESSAGE_CANDIDATES).await?;
     Ok(rank(&matcher, &own, &contacts, &uses, clamp(limit)))
@@ -81,32 +79,30 @@ pub async fn suggest_recipients(
 #[tauri::command]
 pub async fn suggest_people(
     state: State<'_, AppState>,
+    account_id: String,
     query: String,
     limit: Option<usize>,
 ) -> CommandResult<Vec<RecipientSuggestion>> {
-    let session = state.session().await?;
-    if !session.config().people || state.people_denied.load(Ordering::Relaxed) {
+    let account = state.account(&account_id)?;
+    if !account.session()?.config().people || account.people_denied.load(Ordering::Relaxed) {
         return Ok(Vec::new());
     }
     if Matcher::new(&query).is_none() {
         return Ok(Vec::new());
     }
-    let found = match state.graph(&session).search_people(&query).await {
+    let found = match account.graph()?.search_people(&query).await {
         Ok(found) => found,
         // Ohne `People.Read` (nicht zugestimmt, von der IT gesperrt) oder
         // ohne Postfach beim Anbieter: nicht bei jedem Tastendruck erneut fragen.
         Err(ProviderError::Http {
             status: 401 | 403, ..
         }) => {
-            state.people_denied.store(true, Ordering::Relaxed);
+            account.people_denied.store(true, Ordering::Relaxed);
             return Ok(Vec::new());
         }
         Err(e) => return Err(e.into()),
     };
-    let own = db::current_account(&state.db)
-        .await?
-        .map(|a| fold(&a.email))
-        .unwrap_or_default();
+    let own = fold(&db::own_address(&state.db, account.id()).await?);
     Ok(directory(found, &own, clamp(limit)))
 }
 

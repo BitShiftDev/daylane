@@ -1,5 +1,3 @@
-import { emit } from "@tauri-apps/api/event";
-
 import type {
   ContactChange,
   ContactChangesSummary,
@@ -12,6 +10,7 @@ import type {
 } from "../features/contacts/contacts-api";
 import { CONTACT_CHANGES_EVENT } from "../features/contacts/contacts-store";
 import type { CommandError } from "../shared/command-error";
+import { emitForAccount } from "./demo-events";
 
 /** So lange „übermittelt“ die Demo eine Änderung an einem Kontakt. */
 const APPLY_DELAY_MS = 1200;
@@ -317,7 +316,7 @@ export class DemoContacts {
           stored.isPending = false;
         }
       }
-      void emit(CONTACT_CHANGES_EVENT, summaryOut);
+      emitForAccount(CONTACT_CHANGES_EVENT, summaryOut);
     }, APPLY_DELAY_MS);
   }
 

@@ -3,6 +3,7 @@ import { Component, computed, inject, input, output, resource, viewChild } from 
 
 import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { SessionStore } from "../account/session-store";
 import { RuleNote } from "../rules/rule-note";
 import { ComposeKind, MailApi, MessageDetail, MessageSummary, Recipient } from "./mail-api";
 import { MailBody } from "./mail-body";
@@ -49,6 +50,7 @@ export class ThreadMessage {
   readonly composed = output<ComposeRequest>();
 
   private readonly api = inject(MailApi);
+  private readonly session = inject(SessionStore);
   private readonly printer = viewChild.required(MailPrinter);
   private readonly body = viewChild(MailBody);
 
@@ -56,17 +58,22 @@ export class ThreadMessage {
 
   /** Empfänger und Text, nur solange die Mail aufgeklappt ist. */
   protected readonly detail = resource({
-    params: () => (this.expanded() ? { messageId: this.message().id } : undefined),
-    loader: ({ params }) => this.api.messageDetail(params.messageId),
+    params: () => {
+      const accountId = this.session.account()?.id;
+      return accountId && this.expanded() ? { accountId, messageId: this.message().id } : undefined;
+    },
+    loader: ({ params }) => this.api.messageDetail(params.accountId, params.messageId),
   });
 
   /** Bilder im Text, etwa Logos; bis sie da sind (oder offline) steht der Text ohne sie. */
   private readonly inlineImages = resource({
-    params: () =>
-      this.detail.hasValue() && hasInlineImages(this.detail.value().body)
-        ? { messageId: this.message().id }
-        : undefined,
-    loader: ({ params }) => this.api.messageInlineImages(params.messageId),
+    params: () => {
+      const accountId = this.session.account()?.id;
+      return accountId && this.detail.hasValue() && hasInlineImages(this.detail.value().body)
+        ? { accountId, messageId: this.message().id }
+        : undefined;
+    },
+    loader: ({ params }) => this.api.messageInlineImages(params.accountId, params.messageId),
   });
   protected readonly images = computed(() =>
     inlineImageMap(this.inlineImages.hasValue() ? this.inlineImages.value() : []),

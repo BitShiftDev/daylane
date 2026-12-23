@@ -1,7 +1,7 @@
-import { DestroyRef, Service, computed, inject, resource, signal } from "@angular/core";
-import { listen } from "@tauri-apps/api/event";
+import { Service, computed, inject, resource, signal } from "@angular/core";
 
 import { CommandError, toCommandError } from "../../shared/command-error";
+import { onAccountEvent } from "../account/account-events";
 import { SessionStore } from "../account/session-store";
 import { MailApi, OutboxItem, OutgoingMail } from "./mail-api";
 
@@ -16,7 +16,7 @@ export class OutboxStore {
 
   readonly items = resource({
     params: () => this.session.account()?.id,
-    loader: () => this.api.outboxItems(),
+    loader: ({ params: accountId }) => this.api.outboxItems(accountId),
   });
 
   /** Einträge oder eine leere Liste, solange nichts geladen ist. */
@@ -27,25 +27,22 @@ export class OutboxStore {
   readonly error = this.errorState.asReadonly();
 
   constructor() {
-    const unlisten = listen(OUTBOX_CHANGED_EVENT, () => this.items.reload());
-    inject(DestroyRef).onDestroy(() => {
-      void unlisten.then((stop) => stop()).catch(() => undefined);
-    });
+    onAccountEvent(OUTBOX_CHANGED_EVENT, () => this.items.reload());
   }
 
   /** Legt eine Mail in die Outbox. Fehler (etwa ein ungültiger Empfänger) gehen an den Aufrufer. */
-  async queue(mail: OutgoingMail): Promise<OutboxItem> {
-    const item = await this.api.queueMail(mail);
+  async queue(accountId: string, mail: OutgoingMail): Promise<OutboxItem> {
+    const item = await this.api.queueMail(accountId, mail);
     this.items.reload();
     return item;
   }
 
   async retry(id: string): Promise<void> {
-    await this.run(() => this.api.retryOutboxItem(id));
+    await this.run(() => this.api.retryOutboxItem(this.session.requireAccountId(), id));
   }
 
   async discard(id: string): Promise<void> {
-    await this.run(() => this.api.discardOutboxItem(id));
+    await this.run(() => this.api.discardOutboxItem(this.session.requireAccountId(), id));
   }
 
   private async run(action: () => Promise<void>): Promise<void> {

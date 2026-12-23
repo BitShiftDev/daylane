@@ -1,5 +1,3 @@
-import { emit } from "@tauri-apps/api/event";
-
 import type {
   FolderSummary,
   MailAction,
@@ -11,6 +9,7 @@ import type { MailPlan } from "../features/lane/plan-api";
 import { MAIL_CHANGES_EVENT } from "../features/mail/mail-store";
 import type { CommandError } from "../shared/command-error";
 import { DEMO_FOLDERS } from "./demo-data";
+import { emitForAccount } from "./demo-events";
 
 /** So lange braucht die Demo, bis der „Anbieter“ eine Änderung annimmt. */
 const APPLY_DELAY_MS = 1200;
@@ -267,7 +266,7 @@ export class DemoMailActions {
       } else {
         this.changes.splice(this.changes.indexOf(change), 1);
       }
-      void emit(MAIL_CHANGES_EVENT, null);
+      emitForAccount(MAIL_CHANGES_EVENT);
     }, APPLY_DELAY_MS);
   }
 }

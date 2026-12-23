@@ -182,26 +182,36 @@ export interface CalendarChange {
 @Service()
 export class CalendarApi {
   /** Gleicht alle Kalender und ihre Termine ab. */
-  syncCalendar(): Promise<CalendarSyncSummary> {
-    return invoke("sync_calendar");
+  syncCalendar(accountId: string): Promise<CalendarSyncSummary> {
+    return invoke("sync_calendar", { accountId });
   }
 
-  calendars(): Promise<CalendarSummary[]> {
-    return invoke("calendars");
+  calendars(accountId: string): Promise<CalendarSummary[]> {
+    return invoke("calendars", { accountId });
   }
 
   /** Termine aller Kalender, die `[start, end)` berühren. */
-  calendarEvents(start: Date, end: Date): Promise<CalendarEvents> {
-    return invoke("calendar_events", { start: start.toISOString(), end: end.toISOString() });
+  calendarEvents(accountId: string, start: Date, end: Date): Promise<CalendarEvents> {
+    return invoke("calendar_events", {
+      accountId,
+      start: start.toISOString(),
+      end: end.toISOString(),
+    });
   }
 
-  eventDetail(eventId: string): Promise<EventDetail> {
-    return invoke("event_detail", { eventId });
+  eventDetail(accountId: string, eventId: string): Promise<EventDetail> {
+    return invoke("event_detail", { accountId, eventId });
   }
 
   /** Belegte Zeiten im Zeitraum `[start, end)`, je Adresse eine Antwort; nur online. */
-  attendeeTimes(addresses: string[], start: Date, end: Date): Promise<AttendeeTimes[]> {
+  attendeeTimes(
+    accountId: string,
+    addresses: string[],
+    start: Date,
+    end: Date,
+  ): Promise<AttendeeTimes[]> {
     return invoke("attendee_times", {
+      accountId,
       addresses,
       start: start.toISOString(),
       end: end.toISOString(),
@@ -209,38 +219,51 @@ export class CalendarApi {
   }
 
   /** Legt einen Termin an und gibt seine lokale ID zurück. */
-  createEvent(event: EventInput): Promise<string> {
-    return invoke("create_event", { event });
+  createEvent(accountId: string, event: EventInput): Promise<string> {
+    return invoke("create_event", { accountId, event });
   }
 
-  updateEvent(eventId: string, scope: EditScope, event: EventInput): Promise<void> {
-    return invoke("update_event", { eventId, scope, event });
+  updateEvent(
+    accountId: string,
+    eventId: string,
+    scope: EditScope,
+    event: EventInput,
+  ): Promise<void> {
+    return invoke("update_event", { accountId, eventId, scope, event });
   }
 
-  deleteEvent(eventId: string, scope: EditScope): Promise<void> {
-    return invoke("delete_event", { eventId, scope });
+  deleteEvent(accountId: string, eventId: string, scope: EditScope): Promise<void> {
+    return invoke("delete_event", { accountId, eventId, scope });
   }
 
   respondToEvent(
+    accountId: string,
     eventId: string,
     scope: EditScope,
     response: EventResponse,
     comment: string | null,
     sendResponse: boolean,
   ): Promise<void> {
-    return invoke("respond_to_event", { eventId, scope, response, comment, sendResponse });
+    return invoke("respond_to_event", {
+      accountId,
+      eventId,
+      scope,
+      response,
+      comment,
+      sendResponse,
+    });
   }
 
   /** Eigene Änderungen, die noch nicht beim Anbieter sind, älteste zuerst. */
-  calendarChanges(): Promise<CalendarChange[]> {
-    return invoke("calendar_changes");
+  calendarChanges(accountId: string): Promise<CalendarChange[]> {
+    return invoke("calendar_changes", { accountId });
   }
 
-  retryCalendarChange(id: string): Promise<void> {
-    return invoke("retry_calendar_change", { id });
+  retryCalendarChange(accountId: string, id: string): Promise<void> {
+    return invoke("retry_calendar_change", { accountId, id });
   }
 
-  discardCalendarChange(id: string): Promise<void> {
-    return invoke("discard_calendar_change", { id });
+  discardCalendarChange(accountId: string, id: string): Promise<void> {
+    return invoke("discard_calendar_change", { accountId, id });
   }
 }

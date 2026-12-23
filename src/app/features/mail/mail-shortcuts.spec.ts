@@ -74,7 +74,7 @@ describe("Tastenkürzel in der Mail", () => {
   beforeEach(() => {
     localStorage.clear();
     commands = new MockCommands()
-      .returns("auth_status", status({ account: ACCOUNT }))
+      .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("mail_folders", [...FOLDERS, TRASH])
       .returns("folder_conversations", [
         conversation(FIRST),

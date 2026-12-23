@@ -1,7 +1,7 @@
-import { detail, message } from "../../testing/mock-commands";
+import { ACCOUNT, detail, message } from "../../testing/mock-commands";
 import { draftFor, forwardSubject, replyRecipients, replySubject } from "./compose-draft";
 
-const OWN = "alex.neumann@example.org";
+const OWN = ACCOUNT.email;
 
 describe("Betreff", () => {
   it("setzt AW: und WG: nur einmal", () => {
@@ -54,19 +54,19 @@ describe("replyRecipients", () => {
 
 describe("draftFor", () => {
   it("lässt bei Weiterleitungen die Empfänger leer", () => {
-    const draft = draftFor("forward", message(), detail(), OWN);
+    const draft = draftFor(ACCOUNT, "forward", message(), detail());
     expect([draft.to, draft.cc, draft.subject]).toEqual(["", "", "WG: Abstimmung Projektplan Q1"]);
   });
 
   it("schreibt Antwortempfänger als Zeile", () => {
-    const draft = draftFor("reply", message(), detail(), OWN);
+    const draft = draftFor(ACCOUNT, "reply", message(), detail());
     expect(draft.to).toBe("Anna Berger <anna.berger@example.org>");
     expect(draft.subject).toBe("AW: Abstimmung Projektplan Q1");
   });
 
   it("vergibt jedem Formular eine neue ID", () => {
-    expect(draftFor("reply", message(), null, OWN).id).not.toBe(
-      draftFor("reply", message(), null, OWN).id,
+    expect(draftFor(ACCOUNT, "reply", message(), null).id).not.toBe(
+      draftFor(ACCOUNT, "reply", message(), null).id,
     );
   });
 });

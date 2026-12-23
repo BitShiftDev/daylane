@@ -1,7 +1,7 @@
-import { DestroyRef, Service, computed, inject, resource, signal } from "@angular/core";
-import { listen } from "@tauri-apps/api/event";
+import { Service, computed, inject, resource, signal } from "@angular/core";
 
 import { CommandError, toCommandError } from "../../shared/command-error";
+import { onAccountEvent } from "../account/account-events";
 import { SessionStore } from "../account/session-store";
 import { SettingsStore } from "../settings/settings-store";
 import { ComposeStore } from "./compose-store";
@@ -32,7 +32,7 @@ export class MailActionsStore {
   /** Änderungen an Mails, die noch nicht beim Anbieter sind. */
   readonly changes = resource({
     params: () => this.session.account()?.id,
-    loader: () => this.api.mailChanges(),
+    loader: ({ params: accountId }) => this.api.mailChanges(accountId),
   });
 
   /** Vom Anbieter abgelehnte Änderungen; warten auf „Erneut versuchen“ oder „Verwerfen“. */
@@ -52,10 +52,7 @@ export class MailActionsStore {
   readonly error = this.errorState.asReadonly();
 
   constructor() {
-    const unlisten = listen(MAIL_CHANGES_EVENT, () => this.changes.reload());
-    inject(DestroyRef).onDestroy(() => {
-      void unlisten.then((stop) => stop()).catch(() => undefined);
-    });
+    onAccountEvent(MAIL_CHANGES_EVENT, () => this.changes.reload());
   }
 
   /**
@@ -115,8 +112,10 @@ export class MailActionsStore {
       }
     }
     return this.change(async () => {
+      const accountId = this.session.requireAccountId();
       for (const [folderId, messageIds] of byFolder) {
         await this.api.applyMailAction(
+          accountId,
           folderId,
           messageIds,
           this.mail.threaded() && !searching,
@@ -148,12 +147,12 @@ export class MailActionsStore {
   }
 
   async retry(id: string): Promise<void> {
-    await this.run(() => this.api.retryMailChange(id));
+    await this.run(() => this.api.retryMailChange(this.session.requireAccountId(), id));
   }
 
   /** Verwirft eine Änderung; die Mail zeigt danach wieder den Stand des Anbieters. */
   async discard(id: string): Promise<void> {
-    await this.run(() => this.api.discardMailChange(id));
+    await this.run(() => this.api.discardMailChange(this.session.requireAccountId(), id));
     this.mail.refresh();
   }
 

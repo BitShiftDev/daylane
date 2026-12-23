@@ -2,6 +2,7 @@ import { Component, computed, inject, input, resource, signal } from "@angular/c
 
 import { CommandError, describeError, toCommandError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { SessionStore } from "../account/session-store";
 import { formatSize } from "./file-size";
 import { MailApi, RemoteAttachment, SavedFile } from "./mail-api";
 import { resourceError } from "./mail-store";
@@ -82,10 +83,14 @@ export class MessageAttachments {
   readonly announced = input(true);
 
   private readonly api = inject(MailApi);
+  private readonly session = inject(SessionStore);
 
   protected readonly list = resource({
-    params: () => ({ messageId: this.messageId() }),
-    loader: ({ params }) => this.api.messageAttachments(params.messageId),
+    params: () => {
+      const accountId = this.session.account()?.id;
+      return accountId ? { accountId, messageId: this.messageId() } : undefined;
+    },
+    loader: ({ params }) => this.api.messageAttachments(params.accountId, params.messageId),
   });
 
   protected readonly results = signal<Record<string, SaveResult>>({});
@@ -119,7 +124,11 @@ export class MessageAttachments {
   protected async save(attachment: RemoteAttachment): Promise<void> {
     this.setResult(attachment.id, { state: "saving" });
     try {
-      const file = await this.api.saveAttachment(this.messageId(), attachment);
+      const file = await this.api.saveAttachment(
+        this.session.requireAccountId(),
+        this.messageId(),
+        attachment,
+      );
       this.setResult(attachment.id, { state: "saved", file });
     } catch (error) {
       this.setResult(attachment.id, { state: "failed", error: toCommandError(error) });

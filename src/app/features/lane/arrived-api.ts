@@ -21,15 +21,15 @@ export interface ArrivedState {
 @Service()
 export class ArrivedApi {
   /** Der erste Aufruf für ein Konto legt den Beginn fest. */
-  state(): Promise<ArrivedState> {
-    return invoke("arrived_state");
+  state(accountId: string): Promise<ArrivedState> {
+    return invoke("arrived_state", { accountId });
   }
 
-  setSenderGroup(address: string, isPerson: boolean): Promise<void> {
-    return invoke("set_sender_group", { address, isPerson });
+  setSenderGroup(accountId: string, address: string, isPerson: boolean): Promise<void> {
+    return invoke("set_sender_group", { accountId, address, isPerson });
   }
 
-  setDoneFolder(folderId: string): Promise<void> {
-    return invoke("set_done_folder", { folderId });
+  setDoneFolder(accountId: string, folderId: string): Promise<void> {
+    return invoke("set_done_folder", { accountId, folderId });
   }
 }

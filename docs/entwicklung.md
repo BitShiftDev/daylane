@@ -158,7 +158,11 @@ fremde Zeitzonen: `events_dst_series*.json` im Rust-Kern,
 
 Angular: Vitest mit jsdom und Angular Testing Library, Testdateien als
 `*.spec.ts` neben dem Quelltext. Die Rust-Kommandos und ihre Ereignisse ersetzt
-`src/app/testing/mock-commands.ts` über `mockIPC` von Tauri.
+`src/app/testing/mock-commands.ts` über `mockIPC` von Tauri. Ruft die
+Oberfläche ein Kommando zu Postfachdaten ohne Konto auf, scheitert der Test;
+Kommandos, die keines brauchen, stehen in `src/app/demo/account-commands.ts`.
+Dass sich zwei Konten nicht in die Quere kommen, prüfen
+`commands/accounts_tests.rs` im Kern und `accounts.spec.ts` in der Oberfläche.
 `mail-html.spec.ts` enthält die Sammlung bösartiger und kaputter Mails.
 `npm run typecheck` prüft die Typen der Testdateien.
 

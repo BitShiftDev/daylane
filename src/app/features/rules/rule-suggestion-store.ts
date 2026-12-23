@@ -25,7 +25,7 @@ export class RuleSuggestionStore {
         ? { accountId, revision: this.mail.revision(), rules: this.rules.rules() }
         : undefined;
     },
-    loader: () => this.api.suggestion(),
+    loader: ({ params }) => this.api.suggestion(params.accountId),
   });
 
   /** Bleibt beim Neuladen stehen, statt zu flackern. */
@@ -51,7 +51,7 @@ export class RuleSuggestionStore {
   async decline(suggestion: RuleSuggestion): Promise<void> {
     this.current.set(null);
     try {
-      await this.api.declineSuggestion(suggestion.address);
+      await this.api.declineSuggestion(this.session.requireAccountId(), suggestion.address);
     } finally {
       this.loaded.reload();
     }

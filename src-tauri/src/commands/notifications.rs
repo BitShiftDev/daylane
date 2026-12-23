@@ -10,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use jiff::tz::TimeZone;
 use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow, Window, WindowEvent};
 
+use super::accounts::AccountState;
 use super::{AppState, leave};
 use crate::db;
 use crate::notify::desktop::Notifier;
@@ -90,21 +91,22 @@ pub fn quit(app: AppHandle) {
 /// Meldet neue Mails im Posteingang: `ids` sind die Mails, die der Abgleich
 /// gerade neu angelegt hat (ohne Vollabgleich). Nur ungelesene zählen, und
 /// nur, wenn das Fenster keinen Fokus hat.
-pub(super) async fn notify_new_mail(app: &AppHandle, folder_id: &str, ids: &[String]) {
+pub(super) async fn notify_new_mail(
+    app: &AppHandle,
+    account: &AccountState,
+    folder_id: &str,
+    ids: &[String],
+) {
     let state = app.state::<AppState>();
     if ids.is_empty() || !state.settings().notifications.new_mail || window_has_focus(app) {
         return;
     }
-    let Ok(session) = state.session().await else {
-        return;
-    };
-    let Ok(mails) =
-        db::unread_messages_in_folder(&state.db, session.account_id(), folder_id, ids).await
+    let Ok(mails) = db::unread_messages_in_folder(&state.db, account.id(), folder_id, ids).await
     else {
         return;
     };
     let notifier = app.state::<Notifier>();
-    for note in notify::new_mail_notes(folder_id, &mails) {
+    for note in notify::new_mail_notes(account.id(), folder_id, &mails) {
         if let Err(e) = notifier.show(&note).await {
             report_once(&e);
             return;
@@ -112,23 +114,22 @@ pub(super) async fn notify_new_mail(app: &AppHandle, folder_id: &str, ids: &[Str
     }
 }
 
-/// Sieht alle 30 Sekunden nach fälligen Erinnerungen, solange die App läuft.
+/// Sieht alle 30 Sekunden bei allen Konten nach fälligen Erinnerungen, solange
+/// die App läuft.
 /// Auch offline: Die Termine liegen in der Datenbank.
 pub async fn remind(app: AppHandle) {
     let mut tick = tokio::time::interval(reminders::TICK);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tick.tick().await;
-        check_reminders(&app).await;
+        for account in app.state::<AppState>().accounts.all() {
+            check_reminders(&app, account.id()).await;
+        }
     }
 }
 
-async fn check_reminders(app: &AppHandle) {
+async fn check_reminders(app: &AppHandle, account_id: &str) {
     let state = app.state::<AppState>();
-    let Ok(session) = state.session().await else {
-        return;
-    };
-    let account_id = session.account_id();
     let now = unix_now();
     let _ = db::prune_reminder_notified(
         &state.db,
@@ -158,7 +159,7 @@ async fn check_reminders(app: &AppHandle) {
         {
             return;
         }
-        if let Some(note) = reminders::reminder_note(event, now, &tz)
+        if let Some(note) = reminders::reminder_note(account_id, event, now, &tz)
             && let Err(e) = notifier.show(&note).await
         {
             report_once(&e);

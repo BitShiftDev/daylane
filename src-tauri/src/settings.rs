@@ -115,9 +115,12 @@ pub struct MailSettings {
     pub signature: String,
     /// Die Signatur steht auch unter Antworten und Weiterleitungen.
     pub signature_on_replies: bool,
-    /// Konto, das der Abwesenheitsnotiz schon zugestimmt hat (ID beim
-    /// Anbieter). Nur dafür fragt die Oberfläche beim Start nach der Notiz.
-    pub auto_reply_account: Option<String>,
+    /// Konten, die der Abwesenheitsnotiz schon zugestimmt haben (IDs beim
+    /// Anbieter). Nur für sie fragt die Oberfläche beim Start nach der Notiz.
+    pub auto_reply_accounts: Vec<String>,
+    /// Bis Version 1.0 das einzige Konto dieser Liste; nur noch gelesen.
+    #[serde(skip_serializing)]
+    auto_reply_account: Option<String>,
 }
 
 impl Default for MailSettings {
@@ -129,6 +132,7 @@ impl Default for MailSettings {
             send_delay_secs: DEFAULT_SEND_DELAY_SECS,
             signature: String::new(),
             signature_on_replies: true,
+            auto_reply_accounts: Vec::new(),
             auto_reply_account: None,
         }
     }
@@ -237,6 +241,11 @@ impl Settings {
     /// Rückt Werte außerhalb ihres Bereichs zurecht, statt sie abzulehnen.
     pub fn normalize(mut self) -> Self {
         self.mail.send_delay_secs = self.mail.send_delay_secs.min(MAX_SEND_DELAY_SECS);
+        let auto_reply = &mut self.mail.auto_reply_accounts;
+        auto_reply.extend(self.mail.auto_reply_account.take());
+        auto_reply.retain(|id| !id.is_empty());
+        auto_reply.sort();
+        auto_reply.dedup();
 
         let calendar = &mut self.calendar;
         if calendar.first_day > 6 {
@@ -400,6 +409,24 @@ mod tests {
         assert!(!loaded.settings.general.intro_seen);
         assert_eq!(loaded.settings.calendar.default_reminder, Some(15));
         assert_eq!(loaded.settings.classic, ClassicSettings::default());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn single_auto_reply_account_becomes_the_list() {
+        let dir = temp_dir("auto-reply");
+        let path = dir.join(SETTINGS_FILE);
+        std::fs::write(&path, r#"{"mail": {"autoReplyAccount": "user-1"}}"#).unwrap();
+        let settings = load(&path).settings;
+        assert_eq!(settings.mail.auto_reply_accounts, ["user-1"]);
+
+        save(&path, &settings).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("autoReplyAccount\""), "{text}");
+        assert_eq!(load(&path).settings, settings);
+
+        std::fs::write(&path, r#"{"mail": {"autoReplyAccount": null}}"#).unwrap();
+        assert!(load(&path).settings.mail.auto_reply_accounts.is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

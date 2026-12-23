@@ -12,7 +12,7 @@
 
 @if (store.status.hasValue()) {
   @let status = store.status.value();
-  @if (status.account) {
+  @if (store.account()) {
     <app-workspace />
   } @else {
     <app-welcome [status]="status" />

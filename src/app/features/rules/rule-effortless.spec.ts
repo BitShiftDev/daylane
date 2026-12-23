@@ -1,7 +1,14 @@
 import { TestBed } from "@angular/core/testing";
 import { fireEvent, render, screen } from "@testing-library/angular";
 
-import { ACCOUNT, FOLDERS, MockCommands, message, status } from "../../testing/mock-commands";
+import {
+  ACCOUNT,
+  FOLDERS,
+  MockCommands,
+  message,
+  signedIn,
+  status,
+} from "../../testing/mock-commands";
 import { SettingsStore } from "../settings/settings-store";
 import { RuleBackup } from "./rule-backup";
 import { RuleDialog } from "./rule-dialog";
@@ -46,7 +53,7 @@ describe("Regeln ohne Aufwand", () => {
   beforeEach(() => {
     rules = [];
     commands = new MockCommands()
-      .returns("auth_status", status({ account: ACCOUNT }))
+      .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("mail_folders", FOLDERS)
       .returns("folder_conversations", [])
       .handles("mail_rules", () => rules)
@@ -78,6 +85,7 @@ describe("Regeln ohne Aufwand", () => {
         return "r-1";
       });
       await render(RuleDialog);
+      await signedIn();
       await TestBed.inject(RuleStarter).fromMail(
         message({
           id: "m",
@@ -161,6 +169,7 @@ describe("Regeln ohne Aufwand", () => {
         inputs: { folders: FOLDERS },
         on: { closed },
       });
+      await signedIn();
       const file = new File(["{}"], "Daylane-Regeln.json", {
         type: "application/json",
       });

@@ -21,17 +21,17 @@ export type AutoReplyAudience = "none" | "contacts" | "all";
 @Service()
 export class AutoReplyApi {
   /** Ohne Zustimmung bei Microsoft scheitert das mit `consentRequired`. */
-  load(): Promise<AutoReply> {
-    return invoke("auto_reply");
+  load(accountId: string): Promise<AutoReply> {
+    return invoke("auto_reply", { accountId });
   }
 
   /** Zurück kommt, was danach beim Anbieter gilt. */
-  save(reply: AutoReply): Promise<AutoReply> {
-    return invoke("save_auto_reply", { reply });
+  save(accountId: string, reply: AutoReply): Promise<AutoReply> {
+    return invoke("save_auto_reply", { accountId, reply });
   }
 
   /** Öffnet Microsofts Seite für die Zustimmung im Browser und wartet darauf. */
-  allow(): Promise<void> {
-    return invoke("allow_auto_reply");
+  allow(accountId: string): Promise<void> {
+    return invoke("allow_auto_reply", { accountId });
   }
 }

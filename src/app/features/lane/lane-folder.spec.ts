@@ -34,7 +34,7 @@ describe("LaneFolder", () => {
       "trash-id": [conversation(mail("t1", "Weggeworfen", "trash-id"))],
     };
     commands = new MockCommands()
-      .returns("auth_status", status({ account: ACCOUNT }))
+      .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("mail_folders", ALL_FOLDERS)
       .handles("folder_conversations", (args) => rows[args["folderId"] as string] ?? [])
       .returns("folder_messages", [mail("d1", "Angefangen", "drafts-id")])

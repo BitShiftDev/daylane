@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use url::Url;
 
-pub use config::{AuthConfig, ConfigError};
+pub use config::{AuthConfig, ConfigError, Registration};
 pub use store::{KeyringStore, SecretStore};
 
 use crate::graph;

@@ -91,7 +91,7 @@ describe("Mail-Aktionen", () => {
   beforeEach(() => {
     localStorage.clear();
     commands = new MockCommands()
-      .returns("auth_status", status({ account: ACCOUNT }))
+      .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("mail_folders", [...FOLDERS, TRASH])
       .returns("folder_conversations", [conversation(FIRST), conversation(SECOND)])
       .returns("conversation_messages", [FIRST])
@@ -395,8 +395,8 @@ describe("Mail-Aktionen", () => {
     await fixture.whenStable();
 
     expect(commands.calls.filter((c) => c.cmd.endsWith("_mail_change"))).toEqual([
-      { cmd: "retry_mail_change", args: { id: "change-1" } },
-      { cmd: "discard_mail_change", args: { id: "change-1" } },
+      { cmd: "retry_mail_change", accountId: "user-1", args: { id: "change-1" } },
+      { cmd: "discard_mail_change", accountId: "user-1", args: { id: "change-1" } },
     ]);
   });
 
@@ -405,7 +405,7 @@ describe("Mail-Aktionen", () => {
     const changes = commands.count("mail_changes");
     const lists = commands.count("folder_conversations");
 
-    await commands.emit(MAIL_CHANGES_EVENT, null);
+    await commands.emit(MAIL_CHANGES_EVENT);
     await fixture.whenStable();
 
     expect(commands.count("mail_changes")).toBe(changes + 1);

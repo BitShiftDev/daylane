@@ -44,11 +44,12 @@ pub struct DraftInput {
 pub async fn save_draft(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     draft: DraftInput,
     upload_now: bool,
 ) -> CommandResult<String> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let content = DraftContent {
         subject: draft.subject.trim().to_owned(),
         to: draft.to,
@@ -81,7 +82,7 @@ pub async fn save_draft(
     }
     debug_assert_ne!(saved, DraftSaved::NotADraft);
     if upload_now {
-        spawn_outbox(app);
+        spawn_outbox(app, account);
     }
     Ok(id)
 }
@@ -105,9 +106,12 @@ pub struct DraftItem {
 
 /// Lokale Entwürfe, zuletzt bearbeitete zuerst.
 #[tauri::command]
-pub async fn drafts(state: State<'_, AppState>) -> CommandResult<Vec<DraftItem>> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+pub async fn drafts(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> CommandResult<Vec<DraftItem>> {
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let mut items = Vec::new();
     for entry in db::list_drafts(&state.db, account_id).await? {
         let has_attachments = db::outbox_attachments(&state.db, account_id, &entry.id)
@@ -164,9 +168,13 @@ pub struct DraftDetail {
 
 /// Öffnet einen lokalen Entwurf zum Weiterbearbeiten.
 #[tauri::command]
-pub async fn open_draft(state: State<'_, AppState>, id: String) -> CommandResult<DraftDetail> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+pub async fn open_draft(
+    state: State<'_, AppState>,
+    account_id: String,
+    id: String,
+) -> CommandResult<DraftDetail> {
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let entry = db::get_outbox(&state.db, account_id, &id)
         .await?
         .filter(|e| e.status == db::OutboxStatus::Draft)
@@ -181,10 +189,11 @@ pub async fn open_draft(state: State<'_, AppState>, id: String) -> CommandResult
 #[tauri::command]
 pub async fn adopt_draft(
     state: State<'_, AppState>,
+    account_id: String,
     message_id: String,
 ) -> CommandResult<DraftDetail> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     if let Some(entry) = db::draft_by_remote_id(&state.db, account_id, &message_id).await? {
         return detail(&state, account_id, entry, false).await;
     }
@@ -196,7 +205,7 @@ pub async fn adopt_draft(
     }
     let not_found = || CommandError::new(ErrorKind::NotFound, "Den Entwurf gibt es nicht mehr.");
     let local = db::get_message(&state.db, account_id, &message_id).await?;
-    let Some(remote) = state.graph(&session).draft_content(&message_id).await? else {
+    let Some(remote) = account.graph()?.draft_content(&message_id).await? else {
         db::delete_message(&state.db, account_id, &message_id).await?;
         return Err(not_found());
     };

@@ -62,9 +62,12 @@ fn gone() -> CommandError {
 
 /// Alle Regeln in ihrer Reihenfolge.
 #[tauri::command]
-pub async fn mail_rules(state: State<'_, AppState>) -> CommandResult<Vec<MailRule>> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+pub async fn mail_rules(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> CommandResult<Vec<MailRule>> {
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let targets = rule_targets(&state.db, account_id).await?;
     let contacts_ready = db::contact_addresses(&state.db, account_id)
         .await?
@@ -95,12 +98,13 @@ pub async fn mail_rules(state: State<'_, AppState>) -> CommandResult<Vec<MailRul
 #[tauri::command]
 pub async fn save_mail_rule(
     state: State<'_, AppState>,
+    account_id: String,
     id: Option<String>,
     name: String,
     definition: Definition,
 ) -> CommandResult<String> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let name = name.trim();
     validate_name(name).map_err(invalid)?;
     definition
@@ -122,10 +126,14 @@ pub async fn save_mail_rule(
 }
 
 #[tauri::command]
-pub async fn delete_mail_rule(state: State<'_, AppState>, id: String) -> CommandResult<()> {
-    let session = state.session().await?;
-    rule_habits::forget_rule(&state.db, session.account_id(), &id).await?;
-    db::delete_mail_rule(&state.db, session.account_id(), &id).await?;
+pub async fn delete_mail_rule(
+    state: State<'_, AppState>,
+    account_id: String,
+    id: String,
+) -> CommandResult<()> {
+    let account = state.account(&account_id)?;
+    rule_habits::forget_rule(&state.db, account.id(), &id).await?;
+    db::delete_mail_rule(&state.db, account.id(), &id).await?;
     Ok(())
 }
 
@@ -133,11 +141,12 @@ pub async fn delete_mail_rule(state: State<'_, AppState>, id: String) -> Command
 #[tauri::command]
 pub async fn enable_mail_rule(
     state: State<'_, AppState>,
+    account_id: String,
     id: String,
     enabled: bool,
 ) -> CommandResult<()> {
-    let session = state.session().await?;
-    if !db::enable_mail_rule(&state.db, session.account_id(), &id, enabled).await? {
+    let account = state.account(&account_id)?;
+    if !db::enable_mail_rule(&state.db, account.id(), &id, enabled).await? {
         return Err(gone());
     }
     Ok(())
@@ -145,9 +154,13 @@ pub async fn enable_mail_rule(
 
 /// Bringt die Regeln in die Reihenfolge von `ids`.
 #[tauri::command]
-pub async fn order_mail_rules(state: State<'_, AppState>, ids: Vec<String>) -> CommandResult<()> {
-    let session = state.session().await?;
-    db::order_mail_rules(&state.db, session.account_id(), &ids).await?;
+pub async fn order_mail_rules(
+    state: State<'_, AppState>,
+    account_id: String,
+    ids: Vec<String>,
+) -> CommandResult<()> {
+    let account = state.account(&account_id)?;
+    db::order_mail_rules(&state.db, account.id(), &ids).await?;
     Ok(())
 }
 
@@ -157,16 +170,14 @@ pub async fn order_mail_rules(state: State<'_, AppState>, ids: Vec<String>) -> C
 #[tauri::command]
 pub async fn preview_mail_rule(
     state: State<'_, AppState>,
+    account_id: String,
     id: Option<String>,
     definition: Definition,
 ) -> CommandResult<RulePreview> {
     definition.validate_conditions().map_err(invalid)?;
-    let session = state.session().await?;
-    let account_id = session.account_id();
-    let own_address = db::current_account(&state.db)
-        .await?
-        .map(|a| a.email)
-        .unwrap_or_default();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
+    let own_address = db::own_address(&state.db, account_id).await?;
     let messages = match db::well_known_folder(&state.db, account_id, INBOX).await? {
         Some(inbox) => db::list_messages(&state.db, account_id, &inbox, i64::MAX).await?,
         None => Vec::new(),
@@ -226,9 +237,12 @@ pub async fn preview_mail_rule(
 
 /// Kategorien, die in Mails und Kontakten schon vorkommen, häufigste zuerst.
 #[tauri::command]
-pub async fn used_categories(state: State<'_, AppState>) -> CommandResult<Vec<String>> {
-    let session = state.session().await?;
-    Ok(db::used_categories(&state.db, session.account_id(), CATEGORY_LIMIT).await?)
+pub async fn used_categories(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> CommandResult<Vec<String>> {
+    let account = state.account(&account_id)?;
+    Ok(db::used_categories(&state.db, account.id(), CATEGORY_LIMIT).await?)
 }
 
 fn rules_before<'a>(rules: &'a [Rule], id: Option<&str>) -> &'a [Rule] {

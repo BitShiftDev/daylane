@@ -14,7 +14,7 @@ describe("SettingsPage", () => {
 
   beforeEach(() => {
     commands = new MockCommands()
-      .returns("auth_status", status({ account: ACCOUNT }))
+      .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("sign_out", null);
   });
 

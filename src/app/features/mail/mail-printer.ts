@@ -2,6 +2,7 @@ import { Component, inject, input, signal } from "@angular/core";
 
 import { CommandError, describeError, toCommandError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { SessionStore } from "../account/session-store";
 import { MailApi, MessageDetail, MessageSummary, SavedFile } from "./mail-api";
 import { InlineImages, hasInlineImages, inlineImageMap } from "./mail-html";
 import { printDocument, printName } from "./mail-print";
@@ -84,6 +85,7 @@ export class MailPrinter {
   readonly allowRemote = input(false);
 
   private readonly api = inject(MailApi);
+  private readonly session = inject(SessionStore);
 
   protected readonly state = signal<PrintState | null>(null);
   protected readonly describeError = describeError;
@@ -134,30 +136,31 @@ export class MailPrinter {
   }
 
   private async document(message: MessageSummary): Promise<string> {
+    const accountId = this.session.requireAccountId();
     const allowRemote = this.allowRemote();
     let images = this.images();
     const [detail, attachments] = await Promise.all([
-      this.detail() ?? this.api.messageDetail(message.id),
-      message.hasAttachments ? this.attachmentNames(message.id) : [],
+      this.detail() ?? this.api.messageDetail(accountId, message.id),
+      message.hasAttachments ? this.attachmentNames(accountId, message.id) : [],
     ]);
     if (images.size === 0 && hasInlineImages(detail.body)) {
-      images = await this.inlineImages(message.id);
+      images = await this.inlineImages(accountId, message.id);
     }
     return printDocument({ message, detail, images, allowRemote, attachments });
   }
 
   /** Offline fehlen Bilder und Namen der Anhänge; der Text lässt sich trotzdem drucken. */
-  private async inlineImages(messageId: string): Promise<InlineImages> {
+  private async inlineImages(accountId: string, messageId: string): Promise<InlineImages> {
     try {
-      return inlineImageMap(await this.api.messageInlineImages(messageId));
+      return inlineImageMap(await this.api.messageInlineImages(accountId, messageId));
     } catch {
       return new Map();
     }
   }
 
-  private async attachmentNames(messageId: string): Promise<string[] | null> {
+  private async attachmentNames(accountId: string, messageId: string): Promise<string[] | null> {
     try {
-      return (await this.api.messageAttachments(messageId)).map((a) => a.name);
+      return (await this.api.messageAttachments(accountId, messageId)).map((a) => a.name);
     } catch {
       return null;
     }

@@ -60,7 +60,7 @@ describe("ContactsShell", () => {
   beforeEach(() => {
     localStorage.clear();
     commands = new MockCommands()
-      .returns("auth_status", status({ account: ACCOUNT }))
+      .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("contact_folders", CONTACT_FOLDERS)
       .handles("contacts", (args) =>
         [ANNA, MAMA].filter(

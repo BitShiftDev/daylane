@@ -22,16 +22,17 @@ const SEARCH_LIMIT: i64 = 200;
 #[tauri::command]
 pub async fn search_messages(
     state: State<'_, AppState>,
+    account_id: String,
     query: String,
     include_server: bool,
 ) -> CommandResult<Vec<MessageSummary>> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let Some(fts) = db::fts_query(&query) else {
         return Ok(Vec::new());
     };
     let server = if include_server {
-        let found = state.graph(&session).search_messages(&query).await?;
+        let found = account.graph()?.search_messages(&query).await?;
         db::upsert_messages(&state.db, account_id, &found).await?;
         found
     } else {

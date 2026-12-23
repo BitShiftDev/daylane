@@ -607,8 +607,8 @@ damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
 
 Daneben stehen in der Datei, was die Oberfläche sich merkt: zuletzt
 genutzter Bereich, Ansicht des Kalenders, ausgeblendete Kalender, ob die
-Einführung weggeklickt ist, welches Konto der Abwesenheitsnotiz zugestimmt hat
-(`autoReplyAccount`) und die Spalten der klassischen Oberfläche
+Einführung weggeklickt ist, welche Konten der Abwesenheitsnotiz zugestimmt haben
+(`autoReplyAccounts`) und die Spalten der klassischen Oberfläche
 (`classic`: Breiten und ob die Seitenleiste ausgeblendet ist).
 
 - Fehlende Felder bekommen ihre Vorgabe, unbekannte werden ignoriert, Werte

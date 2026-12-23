@@ -1,7 +1,7 @@
-import { DestroyRef, Service, computed, inject, resource, signal } from "@angular/core";
-import { listen } from "@tauri-apps/api/event";
+import { Service, computed, inject, linkedSignal, resource, signal } from "@angular/core";
 
 import { CommandError, toCommandError } from "../../shared/command-error";
+import { onAccountEvent } from "../account/account-events";
 import { SessionStore } from "../account/session-store";
 import { RULE_JOB_EVENT, RuleJob, RulesApi } from "./rules-api";
 
@@ -14,11 +14,14 @@ export class RuleJobStore {
   /** Beim ersten Öffnen kann schon einer laufen. */
   private readonly stored = resource({
     params: () => this.session.account()?.id,
-    loader: () => this.api.job(),
+    loader: ({ params: accountId }) => this.api.job(accountId),
   });
 
   /** Aus Ereignissen; gilt vor dem gelesenen Stand. `null`: Meldung geschlossen. */
-  private readonly live = signal<RuleJob | null | undefined>(undefined);
+  private readonly live = linkedSignal<unknown, RuleJob | null | undefined>({
+    source: () => this.session.account()?.id,
+    computation: () => undefined,
+  });
 
   readonly job = computed<RuleJob | null>(() => {
     if (!this.session.account()) {
@@ -38,28 +41,25 @@ export class RuleJobStore {
   readonly error = this.errorState.asReadonly();
 
   constructor() {
-    const unlisten = listen<RuleJob>(RULE_JOB_EVENT, (event) => this.live.set(event.payload));
-    inject(DestroyRef).onDestroy(() => {
-      void unlisten.then((stop) => stop()).catch(() => undefined);
-    });
+    onAccountEvent<RuleJob>(RULE_JOB_EVENT, (job) => this.live.set(job));
   }
 
   /** `false`, wenn der Lauf nicht beginnen konnte; den Grund nennt `error`. */
   start(ruleId: string | null, folderId: string): Promise<boolean> {
-    return this.begin("sort", () => this.api.startRun(ruleId, folderId));
+    return this.begin("sort", (accountId) => this.api.startRun(accountId, ruleId, folderId));
   }
 
   undo(runId: string): Promise<boolean> {
-    return this.begin("undo", () => this.api.undoRun(runId));
+    return this.begin("undo", (accountId) => this.api.undoRun(accountId, runId));
   }
 
   loadTexts(ruleId: string | null, folderId: string): Promise<boolean> {
-    return this.begin("load", () => this.api.loadTexts(ruleId, folderId));
+    return this.begin("load", (accountId) => this.api.loadTexts(accountId, ruleId, folderId));
   }
 
   async cancel(): Promise<void> {
     try {
-      await this.api.cancelJob();
+      await this.api.cancelJob(this.session.requireAccountId());
     } catch (error) {
       this.errorState.set(toCommandError(error));
     }
@@ -74,10 +74,13 @@ export class RuleJobStore {
     this.errorState.set(null);
   }
 
-  private async begin(kind: RuleJob["kind"], send: () => Promise<RuleJob>): Promise<boolean> {
+  private async begin(
+    kind: RuleJob["kind"],
+    send: (accountId: string) => Promise<RuleJob>,
+  ): Promise<boolean> {
     this.errorState.set(null);
     try {
-      const job = await send();
+      const job = await send(this.session.requireAccountId());
       // Ein kurzer Lauf kann schon gemeldet haben, dass er fertig ist.
       const live = this.live();
       if (live?.runId !== job.runId || live.kind !== kind) {

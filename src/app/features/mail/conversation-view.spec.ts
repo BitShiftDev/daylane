@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/angular";
 
-import { FOLDERS, MockCommands, detail, message } from "../../testing/mock-commands";
+import { FOLDERS, MockCommands, detail, message, signedIn } from "../../testing/mock-commands";
 import { ConversationView } from "./conversation-view";
 
 const THREAD = [
@@ -26,9 +26,11 @@ describe("ConversationView", () => {
   }
 
   async function renderThread(messages = THREAD) {
-    return render(ConversationView, {
+    const result = await render(ConversationView, {
       inputs: { messages, folderId: "inbox-id", folders: FOLDERS },
     });
+    await signedIn();
+    return result;
   }
 
   it("klappt anfangs die neueste und alle ungelesenen Mails auf", async () => {
@@ -137,8 +139,7 @@ describe("ConversationView", () => {
       message({ id: "a" }),
       message({ id: "b", hasAttachments: true }),
     ]);
-    const last = screen.getAllByRole("listitem")[1];
-    within(last).getByRole("button", { expanded: true }).click();
+    screen.getAllByRole("button", { expanded: true }).at(-1)!.click();
     await fixture.whenStable();
     fixture.componentInstance.print("paper");
     await fixture.whenStable();

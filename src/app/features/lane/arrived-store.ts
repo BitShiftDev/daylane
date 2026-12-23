@@ -57,7 +57,7 @@ export class ArrivedStore {
 
   private readonly state = resource({
     params: () => this.accountId(),
-    loader: () => this.api.state(),
+    loader: ({ params: accountId }) => this.api.state(accountId),
   });
   /** Gilt, falls sich der gespeicherte Beginn nicht lesen lässt. */
   private readonly fallbackSince = Date.now() - WEEK_MS;
@@ -253,7 +253,9 @@ export class ArrivedStore {
   async chooseDoneFolder(folderId: string): Promise<void> {
     const pending = this.pendingDone();
     this.pendingState.set(null);
-    const saved = await this.save(() => this.api.setDoneFolder(folderId));
+    const saved = await this.save(() =>
+      this.api.setDoneFolder(this.session.requireAccountId(), folderId),
+    );
     if (saved && this.state.hasValue()) {
       this.state.value.update((s) => s && { ...s, doneFolderId: folderId });
     }
@@ -276,17 +278,20 @@ export class ArrivedStore {
     if (!entry) {
       return;
     }
+    const accountId = this.session.requireAccountId();
     const { latest } = entry;
     const before = this.plans.active().get(messageId);
     this.undoState.set(null);
     this.takeAway([entry]);
     this.plans.put({ ...latest, messageId, start: planTime(start) });
-    if (await this.actions.change(() => this.planApi.plan(messageId, planTime(start)))) {
+    if (await this.actions.change(() => this.planApi.plan(accountId, messageId, planTime(start)))) {
       this.undoState.set({
         text: `„${entrySubject(entry)}“ liegt ${planLabel(start, new Date())}`,
         key: entry.key,
         run: () =>
-          before ? this.planApi.plan(messageId, before.start) : this.planApi.unplan(messageId),
+          before
+            ? this.planApi.plan(accountId, messageId, before.start)
+            : this.planApi.unplan(accountId, messageId),
       });
     } else {
       this.leaving.set(new Set());
@@ -300,13 +305,14 @@ export class ArrivedStore {
     if (!entry || !before) {
       return;
     }
+    const accountId = this.session.requireAccountId();
     this.undoState.set(null);
     this.plans.remove([messageId]);
-    if (await this.actions.change(() => this.planApi.unplan(messageId))) {
+    if (await this.actions.change(() => this.planApi.unplan(accountId, messageId))) {
       this.undoState.set({
         text: `„${entrySubject(entry)}“ liegt wieder bei „Angekommen“`,
         key: entry.key,
-        run: () => this.planApi.plan(messageId, before.start),
+        run: () => this.planApi.plan(accountId, messageId, before.start),
       });
     }
   }
@@ -355,8 +361,9 @@ export class ArrivedStore {
       this.movesState.update((n) => n + 1);
     }
     const saved = await this.save(async () => {
+      const accountId = this.session.requireAccountId();
       for (const address of addresses) {
-        await this.api.setSenderGroup(address, isPerson);
+        await this.api.setSenderGroup(accountId, address, isPerson);
       }
     });
     if (!saved) {

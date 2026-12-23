@@ -26,7 +26,7 @@ describe("Abwesenheitsnotiz", () => {
 
   beforeEach(() => {
     commands = new MockCommands()
-      .returns("auth_status", status({ account: ACCOUNT }))
+      .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .handles("save_auto_reply", (args) => args["reply"]);
   });
 
@@ -61,7 +61,7 @@ describe("Abwesenheitsnotiz", () => {
     await renderSection();
     (await screen.findByRole("button", { name: "Im Browser zustimmen" })).click();
     await screen.findByLabelText("Automatisch antworten");
-    await vi.waitFor(() => expect(commands.savedSettings()?.mail.autoReplyAccount).toBe(ACCOUNT.id));
+    await vi.waitFor(() => expect(commands.savedSettings()?.mail.autoReplyAccounts).toEqual([ACCOUNT.id]));
   });
 
   it("sagt, wenn Microsoft die Zustimmung verweigert", async () => {
@@ -118,8 +118,8 @@ describe("Abwesenheitsnotiz", () => {
   });
 
   describe("Hinweis über den Mails", () => {
-    async function renderNote(account: string | null) {
-      commands.returns("settings", settingsState({ mail: { autoReplyAccount: account } }));
+    async function renderNote(...autoReplyAccounts: string[]) {
+      commands.returns("settings", settingsState({ mail: { autoReplyAccounts } }));
       const result = await render(AutoReplyNote);
       await TestBed.inject(SettingsStore).load();
       await result.fixture.whenStable();
@@ -127,7 +127,7 @@ describe("Abwesenheitsnotiz", () => {
     }
 
     it("fragt ohne Zustimmung nicht nach", async () => {
-      await renderNote(null);
+      await renderNote();
       await renderedNothing();
       expect(commands.count("auto_reply")).toBe(0);
     });
@@ -138,8 +138,10 @@ describe("Abwesenheitsnotiz", () => {
     });
 
     it("vergisst eine widerrufene Zustimmung", async () => {
-      await renderNote(ACCOUNT.id);
-      await vi.waitFor(() => expect(commands.savedSettings()?.mail.autoReplyAccount).toBeNull());
+      await renderNote("user-2", ACCOUNT.id);
+      await vi.waitFor(() =>
+        expect(commands.savedSettings()?.mail.autoReplyAccounts).toEqual(["user-2"]),
+      );
       await renderedNothing();
     });
 

@@ -1,11 +1,13 @@
 //! Kalender: Abgleich, Kalenderliste, Termine eines Zeitraums und Details.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, State};
 
+use super::accounts::{AccountState, emit_for};
 use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::auth;
 use crate::civil::{parse_date, parse_utc, parse_wall, weekday};
@@ -40,7 +42,7 @@ pub struct CalendarSyncSummary {
     events_changed: usize,
 }
 
-impl AppState {
+impl AccountState {
     /// Gleicht den Standardkalender ab; mit `everything` oder wenn es fällig
     /// ist auch die Kalenderliste und die weiteren Kalender, außerdem immer
     /// die Kalender in `also` (etwa nach eigenen Änderungen).
@@ -60,9 +62,8 @@ impl AppState {
         also: &BTreeSet<String>,
     ) -> CommandResult<CalendarSyncSummary> {
         let _sync = self.calendar_lock.lock().await;
-        let session = self.session().await?;
-        let account_id = session.account_id().to_owned();
-        let graph = self.graph(&session);
+        let account_id = self.id();
+        let graph = self.graph()?;
 
         let due = everything
             || self
@@ -70,12 +71,12 @@ impl AppState {
                 .lock()
                 .expect("Sperre nicht vergiftet")
                 .is_none_or(|at| at.elapsed() >= OTHER_CALENDARS_INTERVAL);
-        let mut calendars = db::list_calendars(&self.db, &account_id).await?;
+        let mut calendars = db::list_calendars(&self.db, account_id).await?;
         let mut calendars_changed = 0;
         if due || calendars.is_empty() {
-            let report = sync::sync_calendar_list(&self.db, &graph, &account_id).await?;
+            let report = sync::sync_calendar_list(&self.db, &graph, account_id).await?;
             calendars_changed = report.upserted + report.removed;
-            calendars = db::list_calendars(&self.db, &account_id).await?;
+            calendars = db::list_calendars(&self.db, account_id).await?;
         }
 
         let window = sync::window_around(unix_now());
@@ -84,7 +85,7 @@ impl AppState {
             .iter()
             .filter(|c| c.is_default || due || also.contains(&c.id))
         {
-            match sync::sync_events(&self.db, &graph, &account_id, calendar, &window).await {
+            match sync::sync_events(&self.db, &graph, account_id, calendar, &window).await {
                 Ok(report) => events_changed += report.upserted + report.removed,
                 // Ein freigegebener Kalender, auf den der Zugriff fehlt, soll
                 // die übrigen nicht aufhalten.
@@ -116,8 +117,12 @@ pub(super) fn unix_now() -> i64 {
 
 /// Gleicht alle Kalender und ihre Termine ab.
 #[tauri::command]
-pub async fn sync_calendar(state: State<'_, AppState>) -> CommandResult<CalendarSyncSummary> {
-    state.sync_calendar_now(true, &BTreeSet::new()).await
+pub async fn sync_calendar(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> CommandResult<CalendarSyncSummary> {
+    let account = state.account(&account_id)?;
+    account.sync_calendar_now(true, &BTreeSet::new()).await
 }
 
 #[derive(Debug, Serialize)]
@@ -156,9 +161,12 @@ fn is_hex_color(value: &str) -> bool {
 
 /// Kalender aus der lokalen Datenbank, der Standardkalender zuerst.
 #[tauri::command]
-pub async fn calendars(state: State<'_, AppState>) -> CommandResult<Vec<CalendarSummary>> {
-    let session = state.session().await?;
-    let calendars = db::list_calendars(&state.db, session.account_id()).await?;
+pub async fn calendars(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> CommandResult<Vec<CalendarSummary>> {
+    let account = state.account(&account_id)?;
+    let calendars = db::list_calendars(&state.db, account.id()).await?;
     Ok(calendars.into_iter().map(CalendarSummary::from).collect())
 }
 
@@ -226,20 +234,21 @@ pub struct CalendarEvents {
 #[tauri::command]
 pub async fn calendar_events(
     state: State<'_, AppState>,
+    account_id: String,
     start: String,
     end: String,
 ) -> CommandResult<CalendarEvents> {
-    let session = state.session().await?;
+    let account = state.account(&account_id)?;
     let (Some(start), Some(end)) = (utc_seconds(&start), utc_seconds(&end)) else {
         return Err(CommandError::new(
             ErrorKind::Invalid,
             "Zeitraum muss in UTC angegeben sein",
         ));
     };
-    let events = db::events_between(&state.db, session.account_id(), &start, &end).await?;
+    let events = db::events_between(&state.db, account.id(), &start, &end).await?;
     let pending = {
         let mut conn = state.db.acquire().await?;
-        db::pending_targets(&mut conn, session.account_id()).await?
+        db::pending_targets(&mut conn, account.id()).await?
     };
     let window = sync::window_around(unix_now());
     Ok(CalendarEvents {
@@ -301,10 +310,11 @@ pub struct EventDetail {
 #[tauri::command]
 pub async fn event_detail(
     state: State<'_, AppState>,
+    account_id: String,
     event_id: String,
 ) -> CommandResult<EventDetail> {
-    let session = state.session().await?;
-    let event = db::get_event(&state.db, session.account_id(), &event_id)
+    let account = state.account(&account_id)?;
+    let event = db::get_event(&state.db, account.id(), &event_id)
         .await?
         .ok_or_else(|| CommandError::new(ErrorKind::NotFound, "Termin nicht gefunden"))?;
     let own_html = own_html(&event);
@@ -568,11 +578,12 @@ fn check_scope(event: &Event, scope: EditScope) -> CommandResult<()> {
 pub async fn create_event(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     event: EventInput,
 ) -> CommandResult<String> {
     let times = event.validate()?;
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let calendars = db::list_calendars(&state.db, account_id).await?;
     let calendar = match &event.calendar_id {
         Some(id) => calendars.iter().find(|c| &c.id == id),
@@ -587,7 +598,7 @@ pub async fn create_event(
     if event.is_online_meeting {
         check_teams(calendar)?;
     }
-    let account = db::current_account(&state.db).await?;
+    let organizer = db::get_account(&state.db, account_id).await?;
     let attendees = event.attendees();
     let subject = event.subject.trim().to_owned();
     let location = event.location.trim().to_owned();
@@ -617,7 +628,7 @@ pub async fn create_event(
         end: Some(times.end_utc),
         is_all_day: Some(event.is_all_day),
         location: (!location.is_empty()).then_some(location),
-        organizer: account.map(|a| Recipient {
+        organizer: organizer.map(|a| Recipient {
             name: a.display_name,
             address: Some(a.email),
         }),
@@ -643,7 +654,7 @@ pub async fn create_event(
         local,
     )
     .await?;
-    spawn_pending_changes(app);
+    spawn_pending_changes(app, account);
     Ok(db::local_event_id(&op_id))
 }
 
@@ -815,13 +826,14 @@ fn changes(
 pub async fn update_event(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     event_id: String,
     scope: EditScope,
     event: EventInput,
 ) -> CommandResult<()> {
     let times = event.validate()?;
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let (stored, calendar) = editable_event(&state, account_id, &event_id).await?;
     check_scope(&stored, scope)?;
     if stored.is_organizer == Some(false) {
@@ -847,7 +859,7 @@ pub async fn update_event(
         local,
     )
     .await?;
-    spawn_pending_changes(app);
+    spawn_pending_changes(app, account);
     Ok(())
 }
 
@@ -857,11 +869,12 @@ pub async fn update_event(
 pub async fn delete_event(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     event_id: String,
     scope: EditScope,
 ) -> CommandResult<()> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let (stored, _) = editable_event(&state, account_id, &event_id).await?;
     check_scope(&stored, scope)?;
     pending::queue_delete(
@@ -872,24 +885,26 @@ pub async fn delete_event(
         scope,
     )
     .await?;
-    spawn_pending_changes(app);
+    spawn_pending_changes(app, account);
     Ok(())
 }
 
 /// Antwortet auf eine Einladung, für ein Vorkommen oder die ganze Serie.
 /// Mit `send_response` erfährt der Organisator die Antwort samt Kommentar.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn respond_to_event(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     event_id: String,
     scope: EditScope,
     response: EventResponse,
     comment: Option<String>,
     send_response: bool,
 ) -> CommandResult<()> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let (stored, _) = editable_event(&state, account_id, &event_id).await?;
     check_scope(&stored, scope)?;
     if stored.is_organizer != Some(false) {
@@ -909,7 +924,7 @@ pub async fn respond_to_event(
         send_response,
     )
     .await?;
-    spawn_pending_changes(app);
+    spawn_pending_changes(app, account);
     Ok(())
 }
 
@@ -940,9 +955,12 @@ pub struct CalendarChange {
 /// Eigene Änderungen an Terminen, die noch nicht beim Anbieter angekommen
 /// sind, älteste zuerst.
 #[tauri::command]
-pub async fn calendar_changes(state: State<'_, AppState>) -> CommandResult<Vec<CalendarChange>> {
-    let session = state.session().await?;
-    let ops = db::list_pending_ops(&state.db, session.account_id()).await?;
+pub async fn calendar_changes(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> CommandResult<Vec<CalendarChange>> {
+    let account = state.account(&account_id)?;
+    let ops = db::list_pending_ops(&state.db, account.id()).await?;
     Ok(ops
         .into_iter()
         .filter(|op| matches!(op.op, PendingChange::Event(_)))
@@ -967,16 +985,17 @@ pub async fn calendar_changes(state: State<'_, AppState>) -> CommandResult<Vec<C
 pub async fn retry_calendar_change(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     id: String,
 ) -> CommandResult<()> {
-    let session = state.session().await?;
-    if !db::requeue_op(&state.db, session.account_id(), &id).await? {
+    let account = state.account(&account_id)?;
+    if !db::requeue_op(&state.db, account.id(), &id).await? {
         return Err(CommandError::new(
             ErrorKind::NotFound,
             "Die Änderung wartet nicht mehr.",
         ));
     }
-    spawn_pending_changes(app);
+    spawn_pending_changes(app, account);
     Ok(())
 }
 
@@ -986,12 +1005,13 @@ pub async fn retry_calendar_change(
 pub async fn discard_calendar_change(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     id: String,
 ) -> CommandResult<()> {
+    let account = state.account(&account_id)?;
     let calendar = {
-        let _pending = state.pending_lock.lock().await;
-        let session = state.session().await?;
-        let account_id = session.account_id();
+        let _pending = account.pending_lock.lock().await;
+        let account_id = account.id();
         let calendar = pending::discard_op(&state.db, account_id, &id).await?;
         if let Some(calendar) = &calendar {
             db::clear_event_sync_states_except(&state.db, account_id, calendar, "").await?;
@@ -1000,43 +1020,48 @@ pub async fn discard_calendar_change(
     };
     if let Some(calendar) = calendar {
         tauri::async_runtime::spawn(async move {
-            let state = app.state::<AppState>();
             let also = BTreeSet::from([calendar]);
-            emit_sync(&app, state.sync_calendar_now(false, &also).await);
+            let synced = account.sync_calendar_now(false, &also).await;
+            emit_sync(&app, &account, synced);
         });
     }
     Ok(())
 }
 
-impl AppState {
+impl AccountState {
     /// Schickt die fälligen eigenen Änderungen an Terminen und Mails an den Anbieter.
     pub(super) async fn process_pending_now(&self) -> CommandResult<PendingReport> {
         self.sign_out_signal
             .run(async {
                 let _pending = self.pending_lock.lock().await;
-                let session = self.session().await?;
-                let graph = self.graph(&session);
-                Ok(sync::process_pending_ops(&self.db, &graph, session.account_id()).await?)
+                Ok(sync::process_pending_ops(&self.db, &self.graph()?, self.id()).await?)
             })
             .await
     }
 }
 
 /// Meldet das Ergebnis eines Kalenderabgleichs der Oberfläche.
-pub(super) fn emit_sync(app: &AppHandle, result: CommandResult<CalendarSyncSummary>) {
-    let _ = match result {
-        Ok(summary) => app.emit(CALENDAR_SYNCED_EVENT, summary),
-        Err(e) if e.kind == ErrorKind::SignedOut => Ok(()),
-        Err(e) => app.emit(CALENDAR_SYNC_FAILED_EVENT, e),
-    };
+pub(super) fn emit_sync(
+    app: &AppHandle,
+    account: &AccountState,
+    result: CommandResult<CalendarSyncSummary>,
+) {
+    match result {
+        Ok(summary) => emit_for(app, account, CALENDAR_SYNCED_EVENT, summary),
+        Err(e) if e.kind == ErrorKind::SignedOut => {}
+        Err(e) => emit_for(app, account, CALENDAR_SYNC_FAILED_EVENT, e),
+    }
 }
 
 /// Schickt eigene Änderungen an Terminen, Mails und Kontakten an den Anbieter und
 /// meldet der Oberfläche, wo sich etwas getan hat. Gibt die Kalender zurück,
 /// die danach abgeglichen werden sollten, damit Serien und Antworten vom
 /// Anbieter kommen.
-pub(super) async fn process_pending_changes(app: &AppHandle) -> BTreeSet<String> {
-    process_and_report(app)
+pub(super) async fn process_pending_changes(
+    app: &AppHandle,
+    account: &AccountState,
+) -> BTreeSet<String> {
+    process_and_report(app, account)
         .await
         .map(|report| report.calendars)
         .unwrap_or_default()
@@ -1044,35 +1069,37 @@ pub(super) async fn process_pending_changes(app: &AppHandle) -> BTreeSet<String>
 
 /// Wie `spawn_pending_changes`, wartet aber und gibt den Bericht zurück;
 /// `None`, wenn sich gerade nichts abarbeiten lässt, etwa abgemeldet.
-pub(super) async fn send_pending_changes(app: &AppHandle) -> Option<PendingReport> {
-    let report = process_and_report(app).await?;
+pub(super) async fn send_pending_changes(
+    app: &AppHandle,
+    account: &AccountState,
+) -> Option<PendingReport> {
+    let report = process_and_report(app, account).await?;
     if !report.calendars.is_empty() {
-        let state = app.state::<AppState>();
-        emit_sync(app, state.sync_calendar_now(false, &report.calendars).await);
+        let synced = account.sync_calendar_now(false, &report.calendars).await;
+        emit_sync(app, account, synced);
     }
     Some(report)
 }
 
-async fn process_and_report(app: &AppHandle) -> Option<PendingReport> {
-    let state = app.state::<AppState>();
-    let report = state.process_pending_now().await.ok()?;
+async fn process_and_report(app: &AppHandle, account: &AccountState) -> Option<PendingReport> {
+    let report = account.process_pending_now().await.ok()?;
     if report.events_changed {
-        let _ = app.emit(CALENDAR_CHANGES_EVENT, ());
+        emit_for(app, account, CALENDAR_CHANGES_EVENT, ());
     }
     if report.mail_changed {
-        let _ = app.emit(super::MAIL_CHANGES_EVENT, ());
+        emit_for(app, account, super::MAIL_CHANGES_EVENT, ());
     }
     if report.contacts_changed {
         let summary = super::ContactChangesSummary::new(&report.created_contacts);
-        let _ = app.emit(super::CONTACT_CHANGES_EVENT, summary);
+        emit_for(app, account, super::CONTACT_CHANGES_EVENT, summary);
     }
     Some(report)
 }
 
 /// Arbeitet die allgemeine Outbox sofort ab, etwa nach einer neuen Änderung.
-pub(super) fn spawn_pending_changes(app: AppHandle) {
+pub(super) fn spawn_pending_changes(app: AppHandle, account: Arc<AccountState>) {
     tauri::async_runtime::spawn(async move {
-        send_pending_changes(&app).await;
+        send_pending_changes(&app, &account).await;
     });
 }
 

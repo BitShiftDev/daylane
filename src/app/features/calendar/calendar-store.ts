@@ -1,17 +1,9 @@
-import {
-  DestroyRef,
-  Service,
-  computed,
-  inject,
-  linkedSignal,
-  resource,
-  signal,
-} from "@angular/core";
-import { listen } from "@tauri-apps/api/event";
+import { Service, computed, inject, linkedSignal, resource, signal } from "@angular/core";
 
 import { CommandError, toCommandError } from "../../shared/command-error";
 import { FormDraft } from "../../shared/form-draft";
 import { UnsavedQuestion } from "../../shared/unsaved-question";
+import { onAccountEvent } from "../account/account-events";
 import { SessionStore } from "../account/session-store";
 import { resourceError } from "../mail/mail-store";
 import { CalendarView } from "../settings/settings-api";
@@ -83,7 +75,7 @@ export class CalendarStore {
 
   readonly calendars = resource({
     params: () => this.session.account()?.id,
-    loader: () => this.api.calendars(),
+    loader: ({ params: accountId }) => this.api.calendars(accountId),
   });
 
   private readonly calendarList = computed(() =>
@@ -112,10 +104,11 @@ export class CalendarStore {
   /** Termine des sichtbaren Zeitraums aus der lokalen Datenbank. */
   readonly events = resource({
     params: () => {
+      const accountId = this.session.account()?.id;
       const range = this.rangeState();
-      return this.session.account() && range ? { start: range.start, end: range.end } : undefined;
+      return accountId && range ? { accountId, start: range.start, end: range.end } : undefined;
     },
-    loader: ({ params }) => this.api.calendarEvents(params.start, params.end),
+    loader: ({ params }) => this.api.calendarEvents(params.accountId, params.start, params.end),
   });
 
   /** Letzte geladene Termine; beim Blättern bleiben sie stehen, bis die neuen da sind. */
@@ -177,10 +170,19 @@ export class CalendarStore {
     return event ? (this.calendarList().find((c) => c.id === event.calendarId) ?? null) : null;
   });
 
+  private readonly detailParams = computed(
+    () => {
+      const accountId = this.session.account()?.id;
+      const eventId = this.selectedEvent()?.id;
+      return accountId && eventId ? { accountId, eventId } : undefined;
+    },
+    { equal: (a, b) => a?.accountId === b?.accountId && a?.eventId === b?.eventId },
+  );
+
   /** Teilnehmende, Text und Besprechungslink des gewählten Termins. */
   readonly detail = resource({
-    params: () => (this.session.account() ? this.selectedEvent()?.id : undefined),
-    loader: ({ params }) => this.api.eventDetail(params),
+    params: () => this.detailParams(),
+    loader: ({ params }) => this.api.eventDetail(params.accountId, params.eventId),
   });
 
   readonly detailError = computed(() => resourceError(this.detail.error()));
@@ -188,7 +190,7 @@ export class CalendarStore {
   /** Eigene Änderungen, die noch nicht beim Anbieter sind. */
   readonly changes = resource({
     params: () => this.session.account()?.id,
-    loader: () => this.api.calendarChanges(),
+    loader: ({ params: accountId }) => this.api.calendarChanges(accountId),
   });
 
   /** Vom Anbieter abgelehnte Änderungen; sie warten auf „Erneut versuchen“ oder „Verwerfen“. */
@@ -232,21 +234,14 @@ export class CalendarStore {
   });
 
   constructor() {
-    const listeners = [
-      listen<CalendarSyncSummary>(CALENDAR_SYNCED_EVENT, (event) =>
-        this.onBackgroundSync(event.payload),
-      ),
-      listen(CALENDAR_CHANGES_EVENT, () => this.afterChange()),
-      listen<CommandError>(CALENDAR_SYNC_FAILED_EVENT, (event) => {
-        // Netzfehler im Hintergrund bleiben still; nur eine abgelaufene Anmeldung zählt.
-        if (event.payload.kind === "reauthRequired") {
-          this.errorState.set(event.payload);
-        }
-      }),
-    ];
-    inject(DestroyRef).onDestroy(() => {
-      for (const listener of listeners) {
-        void listener.then((unlisten) => unlisten()).catch(() => undefined);
+    onAccountEvent<CalendarSyncSummary>(CALENDAR_SYNCED_EVENT, (summary) =>
+      this.onBackgroundSync(summary),
+    );
+    onAccountEvent(CALENDAR_CHANGES_EVENT, () => this.afterChange());
+    onAccountEvent<CommandError>(CALENDAR_SYNC_FAILED_EVENT, (error) => {
+      // Netzfehler im Hintergrund bleiben still; nur eine abgelaufene Anmeldung zählt.
+      if (error.kind === "reauthRequired") {
+        this.errorState.set(error);
       }
     });
   }
@@ -256,7 +251,12 @@ export class CalendarStore {
     this.pending.update((n) => n + 1);
     this.errorState.set(null);
     try {
-      this.lastSync.set(await this.api.syncCalendar());
+      const accountId = this.session.requireAccountId();
+      const summary = await this.api.syncCalendar(accountId);
+      if (!this.session.shows(accountId)) {
+        return;
+      }
+      this.lastSync.set(summary);
       this.calendars.reload();
       this.events.reload();
     } catch (error) {
@@ -365,7 +365,7 @@ export class CalendarStore {
 
   /** Legt einen Termin an und wählt ihn aus. Wirft den Fehler des Kerns. */
   async createEvent(input: EventInput): Promise<void> {
-    const id = await this.api.createEvent(input);
+    const id = await this.api.createEvent(this.session.requireAccountId(), input);
     this.editorState.set(null);
     this.selectedId.set(id);
     this.afterChange();
@@ -373,7 +373,7 @@ export class CalendarStore {
 
   /** Ändert einen Termin oder seine Serie. Wirft den Fehler des Kerns. */
   async updateEvent(eventId: string, scope: EditScope, input: EventInput): Promise<void> {
-    await this.api.updateEvent(eventId, scope, input);
+    await this.api.updateEvent(this.session.requireAccountId(), eventId, scope, input);
     this.editorState.set(null);
     this.afterChange();
   }
@@ -396,7 +396,7 @@ export class CalendarStore {
   /** Details eines Termins; `null` bei einem Fehler, der dann in `error` steht. */
   async readDetail(eventId: string): Promise<EventDetail | null> {
     try {
-      return await this.api.eventDetail(eventId);
+      return await this.api.eventDetail(this.session.requireAccountId(), eventId);
     } catch (error) {
       this.errorState.set(toCommandError(error));
       return null;
@@ -409,7 +409,7 @@ export class CalendarStore {
    */
   async moveEvent(eventId: string, scope: EditScope, input: EventInput): Promise<boolean> {
     try {
-      await this.api.updateEvent(eventId, scope, input);
+      await this.api.updateEvent(this.session.requireAccountId(), eventId, scope, input);
     } catch (error) {
       this.resetMoved(eventId);
       this.errorState.set(toCommandError(error));
@@ -423,7 +423,7 @@ export class CalendarStore {
   /** Löscht einen Termin oder seine Serie; Fehler stehen in `actionError`. */
   async deleteEvent(eventId: string, scope: EditScope): Promise<boolean> {
     return this.act(async () => {
-      await this.api.deleteEvent(eventId, scope);
+      await this.api.deleteEvent(this.session.requireAccountId(), eventId, scope);
       if (this.selectedId() === eventId) {
         this.selectedId.set(null);
       }
@@ -439,17 +439,24 @@ export class CalendarStore {
     sendResponse: boolean,
   ): Promise<boolean> {
     return this.act(() =>
-      this.api.respondToEvent(eventId, scope, response, comment, sendResponse),
+      this.api.respondToEvent(
+        this.session.requireAccountId(),
+        eventId,
+        scope,
+        response,
+        comment,
+        sendResponse,
+      ),
     );
   }
 
   async retryChange(id: string): Promise<void> {
-    await this.act(() => this.api.retryCalendarChange(id));
+    await this.act(() => this.api.retryCalendarChange(this.session.requireAccountId(), id));
   }
 
   /** Verwirft eine Änderung; danach gilt wieder der Stand des Anbieters. */
   async discardChange(id: string): Promise<void> {
-    await this.act(() => this.api.discardCalendarChange(id));
+    await this.act(() => this.api.discardCalendarChange(this.session.requireAccountId(), id));
   }
 
   dismissActionError(): void {

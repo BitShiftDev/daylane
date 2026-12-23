@@ -11,6 +11,7 @@ use tauri::ipc::{InvokeBody, Request};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
+use super::accounts::AccountState;
 use super::{AppState, AttachmentItem, CommandError, CommandResult, ErrorKind};
 use crate::auth;
 use crate::db;
@@ -23,6 +24,7 @@ use crate::sync;
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct AttachmentHeader {
+    account_id: String,
     outbox_id: String,
     name: String,
     #[serde(default)]
@@ -108,8 +110,8 @@ pub async fn add_attachment(
             ),
         ));
     }
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&header.account_id)?;
+    let account_id = account.id();
     if header.inline && !is_embeddable(&header.content_type, content.len()) {
         return Err(CommandError::new(
             ErrorKind::Invalid,
@@ -156,11 +158,12 @@ pub async fn add_attachment(
 #[tauri::command]
 pub async fn remove_attachment(
     state: State<'_, AppState>,
+    account_id: String,
     outbox_id: String,
     attachment_id: String,
 ) -> CommandResult<()> {
-    let session = state.session().await?;
-    db::remove_attachment(&state.db, session.account_id(), &outbox_id, &attachment_id).await?;
+    let account = state.account(&account_id)?;
+    db::remove_attachment(&state.db, account.id(), &outbox_id, &attachment_id).await?;
     Ok(())
 }
 
@@ -169,9 +172,11 @@ pub async fn remove_attachment(
 #[tauri::command]
 pub async fn message_attachments(
     state: State<'_, AppState>,
+    account_id: String,
     message_id: String,
 ) -> CommandResult<Vec<RemoteAttachment>> {
-    let (list, referenced) = state.attachments_and_references(&message_id).await?;
+    let account = state.account(&account_id)?;
+    let (list, referenced) = account.attachments_and_references(&message_id).await?;
     Ok(list
         .into_iter()
         .filter(|a| embedded_image_type(a, &referenced).is_none())
@@ -202,11 +207,12 @@ impl InlineImage {
 #[tauri::command]
 pub async fn message_inline_images(
     state: State<'_, AppState>,
+    account_id: String,
     message_id: String,
 ) -> CommandResult<Vec<InlineImage>> {
-    let (list, referenced) = state.attachments_and_references(&message_id).await?;
-    let session = state.session().await?;
-    let graph = state.graph(&session);
+    let account = state.account(&account_id)?;
+    let (list, referenced) = account.attachments_and_references(&message_id).await?;
+    let graph = account.graph()?;
     let mut images = Vec::new();
     // Nacheinander: Graph lässt je Postfach nur wenige Anfragen zugleich zu.
     for attachment in list {
@@ -232,10 +238,11 @@ pub async fn message_inline_images(
 #[tauri::command]
 pub async fn draft_inline_images(
     state: State<'_, AppState>,
+    account_id: String,
     id: String,
 ) -> CommandResult<Vec<InlineImage>> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let Some(entry) = db::get_outbox(&state.db, account_id, &id).await? else {
         return Ok(Vec::new());
     };
@@ -263,7 +270,7 @@ pub async fn draft_inline_images(
     if let Some(draft_id) = entry.remote_draft_id
         && !missing.is_empty()
     {
-        let graph = state.graph(&session);
+        let graph = account.graph()?;
         let list = graph.list_attachments(&draft_id).await.ok().flatten();
         for attachment in list.unwrap_or_default() {
             let Some(media_type) = embedded_image_type(&attachment, &missing) else {
@@ -278,19 +285,18 @@ pub async fn draft_inline_images(
     Ok(images)
 }
 
-impl AppState {
+impl AccountState {
     /// Alle Anhänge einer Mail und die Content-IDs, auf die ihr Text verweist.
     async fn attachments_and_references(
         &self,
         message_id: &str,
     ) -> CommandResult<(Vec<RemoteAttachment>, HashSet<String>)> {
-        let session = self.session().await?;
-        let graph = self.graph(&session);
+        let graph = self.graph()?;
         let list = graph.list_attachments(message_id).await?.ok_or_else(|| {
             CommandError::new(ErrorKind::NotFound, "Die Mail gibt es nicht mehr.")
         })?;
         let referenced = if list.iter().any(|a| a.content_id.is_some()) {
-            sync::message_body(&self.db, &graph, session.account_id(), message_id)
+            sync::message_body(&self.db, &graph, self.id(), message_id)
                 .await?
                 .map(|body| referenced_ids(&body))
                 .unwrap_or_default()
@@ -330,6 +336,7 @@ impl SavedFile {
 pub async fn save_attachment(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     message_id: String,
     attachment: RemoteAttachmentRef,
 ) -> CommandResult<SavedFile> {
@@ -339,9 +346,9 @@ pub async fn save_attachment(
             "Dieser Anhang ist ein Link auf eine Datei in der Cloud.",
         ));
     }
-    let session = state.session().await?;
-    let content = state
-        .graph(&session)
+    let account = state.account(&account_id)?;
+    let content = account
+        .graph()?
         .attachment_content(&message_id, &attachment.id)
         .await?
         .ok_or_else(|| CommandError::new(ErrorKind::NotFound, "Den Anhang gibt es nicht mehr."))?;
@@ -464,13 +471,14 @@ mod tests {
     #[test]
     fn splits_header_and_content() {
         let body = upload_body(
-            r#"{"outboxId":"o-1","name":"Plan.pdf","contentType":"application/pdf"}"#,
+            r#"{"accountId":"user-1","outboxId":"o-1","name":"Plan.pdf","contentType":"application/pdf"}"#,
             b"%PDF",
         );
         let (header, content) = split_upload(&body).unwrap();
         assert_eq!(
             header,
             AttachmentHeader {
+                account_id: "user-1".into(),
                 outbox_id: "o-1".into(),
                 name: "Plan.pdf".into(),
                 content_type: "application/pdf".into(),
@@ -484,7 +492,10 @@ mod tests {
     fn rejects_truncated_upload() {
         assert!(split_upload(&[1, 0]).is_err());
         assert!(split_upload(&upload_body("{", b"")).is_err());
-        let mut short = upload_body(r#"{"outboxId":"o","name":"a"}"#, b"");
+        // Ohne Konto wäre offen, an wessen Entwurf der Anhang geht.
+        let nobody = upload_body(r#"{"outboxId":"o","name":"a"}"#, b"");
+        assert!(split_upload(&nobody).is_err());
+        let mut short = upload_body(r#"{"accountId":"u","outboxId":"o","name":"a"}"#, b"");
         short.truncate(10);
         assert!(split_upload(&short).is_err());
     }

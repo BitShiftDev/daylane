@@ -45,9 +45,10 @@ fn invalid(message: impl Into<String>) -> CommandError {
 pub async fn export_mail_rules(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
 ) -> CommandResult<SavedFile> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let rules = db::mail_rules(&state.db, account_id).await?;
     let folders = db::list_folder_entries(&state.db, account_id).await?;
     let failed = |e: String| {
@@ -70,10 +71,11 @@ pub async fn export_mail_rules(
 #[tauri::command]
 pub async fn read_mail_rules(
     state: State<'_, AppState>,
+    account_id: String,
     content: String,
 ) -> CommandResult<Vec<ReadRule>> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let mut folders = db::list_folder_entries(&state.db, account_id).await?;
     // Ein gelöschter Zielordner fehlt; jemand wählt dafür einen anderen.
     let trashed = db::trashed_folders(&folders);
@@ -114,10 +116,11 @@ fn problem(rule: &FileRule, targets: &Targets) -> Option<String> {
 #[tauri::command]
 pub async fn import_mail_rules(
     state: State<'_, AppState>,
+    account_id: String,
     rules: Vec<RuleToLoad>,
 ) -> CommandResult<usize> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let targets = rule_targets(&state.db, account_id).await?;
     let rules = checked(rules, &targets).map_err(invalid)?;
     db::insert_mail_rules(&state.db, account_id, &rules).await?;

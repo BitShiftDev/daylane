@@ -2,7 +2,6 @@ import {
   Component,
   ElementRef,
   Injector,
-  OnInit,
   afterNextRender,
   computed,
   inject,
@@ -15,6 +14,7 @@ import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { syncOnOpen } from "../account/sync-on-open";
 import { onArrival } from "../classic/classic-navigator";
 import { ContactHistory } from "../classic/contact-history";
 import { PaneDivider } from "../classic/pane-divider";
@@ -65,7 +65,7 @@ const HINTS = {
   templateUrl: "./contacts-shell.html",
   styleUrls: ["../classic/panes.css", "./contacts-shell.css"],
 })
-export class ContactsShell implements OnInit {
+export class ContactsShell {
   protected readonly store = inject(ContactsStore);
   private readonly compose = inject(ComposeStore);
   private readonly workspace = inject(WorkspaceStore);
@@ -130,6 +130,7 @@ export class ContactsShell implements OnInit {
   });
 
   constructor() {
+    syncOnOpen(this.store);
     registerShortcuts({
       contactsNew: () => {
         // Ein offenes Formular bliebe sonst ungespeichert zurück.
@@ -198,12 +199,6 @@ export class ContactsShell implements OnInit {
       list.focusEntry(id);
     } else {
       this.heading()?.nativeElement.focus();
-    }
-  }
-
-  ngOnInit(): void {
-    if (!this.store.lastSync()) {
-      void this.store.syncAll();
     }
   }
 

@@ -121,11 +121,12 @@ fn merge(entries: Vec<RuleLogEntry>, runs: Vec<RuleRunSummary>, limit: usize) ->
 #[tauri::command]
 pub async fn rule_history(
     state: State<'_, AppState>,
+    account_id: String,
     rule_id: Option<String>,
     limit: u32,
 ) -> CommandResult<RuleHistory> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let limit = limit.min(MAX_ENTRIES);
     let fetch = i64::from(limit) + 1;
     let rule_id = rule_id.as_deref();
@@ -138,12 +139,13 @@ pub async fn rule_history(
 #[tauri::command]
 pub async fn rule_run_entries(
     state: State<'_, AppState>,
+    account_id: String,
     run_id: String,
     limit: u32,
 ) -> CommandResult<Vec<RuleEntry>> {
-    let session = state.session().await?;
+    let account = state.account(&account_id)?;
     let limit = limit.min(MAX_ENTRIES).into();
-    let entries = db::run_rule_log(&state.db, session.account_id(), &run_id, limit).await?;
+    let entries = db::run_rule_log(&state.db, account.id(), &run_id, limit).await?;
     Ok(entries.into_iter().map(RuleEntry::from).collect())
 }
 
@@ -152,10 +154,11 @@ pub async fn rule_run_entries(
 #[tauri::command]
 pub async fn message_rule_entry(
     state: State<'_, AppState>,
+    account_id: String,
     message_id: String,
 ) -> CommandResult<Option<RuleEntry>> {
-    let session = state.session().await?;
-    let entry = db::rule_log_of_message(&state.db, session.account_id(), &message_id).await?;
+    let account = state.account(&account_id)?;
+    let entry = db::rule_log_of_message(&state.db, account.id(), &message_id).await?;
     Ok(entry.map(RuleEntry::from))
 }
 
@@ -164,23 +167,18 @@ pub async fn message_rule_entry(
 pub async fn undo_rule_entry(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     id: i64,
 ) -> CommandResult<()> {
-    let session = state.session().await?;
-    let undone = rules::undo(
-        &state.db,
-        session.account_id(),
-        &[id],
-        auth::pkce::random_token,
-    )
-    .await?;
+    let account = state.account(&account_id)?;
+    let undone = rules::undo(&state.db, account.id(), &[id], auth::pkce::random_token).await?;
     if undone == 0 {
         return Err(CommandError::new(
             ErrorKind::Invalid,
             "Die Mail wurde inzwischen verändert und bleibt, wie sie ist.",
         ));
     }
-    spawn_pending_changes(app);
+    spawn_pending_changes(app, account);
     Ok(())
 }
 

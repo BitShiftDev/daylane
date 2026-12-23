@@ -1,7 +1,6 @@
 import {
   Component,
   ElementRef,
-  OnInit,
   afterRenderEffect,
   computed,
   effect,
@@ -12,6 +11,7 @@ import {
 } from "@angular/core";
 
 import { Clock } from "../../shared/clock";
+import { syncOnOpen } from "../account/sync-on-open";
 import { CalendarStore } from "../calendar/calendar-store";
 import { SettingsStore } from "../settings/settings-store";
 import { WorkspaceStore } from "../workspace/workspace-store";
@@ -58,7 +58,7 @@ import { PlanStore } from "./plan-store";
     }
   `,
 })
-export class LaneToday implements OnInit {
+export class LaneToday {
   private readonly store = inject(CalendarStore);
   private readonly workspace = inject(WorkspaceStore);
   private readonly settings = inject(SettingsStore).settings;
@@ -85,6 +85,7 @@ export class LaneToday implements OnInit {
   );
 
   constructor() {
+    syncOnOpen(this.store);
     effect(() => {
       const start = this.today();
       untracked(() =>
@@ -99,12 +100,6 @@ export class LaneToday implements OnInit {
       const share = untracked(() => percentAt(this.now() - 60, this.window())) / 100;
       lane.scrollLeft = share * lane.scrollWidth;
     });
-  }
-
-  ngOnInit(): void {
-    if (!this.store.lastSync()) {
-      void this.store.syncAll();
-    }
   }
 
   protected open(eventId: string): void {

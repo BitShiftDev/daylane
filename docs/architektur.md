@@ -43,7 +43,7 @@ flowchart LR
 | --- | --- | --- |
 | Oberfläche | `src/app/features/{mail,calendar,contacts,account,settings,workspace,lane,classic,rules}` | Darstellung, Formulare, Editor (Tiptap), Kalender (FullCalendar). Hält keine Tokens und ruft kein Netz auf. |
 | Mail-Anzeige | `src/app/features/mail/mail-html.ts`, `mail-body.ts` | Bereinigt fremdes HTML (DOMPurify) und zeigt es in einem iframe ohne Skripte |
-| IPC-Kommandos | `src-tauri/src/commands/`, freigegeben in `src-tauri/capabilities/default.json` | Einzige Schnittstelle zwischen Oberfläche und Kern; prüft Eingaben |
+| IPC-Kommandos | `src-tauri/src/commands/`, freigegeben in `src-tauri/capabilities/default.json` | Einzige Schnittstelle zwischen Oberfläche und Kern; prüft Eingaben, führt die angemeldeten Konten |
 | Anmeldung | `src-tauri/src/auth/` | OAuth 2.0 mit PKCE, Loopback-Empfänger, Token-Erneuerung, Schlüsselbund |
 | Graph-Client | `src-tauri/src/graph/` | HTTP-Aufrufe an Graph, Parser, Wiederholung bei `429`/Offline |
 | Abgleich | `src-tauri/src/sync/` | Delta-Abgleich von Mails, Kalendern, Kontakten; Outbox für eigene Änderungen; wendet Mail-Regeln auf neue Mails an |
@@ -65,6 +65,16 @@ zurück; nur eine Anfrage mit passendem `state` wird angenommen. Der Kern
 tauscht den Code mit dem Verifier gegen Tokens. Das Refresh-Token kommt in
 den Schlüsselbund, das Access-Token bleibt im Speicher. Der Empfänger
 schließt danach, spätestens nach fünf Minuten.
+
+**Konten.** Der Kern führt jedes angemeldete Konto für sich: eigene
+Sitzung, eigener Abgleich, eigene Sperren (`commands/accounts.rs`). Ist eines
+offline oder seine Anmeldung abgelaufen, laufen die anderen weiter. Ein „aktives
+Konto“ kennt er nicht. Jedes Kommando zu Postfachdaten nennt in `accountId` sein
+Konto, jedes Ereignis und jede Benachrichtigung ebenso; so trifft eine Aktion
+nie das falsche, auch wenn die Oberfläche inzwischen ein anderes zeigt. Welches
+sie zeigt, steht in `SessionStore`, und `onAccountEvent` überhört Ereignisse
+der übrigen. Noch ist immer höchstens ein Konto angemeldet: Meldet sich ein
+anderes an, ersetzt es das bisherige.
 
 **Abgleich.** Ein Hintergrundtakt (Vorgabe eine Minute, einstellbar bis eine
 Stunde) holt Änderungen über Graph-Delta-Abfragen und schreibt sie in SQLite.

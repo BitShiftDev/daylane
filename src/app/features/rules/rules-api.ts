@@ -201,108 +201,113 @@ export const RULE_JOB_EVENT = "rule-job";
 /** Tauri-Kommandos für die Mail-Regeln. */
 @Service()
 export class RulesApi {
-  rules(): Promise<MailRule[]> {
-    return invoke("mail_rules");
+  rules(accountId: string): Promise<MailRule[]> {
+    return invoke("mail_rules", { accountId });
   }
 
   /** Ohne `id` entsteht eine neue Regel am Ende; zurück kommt ihre ID. */
-  save(id: string | null, name: string, definition: RuleDefinition): Promise<string> {
-    return invoke("save_mail_rule", { id, name, definition });
+  save(
+    accountId: string,
+    id: string | null,
+    name: string,
+    definition: RuleDefinition,
+  ): Promise<string> {
+    return invoke("save_mail_rule", { accountId, id, name, definition });
   }
 
-  delete(id: string): Promise<void> {
-    return invoke("delete_mail_rule", { id });
+  delete(accountId: string, id: string): Promise<void> {
+    return invoke("delete_mail_rule", { accountId, id });
   }
 
-  enable(id: string, enabled: boolean): Promise<void> {
-    return invoke("enable_mail_rule", { id, enabled });
+  enable(accountId: string, id: string, enabled: boolean): Promise<void> {
+    return invoke("enable_mail_rule", { accountId, id, enabled });
   }
 
-  order(ids: string[]): Promise<void> {
-    return invoke("order_mail_rules", { ids });
+  order(accountId: string, ids: string[]): Promise<void> {
+    return invoke("order_mail_rules", { accountId, ids });
   }
 
   /** Welche Mails im Posteingang die Regel träfe; ändert nichts. */
-  preview(id: string | null, definition: RuleDefinition): Promise<RulePreview> {
-    return invoke("preview_mail_rule", { id, definition });
+  preview(accountId: string, id: string | null, definition: RuleDefinition): Promise<RulePreview> {
+    return invoke("preview_mail_rule", { accountId, id, definition });
   }
 
   /** Kategorien, die in Mails und Kontakten schon vorkommen, häufige zuerst. */
-  usedCategories(): Promise<string[]> {
-    return invoke("used_categories");
+  usedCategories(accountId: string): Promise<string[]> {
+    return invoke("used_categories", { accountId });
   }
 
   /** Höchstens ein Vorschlag; `null`, wenn es keinen gibt oder Vorschläge abgeschaltet sind. */
-  suggestion(): Promise<RuleSuggestion | null> {
-    return invoke("rule_suggestion");
+  suggestion(accountId: string): Promise<RuleSuggestion | null> {
+    return invoke("rule_suggestion", { accountId });
   }
 
-  declineSuggestion(address: string): Promise<void> {
-    return invoke("decline_rule_suggestion", { address });
+  declineSuggestion(accountId: string, address: string): Promise<void> {
+    return invoke("decline_rule_suggestion", { accountId, address });
   }
 
   /** Eigener Ordner, in dem die meisten Mails dieses Absenders liegen. */
-  senderFolder(address: string): Promise<string | null> {
-    return invoke("sender_folder", { address });
+  senderFolder(accountId: string, address: string): Promise<string | null> {
+    return invoke("sender_folder", { accountId, address });
   }
 
   /** Sichert alle Regeln als Datei im Download-Ordner. */
-  exportRules(): Promise<SavedFile> {
-    return invoke("export_mail_rules");
+  exportRules(accountId: string): Promise<SavedFile> {
+    return invoke("export_mail_rules", { accountId });
   }
 
   /** Liest den Inhalt einer Sicherung; ändert nichts. */
-  readRules(content: string): Promise<ReadRule[]> {
-    return invoke("read_mail_rules", { content });
+  readRules(accountId: string, content: string): Promise<ReadRule[]> {
+    return invoke("read_mail_rules", { accountId, content });
   }
 
   /** Legt die Regeln am Ende an, alle oder keine; zurück kommt ihre Zahl. */
-  importRules(rules: readonly RuleToLoad[]): Promise<number> {
-    return invoke("import_mail_rules", { rules });
+  importRules(accountId: string, rules: readonly RuleToLoad[]): Promise<number> {
+    return invoke("import_mail_rules", { accountId, rules });
   }
 
   /** Was die Regeln getan haben; mit `ruleId` nur diese Regel. */
-  history(ruleId: string | null, limit: number): Promise<RuleHistory> {
-    return invoke("rule_history", { ruleId, limit });
+  history(accountId: string, ruleId: string | null, limit: number): Promise<RuleHistory> {
+    return invoke("rule_history", { accountId, ruleId, limit });
   }
 
   /** Die Mails eines Laufs, neueste zuerst. */
-  runEntries(runId: string, limit: number): Promise<RuleEntry[]> {
-    return invoke("rule_run_entries", { runId, limit });
+  runEntries(accountId: string, runId: string, limit: number): Promise<RuleEntry[]> {
+    return invoke("rule_run_entries", { accountId, runId, limit });
   }
 
   /** Warum eine Mail ist, wo und wie sie ist; `null`, wenn das an keiner Regel liegt. */
-  messageEntry(messageId: string): Promise<RuleEntry | null> {
-    return invoke("message_rule_entry", { messageId });
+  messageEntry(accountId: string, messageId: string): Promise<RuleEntry | null> {
+    return invoke("message_rule_entry", { accountId, messageId });
   }
 
-  undoEntry(id: number): Promise<void> {
-    return invoke("undo_rule_entry", { id });
+  undoEntry(accountId: string, id: number): Promise<void> {
+    return invoke("undo_rule_entry", { accountId, id });
   }
 
   /** Was Regeln an den Mails eines Ordners ändern würden; ohne `ruleId` alle aktiven. */
-  previewRun(ruleId: string | null, folderId: string): Promise<TidyPreview> {
-    return invoke("preview_rule_run", { ruleId, folderId });
+  previewRun(accountId: string, ruleId: string | null, folderId: string): Promise<TidyPreview> {
+    return invoke("preview_rule_run", { accountId, ruleId, folderId });
   }
 
-  startRun(ruleId: string | null, folderId: string): Promise<RuleJob> {
-    return invoke("start_rule_run", { ruleId, folderId });
+  startRun(accountId: string, ruleId: string | null, folderId: string): Promise<RuleJob> {
+    return invoke("start_rule_run", { accountId, ruleId, folderId });
   }
 
   /** Lädt die Texte, ohne die sich Mails des Ordners nicht beurteilen lassen. */
-  loadTexts(ruleId: string | null, folderId: string): Promise<RuleJob> {
-    return invoke("load_rule_texts", { ruleId, folderId });
+  loadTexts(accountId: string, ruleId: string | null, folderId: string): Promise<RuleJob> {
+    return invoke("load_rule_texts", { accountId, ruleId, folderId });
   }
 
-  undoRun(runId: string): Promise<RuleJob> {
-    return invoke("undo_rule_run", { runId });
+  undoRun(accountId: string, runId: string): Promise<RuleJob> {
+    return invoke("undo_rule_run", { accountId, runId });
   }
 
-  job(): Promise<RuleJob | null> {
-    return invoke("rule_job");
+  job(accountId: string): Promise<RuleJob | null> {
+    return invoke("rule_job", { accountId });
   }
 
-  cancelJob(): Promise<void> {
-    return invoke("cancel_rule_job");
+  cancelJob(accountId: string): Promise<void> {
+    return invoke("cancel_rule_job", { accountId });
   }
 }

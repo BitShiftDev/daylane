@@ -11,6 +11,7 @@ import {
 } from "@angular/core";
 
 import { type CommandError, describeError, toCommandError } from "../../shared/command-error";
+import { SessionStore } from "../account/session-store";
 import { moveTargets } from "../mail/folder-tree";
 import type { FolderSummary } from "../mail/mail-api";
 import { describeThen, describeWhen } from "./rule-text";
@@ -115,6 +116,7 @@ interface Row {
 })
 export class RuleImport {
   private readonly api = inject(RulesApi);
+  private readonly session = inject(SessionStore);
   private readonly store = inject(RulesStore);
 
   readonly folders = input.required<readonly FolderSummary[]>();
@@ -189,7 +191,7 @@ export class RuleImport {
       return;
     }
     try {
-      const rules = await this.api.readRules(await file.text());
+      const rules = await this.api.readRules(this.session.requireAccountId(), await file.text());
       // Inzwischen kann jemand eine andere Datei gewählt haben.
       if (field.files?.[0] === file) {
         this.rows.set(

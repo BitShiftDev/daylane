@@ -78,7 +78,7 @@ export class PersonStore {
         ? { account, addresses, revision: this.mail.revision(), events: this.calendar.lastSync() }
         : undefined;
     },
-    loader: ({ params }) => this.api.history(params.addresses),
+    loader: ({ params }) => this.api.history(params.account, params.addresses),
   });
 
   /** Bleibt beim Neulesen derselben Person stehen. */

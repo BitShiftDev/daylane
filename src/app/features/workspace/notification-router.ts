@@ -1,6 +1,6 @@
-import { DestroyRef, Injector, Service, effect, inject, untracked } from "@angular/core";
-import { listen } from "@tauri-apps/api/event";
+import { Injector, Service, effect, inject, untracked } from "@angular/core";
 
+import { onAccountEvent } from "../account/account-events";
 import { CalendarStore } from "../calendar/calendar-store";
 import { MailActionsStore } from "../mail/mail-actions-store";
 import type { MessageSummary } from "../mail/mail-api";
@@ -29,12 +29,7 @@ export class NotificationRouter {
   private readonly injector = inject(Injector);
 
   constructor() {
-    const listener = listen<NotificationTarget>(NOTIFICATION_OPENED_EVENT, (event) =>
-      this.open(event.payload),
-    );
-    inject(DestroyRef).onDestroy(() => {
-      void listener.then((unlisten) => unlisten()).catch(() => undefined);
-    });
+    onAccountEvent<NotificationTarget>(NOTIFICATION_OPENED_EVENT, (target) => this.open(target));
   }
 
   open(target: NotificationTarget): void {

@@ -355,7 +355,12 @@ export class ComposeForm {
       this.attaching.update((names) => [...names, file.name]);
       try {
         const id = await this.ensureSaved();
-        const { contentId, ...item } = await this.api.addAttachment(id, file, true);
+        const { contentId, ...item } = await this.api.addAttachment(
+          this.draft().accountId,
+          id,
+          file,
+          true,
+        );
         if (!contentId) {
           throw new Error("Das Bild hat keine Kennung bekommen.");
         }
@@ -375,12 +380,12 @@ export class ComposeForm {
 
   /** Holt die Bilder eines gespeicherten Entwurfs; ohne sie steht dort ihr Alternativtext. */
   private async loadImages(): Promise<void> {
-    const { outboxId, body } = this.draft();
+    const { accountId, outboxId, body } = this.draft();
     if (!outboxId || !/cid:/i.test(body)) {
       return;
     }
     try {
-      const stored = inlineImageMap(await this.api.draftInlineImages(outboxId));
+      const stored = inlineImageMap(await this.api.draftInlineImages(accountId, outboxId));
       this.images.update((added) => new Map([...stored, ...added]));
     } catch {
       // Gesendet werden sie trotzdem.
@@ -407,7 +412,7 @@ export class ComposeForm {
       this.attaching.update((names) => [...names, file.name]);
       try {
         const id = await this.ensureSaved();
-        const item = await this.api.addAttachment(id, file);
+        const item = await this.api.addAttachment(this.draft().accountId, id, file);
         this.attachments.update((list) => [...list, item]);
       } catch (error) {
         this.attachmentError.set(
@@ -426,7 +431,7 @@ export class ComposeForm {
     }
     this.attachmentError.set(null);
     try {
-      await this.api.removeAttachment(id, attachment.id);
+      await this.api.removeAttachment(this.draft().accountId, id, attachment.id);
       this.attachments.update((list) => list.filter((a) => a.id !== attachment.id));
     } catch (error) {
       this.attachmentError.set(describeError(toCommandError(error)));
@@ -443,7 +448,7 @@ export class ComposeForm {
     const value = this.model();
     const draft = this.draft();
     try {
-      const item = await this.outbox.queue({
+      const item = await this.outbox.queue(draft.accountId, {
         id: this.outboxId(),
         kind: draft.kind,
         sourceMessageId: draft.sourceMessageId,
@@ -508,6 +513,7 @@ export class ComposeForm {
       const draft = this.draft();
       try {
         const id = await this.api.saveDraft(
+          draft.accountId,
           {
             id: this.outboxId(),
             kind: draft.kind,

@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 use tauri::{AppHandle, State};
 
+use super::accounts::{AccountState, KeyringSession};
 use super::calendar::process_pending_changes;
-use super::{AppState, CommandError, CommandResult, ErrorKind, KeyringSession};
+use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::graph::http::GraphClient;
 use crate::sync::folder_ops::{self, FolderError, Trashed};
 
@@ -28,12 +29,12 @@ impl From<FolderError> for CommandError {
     }
 }
 
-impl AppState {
+impl AccountState {
     /// Führt eine Änderung an Ordnern aus, während kein Abgleich läuft: Der
     /// könnte sonst den Stand davor zurückschreiben.
     async fn change_folders<T, F>(
         &self,
-        change: impl FnOnce(GraphClient<Arc<KeyringSession>>, String) -> F,
+        change: impl FnOnce(GraphClient<Arc<KeyringSession>>) -> F,
     ) -> CommandResult<T>
     where
         F: Future<Output = Result<T, FolderError>>,
@@ -41,9 +42,7 @@ impl AppState {
         self.sign_out_signal
             .run(async {
                 let _sync = self.sync_lock.lock().await;
-                let session = self.session().await?;
-                let account_id = session.account_id().to_owned();
-                Ok(change(self.graph(&session), account_id).await?)
+                Ok(change(self.graph()?).await?)
             })
             .await
     }
@@ -53,13 +52,15 @@ impl AppState {
 #[tauri::command]
 pub async fn create_mail_folder(
     state: State<'_, AppState>,
+    account_id: String,
     parent_id: Option<String>,
     name: String,
 ) -> CommandResult<String> {
-    let db = &state.db;
-    state
-        .change_folders(|graph, account_id| async move {
-            folder_ops::create(db, &graph, &account_id, parent_id.as_deref(), &name)
+    let account = state.account(&account_id)?;
+    let (db, account_id) = (&state.db, account.id());
+    account
+        .change_folders(|graph| async move {
+            folder_ops::create(db, &graph, account_id, parent_id.as_deref(), &name)
                 .await
                 .map(|folder| folder.id)
         })
@@ -69,13 +70,15 @@ pub async fn create_mail_folder(
 #[tauri::command]
 pub async fn rename_mail_folder(
     state: State<'_, AppState>,
+    account_id: String,
     folder_id: String,
     name: String,
 ) -> CommandResult<()> {
-    let db = &state.db;
-    state
-        .change_folders(|graph, account_id| async move {
-            folder_ops::rename(db, &graph, &account_id, &folder_id, &name).await
+    let account = state.account(&account_id)?;
+    let (db, account_id) = (&state.db, account.id());
+    account
+        .change_folders(|graph| async move {
+            folder_ops::rename(db, &graph, account_id, &folder_id, &name).await
         })
         .await
 }
@@ -85,12 +88,14 @@ pub async fn rename_mail_folder(
 #[tauri::command]
 pub async fn trash_mail_folder(
     state: State<'_, AppState>,
+    account_id: String,
     folder_id: String,
 ) -> CommandResult<Trashed> {
-    let db = &state.db;
-    state
-        .change_folders(|graph, account_id| async move {
-            folder_ops::trash(db, &graph, &account_id, &folder_id).await
+    let account = state.account(&account_id)?;
+    let (db, account_id) = (&state.db, account.id());
+    account
+        .change_folders(|graph| async move {
+            folder_ops::trash(db, &graph, account_id, &folder_id).await
         })
         .await
 }
@@ -98,15 +103,17 @@ pub async fn trash_mail_folder(
 #[tauri::command]
 pub async fn restore_mail_folder(
     state: State<'_, AppState>,
+    account_id: String,
     folder_id: String,
     parent_id: Option<String>,
     name: String,
 ) -> CommandResult<()> {
-    let db = &state.db;
-    state
-        .change_folders(|graph, account_id| async move {
+    let account = state.account(&account_id)?;
+    let (db, account_id) = (&state.db, account.id());
+    account
+        .change_folders(|graph| async move {
             let parent_id = parent_id.as_deref();
-            folder_ops::restore(db, &graph, &account_id, &folder_id, parent_id, &name).await
+            folder_ops::restore(db, &graph, account_id, &folder_id, parent_id, &name).await
         })
         .await
 }
@@ -118,13 +125,15 @@ pub async fn restore_mail_folder(
 pub async fn delete_mail_folder(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     folder_id: String,
 ) -> CommandResult<()> {
-    process_pending_changes(&app).await;
-    let db = &state.db;
-    state
-        .change_folders(|graph, account_id| async move {
-            folder_ops::delete_forever(db, &graph, &account_id, &folder_id).await
+    let account = state.account(&account_id)?;
+    process_pending_changes(&app, &account).await;
+    let (db, account_id) = (&state.db, account.id());
+    account
+        .change_folders(|graph| async move {
+            folder_ops::delete_forever(db, &graph, account_id, &folder_id).await
         })
         .await
 }

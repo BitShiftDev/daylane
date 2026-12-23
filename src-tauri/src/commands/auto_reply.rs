@@ -15,11 +15,14 @@ use crate::model::{AutoReply, AutoReplyMode};
 /// Die Notiz, wie sie gerade beim Anbieter steht. Hat noch niemand
 /// zugestimmt, schlägt das mit `ConsentRequired` fehl.
 #[tauri::command]
-pub async fn auto_reply(state: State<'_, AppState>) -> CommandResult<AutoReply> {
-    let session = state.session().await?;
-    state
+pub async fn auto_reply(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> CommandResult<AutoReply> {
+    let account = state.account(&account_id)?;
+    account
         .sign_out_signal
-        .run(async { Ok(state.mailbox_settings(&session).auto_reply().await?) })
+        .run(async { Ok(account.mailbox_settings()?.auto_reply().await?) })
         .await
 }
 
@@ -27,32 +30,30 @@ pub async fn auto_reply(state: State<'_, AppState>) -> CommandResult<AutoReply> 
 #[tauri::command]
 pub async fn save_auto_reply(
     state: State<'_, AppState>,
+    account_id: String,
     reply: AutoReply,
 ) -> CommandResult<AutoReply> {
     validate(&reply)?;
-    let session = state.session().await?;
-    state
+    let account = state.account(&account_id)?;
+    account
         .sign_out_signal
-        .run(async {
-            Ok(state
-                .mailbox_settings(&session)
-                .set_auto_reply(&reply)
-                .await?)
-        })
+        .run(async { Ok(account.mailbox_settings()?.set_auto_reply(&reply).await?) })
         .await
 }
 
 /// Öffnet Microsofts Seite für die Zustimmung und wartet auf die Rückkehr;
 /// `cancel_sign_in` bricht ab.
 #[tauri::command]
-pub async fn allow_auto_reply(app: AppHandle, state: State<'_, AppState>) -> CommandResult<()> {
-    let session = state.session().await?;
-    let email = db::current_account(&state.db)
-        .await?
-        .map(|a| a.email)
-        .unwrap_or_default();
+pub async fn allow_auto_reply(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    account_id: String,
+) -> CommandResult<()> {
+    let account = state.account(&account_id)?;
+    let session = account.session()?;
+    let email = db::own_address(&state.db, account.id()).await?;
     state
-        .in_browser(async move {
+        .in_browser(Some(account.id()), async move {
             session
                 .allow_mailbox_settings(&email, browser(app), auth::SIGN_IN_TIMEOUT)
                 .await

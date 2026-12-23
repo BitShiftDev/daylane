@@ -13,7 +13,7 @@ describe("LaneToday", () => {
     vi.useFakeTimers({ now: new Date(2026, 11, 22, 10, 20), toFake: ["Date"] });
     localStorage.clear();
     commands = new MockCommands()
-      .returns("auth_status", status({ account: ACCOUNT }))
+      .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("sync_calendar", { calendarsChanged: 0, eventsChanged: 0 })
       .returns("calendars", [
         { id: "cal", name: "Kalender", color: "auto", hexColor: null, isDefault: true, canEdit: true, teamsMeetings: true },

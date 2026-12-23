@@ -1,4 +1,3 @@
-import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 
 import type { AuthStatus } from "../features/account/account-api";
@@ -35,6 +34,7 @@ import {
 import { OUTBOX_CHANGED_EVENT } from "../features/mail/outbox-store";
 import { MAIL_SYNCED_EVENT } from "../features/mail/mail-store";
 import type { CommandError } from "../shared/command-error";
+import { namedAccount, needsAccount } from "./account-commands";
 import {
   DEMO_ACCOUNT,
   DEMO_ATTACHMENTS,
@@ -48,6 +48,7 @@ import { DemoAutoReply } from "./demo-auto-reply";
 import { DEMO_CALENDARS } from "./demo-calendar";
 import { DemoCalendarBackend } from "./demo-calendar-backend";
 import { DemoContacts } from "./demo-contacts";
+import { emitForAccount } from "./demo-events";
 import { DemoFolders, discardedFolders } from "./demo-folders";
 import { DemoMailActions } from "./demo-mail-actions";
 import { exportRules, readRules } from "./demo-rule-file";
@@ -140,6 +141,10 @@ export class DemoBackend {
   }
 
   private handle(cmd: string, args: Record<string, unknown>): unknown {
+    if (needsAccount(cmd) && !(this.signedIn && namedAccount(args) === DEMO_ACCOUNT.id)) {
+      const error: CommandError = { kind: "signedOut", message: "Nicht angemeldet" };
+      return Promise.reject(error);
+    }
     switch (cmd) {
       case "auth_status":
         return this.authStatus();
@@ -418,7 +423,7 @@ export class DemoBackend {
 
   private authStatus(): AuthStatus {
     return {
-      account: this.signedIn ? DEMO_ACCOUNT : null,
+      accounts: this.signedIn ? [DEMO_ACCOUNT] : [],
       configured: this.configured,
       problem: this.configured ? null : "Keine Client-ID eingetragen (Demo)",
       configPath: "~/.config/io.github.BitShiftDev.daylane/config.json",
@@ -809,9 +814,9 @@ export class DemoBackend {
       } else {
         this.removeFromOutbox(item.id);
         this.messages.push(sentCopy(draft));
-        void emit(MAIL_SYNCED_EVENT, { foldersChanged: 0, messagesChanged: 1 });
+        emitForAccount(MAIL_SYNCED_EVENT, { foldersChanged: 0, messagesChanged: 1 });
       }
-      void emit(OUTBOX_CHANGED_EVENT, null);
+      emitForAccount(OUTBOX_CHANGED_EVENT);
     }, wait);
   }
 

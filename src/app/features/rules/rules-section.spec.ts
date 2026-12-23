@@ -41,7 +41,7 @@ describe("RulesSection", () => {
   beforeEach(() => {
     rules = [rule("a"), rule("b"), rule("c")];
     commands = new MockCommands()
-      .returns("auth_status", status({ account: ACCOUNT }))
+      .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("mail_folders", FOLDERS)
       .returns("folder_conversations", [])
       .handles("mail_rules", () => rules)

@@ -11,6 +11,11 @@
 //!    `{ "clientId": "…", "tenant": "common" }`
 //! 3. Nur für die Client-ID: `DAYLANE_CLIENT_ID` zur Bauzeit
 //!
+//! Jedes Konto merkt sich die Registrierung, mit der es angemeldet wurde, denn
+//! sein Refresh-Token gilt nur für sie ([`AuthConfig::for_account`]). Die
+//! eingebaute Client-ID darf sich deshalb ändern, ohne dass sich jemand neu
+//! anmelden muss. Was in Umgebung oder `config.json` steht, gilt für alle Konten.
+//!
 //! Optional: `"people": true` (oder `DAYLANE_PEOPLE=1`) fragt zusätzlich
 //! `People.Read` an, damit Adressvorschläge auch `/me/people` nutzen. Ohne
 //! den Schalter bleibt die Anfrage bei den Berechtigungen aus dem Projektplan.
@@ -47,6 +52,21 @@ pub struct AuthConfig {
     pub graph_base: Url,
     /// Vorschläge aus `/me/people`; fragt dafür `People.Read` an.
     pub people: bool,
+    /// Was davon jemand eingerichtet hat, statt der Vorgabe zu folgen.
+    set: Set,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Set {
+    client_id: bool,
+    tenant: bool,
+}
+
+/// App-Registrierung, mit der sich ein Konto angemeldet hat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Registration {
+    pub client_id: String,
+    pub tenant: String,
 }
 
 #[derive(Debug, Clone, thiserror::Error, PartialEq, Eq)]
@@ -86,7 +106,36 @@ impl AuthConfig {
             login_base: Url::parse(LOGIN_HOST).expect("feste Adresse"),
             graph_base: Url::parse(GRAPH_BASE).expect("feste Adresse"),
             people: false,
+            set: Set::default(),
         })
+    }
+
+    pub fn registration(&self) -> Registration {
+        Registration {
+            client_id: self.client_id.clone(),
+            tenant: self.tenant.clone(),
+        }
+    }
+
+    /// Einrichtung für ein Konto, das sich mit `registration` angemeldet hat.
+    /// Eingerichtete Werte gehen vor; Unbrauchbares aus der Datenbank zählt nicht.
+    pub fn for_account(&self, registration: &Registration) -> Self {
+        if self.set.client_id {
+            return self.clone();
+        }
+        let tenant = if self.set.tenant {
+            &self.tenant
+        } else {
+            &registration.tenant
+        };
+        match Self::new(&registration.client_id, Some(tenant)) {
+            Ok(own) => Self {
+                client_id: own.client_id,
+                tenant: own.tenant,
+                ..self.clone()
+            },
+            Err(_) => self.clone(),
+        }
     }
 
     /// Liest die Einstellungen aus Umgebung und `config.json` in `config_dir`.
@@ -106,18 +155,23 @@ impl AuthConfig {
                 .ok()
                 .filter(|v: &String| !v.trim().is_empty())
         };
-        let client_id = env("DAYLANE_CLIENT_ID")
-            .or(file.client_id)
+        let client_id = env("DAYLANE_CLIENT_ID").or(file.client_id);
+        let tenant = env("DAYLANE_TENANT").or(file.tenant);
+        let set = Set {
+            client_id: client_id.is_some(),
+            tenant: tenant.as_deref().is_some_and(|t| !t.trim().is_empty()),
+        };
+        let client_id = client_id
             // Ohne gesetzte Repository-Variable übergibt der Workflow einen leeren Wert.
             .or_else(|| built_in.filter(|v| !v.trim().is_empty()).map(str::to_owned))
             .ok_or(ConfigError::Missing)?;
-        let tenant = env("DAYLANE_TENANT").or(file.tenant);
         let people = match env("DAYLANE_PEOPLE") {
             Some(v) => matches!(v.trim(), "1" | "true" | "yes" | "ja"),
             None => file.people.unwrap_or(false),
         };
         Ok(Self {
             people,
+            set,
             ..Self::new(&client_id, tenant.as_deref())?
         })
     }
@@ -219,6 +273,38 @@ mod tests {
     }
 
     #[test]
+    fn account_keeps_its_registration_unless_one_is_set() {
+        const OLD: &str = "11111111-2222-3333-4444-555555555555";
+        let own = Registration {
+            client_id: OLD.into(),
+            tenant: "example.org".into(),
+        };
+        let mut config = AuthConfig::new(ID, None).unwrap();
+        config.people = true;
+        let resolved = |config: &AuthConfig| {
+            let c = config.for_account(&own);
+            assert!(c.people);
+            (c.client_id, c.tenant)
+        };
+        assert_eq!(resolved(&config), (OLD.into(), "example.org".into()));
+
+        // Eine Organisation gibt nur ihren Tenant vor.
+        config.set.tenant = true;
+        config.tenant = "contoso.example".into();
+        assert_eq!(resolved(&config), (OLD.into(), "contoso.example".into()));
+
+        config.set.client_id = true;
+        assert_eq!(resolved(&config), (ID.into(), "contoso.example".into()));
+
+        let config = AuthConfig::new(ID, None).unwrap();
+        let broken = Registration {
+            tenant: "../evil".into(),
+            ..own
+        };
+        assert_eq!(config.for_account(&broken), config);
+    }
+
+    #[test]
     fn reads_file_and_reports_missing_id() {
         let dir = std::env::temp_dir().join(format!("daylane-config-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -235,6 +321,7 @@ mod tests {
             let built_in = "11111111-2222-3333-4444-555555555555";
             let config = AuthConfig::load_with(&dir, Some(built_in)).unwrap();
             assert_eq!(config.client_id, built_in);
+            assert_eq!(config.set, Set::default());
 
             std::fs::write(
                 &path,
@@ -246,6 +333,7 @@ mod tests {
                 (config.client_id.as_str(), config.tenant.as_str()),
                 (ID, "consumers")
             );
+            assert!(config.set.client_id && config.set.tenant);
 
             assert!(!config.people);
             assert_eq!(config.scopes(), SCOPES);
