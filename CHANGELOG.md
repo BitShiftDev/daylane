@@ -5,6 +5,16 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
+### Geändert
+
+- Einstellungen in Gruppen statt einer langen Liste: Die Leiste öffnet je einen
+  Abschnitt, darin steht Zusammengehöriges unter einer eigenen Überschrift
+
+### Behoben
+
+- In den Einstellungen ließ sich über das Ende hinaus in eine leere Fläche
+  rollen
+
 ## [0.2.0] – 2026-12-22
 
 Neue Oberfläche „Zeitspur“ als Vorgabe, eine aufgefrischte klassische

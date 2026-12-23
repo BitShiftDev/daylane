@@ -7,8 +7,8 @@
           <button
             type="button"
             class="quiet section-link"
-            [attr.aria-current]="current() === section.id ? 'true' : null"
-            (click)="jumpTo(section.id)"
+            [attr.aria-current]="current() === section.id ? 'page' : null"
+            (click)="open(section.id)"
           >
             {{ section.label }}
           </button>
@@ -18,14 +18,7 @@
   </nav>
 </aside>
 
-<main
-  #content
-  class="content"
-  (scroll)="followScroll()"
-  (wheel)="jumped.set(false)"
-  (pointerdown)="jumped.set(false)"
-  (keydown)="jumped.set(false)"
->
+<main #content class="content">
   @if (store.problem(); as problem) {
     <p class="notice error" role="alert">{{ problem }}</p>
   }
@@ -38,7 +31,7 @@
     </div>
   }
 
-  <section id="settings-account" aria-labelledby="settings-account-title">
+  <section id="settings-account" [hidden]="current() !== 'settings-account'" aria-labelledby="settings-account-title">
     <h2 id="settings-account-title" tabindex="-1">Konto</h2>
     <div class="card">
       @if (session.account(); as account) {
@@ -108,9 +101,10 @@
     </div>
   </section>
 
-  <section id="settings-general" aria-labelledby="settings-general-title">
+  <section id="settings-general" [hidden]="current() !== 'settings-general'" aria-labelledby="settings-general-title">
     <h2 id="settings-general-title" tabindex="-1">Allgemein</h2>
-    <div class="card">
+    <h3 id="settings-look-title">Aussehen</h3>
+    <div class="card" role="group" aria-labelledby="settings-look-title">
       <div class="row stacked">
         <app-layout-choice [layout]="settings().general.layout" (picked)="setLayout($event)" />
         <p class="hint">
@@ -133,6 +127,9 @@
           }
         </select>
       </div>
+    </div>
+    <h3 id="settings-start-title">Start</h3>
+    <div class="card" role="group" aria-labelledby="settings-start-title">
       <div class="row">
         <div class="text">
           <label for="settings-start-area">Beim Start öffnen</label>
@@ -152,7 +149,7 @@
     </div>
   </section>
 
-  <section id="settings-mail" aria-labelledby="settings-mail-title">
+  <section id="settings-mail" [hidden]="current() !== 'settings-mail'" aria-labelledby="settings-mail-title">
     <h2 id="settings-mail-title" tabindex="-1">Mail</h2>
     <div class="card">
       <div class="row">
@@ -186,16 +183,15 @@
     </div>
   </section>
 
-  <section id="settings-rules" aria-labelledby="settings-rules-title">
+  <section id="settings-rules" [hidden]="current() !== 'settings-rules'" aria-labelledby="settings-rules-title">
     <h2 id="settings-rules-title" tabindex="-1">Regeln</h2>
-    <div class="card">
-      <app-rules-section />
-    </div>
+    <app-rules-section />
   </section>
 
-  <section id="settings-calendar" aria-labelledby="settings-calendar-title">
+  <section id="settings-calendar" [hidden]="current() !== 'settings-calendar'" aria-labelledby="settings-calendar-title">
     <h2 id="settings-calendar-title" tabindex="-1">Kalender</h2>
-    <div class="card">
+    <h3 id="settings-view-title">Ansicht</h3>
+    <div class="card" role="group" aria-labelledby="settings-view-title">
       <div class="row">
         <div class="text">
           <label for="settings-first-day">Woche beginnt am</label>
@@ -228,6 +224,9 @@
           }
         </select>
       </div>
+    </div>
+    <h3 id="settings-event-reminders-title">Erinnerungen</h3>
+    <div class="card" role="group" aria-labelledby="settings-event-reminders-title">
       <div class="row">
         <div class="text">
           <label for="settings-reminder">Erinnerung für neue Termine</label>
@@ -263,7 +262,7 @@
     </div>
   </section>
 
-  <section id="settings-notifications" aria-labelledby="settings-notifications-title">
+  <section id="settings-notifications" [hidden]="current() !== 'settings-notifications'" aria-labelledby="settings-notifications-title">
     <h2 id="settings-notifications-title" tabindex="-1">Benachrichtigungen</h2>
     <div class="card">
       <div class="row">
@@ -297,9 +296,10 @@
     </div>
   </section>
 
-  <section id="settings-background" aria-labelledby="settings-background-title">
+  <section id="settings-background" [hidden]="current() !== 'settings-background'" aria-labelledby="settings-background-title">
     <h2 id="settings-background-title" tabindex="-1">Hintergrund</h2>
-    <div class="card">
+    <h3 id="settings-sync-title">Abruf</h3>
+    <div class="card" role="group" aria-labelledby="settings-sync-title">
       <div class="row">
         <div class="text">
           <label for="settings-sync-interval">Neue Mails abrufen</label>
@@ -319,6 +319,9 @@
           }
         </select>
       </div>
+    </div>
+    <h3 id="settings-closing-title">Schließen und beenden</h3>
+    <div class="card" role="group" aria-labelledby="settings-closing-title">
       <div class="row">
         <div class="text">
           <label for="settings-keep-running">Bei geschlossenem Fenster weiterlaufen</label>
