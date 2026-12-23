@@ -63,7 +63,7 @@ describe("EventDesk", () => {
         syncedFrom: "2026-09-01T00:00:00Z",
         syncedUntil: "2028-01-01T00:00:00Z",
       }))
-      .returns("calendar_changes", [])
+      .returns("pending_changes", [])
       .returns("event_detail", DETAIL)
       .handles("update_event", (args) => {
         const input = args["event"] as EventInput;
@@ -107,7 +107,7 @@ describe("EventDesk", () => {
 
     // Was sich inzwischen sonst geändert hat, bleibt beim Zurücknehmen erhalten.
     stored = { ...stored, subject: "Rückblick" };
-    await store.syncAll().catch(() => undefined);
+    await store.sync.syncAll().catch(() => undefined);
     store.events.reload();
     await fixture.whenStable();
     await desk.undo();
@@ -169,13 +169,13 @@ describe("EventDesk", () => {
     commands.fails("update_event", { kind: "invalid", message: "geht nicht" });
     await drop("2026-12-22T12:00:00Z", "2026-12-22T13:00:00Z");
     expect(store.entries()[0].start).toBe("2026-12-22T10:00:00Z");
-    expect(store.error()?.message).toBe("geht nicht");
+    expect(store.sync.errors.shown()?.message).toBe("geht nicht");
 
     commands.fails("event_detail", { kind: "notFound", message: "weg" });
     await drop("2026-12-22T12:00:00Z", "2026-12-22T13:00:00Z");
     expect(updates()).toHaveLength(1);
     expect(store.entries()[0].start).toBe("2026-12-22T10:00:00Z");
-    expect(store.error()?.message).toBe("weg");
+    expect(store.sync.errors.shown()?.message).toBe("weg");
   });
 
   it("macht nur eigene Termine ziehbar, und nicht neben einem offenen Formular", async () => {

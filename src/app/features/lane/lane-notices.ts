@@ -2,8 +2,8 @@ import { Component, computed, inject } from "@angular/core";
 
 import { Clock } from "../../shared/clock";
 import { describeError } from "../../shared/command-error";
+import { AreaNotices } from "../areas/area-notices";
 import { MailActionsStore } from "../mail/mail-actions-store";
-import { MailChangesPanel } from "../mail/mail-changes-panel";
 import { MailNotices } from "../mail/mail-notices";
 import { OutboxPanel, isScheduled } from "../mail/outbox-panel";
 import { OutboxStore } from "../mail/outbox-store";
@@ -12,7 +12,7 @@ import { SendUndo } from "../mail/send-undo";
 /** Meldungen über den Mails der Zeitspur: Fehler, Postausgang und abgelehnte Änderungen. */
 @Component({
   selector: "app-lane-notices",
-  imports: [MailChangesPanel, MailNotices, OutboxPanel],
+  imports: [AreaNotices, MailNotices, OutboxPanel],
   template: `
     <app-mail-notices />
     @if (outbox.error(); as error) {
@@ -26,14 +26,7 @@ import { SendUndo } from "../mail/send-undo";
         (recalled)="sending.recall($event)"
       />
     }
-    @if (actions.failedChanges().length > 0 || actions.deferredChanges() > 0) {
-      <app-mail-changes-panel
-        [failed]="actions.failedChanges()"
-        [deferred]="actions.deferredChanges()"
-        (retried)="actions.retry($event)"
-        (discarded)="actions.discard($event)"
-      />
-    }
+    <app-area-notices [area]="actions" />
   `,
   styles: `
     .error {

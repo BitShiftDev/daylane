@@ -58,7 +58,7 @@ describe("LaneMail", () => {
       .returns("sync_folder", 0)
       .returns("message_detail", detail())
       .returns("outbox_items", [])
-      .returns("mail_changes", [])
+      .returns("pending_changes", [])
       .returns("arrived_state", {
         since: "2026-12-01T00:00:00Z",
         doneFolderId: null,

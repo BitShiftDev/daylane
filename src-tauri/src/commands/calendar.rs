@@ -1,13 +1,13 @@
 //! Kalender: Abgleich, Kalenderliste, Termine eines Zeitraums und Details.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
 use super::accounts::{AccountState, emit_for};
+use super::pending_changes::spawn_pending_changes;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::auth;
 use crate::civil::{parse_date, parse_utc, parse_wall, weekday};
@@ -17,11 +17,11 @@ use crate::graph::http::is_time_zone_name;
 use crate::meeting;
 use crate::model::{
     Attendee, BodyType, Calendar, EditScope, Event, EventFields, EventResponse, MessageBody,
-    PendingChange, Recipient, Recurrence, RecurrenceKind, SeriesTime, ZonedTime,
+    Recipient, Recurrence, RecurrenceKind, SeriesTime, ZonedTime,
 };
 use crate::sync::outbox::is_plausible_address;
 use crate::sync::pending::{self as pending, LocalChange};
-use crate::sync::{self, PendingReport, SyncError};
+use crate::sync::{self, SyncError};
 
 /// Weitere Kalender (ohne Delta) und die Kalenderliste werden im Hintergrund
 /// höchstens so oft abgefragt; der Standardkalender bei jedem Abruf.
@@ -65,12 +65,7 @@ impl AccountState {
         let account_id = self.id();
         let graph = self.graph()?;
 
-        let due = everything
-            || self
-                .other_calendars_synced
-                .lock()
-                .expect("Sperre nicht vergiftet")
-                .is_none_or(|at| at.elapsed() >= OTHER_CALENDARS_INTERVAL);
+        let due = everything || self.other_calendars_interval.is_due();
         let mut calendars = db::list_calendars(&self.db, account_id).await?;
         let mut calendars_changed = 0;
         if due || calendars.is_empty() {
@@ -96,10 +91,7 @@ impl AccountState {
             }
         }
         if due {
-            *self
-                .other_calendars_synced
-                .lock()
-                .expect("Sperre nicht vergiftet") = Some(Instant::now());
+            self.other_calendars_interval.done();
         }
         Ok(CalendarSyncSummary {
             calendars_changed,
@@ -928,118 +920,6 @@ pub async fn respond_to_event(
     Ok(())
 }
 
-#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub enum ChangeStatus {
-    /// Wartet auf den nächsten Versuch.
-    Queued,
-    /// Vom Anbieter abgelehnt; wartet auf „Erneut versuchen“ oder „Verwerfen“.
-    Failed,
-}
-
-/// Eine eigene Änderung an einem Termin, die noch nicht beim Anbieter ist.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CalendarChange {
-    id: String,
-    /// `create`, `update`, `delete` oder `respond`.
-    kind: &'static str,
-    subject: String,
-    status: ChangeStatus,
-    attempts: i64,
-    last_error: Option<String>,
-    created_at: String,
-    next_attempt_at: String,
-}
-
-/// Eigene Änderungen an Terminen, die noch nicht beim Anbieter angekommen
-/// sind, älteste zuerst.
-#[tauri::command]
-pub async fn calendar_changes(
-    state: State<'_, AppState>,
-    account_id: String,
-) -> CommandResult<Vec<CalendarChange>> {
-    let account = state.person(&account_id)?;
-    let ops = db::list_pending_ops(&state.db, account.id()).await?;
-    Ok(ops
-        .into_iter()
-        .filter(|op| matches!(op.op, PendingChange::Event(_)))
-        .map(|op| CalendarChange {
-            kind: op.op.kind(),
-            id: op.id,
-            subject: op.label,
-            status: match op.status {
-                db::PendingStatus::Queued => ChangeStatus::Queued,
-                db::PendingStatus::Failed => ChangeStatus::Failed,
-            },
-            attempts: op.attempts,
-            last_error: op.last_error,
-            created_at: op.created_at,
-            next_attempt_at: op.next_attempt_at,
-        })
-        .collect())
-}
-
-/// Versucht eine wartende oder abgelehnte Änderung sofort erneut.
-#[tauri::command]
-pub async fn retry_calendar_change(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    account_id: String,
-    id: String,
-) -> CommandResult<()> {
-    let account = state.person(&account_id)?;
-    if !db::requeue_op(&state.db, account.id(), &id).await? {
-        return Err(CommandError::new(
-            ErrorKind::NotFound,
-            "Die Änderung wartet nicht mehr.",
-        ));
-    }
-    spawn_pending_changes(app, account);
-    Ok(())
-}
-
-/// Verwirft eine Änderung. Lokal gilt danach wieder der Stand des Anbieters:
-/// Der Kalender wird dafür vollständig neu abgeglichen.
-#[tauri::command]
-pub async fn discard_calendar_change(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    account_id: String,
-    id: String,
-) -> CommandResult<()> {
-    let account = state.person(&account_id)?;
-    let calendar = {
-        let _pending = account.pending_lock.lock().await;
-        let account_id = account.id();
-        let calendar = pending::discard_op(&state.db, account_id, &id).await?;
-        if let Some(calendar) = &calendar {
-            db::clear_event_sync_states_except(&state.db, account_id, calendar, "").await?;
-        }
-        calendar
-    };
-    if let Some(calendar) = calendar {
-        tauri::async_runtime::spawn(async move {
-            let also = BTreeSet::from([calendar]);
-            let synced = account.sync_calendar_now(false, &also).await;
-            emit_sync(&app, &account, synced);
-        });
-    }
-    Ok(())
-}
-
-impl AccountState {
-    /// Schickt die fälligen eigenen Änderungen an Terminen und Mails an den Anbieter.
-    pub(super) async fn process_pending_now(&self) -> CommandResult<PendingReport> {
-        self.sign_out_signal
-            .run(async {
-                let _pending = self.pending_lock.lock().await;
-                Ok(sync::process_pending_ops(&self.db, &self.graph()?, self.id()).await?)
-            })
-            .await
-    }
-}
-
 /// Meldet das Ergebnis eines Kalenderabgleichs der Oberfläche.
 pub(super) fn emit_sync(
     app: &AppHandle,
@@ -1051,56 +931,6 @@ pub(super) fn emit_sync(
         Err(e) if e.kind == ErrorKind::SignedOut => {}
         Err(e) => emit_for(app, account, CALENDAR_SYNC_FAILED_EVENT, e),
     }
-}
-
-/// Schickt eigene Änderungen an Terminen, Mails und Kontakten an den Anbieter und
-/// meldet der Oberfläche, wo sich etwas getan hat. Gibt die Kalender zurück,
-/// die danach abgeglichen werden sollten, damit Serien und Antworten vom
-/// Anbieter kommen.
-pub(super) async fn process_pending_changes(
-    app: &AppHandle,
-    account: &AccountState,
-) -> BTreeSet<String> {
-    process_and_report(app, account)
-        .await
-        .map(|report| report.calendars)
-        .unwrap_or_default()
-}
-
-/// Wie `spawn_pending_changes`, wartet aber und gibt den Bericht zurück;
-/// `None`, wenn sich gerade nichts abarbeiten lässt, etwa abgemeldet.
-pub(super) async fn send_pending_changes(
-    app: &AppHandle,
-    account: &AccountState,
-) -> Option<PendingReport> {
-    let report = process_and_report(app, account).await?;
-    if !report.calendars.is_empty() {
-        let synced = account.sync_calendar_now(false, &report.calendars).await;
-        emit_sync(app, account, synced);
-    }
-    Some(report)
-}
-
-async fn process_and_report(app: &AppHandle, account: &AccountState) -> Option<PendingReport> {
-    let report = account.process_pending_now().await.ok()?;
-    if report.events_changed {
-        emit_for(app, account, CALENDAR_CHANGES_EVENT, ());
-    }
-    if report.mail_changed {
-        emit_for(app, account, super::MAIL_CHANGES_EVENT, ());
-    }
-    if report.contacts_changed {
-        let summary = super::ContactChangesSummary::new(&report.created_contacts);
-        emit_for(app, account, super::CONTACT_CHANGES_EVENT, summary);
-    }
-    Some(report)
-}
-
-/// Arbeitet die allgemeine Outbox sofort ab, etwa nach einer neuen Änderung.
-pub(super) fn spawn_pending_changes(app: AppHandle, account: Arc<AccountState>) {
-    tauri::async_runtime::spawn(async move {
-        send_pending_changes(&app, &account).await;
-    });
 }
 
 #[cfg(test)]

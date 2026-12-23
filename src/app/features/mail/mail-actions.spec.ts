@@ -7,11 +7,10 @@ import {
   conversation,
   detail,
   folder,
-  mailChange,
+  pendingChange,
   message,
   status,
 } from "../../testing/mock-commands";
-import { describeMailChange } from "./mail-changes-panel";
 import { MailShell } from "./mail-shell";
 import { MAIL_CHANGES_EVENT } from "./mail-store";
 
@@ -99,7 +98,7 @@ describe("Mail-Aktionen", () => {
       .returns("sync_mail", { foldersChanged: 0, messagesChanged: 0 })
       .returns("message_detail", detail())
       .returns("outbox_items", [])
-      .returns("mail_changes", [])
+      .returns("pending_changes", [])
       .returns("apply_mail_action", 1);
   });
 
@@ -135,7 +134,7 @@ describe("Mail-Aktionen", () => {
       },
     ]);
     // Danach werden Ordner, Liste und Änderungen neu gelesen.
-    expect(commands.count("mail_changes")).toBeGreaterThan(1);
+    expect(commands.count("pending_changes")).toBeGreaterThan(1);
     expect(commands.count("folder_conversations")).toBeGreaterThan(1);
   });
 
@@ -376,39 +375,41 @@ describe("Mail-Aktionen", () => {
 
   it("zeigt abgelehnte Änderungen mit Erneut versuchen und Verwerfen", async () => {
     commands
-      .returns("mail_changes", [
-        mailChange(),
-        mailChange({ id: "change-2", status: "queued", attempts: 2 }),
+      .returns("pending_changes", [
+        pendingChange(),
+        pendingChange({ id: "change-2", status: "queued", attempts: 2 }),
       ])
-      .returns("retry_mail_change", null)
-      .returns("discard_mail_change", null);
+      .returns("retry_pending_change", null)
+      .returns("discard_pending_change", null);
     const { fixture } = await renderShell();
 
-    const panel = (await screen.findByText(/Nicht ausgeführt/)).closest("app-mail-changes-panel")!;
-    expect(panel.textContent).toContain("Verschieben nach „Projekte“");
+    const panel = (await screen.findByText(/abgelehnt/)).closest("app-area-notices")!;
+    expect(panel.textContent).toContain(
+      "Verschieben von „Abstimmung Projektplan Q1“ nach „Projekte“ abgelehnt",
+    );
     expect(panel.textContent).toContain("Access is denied.");
-    expect(panel.textContent).toContain("Eine Änderung an Mails wartet auf Verbindung.");
+    expect(panel.textContent).toContain("Eine Änderung wartet auf Verbindung.");
 
     within(panel as HTMLElement).getByRole("button", { name: "Erneut versuchen" }).click();
     await fixture.whenStable();
     within(panel as HTMLElement).getByRole("button", { name: "Verwerfen" }).click();
     await fixture.whenStable();
 
-    expect(commands.calls.filter((c) => c.cmd.endsWith("_mail_change"))).toEqual([
-      { cmd: "retry_mail_change", accountId: "user-1", args: { id: "change-1" } },
-      { cmd: "discard_mail_change", accountId: "user-1", args: { id: "change-1" } },
+    expect(commands.calls.filter((c) => c.cmd.endsWith("_pending_change"))).toEqual([
+      { cmd: "retry_pending_change", accountId: "user-1", args: { id: "change-1" } },
+      { cmd: "discard_pending_change", accountId: "user-1", args: { id: "change-1" } },
     ]);
   });
 
   it("liest nach einer Meldung des Rust-Kerns Änderungen und Mails neu", async () => {
     const { fixture } = await renderShell();
-    const changes = commands.count("mail_changes");
+    const changes = commands.count("pending_changes");
     const lists = commands.count("folder_conversations");
 
     await commands.emit(MAIL_CHANGES_EVENT);
     await fixture.whenStable();
 
-    expect(commands.count("mail_changes")).toBe(changes + 1);
+    expect(commands.count("pending_changes")).toBe(changes + 1);
     expect(commands.count("folder_conversations")).toBe(lists + 1);
   });
 
@@ -432,17 +433,5 @@ describe("Mail-Aktionen", () => {
     // Die Treffer zeigen die Mail danach als gelesen.
     const row = screen.getAllByText("Nordlicht")[0].closest<HTMLElement>('[role="option"]')!;
     expect(row.classList.contains("unread")).toBe(false);
-  });
-});
-
-describe("describeMailChange", () => {
-  it("nennt Löschen und Archivieren statt des Zielordners", () => {
-    expect(describeMailChange(mailChange({ folderRole: "deleteditems" }))).toBe("Löschen");
-    expect(describeMailChange(mailChange({ folderRole: "archive" }))).toBe("Archivieren");
-    expect(describeMailChange(mailChange({ folderName: null }))).toBe(
-      "Verschieben nach „unbekannter Ordner“",
-    );
-    expect(describeMailChange(mailChange({ action: "delete" }))).toBe("Endgültig löschen");
-    expect(describeMailChange(mailChange({ action: "unflag" }))).toBe("Kennzeichnung entfernen");
   });
 });

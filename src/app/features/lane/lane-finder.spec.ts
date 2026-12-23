@@ -27,7 +27,7 @@ describe("LaneFinder", () => {
       .returns("mail_folders", FOLDERS)
       .returns("folder_conversations", [])
       .returns("sync_folder", 0)
-      .returns("mail_changes", [])
+      .returns("pending_changes", [])
       .returns("apply_mail_action", 1)
       .returns("contacts", [])
       .returns("suggest_recipients", [

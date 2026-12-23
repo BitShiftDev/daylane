@@ -36,7 +36,7 @@ describe("Spalten der klassischen Oberfläche", () => {
       .returns("sync_mail", { foldersChanged: 0, messagesChanged: 0 })
       .returns("message_detail", detail())
       .returns("outbox_items", [])
-      .returns("mail_changes", [])
+      .returns("pending_changes", [])
       .returns("apply_mail_action", 1);
   });
 

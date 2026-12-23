@@ -166,18 +166,6 @@ export type EditScope = "occurrence" | "series";
 /** Antwort auf eine Einladung. */
 export type EventResponse = "accept" | "tentativelyAccept" | "decline";
 
-/** Eine eigene Änderung, die noch nicht beim Anbieter ist. */
-export interface CalendarChange {
-  id: string;
-  kind: "create" | "update" | "delete" | "respond";
-  subject: string;
-  status: "queued" | "failed";
-  attempts: number;
-  lastError: string | null;
-  createdAt: string;
-  nextAttemptAt: string;
-}
-
 /** Zugriff auf die Kalender-Kommandos des Rust-Kerns. */
 @Service()
 export class CalendarApi {
@@ -252,18 +240,5 @@ export class CalendarApi {
       comment,
       sendResponse,
     });
-  }
-
-  /** Eigene Änderungen, die noch nicht beim Anbieter sind, älteste zuerst. */
-  calendarChanges(accountId: string): Promise<CalendarChange[]> {
-    return invoke("calendar_changes", { accountId });
-  }
-
-  retryCalendarChange(accountId: string, id: string): Promise<void> {
-    return invoke("retry_calendar_change", { accountId, id });
-  }
-
-  discardCalendarChange(accountId: string, id: string): Promise<void> {
-    return invoke("discard_calendar_change", { accountId, id });
   }
 }

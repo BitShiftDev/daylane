@@ -61,13 +61,13 @@
       class="quiet tool"
       [title]="hints.sync.title"
       [attr.aria-keyshortcuts]="hints.sync.keys"
-      (click)="store.syncAll()"
-      [disabled]="store.syncing()"
+      (click)="store.sync.syncAll()"
+      [disabled]="store.sync.syncing()"
     >
       <dl-icon
         name="refresh"
         [size]="18"
-        [label]="store.syncing() ? 'Wird abgeglichen …' : 'Abgleichen'"
+        [label]="store.sync.syncing() ? 'Wird abgeglichen …' : 'Abgleichen'"
       />
     </button>
     @if (panes.sideHidden() && store.editableCalendars().length > 0) {
@@ -98,7 +98,7 @@
     </div>
   </header>
 
-  <app-calendar-notices />
+  <app-area-notices [area]="store" />
 
   <div class="grid">
     <full-calendar [options]="options" [events]="store.entries()" />

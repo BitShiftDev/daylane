@@ -1,17 +1,17 @@
 import { Service, computed, inject, linkedSignal, resource, signal } from "@angular/core";
 
-import { CommandError, toCommandError } from "../../shared/command-error";
 import { FormDraft } from "../../shared/form-draft";
 import { UnsavedQuestion } from "../../shared/unsaved-question";
-import { onAccountEvent, onAnyAccountEvent } from "../account/account-events";
+import { onAnyAccountEvent } from "../account/account-events";
 import { OwnAccount } from "../account/own-account";
-import { Owned, OwnedId, loadOwned, ownedKey } from "../account/owned";
-import { AccountErrors, PerAccount, PerView } from "../account/per-account";
+import { Owned, loadOwned, ownedKey } from "../account/owned";
+import { PerView } from "../account/per-account";
 import { JOINT_VIEW } from "../account/session-store";
+import { AreaSync } from "../areas/area-sync";
+import { PendingChanges } from "../areas/pending-changes";
 import { resourceError } from "../mail/mail-store";
 import { ContactEditor, ContactFormModel, ContactPrefill } from "./contact-form-model";
 import {
-  ContactChange,
   ContactChangesSummary,
   ContactDetail,
   ContactFolderSummary,
@@ -143,23 +143,8 @@ export class ContactsStore {
 
   readonly detailError = computed(() => resourceError(this.detail.error()));
 
-  /** Eigene Änderungen, die noch nicht beim Anbieter sind. */
-  readonly changes = resource({
-    params: () => this.shownIds(),
-    loader: ({ params: ids }) => loadOwned(ids, (id) => this.api.contactChanges(id)),
-  });
-
-  /** Vom Anbieter abgelehnte Änderungen; sie warten auf „Erneut versuchen“ oder „Verwerfen“. */
-  readonly failedChanges = computed<(ContactChange & Owned)[]>(() =>
-    this.changes.hasValue() ? this.changes.value().filter((c) => c.status === "failed") : [],
-  );
-
-  /** Zahl der Änderungen, die schon vergeblich versucht wurden und auf die Verbindung warten. */
-  readonly deferredChanges = computed(() =>
-    this.changes.hasValue()
-      ? this.changes.value().filter((c) => c.status === "queued" && c.attempts > 0).length
-      : 0,
-  );
+  /** Eigene Änderungen, die noch nicht beim Anbieter sind; ihre Fehler nennen auch, warum Löschen scheiterte. */
+  readonly changes = new PendingChanges("contacts", () => this.reload(), this.session);
 
   private readonly editors = new PerView<ContactEditor | null>(null, this.session);
   /** Offenes Formular; solange es offen ist, ersetzt es die Details. */
@@ -167,50 +152,26 @@ export class ContactsStore {
   /** Ungespeicherte Eingaben im offenen Formular. */
   readonly formDraft = new FormDraft<ContactEditor, ContactFormModel>(this.editor);
 
-  private readonly actionErrors = new AccountErrors(this.session);
-  /** Fehler der letzten Aktion (löschen, erneut versuchen, verwerfen). */
-  readonly actionError = this.actionErrors.shown;
-
-  private readonly pending = new PerAccount(0, this.session);
-  /** Ein Abgleich eines gezeigten Kontos läuft. */
-  readonly syncing = computed(() => this.session.shownIds().some((id) => this.pending.of(id) > 0));
-
-  private readonly errors = new AccountErrors(this.session);
-  readonly error = this.errors.shown;
-  /** Der Fehler samt dem Konto, bei dem er auftrat. */
-  readonly problem = this.errors.shownFrom;
-
-  /** Ergebnis des letzten Abgleichs; ein Kontowechsel setzt es zurück. */
-  readonly lastSync = linkedSignal<string | undefined, ContactsSyncSummary | null>({
-    source: () => this.session.view(),
-    computation: () => null,
-  });
+  /** Abgleich der Kontaktordner und Kontakte. */
+  readonly sync = new AreaSync<ContactsSyncSummary>(
+    {
+      run: (accountId) => this.api.syncContacts(accountId),
+      reload: () => this.reload(),
+      reloadChanged: ({ foldersChanged, contactsChanged }) => {
+        if (foldersChanged > 0 || contactsChanged > 0) {
+          this.reload();
+        }
+      },
+      syncedEvent: CONTACTS_SYNCED_EVENT,
+      failedEvent: CONTACTS_SYNC_FAILED_EVENT,
+    },
+    this.session,
+  );
 
   constructor() {
-    onAccountEvent<ContactsSyncSummary>(CONTACTS_SYNCED_EVENT, (summary) => this.onBackgroundSync(summary), this.session);
     onAnyAccountEvent<ContactChangesSummary>(CONTACT_CHANGES_EVENT, (summary, accountId) =>
       this.onChangesApplied(summary, accountId),
     );
-    onAnyAccountEvent<CommandError>(CONTACTS_SYNC_FAILED_EVENT, (error, accountId) =>
-      this.errors.noteSyncFailed(accountId, error),
-    );
-  }
-
-  /** Kontaktordner und Kontakte sofort abgleichen. */
-  async syncAll(): Promise<void> {
-    await Promise.all((this.shownIds() ?? [undefined]).map((id) => this.sync(id)));
-  }
-
-  private async sync(account: string | undefined): Promise<void> {
-    this.pending.update(account, (n) => n + 1);
-    await this.errors.attempt(async (accountId) => {
-      const summary = await this.api.syncContacts(accountId);
-      if (this.session.shows(accountId)) {
-        this.lastSync.set(summary);
-        this.reload();
-      }
-    }, account);
-    this.pending.update(account, (n) => n - 1);
   }
 
   /** Zeigt die Kontakte eines Ordners, mit `null` alle. */
@@ -222,7 +183,7 @@ export class ContactsStore {
   select(contactId: string | null): void {
     this.leaveEditor(() => {
       this.selectedId.set(contactId);
-      this.actionErrors.setShown();
+      this.changes.errors.setShown();
     });
   }
 
@@ -231,7 +192,7 @@ export class ContactsStore {
     const folderId = this.targetFolderId();
     this.leaveEditor(() => {
       this.selectedId.set(null);
-      this.actionErrors.setShown();
+      this.changes.errors.setShown();
       this.editors.setShown({ mode: "create", folderId, prefill });
     });
   }
@@ -302,28 +263,17 @@ export class ContactsStore {
     this.afterChange();
   }
 
-  /** Löscht einen Kontakt; Fehler stehen in `actionError`. */
+  /** Löscht einen Kontakt; Fehler stehen in `changes.errors`. */
   async deleteContact(contactId: string): Promise<boolean> {
     const { accountId, id } = this.session.resolve(contactId);
-    return this.act(accountId, async () => {
+    const done = await this.changes.errors.attempt(async () => {
       await this.api.deleteContact(accountId, id);
       if (this.selectedId() === contactId) {
         this.selectedId.set(null);
       }
-    });
-  }
-
-  async retryChange({ accountId, id }: OwnedId): Promise<void> {
-    await this.act(accountId, () => this.api.retryContactChange(accountId, id));
-  }
-
-  /** Verwirft eine Änderung; danach gilt wieder der Stand des Anbieters. */
-  async discardChange({ accountId, id }: OwnedId): Promise<void> {
-    await this.act(accountId, () => this.api.discardContactChange(accountId, id));
-  }
-
-  dismissActionError(): void {
-    this.actionErrors.setShown();
+    }, accountId);
+    this.afterChange();
+    return done;
   }
 
   search(text: string): void {
@@ -372,17 +322,6 @@ export class ContactsStore {
       return match?.id ?? null;
     } catch {
       return null;
-    }
-  }
-
-  dismissError(): void {
-    this.errors.setShown();
-  }
-
-  private onBackgroundSync(summary: ContactsSyncSummary): void {
-    this.lastSync.set(summary);
-    if (summary.foldersChanged > 0 || summary.contactsChanged > 0) {
-      this.reload();
     }
   }
 
@@ -441,12 +380,6 @@ export class ContactsStore {
   private shownIds(): readonly string[] | undefined {
     const ids = this.session.shownIds();
     return ids.length > 0 ? ids : undefined;
-  }
-
-  private async act(accountId: string, action: () => Promise<void>): Promise<boolean> {
-    const done = await this.actionErrors.attempt(action, accountId);
-    this.afterChange();
-    return done;
   }
 
   private afterChange(): void {

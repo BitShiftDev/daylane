@@ -5,7 +5,7 @@
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
-use super::calendar::spawn_pending_changes;
+use super::pending_changes::spawn_pending_changes;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::auth;
 use crate::civil::parse_utc;

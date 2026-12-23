@@ -98,7 +98,7 @@ describe("Alle Konten", () => {
       .returns("joint_conversations", TWINS.map((m) => conversation(m)))
       .returns("folder_conversations", [conversation()])
       .returns("conversation_messages", [message()])
-      .returns("mail_changes", [])
+      .returns("pending_changes", [])
       .returns("outbox_items", [])
       .returns("mail_plans", [])
       .returns("arrived_state", { since: "2026-12-01T00:00:00Z", senders: [], doneFolderId: null })
@@ -108,7 +108,6 @@ describe("Alle Konten", () => {
         [ACCOUNT.id]: eventsOf(event()),
         [OTHER.id]: eventsOf(event({ subject: "Zahnarzt", start: "2026-12-09T08:00:00Z" })),
       })
-      .returns("calendar_changes", [])
       .returns("event_detail", DETAIL)
       .returns("contact_folders", CONTACT_FOLDERS)
       .perAccount("contacts", {
@@ -117,8 +116,7 @@ describe("Alle Konten", () => {
       })
       .handles("contact_detail", (_, accountId) =>
         contactDetail({ displayName: accountId === ACCOUNT.id ? "Anna Berger" : "Mia Mai" }),
-      )
-      .returns("contact_changes", []);
+      );
   });
 
   afterEach(() => {

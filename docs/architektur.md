@@ -123,6 +123,17 @@ Antwort verloren geht. Abgelehnte Änderungen zeigt die Oberfläche mit
 „Erneut versuchen“ und „Verwerfen“. Nur Änderungen an Mailordnern gehen direkt
 an Graph und brauchen eine Verbindung.
 
+**Gemeinsame Bausteine der Bereiche.** Was in `pending_op` wartet, hat für
+Mails, Termine und Kontakte dieselbe Form und dieselben drei Kommandos
+(`pending_changes`, `retry_pending_change`, `discard_pending_change` in
+`commands/pending_changes.rs`). In der Oberfläche liegen die Gegenstücke in
+`src/app/features/areas`: `PendingChanges` hält die Änderungen eines Bereichs,
+`AreaSync` seinen Abgleich samt Fehlern (Kalender und Kontakte), und
+`<app-area-notices>` zeigt beides. Ein neuer Bereich braucht im Kern eine
+`ChangeArea` und seine Regel zum Verwerfen, in der Oberfläche einen Store mit
+`changes` und die Texte in `change-text.ts`. Abgleiche, die seltener laufen als
+der Hintergrundtakt, merken sich ihre Fälligkeit mit `commands/interval.rs`.
+
 **Fremde Inhalte.** Mail-HTML und Terminbeschreibungen kommen vom Absender
 und gelten als nicht vertrauenswürdig. Sie werden bereinigt und ohne Skripte
 angezeigt, externe Bilder erst auf Klick. Links öffnet der Kern im

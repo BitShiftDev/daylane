@@ -18,8 +18,8 @@ import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { OwnAccount } from "../account/own-account";
 import { syncOnOpen } from "../account/sync-on-open";
+import { AreaNotices } from "../areas/area-notices";
 import { CalendarList } from "../calendar/calendar-list";
-import { CalendarNotices } from "../calendar/calendar-notices";
 import { CalendarPanel } from "../calendar/calendar-panel";
 import { CalendarStore, CalendarView, VisibleRange } from "../calendar/calendar-store";
 import { timeZoneLabel } from "../calendar/calendar-format";
@@ -77,7 +77,7 @@ const FULL_DATE = new Intl.DateTimeFormat("de-DE", { dateStyle: "full" });
  */
 @Component({
   selector: "app-lane-calendar",
-  imports: [CalendarList, CalendarNotices, CalendarPanel, Icon, LaneMonth, LaneTrack, MiniMonth],
+  imports: [AreaNotices, CalendarList, CalendarPanel, Icon, LaneMonth, LaneTrack, MiniMonth],
   templateUrl: "./lane-calendar.html",
   styleUrl: "./lane-calendar.css",
   host: { "[class.week]": "week()", "[class.wide]": "!single()", "[class.open]": "panelOpen()" },
@@ -185,7 +185,7 @@ export class LaneCalendar {
   protected readonly canCreate = computed(() => this.store.editableCalendars().length > 0);
 
   constructor() {
-    syncOnOpen(this.store, inject(OwnAccount));
+    syncOnOpen(this.store.sync, inject(OwnAccount));
     registerShortcuts({
       calendarNew: () => {
         // Ein offenes Formular bliebe sonst ungespeichert zurück.
@@ -208,7 +208,7 @@ export class LaneCalendar {
         this.store.select(null);
         return true;
       },
-      calendarSync: () => void this.store.syncAll(),
+      calendarSync: () => void this.store.sync.syncAll(),
     });
     // Der Store lädt die Termine des gezeigten Zeitraums.
     effect(() => {

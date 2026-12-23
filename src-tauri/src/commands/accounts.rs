@@ -12,13 +12,16 @@
 
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex as StdMutex, RwLock as StdRwLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{Mutex, Notify};
 
+use super::calendar::OTHER_CALENDARS_INTERVAL;
+use super::contacts::CONTACTS_INTERVAL;
 use super::interrupt::SignOutSignal;
+use super::interval::Interval;
 use super::mailboxes::SharedMailbox;
 use super::rule_jobs::JobSlot;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
@@ -56,12 +59,12 @@ pub struct AccountState {
     pub(super) calendar_lock: Mutex<()>,
     /// Verhindert, dass die allgemeine Outbox doppelt abgearbeitet wird.
     pub(super) pending_lock: Mutex<()>,
-    /// Wann Kalenderliste und weitere Kalender zuletzt abgeglichen wurden.
-    pub(super) other_calendars_synced: StdMutex<Option<Instant>>,
+    /// Takt für Kalenderliste und weitere Kalender im Hintergrund.
+    pub(super) other_calendars_interval: Interval,
     /// Verhindert, dass zwei Kontaktabgleiche gleichzeitig laufen.
     pub(super) contacts_lock: Mutex<()>,
-    /// Wann die Kontakte zuletzt abgeglichen wurden.
-    pub(super) contacts_synced: StdMutex<Option<Instant>>,
+    /// Takt für die Kontakte im Hintergrund.
+    pub(super) contacts_interval: Interval,
     /// Der Anbieter hat `/me/people` verweigert; bis zum nächsten Start nicht mehr fragen.
     pub(super) people_denied: AtomicBool,
     /// Lauf der Regeln über vorhandene Mails; siehe `commands/rule_jobs.rs`.
@@ -92,9 +95,9 @@ impl AccountState {
             outbox_scheduled: Notify::new(),
             calendar_lock: Mutex::new(()),
             pending_lock: Mutex::new(()),
-            other_calendars_synced: StdMutex::new(None),
+            other_calendars_interval: Interval::new(OTHER_CALENDARS_INTERVAL),
             contacts_lock: Mutex::new(()),
-            contacts_synced: StdMutex::new(None),
+            contacts_interval: Interval::new(CONTACTS_INTERVAL),
             people_denied: AtomicBool::new(false),
             rule_job: StdMutex::new(None),
         }

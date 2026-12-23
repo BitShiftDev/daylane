@@ -68,11 +68,14 @@
   }
 }
 
-.list app-outbox-panel,
-.list app-mail-changes-panel {
+.list app-outbox-panel {
   flex: none;
   margin: 0 0.6rem 0.5rem;
   border-top: 0;
+}
+
+.list app-area-notices {
+  flex: none;
 }
 
 .resume {

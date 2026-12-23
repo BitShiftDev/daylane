@@ -199,24 +199,6 @@ export type MailAction =
   | { action: "delete" }
   | { action: "move"; folderId: string };
 
-/** Was eine wartende Änderung an einer Mail tut; `delete` heißt endgültig löschen. */
-export type MailChangeAction = "markRead" | "markUnread" | "flag" | "unflag" | "categorize" | "move" | "delete";
-
-/** Eine eigene Änderung an einer Mail, die noch nicht beim Anbieter ist. */
-export interface MailChange {
-  id: string;
-  action: MailChangeAction;
-  /** Zielordner beim Verschieben. */
-  folderName: string | null;
-  folderRole: FolderRole | null;
-  subject: string;
-  status: OutboxStatus;
-  attempts: number;
-  lastError: string | null;
-  createdAt: string;
-  nextAttemptAt: string;
-}
-
 /** Größte Datei, die Graph als Anhang annimmt; Spiegel von `MAX_ATTACHMENT_SIZE`. */
 export const MAX_ATTACHMENT_SIZE = 150 * 1024 * 1024;
 
@@ -496,17 +478,5 @@ export class MailApi {
       wholeConversations,
       action,
     });
-  }
-
-  mailChanges(accountId: string): Promise<MailChange[]> {
-    return invoke("mail_changes", { accountId });
-  }
-
-  retryMailChange(accountId: string, id: string): Promise<void> {
-    return invoke("retry_mail_change", { accountId, id });
-  }
-
-  discardMailChange(accountId: string, id: string): Promise<void> {
-    return invoke("discard_mail_change", { accountId, id });
   }
 }

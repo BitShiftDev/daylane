@@ -1,7 +1,7 @@
+import type { ChangeAction, PendingChange } from "../features/areas/pending-changes-api";
 import type {
   AttendeeTimes,
   BusyTime,
-  CalendarChange,
   CalendarEvents,
   EditScope,
   EventDetail,
@@ -51,7 +51,7 @@ export class DemoCalendarBackend {
   private details = new Map<string, EventDetail>();
   /** Serie je Termin; Vorkommen derselben Serie teilen den Schlüssel. */
   private readonly series = new Map<string, string>();
-  private readonly changes: (CalendarChange & { snapshot: Snapshot; eventIds: string[] })[] = [];
+  private readonly changes: (PendingChange & { snapshot: Snapshot; eventIds: string[] })[] = [];
   private nextId = 1;
 
   constructor(
@@ -233,7 +233,7 @@ export class DemoCalendarBackend {
     this.queue("respond", event.subject ?? "", targets.map((e) => e.id), snapshot);
   }
 
-  calendarChanges(): CalendarChange[] {
+  list(): PendingChange[] {
     return this.changes.map(({ snapshot: _snapshot, eventIds: _ids, ...change }) => change);
   }
 
@@ -301,16 +301,19 @@ export class DemoCalendarBackend {
   }
 
   private queue(
-    kind: CalendarChange["kind"],
+    action: ChangeAction,
     subject: string,
     eventIds: string[],
     snapshot: Snapshot,
   ): void {
     const now = new Date().toISOString();
     const change = {
-      id: `demo-change-${this.nextId++}`,
-      kind,
+      id: `demo-event-change-${this.nextId++}`,
+      area: "calendar" as const,
+      action,
       subject,
+      folderName: null,
+      folderRole: null,
       status: "queued" as const,
       attempts: 0,
       lastError: null,

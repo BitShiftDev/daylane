@@ -32,7 +32,7 @@ describe("ContactForm", () => {
       .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("contact_folders", CONTACT_FOLDERS)
       .returns("contacts", [])
-      .returns("contact_changes", [])
+      .returns("pending_changes", [])
       .returns("contact_detail", contactDetail())
       .returns("create_contact", "local:op-1")
       .returns("update_contact", null);

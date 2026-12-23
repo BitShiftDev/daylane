@@ -55,7 +55,7 @@ describe.each<Layout>(["classic", "lane"])("Ordner ändern (%s)", (layout) => {
       .returns("sync_mail", { foldersChanged: 0, messagesChanged: 0 })
       .returns("sync_folder", 0)
       .returns("outbox_items", [])
-      .returns("mail_changes", [])
+      .returns("pending_changes", [])
       .returns("mail_plans", [])
       .returns("arrived_state", { since: "2026-12-01T00:00:00Z", doneFolderId: null, senders: [] })
       .returns("sync_calendar", { calendarsChanged: 0, eventsChanged: 0 })
@@ -64,8 +64,7 @@ describe.each<Layout>(["classic", "lane"])("Ordner ändern (%s)", (layout) => {
         events: [],
         syncedFrom: "2026-09-01T00:00:00Z",
         syncedUntil: "2028-01-01T00:00:00Z",
-      })
-      .returns("calendar_changes", []);
+      });
   });
 
   afterEach(() => {

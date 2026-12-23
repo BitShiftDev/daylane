@@ -18,8 +18,7 @@ describe("NotificationRouter", () => {
       .returns("folder_conversations", [conversation()])
       .returns("folder_messages", [message()])
       .returns("calendars", [])
-      .returns("calendar_changes", [])
-      .returns("mail_changes", [])
+      .returns("pending_changes", [])
       .returns("apply_mail_action", 1);
   });
 

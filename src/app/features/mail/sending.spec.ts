@@ -37,7 +37,7 @@ describe("Signatur, Bedenkzeit und Bilder", () => {
       .returns("sync_mail", { foldersChanged: 0, messagesChanged: 0 })
       .returns("message_detail", detail())
       .handles("outbox_items", () => outbox)
-      .returns("mail_changes", [])
+      .returns("pending_changes", [])
       .returns("apply_mail_action", 1)
       .returns("drafts", [])
       .returns("save_draft", "d-1")

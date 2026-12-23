@@ -41,7 +41,7 @@ describe("LaneToday", () => {
         syncedFrom: "2026-09-01T00:00:00Z",
         syncedUntil: "2028-01-01T00:00:00Z",
       })
-      .returns("calendar_changes", [])
+      .returns("pending_changes", [])
       .returns("event_detail", {
         organizer: null,
         attendees: [],

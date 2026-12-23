@@ -7,6 +7,9 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Geändert
 
+- Abgelehnte und wartende Änderungen sehen bei Mail, Kalender und Kontakten
+  jetzt gleich aus. Scheitert „Erneut versuchen“ oder „Verwerfen“, steht der
+  Grund direkt darunter, auch im Kalender
 - Die klassische Oberfläche nutzt dieselben Farben wie die Zeitspur, also
   Violett statt Blau, auch auf der Anmeldeseite. Dunkel angezeigte Mails haben
   jetzt denselben Hintergrund wie der Rest des Fensters

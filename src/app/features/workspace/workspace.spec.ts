@@ -28,7 +28,7 @@ describe("Workspace", () => {
       .returns("folder_messages", [message()])
       .returns("sync_mail", { foldersChanged: 0, messagesChanged: 0 })
       .returns("outbox_items", [])
-      .returns("mail_changes", [])
+      .returns("pending_changes", [])
       .returns("apply_mail_action", 1)
       .returns("sync_calendar", { calendarsChanged: 0, eventsChanged: 0 })
       .returns("calendars", [])
@@ -137,9 +137,7 @@ describe("Workspace", () => {
   });
 
   it("zeigt den Kalender je nach Oberfläche und behält beim Wechsel die Ansicht", async () => {
-    commands
-      .returns("settings", settingsState({ general: { layout: "lane" } }))
-      .returns("calendar_changes", []);
+    commands.returns("settings", settingsState({ general: { layout: "lane" } }));
     const { container } = await render(Workspace, {
       deferBlockBehavior: DeferBlockBehavior.Playthrough,
     });

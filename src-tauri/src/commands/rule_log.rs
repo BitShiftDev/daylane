@@ -3,7 +3,7 @@
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
-use super::calendar::spawn_pending_changes;
+use super::pending_changes::spawn_pending_changes;
 use super::{AppState, CommandError, CommandResult, ErrorKind, MessageSummary};
 use crate::auth;
 use crate::db::{self, RuleLogEntry, RuleRunSummary};

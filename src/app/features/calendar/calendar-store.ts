@@ -1,19 +1,20 @@
 import { Service, computed, inject, linkedSignal, resource, signal } from "@angular/core";
 
-import { CommandError, toCommandError } from "../../shared/command-error";
+import { toCommandError } from "../../shared/command-error";
 import { FormDraft } from "../../shared/form-draft";
 import { UnsavedQuestion } from "../../shared/unsaved-question";
 import { onAccountEvent, onAnyAccountEvent } from "../account/account-events";
 import { OwnAccount } from "../account/own-account";
-import { Owned, OwnedId, loadOwned } from "../account/owned";
-import { AccountErrors, PerAccount, PerView } from "../account/per-account";
+import { Owned, loadOwned } from "../account/owned";
+import { AccountErrors, PerView } from "../account/per-account";
 import { SessionStore } from "../account/session-store";
+import { AreaSync } from "../areas/area-sync";
+import { PendingChanges } from "../areas/pending-changes";
 import { resourceError } from "../mail/mail-store";
 import { CalendarView } from "../settings/settings-api";
 import { SettingsStore } from "../settings/settings-store";
 import {
   CalendarApi,
-  CalendarChange,
   CalendarEvents,
   CalendarSummary,
   CalendarSyncSummary,
@@ -226,6 +227,12 @@ export class CalendarStore {
     }
     return range.start < new Date(loaded.syncedFrom) || range.end > new Date(loaded.syncedUntil);
   });
+  /** Dasselbe als Satz für die Meldungsleiste. */
+  readonly hint = computed(() =>
+    this.outsideSyncWindow()
+      ? "Termine werden für drei Monate zurück und zwölf Monate voraus abgeglichen. Außerhalb davon fehlen sie hier."
+      : null,
+  );
 
   private readonly selectedId = linkedSignal<string | undefined, string | null>({
     source: () => this.session.view(),
@@ -261,25 +268,7 @@ export class CalendarStore {
   readonly detailError = computed(() => resourceError(this.detail.error()));
 
   /** Eigene Änderungen, die noch nicht beim Anbieter sind. */
-  readonly changes = resource({
-    params: () => this.shownIds(),
-    loader: ({ params: ids }) => loadOwned(ids, (id) => this.api.calendarChanges(id)),
-  });
-
-  /** Vom Anbieter abgelehnte Änderungen; sie warten auf „Erneut versuchen“ oder „Verwerfen“. */
-  readonly failedChanges = computed<(CalendarChange & Owned)[]>(() =>
-    this.changes.hasValue() ? this.changes.value().filter((c) => c.status === "failed") : [],
-  );
-
-  /**
-   * Zahl der Änderungen, die schon vergeblich versucht wurden und auf die
-   * Verbindung warten. Frische Änderungen zählen nicht; sie gehen gleich raus.
-   */
-  readonly deferredChanges = computed(() =>
-    this.changes.hasValue()
-      ? this.changes.value().filter((c) => c.status === "queued" && c.attempts > 0).length
-      : 0,
-  );
+  readonly changes = new PendingChanges("calendar", () => this.reloadEvents(), this.session);
 
   private readonly editors = new PerView<EventEditor | null>(null, this.session);
   /** Offenes Formular; solange es offen ist, ersetzt es die Details. */
@@ -291,50 +280,35 @@ export class CalendarStore {
   /** Fehler der letzten Aktion im Detailbereich (löschen, antworten). */
   readonly actionError = this.actionErrors.shown;
 
-  private readonly pending = new PerAccount(0, this.session);
-  /** Ein Abgleich eines gezeigten Kontos läuft. */
-  readonly syncing = computed(() => this.session.shownIds().some((id) => this.pending.of(id) > 0));
-
-  private readonly errors = new AccountErrors(this.session);
-  readonly error = this.errors.shown;
-  /** Der Fehler samt dem Konto, bei dem er auftrat. */
-  readonly problem = this.errors.shownFrom;
-
-  /** Ergebnis des letzten Abgleichs; ein Kontowechsel setzt es zurück. */
-  readonly lastSync = linkedSignal<string | undefined, CalendarSyncSummary | null>({
-    source: () => this.session.view(),
-    computation: () => null,
-  });
+  /** Abgleich aller Kalender und ihrer Termine. */
+  readonly sync = new AreaSync<CalendarSyncSummary>(
+    {
+      run: (accountId) => this.api.syncCalendar(accountId),
+      reload: () => {
+        this.calendars.reload();
+        this.events.reload();
+      },
+      reloadChanged: ({ calendarsChanged, eventsChanged }) => {
+        if (calendarsChanged > 0) {
+          this.calendars.reload();
+        }
+        if (calendarsChanged > 0 || eventsChanged > 0) {
+          this.reloadEvents();
+        }
+      },
+      syncedEvent: CALENDAR_SYNCED_EVENT,
+      failedEvent: CALENDAR_SYNC_FAILED_EVENT,
+    },
+    this.session,
+  );
 
   constructor() {
-    onAccountEvent<CalendarSyncSummary>(CALENDAR_SYNCED_EVENT, (summary) => this.onBackgroundSync(summary), this.session);
     onAccountEvent(CALENDAR_CHANGES_EVENT, () => this.afterChange(), this.session);
     onAnyAccountEvent(CALENDAR_SYNCED_EVENT, (_, accountId) => {
       if (this.unseenIds().includes(accountId)) {
         this.unseen.reload();
       }
     });
-    onAnyAccountEvent<CommandError>(CALENDAR_SYNC_FAILED_EVENT, (error, accountId) =>
-      this.errors.noteSyncFailed(accountId, error),
-    );
-  }
-
-  /** Alle Kalender und ihre Termine abgleichen. */
-  async syncAll(): Promise<void> {
-    await Promise.all((this.shownIds() ?? [undefined]).map((id) => this.sync(id)));
-  }
-
-  private async sync(account: string | undefined): Promise<void> {
-    this.pending.update(account, (n) => n + 1);
-    await this.errors.attempt(async (accountId) => {
-      const summary = await this.api.syncCalendar(accountId);
-      if (this.session.shows(accountId)) {
-        this.lastSync.set(summary);
-        this.calendars.reload();
-        this.events.reload();
-      }
-    }, account);
-    this.pending.update(account, (n) => n - 1);
   }
 
   /** Meldet FullCalendar einen neuen Zeitraum, werden dessen Termine geladen. */
@@ -492,20 +466,20 @@ export class CalendarStore {
     this.movePreview.update((p) => (p?.eventId === eventId ? null : p));
   }
 
-  /** Details eines Termins; `null` bei einem Fehler, der dann in `error` steht. */
+  /** Details eines Termins; `null` bei einem Fehler, der dann in `sync.errors` steht. */
   async readDetail(eventId: string): Promise<EventDetail | null> {
     const { accountId, id } = this.session.resolve(eventId);
     try {
       return await this.api.eventDetail(accountId, id);
     } catch (error) {
-      this.errors.set(accountId, toCommandError(error));
+      this.sync.errors.set(accountId, toCommandError(error));
       return null;
     }
   }
 
   /**
    * Speichert den neuen Platz eines gezogenen Termins; ein offenes Formular
-   * bleibt offen. Bei einem Fehler springt er zurück, und der Fehler steht in `error`.
+   * bleibt offen. Bei einem Fehler springt er zurück, und der Fehler steht in `sync.errors`.
    */
   async moveEvent(eventId: string, scope: EditScope, input: EventInput): Promise<boolean> {
     const { accountId, id } = this.session.resolve(eventId);
@@ -513,7 +487,7 @@ export class CalendarStore {
       await this.api.updateEvent(accountId, id, scope, this.forCore(input));
     } catch (error) {
       this.resetMoved(eventId);
-      this.errors.set(accountId, toCommandError(error));
+      this.sync.errors.set(accountId, toCommandError(error));
       return false;
     }
     this.movePreview.update((p) => (p?.eventId === eventId ? { ...p, held: false } : p));
@@ -544,19 +518,6 @@ export class CalendarStore {
     return this.act(accountId, () =>
       this.api.respondToEvent(accountId, id, scope, response, comment, sendResponse),
     );
-  }
-
-  async retryChange({ accountId, id }: OwnedId): Promise<void> {
-    await this.act(accountId, () => this.api.retryCalendarChange(accountId, id));
-  }
-
-  /** Verwirft eine Änderung; danach gilt wieder der Stand des Anbieters. */
-  async discardChange({ accountId, id }: OwnedId): Promise<void> {
-    await this.act(accountId, () => this.api.discardCalendarChange(accountId, id));
-  }
-
-  dismissActionError(): void {
-    this.actionErrors.setShown();
   }
 
   private async act(accountId: string, action: () => Promise<void>): Promise<boolean> {
@@ -593,23 +554,12 @@ export class CalendarStore {
 
   /** Nach eigenen Änderungen: Termine, Änderungen und Details neu laden. */
   private afterChange(): void {
-    this.events.reload();
     this.changes.reload();
+    this.reloadEvents();
+  }
+
+  private reloadEvents(): void {
+    this.events.reload();
     this.detail.reload();
-  }
-
-  dismissError(): void {
-    this.errors.setShown();
-  }
-
-  private onBackgroundSync(summary: CalendarSyncSummary): void {
-    this.lastSync.set(summary);
-    if (summary.calendarsChanged > 0) {
-      this.calendars.reload();
-    }
-    if (summary.calendarsChanged > 0 || summary.eventsChanged > 0) {
-      this.events.reload();
-      this.detail.reload();
-    }
   }
 }
