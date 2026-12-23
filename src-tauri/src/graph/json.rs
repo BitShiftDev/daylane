@@ -117,17 +117,24 @@ fn recipients(list: Option<Vec<GraphRecipient>>) -> Option<Vec<Recipient>> {
 }
 
 pub fn parse_mail_folders_page(body: &str) -> Result<Page<MailFolder>, ProviderError> {
-    parse_page(body, |f: GraphMailFolder| {
-        Ok(MailFolder {
-            id: f.id,
-            parent_id: f.parent_folder_id,
-            display_name: f.display_name,
-            is_hidden: f.is_hidden,
-            child_count: f.child_folder_count,
-            total_count: f.total_item_count,
-            unread_count: f.unread_item_count,
-        })
-    })
+    parse_page(body, |f: GraphMailFolder| Ok(mail_folder(f)))
+}
+
+/// Ein einzelner Ordner, etwa nach dem Anlegen oder Umbenennen.
+pub fn parse_mail_folder(body: &str) -> Result<MailFolder, ProviderError> {
+    serde_json::from_str(body).map(mail_folder).map_err(invalid)
+}
+
+fn mail_folder(f: GraphMailFolder) -> MailFolder {
+    MailFolder {
+        id: f.id,
+        parent_id: f.parent_folder_id,
+        display_name: f.display_name,
+        is_hidden: f.is_hidden,
+        child_count: f.child_folder_count,
+        total_count: f.total_item_count,
+        unread_count: f.unread_item_count,
+    }
 }
 
 /// `folder_id` ist der Ordner, dessen Delta abgefragt wurde. Er gilt statt

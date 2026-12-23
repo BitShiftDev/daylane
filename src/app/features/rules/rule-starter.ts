@@ -1,6 +1,7 @@
 import { Service, computed, inject, signal } from "@angular/core";
 
 import { SessionStore } from "../account/session-store";
+import { trashedFolders } from "../mail/folder-tree";
 import type { MessageSummary } from "../mail/mail-api";
 import { MailStore } from "../mail/mail-store";
 import type { RuleDraft } from "./rule-draft";
@@ -54,7 +55,8 @@ export class RuleStarter {
   /** Liegt die Mail schon in einem eigenen Ordner, sollen die nächsten wohl auch dorthin. */
   private ownFolder({ folderId }: MessageSummary): string | null {
     const folders = this.mail.folders.hasValue() ? this.mail.folders.value() : [];
-    return folders.find((f) => f.id === folderId && f.role === null)?.id ?? null;
+    const own = folders.some((f) => f.id === folderId && f.role === null);
+    return own && !trashedFolders(folders).has(folderId) ? folderId : null;
   }
 
   /** Ohne diese Auskunft wählt man den Ordner selbst. */

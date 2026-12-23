@@ -1,13 +1,27 @@
-import { Component, computed, input, linkedSignal, output, signal } from "@angular/core";
+import {
+  Component,
+  computed,
+  inject,
+  input,
+  linkedSignal,
+  output,
+  viewChildren,
+} from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
-import { folderRows } from "./folder-tree";
+import { FolderChanges } from "./folder-changes";
+import { FolderMenu } from "./folder-menu";
+import { folderRows, trashedFolders } from "./folder-tree";
 import { FolderSummary } from "./mail-api";
 
-/** Ordnerbaum mit Standardordnern oben, ungelesenen Mails und Auf- und Zuklappen; nimmt gezogene Mails an. */
+/**
+ * Ordnerbaum mit Standardordnern oben, ungelesenen Mails und Auf- und
+ * Zuklappen; nimmt gezogene Mails an. Jede Zeile hat ein Menü zum Anlegen,
+ * Umbenennen und Löschen, auch per Rechtsklick; das Fenster dazu ist `FolderDialog`.
+ */
 @Component({
   selector: "app-folder-list",
-  imports: [Icon],
+  imports: [FolderMenu, Icon],
   templateUrl: "./folder-list.html",
   styleUrl: "./folder-list.css",
 })
@@ -20,7 +34,17 @@ export class FolderList {
   /** Gezogene Mails liegen jetzt auf diesem Ordner. */
   readonly dropped = output<string>();
 
-  private readonly collapsed = signal<ReadonlySet<string>>(new Set());
+  protected readonly changes = inject(FolderChanges);
+  private readonly menus = viewChildren(FolderMenu);
+
+  /** Zugeklappte Ordner; einen neuen Unterordner soll man gleich sehen. */
+  private readonly collapsed = linkedSignal<{ id: string } | null, ReadonlySet<string>>({
+    source: this.changes.filledFolder,
+    computation: (filled, previous) =>
+      new Set([...(previous?.value ?? [])].filter((id) => id !== filled?.id)),
+  });
+
+  protected readonly trashed = computed(() => trashedFolders(this.folders()));
 
   /** Ordner unter den gezogenen Mails. */
   protected readonly over = linkedSignal<unknown, string | null>({
@@ -53,6 +77,15 @@ export class FolderList {
     if (this.accepts(folderId)) {
       event.preventDefault();
       this.dropped.emit(folderId);
+    }
+  }
+
+  /** Rechtsklick oder Menütaste auf einer Zeile. */
+  protected openMenu(event: Event, folderId: string): void {
+    const menu = this.menus().find((m) => m.folder().id === folderId);
+    if (menu) {
+      event.preventDefault();
+      menu.open();
     }
   }
 

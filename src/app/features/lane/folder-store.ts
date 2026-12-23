@@ -2,6 +2,7 @@ import { Service, computed, inject, linkedSignal, signal } from "@angular/core";
 
 import { ComposeStore } from "../mail/compose-store";
 import { MailAction } from "../mail/mail-api";
+import { FolderChanges } from "../mail/folder-changes";
 import { MailActionsStore, removes } from "../mail/mail-actions-store";
 import { MailListEntry, MailStore } from "../mail/mail-store";
 import { deleteQuestion } from "../mail/mail-toolbar";
@@ -22,6 +23,7 @@ export class FolderStore {
   private readonly actions = inject(MailActionsStore);
   private readonly compose = inject(ComposeStore);
   private readonly undoing = inject(MailUndo);
+  private readonly folderChanges = inject(FolderChanges);
   private readonly plans = inject(PlanStore);
 
   /** Jemand hat die Ordner geöffnet; dann steht auch der Posteingang als Ordner da. */
@@ -67,9 +69,9 @@ export class FolderStore {
     source: this.place,
     computation: () => null,
   });
-  /** Letzte Aktion, solange sie sich zurücknehmen lässt; auch eine verworfene Mail. */
+  /** Letzte Aktion, solange sie sich zurücknehmen lässt; auch eine verworfene Mail oder ein gelöschter Ordner. */
   readonly undoStep = computed<UndoStep | null>(
-    () => this.compose.discarded() ?? this.undoState(),
+    () => this.compose.discarded() ?? this.folderChanges.undoStep() ?? this.undoState(),
   );
 
   private readonly deletingState = linkedSignal<unknown, MailListEntry[] | null>({
@@ -124,6 +126,7 @@ export class FolderStore {
     this.selection.setActive(key);
     this.selection.clear();
     this.undoState.set(null);
+    this.folderChanges.dismissUndo();
     this.actions.open(key);
   }
 
@@ -183,6 +186,10 @@ export class FolderStore {
     if (this.compose.restoreDiscarded()) {
       return;
     }
+    if (this.folderChanges.undoStep()) {
+      await this.folderChanges.undo();
+      return;
+    }
     const step = this.undoState();
     if (!step) {
       return;
@@ -197,6 +204,7 @@ export class FolderStore {
 
   dismissUndo(): void {
     this.compose.finishDiscard();
+    this.folderChanges.dismissUndo();
     this.undoState.set(null);
   }
 
@@ -205,6 +213,7 @@ export class FolderStore {
       return;
     }
     this.undoState.set(null);
+    this.folderChanges.dismissUndo();
     // Treffer können in verschiedenen Ordnern liegen.
     const byFolder = new Map<string, MailListEntry[]>();
     for (const entry of entries) {

@@ -45,6 +45,7 @@ pub async fn rule_targets(db: &Db, account_id: &str) -> sqlx::Result<Targets> {
             .find(|e| e.well_known_name.as_deref() == Some(name))
             .map(|e| e.folder.id.clone())
     };
+    let trashed = db::trashed_folders(&entries);
     Ok(Targets {
         archive: role("archive"),
         trash: role("deleteditems"),
@@ -52,7 +53,9 @@ pub async fn rule_targets(db: &Db, account_id: &str) -> sqlx::Result<Targets> {
         folders: entries
             .iter()
             .map(|e| e.folder.id.clone())
+            .filter(|id| !trashed.contains(id))
             .collect::<HashSet<_>>(),
+        trashed,
     })
 }
 

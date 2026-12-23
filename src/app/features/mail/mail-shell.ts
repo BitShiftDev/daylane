@@ -32,6 +32,7 @@ import { MailActionsStore, removes } from "./mail-actions-store";
 import { NO_MAIL_SELECTED, emptyListView } from "./mail-empty";
 import { MailChangesPanel } from "./mail-changes-panel";
 import { MailNotices } from "./mail-notices";
+import type { PrintMode } from "./mail-printer";
 import { MailListEntry, MailStore } from "./mail-store";
 import { MailToolbar, ReplyKind } from "./mail-toolbar";
 import { MessageList } from "./message-list";
@@ -98,6 +99,7 @@ export class MailShell implements OnInit {
   private readonly folderTitle = viewChild<ElementRef<HTMLElement>>("folderTitle");
   private readonly messageList = viewChild(MessageList);
   private readonly toolbar = viewChild(MailToolbar);
+  private readonly conversation = viewChild(ConversationView);
   private readonly back = viewChild<ElementRef<HTMLElement>>("back");
 
   /** Was im engen Fenster zu sehen ist: Liste oder Lesebereich. */
@@ -145,6 +147,10 @@ export class MailShell implements OnInit {
     this.desk.dismissUndo();
     this.actions.open(key);
     this.view.showDetail();
+  }
+
+  protected print(mode: PrintMode): void {
+    this.conversation()?.print(mode);
   }
 
   protected composeFor(request: ComposeRequest): void {
@@ -198,6 +204,10 @@ export class MailShell implements OnInit {
       mailReply: () => this.composeFromThread("reply"),
       mailReplyAll: () => this.composeFromThread("replyAll"),
       mailForward: () => this.composeFromThread("forward"),
+      mailPrint: () => {
+        this.conversation()?.print("paper");
+        return this.conversation() !== undefined;
+      },
       mailArchive: () =>
         this.byKey(
           (row) =>

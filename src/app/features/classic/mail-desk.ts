@@ -5,6 +5,7 @@ import { MailUndo, UndoStep } from "../lane/mail-undo";
 import { ComposeStore } from "../mail/compose-store";
 import { moveTargets } from "../mail/folder-tree";
 import { MailAction } from "../mail/mail-api";
+import { FolderChanges } from "../mail/folder-changes";
 import { MailActionsStore, removes } from "../mail/mail-actions-store";
 import { MailListEntry, MailStore } from "../mail/mail-store";
 
@@ -24,14 +25,15 @@ export class MailDesk {
   private readonly compose = inject(ComposeStore);
   private readonly session = inject(SessionStore);
   private readonly undoing = inject(MailUndo);
+  private readonly folderChanges = inject(FolderChanges);
 
   private readonly undoState = linkedSignal<unknown, DeskUndo | null>({
     source: () => this.session.account()?.id,
     computation: () => null,
   });
-  /** Letzte Aktion, solange sie sich zurücknehmen lässt; auch eine verworfene Mail. */
+  /** Letzte Aktion, solange sie sich zurücknehmen lässt; auch eine verworfene Mail oder ein gelöschter Ordner. */
   readonly undoStep = computed<UndoStep | null>(
-    () => this.compose.discarded() ?? this.undoState(),
+    () => this.compose.discarded() ?? this.folderChanges.undoStep() ?? this.undoState(),
   );
 
   private readonly nextKeyState = signal<string | null>(null);
@@ -80,6 +82,7 @@ export class MailDesk {
     const place = this.place();
 
     this.undoState.set(null);
+    this.folderChanges.dismissUndo();
     if (removes(action)) {
       this.nextKeyState.set(next?.key ?? null);
       keys.forEach((key) => this.leaving.add(key));
@@ -115,6 +118,10 @@ export class MailDesk {
     if (this.compose.restoreDiscarded()) {
       return;
     }
+    if (this.folderChanges.undoStep()) {
+      await this.folderChanges.undo();
+      return;
+    }
     const step = this.undoState();
     if (!step) {
       return;
@@ -132,6 +139,7 @@ export class MailDesk {
 
   dismissUndo(): void {
     this.compose.finishDiscard();
+    this.folderChanges.dismissUndo();
     this.undoState.set(null);
   }
 

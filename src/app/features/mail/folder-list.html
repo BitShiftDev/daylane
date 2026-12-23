@@ -1,7 +1,7 @@
 <ul>
   @for (row of rows(); track row.folder.id) {
     @let folder = row.folder;
-    <li [style.--depth]="row.depth">
+    <li [style.--depth]="row.depth" (contextmenu)="openMenu($event, folder.id)">
       @if (row.hasChildren) {
         <button
           type="button"
@@ -37,6 +37,11 @@
           </span>
         }
       </button>
+      <app-folder-menu [folder]="folder" [trashed]="trashed().has(folder.id)" />
     </li>
   }
 </ul>
+<button type="button" class="new-folder" (click)="changes.start({ kind: 'create', parent: null })">
+  <dl-icon name="plus" [size]="18" />
+  Neuer Ordner …
+</button>

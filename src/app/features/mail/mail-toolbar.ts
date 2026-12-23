@@ -18,6 +18,7 @@ import { ShortcutId, ariaShortcuts, shortcutLabel, withShortcut } from "../../sh
 import { RuleStarter } from "../rules/rule-starter";
 import { moveTargets } from "./folder-tree";
 import { ComposeKind, FolderSummary, MailAction } from "./mail-api";
+import type { PrintMode } from "./mail-printer";
 import { MailListEntry } from "./mail-store";
 
 /** `title` und `aria-keyshortcuts` eines Knopfs, der auch ein Kürzel hat. */
@@ -37,7 +38,7 @@ export type ReplyKind = Exclude<ComposeKind, "new">;
 const FOLDER_PREFIX = "folder:";
 
 /** Eintrag im Menü „Mehr“. */
-type MenuChoice = "replyAll" | "forward" | "move" | "read" | "flag" | "rule";
+type MenuChoice = "replyAll" | "forward" | "move" | "read" | "flag" | "rule" | "print" | "pdf";
 
 interface MenuEntry {
   id: MenuChoice;
@@ -70,6 +71,7 @@ export class MailToolbar {
   readonly replyable = input(false);
   readonly acted = output<MailAction>();
   readonly replied = output<ReplyKind>();
+  readonly printed = output<PrintMode>();
 
   private readonly trigger = viewChild(MenuTrigger);
   private readonly menu = viewChild(Menu);
@@ -143,6 +145,12 @@ export class MailToolbar {
     },
     ...(this.ruleSource()
       ? ([{ id: "rule", label: "Regel aus dieser Mail …", icon: "settings" }] as const)
+      : []),
+    ...(this.replyable()
+      ? ([
+          { id: "print", label: "Drucken …", icon: "print", key: "mailPrint" },
+          { id: "pdf", label: "Als PDF sichern", icon: "pdf" },
+        ] as const)
       : []),
   ]);
 
@@ -236,6 +244,12 @@ export class MailToolbar {
         break;
       case "flag":
         this.toggleFlag();
+        break;
+      case "print":
+        this.printed.emit("paper");
+        break;
+      case "pdf":
+        this.printed.emit("pdf");
         break;
       case "rule": {
         const message = this.ruleSource();

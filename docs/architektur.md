@@ -52,6 +52,7 @@ flowchart LR
 | Absender | `src-tauri/src/senders.rs` | Mensch oder automatisch, anhand der Adresse; für „Angekommen“ und Mail-Regeln |
 | Datenbank | `src-tauri/src/db/`, `src-tauri/migrations/` | SQLCipher (verschlüsseltes SQLite) mit WAL, Volltextindex (FTS5), Migrationen beim Start |
 | Benachrichtigungen | `src-tauri/src/notify/` | Neue Mails und Terminerinnerungen über D-Bus |
+| Drucken | `src/app/features/mail/mail-print.ts`, `src-tauri/src/print.rs` | Baut das Dokument zu einer Mail und druckt es mit WebKitGTK auf Papier oder als PDF |
 | Einstellungen | `src-tauri/src/settings.rs`, `src-tauri/src/auth/config.rs` | `settings.json` und `config.json` |
 
 ## Datenflüsse
@@ -76,7 +77,8 @@ wirken zuerst lokal und warten in den Tabellen `outbox` bzw. `pending_op`, bis
 Graph sie angenommen hat. Markierungen (`transactionId`, eigene
 MAPI-Eigenschaft) verhindern doppelte Mails, Termine und Kontakte, wenn eine
 Antwort verloren geht. Abgelehnte Änderungen zeigt die Oberfläche mit
-„Erneut versuchen“ und „Verwerfen“.
+„Erneut versuchen“ und „Verwerfen“. Nur Änderungen an Mailordnern gehen direkt
+an Graph und brauchen eine Verbindung.
 
 **Fremde Inhalte.** Mail-HTML und Terminbeschreibungen kommen vom Absender
 und gelten als nicht vertrauenswürdig. Sie werden bereinigt und ohne Skripte

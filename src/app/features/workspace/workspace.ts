@@ -14,6 +14,7 @@ import { LaneCalendar } from "../lane/lane-calendar";
 import { LaneHeader } from "../lane/lane-header";
 import { LaneMail } from "../lane/lane-mail";
 import { LanePeople } from "../lane/lane-people";
+import { FolderDialog } from "../mail/folder-dialog";
 import { MailShell } from "../mail/mail-shell";
 import { RuleDialog } from "../rules/rule-dialog";
 import { SettingsPage } from "../settings/settings-page";
@@ -42,6 +43,7 @@ import { WorkspaceStore } from "./workspace-store";
     QuickFind,
     CalendarShell,
     ContactsShell,
+    FolderDialog,
     RuleDialog,
     SettingsPage,
     ShortcutHelp,
@@ -110,6 +112,7 @@ import { WorkspaceStore } from "./workspace-store";
     }
     <app-shortcut-help [area]="helpArea()" />
     <app-rule-dialog />
+    <app-folder-dialog />
     <app-unsaved-question />
     <!-- Die Einstellungen bringen ihr <main> selbst mit. -->
     @if (area() !== "settings") {

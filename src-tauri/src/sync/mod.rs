@@ -16,6 +16,7 @@
 //!
 //! Eigene Mails laufen über die Outbox (`outbox`), andere eigene Änderungen
 //! (Termine, Mail-Aktionen und Kontakte) über die allgemeine Outbox (`pending_op`).
+//! Nur Änderungen an Ordnern (`folder_ops`) gehen direkt an den Anbieter.
 
 pub mod calendar;
 #[cfg(test)]
@@ -26,6 +27,9 @@ mod contact_ops_tests;
 pub mod contacts;
 #[cfg(test)]
 mod contacts_tests;
+pub mod folder_ops;
+#[cfg(test)]
+mod folder_ops_tests;
 pub mod mail_ops;
 #[cfg(test)]
 mod mail_ops_tests;

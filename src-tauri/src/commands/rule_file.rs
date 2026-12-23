@@ -74,7 +74,10 @@ pub async fn read_mail_rules(
 ) -> CommandResult<Vec<ReadRule>> {
     let session = state.session().await?;
     let account_id = session.account_id();
-    let folders = db::list_folder_entries(&state.db, account_id).await?;
+    let mut folders = db::list_folder_entries(&state.db, account_id).await?;
+    // Ein gelöschter Zielordner fehlt; jemand wählt dafür einen anderen.
+    let trashed = db::trashed_folders(&folders);
+    folders.retain(|f| !trashed.contains(&f.folder.id));
     let targets = rule_targets(&state.db, account_id).await?;
     let present: Vec<Definition> = db::mail_rules(&state.db, account_id)
         .await?

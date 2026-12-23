@@ -45,7 +45,7 @@ fn split_upload(body: &[u8]) -> CommandResult<(AttachmentHeader, &[u8])> {
 }
 
 /// Ein Dateiname ohne Pfadanteile und Steuerzeichen, nicht leer.
-fn clean_file_name(name: &str) -> String {
+pub(super) fn clean_file_name(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or_default();
     let cleaned: String = base
         .chars()

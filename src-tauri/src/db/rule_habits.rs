@@ -3,7 +3,7 @@
 
 use sqlx::Row;
 
-use super::Db;
+use super::{Db, discarded_folders};
 
 /// So lange zählt, was jemand von Hand weggeräumt hat.
 const KEEP: &str = "-90 days";
@@ -119,13 +119,14 @@ pub async fn usual_folder(
     account_id: &str,
     address: &str,
 ) -> sqlx::Result<Option<String>> {
-    sqlx::query_scalar(
+    sqlx::query_scalar(concat!(
         "SELECT f.id FROM message m
          JOIN mail_folder f ON f.account_id = m.account_id AND f.id = m.folder_id
-         WHERE m.account_id = ? AND lower(m.from_address) = lower(?)
-           AND f.well_known_name IS NULL
-         GROUP BY f.id ORDER BY COUNT(*) DESC, MAX(m.received_at) DESC LIMIT 1",
-    )
+         WHERE m.account_id = ?1 AND lower(m.from_address) = lower(?2)
+           AND f.well_known_name IS NULL AND f.id NOT IN ",
+        discarded_folders!(),
+        " GROUP BY f.id ORDER BY COUNT(*) DESC, MAX(m.received_at) DESC LIMIT 1"
+    ))
     .bind(account_id)
     .bind(address.trim())
     .fetch_optional(db)

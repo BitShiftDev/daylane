@@ -1,4 +1,4 @@
-import { Component, ElementRef, computed, inject, input, output } from "@angular/core";
+import { Component, ElementRef, computed, inject, input, output, viewChild } from "@angular/core";
 
 import { ComposeForm } from "../mail/compose-form";
 import { ComposeStore } from "../mail/compose-store";
@@ -66,6 +66,14 @@ export class LaneReader {
     this.mail.folders.hasValue() ? this.mail.folders.value() : [],
   );
   protected readonly drafts = inlineDrafts();
+
+  private readonly conversation = viewChild(ConversationView);
+
+  /** Druckt die neueste Mail des Verlaufs; `false`, solange keiner zu sehen ist. */
+  print(): boolean {
+    this.conversation()?.print("paper");
+    return this.conversation() !== undefined;
+  }
 
   focus(): void {
     this.host.focus({ preventScroll: true });

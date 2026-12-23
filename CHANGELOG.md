@@ -10,6 +10,12 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 - „Rückgängig“ nach dem Verwerfen einer geschriebenen Mail, samt Anhängen
 - Adressvorschläge bei den Teilnehmenden eines Termins, wie beim Schreiben von
   Mails
+- Mailordner anlegen, umbenennen und löschen, über „…“ an jedem Ordner. Gelöschte
+  Ordner kommen in „Gelöschte Elemente“ und lassen sich zurückholen. Vorher steht
+  da, welche Mail-Regeln dorthin verschieben; sie halten an, statt neue Mails in
+  den gelöschten Ordner zu legen
+- Mails drucken (Strg+P) oder als PDF im Download-Ordner sichern, etwa für
+  Rechnungen und Belege
 - Ordner mit mehr als 2000 Mails laden ältere beim Scrollen nach
 
 ### Geändert

@@ -113,4 +113,65 @@ describe("ConversationView", () => {
     expect(commands.count("message_detail")).toBe(1);
     expect(commands.count("message_inline_images")).toBe(0);
   });
+
+  it("druckt eine ältere Mail über ihre eigenen Knöpfe", async () => {
+    commands.returns("print_mail", true);
+    const { fixture } = await renderThread([
+      message({ id: "a", subject: "Älter", isRead: false }),
+      message({ id: "b", subject: "Neuer" }),
+    ]);
+    within(screen.getAllByRole("listitem")[0]).getByRole("button", { name: "Drucken" }).click();
+    await fixture.whenStable();
+
+    const [printed] = commands.calls.filter((c) => c.cmd === "print_mail");
+    expect(printed.args["html"]).toContain("<h1>Älter</h1>");
+  });
+
+  it("druckt die neueste Mail auch zugeklappt und nennt die Anhänge", async () => {
+    commands
+      .returns("print_mail", true)
+      .returns("message_attachments", [
+        { id: "1", name: "Plan.pdf", kind: "file", size: 10 },
+      ]);
+    const { fixture } = await renderThread([
+      message({ id: "a" }),
+      message({ id: "b", hasAttachments: true }),
+    ]);
+    const last = screen.getAllByRole("listitem")[1];
+    within(last).getByRole("button", { expanded: true }).click();
+    await fixture.whenStable();
+    fixture.componentInstance.print("paper");
+    await fixture.whenStable();
+
+    const [printed] = commands.calls.filter((c) => c.cmd === "print_mail");
+    expect(printed.args["html"]).toContain("Hallo zusammen");
+    expect(printed.args["html"]).toContain("Plan.pdf");
+  });
+
+  it("sichert ein PDF und bietet an, es zu öffnen", async () => {
+    commands
+      .returns("save_mail_pdf", { path: "/d/Mail.pdf", name: "Mail.pdf", canOpen: true })
+      .returns("open_saved_file", null);
+    const { fixture } = await renderThread([message({ id: "a", subject: "Beleg" })]);
+    screen.getByRole("button", { name: "PDF sichern" }).click();
+    await fixture.whenStable();
+
+    const [saved] = commands.calls.filter((c) => c.cmd === "save_mail_pdf");
+    expect(saved.args["name"]).toMatch(/^2026-12-08 Beleg$/);
+    expect(screen.getByText("„Mail.pdf“ liegt im Download-Ordner.")).toBeTruthy();
+    screen.getByRole("button", { name: "Öffnen" }).click();
+    await fixture.whenStable();
+    expect(commands.calls.at(-1)).toMatchObject({
+      cmd: "open_saved_file",
+      args: { path: "/d/Mail.pdf", reveal: false },
+    });
+  });
+
+  it("sagt, warum das Drucken nicht ging", async () => {
+    commands.fails("print_mail", { kind: "other", message: "Drucken fehlgeschlagen: kein Papier" });
+    const { fixture } = await renderThread([message({ id: "a" })]);
+    fixture.componentInstance.print("paper");
+    await fixture.whenStable();
+    expect(screen.getByRole("alert").textContent).toContain("kein Papier");
+  });
 });

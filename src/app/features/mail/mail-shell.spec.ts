@@ -124,7 +124,7 @@ describe("MailShell", () => {
   it("wechselt den Ordner per Klick", async () => {
     const { fixture } = await renderShell();
 
-    screen.getByRole("button", { name: /Newsletter/ }).click();
+    screen.getByRole("button", { name: /^Newsletter/ }).click();
     await fixture.whenStable();
 
     expect(screen.getByRole("heading", { name: "Newsletter" })).toBeTruthy();
@@ -134,12 +134,12 @@ describe("MailShell", () => {
 
   it("klappt Unterordner ein", async () => {
     const { fixture } = await renderShell();
-    expect(screen.getByRole("button", { name: /Projekte/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Projekte/ })).toBeTruthy();
 
     screen.getByRole("button", { name: "Zuklappen: Archiv" }).click();
     await fixture.whenStable();
 
-    expect(screen.queryByRole("button", { name: /Projekte/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Projekte/ })).toBeNull();
     expect(
       screen.getByRole("button", { name: "Aufklappen: Archiv" }).getAttribute("aria-expanded"),
     ).toBe("false");

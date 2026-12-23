@@ -369,6 +369,50 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
             .transpose()
     }
 
+    async fn create_mail_folder(
+        &self,
+        parent_id: Option<&str>,
+        name: &str,
+    ) -> Result<Option<MailFolder>, ProviderError> {
+        let url = match parent_id {
+            Some(id) => api_url(&self.base, &["me", "mailFolders", id, "childFolders"]),
+            None => api_url(&self.base, &["me", "mailFolders"]),
+        };
+        let payload = json!({ "displayName": name });
+        unless_missing(self.request(Method::POST, url, Some(&payload)).await)?
+            .map(|body| json::parse_mail_folder(&body))
+            .transpose()
+    }
+
+    async fn rename_mail_folder(
+        &self,
+        folder_id: &str,
+        name: &str,
+    ) -> Result<Option<MailFolder>, ProviderError> {
+        let url = api_url(&self.base, &["me", "mailFolders", folder_id]);
+        let payload = json!({ "displayName": name });
+        unless_missing(self.request(Method::PATCH, url, Some(&payload)).await)?
+            .map(|body| json::parse_mail_folder(&body))
+            .transpose()
+    }
+
+    async fn move_mail_folder(
+        &self,
+        folder_id: &str,
+        destination_id: &str,
+    ) -> Result<Option<MailFolder>, ProviderError> {
+        let url = api_url(&self.base, &["me", "mailFolders", folder_id, "move"]);
+        let payload = json!({ "destinationId": destination_id });
+        unless_missing(self.request(Method::POST, url, Some(&payload)).await)?
+            .map(|body| json::parse_mail_folder(&body))
+            .transpose()
+    }
+
+    async fn delete_mail_folder(&self, folder_id: &str) -> Result<(), ProviderError> {
+        let url = api_url(&self.base, &["me", "mailFolders", folder_id]);
+        unless_missing(self.request(Method::DELETE, url, None).await).map(|_| ())
+    }
+
     async fn draft_content(
         &self,
         message_id: &str,

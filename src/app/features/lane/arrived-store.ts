@@ -12,6 +12,7 @@ import {
 import { CommandError, toCommandError } from "../../shared/command-error";
 import { SessionStore } from "../account/session-store";
 import { ComposeStore } from "../mail/compose-store";
+import { moveTargets } from "../mail/folder-tree";
 import { MailAction } from "../mail/mail-api";
 import { MailActionsStore, removes } from "../mail/mail-actions-store";
 import { MailListEntry, MailStore } from "../mail/mail-store";
@@ -237,7 +238,7 @@ export class ArrivedStore {
     const chosen = this.state.hasValue() ? this.state.value().doneFolderId : null;
     if (folders.some((f) => f.role === "archive")) {
       await this.act(entries, { action: "archive" }, text ?? describe(entries, "erledigt"));
-    } else if (chosen && folders.some((f) => f.id === chosen)) {
+    } else if (chosen && moveTargets(folders, null).some((t) => t.id === chosen)) {
       await this.act(
         entries,
         { action: "move", folderId: chosen },

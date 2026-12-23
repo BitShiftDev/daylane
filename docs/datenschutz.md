@@ -61,7 +61,8 @@ Alle Daten bleiben auf dem Rechner des Benutzers, im Profil des Benutzers:
 | Lokale Kopie (Mails, Termine, Kontakte, Outbox, Suchindex, Sortierung von Absendern, eingeplante Mails, Mail-Regeln samt Verlauf und Vorschlägen) | `~/.local/share/io.github.BitShiftDev.daylane/daylane.sqlite` | Mit SQLCipher verschlüsselt (AES-256, Schlüssel im Schlüsselbund), auch WAL- und temporäre Dateien; Ordnerrechte `0700` |
 | Refresh-Token und Schlüssel der Datenbank | Schlüsselbund (Secret Service) | verschlüsselt durch den Schlüsselbund, entsperrt mit der Anmeldung am Rechner |
 | Access-Token | nur im Arbeitsspeicher | endet mit dem Prozess |
-| Gespeicherte Anhänge und gesicherte Mail-Regeln | Download-Ordner | wie andere Dateien des Benutzers, nicht von Daylane verschlüsselt |
+| Gespeicherte Anhänge, als PDF gesicherte Mails und gesicherte Mail-Regeln | Download-Ordner | wie andere Dateien des Benutzers, nicht von Daylane verschlüsselt |
+| PDF einer Mail, während es entsteht | `~/.local/share/io.github.BitShiftDev.daylane/pdf` | Ordnerrechte `0700`; unverschlüsselt, danach sofort gelöscht |
 | Einstellungen | `~/.config/io.github.BitShiftDev.daylane/settings.json` | Benutzerrechte; enthält keine Inhalte aus dem Postfach |
 
 Umfang der lokalen Kopie: Ordner und Mail-Metadaten der abgeglichenen Ordner,
@@ -81,8 +82,8 @@ dadurch auch auf die Kopie.
 | Termine außerhalb des Zeitraums | Werden beim Verschieben des Zeitraums (Monatswechsel) entfernt |
 | Deinstallation | Paket entfernen und die Ordner aus [betrieb.md](betrieb.md#speicherorte) löschen |
 
-Nicht automatisch gelöscht werden Anhänge, die der Benutzer selbst in den
-Download-Ordner gespeichert hat, sowie `config.json` und `settings.json`.
+Nicht automatisch gelöscht werden Anhänge und PDFs, die der Benutzer selbst in
+den Download-Ordner gespeichert hat, sowie `config.json` und `settings.json`.
 Auch eine frühere Datenbank, die sich nicht öffnen ließ (`daylane-alt-…`), bleibt
 verschlüsselt liegen, bis der Benutzer sie löscht.
 

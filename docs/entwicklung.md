@@ -53,6 +53,12 @@ Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
   nach „Newsletter“ lehnt die Demo ab, so lassen sich „Erneut versuchen“
   und „Verwerfen“ prüfen. In „Gelöschte Elemente“ wird nach Rückfrage
   endgültig gelöscht.
+- Ordner lassen sich über „…“ anlegen, umbenennen und löschen. In „Projekte“
+  verschiebt eine Beispielregel; das Fenster zum Löschen nennt sie, und in den
+  Einstellungen steht sie danach als angehalten. Mit `?demo=offline` lehnt die
+  Demo das alles ab.
+- „Drucken“ öffnet den Druckdialog des Browsers. „PDF“ lädt statt eines PDFs die
+  Seite als HTML herunter, die der Kern drucken würde.
 - Im dunklen Design (Einstellungen oder System) erscheinen die Mails dunkel,
   bis auf den Newsletter im Ordner „Newsletter“: Er bringt eigene Farben mit
   und bleibt hell. „Junk-E-Mail“ ist leer und zeigt den leeren Zustand.
@@ -125,7 +131,8 @@ auch für Kalender (Delta, Neuabgleich, verschobener Zeitraum, Kalender ohne
 Delta) und eigene Änderungen an Terminen (verlorene Antwort, offline,
 Ablehnung, Serien) und Mail-Aktionen (`mail_ops_tests.rs`: lokal zuerst,
 Ersetzen, Abgleich während einer Änderung, neue ID beim Verschieben,
-offline, Ablehnung, Verwerfen) und Mail-Regeln (`rules.rs`: Bedingungen,
+offline, Ablehnung, Verwerfen), Ordnern (`folder_ops_tests.rs`: vergebene
+Namen, „Rückgängig“, angehaltene Regeln, endgültiges Löschen) und Mail-Regeln (`rules.rs`: Bedingungen,
 Reihenfolge; `rules_tests.rs`: was als neu gilt, Abbruch, `410`, fehlender
 Ordner, Protokoll, „Rückgängig“, vorhandene Mails, Mailtext, Wartezeit;
 `rule_habits.rs`: Vorschläge; `rule_file.rs`: Sichern und Laden) und Kontakte (`contacts_tests.rs`: Ordner,
@@ -156,6 +163,7 @@ Bildschirm und steuert es über WebDriver:
   Einstellungen) und Zeitspur (Kalender, Mail) erscheinen.
 - In jeder Ansicht wirken alle Stylesheets.
 - Beide Kalender zeigen einen Testtermin, der klassische dazu sieben Tage.
+- Der Kern sichert ein Dokument als PDF.
 
 ```bash
 sudo apt install webkit2gtk-driver xvfb gnome-keyring

@@ -107,8 +107,25 @@
         <dl-icon name="forward" [size]="16" />
         Weiterleiten
       </button>
+      <button type="button" class="quiet" (click)="print('paper')">
+        <dl-icon name="print" [size]="16" />
+        Drucken
+      </button>
+      <button type="button" class="quiet" title="Als PDF sichern" (click)="print('pdf')">
+        <dl-icon name="pdf" [size]="16" />
+        PDF
+        <span class="visually-hidden">sichern</span>
+      </button>
     </div>
   }
+}
+<app-mail-printer
+  [message]="message()"
+  [detail]="detail.hasValue() ? detail.value() : null"
+  [images]="images()"
+  [allowRemote]="remoteAllowed()"
+/>
+@if (expanded()) {
   <app-message-attachments [messageId]="message().id" [announced]="message().hasAttachments" />
   @if (detail.hasValue()) {
     <app-mail-body

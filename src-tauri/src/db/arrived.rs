@@ -3,7 +3,7 @@
 
 use sqlx::Row;
 
-use super::Db;
+use super::{Db, discarded_folders};
 
 /// So weit reicht „Angekommen“ beim ersten Öffnen zurück.
 const FIRST_DAYS: &str = "-7 days";
@@ -32,13 +32,14 @@ pub async fn arrived_since(db: &Db, account_id: &str) -> sqlx::Result<String> {
 }
 
 /// Gewählter Ordner für Erledigtes; `None`, wenn keiner gewählt ist oder es
-/// ihn nicht mehr gibt.
+/// ihn nicht mehr gibt, auch wenn er noch unter „Gelöschte Elemente“ liegt.
 pub async fn done_folder(db: &Db, account_id: &str) -> sqlx::Result<Option<String>> {
-    sqlx::query_scalar(
+    sqlx::query_scalar(concat!(
         "SELECT f.id FROM account a
          JOIN mail_folder f ON f.account_id = a.id AND f.id = a.done_folder_id
-         WHERE a.id = ?",
-    )
+         WHERE a.id = ?1 AND f.id NOT IN ",
+        discarded_folders!()
+    ))
     .bind(account_id)
     .fetch_optional(db)
     .await

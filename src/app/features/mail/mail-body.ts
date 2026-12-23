@@ -92,6 +92,9 @@ export class MailBody {
     computation: () => false,
   });
 
+  /** Externe Bilder sind für diese Mail freigegeben; dann stehen sie auch auf dem Papier. */
+  readonly remoteAllowed = this.allowRemote.asReadonly();
+
   /** Im dunklen Design trotzdem hell; gilt nur für diese Mail. */
   protected readonly light = linkedSignal({
     source: this.body,

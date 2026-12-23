@@ -95,7 +95,7 @@ describe("Workspace", () => {
 
   it("blendet die Seitenleiste mit Strg+B aus, merkt sich das und behält den Fokus", async () => {
     const { container, fixture } = await renderClassic();
-    const folder = await screen.findByRole("button", { name: /Posteingang/ });
+    const folder = await screen.findByRole("button", { name: /^Posteingang/ });
     folder.focus();
 
     folder.dispatchEvent(

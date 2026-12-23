@@ -152,6 +152,6 @@ button.head:hover {
 }
 
 /* Ohne Knöpfe darüber säßen die Anhänge direkt an der Linie. */
-header + app-message-attachments {
+header + app-rule-note + app-mail-printer + app-message-attachments {
   margin-top: 0.7rem;
 }

@@ -39,6 +39,7 @@ function writeProfile(home, layout) {
   for (const dir of [config, data, join(home, "cache")]) {
     mkdirSync(dir, { recursive: true });
   }
+  writeFileSync(join(home, "config", "user-dirs.dirs"), 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\n');
   writeFileSync(join(config, "config.json"), JSON.stringify({ clientId: CLIENT_ID }));
   if (layout) {
     const general = { layout, startArea: "calendar", theme: "light", introSeen: true };
@@ -148,6 +149,20 @@ class Page {
     }
   }
 
+  /** Ruft wie die Oberfläche ein Kommando im Rust-Kern auf. */
+  async invoke(command, args) {
+    const { value, error } = await call("POST", `${this.path}/execute/async`, {
+      script: `const [command, args, done] = arguments;
+        window.__TAURI_INTERNALS__.invoke(command, args)
+          .then((value) => done({ value }), (error) => done({ error }));`,
+      args: [command, args],
+    });
+    if (error) {
+      throw new Error(`${command}: ${error.message ?? error}`);
+    }
+    return value;
+  }
+
   async open(area) {
     await this.run((label) => {
       const button = [...document.querySelectorAll("button")].find(
@@ -208,6 +223,26 @@ function showsText(selector, text) {
     : `„${text}“ steht nicht in ${selector}`;
 }
 
+/** Sichert ein Dokument als PDF. Das geht nur mit den Druckmodulen von GTK, die im Paket nicht stecken. */
+async function savesPdf(page) {
+  const html = "<!doctype html><title>Paketprüfung</title><h1>Paketprüfung</h1><p>Grüße</p>";
+  for (const name of ["Paketprüfung.pdf", "Paketprüfung (2).pdf"]) {
+    const file = await page.invoke("save_mail_pdf", { html, name: "Paketprüfung" });
+    if (file.name !== name) {
+      throw new Error(`PDF heißt ${file.name} statt ${name}`);
+    }
+    const start = readFileSync(file.path).subarray(0, 5).toString();
+    if (start !== "%PDF-") {
+      throw new Error(`${file.path} ist kein PDF`);
+    }
+  }
+  const temp = join(process.env.XDG_DATA_HOME, APP_ID, "pdf");
+  if (existsSync(temp)) {
+    throw new Error(`${temp} ist liegen geblieben`);
+  }
+  console.log("  ✓ Mail als PDF");
+}
+
 // ---------- Durchläufe ----------
 
 const RUNS = {
@@ -251,6 +286,7 @@ const RUNS = {
       ]);
       await page.open("Mail");
       await page.view("Mail", "app-lane-mail");
+      await savesPdf(page);
     },
   },
 };
