@@ -65,7 +65,7 @@
         (click)="eventPicked.emit(block.id)"
       >
         <span class="text">
-          <b>{{ block.title }}</b>
+          <b>{{ block.title }}</b>&ngsp;
           @if (!compact()) {
             <small>{{ clockLabel(block.start) }}</small>
           }

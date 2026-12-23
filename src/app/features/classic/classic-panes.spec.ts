@@ -89,6 +89,29 @@ describe("Spalten der klassischen Oberfläche", () => {
     expect(host.classList).toContain("detail-shown");
   });
 
+  it("behält den Fokus in der sichtbaren Spalte, wenn die offene Mail weggeräumt ist", async () => {
+    const second = message({
+      id: "m-2",
+      conversationId: "c-2",
+      fromName: "Ben Hoff",
+      subject: "Zweite Mail",
+    });
+    commands.returns("folder_conversations", [
+      conversation(),
+      conversation(second),
+    ]);
+    const { fixture, host, row } = await renderAt(844);
+    row.click();
+    await fixture.whenStable();
+    const archive = screen.getByRole("button", { name: /^Archivieren/ });
+    archive.focus();
+    archive.click();
+    await vi.waitFor(() =>
+      expect(host.querySelector(".reader")?.textContent).toContain("Zweite Mail"),
+    );
+    await vi.waitFor(() => expect(document.activeElement).toBe(host.querySelector(".back")));
+  });
+
   it("hält eine angefangene Mail offen, während die Liste zu sehen ist", async () => {
     const { fixture, host } = await renderAt(844);
     TestBed.inject(ComposeStore).openNew();
