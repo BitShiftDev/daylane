@@ -623,14 +623,21 @@ async fn fetches_single_mail_with_its_folder() {
     ));
 }
 
+fn file<'a>(name: &'a str, content_type: &'a str) -> FileInfo<'a> {
+    FileInfo {
+        name,
+        content_type,
+        content_id: None,
+    }
+}
+
 #[tokio::test]
 async fn attaches_small_file_as_base64() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/v1.0/me/messages/draft-1/attachments"))
         .and(body_json(json::small_attachment_payload(
-            "Notiz.txt",
-            "text/plain",
+            file("Notiz.txt", "text/plain"),
             b"Hallo",
         )))
         .respond_with(
@@ -647,7 +654,7 @@ async fn attaches_small_file_as_base64() {
     let graph = client(&server, &["t"]);
     assert_eq!(
         graph
-            .add_attachment("draft-1", "Notiz.txt", "text/plain", b"Hallo")
+            .add_attachment("draft-1", file("Notiz.txt", "text/plain"), b"Hallo")
             .await
             .unwrap()
             .as_deref(),
@@ -655,7 +662,7 @@ async fn attaches_small_file_as_base64() {
     );
     assert_eq!(
         graph
-            .add_attachment("weg", "Notiz.txt", "text/plain", b"Hallo")
+            .add_attachment("weg", file("Notiz.txt", "text/plain"), b"Hallo")
             .await
             .unwrap(),
         None
@@ -670,7 +677,10 @@ async fn uploads_large_file_in_chunks_without_token() {
         .and(path(
             "/v1.0/me/messages/draft-1/attachments/createUploadSession",
         ))
-        .and(body_json(json::upload_session_payload("Plan.pdf", 10)))
+        .and(body_json(json::upload_session_payload(
+            file("Plan.pdf", "application/pdf"),
+            10,
+        )))
         .respond_with(
             ResponseTemplate::new(201)
                 .set_body_json(serde_json::json!({ "uploadUrl": upload_url })),
@@ -701,7 +711,7 @@ async fn uploads_large_file_in_chunks_without_token() {
     let graph = client(&server, &["t"]);
 
     let url = graph
-        .create_upload_session("draft-1", "Plan.pdf", "application/pdf", 10)
+        .create_upload_session("draft-1", file("Plan.pdf", "application/pdf"), 10)
         .await
         .unwrap()
         .unwrap();

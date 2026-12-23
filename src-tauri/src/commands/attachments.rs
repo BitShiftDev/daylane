@@ -15,8 +15,8 @@ use super::{AppState, AttachmentItem, CommandError, CommandResult, ErrorKind};
 use crate::auth;
 use crate::db;
 use crate::graph::{MAX_ATTACHMENT_SIZE, Provider};
-use crate::inline::{embedded_image_type, referenced_ids};
-use crate::model::{AttachmentKind, RemoteAttachment};
+use crate::inline::{embedded_image_type, is_embeddable, referenced_ids};
+use crate::model::{AttachmentKind, BodyType, FileInfo, MessageBody, RemoteAttachment};
 use crate::sync;
 
 /// Angaben zu einer Datei, die vor ihrem Inhalt im Aufruf steht.
@@ -27,6 +27,9 @@ struct AttachmentHeader {
     name: String,
     #[serde(default)]
     content_type: String,
+    /// Bild für den Text statt eines gewöhnlichen Anhangs.
+    #[serde(default)]
+    inline: bool,
 }
 
 /// Zerlegt den Inhalt von `add_attachment`: 4 Byte Länge (Little Endian),
@@ -107,7 +110,14 @@ pub async fn add_attachment(
     }
     let session = state.session().await?;
     let account_id = session.account_id();
+    if header.inline && !is_embeddable(&header.content_type, content.len()) {
+        return Err(CommandError::new(
+            ErrorKind::Invalid,
+            format!("„{}“ lässt sich nicht als Bild einfügen.", header.name),
+        ));
+    }
     let id = auth::pkce::random_token();
+    let content_id = header.inline.then(|| format!("{id}@daylane"));
     let name = clean_file_name(&header.name);
     let content_type = if header.content_type.trim().is_empty() {
         "application/octet-stream".to_owned()
@@ -119,8 +129,11 @@ pub async fn add_attachment(
         account_id,
         &header.outbox_id,
         &id,
-        &name,
-        &content_type,
+        FileInfo {
+            name: &name,
+            content_type: &content_type,
+            content_id: content_id.as_deref(),
+        },
         content,
     )
     .await?
@@ -135,6 +148,7 @@ pub async fn add_attachment(
         name,
         content_type,
         size: content.len() as i64,
+        content_id,
     })
 }
 
@@ -173,6 +187,15 @@ pub struct InlineImage {
     url: String,
 }
 
+impl InlineImage {
+    fn new(content_id: String, media_type: &str, content: &[u8]) -> Self {
+        Self {
+            content_id,
+            url: format!("data:{media_type};base64,{}", STANDARD.encode(content)),
+        }
+    }
+}
+
 /// Bilder, die der Text einer Mail selbst zeigt, etwa das Logo einer Signatur.
 /// Sie gehören zur Mail; der Absender erfährt davon nichts. Offline schlägt
 /// das mit `network` fehl.
@@ -194,10 +217,62 @@ pub async fn message_inline_images(
             .attachment_content(&message_id, &attachment.id)
             .await?
         {
-            images.push(InlineImage {
-                content_id: attachment.content_id.unwrap_or_default(),
-                url: format!("data:{media_type};base64,{}", STANDARD.encode(content)),
-            });
+            images.push(InlineImage::new(
+                attachment.content_id.unwrap_or_default(),
+                media_type,
+                &content,
+            ));
+        }
+    }
+    Ok(images)
+}
+
+/// Bilder, die der Text eines Entwurfs zeigt. Die eigenen liegen lokal; bei
+/// einem in Outlook angefangenen kommen sie vom Anbieter und fehlen offline.
+#[tauri::command]
+pub async fn draft_inline_images(
+    state: State<'_, AppState>,
+    id: String,
+) -> CommandResult<Vec<InlineImage>> {
+    let session = state.session().await?;
+    let account_id = session.account_id();
+    let Some(entry) = db::get_outbox(&state.db, account_id, &id).await? else {
+        return Ok(Vec::new());
+    };
+    let mut missing = referenced_ids(&MessageBody {
+        content_type: BodyType::Html,
+        content: entry.content.body_html,
+    });
+    let mut images = Vec::new();
+    for attachment in db::outbox_attachments(&state.db, account_id, &id).await? {
+        let Some(content_id) = attachment.content_id else {
+            continue;
+        };
+        if attachment.removed || !missing.remove(&content_id.to_ascii_lowercase()) {
+            continue;
+        }
+        let size = attachment.size as u64;
+        let content =
+            db::attachment_chunk(&state.db, account_id, &id, &attachment.id, 0, size).await?;
+        images.push(InlineImage::new(
+            content_id,
+            &attachment.content_type,
+            &content,
+        ));
+    }
+    if let Some(draft_id) = entry.remote_draft_id
+        && !missing.is_empty()
+    {
+        let graph = state.graph(&session);
+        let list = graph.list_attachments(&draft_id).await.ok().flatten();
+        for attachment in list.unwrap_or_default() {
+            let Some(media_type) = embedded_image_type(&attachment, &missing) else {
+                continue;
+            };
+            if let Ok(Some(content)) = graph.attachment_content(&draft_id, &attachment.id).await {
+                let content_id = attachment.content_id.unwrap_or_default();
+                images.push(InlineImage::new(content_id, media_type, &content));
+            }
         }
     }
     Ok(images)
@@ -399,6 +474,7 @@ mod tests {
                 outbox_id: "o-1".into(),
                 name: "Plan.pdf".into(),
                 content_type: "application/pdf".into(),
+                inline: false,
             }
         );
         assert_eq!(content, b"%PDF");

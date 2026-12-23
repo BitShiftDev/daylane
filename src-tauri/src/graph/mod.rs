@@ -13,8 +13,9 @@ use std::time::Duration;
 
 use crate::model::{
     Calendar, ComposeKind, Contact, ContactFields, ContactFolder, DraftContent, Event, EventFields,
-    EventResponse, MailFolder, Message, MessageBody, MessageFlags, Page, Recipient, Recurrence,
-    RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow, UploadProgress, ZonedTime,
+    EventResponse, FileInfo, MailFolder, Message, MessageBody, MessageFlags, Page, Recipient,
+    Recurrence, RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow, UploadProgress,
+    ZonedTime,
 };
 
 /// Wartezeit bei Drosselung, wenn der Server keine `Retry-After`-Angabe macht.
@@ -162,8 +163,7 @@ pub trait Provider: Sync {
     fn add_attachment(
         &self,
         draft_id: &str,
-        name: &str,
-        content_type: &str,
+        file: FileInfo<'_>,
         content: &[u8],
     ) -> impl Future<Output = Result<Option<String>, ProviderError>> + Send;
 
@@ -172,8 +172,7 @@ pub trait Provider: Sync {
     fn create_upload_session(
         &self,
         draft_id: &str,
-        name: &str,
-        content_type: &str,
+        file: FileInfo<'_>,
         size: u64,
     ) -> impl Future<Output = Result<Option<String>, ProviderError>> + Send;
 

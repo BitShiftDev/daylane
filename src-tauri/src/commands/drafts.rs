@@ -113,7 +113,7 @@ pub async fn drafts(state: State<'_, AppState>) -> CommandResult<Vec<DraftItem>>
         let has_attachments = db::outbox_attachments(&state.db, account_id, &entry.id)
             .await?
             .iter()
-            .any(|a| !a.removed);
+            .any(|a| !a.removed && a.content_id.is_none());
         items.push(DraftItem {
             preview: text::preview(&text::html_to_text(&entry.content.body_html), PREVIEW_CHARS),
             id: entry.id,
@@ -137,6 +137,8 @@ pub struct AttachmentItem {
     pub(super) name: String,
     pub(super) content_type: String,
     pub(super) size: i64,
+    /// Bild im Text, der mit `cid:` darauf verweist; `None` bei gewöhnlichen Anhängen.
+    pub(super) content_id: Option<String>,
 }
 
 /// Alles, was das Formular zum Weiterbearbeiten eines Entwurfs braucht.
@@ -186,6 +188,12 @@ pub async fn adopt_draft(
     if let Some(entry) = db::draft_by_remote_id(&state.db, account_id, &message_id).await? {
         return detail(&state, account_id, entry, false).await;
     }
+    if db::is_queued_draft(&state.db, account_id, &message_id).await? {
+        return Err(CommandError::new(
+            ErrorKind::Invalid,
+            "Diese Mail wartet im Postausgang. Über „Bearbeiten“ holst du sie dort zurück.",
+        ));
+    }
     let not_found = || CommandError::new(ErrorKind::NotFound, "Den Entwurf gibt es nicht mehr.");
     let local = db::get_message(&state.db, account_id, &message_id).await?;
     let Some(remote) = state.graph(&session).draft_content(&message_id).await? else {
@@ -214,7 +222,7 @@ pub async fn adopt_draft(
     detail(&state, account_id, entry, has_remote_attachments).await
 }
 
-async fn detail(
+pub(super) async fn detail(
     state: &AppState,
     account_id: &str,
     entry: OutboxEntry,
@@ -235,6 +243,7 @@ async fn detail(
             name: a.name,
             content_type: a.content_type,
             size: a.size,
+            content_id: a.content_id,
         })
         .collect();
     Ok(DraftDetail {
