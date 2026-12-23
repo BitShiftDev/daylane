@@ -68,8 +68,14 @@ private Konten einmal insgesamt):
 | `Mail.Send` | Mails senden |
 | `Calendars.ReadWrite` | Kalender lesen, Termine anlegen, ändern, löschen, beantworten, Zeiten der Teilnehmenden abfragen |
 | `Contacts.ReadWrite` | Kontakte lesen, anlegen, ändern, löschen |
+| `MailboxSettings.ReadWrite` (bei Bedarf) | Abwesenheitsnotiz lesen und einstellen; Daylane fragt sie erst an, wenn jemand die Notiz einrichtet |
 | `offline_access` | Refresh-Token, damit die Anmeldung einen Neustart übersteht |
 | `People.Read` (optional) | Adressvorschläge aus `/me/people`, nur mit Schalter `people` |
+
+Verlangt eine Organisation für `MailboxSettings.ReadWrite` die Zustimmung
+eines Administrators (so die von Microsoft verwaltete Vorgabe für die
+Benutzerzustimmung), geht ohne sie nur die Abwesenheitsnotiz nicht. Anmeldung und
+Abgleich brauchen die Berechtigung nicht.
 
 Daylane nutzt ausschließlich delegierte Berechtigungen: Es sieht immer nur
 das Postfach des angemeldeten Benutzers, nie fremde Postfächer, und braucht

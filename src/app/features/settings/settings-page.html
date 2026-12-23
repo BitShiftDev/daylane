@@ -228,6 +228,11 @@
     </div>
   </section>
 
+  <section id="settings-absence" [hidden]="current() !== 'settings-absence'" aria-labelledby="settings-absence-title">
+    <h2 id="settings-absence-title" tabindex="-1">Abwesenheit</h2>
+    <app-auto-reply-section [open]="current() === 'settings-absence'" />
+  </section>
+
   <section id="settings-rules" [hidden]="current() !== 'settings-rules'" aria-labelledby="settings-rules-title">
     <h2 id="settings-rules-title" tabindex="-1">Regeln</h2>
     <app-rules-section />

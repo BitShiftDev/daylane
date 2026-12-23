@@ -271,6 +271,30 @@ oberster Ebene an. Das gilt in beiden Oberflächen.
   fehlen in Konversationen und bei Personen. Als Ziel zum Verschieben stehen
   diese Ordner nicht zur Wahl.
 
+## Abwesenheitsnotiz
+
+Die Einstellungen zeigen unter „Abwesenheit“ die automatische Antwort des
+Postfachs (`features/auto-reply/`, im Kern `commands/auto_reply.rs`). Das Suchfeld
+(Strg+K) führt mit „Abwesenheitsnotiz“ dorthin.
+
+- **Zustimmung:** Graph verlangt dafür `MailboxSettings.ReadWrite`. Die Anmeldung
+  fragt das nicht an. Erst „Im Browser zustimmen“ öffnet Microsofts Seite, für das
+  angemeldete Konto; ein anderes Konto lehnt Daylane ab. Fehlt die Zustimmung
+  oder wird sie widerrufen, läuft alles andere weiter, denn die Notiz benutzt
+  ein eigenes Access-Token (`auth::MailboxSettingsTokens`).
+- **Einstellen:** an oder aus, auf Wunsch mit Beginn und Ende, dazu, wer außerhalb
+  der Organisation eine Antwort bekommt (alle, nur Kontakte, niemand) und ob
+  dafür ein anderer Text gilt. Anders als die übrigen Einstellungen gilt das erst mit
+  „Speichern“. Ungespeicherte Eingaben überstehen einen Wechsel des Bereichs.
+- **Verschicken** erledigt Microsoft, auch wenn Daylane nicht läuft. Deshalb gibt
+  es keine lokale Kopie und keine Outbox: Ohne Verbindung meldet das Speichern
+  einen Fehler.
+- **Hinweis:** Solange die Notiz an ist, steht das über den Mails, mit
+  „Ausschalten“ und „Ändern …“. Dafür fragt Daylane beim Start und jede Stunde
+  nach, aber nur, wenn das Konto schon zugestimmt hat.
+- Ein in Outlook gestalteter Text behält seine Farben und Schriften, bis jemand
+  ihn in Daylane ändert; der Editor kennt nur seine eigenen Formate.
+
 ## Mail-Regeln
 
 Regeln sortieren neue Mails im Posteingang von selbst. Man legt sie in den
@@ -575,6 +599,7 @@ damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
 | Konto | Angemeldetes Konto, Abmelden (mit Rückfrage); eingeklappt unter „Technische Angaben“: Client-ID, Tenant, Vorschläge vom Anbieter und die Pfade der beiden Dateien |
 | Allgemein | Oberfläche (Zeitspur oder klassisch), Design (wie im System, hell, dunkel), Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte) |
 | Mail | Nach Konversationen gruppieren, ungelesene Mails beim Öffnen als gelesen markieren, Bedenkzeit nach „Senden“, Signatur |
+| Abwesenheit | [Abwesenheitsnotiz](#abwesenheitsnotiz); liegt bei Microsoft, nicht in `settings.json` |
 | Regeln | [Mail-Regeln](#mail-regeln) anlegen, ordnen, pausieren und löschen, Verlauf, vorhandene Mails aufräumen, sichern und laden; liegen in der Datenbank, nicht in `settings.json`. Dazu, ob Daylane Regeln vorschlägt |
 | Kalender | Erster Tag der Woche, ab wann Tag und Woche gezeigt werden, Erinnerung neuer Termine und ganztägiger Termine |
 | Benachrichtigungen | Neue Mails, Erinnerungen an Termine |
@@ -582,7 +607,8 @@ damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
 
 Daneben stehen in der Datei, was die Oberfläche sich merkt: zuletzt
 genutzter Bereich, Ansicht des Kalenders, ausgeblendete Kalender, ob die
-Einführung weggeklickt ist und die Spalten der klassischen Oberfläche
+Einführung weggeklickt ist, welches Konto der Abwesenheitsnotiz zugestimmt hat
+(`autoReplyAccount`) und die Spalten der klassischen Oberfläche
 (`classic`: Breiten und ob die Seitenleiste ausgeblendet ist).
 
 - Fehlende Felder bekommen ihre Vorgabe, unbekannte werden ignoriert, Werte

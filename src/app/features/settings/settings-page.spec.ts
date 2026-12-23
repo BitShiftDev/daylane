@@ -1,9 +1,11 @@
+import { inject, provideEnvironmentInitializer } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
 import { render, screen } from "@testing-library/angular";
 
 import { ACCOUNT, MockCommands, settingsState, status } from "../../testing/mock-commands";
 import { MailEditor } from "../mail/mail-editor";
+import { WorkspaceStore } from "../workspace/workspace-store";
 import { SettingsPage } from "./settings-page";
 import { SettingsStore } from "./settings-store";
 
@@ -160,6 +162,17 @@ describe("SettingsPage", () => {
     expect(screen.getByRole("button", { name: "Konto" }).hasAttribute("aria-current")).toBe(false);
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Kalender" }));
     expect(screen.getByRole("group", { name: "Erinnerungen" })).toBeTruthy();
+  });
+
+  it("öffnet auf Wunsch gleich einen bestimmten Abschnitt", async () => {
+    const { fixture } = await render(SettingsPage, {
+      providers: [
+        provideEnvironmentInitializer(() => inject(WorkspaceStore).openSettings("settings-absence")),
+      ],
+    });
+    await fixture.whenStable();
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Abwesenheit"]);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Abwesenheit" }));
   });
 
   it("behält eine angefangene Regel beim Wechsel des Abschnitts", async () => {

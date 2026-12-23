@@ -17,8 +17,8 @@ use url::Url;
 use super::{Provider, ProviderError, classify_error, json};
 use crate::auth::AccessTokens;
 use crate::model::{
-    Account, Calendar, ComposeKind, Contact, ContactFields, ContactFolder, DraftContent, Event,
-    EventBody, EventFields, EventResponse, FileInfo, MailFolder, Message, MessageBody,
+    Account, AutoReply, Calendar, ComposeKind, Contact, ContactFields, ContactFolder, DraftContent,
+    Event, EventBody, EventFields, EventResponse, FileInfo, MailFolder, Message, MessageBody,
     MessageFlags, Next, Page, Recipient, Recurrence, RemoteAttachment, RemoteDraft,
     RemoteDraftContent, Schedule, TimeWindow, UploadProgress, ZonedTime,
 };
@@ -76,6 +76,23 @@ pub struct GraphClient<T> {
 impl<T: AccessTokens> GraphClient<T> {
     pub fn new(http: reqwest::Client, base: Url, tokens: T) -> Self {
         Self { http, base, tokens }
+    }
+
+    /// Die Abwesenheitsnotiz des Postfachs. Dafür müssen die Tokens auch für
+    /// `MailboxSettings.ReadWrite` gelten (`auth::MailboxSettingsTokens`).
+    pub async fn auto_reply(&self) -> Result<AutoReply, ProviderError> {
+        let url = api_url(
+            &self.base,
+            &["me", "mailboxSettings", "automaticRepliesSetting"],
+        );
+        json::parse_auto_reply(&self.get(url).await?)
+    }
+
+    /// Stellt die Abwesenheitsnotiz ein und gibt zurück, was danach gilt.
+    pub async fn set_auto_reply(&self, reply: &AutoReply) -> Result<AutoReply, ProviderError> {
+        let url = api_url(&self.base, &["me", "mailboxSettings"]);
+        let payload = json::auto_reply_payload(reply);
+        json::parse_mailbox_auto_reply(&self.request(Method::PATCH, url, Some(&payload)).await?)
     }
 
     async fn get(&self, url: Url) -> Result<String, ProviderError> {

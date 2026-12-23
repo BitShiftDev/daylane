@@ -115,6 +115,9 @@ pub struct MailSettings {
     pub signature: String,
     /// Die Signatur steht auch unter Antworten und Weiterleitungen.
     pub signature_on_replies: bool,
+    /// Konto, das der Abwesenheitsnotiz schon zugestimmt hat (ID beim
+    /// Anbieter). Nur dafür fragt die Oberfläche beim Start nach der Notiz.
+    pub auto_reply_account: Option<String>,
 }
 
 impl Default for MailSettings {
@@ -126,6 +129,7 @@ impl Default for MailSettings {
             send_delay_secs: DEFAULT_SEND_DELAY_SECS,
             signature: String::new(),
             signature_on_replies: true,
+            auto_reply_account: None,
         }
     }
 }

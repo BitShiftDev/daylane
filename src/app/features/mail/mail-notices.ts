@@ -3,15 +3,16 @@ import { Component, inject } from "@angular/core";
 import { CommandError, describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
 import { SessionStore } from "../account/session-store";
+import { AutoReplyNote } from "../auto-reply/auto-reply-note";
 import { ComposeStore } from "./compose-store";
 import { RuleSuggestionNote } from "../rules/rule-suggestion-note";
 import { MailActionsStore } from "./mail-actions-store";
 import { MailStore } from "./mail-store";
 
-/** Meldungen über den Mails: Fehler beim Abruf, bei Aktionen und beim Öffnen eines Entwurfs, dazu Vorschläge für Regeln. */
+/** Meldungen über den Mails: Fehler beim Abruf, bei Aktionen und beim Öffnen eines Entwurfs, dazu die Abwesenheitsnotiz und Vorschläge für Regeln. */
 @Component({
   selector: "app-mail-notices",
-  imports: [Icon, RuleSuggestionNote],
+  imports: [AutoReplyNote, Icon, RuleSuggestionNote],
   template: `
     @if (store.error(); as error) {
       <div class="notice error" role="alert">
@@ -48,6 +49,7 @@ import { MailStore } from "./mail-store";
         <button type="button" (click)="compose.reopen(draft)">Wieder öffnen</button>
       </div>
     }
+    <app-auto-reply-note />
     <app-rule-suggestion-note />
   `,
   styles: `

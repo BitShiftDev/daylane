@@ -512,6 +512,10 @@ fn invalid(e: serde_json::Error) -> ProviderError {
     ProviderError::InvalidResponse(e.to_string())
 }
 
+#[path = "json_auto_reply.rs"]
+mod auto_reply;
+pub use auto_reply::*;
+
 #[path = "json_calendar.rs"]
 mod calendar;
 pub use calendar::*;

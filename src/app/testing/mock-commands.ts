@@ -56,6 +56,8 @@ export class MockCommands {
     this.returns("message_attachments", []);
     this.returns("message_inline_images", []);
     this.returns("draft_inline_images", []);
+    // Die Einstellungen fragen danach, sobald der Abschnitt aufgeht.
+    this.fails("auto_reply", { kind: "consentRequired", message: "Zustimmung fehlt" });
     // Das Terminformular fragt, sobald jemand eingeladen ist.
     this.returns("attendee_times", []);
     this.handles("update_settings", (args) => args["settings"]);

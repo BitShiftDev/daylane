@@ -920,6 +920,39 @@ async fn searches_people_with_quoted_term() {
 }
 
 #[tokio::test]
+async fn reads_and_sets_the_auto_reply() {
+    let setting = serde_json::json!({
+        "status": "scheduled",
+        "externalAudience": "contactsOnly",
+        "scheduledStartDateTime": { "dateTime": "2026-12-24T11:00:00.0000000", "timeZone": "UTC" },
+        "scheduledEndDateTime": { "dateTime": "2027-01-04T07:00:00.0000000", "timeZone": "UTC" },
+        "internalReplyMessage": "<p>Bin weg</p>",
+        "externalReplyMessage": "<p>Nicht da</p>",
+    });
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/mailboxSettings/automaticRepliesSetting"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&setting))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let client = client(&server, &["t"]);
+    let reply = client.auto_reply().await.unwrap();
+
+    Mock::given(method("PATCH"))
+        .and(path("/v1.0/me/mailboxSettings"))
+        .and(body_json(json::auto_reply_payload(&reply)))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({ "automaticRepliesSetting": setting })),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    assert_eq!(client.set_auto_reply(&reply).await.unwrap(), reply);
+}
+
+#[tokio::test]
 async fn syncs_calendars_and_events_in_utc() {
     let server = MockServer::start().await;
     let in_utc = || {

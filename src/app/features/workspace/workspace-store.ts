@@ -18,7 +18,20 @@ export class WorkspaceStore {
   private readonly areaState = signal<Area>(this.startArea());
   readonly area = this.areaState.asReadonly();
 
+  private readonly settingsRequestState = signal<{ section: string } | null>(null);
+  /** Abschnitt, mit dem die Einstellungen aufgehen sollen; `null` für den ersten. */
+  readonly settingsRequest = this.settingsRequestState.asReadonly();
+
+  /** Öffnet die Einstellungen bei einem Abschnitt (ID wie in `settings-page.ts`). */
+  openSettings(section: string): void {
+    this.areaState.set("settings");
+    this.settingsRequestState.set({ section });
+  }
+
   select(area: Area): void {
+    if (area !== this.areaState()) {
+      this.settingsRequestState.set(null);
+    }
     this.areaState.set(area);
     if (area !== "settings") {
       this.settings.update("general", { lastArea: area });

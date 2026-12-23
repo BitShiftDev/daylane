@@ -172,6 +172,13 @@ export class Finder {
         this.workspace.select("settings"),
       ),
       {
+        id: "command:absence",
+        icon: "reply",
+        title: "Abwesenheitsnotiz",
+        also: "Urlaub automatische Antwort abwesend Einstellungen",
+        run: () => this.workspace.openSettings("settings-absence"),
+      },
+      {
         ...this.command("help", "keyboard", "Tastenkürzel", "Hilfe Übersicht", () =>
           this.shortcuts.setHelpOpen(true),
         ),

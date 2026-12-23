@@ -13,6 +13,11 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 - „Später senden“ zu einem festen Zeitpunkt, solange Daylane dann läuft; sonst
   geht die Mail beim nächsten Start hinaus
 - Bilder und Bildschirmfotos direkt in den Mailtext einfügen
+- Abwesenheitsnotiz lesen, einschalten und ausschalten, ohne Outlook zu öffnen: in
+  den Einstellungen unter „Abwesenheit“ oder über das Suchfeld, auf Wunsch mit
+  Zeitraum und eigenem Text für Absender von außerhalb. Solange sie an ist, steht
+  das über den Mails. Beim ersten Mal fragt Microsoft nach einer weiteren
+  Berechtigung (`MailboxSettings.ReadWrite`); die Anmeldung bleibt, wie sie ist
 - „Rückgängig“ nach dem Verwerfen einer geschriebenen Mail, samt Anhängen
 - Adressvorschläge bei den Teilnehmenden eines Termins, wie beim Schreiben von
   Mails

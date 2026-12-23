@@ -40,8 +40,8 @@ pub async fn exchange_code(
     code: &str,
     verifier: &str,
     redirect_uri: &str,
+    scopes: &str,
 ) -> Result<Tokens, AuthError> {
-    let scopes = config.scopes();
     post(
         http,
         config,
@@ -51,7 +51,7 @@ pub async fn exchange_code(
             ("code", code),
             ("redirect_uri", redirect_uri),
             ("code_verifier", verifier),
-            ("scope", scopes.as_str()),
+            ("scope", scopes),
         ],
     )
     .await
@@ -61,8 +61,8 @@ pub async fn refresh(
     http: &reqwest::Client,
     config: &AuthConfig,
     refresh_token: &str,
+    scopes: &str,
 ) -> Result<Tokens, AuthError> {
-    let scopes = config.scopes();
     post(
         http,
         config,
@@ -70,7 +70,7 @@ pub async fn refresh(
             ("client_id", config.client_id.as_str()),
             ("grant_type", "refresh_token"),
             ("refresh_token", refresh_token),
-            ("scope", scopes.as_str()),
+            ("scope", scopes),
         ],
     )
     .await
