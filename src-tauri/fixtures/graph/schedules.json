@@ -1,0 +1,58 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#Collection(microsoft.graph.scheduleInformation)",
+  "value": [
+    {
+      "scheduleId": "Jana.Koehler@example.org",
+      "availabilityView": "0000",
+      "scheduleItems": [
+        {
+          "isPrivate": false,
+          "status": "busy",
+          "subject": "Budgetrunde",
+          "location": "Raum Rhein",
+          "start": { "dateTime": "2027-04-05T07:00:00.0000000", "timeZone": "UTC" },
+          "end": { "dateTime": "2027-04-05T08:30:00.0000000", "timeZone": "UTC" }
+        },
+        {
+          "status": "free",
+          "start": { "dateTime": "2027-04-05T09:00:00.0000000", "timeZone": "UTC" },
+          "end": { "dateTime": "2027-04-05T10:00:00.0000000", "timeZone": "UTC" }
+        },
+        {
+          "status": "workingElsewhere",
+          "start": { "dateTime": "2027-04-05T10:00:00.0000000", "timeZone": "UTC" },
+          "end": { "dateTime": "2027-04-05T11:00:00.0000000", "timeZone": "UTC" }
+        },
+        {
+          "status": "Tentative",
+          "start": { "dateTime": "2027-04-05T12:00:00.0000000", "timeZone": "UTC" },
+          "end": { "dateTime": "2027-04-05T13:00:00.0000000", "timeZone": "UTC" }
+        },
+        {
+          "status": "unknown",
+          "start": { "dateTime": "2027-04-05T14:00:00.0000000", "timeZone": "UTC" },
+          "end": { "dateTime": "2027-04-05T15:00:00.0000000", "timeZone": "UTC" }
+        }
+      ]
+    },
+    {
+      "scheduleId": "marek.nowak@example.org",
+      "availabilityView": "00002230",
+      "scheduleItems": []
+    },
+    {
+      "scheduleId": "extern@kunde.example",
+      "availabilityView": "",
+      "scheduleItems": [],
+      "error": {
+        "message": "Unable to resolve e-mail address to an Active Directory object.",
+        "responseCode": "ErrorMailRecipientNotFound"
+      }
+    },
+    {
+      "scheduleId": "sophie.wagner@example.org",
+      "availabilityView": "00000000",
+      "scheduleItems": []
+    }
+  ]
+}

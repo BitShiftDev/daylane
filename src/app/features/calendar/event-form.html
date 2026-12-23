@@ -226,6 +226,17 @@
       }
     </p>
 
+    <app-attendee-times
+      [required]="model().required"
+      [optional]="model().optional"
+      [event]="eventSpan()"
+      [timeZone]="timeZone()"
+      [original]="original()"
+      [suggest]="!isSeries()"
+      [repeats]="isSeries() || repeats()"
+      (picked)="moveTo($event.start)"
+    />
+
     <label for="event-show-as">Anzeigen als</label>
     <select id="event-show-as" [formField]="f.showAs">
       @for (option of showAsOptions; track option.value) {

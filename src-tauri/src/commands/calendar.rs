@@ -263,7 +263,7 @@ pub async fn calendar_events(
 
 /// `2026-12-07T00:00:00.000Z` → `2026-12-07T00:00:00Z`; `None` für alles,
 /// was keine UTC-Zeit in diesem Format ist.
-fn utc_seconds(value: &str) -> Option<String> {
+pub(super) fn utc_seconds(value: &str) -> Option<String> {
     let raw = value.strip_suffix('Z')?;
     let seconds = raw.get(..19)?;
     let fraction = &raw[19..];

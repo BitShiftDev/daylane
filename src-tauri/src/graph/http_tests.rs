@@ -1589,3 +1589,39 @@ async fn slow_download_outlives_the_request_timeout() {
         Err(ProviderError::Network(_))
     ));
 }
+
+#[tokio::test]
+async fn asks_for_schedules_in_groups_of_twenty() {
+    let server = MockServer::start().await;
+    let addresses: Vec<String> = (0..21).map(|i| format!("p{i}@example.org")).collect();
+    let body = |some: &[String]| {
+        serde_json::json!({
+            "schedules": some,
+            "startTime": { "dateTime": "2027-04-05T00:00:00", "timeZone": "UTC" },
+            "endTime": { "dateTime": "2027-04-06T00:00:00", "timeZone": "UTC" },
+            "availabilityViewInterval": 15,
+        })
+    };
+    for some in addresses.chunks(20) {
+        Mock::given(method("POST"))
+            .and(path("/v1.0/me/calendar/getSchedule"))
+            .and(headers(
+                "prefer",
+                vec![r#"IdType="ImmutableId""#, r#"outlook.timezone="UTC""#],
+            ))
+            .and(body_json(body(some)))
+            .respond_with(fixture(&server, "schedules"))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let window = TimeWindow {
+        start: "2027-04-05T00:00:00Z".into(),
+        end: "2027-04-06T00:00:00Z".into(),
+    };
+    let found = client(&server, &["t-1"])
+        .schedules(&addresses, &window)
+        .await
+        .unwrap();
+    assert_eq!(found.len(), 8);
+}

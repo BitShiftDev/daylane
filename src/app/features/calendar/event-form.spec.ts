@@ -135,6 +135,83 @@ describe("EventForm", () => {
     await waitFor(() => expect(field.value).toContain("Anna Berger <anna.berger@example.org>"));
   });
 
+  it("zeigt, wer Zeit hat, und übernimmt eine Zeit, die allen passt", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-04-01T08:00:00Z") });
+    try {
+      commands.handles("attendee_times", (args) =>
+        (args["addresses"] as string[]).map((address) => ({
+          address,
+          busy: address.startsWith("jana")
+            ? [{ start: "2027-04-05T06:00:00Z", end: "2027-04-05T08:30:00Z", status: "busy" }]
+            : [],
+        })),
+      );
+      await renderForm(CREATE);
+      expect(screen.queryByText("Zeiten der Teilnehmenden")).toBeNull();
+
+      type(input("Teilnehmende"), "Jana Köhler <jana.koehler@example.org>");
+
+      expect(await screen.findByText("Jana Köhler hat keine Zeit.", {}, { timeout: 3000 })).toBeTruthy();
+      expect(screen.getByText("beschäftigt 08:00–10:30")).toBeTruthy();
+      expect(sent("attendee_times")).toMatchObject({
+        addresses: [ACCOUNT.email, "jana.koehler@example.org"],
+        // Ganze Tage in Berlin, damit eine andere Uhrzeit keine neue Abfrage braucht.
+        start: "2027-04-04T22:00:00.000Z",
+        end: "2027-04-12T22:00:00.000Z",
+      });
+
+      screen.getByRole("button", { name: "Mo., 5.4., 10:30–11:30" }).click();
+
+      expect(await screen.findByText("Alle haben Zeit.")).toBeTruthy();
+      expect([input("Uhrzeit Beginn").value, input("Uhrzeit Ende").value]).toEqual(["10:30", "11:30"]);
+      expect(commands.count("attendee_times")).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lässt sich ohne Verbindung trotzdem speichern", async () => {
+    commands.fails("attendee_times", { kind: "network", message: "offline" });
+    const { fixture } = await renderForm(CREATE);
+    type(input("Teilnehmende"), "jana.koehler@example.org");
+    await screen.findByText(/Keine Verbindung zu Microsoft/, {}, { timeout: 3000 });
+
+    commands.returns("attendee_times", [{ address: "jana.koehler@example.org", busy: null }]);
+    screen.getByRole("button", { name: "Erneut versuchen" }).click();
+    await screen.findByText("Microsoft zeigt von dieser Person keine Zeiten.", {}, { timeout: 3000 });
+
+    screen.getByRole("button", { name: "Speichern" }).click();
+    await fixture.whenStable();
+    expect(commands.count("create_event")).toBe(1);
+  });
+
+  it("schlägt bei einer ganzen Serie keine anderen Tage vor", async () => {
+    commands.handles("attendee_times", (args) =>
+      (args["addresses"] as string[]).map((address) => ({
+        address,
+        busy: [{ start: "2027-04-05T07:00:00Z", end: "2027-04-05T09:00:00Z", status: "busy" }],
+      })),
+    );
+    await renderForm({
+      mode: "edit",
+      event: occurrence(),
+      detail: {
+        organizer: null,
+        attendees: [{ name: "Jana", address: "jana@example.org", kind: "required", response: "accepted" }],
+        body: null,
+        ownHtml: null,
+        joinUrl: null,
+        categories: [],
+        responseRequested: true,
+        reminderMinutes: null,
+      },
+      scope: "series",
+    });
+    await screen.findByText("2 Personen haben keine Zeit.", {}, { timeout: 3000 });
+    expect(screen.getByText(/nicht die ganze Serie/)).toBeTruthy();
+    expect(screen.queryByText("Passt besser:")).toBeNull();
+  });
+
   it("sendet nichts, solange das Ende vor dem Beginn liegt", async () => {
     const { fixture } = await renderForm(CREATE);
     type(input("Uhrzeit Ende"), "08:00");

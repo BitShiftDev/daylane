@@ -337,6 +337,34 @@ pub struct TimeWindow {
     pub end: String,
 }
 
+/// Wie jemand in einer Zeit belegt ist; freie Zeiten kommen gar nicht vor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BusyStatus {
+    Tentative,
+    Busy,
+    Oof,
+    /// Der Anbieter nennt die Zeit, aber nicht, was sie bedeutet.
+    Unknown,
+}
+
+/// Eine belegte Zeit `[start, end)` in UTC, ohne Titel und Ort.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BusyTime {
+    pub start: String,
+    pub end: String,
+    pub status: BusyStatus,
+}
+
+/// Belegte Zeiten einer Adresse; `None`, wenn der Anbieter sie nicht zeigt,
+/// etwa bei Leuten außerhalb der Organisation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Schedule {
+    pub address: String,
+    pub busy: Option<Vec<BusyTime>>,
+}
+
 impl TimeWindow {
     /// Kurzname für den Sync-Stand, z. B. `2026-09` für einen Zeitraum ab September.
     pub fn key(&self) -> &str {
