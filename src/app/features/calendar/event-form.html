@@ -31,8 +31,18 @@
     @if (isCreate() && calendars().length > 1) {
       <label for="event-calendar">Kalender</label>
       <select id="event-calendar" [formField]="f.calendarId">
-        @for (calendar of calendars(); track calendar.id) {
-          <option [value]="calendar.id">{{ calendar.name || "(Ohne Namen)" }}</option>
+        @for (group of calendarGroups(); track group.account) {
+          @if (group.account) {
+            <optgroup [label]="group.account">
+              @for (calendar of group.calendars; track calendar.id) {
+                <option [value]="calendar.id">{{ calendar.name || "(Ohne Namen)" }}</option>
+              }
+            </optgroup>
+          } @else {
+            @for (calendar of group.calendars; track calendar.id) {
+              <option [value]="calendar.id">{{ calendar.name || "(Ohne Namen)" }}</option>
+            }
+          }
         }
       </select>
     }
@@ -196,6 +206,7 @@
     <label for="event-required">Teilnehmende</label>
     <app-recipient-field
       inputId="event-required"
+      [accountId]="accountId()"
       describedBy="event-required-error"
       placeholder="Name oder Adresse, durch Komma getrennt"
       [formField]="f.required"
@@ -213,6 +224,7 @@
     <label for="event-optional">Optional</label>
     <app-recipient-field
       inputId="event-optional"
+      [accountId]="accountId()"
       describedBy="event-optional-error"
       [formField]="f.optional"
     />
@@ -227,6 +239,7 @@
     </p>
 
     <app-attendee-times
+      [accountId]="accountId()"
       [required]="model().required"
       [optional]="model().optional"
       [event]="eventSpan()"

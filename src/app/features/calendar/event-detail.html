@@ -32,7 +32,12 @@
   @if (calendar(); as calendar) {
     <div>
       <dt><span class="dot" [style.background]="color()" aria-hidden="true"></span><span class="visually-hidden">Kalender</span></dt>
-      <dd>{{ calendar.name }}</dd>
+      <dd>
+        <span>{{ calendar.name }}</span>
+        @if (account(); as account) {
+          <span class="muted">{{ account }}</span>
+        }
+      </dd>
     </div>
   }
   @if (event().isPrivate) {

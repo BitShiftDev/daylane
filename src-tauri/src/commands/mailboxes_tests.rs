@@ -334,7 +334,8 @@ async fn people_come_from_the_account() {
     assert_eq!(accounts[2]["canShare"], false);
     assert_eq!(
         accounts[2]["mailbox"],
-        json!({ "ownerId": pair.a, "notify": false, "markRead": false, "rules": false })
+        json!({ "ownerId": pair.a, "notify": false, "markRead": false, "rules": false,
+            "joint": false })
     );
     pair.close().await;
 }

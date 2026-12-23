@@ -28,7 +28,7 @@ export class MailDesk {
   private readonly folderChanges = inject(FolderChanges);
 
   private readonly undoState = linkedSignal<unknown, DeskUndo | null>({
-    source: () => this.session.account()?.id,
+    source: () => this.session.view(),
     computation: () => null,
   });
   /** Letzte Aktion, solange sie sich zurücknehmen lässt; auch eine verworfene Mail oder ein gelöschter Ordner. */
@@ -43,11 +43,6 @@ export class MailDesk {
   /** Zeilen, die gerade weggeräumt werden; ein zweiter Tastendruck trifft sie nicht noch einmal. */
   private readonly leaving = new Set<string>();
 
-  private readonly folders = computed(() =>
-    this.mail.folders.hasValue() ? this.mail.folders.value() : [],
-  );
-  readonly archiveId = computed(() => this.folderId("archive"));
-  readonly trashId = computed(() => this.folderId("deleteditems"));
 
   private readonly draggedState = signal<readonly MailListEntry[]>([]);
   /** Ordner, auf denen die gezogenen Mails liegen dürfen; `null`, solange nichts gezogen wird. */
@@ -56,9 +51,13 @@ export class MailDesk {
     if (dragged.length === 0) {
       return null;
     }
+    // Unter „Alle Konten“ gibt es keine Ordner, auf die man ziehen könnte.
+    if (this.session.joint()) {
+      return new Set();
+    }
     const from = new Set(dragged.map((e) => e.latest.folderId));
     const own = from.size === 1 ? [...from][0] : null;
-    return new Set(moveTargets(this.folders(), own).map((t) => t.id));
+    return new Set(moveTargets(this.mail.folderList(), own).map((t) => t.id));
   });
 
   /**
@@ -88,7 +87,7 @@ export class MailDesk {
       keys.forEach((key) => this.leaving.add(key));
     }
     try {
-      const revert = await this.prepare(mails, action);
+      const revert = await this.undoing.prepare(mails, action);
       if (!(await this.actions.applyTo(mails, action))) {
         return;
       }
@@ -157,46 +156,19 @@ export class MailDesk {
     const entries = this.draggedState().filter((e) => e.latest.folderId !== folderId);
     this.endDrag();
     const action: MailAction =
-      folderId === this.archiveId()
+      this.roleOf(folderId) === "archive"
         ? { action: "archive" }
-        : folderId === this.trashId()
+        : this.roleOf(folderId) === "deleteditems"
           ? { action: "delete" }
           : { action: "move", folderId };
     return { entries, action };
-  }
-
-  /** Suchtreffer können in verschiedenen Ordnern liegen; `MailUndo` braucht sie je Ordner. */
-  private async prepare(mails: readonly MailListEntry[], action: MailAction) {
-    const byFolder = new Map<string, MailListEntry[]>();
-    for (const entry of mails) {
-      const id = entry.latest.folderId;
-      byFolder.set(id, [...(byFolder.get(id) ?? []), entry]);
-    }
-    const steps = await Promise.all(
-      [...byFolder].map(async ([folderId, entries]) => ({
-        entries,
-        run: await this.undoing.prepare(entries, action, folderId),
-      })),
-    );
-    const possible = steps.filter((s) => s.run !== null);
-    if (possible.length === 0) {
-      return null;
-    }
-    return {
-      entries: possible.flatMap((s) => s.entries),
-      run: async () => {
-        for (const step of possible) {
-          await step.run?.();
-        }
-      },
-    };
   }
 
   private place(): string {
     return [this.mail.selectedFolderId(), this.mail.query()].join("\n");
   }
 
-  private folderId(role: "archive" | "deleteditems"): string | null {
-    return this.folders().find((f) => f.role === role)?.id ?? null;
+  private roleOf(folderId: string) {
+    return this.mail.folderList().find((f) => f.id === folderId)?.role ?? null;
   }
 }

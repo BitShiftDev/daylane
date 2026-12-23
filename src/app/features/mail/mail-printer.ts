@@ -2,7 +2,6 @@ import { Component, inject, input, signal } from "@angular/core";
 
 import { CommandError, describeError, toCommandError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
-import { SessionStore } from "../account/session-store";
 import { MailApi, MessageDetail, MessageSummary, SavedFile } from "./mail-api";
 import { InlineImages, hasInlineImages, inlineImageMap } from "./mail-html";
 import { printDocument, printName } from "./mail-print";
@@ -85,7 +84,6 @@ export class MailPrinter {
   readonly allowRemote = input(false);
 
   private readonly api = inject(MailApi);
-  private readonly session = inject(SessionStore);
 
   protected readonly state = signal<PrintState | null>(null);
   protected readonly describeError = describeError;
@@ -136,7 +134,7 @@ export class MailPrinter {
   }
 
   private async document(message: MessageSummary): Promise<string> {
-    const accountId = this.session.requireAccountId();
+    const { accountId } = message;
     const allowRemote = this.allowRemote();
     let images = this.images();
     const [detail, attachments] = await Promise.all([

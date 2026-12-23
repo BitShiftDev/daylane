@@ -81,6 +81,14 @@ p {
   cursor: pointer;
 }
 
+.option:has(app-account-tag) {
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, auto) auto;
+}
+
+.option app-account-tag {
+  grid-column: 4;
+}
+
 .option dl-icon,
 .detail {
   color: var(--muted);

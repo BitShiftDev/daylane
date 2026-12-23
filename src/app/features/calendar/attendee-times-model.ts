@@ -69,12 +69,16 @@ export function queryWindow({ start, end }: Span, timeZone: string): Span | null
   return { start: midnight(first), end: last > until ? last : until };
 }
 
-/** Verbindet Personen mit den Antworten des Anbieters. */
+/**
+ * Verbindet Personen mit den Antworten des Anbieters. `ownElsewhere` sind die
+ * belegten Zeiten aus den anderen eigenen Konten; sie zählen in der eigenen Zeile.
+ */
 export function inviteeTimes(
   people: readonly Invitee[],
   answers: readonly AttendeeTimes[],
   event: Span,
   original: OriginalEvent | null,
+  ownElsewhere: readonly AttendeeTimes[] = [],
 ): InviteeTimes[] {
   const byAddress = new Map(answers.map((a) => [a.address.toLowerCase(), a.busy]));
   return people.map((person) => {
@@ -83,17 +87,26 @@ export function inviteeTimes(
     if (!busy) {
       return { ...person, blocks: null, availability: "hidden", conflict: null };
     }
-    let blocks = busy.map((b): Block => ({
-      start: new Date(b.start),
-      end: new Date(b.end),
-      status: b.status,
-    }));
+    let blocks = toBlocks(busy);
     if (original && (person.self || original.addresses.has(key))) {
       blocks = without(blocks, original);
+    }
+    if (person.self) {
+      blocks = [...blocks, ...ownElsewhere.flatMap((own) => blocksElsewhere(own, original))];
     }
     const conflict = worst(blocks.filter((b) => overlaps(b, event)));
     return { ...person, blocks, availability: conflict?.status ?? "free", conflict };
   });
+}
+
+function toBlocks(busy: readonly BusyTime[]): Block[] {
+  return busy.map((b) => ({ start: new Date(b.start), end: new Date(b.end), status: b.status }));
+}
+
+/** Ist auch das andere eigene Konto eingeladen, steht der Termin dort ein zweites Mal. */
+function blocksElsewhere({ address, busy }: AttendeeTimes, original: OriginalEvent | null): Block[] {
+  const blocks = toBlocks(busy ?? []);
+  return original?.addresses.has(address.toLowerCase()) ? without(blocks, original) : blocks;
 }
 
 /** Nimmt den Termin selbst heraus, höchstens einmal: Ein zweiter zur selben Zeit stört wirklich. */

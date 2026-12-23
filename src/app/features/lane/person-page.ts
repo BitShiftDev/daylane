@@ -6,8 +6,10 @@ import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { AccountTag } from "../account/account-tag";
 import { SessionStore } from "../account/session-store";
 import { describeWhen, eventTitle } from "../calendar/calendar-format";
+import { CalendarStore } from "../calendar/calendar-store";
 import { ContactDetailPanel } from "../contacts/contact-detail";
 import { avatarHue, folderName, initials, roleLine } from "../contacts/contact-format";
 import { ContactNotices } from "../contacts/contact-notices";
@@ -28,7 +30,7 @@ const BACK: ShortcutId = "personClose";
  */
 @Component({
   selector: "app-person-page",
-  imports: [ContactDetailPanel, ContactNotices, Icon, NgTemplateOutlet],
+  imports: [AccountTag, ContactDetailPanel, ContactNotices, Icon, NgTemplateOutlet],
   templateUrl: "./person-page.html",
   styleUrls: ["./lane-page.css", "./person-page.css"],
 })
@@ -38,6 +40,7 @@ export class PersonPage {
   protected readonly navigator = inject(LaneNavigator);
   protected readonly mail = inject(MailStore);
   private readonly session = inject(SessionStore);
+  private readonly calendar = inject(CalendarStore);
   private readonly clock = inject(Clock);
 
   private readonly title = viewChild.required<ElementRef<HTMLElement>>("title");
@@ -64,7 +67,11 @@ export class PersonPage {
   protected readonly folderName = computed(() => {
     const folders = this.contacts.folders.hasValue() ? this.contacts.folders.value() : [];
     const folder = folders.find((f) => f.id === this.store.contact()?.folderId);
-    return folder && folders.length > 1 ? folderName(folder) : null;
+    if (!folder || folders.length < 2) {
+      return null;
+    }
+    const account = this.session.shownName(folder.accountId);
+    return account ? `${folderName(folder)} in ${account}` : folderName(folder);
   });
 
   constructor() {
@@ -78,8 +85,9 @@ export class PersonPage {
   private mailRow(item: PersonMail) {
     const { message } = item;
     const now = this.clock.now();
-    const own = message.fromAddress?.toLowerCase() === this.session.account()?.email.toLowerCase();
+    const own = this.session.isOwn(message);
     return {
+      accountId: message.accountId,
       key: item.key,
       icon: "mail" as const,
       color: null,
@@ -99,6 +107,7 @@ export class PersonPage {
     const day = new Date(event.isAllDay ? `${event.start.slice(0, 10)}T00:00:00` : event.start);
     return {
       key,
+      accountId: this.calendar.accountOf(event),
       icon: "calendar" as const,
       color,
       title: eventTitle(event),

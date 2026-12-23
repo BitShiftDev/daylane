@@ -67,7 +67,7 @@ describe("NotificationRouter", () => {
     const mail = TestBed.inject(MailStore);
     await settle();
 
-    router.open({ kind: "folder", folderId: "inbox-id" });
+    router.open({ kind: "folder", folderId: "inbox-id" }, ACCOUNT.id);
 
     expect(workspace.area()).toBe("mail");
     expect(mail.selectedFolderId()).toBe("inbox-id");
@@ -78,7 +78,7 @@ describe("NotificationRouter", () => {
     const router = TestBed.inject(NotificationRouter);
     const workspace = TestBed.inject(WorkspaceStore);
 
-    router.open({ kind: "event", eventId: "evt-1", start: "2026-12-17T09:00:00Z", allDay: false });
+    router.open({ kind: "event", eventId: "evt-1", start: "2026-12-17T09:00:00Z", allDay: false }, ACCOUNT.id);
 
     const calendar = TestBed.inject(CalendarStore);
     expect(workspace.area()).toBe("calendar");
@@ -86,7 +86,7 @@ describe("NotificationRouter", () => {
     expect(calendar.focusDate()).toBe("2026-12-17T09:00:00Z");
 
     // Ganztägig zählt der Tag, nicht Mitternacht in UTC.
-    router.open({ kind: "event", eventId: "evt-2", start: "2026-12-18T00:00:00Z", allDay: true });
+    router.open({ kind: "event", eventId: "evt-2", start: "2026-12-18T00:00:00Z", allDay: true }, ACCOUNT.id);
     expect(calendar.focusDate()).toBe("2026-12-18");
     calendar.focusReached();
     expect(calendar.focusDate()).toBeNull();

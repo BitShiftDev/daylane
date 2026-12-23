@@ -8,19 +8,20 @@ import {
   viewChild,
 } from "@angular/core";
 
-import { describeError } from "../../shared/command-error";
 import { EmptyState } from "../../shared/empty-state";
 import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { StepFocus } from "../../shared/step-focus";
+import { SessionStore } from "../account/session-store";
 import { ComposeForm } from "../mail/compose-form";
 import { ComposeStore } from "../mail/compose-store";
 import { FolderList } from "../mail/folder-list";
+import { JointFolders } from "../mail/joint-folders";
 import { ComposeKind, MailAction } from "../mail/mail-api";
 import { emptyListView } from "../mail/mail-empty";
-import { MailListEntry, MailStore } from "../mail/mail-store";
+import { MailListEntry, MailStore, describeSearch } from "../mail/mail-store";
 import { SendUndo } from "../mail/send-undo";
 import { ArrivedGroup } from "./arrived-group";
 import { FolderStore } from "./folder-store";
@@ -53,6 +54,7 @@ const HINTS = {
     EmptyState,
     FolderList,
     Icon,
+    JointFolders,
     LaneMailActions,
     LaneNotices,
     LaneReader,
@@ -65,6 +67,7 @@ const HINTS = {
 export class LaneFolder {
   protected readonly store = inject(FolderStore);
   protected readonly mail = inject(MailStore);
+  protected readonly session = inject(SessionStore);
   protected readonly compose = inject(ComposeStore);
   protected readonly sending = inject(SendUndo);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
@@ -76,13 +79,6 @@ export class LaneFolder {
 
   protected readonly hints = HINTS;
 
-  protected readonly folderList = computed(() =>
-    this.mail.folders.hasValue() ? this.mail.folders.value() : [],
-  );
-  /** Bei Treffern steht an jeder Zeile, in welchem Ordner sie liegt. */
-  protected readonly folderNames = computed(() =>
-    this.mail.searching() ? new Map(this.folderList().map((f) => [f.id, f.name])) : null,
-  );
   protected readonly heading = computed(() =>
     this.mail.searching() ? `Suche: „${this.mail.query()}“` : (this.mail.selectedFolder()?.name ?? "Mail"),
   );
@@ -94,9 +90,7 @@ export class LaneFolder {
     if (!search.done) {
       return "Lokale Treffer; suche auch beim Anbieter …";
     }
-    return search.serverError
-      ? `Nur lokal gesucht: ${describeError(search.serverError)}`
-      : `${this.store.entries()?.length ?? 0} Treffer in allen Ordnern`;
+    return describeSearch(search, this.store.entries()?.length ?? 0);
   });
   protected readonly empty = computed(() =>
     emptyListView(this.mail.selectedFolder(), this.mail.searching()),
@@ -145,11 +139,7 @@ export class LaneFolder {
         this.applyToTargets((entries) => ({
           action: entries.every((e) => e.isFlagged) ? "unflag" : "flag",
         })),
-      mailMove: () => {
-        const bar = this.actionBar();
-        bar?.openMove();
-        return bar !== undefined;
-      },
+      mailMove: () => this.actionBar()?.openMove() ?? false,
       mailClearSelection: () => this.stepBack(),
       mailUndo: () =>
         this.sending.undoLatest(this.store.undoStep() && (() => this.store.undo())),
@@ -176,6 +166,12 @@ export class LaneFolder {
       () => this.restoreFocus(),
       () => true,
     );
+  }
+
+  /** Zeigt nur dieses Konto, gleich mit seinen Ordnern. */
+  protected showAccount(accountId: string): void {
+    this.session.show(accountId);
+    this.store.show();
   }
 
   protected selectionText(count: number): string {

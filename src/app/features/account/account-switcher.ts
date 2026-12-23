@@ -14,7 +14,7 @@ import { hideMenu, showMenu } from "../../shared/menu-popover";
 import { WorkspaceStore } from "../workspace/workspace-store";
 import { AccountMark } from "./account-mark";
 import { AccountOverview } from "./account-overview";
-import { SessionStore } from "./session-store";
+import { JOINT_VIEW, SessionStore } from "./session-store";
 
 /** Wert des Menüeintrags zu den Einstellungen; Konto-IDs sehen anders aus. */
 const MANAGE = "manage";
@@ -34,17 +34,21 @@ const MANAGE = "manage";
         class="trigger"
         ngMenuTrigger
         [menu]="menu"
-        [title]="'Konto wechseln, gezeigt wird ' + current.email"
+        [title]="'Konto wechseln, gezeigt ' + shown()"
       >
         <span class="mark">
-          <app-account-mark [account]="current" />
+          @if (session.joint()) {
+            <span class="all"><dl-icon name="contacts" [size]="18" /></span>
+          } @else {
+            <app-account-mark [account]="current" />
+          }
           @if (overview.attention()) {
             <span class="dot"></span>
           }
         </span>
         <span class="visually-hidden">{{ buttonLabel() }}</span>
         @if (labelled()) {
-          <span class="address" aria-hidden="true">{{ current.email }}</span>
+          <span class="address" aria-hidden="true">{{ session.joint() ? "Alle Konten" : current.email }}</span>
           <dl-icon name="chevron-down" [size]="16" />
         }
       </button>
@@ -58,6 +62,21 @@ const MANAGE = "manage";
         aria-label="Konto wechseln"
         (itemSelected)="choose($event)"
       >
+        @if (session.canJoin()) {
+          @let sum = overview.unreadTogether();
+          <div class="together" ngMenuItem [value]="everything" searchTerm="Alle Konten">
+            <span class="all"><dl-icon name="contacts" [size]="18" /></span>
+            <span class="who">Alle Konten</span>
+            @if (sum > 0) {
+              <span class="unread">{{ sum }}<span class="visually-hidden"> ungelesen</span></span>
+            }
+            <span class="check">
+              @if (session.joint()) {
+                <dl-icon name="check" [size]="16" label="wird gezeigt" />
+              }
+            </span>
+          </div>
+        }
         @for (account of session.accounts(); track account.id) {
           @let unread = overview.unread(account.id);
           <div ngMenuItem [value]="account.id" [searchTerm]="account.email">
@@ -78,7 +97,7 @@ const MANAGE = "manage";
               <span class="unread">{{ unread }}<span class="visually-hidden"> ungelesen</span></span>
             }
             <span class="check">
-              @if (session.shows(account.id)) {
+              @if (!session.joint() && session.shows(account.id)) {
                 <dl-icon name="check" [size]="16" label="wird gezeigt" />
               }
             </span>
@@ -105,9 +124,13 @@ export class AccountSwitcher {
   private readonly menu = viewChild(Menu);
 
   protected readonly manage = MANAGE;
+  protected readonly everything = JOINT_VIEW;
+  protected readonly shown = computed(() =>
+    this.session.joint() ? "werden alle Konten" : `wird ${this.session.account()?.email}`,
+  );
   protected readonly buttonLabel = computed(() => {
     const more = this.overview.attention() ? ". In einem anderen Konto gibt es Neues" : "";
-    return `Konto wechseln, gezeigt wird ${this.session.account()?.email}${more}`;
+    return `Konto wechseln, gezeigt ${this.shown()}${more}`;
   });
 
   constructor() {
@@ -129,6 +152,8 @@ export class AccountSwitcher {
   protected choose(value: string | undefined): void {
     if (value === MANAGE) {
       this.workspace.openSettings("settings-account");
+    } else if (value === JOINT_VIEW) {
+      this.session.showAll();
     } else if (value) {
       this.session.show(value);
     }

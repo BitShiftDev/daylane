@@ -34,6 +34,8 @@ fn main() {
             "save_mail_pdf",
             "folder_messages",
             "folder_conversations",
+            "joint_messages",
+            "joint_conversations",
             "conversation_messages",
             "message_detail",
             "open_link",

@@ -27,6 +27,7 @@ import {
   withShortcut,
 } from "../../shared/shortcuts/shortcut-catalog";
 import { ShortcutService } from "../../shared/shortcuts/shortcut-service";
+import { AccountTag } from "../account/account-tag";
 import { SessionStore } from "../account/session-store";
 import { CalendarStore, CalendarView } from "../calendar/calendar-store";
 import { nextFullHour } from "../calendar/event-form-model";
@@ -63,7 +64,7 @@ interface Found {
  */
 @Component({
   selector: "app-finder",
-  imports: [Combobox, ComboboxPopup, ComboboxWidget, Icon, Listbox, Option],
+  imports: [AccountTag, Combobox, ComboboxPopup, ComboboxWidget, Icon, Listbox, Option],
   templateUrl: "./finder.html",
   styleUrl: "./finder.css",
   host: { role: "search", "[class.framed]": "framed()" },
@@ -71,7 +72,7 @@ interface Found {
 export class Finder {
   private readonly mailApi = inject(MailApi);
   private readonly suggestions = inject(SuggestionsApi);
-  private readonly session = inject(SessionStore);
+  protected readonly session = inject(SessionStore);
   private readonly mail = inject(MailStore);
   private readonly compose = inject(ComposeStore);
   private readonly contacts = inject(ContactsStore);
@@ -103,48 +104,62 @@ export class Finder {
 
   private readonly search = resource({
     params: () => {
-      const accountId = this.session.account()?.id;
+      const ids = this.session.shownIds();
       const query = this.query();
-      return accountId && this.focused() && query ? { accountId, query } : undefined;
+      return ids.length > 0 && this.focused() && query ? { ids, query } : undefined;
     },
-    loader: async ({ params: { accountId, query }, abortSignal }): Promise<Found> => {
+    loader: async ({ params: { ids, query }, abortSignal }): Promise<Found> => {
       await new Promise((resolve) => setTimeout(resolve, FIND_DELAY_MS));
       if (abortSignal.aborted) {
         return { query, people: [], mails: [] };
       }
       const [people, mails] = await Promise.all([
-        this.suggestions.suggestRecipients(accountId, query, PEOPLE_LIMIT).catch(() => []),
-        this.mailApi.searchMessages(accountId, query, false).catch(() => []),
+        Promise.all(
+          ids.map((id) =>
+            this.suggestions.suggestRecipients(id, query, PEOPLE_LIMIT).catch(() => []),
+          ),
+        ),
+        Promise.all(
+          ids.map((id) => this.mailApi.searchMessages(id, query, false).catch(() => [])),
+        ),
       ]);
-      return { query, people, mails };
+      return { query, people: mergePeople(people), mails: mergeMails(mails) };
     },
   });
   /** Beim Weitertippen bleiben die letzten Treffer stehen, bis die neuen da sind. */
   private readonly found = linkedSignal<
-    { accountId: string | undefined; typed: boolean; found: Found | null },
+    { view: string | undefined; typed: boolean; found: Found | null },
     Found | null
   >({
     source: () => ({
-      accountId: this.session.account()?.id,
+      view: this.session.view(),
       typed: this.query() !== "",
       found: this.search.hasValue() ? this.search.value() : null,
     }),
-    computation: ({ accountId, typed, found }, previous) => {
-      const kept = previous && previous.source.accountId === accountId ? previous.value : null;
+    computation: ({ view, typed, found }, previous) => {
+      const kept = previous && previous.source.view === view ? previous.value : null;
       return typed ? (found ?? kept) : null;
     },
   });
 
-  private readonly folderItems = computed<FinderItem[]>(() =>
-    folderRows(this.mail.folders.hasValue() ? this.mail.folders.value() : [], new Set()).map(
-      ({ folder, icon }) => ({
-        id: `folder:${folder.id}`,
-        icon,
-        title: folder.name,
-        detail: folder.unreadCount > 0 ? `${folder.unreadCount} ungelesen` : undefined,
-        run: () => this.targets().openFolder(folder.id),
-      }),
-    ),
+  /** Ordner je gezeigtem Konto. */
+  private readonly folderGroups = computed(() =>
+    this.session.shownIds().map((accountId) => {
+      const account = this.session.shownName(accountId);
+      return {
+        label: account ? `Ordner in ${account}` : "Ordner",
+        items: folderRows(this.mail.foldersOf(accountId), new Set()).map(
+          ({ folder, icon }): FinderItem => ({
+            id: `folder:${this.session.keyOf(accountId, folder.id)}`,
+            icon,
+            title: folder.name,
+            detail: folder.unreadCount > 0 ? `${folder.unreadCount} ungelesen` : undefined,
+            accountId,
+            run: () => this.targets().openFolder(folder.id, accountId),
+          }),
+        ),
+      };
+    }),
   );
 
   private readonly commands = computed<FinderItem[]>(() => {
@@ -198,7 +213,7 @@ export class Finder {
       },
       ...this.session
         .accounts()
-        .filter((account) => !this.session.shows(account.id))
+        .filter((account) => this.session.joint() || !this.session.shows(account.id))
         .map((account) => ({
           id: `account:${account.id}`,
           icon: "contacts" as const,
@@ -206,20 +221,32 @@ export class Finder {
           also: `wechseln umschalten ${account.mailbox ? "geteilt Konto" : ""} ${account.displayName ?? ""}`,
           run: () => this.session.show(account.id),
         })),
+      ...(this.session.canJoin() && !this.session.joint()
+        ? [
+            {
+              id: "account:all",
+              icon: "contacts" as const,
+              title: "Alle Konten zeigen",
+              also: "zusammen gemeinsam wechseln umschalten",
+              run: () => this.session.showAll(),
+            },
+          ]
+        : []),
       { id: "layout", icon: "undo", ...otherLayout },
     ];
   });
 
   protected readonly groups = computed<FinderGroup[]>(() => {
     const query = this.query();
-    const folders = matching(this.folderItems(), query, query ? FOLDER_LIMIT : ALL);
+    const folderGroups = this.folderGroups();
     const commands = matching(this.commands(), query, query ? COMMAND_LIMIT : ALL);
     if (!query) {
       return [
         { label: "Befehle", items: commands },
-        { label: "Ordner", items: folders },
+        ...folderGroups.filter((group) => group.items.length > 0),
       ];
     }
+    const folders = matching(folderGroups.flatMap((g) => g.items), query, FOLDER_LIMIT);
     const found = this.found();
     const now = new Date();
     return [
@@ -239,7 +266,8 @@ export class Finder {
         label: "Mails",
         items: [
           ...(found?.mails ?? []).slice(0, MAIL_LIMIT).map((m) => ({
-            id: `mail:${m.id}`,
+            id: `mail:${this.session.keyOf(m.accountId, m.id)}`,
+            accountId: m.accountId,
             icon: "mail" as const,
             title: m.subject || "(kein Betreff)",
             detail: [m.fromName || m.fromAddress, receivedLabel(m.receivedAt, now)]
@@ -341,6 +369,12 @@ export class Finder {
     return { id: `command:${id}`, icon, title, also, detail, run };
   }
 
+  /** Was ein Screenreader zu einem Eintrag sagt. */
+  protected labelOf({ title, detail, accountId }: FinderItem): string {
+    const account = accountId && this.session.shownName(accountId);
+    return [title, detail, account && `Konto ${account}`].filter(Boolean).join(", ");
+  }
+
   private showCalendar(view: CalendarView): void {
     const calendar = this.injector.get(CalendarStore);
     calendar.setView(view);
@@ -357,4 +391,26 @@ export class Finder {
     }
     this.workspace.select("calendar");
   }
+}
+
+/** Reihum aus jedem Konto, damit keines die anderen verdrängt; jede Adresse einmal. */
+function mergePeople(lists: readonly RecipientSuggestion[][]): RecipientSuggestion[] {
+  const merged = new Map<string, RecipientSuggestion>();
+  for (let i = 0; i < PEOPLE_LIMIT; i++) {
+    for (const person of lists.flatMap((list) => list.slice(i, i + 1))) {
+      const key = person.address.toLowerCase();
+      // Ein Kontakt sagt mehr als jemand, der nur geschrieben hat.
+      if (!merged.has(key) || (person.source === "contact" && merged.get(key)!.source !== "contact")) {
+        merged.set(key, person);
+      }
+    }
+  }
+  return [...merged.values()].slice(0, PEOPLE_LIMIT);
+}
+
+/** Treffer eines Kontos bleiben, wie der Kern sie sortiert; mehrere stehen nach Datum. */
+function mergeMails(lists: readonly MessageSummary[][]): MessageSummary[] {
+  return lists.length === 1
+    ? lists[0]
+    : lists.flat().sort((a, b) => (b.receivedAt ?? "").localeCompare(a.receivedAt ?? ""));
 }

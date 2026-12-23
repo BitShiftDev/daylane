@@ -66,7 +66,7 @@
         <aside aria-label="Aktionen zur geöffneten Mail">
           <app-lane-mail-actions
             [entries]="opened()"
-            [folders]="folderList()"
+            [folders]="mail.foldersFor(opened())"
             [canFile]="store.canArchive(opened())"
             [forever]="store.anyInTrash(opened())"
             fileLabel="Archivieren"
@@ -79,11 +79,18 @@
   } @else {
     <div class="wide browse">
       <nav aria-label="Ordner">
-        <app-folder-list
-          [folders]="folderList()"
-          [selectedId]="mail.searching() ? null : mail.selectedFolderId()"
-          (selected)="mail.selectFolder($event)"
-        />
+        @if (session.joint()) {
+          <app-joint-folders
+            (inboxPicked)="mail.clearSearch()"
+            (accountPicked)="showAccount($event)"
+          />
+        } @else {
+          <app-folder-list
+            [folders]="mail.folderList()"
+            [selectedId]="mail.searching() ? null : mail.selectedFolderId()"
+            (selected)="mail.selectFolder($event)"
+          />
+        }
       </nav>
       <section aria-labelledby="folder-title">
         @if (mail.searching()) {
@@ -97,7 +104,7 @@
             <app-arrived-group
               labelledBy="folder-title"
               [plain]="true"
-              [folderNames]="folderNames()"
+              [folderName]="mail.searching() ? mail.folderName : null"
               [entries]="store.rows()"
               [checked]="store.selection.checked()"
               [activeKey]="store.selection.active()"
@@ -133,7 +140,7 @@
       <app-lane-mail-actions
         class="row"
         [entries]="selected()"
-        [folders]="folderList()"
+        [folders]="mail.foldersFor(selected())"
         [canFile]="store.canArchive(selected())"
         [forever]="store.anyInTrash(selected())"
         fileLabel="Archivieren"

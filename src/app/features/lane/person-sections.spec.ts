@@ -1,4 +1,4 @@
-import { message } from "../../testing/mock-commands";
+import { ACCOUNT, OTHER_ACCOUNT, message } from "../../testing/mock-commands";
 import type { EventSummary } from "../calendar/calendar-api";
 import { PersonContext, personSections } from "./person-sections";
 
@@ -7,9 +7,9 @@ const event = (id: string, start: string, end: string, overrides: Partial<EventS
   ({ id, calendarId: "cal", start, end, isAllDay: false, ...overrides }) as EventSummary;
 const context = (overrides: Partial<PersonContext> = {}): PersonContext => ({
   now: NOW,
-  inboxId: "inbox-id",
-  since: Date.parse("2026-12-15T00:00:00Z"),
-  plans: new Map(),
+  inInbox: (m) => m.folderId === "inbox-id",
+  isRecent: (m) => m.receivedAt! >= "2026-12-15",
+  planOf: () => undefined,
   colors: new Map([["cal", "#123456"]]),
   ...overrides,
 });
@@ -38,9 +38,21 @@ describe("personSections", () => {
     const plan = { messageId: "old", start: "2026-12-23T08:00:00Z" } as never;
     const { open } = personSections(
       { messages: [mail("old", "2026-11-01T09:00:00Z")], events: [] },
-      context({ plans: new Map([["old", plan]]) }),
+      context({ planOf: (m) => (m.id === "old" ? plan : undefined) }),
     );
     expect(open[0].plan).toBe(plan);
+  });
+
+  it("hält Konversationen zweier Konten auseinander, auch bei gleicher ID", () => {
+    const twin = { ...mail("same", "2026-12-20T09:00:00Z"), accountId: OTHER_ACCOUNT.id };
+    const { open } = personSections(
+      { messages: [mail("same", "2026-12-20T09:00:00Z"), twin], events: [] },
+      context(),
+    );
+    expect(open.map((m) => [m.message.accountId, m.count])).toEqual([
+      [ACCOUNT.id, 1],
+      [OTHER_ACCOUNT.id, 1],
+    ]);
   });
 
   it("trennt Termine nach ihrem Ende und lässt ausgeblendete Kalender weg", () => {

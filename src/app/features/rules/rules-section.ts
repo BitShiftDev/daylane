@@ -75,7 +75,7 @@ export class RulesSection {
   protected readonly EMPTY_HINT = EMPTY_HINT;
 
   protected readonly folders = computed(() =>
-    this.mail.folders.hasValue() ? this.mail.folders.value() : [],
+    this.mail.folderList(),
   );
 
   /** Offene Regel im Editor; die Liste ist dann ausgeblendet. */

@@ -41,7 +41,7 @@ pub async fn search_messages(
     let local = db::search_messages(&state.db, account_id, &fts, SEARCH_LIMIT).await?;
     Ok(merge(local, server)
         .into_iter()
-        .map(MessageSummary::from)
+        .map(|m| MessageSummary::of(account_id, m))
         .collect())
 }
 

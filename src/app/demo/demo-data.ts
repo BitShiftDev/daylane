@@ -44,6 +44,8 @@ export const DEMO_FOLDERS: FolderSummary[] = [
 
 export function message(overrides: Partial<MessageSummary> & { id: string }): MessageSummary {
   return {
+    // Setzt erst `DemoAccountBackend` ein.
+    accountId: "",
     folderId: "inbox-id",
     conversationId: null,
     subject: null,

@@ -1,6 +1,7 @@
 import { Service, computed, inject, linkedSignal, resource } from "@angular/core";
 
 import { Clock } from "../../shared/clock";
+import { Owned, OwnedId, loadOwned } from "../account/owned";
 import { SessionStore } from "../account/session-store";
 import { MailActionsStore } from "../mail/mail-actions-store";
 import { MailStore } from "../mail/mail-store";
@@ -8,10 +9,13 @@ import { conversationSubject } from "../mail/subject";
 import { LaneSlip, dayKey, minuteOfDay } from "./lane-layout";
 import { MailPlan, PlanApi, planTime } from "./plan-api";
 
+/** Ein Platz im Tag und das Konto der Mail. */
+export type OwnedPlan = MailPlan & Owned;
+
 interface Loaded {
-  account: string | undefined;
+  accounts: readonly string[];
   /** `null`, bis die Plätze zum ersten Mal gelesen sind. */
-  plans: MailPlan[] | null;
+  plans: OwnedPlan[] | null;
 }
 
 /**
@@ -26,25 +30,23 @@ export class PlanStore {
   private readonly session = inject(SessionStore);
   private readonly clock = inject(Clock);
 
-  private readonly accountId = computed(() => this.session.account()?.id);
-
   /** Liest neu, sobald sich an den Mails etwas geändert hat. */
   private readonly plans = resource({
     params: () => {
-      const account = this.accountId();
-      return account ? { account, revision: this.mail.revision() } : undefined;
+      const ids = this.session.shownIds();
+      return ids.length > 0 ? { ids, revision: this.mail.revision() } : undefined;
     },
-    loader: ({ params }) => this.api.plans(params.account),
+    loader: ({ params: { ids } }) => loadOwned(ids, (id) => this.api.plans(id)),
   });
 
   /** Bleibt beim Neulesen stehen und nimmt eigene Änderungen sofort auf. */
   private readonly loaded = linkedSignal<Loaded, Loaded>({
     source: () => ({
-      account: this.accountId(),
+      accounts: this.session.shownIds(),
       plans: this.plans.hasValue() ? this.plans.value() : this.plans.error() ? [] : null,
     }),
     computation: (current, previous) =>
-      current.plans === null && previous && previous.value.account === current.account
+      current.plans === null && previous && previous.value.accounts === current.accounts
         ? previous.value
         : current,
   });
@@ -54,14 +56,19 @@ export class PlanStore {
 
   private readonly todayKey = computed(() => dayKey(this.clock.now()));
 
-  /** Geltende Plätze je Mail-ID, früheste zuerst. */
-  readonly active = computed<ReadonlyMap<string, MailPlan>>(() => {
+  /** Woran `active` und die Zettel auf der Spur eine Mail erkennen. */
+  keyOf({ accountId, id }: OwnedId): string {
+    return this.session.keyOf(accountId, id);
+  }
+
+  /** Geltende Plätze je Mail (`keyOf`), früheste zuerst. */
+  readonly active = computed<ReadonlyMap<string, OwnedPlan>>(() => {
     const today = this.todayKey();
     return new Map(
       (this.loaded().plans ?? [])
         .filter((p) => dayKey(new Date(p.start)) >= today)
         .sort((a, b) => a.start.localeCompare(b.start))
-        .map((p) => [p.messageId, p]),
+        .map((p) => [this.keyOfPlan(p), p]),
     );
   });
 
@@ -71,7 +78,7 @@ export class PlanStore {
       const start = new Date(plan.start);
       const key = dayKey(start);
       const slip = {
-        id: plan.messageId,
+        id: this.keyOfPlan(plan),
         minute: minuteOfDay(start),
         from: plan.fromName || plan.fromAddress || "Unbekannter Absender",
         subject: conversationSubject(plan.subject) || "(kein Betreff)",
@@ -87,27 +94,35 @@ export class PlanStore {
   }
 
   /** Zeigt eine Mail sofort an ihrem Platz; gespeichert wird extra. */
-  put(plan: MailPlan): void {
-    this.patch((plans) => [...plans.filter((p) => p.messageId !== plan.messageId), plan]);
+  put(plan: OwnedPlan): void {
+    const key = this.keyOfPlan(plan);
+    this.patch((plans) => [...plans.filter((p) => this.keyOfPlan(p) !== key), plan]);
   }
 
   /** Nimmt Mails sofort von der Spur; gespeichert wird extra. */
-  remove(messageIds: readonly string[]): void {
-    this.patch((plans) => plans.filter((p) => !messageIds.includes(p.messageId)));
+  remove(messages: readonly OwnedId[]): void {
+    const keys = new Set(messages.map((m) => this.keyOf(m)));
+    this.patch((plans) => plans.filter((p) => !keys.has(this.keyOfPlan(p))));
   }
 
-  /** Verlegt eine eingeplante Mail. */
-  async move(messageId: string, start: Date): Promise<void> {
-    const plan = this.active().get(messageId);
+  /** Verlegt die eingeplante Mail mit dem Schlüssel `key`. */
+  async move(key: string, start: Date): Promise<void> {
+    const plan = this.active().get(key);
     if (plan) {
+      const { accountId, messageId } = plan;
       this.put({ ...plan, start: planTime(start) });
-      await this.actions.change(() =>
-        this.api.plan(this.session.requireAccountId(), messageId, planTime(start)),
+      await this.actions.change(
+        () => this.api.plan(accountId, messageId, planTime(start)),
+        accountId,
       );
     }
   }
 
-  private patch(change: (plans: MailPlan[]) => MailPlan[]): void {
+  private keyOfPlan({ accountId, messageId }: OwnedPlan): string {
+    return this.session.keyOf(accountId, messageId);
+  }
+
+  private patch(change: (plans: OwnedPlan[]) => OwnedPlan[]): void {
     this.loaded.update((l) => (l.plans ? { ...l, plans: change(l.plans) } : l));
   }
 }

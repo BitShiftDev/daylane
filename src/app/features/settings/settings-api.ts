@@ -17,6 +17,8 @@ export interface Settings {
     lastArea: WorkArea;
     /** ID des zuletzt gezeigten Kontos; `null`, solange niemand umgeschaltet hat. */
     lastAccount: string | null;
+    /** Statt eines Kontos zeigt die Oberfläche alle zusammen. */
+    allAccounts: boolean;
     theme: Theme;
     layout: Layout;
     /** Die Einführung in „Angekommen“ ist weggeklickt. */
@@ -89,6 +91,7 @@ export const DEFAULT_SETTINGS: Settings = {
     startArea: "last",
     lastArea: "mail",
     lastAccount: null,
+    allAccounts: false,
     theme: "system",
     layout: "lane",
     introSeen: false,

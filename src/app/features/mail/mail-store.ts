@@ -2,6 +2,7 @@ import { Service, computed, inject, linkedSignal, resource, signal } from "@angu
 
 import { CommandError, describeError, toCommandError } from "../../shared/command-error";
 import { onAccountEvent, onAnyAccountEvent } from "../account/account-events";
+import { Owned, OwnedId, groupBy, loadOwned } from "../account/owned";
 import { AccountErrors, PerAccount } from "../account/per-account";
 import { SessionStore } from "../account/session-store";
 import { SyncProblems } from "../account/sync-problems";
@@ -10,6 +11,7 @@ import { ComposeStore } from "./compose-store";
 import {
   ConversationSummary,
   DraftItem,
+  FolderRole,
   FolderSummary,
   MailAction,
   MailApi,
@@ -41,12 +43,33 @@ export interface MailListEntry {
   draft?: { outboxId: string } | { messageId: string };
 }
 
+/** Ein Ordner und das Konto, zu dem er gehört. */
+export type OwnedFolder = FolderSummary & Owned;
+
+/** Der gemeinsame Posteingang unter „Alle Konten“; seine Mails liegen in denen der Konten. */
+const JOINT_INBOX = "alle-posteingang";
+
+/** So viele Treffer zeigt eine Suche höchstens; Spiegel von `SEARCH_LIMIT` in Rust. */
+const SEARCH_LIMIT = 200;
+
+/** Treffer samt Suche beim Anbieter. */
+interface ServerResults {
+  messages: MessageSummary[];
+  /** Hier ging es beim Anbieter nicht; seine Treffer sind die lokalen. */
+  failed: { accountId: string; error: CommandError } | null;
+}
+
 /** Wartezeit nach der letzten Eingabe, bevor gesucht wird. */
 export const SEARCH_DELAY_MS = 300;
 
+/** Schlüssel der Zeile einer Konversation in ihrem Konto. */
+function conversationKey({ id, conversationId }: Pick<MessageSummary, "id" | "conversationId">) {
+  return conversationId ?? `#${id}`;
+}
+
 function conversationEntry(c: ConversationSummary): MailListEntry {
   return {
-    key: c.latest.conversationId ?? `#${c.latest.id}`,
+    key: conversationKey(c.latest),
     latest: c.latest,
     messageCount: c.messageCount,
     unreadCount: c.unreadCount,
@@ -66,12 +89,16 @@ function messageEntry(m: MessageSummary): MailListEntry {
   };
 }
 
+/** Der Entwurfsordner eines Kontos. */
+type DraftPlace = Pick<MessageSummary, "accountId" | "folderId">;
+
 /** Zeile für einen lokalen Entwurf; der Absender steht für die Empfänger. */
-function localDraftEntry(d: DraftItem, folderId: string): MailListEntry {
+function localDraftEntry(d: DraftItem, { accountId, folderId }: DraftPlace): MailListEntry {
   const to = d.to.map((r) => r.name || r.address).filter(Boolean).join(", ");
   return {
     key: `draft:${d.id}`,
     latest: {
+      accountId,
       id: `draft:${d.id}`,
       folderId,
       conversationId: null,
@@ -101,11 +128,11 @@ function localDraftEntry(d: DraftItem, folderId: string): MailListEntry {
 export function mergeDrafts(
   local: DraftItem[],
   remote: MessageSummary[],
-  folderId: string,
+  place: DraftPlace,
 ): MailListEntry[] {
   const uploaded = new Set(local.map((d) => d.remoteDraftId).filter(Boolean));
   return [
-    ...local.map((d) => localDraftEntry(d, folderId)),
+    ...local.map((d) => localDraftEntry(d, place)),
     ...remote
       .filter((m) => !uploaded.has(m.id))
       .map((m) => ({ ...messageEntry(m), draft: { messageId: m.id } })),
@@ -142,23 +169,79 @@ export class MailStore {
   private readonly problems = inject(SyncProblems);
   private readonly settings = inject(SettingsStore);
 
+  /** Ordner aller gezeigten Konten. */
   readonly folders = resource({
-    params: () => this.session.account()?.id,
-    loader: ({ params: accountId }) => this.api.mailFolders(accountId),
+    params: () => this.session.shownIds(),
+    loader: ({ params: ids }) => loadOwned(ids, (id) => this.api.mailFolders(id)),
   });
 
-  private readonly folderList = computed(() =>
-    this.folders.hasValue() ? this.folders.value() : [],
-  );
+  private readonly foldersByAccount = computed(() => {
+    const folders: OwnedFolder[] = this.folders.hasValue() ? this.folders.value() : [];
+    return new Map(groupBy(folders, (f) => f.accountId).map((own) => [own[0].accountId, own]));
+  });
+
+  /** Ordner eines gezeigten Kontos; leer, solange sie nicht geladen sind. */
+  foldersOf(accountId: string | undefined): OwnedFolder[] {
+    return this.foldersByAccount().get(accountId ?? "") ?? NO_FOLDERS;
+  }
+
+  /** Ordner der Konten, in denen `entries` liegen. */
+  foldersFor(entries: readonly MailListEntry[]): OwnedFolder[] {
+    return [...new Set(entries.map((e) => e.latest.accountId))].flatMap((id) => this.foldersOf(id));
+  }
+
+  /** Rolle des Ordners, in dem eine Mail liegt; `null` bei einem eigenen Ordner. */
+  roleOf({ accountId, folderId }: MessageSummary): FolderRole | null {
+    return this.foldersOf(accountId).find((f) => f.id === folderId)?.role ?? null;
+  }
+
+  /** Name des Ordners, in dem eine Mail liegt. */
+  readonly folderName = ({ accountId, folderId }: MessageSummary): string | null =>
+    this.foldersOf(accountId).find((f) => f.id === folderId)?.name ?? null;
+
+  /** Das Konto der Mail hat ein Archiv, und sie liegt noch nicht darin. */
+  readonly canArchive = (message: MessageSummary): boolean =>
+    this.roleOf(message) !== "archive" &&
+    this.foldersOf(message.accountId).some((f) => f.role === "archive");
+
+  /** „Löschen“ verschiebt die Mail nur; in „Gelöschte Elemente“ wäre es endgültig. */
+  readonly canTrash = (message: MessageSummary): boolean =>
+    this.roleOf(message) !== "deleteditems";
+
+  /** Ordner des Kontos, das für sich zu sehen ist oder unter „Alle Konten“ zuletzt für sich zu sehen war. */
+  readonly folderList = computed(() => this.foldersOf(this.session.account()?.id));
+
+  /** Ordner, die sich wählen lassen: unter „Alle Konten“ nur der gemeinsame Posteingang. */
+  private readonly choices = computed<FolderSummary[]>(() => {
+    if (!this.session.joint()) {
+      return this.folderList();
+    }
+    const inboxes = [...this.foldersByAccount().values()].flatMap((folders) =>
+      folders.filter((f) => f.role === "inbox"),
+    );
+    if (inboxes.length === 0) {
+      return [];
+    }
+    return [
+      {
+        id: JOINT_INBOX,
+        parentId: null,
+        name: "Alle Posteingänge",
+        role: "inbox",
+        unreadCount: inboxes.reduce((sum, f) => sum + f.unreadCount, 0),
+        totalCount: inboxes.reduce((sum, f) => sum + f.totalCount, 0),
+      },
+    ];
+  });
 
   /** Gewählter Ordner; bleibt nach dem Neuladen erhalten, sonst der Posteingang. */
   readonly selectedFolderId = linkedSignal<
-    { accountId: string | undefined; folders: FolderSummary[] },
+    { view: string | undefined; folders: FolderSummary[] },
     string | null
   >({
-    source: () => ({ accountId: this.session.account()?.id, folders: this.folderList() }),
-    computation: ({ accountId, folders }, previous) => {
-      const kept = previous && previous.source.accountId === accountId ? previous.value : null;
+    source: () => ({ view: this.session.view(), folders: this.choices() }),
+    computation: ({ view, folders }, previous) => {
+      const kept = previous && previous.source.view === view ? previous.value : null;
       if (kept && folders.some((f) => f.id === kept)) {
         return kept;
       }
@@ -167,7 +250,7 @@ export class MailStore {
   });
 
   readonly selectedFolder = computed(
-    () => this.folderList().find((f) => f.id === this.selectedFolderId()) ?? null,
+    () => this.choices().find((f) => f.id === this.selectedFolderId()) ?? null,
   );
 
   /** Liste nach Konversationen gruppiert (Standard) oder jede Mail einzeln; aus den Einstellungen. */
@@ -178,7 +261,7 @@ export class MailStore {
 
   /** So viele Zeilen liest die Liste; wächst mit `loadMore`, bis Ordner oder Gruppierung wechseln. */
   private readonly limit = linkedSignal<unknown, number>({
-    source: () => [this.session.account()?.id, this.selectedFolderId(), this.threaded()],
+    source: () => [this.session.view(), this.selectedFolderId(), this.threaded()],
     computation: () => FOLDER_MESSAGE_STEP,
   });
   /** Der letzte Lesevorgang schöpfte `limit` aus. */
@@ -196,12 +279,14 @@ export class MailStore {
       if (!accountId || !folderId) {
         return undefined;
       }
+      if (this.session.joint()) {
+        return { joint: this.session.shownIds(), threaded: this.threaded() };
+      }
       return this.inDrafts()
         ? { accountId, folderId, threaded: false, drafts: this.compose.draftsChanged() }
         : { accountId, folderId, threaded: this.threaded(), drafts: null };
     },
     loader: async ({ params, abortSignal }) => {
-      const { accountId, folderId } = params;
       const limit = this.limit();
       const note = <T>(rows: T[]): T[] => {
         if (!abortSignal.aborted) {
@@ -209,13 +294,22 @@ export class MailStore {
         }
         return rows;
       };
+      if ("joint" in params) {
+        const rows = params.threaded
+          ? note(await this.api.jointConversations(limit)).map(conversationEntry)
+          : note(await this.api.jointMessages(limit)).map(messageEntry);
+        return rows.map((e) => this.inJointList(e));
+      }
+      const { accountId, folderId } = params;
       if (params.drafts !== null) {
         const [local, remote] = await Promise.all([
           this.api.drafts(accountId),
           this.api.folderMessages(accountId, folderId, limit).then(note),
         ]);
         const discarded = this.compose.discardedId();
-        return mergeDrafts(local, remote, folderId).filter((e) => e.key !== `draft:${discarded}`);
+        return mergeDrafts(local, remote, { accountId, folderId }).filter(
+          (e) => e.key !== `draft:${discarded}`,
+        );
       }
       return params.threaded
         ? note(await this.api.folderConversations(accountId, folderId, limit)).map(
@@ -227,13 +321,13 @@ export class MailStore {
 
   /** Ein Kontowechsel beendet die Suche. */
   private readonly searchInput = linkedSignal({
-    source: () => this.session.account()?.id,
+    source: () => this.session.view(),
     computation: () => "",
   });
   /** Eingabe im Suchfeld, sofort. */
   readonly searchText = this.searchInput.asReadonly();
   private readonly searchQuery = linkedSignal({
-    source: () => this.session.account()?.id,
+    source: () => this.session.view(),
     computation: () => "",
   });
   /** Suchbegriff nach kurzer Pause; leer, solange nicht gesucht wird. */
@@ -243,22 +337,27 @@ export class MailStore {
 
   private readonly searchParams = computed(
     () => {
-      const accountId = this.session.account()?.id;
-      return accountId && this.searching() ? { accountId, query: this.searchQuery() } : undefined;
+      const ids = this.session.shownIds();
+      return ids.length > 0 && this.searching() ? { ids, query: this.searchQuery() } : undefined;
     },
-    { equal: (a, b) => a?.accountId === b?.accountId && a?.query === b?.query },
+    { equal: (a, b) => a?.ids === b?.ids && a?.query === b?.query },
   );
 
   /** Treffer aus der lokalen Datenbank; sofort da, auch offline. */
   private readonly localResults = resource({
     params: () => this.searchParams(),
-    loader: ({ params }) => this.api.searchMessages(params.accountId, params.query, false),
+    loader: async ({ params }) =>
+      newestFirst(
+        await Promise.all(
+          params.ids.map((id) => this.api.searchMessages(id, params.query, false)),
+        ),
+      ),
   });
 
   /** Treffer samt Suche beim Anbieter; ersetzen die lokalen, sobald sie da sind. */
   private readonly serverResults = resource({
     params: () => this.searchParams(),
-    loader: ({ params }) => this.api.searchMessages(params.accountId, params.query, true),
+    loader: ({ params }) => this.searchServer(params.ids, params.query),
   });
 
   /** Stand der Suche für die Kopfzeile der Liste. */
@@ -267,20 +366,28 @@ export class MailStore {
       return null;
     }
     if (this.serverResults.isLoading()) {
-      return { done: false, serverError: null };
+      return { done: false, serverError: null, failedIn: null };
     }
-    return { done: true, serverError: resourceError(this.serverResults.error()) };
+    const failed = this.serverResults.hasValue() ? this.serverResults.value().failed : null;
+    return failed
+      ? {
+          done: true,
+          serverError: failed.error,
+          /** Nur in diesem Konto klappte die Suche beim Anbieter nicht. */
+          failedIn: this.session.shownName(failed.accountId),
+        }
+      : { done: true, serverError: resourceError(this.serverResults.error()), failedIn: null };
   });
 
   /** Zeilen der Liste: Suchtreffer oder die Mails des Ordners. */
   readonly listEntries = computed<MailListEntry[] | null>(() => {
     if (this.searching()) {
       const results = this.serverResults.hasValue()
-        ? this.serverResults.value()
+        ? this.serverResults.value().messages
         : this.localResults.hasValue()
           ? this.localResults.value()
           : null;
-      return results?.map(messageEntry) ?? null;
+      return results?.map((m) => this.inJointList(messageEntry(m))) ?? null;
     }
     const entries = this.entries.hasValue() ? this.entries.value() : null;
     // Beim Anbieter ist eine Mail bis zum Senden noch ein Entwurf; hier steht sie im Postausgang.
@@ -291,7 +398,7 @@ export class MailStore {
   });
 
   private readonly place = () => [
-    this.session.account()?.id,
+    this.session.view(),
     this.selectedFolderId(),
     this.threaded(),
     this.searchQuery(),
@@ -341,24 +448,23 @@ export class MailStore {
     return entries.find((e) => e.key === key) ?? null;
   });
 
-  /** Ordner, aus dessen Sicht der Verlauf gezeigt wird; bei Suchtreffern ihr eigener. */
-  readonly threadFolderId = computed(() =>
-    this.searching()
-      ? (this.selectedEntry()?.latest.folderId ?? null)
-      : this.selectedFolderId(),
+  /** Ordner, aus dessen Sicht der Verlauf gezeigt wird: der, in dem die Mail der Zeile liegt. */
+  readonly threadFolderId = computed(
+    () => this.selectedEntry()?.latest.folderId ?? this.selectedFolderId(),
   );
+
+  /** Ordner des Kontos, zu dem der Verlauf gehört. */
+  readonly threadFolders = computed(() => this.foldersOf(this.selectedEntry()?.latest.accountId));
 
   private readonly threadParams = computed<ThreadParams | undefined>(
     () => {
-      const accountId = this.session.account()?.id;
       const entry = this.selectedEntry();
-      const folderId = this.threadFolderId();
-      if (!accountId || !entry || !folderId || entry.draft) {
+      if (!entry || entry.draft) {
         return undefined;
       }
       return {
-        accountId,
-        folderId,
+        accountId: entry.latest.accountId,
+        folderId: entry.latest.folderId,
         messageId: entry.latest.id,
         messageCount: entry.messageCount,
         single: entry.messageCount <= 1 ? entry.latest : null,
@@ -409,15 +515,17 @@ export class MailStore {
   readonly revision = this.revisionState.asReadonly();
 
   private readonly pending = new PerAccount(0);
-  /** Ein Abgleich des gezeigten Kontos läuft. */
-  readonly syncing = computed(() => this.pending.shown() > 0);
+  /** Ein Abgleich eines gezeigten Kontos läuft. */
+  readonly syncing = computed(() => this.session.shownIds().some((id) => this.pending.of(id) > 0));
 
   private readonly errors = new AccountErrors();
   readonly error = this.errors.shown;
+  /** Dasselbe mit dem Konto, bei dem es scheiterte. */
+  readonly problem = this.errors.shownFrom;
 
   /** Ergebnis des letzten vollständigen Abrufs; ein Kontowechsel setzt es zurück. */
   readonly lastSync = linkedSignal<string | undefined, SyncSummary | null>({
-    source: () => this.session.account()?.id,
+    source: () => this.session.view(),
     computation: () => null,
   });
 
@@ -441,10 +549,16 @@ export class MailStore {
 
   /**
    * Ordnerliste, Posteingang und Gesendete abgleichen, dazu den gewählten
-   * Ordner, wenn er keiner von beiden ist.
+   * Ordner, wenn er keiner von beiden ist. Scheitert unter „Alle Konten“
+   * eines, geht es bei den anderen weiter.
    */
   async syncAll(): Promise<void> {
-    await this.run(async (accountId) => {
+    const ids = this.session.shownIds();
+    await Promise.all(ids.length > 0 ? ids.map((id) => this.sync(id)) : [this.sync(undefined)]);
+  }
+
+  private async sync(accountId: string | undefined): Promise<void> {
+    await this.run(accountId, async (accountId) => {
       const summary = await this.api.syncMail(accountId);
       this.problems.noteSynced(accountId);
       if (!this.session.shows(accountId)) {
@@ -452,7 +566,7 @@ export class MailStore {
       }
       this.lastSync.set(summary);
       this.folders.reload();
-      const folder = this.selectedFolder();
+      const folder = this.session.joint() ? null : this.selectedFolder();
       if (folder && folder.role !== "inbox" && folder.role !== "sentitems") {
         await this.api.syncFolder(accountId, folder.id);
       }
@@ -463,8 +577,13 @@ export class MailStore {
   /** Zeigt sofort den lokalen Stand des Ordners und gleicht ihn dann ab; beendet eine Suche. */
   async selectFolder(folderId: string): Promise<void> {
     this.clearSearch();
+    // Nach einem Kontowechsel erst dessen Folgen eintreten lassen; sonst höben sie die Wahl auf.
+    this.selectedFolderId();
     this.selectedFolderId.set(folderId);
-    await this.run(async (accountId) => {
+    if (this.session.joint()) {
+      return;
+    }
+    await this.run(this.session.account()?.id, async (accountId) => {
       if ((await this.api.syncFolder(accountId, folderId)) > 0) {
         this.reloadMail();
       }
@@ -495,10 +614,13 @@ export class MailStore {
    * ihren Ordner und ihre Zeile (in Konversationen die ihrer Konversation)
    * und liest die Liste neu, damit die gerade abgeglichene Mail darin steht.
    */
-  openMessage(folderId: string, messageId: string, conversationId: string | null): void {
+  openMessage(message: MessageReference): void {
     this.compose.close();
-    this.openFolder(folderId);
-    const key = this.threaded() ? (conversationId ?? `#${messageId}`) : messageId;
+    this.openFolder(message.folderId, message.accountId);
+    const key = this.session.keyOf(
+      message.accountId,
+      this.threaded() ? conversationKey(message) : message.id,
+    );
     // Erst die geänderte Quelle auswerten lassen; sonst höbe sie die Wahl gleich wieder auf.
     this.selectedKey();
     this.selectedKey.set(key);
@@ -563,9 +685,26 @@ export class MailStore {
     return this.allKeys().filter((k) => keys.has(k));
   }
 
-  /** Zeigt einen Ordner aus einer Sammelmeldung, ohne Suche und neu gelesen. */
-  openFolder(folderId: string): void {
+  /**
+   * Zeigt einen Ordner aus einer Sammelmeldung, ohne Suche und neu gelesen.
+   * Unter „Alle Konten“ bleibt es bei einem Posteingang dabei; jeden anderen
+   * Ordner zeigt nur sein Konto.
+   */
+  openFolder(folderId: string, accountId = this.session.requireAccountId()): void {
     this.clearSearch();
+    if (this.session.joint() && this.session.shows(accountId)) {
+      const inbox = this.foldersOf(accountId).find((f) => f.role === "inbox");
+      if (inbox?.id === folderId) {
+        this.selectedFolderId.set(JOINT_INBOX);
+        this.refresh();
+        return;
+      }
+    }
+    if (this.session.joint() || !this.session.shows(accountId)) {
+      this.session.show(accountId);
+      // Erst den Wechsel auswerten lassen; sonst höbe er die Wahl gleich wieder auf.
+      this.selectedFolderId();
+    }
     this.selectedFolderId.set(folderId);
     this.refresh();
   }
@@ -578,9 +717,9 @@ export class MailStore {
       this.searchQuery.set("");
       return;
     }
-    const accountId = this.session.account()?.id;
+    const view = this.session.view();
     this.searchTimer = setTimeout(() => {
-      if (accountId === this.session.account()?.id) {
+      if (view === this.session.view()) {
         this.searchQuery.set(text.trim());
       }
     }, SEARCH_DELAY_MS);
@@ -593,13 +732,13 @@ export class MailStore {
     this.searchQuery.set(text.trim());
   }
 
-  /** Zeigt die Suche nach `text` mit dem Treffer `messageId` offen. */
-  showHit(text: string, messageId: string): void {
+  /** Zeigt die Suche nach `text` mit einem ihrer Treffer offen. */
+  showHit(text: string, { accountId, id }: OwnedId): void {
     this.compose.close();
     this.searchNow(text);
     // Wie in `openMessage`: erst die geänderte Quelle auswerten lassen.
     this.selectedKey();
-    this.selectedKey.set(messageId);
+    this.selectedKey.set(this.session.keyOf(accountId, id));
   }
 
   /** Fragt den Anbieter noch einmal; bis dahin bleiben die Treffer stehen. */
@@ -668,13 +807,14 @@ export class MailStore {
    * bis zur nächsten Suche ihren alten Stand zeigten. Verschobene und
    * gelöschte Mails verschwinden aus den Treffern.
    */
-  patchSearchResults(messageId: string, action: MailAction): void {
+  patchSearchResults({ accountId, id }: OwnedId, action: MailAction): void {
     if (!this.serverResults.hasValue()) {
       return;
     }
-    this.serverResults.value.update((results) =>
-      results.flatMap((m) => {
-        if (m.id !== messageId) {
+    this.serverResults.value.update((results) => ({
+      ...results!,
+      messages: results!.messages.flatMap((m) => {
+        if (m.id !== id || m.accountId !== accountId) {
           return [m];
         }
         switch (action.action) {
@@ -688,7 +828,34 @@ export class MailStore {
             return [];
         }
       }),
+    }));
+  }
+
+  /** Unter „Alle Konten“ gehört zum Schlüssel einer Zeile auch ihr Konto. */
+  private inJointList(entry: MailListEntry): MailListEntry {
+    return { ...entry, key: this.session.keyOf(entry.latest.accountId, entry.key) };
+  }
+
+  /**
+   * Sucht beim Anbieter jedes Kontos. Klappt es bei einem nicht, stehen dort
+   * die lokalen Treffer; klappt es bei keinem, scheitert die Suche.
+   */
+  private async searchServer(ids: readonly string[], query: string): Promise<ServerResults> {
+    const failures: { accountId: string; error: CommandError }[] = [];
+    const lists = await Promise.all(
+      ids.map(async (accountId) => {
+        try {
+          return await this.api.searchMessages(accountId, query, true);
+        } catch (error) {
+          failures.push({ accountId, error: toCommandError(error) });
+          if (failures.length === ids.length) {
+            throw error;
+          }
+          return this.api.searchMessages(accountId, query, false);
+        }
+      }),
     );
+    return { messages: newestFirst(lists), failed: failures[0] ?? null };
   }
 
   /** Liste und Verlauf neu lesen; beide behalten bis dahin ihren Stand. */
@@ -705,12 +872,46 @@ export class MailStore {
     this.errors.setShown();
   }
 
-  private async run(action: (accountId: string) => Promise<void>): Promise<void> {
-    const shown = this.session.account()?.id;
-    this.pending.update(shown, (n) => n + 1);
-    await this.errors.attempt(action);
-    this.pending.update(shown, (n) => n - 1);
+  private async run(
+    accountId: string | undefined,
+    action: (accountId: string) => Promise<void>,
+  ): Promise<void> {
+    this.pending.update(accountId, (n) => n + 1);
+    await this.errors.attempt(action, accountId);
+    this.pending.update(accountId, (n) => n - 1);
   }
+}
+
+const NO_FOLDERS: OwnedFolder[] = [];
+
+/** Genug, um die Zeile einer Mail zu finden. */
+export type MessageReference = Pick<
+  MessageSummary,
+  "accountId" | "folderId" | "id" | "conversationId"
+>;
+
+/** Was über fertigen Suchtreffern steht. */
+export function describeSearch(
+  { serverError, failedIn }: { serverError: CommandError | null; failedIn: string | null },
+  count: number,
+): string {
+  if (!serverError) {
+    return `${count} Treffer in allen Ordnern`;
+  }
+  return failedIn
+    ? `${count} Treffer; ${failedIn} nur lokal durchsucht: ${describeError(serverError)}`
+    : `Nur lokal gesucht: ${describeError(serverError)}`;
+}
+
+/** Führt Treffer mehrerer Konten zusammen, jedes schon nach Zeit sortiert und begrenzt. */
+function newestFirst(lists: readonly MessageSummary[][]): MessageSummary[] {
+  if (lists.length === 1) {
+    return lists[0];
+  }
+  return lists
+    .flat()
+    .sort((a, b) => (b.receivedAt ?? "").localeCompare(a.receivedAt ?? ""))
+    .slice(0, SEARCH_LIMIT);
 }
 
 /** Fehler einer `resource` als `CommandError`; `resource` verpackt Ablehnungen in `cause`. */

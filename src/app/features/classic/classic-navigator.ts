@@ -1,6 +1,7 @@
 import { DOCUMENT, Service, afterRenderEffect, inject, signal, untracked } from "@angular/core";
 
 import { focusLost } from "../../shared/focus-rescue";
+import { SessionStore } from "../account/session-store";
 import { ContactsStore } from "../contacts/contacts-store";
 import type { FinderTargets } from "../finder/finder-targets";
 import { ComposeStore } from "../mail/compose-store";
@@ -20,6 +21,7 @@ export type Arrival = "list" | "detail";
 export class ClassicNavigator implements FinderTargets {
   private readonly workspace = inject(WorkspaceStore);
   private readonly router = inject(NotificationRouter);
+  private readonly session = inject(SessionStore);
   private readonly mail = inject(MailStore);
   private readonly compose = inject(ComposeStore);
   private readonly contacts = inject(ContactsStore);
@@ -61,8 +63,10 @@ export class ClassicNavigator implements FinderTargets {
     this.arrivalState.set(null);
   }
 
-  openFolder(folderId: string): void {
+  /** Ordner zeigt nur ihr eigenes Konto, auch wenn gerade alle zu sehen sind. */
+  openFolder(folderId: string, accountId: string): void {
     this.arrive("list");
+    this.session.showOnly(accountId);
     void this.mail.selectFolder(folderId);
     this.workspace.select("mail");
   }
@@ -76,9 +80,8 @@ export class ClassicNavigator implements FinderTargets {
   /** Öffnet eine Mail in ihrem Ordner, einen Entwurf im Formular. */
   openMail(message: MessageSummary, query: string): void {
     this.arrive("detail");
-    const folders = this.mail.folders.hasValue() ? this.mail.folders.value() : [];
-    if (folders.find((f) => f.id === message.folderId)?.role === "drafts") {
-      this.mail.openFolder(message.folderId);
+    if (this.mail.roleOf(message) === "drafts") {
+      this.mail.openFolder(message.folderId, message.accountId);
       this.workspace.select("mail");
       void this.compose.adoptDraft(message.id);
       return;

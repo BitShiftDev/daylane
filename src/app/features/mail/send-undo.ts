@@ -1,5 +1,6 @@
 import { Service, computed, inject, linkedSignal, signal } from "@angular/core";
 
+import type { OwnedId } from "../account/owned";
 import { SessionStore } from "../account/session-store";
 import { planLabel } from "../lane/plan-format";
 import { ComposeStore } from "./compose-store";
@@ -38,8 +39,10 @@ export class SendUndo {
 
   /** Mails im Postausgang ohne die, zu der gerade die Meldung dasteht. */
   readonly otherOutbox = computed(() => {
-    const id = this.step()?.id;
-    return this.outbox.list().filter((item) => item.id !== id);
+    const step = this.step();
+    return this.outbox
+      .list()
+      .filter((item) => item.id !== step?.id || item.accountId !== step.accountId);
   });
 
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -94,9 +97,9 @@ export class SendUndo {
     }
   }
 
-  /** Öffnet eine wartende Mail des gezeigten Kontos wieder im Formular; sie wird dann nicht gesendet. */
-  async recall(id: string): Promise<void> {
-    await this.reopen(this.session.requireAccountId(), id);
+  /** Öffnet eine wartende Mail wieder im Formular; sie wird dann nicht gesendet. */
+  async recall({ accountId, id }: OwnedId): Promise<void> {
+    await this.reopen(accountId, id);
   }
 
   private async reopen(accountId: string, id: string): Promise<void> {

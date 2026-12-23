@@ -2,6 +2,7 @@ import { Component, inject } from "@angular/core";
 
 import { CommandError, describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import type { AccountError } from "../account/per-account";
 import { SessionStore } from "../account/session-store";
 import { AutoReplyNote } from "../auto-reply/auto-reply-note";
 import { ComposeStore } from "./compose-store";
@@ -14,13 +15,14 @@ import { MailStore } from "./mail-store";
   selector: "app-mail-notices",
   imports: [AutoReplyNote, Icon, RuleSuggestionNote],
   template: `
-    @if (store.error(); as error) {
+    @if (store.problem(); as problem) {
+      @let error = problem.error;
       <div class="notice error" role="alert">
-        <p>{{ describeError(error) }}</p>
+        <p>{{ describeProblem(problem) }}</p>
         @if (error.kind === "reauthRequired") {
-          <button type="button" (click)="session.renew()">Erneut anmelden</button>
+          <button type="button" (click)="session.renew(problem.accountId)">Erneut anmelden</button>
         } @else if (error.kind === "consentRequired") {
-          <button type="button" [disabled]="session.busy() !== 'idle'" (click)="allow()">
+          <button type="button" [disabled]="session.busy() !== 'idle'" (click)="allow(problem.accountId)">
             Zustimmen
           </button>
         } @else if (error.kind === "noAccess") {
@@ -84,9 +86,15 @@ export class MailNotices {
   protected readonly compose = inject(ComposeStore);
   protected readonly describeError = describeError;
 
+  /** Unter „Alle Konten“ steht dabei, welches es betrifft. */
+  protected describeProblem({ accountId, error }: AccountError): string {
+    const name = accountId && this.session.shownName(accountId);
+    return name ? `${name}: ${describeError(error)}` : describeError(error);
+  }
+
   /** Danach gleich abgleichen, statt auf den nächsten Abruf zu warten. */
-  protected async allow(): Promise<void> {
-    if (await this.session.allowSharing(this.session.requireAccountId())) {
+  protected async allow(accountId = this.session.requireAccountId()): Promise<void> {
+    if (await this.session.allowSharing(accountId)) {
       await this.store.syncAll();
     }
   }

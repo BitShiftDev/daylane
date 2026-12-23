@@ -125,8 +125,8 @@ import { WorkspaceStore } from "./workspace-store";
       <div class="area"><ng-container [ngTemplateOutlet]="content" /></div>
     }
     <ng-template #content>
-      <!-- Für jedes Konto entsteht die Ansicht neu, damit nichts vom vorigen stehen bleibt. -->
-      @for (id of shownAccount(); track id) {
+      <!-- Für jedes Konto und für alle zusammen entsteht die Ansicht neu, damit nichts vom vorigen stehen bleibt. -->
+      @for (id of shownView(); track id) {
         @switch (area()) {
           @case ("mail") {
             @if (lane()) {
@@ -221,9 +221,9 @@ export class Workspace {
   private readonly sideToggle = viewChild<ElementRef<HTMLElement>>("sideToggle");
   protected readonly areas = AREAS;
   protected readonly area = this.workspace.area;
-  protected readonly shownAccount = computed(() => {
-    const id = this.session.account()?.id;
-    return id === undefined ? [] : [id];
+  protected readonly shownView = computed(() => {
+    const view = this.session.view();
+    return view === undefined ? [] : [view];
   });
   protected readonly lane = computed(() => this.settings.settings().general.layout === "lane");
   protected readonly helpTitle = withShortcut("Tastenkürzel", "help");

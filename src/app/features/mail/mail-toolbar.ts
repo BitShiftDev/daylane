@@ -17,9 +17,10 @@ import { StepFocus } from "../../shared/step-focus";
 import { ShortcutId, ariaShortcuts, shortcutLabel, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { RuleStarter } from "../rules/rule-starter";
 import { moveTargets } from "./folder-tree";
-import { ComposeKind, FolderSummary, MailAction } from "./mail-api";
+import { byPlace } from "./mail-actions-store";
+import { ComposeKind, MailAction } from "./mail-api";
 import type { PrintMode } from "./mail-printer";
-import { MailListEntry } from "./mail-store";
+import { MailListEntry, OwnedFolder } from "./mail-store";
 
 /** `title` und `aria-keyshortcuts` eines Knopfs, der auch ein Kürzel hat. */
 function hint(label: string, id: ShortcutId) {
@@ -66,7 +67,8 @@ export class MailToolbar {
 
   /** Gewählte Zeilen der Mailliste, mindestens eine. */
   readonly entries = input.required<MailListEntry[]>();
-  readonly folders = input<FolderSummary[]>([]);
+  /** Ordner der Konten, in denen die Zeilen liegen. */
+  readonly folders = input<OwnedFolder[]>([]);
   /** Es gibt eine Mail, auf die man antworten kann. */
   readonly replyable = input(false);
   readonly acted = output<MailAction>();
@@ -89,31 +91,41 @@ export class MailToolbar {
     return count > 1 ? `Aktionen zu ${count} gewählten Einträgen` : "Aktionen zur gewählten Mail";
   });
 
-  /** Ordner der Zeilen; Suchtreffer können in verschiedenen liegen. */
-  private readonly folderIds = computed(() => new Set(this.entries().map((e) => e.latest.folderId)));
+  /** Je Ordner eine Zeile; Suchtreffer können in verschiedenen Ordnern und Konten liegen. */
+  private readonly places = computed(() => byPlace(this.entries()));
 
-  private readonly roles = computed(() => {
-    const roles = new Map(this.folders().map((f) => [f.id, f.role]));
-    return [...this.folderIds()].map((id) => roles.get(id) ?? null);
-  });
+  private readonly roles = computed(() =>
+    this.places().map(
+      ({ accountId, folderId }) =>
+        this.folders().find((f) => f.id === folderId && f.accountId === accountId)?.role ?? null,
+    ),
+  );
 
   /** Mindestens eine Zeile liegt in „Gelöschte Elemente“: Löschen ist dann endgültig. */
   protected readonly inTrash = computed(() => this.roles().includes("deleteditems"));
 
-  /** Archivordner, sofern es einen gibt und nicht alle Zeilen schon darin stehen. */
-  protected readonly archive = computed(() => {
-    const archive = this.folders().find((f) => f.role === "archive");
-    const ids = this.folderIds();
-    return archive && !(ids.size === 1 && ids.has(archive.id)) ? archive : null;
-  });
+  /** Jedes Konto der Zeilen hat ein Archiv, und nicht alle stehen schon darin. */
+  protected readonly archive = computed(
+    () =>
+      this.places().every(({ accountId }) =>
+        this.folders().some((f) => f.role === "archive" && f.accountId === accountId),
+      ) && this.roles().some((role) => role !== "archive"),
+  );
 
   protected readonly unread = computed(() => this.entries().some((e) => e.unreadCount > 0));
   protected readonly flagged = computed(() => this.entries().every((e) => e.isFlagged));
 
+  /** Verschieben geht nur innerhalb eines Kontos. */
+  private readonly movable = computed(
+    () => new Set(this.places().map((p) => p.accountId)).size === 1,
+  );
+
   /** Zielordner als Baum, eingerückt nach Tiefe; ohne den Ordner, in dem alle Zeilen stehen. */
   protected readonly targets = computed(() => {
-    const ids = this.folderIds();
-    return moveTargets(this.folders(), ids.size === 1 ? [...ids][0] : null);
+    const places = this.places();
+    return this.movable()
+      ? moveTargets(this.folders(), places.length === 1 ? places[0].folderId : null)
+      : [];
   });
 
   protected readonly confirmText = computed(() =>
@@ -133,7 +145,11 @@ export class MailToolbar {
           { id: "forward", label: "Weiterleiten", icon: "forward", key: "mailForward" },
         ] as const)
       : []),
-    { id: "move", label: "Verschieben …", icon: "folder-move", key: "mailMove" },
+    ...(this.movable()
+      ? ([
+          { id: "move", label: "Verschieben …", icon: "folder-move", key: "mailMove" },
+        ] as const)
+      : []),
     this.unread()
       ? { id: "read", label: "Als gelesen markieren", icon: "mail-open", key: "mailRead" }
       : { id: "read", label: "Als ungelesen markieren", icon: "mail", key: "mailUnread" },
@@ -195,7 +211,10 @@ export class MailToolbar {
   }
 
   /** Öffnet das Menü mit den Zielordnern. */
-  openMove(): void {
+  openMove(): boolean {
+    if (!this.movable()) {
+      return false;
+    }
     this.choosingFolder.set(true);
     // Erst müssen die Ordner im Menü stehen; es fokussiert beim Öffnen den ersten.
     afterNextRender(
@@ -205,6 +224,7 @@ export class MailToolbar {
       },
       { injector: this.injector },
     );
+    return true;
   }
 
   /**

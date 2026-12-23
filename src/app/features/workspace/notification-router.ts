@@ -2,6 +2,7 @@ import { Injector, Service, effect, inject, untracked } from "@angular/core";
 
 import { onAnyAccountEvent } from "../account/account-events";
 import { SessionStore } from "../account/session-store";
+import type { EventSummary } from "../calendar/calendar-api";
 import { CalendarStore } from "../calendar/calendar-store";
 import { MailActionsStore } from "../mail/mail-actions-store";
 import type { MessageSummary } from "../mail/mail-api";
@@ -11,7 +12,7 @@ import { WorkspaceStore } from "./workspace-store";
 /** Ein Klick auf eine Meldung; Spiegel von `NOTIFICATION_OPENED_EVENT` in `commands/notifications.rs`. */
 export const NOTIFICATION_OPENED_EVENT = "notification-opened";
 
-/** Wohin eine Meldung führt; Spiegel von `notify::Target`. */
+/** Wohin eine Meldung in ihrem Konto führt; Spiegel von `notify::Target`. */
 export type NotificationTarget =
   | { kind: "message"; folderId: string; messageId: string; conversationId: string | null }
   | { kind: "folder"; folderId: string }
@@ -19,50 +20,62 @@ export type NotificationTarget =
 
 /**
  * Führt nach einem Klick auf eine Meldung zu ihrem Konto und dort zur Mail,
- * zum Ordner oder zum Termin. Das Fenster holt der Rust-Kern schon nach vorn.
+ * zum Ordner oder zum Termin; ist es unter „Alle Konten“ schon zu sehen, bleibt
+ * es dabei. Das Fenster holt der Rust-Kern schon nach vorn.
  */
 @Service()
 export class NotificationRouter {
   private readonly workspace = inject(WorkspaceStore);
+  private readonly session = inject(SessionStore);
   private readonly mail = inject(MailStore);
   private readonly actions = inject(MailActionsStore);
   /** Den Kalender erst bei Bedarf, damit der Start ihn nicht mitlädt. */
   private readonly injector = inject(Injector);
 
   constructor() {
-    const session = inject(SessionStore);
     onAnyAccountEvent<NotificationTarget>(NOTIFICATION_OPENED_EVENT, (target, accountId) => {
-      if (session.knows(accountId)) {
-        session.show(accountId);
-        this.open(target);
+      if (this.session.knows(accountId)) {
+        this.session.reveal(accountId);
+        this.open(target, accountId);
       }
     });
   }
 
-  open(target: NotificationTarget): void {
+  open(target: NotificationTarget, accountId: string): void {
     switch (target.kind) {
       case "message":
         this.workspace.select("mail");
-        this.mail.openMessage(target.folderId, target.messageId, target.conversationId);
+        this.mail.openMessage({ ...target, accountId, id: target.messageId });
         this.openWhenListed();
         break;
       case "folder":
         this.workspace.select("mail");
-        this.mail.openFolder(target.folderId);
+        this.mail.openFolder(target.folderId, accountId);
         break;
       case "event":
-        this.injector.get(CalendarStore).openEvent(target.eventId, target.start, target.allDay);
+        this.injector.get(CalendarStore).openEvent(
+          this.session.keyOf(accountId, target.eventId),
+          target.start,
+          target.allDay,
+        );
         this.workspace.select("calendar");
         break;
     }
+  }
+
+  /** Zeigt einen Termin aus `CalendarStore` im Kalender. */
+  showEvent({ id, start, isAllDay }: EventSummary): void {
+    this.injector.get(CalendarStore).openEvent(id, start, isAllDay);
+    this.workspace.select("calendar");
   }
 
   /**
    * Öffnet eine Mail in ihrem Ordner. Die Liste lädt nur die neuesten Mails;
    * steht sie nicht darin, öffnet sie sich als Treffer der Suche nach `query`.
    */
-  openMessage({ folderId, id, conversationId }: MessageSummary, query: string): void {
-    this.open({ kind: "message", folderId, messageId: id, conversationId });
+  openMessage(message: MessageSummary, query: string): void {
+    const { accountId, folderId, id, conversationId } = message;
+    this.open({ kind: "message", folderId, messageId: id, conversationId }, accountId);
     const key = this.mail.selectedKey();
     const watcher = effect(
       () => {
@@ -70,7 +83,7 @@ export class NotificationRouter {
           watcher.destroy();
         } else if (this.mail.entries.hasValue() && !this.mail.entries.isLoading()) {
           untracked(() => {
-            this.mail.showHit(query, id);
+            this.mail.showHit(query, message);
             this.openWhenListed();
           });
           watcher.destroy();

@@ -28,6 +28,8 @@ export interface FolderOrigin {
 }
 
 export interface MessageSummary {
+  /** Konto oder geteiltes Postfach, in dem die Mail liegt; `id` gilt nur darin. */
+  accountId: string;
   id: string;
   folderId: string;
   conversationId: string | null;
@@ -327,6 +329,16 @@ export class MailApi {
     limit: number,
   ): Promise<ConversationSummary[]> {
     return invoke("folder_conversations", { accountId, folderId, limit });
+  }
+
+  /** Neueste Mails aus den Posteingängen aller Konten unter „Alle Konten“. */
+  jointMessages(limit: number): Promise<MessageSummary[]> {
+    return invoke("joint_messages", { limit });
+  }
+
+  /** Dasselbe nach Konversationen; jede gehört zu genau einem Konto. */
+  jointConversations(limit: number): Promise<ConversationSummary[]> {
+    return invoke("joint_conversations", { limit });
   }
 
   /** Alle Mails der Konversation einer Mail, älteste zuerst, aus Sicht des Ordners. */

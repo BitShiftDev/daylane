@@ -281,10 +281,10 @@ export class LaneCalendar {
   }
 
   /** Öffnet eine eingeplante Mail im Bereich Mail. */
-  protected openMail(messageId: string): void {
-    const plan = this.plans.active().get(messageId);
+  protected openMail(key: string): void {
+    const plan = this.plans.active().get(key);
     if (plan) {
-      this.router.open({ kind: "message", ...plan });
+      this.router.open({ kind: "message", ...plan }, plan.accountId);
     }
   }
 

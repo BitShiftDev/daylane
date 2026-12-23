@@ -12,6 +12,10 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
   abmelden. Oben im Fenster schaltet man um; Mail, Kalender, Kontakte und Regeln
   zeigen das gewählte Konto. Abgerufen, gesendet und erinnert wird für alle, und
   Benachrichtigungen nennen das Konto. Was schon da ist, bleibt beim ersten
+- „Alle Konten“ im Umschalter: ein gemeinsamer Posteingang, alle Kalender in
+  einer Zeitspur, Suche und Personen über alles, mit einer Marke je Konto. Freie
+  Lücken und Teilnehmerzeiten rechnen immer die Termine aller eigenen Konten ein.
+  Geteilte Postfächer kommen dazu, wenn man es bei ihnen einschaltet
 - Neue Mails: Mit mehreren Konten steht der Absender dabei und lässt sich
   wechseln. Antworten kommen immer von dem Konto, in dem die Mail liegt
 - Geteilte Postfächer: In den Einstellungen unter „Konten“ über die Adresse

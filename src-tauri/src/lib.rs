@@ -87,6 +87,8 @@ pub fn run() {
             commands::save_mail_pdf,
             commands::folder_messages,
             commands::folder_conversations,
+            commands::joint_messages,
+            commands::joint_conversations,
             commands::conversation_messages,
             commands::message_detail,
             commands::open_link,

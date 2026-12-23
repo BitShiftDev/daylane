@@ -6,6 +6,8 @@ export interface FinderItem {
   icon: IconName;
   title: string;
   detail?: string;
+  /** Konto, aus dem der Treffer stammt; unter „Alle Konten“ steht es dabei. */
+  accountId?: string;
   /** Weitere Wörter, unter denen der Eintrag zu finden ist. */
   also?: string;
   /** Führt nirgendwohin; der Fokus gehört danach wieder dorthin, wo er war. */

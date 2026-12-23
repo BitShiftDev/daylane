@@ -921,14 +921,17 @@ async fn draft_moves_to_another_sender_with_its_files() {
 async fn background_starts_soon_for_accounts_the_window_does_not_show() {
     let pair = Pair::new("erster-abruf", no_graph).await;
     let accounts = pair.state.accounts.all();
-    let shown = |last| accounts::shown_at_start(&accounts, last);
-    assert_eq!(shown(None), Some(pair.a.as_str()));
-    assert_eq!(shown(Some(&pair.b)), Some(pair.b.as_str()));
+    let shown = |last| accounts::shown_at_start(&accounts, None, last);
+    assert_eq!(shown(None), [&pair.a]);
+    assert_eq!(shown(Some(&pair.b)), [&pair.b]);
     assert_eq!(
         shown(Some("abgemeldet")),
-        Some(pair.a.as_str()),
+        [&pair.a],
         "wie die Oberfläche: sonst das erste"
     );
+    let together = |joint| accounts::shown_at_start(&accounts, Some(joint), Some(&pair.b));
+    assert_eq!(together(&accounts), [&pair.a, &pair.b]);
+    assert_eq!(together(&accounts[..1]), [&pair.b], "zu wenige für alle");
     assert_eq!(FirstSync::ByInterface.wait(), None);
     assert!(FirstSync::Soon.wait().unwrap() < Duration::from_secs(60));
 

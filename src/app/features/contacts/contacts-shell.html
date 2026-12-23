@@ -38,6 +38,7 @@
             >
               <dl-icon name="folder" [size]="18" />
               <span class="name">{{ folderName(folder) }}</span>
+              <app-account-tag [accountId]="folder.accountId" />
               <span class="count">{{ folder.contactCount }}</span>
             </button>
           </li>

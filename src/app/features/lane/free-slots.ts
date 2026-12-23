@@ -1,9 +1,9 @@
 import { Service, computed, inject } from "@angular/core";
 
 import { Clock } from "../../shared/clock";
-import type { EventSummary } from "../calendar/calendar-api";
 import { eventTitle } from "../calendar/calendar-format";
 import { CalendarStore, VisibleEvent } from "../calendar/calendar-store";
+import { takesTime } from "../calendar/own-busy";
 import { SettingsStore } from "../settings/settings-store";
 import {
   LaneSlip,
@@ -114,7 +114,7 @@ function freeOn(day: SlotDay, from: number, isToday: boolean, minMinutes: number
 
 /** Belegte Zeiten nach Beginn; `null`, wenn der ganze Tag belegt ist. */
 function busyOn({ date, events, slips }: SlotDay): Busy[] | null {
-  const day = layoutDay(date, events.filter(({ event }) => blocks(event)));
+  const day = layoutDay(date, events.filter(({ event }) => takesTime(event)));
   if (day.allDay.length > 0) {
     return null;
   }
@@ -122,7 +122,10 @@ function busyOn({ date, events, slips }: SlotDay): Busy[] | null {
     ...day.timed.map((e) => ({
       start: e.start,
       end: e.end,
-      after: `nach „${eventTitle(e.event)}“`,
+      // Was gerade nicht zu sehen ist, steht auch hier nicht mit seinem Titel.
+      after: e.elsewhere
+        ? `nach einem Termin in ${e.elsewhere}`
+        : `nach „${eventTitle(e.event)}“`,
     })),
     ...slips.map((s) => ({
       start: s.minute,
@@ -130,15 +133,6 @@ function busyOn({ date, events, slips }: SlotDay): Busy[] | null {
       after: `nach der Mail von ${s.from}`,
     })),
   ].sort((a, b) => a.start - b.start);
-}
-
-function blocks(event: EventSummary): boolean {
-  return (
-    !event.isCancelled &&
-    event.responseStatus !== "declined" &&
-    event.showAs !== "free" &&
-    event.showAs !== "workingElsewhere"
-  );
 }
 
 function roundUp(minute: number): number {
@@ -161,7 +155,7 @@ export function offerText(slots: readonly FreeSlot[]): string | null {
 }
 
 /**
- * Lücken aus den eingeblendeten Kalendern, für „Wann kümmerst du dich
+ * Lücken aus den eingeblendeten Kalendern aller eigenen Konten, für „Wann kümmerst du dich
  * darum?“ und „Freie Zeiten einfügen“. Die Termine lädt `LaneToday`.
  */
 @Service()
@@ -180,12 +174,17 @@ export class FreeSlots {
       range.start <= today &&
       range.end >= shiftDays(today, SLOT_DAYS) &&
       this.calendar.events.hasValue() &&
-      this.calendar.calendars.hasValue()
+      this.calendar.calendars.hasValue() &&
+      (this.calendar.unseen.status() === "idle" || this.calendar.unseen.hasValue())
     );
   });
   /** Der Kalender ließ sich nicht lesen. */
   readonly failed = computed(
-    () => !!(this.calendar.events.error() ?? this.calendar.calendars.error()),
+    () => !!(
+        this.calendar.events.error() ??
+        this.calendar.calendars.error() ??
+        this.calendar.unseen.error()
+      ),
   );
 
   /** Vorschläge für eine Mail; ihr eigener Platz zählt nicht als belegt. */
@@ -222,7 +221,7 @@ export class FreeSlots {
     }
     const now = this.clock.now();
     const today = startOfDay(now);
-    const events = this.calendar.visibleEvents();
+    const events = this.calendar.occupying();
     const days = Array.from({ length: SLOT_DAYS }, (_, i) => {
       const date = shiftDays(today, i);
       const slips = this.plans.onDay(dayKey(date)).filter((s) => s.id !== ignoredId);

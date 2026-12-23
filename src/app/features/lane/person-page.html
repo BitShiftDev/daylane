@@ -106,6 +106,7 @@
       @if (row.count) {
         <span class="count" [title]="row.count + ' Mails'">{{ row.count }}</span>
       }
+      <app-account-tag [accountId]="row.accountId" />
     </span>
     <time [title]="row.whenFull">{{ row.when }}</time>
     @if (row.detail) {

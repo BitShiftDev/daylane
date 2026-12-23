@@ -17,7 +17,7 @@ export interface FinderTargets {
   readonly everyone: FinderTarget;
   readonly otherLayout: FinderTarget;
 
-  openFolder(folderId: string): void;
+  openFolder(folderId: string, accountId: string): void;
   /** Zeigt alle Mails, die zu `text` passen. */
   openHits(text: string): void;
   /** Öffnet eine Mail; `query` wie bei `NotificationRouter.openMessage`. */

@@ -102,6 +102,8 @@ export class DemoAccountBackend {
     private readonly offline: boolean,
     private readonly settings: () => Settings["mail"],
   ) {
+    const { id: accountId } = data.account;
+    data.messages.forEach((m, i) => (data.messages[i] = { ...m, accountId }));
     this.messages = data.messages;
     this.folderChanges = new DemoFolders(data.folders, data.messages);
     this.calendar = new DemoCalendarBackend(data, offline);
@@ -393,6 +395,15 @@ export class DemoAccountBackend {
   /** Ordner ändern sich nur mit Verbindung. */
   private changeFolders<T>(change: () => T): T | Promise<never> {
     return this.offline ? this.online(null as never) : change();
+  }
+
+  /** Neueste Mails des Posteingangs, für „Alle Konten“. */
+  inboxMessages(): MessageSummary[] {
+    return this.inFolder(this.folderId("inbox"));
+  }
+
+  inboxConversations(): ConversationSummary[] {
+    return this.conversations(this.folderId("inbox"));
   }
 
   private inFolder(folderId: string): MessageSummary[] {
@@ -797,6 +808,7 @@ export class DemoAccountBackend {
     };
     DEMO_INLINE_IMAGES[id] = draft.images;
     return {
+      accountId: this.data.account.id,
       id,
       folderId: this.folderId("sentitems"),
       conversationId: mail.kind === "forward" ? null : (source?.conversationId ?? null),

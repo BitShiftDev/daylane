@@ -27,6 +27,8 @@
     "allow-save-mail-pdf",
     "allow-folder-messages",
     "allow-folder-conversations",
+    "allow-joint-messages",
+    "allow-joint-conversations",
     "allow-conversation-messages",
     "allow-message-detail",
     "allow-open-link",

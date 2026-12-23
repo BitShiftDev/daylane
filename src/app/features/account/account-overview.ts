@@ -72,6 +72,11 @@ export class AccountOverview {
     return this.counts().get(accountId) ?? 0;
   }
 
+  /** Ungelesenes in allem, was „Alle Konten“ zusammen zeigt. */
+  readonly unreadTogether = computed(() =>
+    this.session.jointAccounts().reduce((sum, account) => sum + this.unread(account.id), 0),
+  );
+
   /** Das Konto lässt sich erst nach einer neuen Anmeldung wieder abgleichen. */
   expired(accountId: string): boolean {
     return this.problems.of(accountId)?.kind === "reauthRequired";

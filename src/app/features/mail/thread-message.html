@@ -126,7 +126,11 @@
   [allowRemote]="remoteAllowed()"
 />
 @if (expanded()) {
-  <app-message-attachments [messageId]="message().id" [announced]="message().hasAttachments" />
+  <app-message-attachments
+    [accountId]="message().accountId"
+    [messageId]="message().id"
+    [announced]="message().hasAttachments"
+  />
   @if (detail.hasValue()) {
     <app-mail-body
       [body]="detail.value().body"

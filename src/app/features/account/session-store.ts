@@ -3,6 +3,10 @@ import { Service, computed, inject, resource, signal } from "@angular/core";
 import { CommandError, toCommandError } from "../../shared/command-error";
 import { SettingsStore } from "../settings/settings-store";
 import { AccountApi, MailboxOptions, SignInRequest, SignedInAccount } from "./account-api";
+import { OwnedId, ownedKey } from "./owned";
+
+/** Wert von `SessionStore.view` für „Alle Konten“; Konto-IDs sehen anders aus. */
+export const JOINT_VIEW = "alle";
 
 type Busy = "idle" | "signingIn" | "allowing" | "adding" | "signingOut";
 
@@ -36,12 +40,38 @@ export class SessionStore {
   /** Mehr als ein Postfach; erst dann nennt und wechselt die Oberfläche sie. */
   readonly several = computed(() => this.accounts().length > 1);
 
-  /** Das Konto, das die Oberfläche zeigt: das zuletzt gewählte, sonst das erste. */
+  /** Was unter „Alle Konten“ steht: jedes Konto, von den geteilten Postfächern nur die eingeschalteten. */
+  readonly jointAccounts = computed(() =>
+    this.accounts().filter((a) => !a.mailbox || a.mailbox.joint),
+  );
+  /** Es gibt mindestens zwei, die „Alle Konten“ zusammen zeigen kann. */
+  readonly canJoin = computed(() => this.jointAccounts().length > 1);
+  /** Die Oberfläche zeigt „Alle Konten“. */
+  readonly joint = computed(
+    () => this.settings.settings().general.allAccounts && this.canJoin(),
+  );
+
+  /**
+   * Das Konto, das die Oberfläche zeigt: das zuletzt gewählte, sonst das
+   * erste. Unter „Alle Konten“ ist es das für alles, was zu genau einem
+   * gehört und selbst keins nennt, etwa der Absender einer neuen Mail.
+   */
   readonly account = computed<SignedInAccount | null>(() => {
-    const accounts = this.accounts();
+    const accounts = this.joint() ? this.jointAccounts() : this.accounts();
     const { lastAccount } = this.settings.settings().general;
     return accounts.find((a) => a.id === lastAccount) ?? accounts[0] ?? null;
   });
+
+  /** IDs aller Konten, die die Oberfläche zeigt: eines oder unter „Alle Konten“ mehrere. */
+  readonly shownIds = computed<readonly string[]>(
+    () => {
+      const account = this.account();
+      return this.joint() ? this.jointAccounts().map((a) => a.id) : account ? [account.id] : [];
+    },
+    { equal: (a, b) => a.join("\n") === b.join("\n") },
+  );
+  /** Woran sich ein Wechsel erkennen lässt; `undefined` ohne Konto. */
+  readonly view = computed(() => (this.joint() ? JOINT_VIEW : this.account()?.id));
 
   private readonly signInsState = signal<ReadonlyMap<string, number>>(new Map());
 
@@ -60,7 +90,26 @@ export class SessionStore {
   /** Zeigt ab jetzt dieses Konto; ein unbekanntes ändert nichts. */
   show(accountId: string): void {
     if (this.knows(accountId)) {
-      this.settings.update("general", { lastAccount: accountId });
+      this.settings.update("general", { lastAccount: accountId, allAccounts: false });
+    }
+  }
+
+  /** Wie `show`; ist das Konto schon allein zu sehen, ändert sich nichts. */
+  showOnly(accountId: string): void {
+    if (this.joint() || !this.shows(accountId)) {
+      this.show(accountId);
+    }
+  }
+
+  /** Zeigt ab jetzt alle Konten zusammen. */
+  showAll(): void {
+    this.settings.update("general", { allAccounts: true });
+  }
+
+  /** Zeigt dieses Konto, wenn es nicht schon mit anderen zusammen zu sehen ist. */
+  reveal(accountId: string): void {
+    if (!this.shows(accountId)) {
+      this.show(accountId);
     }
   }
 
@@ -74,7 +123,7 @@ export class SessionStore {
       await this.readStatus();
       // Wer ein geteiltes Postfach ansieht und dafür sein Konto neu anmeldet, bleibt dort.
       if (this.account()?.mailbox?.ownerId !== id) {
-        this.show(id);
+        this.reveal(id);
       }
     });
   }
@@ -85,11 +134,11 @@ export class SessionStore {
   }
 
   /**
-   * Meldet das gezeigte Konto erneut an, wenn seine Anmeldung abgelaufen ist;
-   * bei einem geteilten Postfach das Konto dahinter.
+   * Meldet das Konto erneut an, wenn seine Anmeldung abgelaufen ist; bei
+   * einem geteilten Postfach das Konto dahinter.
    */
-  async renew(): Promise<void> {
-    await this.signIn({ accountId: this.ownerOf(this.requireAccountId()) });
+  async renew(accountId = this.requireAccountId()): Promise<void> {
+    await this.signIn({ accountId: this.ownerOf(accountId) });
   }
 
   /**
@@ -130,13 +179,13 @@ export class SessionStore {
 
   /** Stellt ein, was Daylane in einem geteilten Postfach von selbst tut. */
   async setMailboxOptions(accountId: string, change: Partial<MailboxOptions>): Promise<void> {
-    const mailbox = this.byAge().find((a) => a.id === accountId)?.mailbox;
+    const mailbox = this.find(accountId)?.mailbox;
     if (!mailbox) {
       return;
     }
-    const { notify, markRead, rules } = { ...mailbox, ...change };
+    const { notify, markRead, rules, joint } = { ...mailbox, ...change };
     try {
-      await this.api.setMailboxOptions(accountId, { notify, markRead, rules });
+      await this.api.setMailboxOptions(accountId, { notify, markRead, rules, joint });
     } catch (error) {
       this.errorState.set(toCommandError(error));
     }
@@ -175,14 +224,37 @@ export class SessionStore {
     return account.id;
   }
 
-  /** Ob die Oberfläche dieses Konto noch zeigt; für Antworten, auf die eine Aktion gewartet hat. */
+  /** Ob die Oberfläche dieses Konto noch zeigt, auch neben anderen; für Antworten, auf die eine Aktion gewartet hat. */
   shows(accountId: string): boolean {
-    return this.account()?.id === accountId;
+    return this.shownIds().includes(accountId);
+  }
+
+  /**
+   * Schlüssel für eine Zeile in dem, was gerade zu sehen ist. Unter „Alle
+   * Konten“ genügt die ID nicht: Läuft ein Postfach über zwei Konten, haben
+   * seine Mails in beiden dieselbe.
+   */
+  keyOf(accountId: string, id: string): string {
+    return this.joint() ? ownedKey(accountId, id) : id;
+  }
+
+  /** Konto und ID hinter einem Schlüssel aus `keyOf`; eine bloße ID gehört zum gezeigten Konto. */
+  resolve(key: string): OwnedId {
+    const space = key.indexOf(" ");
+    const accountId = key.slice(0, Math.max(space, 0));
+    return this.knows(accountId)
+      ? { accountId, id: key.slice(space + 1) }
+      : { accountId: this.requireAccountId(), id: key };
   }
 
   /** Ob dieses Konto angemeldet ist, gezeigt oder nicht. */
   knows(accountId: string): boolean {
     return this.accountIds().includes(accountId);
+  }
+
+  /** Das angemeldete Konto mit dieser ID. */
+  find(accountId: string): SignedInAccount | undefined {
+    return this.byAge().find((a) => a.id === accountId);
   }
 
   /** Geteilte Postfächer dieses Kontos. */
@@ -192,7 +264,7 @@ export class SessionStore {
 
   /** ID des Kontos, über dessen Anmeldung das Postfach läuft; ein Konto läuft über seine eigene. */
   ownerOf(accountId: string): string {
-    return this.byAge().find((a) => a.id === accountId)?.mailbox?.ownerId ?? accountId;
+    return this.find(accountId)?.mailbox?.ownerId ?? accountId;
   }
 
   /**
@@ -208,6 +280,17 @@ export class SessionStore {
     return this.several()
       ? (this.accounts().find((a) => a.id === accountId)?.email ?? null)
       : null;
+  }
+
+  /** Adresse des Kontos an einer Zeile; `null`, solange nur eines zu sehen ist. */
+  shownName(accountId: string): string | null {
+    return this.joint() ? (this.find(accountId)?.email ?? null) : null;
+  }
+
+  /** Ob die Mail von ihrem eigenen Konto kommt. */
+  isOwn({ accountId, fromAddress }: { accountId: string; fromAddress: string | null }): boolean {
+    const own = this.find(accountId)?.email;
+    return own !== undefined && own.toLowerCase() === fromAddress?.toLowerCase();
   }
 
   dismissError(): void {

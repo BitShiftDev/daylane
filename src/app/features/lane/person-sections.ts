@@ -36,10 +36,11 @@ export interface PersonSections {
 
 export interface PersonContext {
   now: Date;
-  inboxId: string | null;
-  /** Ab wann Mails als angekommen gelten; `null`, solange das nicht bekannt ist. */
-  since: number | null;
-  plans: ReadonlyMap<string, MailPlan>;
+  /** Ob die Mail im Posteingang liegt. */
+  inInbox: (message: MessageSummary) => boolean;
+  /** Ob sie neu genug ist, um dort als angekommen zu gelten. */
+  isRecent: (message: MessageSummary) => boolean;
+  planOf: (message: MessageSummary) => MailPlan | undefined;
   /** Farbe je sichtbarem Kalender; Termine aus anderen fehlen. */
   colors: ReadonlyMap<string, string>;
 }
@@ -48,7 +49,7 @@ export interface PersonContext {
 export function personSections(history: PersonHistory, context: PersonContext): PersonSections {
   const conversations = new Map<string, MessageSummary[]>();
   for (const message of history.messages) {
-    const key = message.conversationId ?? `#${message.id}`;
+    const key = `${message.accountId} ${message.conversationId ?? `#${message.id}`}`;
     conversations.set(key, [...(conversations.get(key) ?? []), message]);
   }
   const open: PersonMail[] = [];
@@ -57,7 +58,7 @@ export function personSections(history: PersonHistory, context: PersonContext): 
     const mail = { kind: "mail" as const, key, count: messages.length, at: messages[0].receivedAt ?? "" };
     const waiting = openMessage(messages, context);
     if (waiting) {
-      open.push({ ...mail, message: waiting, plan: context.plans.get(waiting.id) ?? null });
+      open.push({ ...mail, message: waiting, plan: context.planOf(waiting) ?? null });
     } else {
       past.push({ ...mail, message: messages[0], plan: null });
     }
@@ -75,11 +76,8 @@ export function personSections(history: PersonHistory, context: PersonContext): 
 
 /** Die Mail einer Konversation, um die sich noch niemand gekümmert hat; eine eingeplante zuerst. */
 function openMessage(messages: MessageSummary[], context: PersonContext): MessageSummary | null {
-  const { inboxId, since, plans } = context;
-  const inbox = messages.filter((m) => m.folderId === inboxId);
-  const arrived = (m: MessageSummary) =>
-    since !== null && (!m.receivedAt || Date.parse(m.receivedAt) >= since);
-  return inbox.find((m) => plans.has(m.id)) ?? inbox.find(arrived) ?? null;
+  const inbox = messages.filter(context.inInbox);
+  return inbox.find((m) => context.planOf(m)) ?? inbox.find(context.isRecent) ?? null;
 }
 
 /** Ganztägige Termine enden mit ihrem Tag, nicht um Mitternacht in UTC. */

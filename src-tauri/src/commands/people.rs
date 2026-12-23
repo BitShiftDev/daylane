@@ -47,7 +47,10 @@ pub async fn person_history(
     )
     .await?;
     Ok(PersonHistory {
-        messages: messages.into_iter().map(MessageSummary::from).collect(),
+        messages: messages
+            .into_iter()
+            .map(|m| MessageSummary::of(account_id, m))
+            .collect(),
         events: events
             .into_iter()
             .filter_map(EventSummary::from_event)

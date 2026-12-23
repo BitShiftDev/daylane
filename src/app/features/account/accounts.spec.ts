@@ -170,11 +170,10 @@ describe("Mehrere Konten", () => {
     const undo = await TestBed.inject(MailUndo).prepare(
       mail.listEntries()!,
       { action: "archive" },
-      "inbox-id",
     );
 
     await switchAccount();
-    await undo!();
+    await undo!.run();
 
     expect(accountsOf("apply_mail_action")).toEqual([ACCOUNT.id]);
     await settle();

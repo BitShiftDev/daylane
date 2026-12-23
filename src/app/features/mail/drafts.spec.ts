@@ -347,7 +347,7 @@ describe("mergeDrafts", () => {
     const entries = mergeDrafts(
       [draftItem({ id: "d-1", remoteDraftId: "r-1", to: [] })],
       [message({ id: "r-1" }), message({ id: "r-2" })],
-      "drafts-id",
+      { accountId: ACCOUNT.id, folderId: "drafts-id" },
     );
 
     expect(entries.map((e) => e.key)).toEqual(["draft:d-1", "r-2"]);

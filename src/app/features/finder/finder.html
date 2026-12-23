@@ -44,12 +44,15 @@
             class="option"
             [value]="item.id"
             [label]="item.title"
-            [attr.aria-label]="item.detail ? item.title + ', ' + item.detail : item.title"
+            [attr.aria-label]="labelOf(item)"
           >
             <dl-icon [name]="item.icon" [size]="18" />
             <span class="title">{{ item.title }}</span>
             @if (item.detail) {
               <span class="detail">{{ item.detail }}</span>
+            }
+            @if (session.joint() && item.accountId; as accountId) {
+              <app-account-tag [accountId]="accountId" />
             }
           </div>
         }

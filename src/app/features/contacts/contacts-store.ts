@@ -5,12 +5,16 @@ import { FormDraft } from "../../shared/form-draft";
 import { UnsavedQuestion } from "../../shared/unsaved-question";
 import { onAccountEvent, onAnyAccountEvent } from "../account/account-events";
 import { OwnAccount } from "../account/own-account";
-import { AccountErrors, PerAccount } from "../account/per-account";
+import { Owned, OwnedId, loadOwned, ownedKey } from "../account/owned";
+import { AccountErrors, PerAccount, PerView } from "../account/per-account";
+import { JOINT_VIEW } from "../account/session-store";
 import { resourceError } from "../mail/mail-store";
 import { ContactEditor, ContactFormModel, ContactPrefill } from "./contact-form-model";
 import {
   ContactChange,
   ContactChangesSummary,
+  ContactDetail,
+  ContactFolderSummary,
   ContactInput,
   ContactSummary,
   ContactsApi,
@@ -27,12 +31,20 @@ export const CONTACT_CHANGES_EVENT = "contact-changes";
 export const CONTACT_SEARCH_DELAY_MS = 200;
 /** So viele Kontakte prüft die Suche nach einer Adresse höchstens genauer. */
 const CONTACT_CANDIDATES = 5;
+const BY_NAME = new Intl.Collator("de", { sensitivity: "base" });
+
+/** Ein Kontaktordner bzw. Kontakt und das Konto, dem er gehört. */
+export type OwnedContactFolder = ContactFolderSummary & Owned;
+export type OwnedContact = ContactSummary & Owned;
 
 /**
  * Kontaktordner, Liste (je Ordner oder alle, auf Wunsch gefiltert), der
  * gewählte Kontakt, das Formular und der Abgleich für den Kontaktbereich.
  * Alles kommt aus der lokalen Datenbank und geht deshalb auch offline;
  * eigene Änderungen wirken sofort und warten in der allgemeinen Outbox.
+ *
+ * Die IDs von Ordnern und Kontakten sind hier wie in `CalendarStore` Schlüssel
+ * aus `OwnAccount.keyOf`.
  */
 @Service()
 export class ContactsStore {
@@ -41,13 +53,17 @@ export class ContactsStore {
   private readonly unsaved = inject(UnsavedQuestion);
 
   readonly folders = resource({
-    params: () => this.session.account()?.id,
-    loader: ({ params: accountId }) => this.api.contactFolders(accountId),
+    params: () => this.shownIds(),
+    loader: async ({ params: ids }): Promise<OwnedContactFolder[]> =>
+      (await loadOwned(ids, (id) => this.api.contactFolders(id))).map((folder) => ({
+        ...folder,
+        id: this.session.keyOf(folder.accountId, folder.id),
+      })),
   });
 
   /** Gewählter Ordner; `null` zeigt alle Kontakte. Ein Kontowechsel setzt ihn zurück. */
   readonly selectedFolderId = linkedSignal<string | undefined, string | null>({
-    source: () => this.session.account()?.id,
+    source: () => this.session.view(),
     computation: () => null,
   });
 
@@ -71,13 +87,13 @@ export class ContactsStore {
 
   /** Ein Kontowechsel beendet die Suche. */
   private readonly searchInput = linkedSignal({
-    source: () => this.session.account()?.id,
+    source: () => this.session.view(),
     computation: () => "",
   });
   /** Eingabe im Suchfeld, sofort. */
   readonly searchText = this.searchInput.asReadonly();
   private readonly searchQuery = linkedSignal({
-    source: () => this.session.account()?.id,
+    source: () => this.session.view(),
     computation: () => "",
   });
   /** Suchbegriff nach kurzer Pause; leer, solange nicht gesucht wird. */
@@ -87,54 +103,54 @@ export class ContactsStore {
 
   readonly contacts = resource({
     params: () => {
-      const accountId = this.session.account()?.id;
-      return accountId
-        ? { accountId, folderId: this.listFolderId(), query: this.searchQuery() || null }
-        : undefined;
+      const ids = this.shownIds();
+      return ids && { ids, folderKey: this.listFolderId(), query: this.searchQuery() || null };
     },
-    loader: ({ params }) => this.api.contacts(params.accountId, params.folderId, params.query),
+    loader: ({ params: { ids, folderKey, query } }) => this.loadContacts(ids, folderKey, query),
   });
 
   /** Letzte geladene Liste; beim Tippen bleibt sie stehen, bis die neue da ist. */
   readonly list = linkedSignal<
-    { accountId: string | undefined; contacts: ContactSummary[] | null },
-    ContactSummary[] | null
+    { view: string | undefined; contacts: OwnedContact[] | null },
+    OwnedContact[] | null
   >({
     source: () => ({
-      accountId: this.session.account()?.id,
+      view: this.session.view(),
       contacts: this.contacts.hasValue() ? this.contacts.value() : null,
     }),
-    computation: ({ accountId, contacts }, previous) =>
-      contacts ?? (previous && previous.source.accountId === accountId ? previous.value : null),
+    computation: ({ view, contacts }, previous) =>
+      contacts ?? (previous && previous.source.view === view ? previous.value : null),
   });
 
   readonly listError = computed(() => resourceError(this.contacts.error()));
 
   /** Gewählter Kontakt; ein Kontowechsel hebt die Wahl auf. */
   readonly selectedId = linkedSignal<string | undefined, string | null>({
-    source: () => this.session.account()?.id,
+    source: () => this.session.view(),
     computation: () => null,
   });
 
   readonly detail = resource({
     params: () => {
-      const accountId = this.session.account()?.id;
-      const contactId = this.selectedId();
-      return accountId && contactId ? { accountId, contactId } : undefined;
+      const key = this.selectedId();
+      return key && this.session.view() ? this.session.resolve(key) : undefined;
     },
-    loader: ({ params }) => this.api.contactDetail(params.accountId, params.contactId),
+    loader: async ({ params: { accountId, id } }): Promise<ContactDetail> => {
+      const contact = await this.api.contactDetail(accountId, id);
+      return { ...contact, ...this.keysOf(accountId, contact) };
+    },
   });
 
   readonly detailError = computed(() => resourceError(this.detail.error()));
 
   /** Eigene Änderungen, die noch nicht beim Anbieter sind. */
   readonly changes = resource({
-    params: () => this.session.account()?.id,
-    loader: ({ params: accountId }) => this.api.contactChanges(accountId),
+    params: () => this.shownIds(),
+    loader: ({ params: ids }) => loadOwned(ids, (id) => this.api.contactChanges(id)),
   });
 
   /** Vom Anbieter abgelehnte Änderungen; sie warten auf „Erneut versuchen“ oder „Verwerfen“. */
-  readonly failedChanges = computed<ContactChange[]>(() =>
+  readonly failedChanges = computed<(ContactChange & Owned)[]>(() =>
     this.changes.hasValue() ? this.changes.value().filter((c) => c.status === "failed") : [],
   );
 
@@ -145,7 +161,7 @@ export class ContactsStore {
       : 0,
   );
 
-  private readonly editors = new PerAccount<ContactEditor | null>(null, this.session);
+  private readonly editors = new PerView<ContactEditor | null>(null, this.session);
   /** Offenes Formular; solange es offen ist, ersetzt es die Details. */
   readonly editor = this.editors.shown;
   /** Ungespeicherte Eingaben im offenen Formular. */
@@ -156,14 +172,17 @@ export class ContactsStore {
   readonly actionError = this.actionErrors.shown;
 
   private readonly pending = new PerAccount(0, this.session);
-  readonly syncing = computed(() => this.pending.shown() > 0);
+  /** Ein Abgleich eines gezeigten Kontos läuft. */
+  readonly syncing = computed(() => this.session.shownIds().some((id) => this.pending.of(id) > 0));
 
   private readonly errors = new AccountErrors(this.session);
   readonly error = this.errors.shown;
+  /** Der Fehler samt dem Konto, bei dem er auftrat. */
+  readonly problem = this.errors.shownFrom;
 
   /** Ergebnis des letzten Abgleichs; ein Kontowechsel setzt es zurück. */
   readonly lastSync = linkedSignal<string | undefined, ContactsSyncSummary | null>({
-    source: () => this.session.account()?.id,
+    source: () => this.session.view(),
     computation: () => null,
   });
 
@@ -179,16 +198,19 @@ export class ContactsStore {
 
   /** Kontaktordner und Kontakte sofort abgleichen. */
   async syncAll(): Promise<void> {
-    const shown = this.session.account()?.id;
-    this.pending.update(shown, (n) => n + 1);
+    await Promise.all((this.shownIds() ?? [undefined]).map((id) => this.sync(id)));
+  }
+
+  private async sync(account: string | undefined): Promise<void> {
+    this.pending.update(account, (n) => n + 1);
     await this.errors.attempt(async (accountId) => {
       const summary = await this.api.syncContacts(accountId);
       if (this.session.shows(accountId)) {
         this.lastSync.set(summary);
         this.reload();
       }
-    });
-    this.pending.update(shown, (n) => n - 1);
+    }, account);
+    this.pending.update(account, (n) => n - 1);
   }
 
   /** Zeigt die Kontakte eines Ordners, mit `null` alle. */
@@ -206,13 +228,29 @@ export class ContactsStore {
 
   /** Öffnet das Formular für einen neuen Kontakt im gewählten Ordner, auf Wunsch vorbelegt. */
   startCreate(prefill?: ContactPrefill): void {
-    const folder = this.selectedFolder();
-    const folderId = folder && !folder.isDefault ? folder.id : null;
+    const folderId = this.targetFolderId();
     this.leaveEditor(() => {
       this.selectedId.set(null);
       this.actionErrors.setShown();
       this.editors.setShown({ mode: "create", folderId, prefill });
     });
+  }
+
+  /**
+   * Ordner für einen neuen Kontakt, `null` für den Standardordner. Unter „Alle
+   * Konten“ hat jedes Konto einen; dort ist es immer ein bestimmter.
+   */
+  private targetFolderId(): string | null {
+    const folder = this.selectedFolder();
+    if (folder && (!folder.isDefault || this.session.joint())) {
+      return folder.id;
+    }
+    if (!this.session.joint() || !this.folders.hasValue()) {
+      return null;
+    }
+    const defaults = this.folders.value().filter((f) => f.isDefault);
+    const accountId = this.session.account()?.id;
+    return (defaults.find((f) => f.accountId === accountId) ?? defaults[0])?.id ?? null;
   }
 
   /** Öffnet das Formular für den gewählten Kontakt. */
@@ -229,49 +267,59 @@ export class ContactsStore {
 
   /** Schließt das Formular und führt danach `then` aus; mit Eingaben beides erst nach Rückfrage. */
   leaveEditor(then: () => void): void {
-    const accountId = this.session.account()?.id;
+    const view = this.session.view();
     this.unsaved.ask(this.formDraft.unsaved(), "Der Kontakt", () => {
-      this.editors.set(accountId, null);
+      this.editors.set(view, null);
       then();
     });
   }
 
-  /** Legt einen Kontakt an und wählt ihn aus. Wirft den Fehler des Kerns. */
+  /** Legt einen Kontakt im Konto seines Ordners an und wählt ihn aus. Wirft den Fehler des Kerns. */
   async createContact(input: ContactInput): Promise<void> {
-    const accountId = this.session.requireAccountId();
-    const id = await this.api.createContact(accountId, input);
-    this.editors.set(accountId, null);
-    if (this.session.shows(accountId)) {
-      this.selectedId.set(id);
+    const view = this.session.view();
+    const folder = input.folderId ? this.session.resolve(input.folderId) : null;
+    const accountId = folder?.accountId ?? this.session.requireAccountId();
+    const isDefault =
+      this.folders.hasValue() &&
+      this.folders.value().some((f) => f.id === input.folderId && f.isDefault);
+    const id = await this.api.createContact(accountId, {
+      ...input,
+      folderId: folder && !isDefault ? folder.id : null,
+    });
+    this.editors.set(view, null);
+    if (this.session.view() === view) {
+      this.selectedId.set(this.session.keyOf(accountId, id));
     }
     this.afterChange();
   }
 
   /** Ändert einen Kontakt. Wirft den Fehler des Kerns. */
   async updateContact(contactId: string, input: ContactInput): Promise<void> {
-    const accountId = this.session.requireAccountId();
-    await this.api.updateContact(accountId, contactId, input);
-    this.editors.set(accountId, null);
+    const view = this.session.view();
+    const { accountId, id } = this.session.resolve(contactId);
+    await this.api.updateContact(accountId, id, input);
+    this.editors.set(view, null);
     this.afterChange();
   }
 
   /** Löscht einen Kontakt; Fehler stehen in `actionError`. */
   async deleteContact(contactId: string): Promise<boolean> {
-    return this.act(async (accountId) => {
-      await this.api.deleteContact(accountId, contactId);
+    const { accountId, id } = this.session.resolve(contactId);
+    return this.act(accountId, async () => {
+      await this.api.deleteContact(accountId, id);
       if (this.selectedId() === contactId) {
         this.selectedId.set(null);
       }
     });
   }
 
-  async retryChange(id: string): Promise<void> {
-    await this.act((accountId) => this.api.retryContactChange(accountId, id));
+  async retryChange({ accountId, id }: OwnedId): Promise<void> {
+    await this.act(accountId, () => this.api.retryContactChange(accountId, id));
   }
 
   /** Verwirft eine Änderung; danach gilt wieder der Stand des Anbieters. */
-  async discardChange(id: string): Promise<void> {
-    await this.act((accountId) => this.api.discardContactChange(accountId, id));
+  async discardChange({ accountId, id }: OwnedId): Promise<void> {
+    await this.act(accountId, () => this.api.discardContactChange(accountId, id));
   }
 
   dismissActionError(): void {
@@ -286,9 +334,9 @@ export class ContactsStore {
       this.searchQuery.set("");
       return;
     }
-    const accountId = this.session.account()?.id;
+    const view = this.session.view();
     this.searchTimer = setTimeout(() => {
-      if (accountId === this.session.account()?.id) {
+      if (view === this.session.view()) {
         this.searchQuery.set(query);
       }
     }, CONTACT_SEARCH_DELAY_MS);
@@ -298,11 +346,17 @@ export class ContactsStore {
     this.search("");
   }
 
-  /** ID des Kontakts mit dieser Mailadresse; `null`, wenn es keinen gibt oder das Lesen scheitert. */
+  /** Kontakt mit dieser Mailadresse; `null`, wenn es keinen gibt oder das Lesen scheitert. */
   async findByAddress(address: string): Promise<string | null> {
+    const ids = this.session.shownIds();
+    const found = await Promise.all(ids.map((id) => this.findIn(id, address)));
+    const index = found.findIndex((id) => id !== null);
+    return index < 0 ? null : this.session.keyOf(ids[index], found[index]!);
+  }
+
+  private async findIn(accountId: string, address: string): Promise<string | null> {
     const wanted = address.toLowerCase();
     try {
-      const accountId = this.session.requireAccountId();
       const found = await this.api.contacts(accountId, null, address);
       const exact = found.find((c) => c.email?.toLowerCase() === wanted);
       if (exact) {
@@ -339,14 +393,20 @@ export class ContactsStore {
   private onChangesApplied(summary: ContactChangesSummary, accountId: string): void {
     const shown = this.session.shows(accountId);
     for (const { localId, id } of summary.created ?? []) {
-      if (shown && this.selectedId() === localId) {
-        this.selectedId.set(id);
+      if (shown && this.selectedId() === this.session.keyOf(accountId, localId)) {
+        this.selectedId.set(this.session.keyOf(accountId, id));
       }
-      const editor = this.editors.of(accountId);
-      if (editor?.mode === "edit" && editor.contact.id === localId) {
-        const renamed: ContactEditor = { mode: "edit", contact: { ...editor.contact, id } };
-        this.formDraft.move(editor, renamed);
-        this.editors.set(accountId, renamed);
+      // Ein Formular kann beim Konto offen sein und ein anderes unter „Alle Konten“.
+      for (const [view, was, now] of [
+        [accountId, localId, id],
+        [JOINT_VIEW, ownedKey(accountId, localId), ownedKey(accountId, id)],
+      ]) {
+        const editor = this.editors.of(view);
+        if (editor?.mode === "edit" && editor.contact.id === was) {
+          const renamed: ContactEditor = { mode: "edit", contact: { ...editor.contact, id: now } };
+          this.formDraft.move(editor, renamed);
+          this.editors.set(view, renamed);
+        }
       }
     }
     if (shown) {
@@ -354,8 +414,37 @@ export class ContactsStore {
     }
   }
 
-  private async act(action: (accountId: string) => Promise<void>): Promise<boolean> {
-    const done = await this.actionErrors.attempt(action);
+  private async loadContacts(
+    ids: readonly string[],
+    folderKey: string | null,
+    query: string | null,
+  ): Promise<OwnedContact[]> {
+    const folder = folderKey === null ? null : this.session.resolve(folderKey);
+    const contacts = await loadOwned(folder ? [folder.accountId] : ids, (id) =>
+      this.api.contacts(id, folder?.id ?? null, query),
+    );
+    const named = contacts.map((c) => ({ ...c, ...this.keysOf(c.accountId, c) }));
+    // Jedes Konto kommt schon sortiert an.
+    return ids.length > 1
+      ? named.sort((a, b) => BY_NAME.compare(a.name ?? "", b.name ?? ""))
+      : named;
+  }
+
+  private keysOf(accountId: string, { id, folderId }: { id: string; folderId: string }) {
+    return {
+      id: this.session.keyOf(accountId, id),
+      folderId: this.session.keyOf(accountId, folderId),
+    };
+  }
+
+  /** `undefined` ohne Konto. */
+  private shownIds(): readonly string[] | undefined {
+    const ids = this.session.shownIds();
+    return ids.length > 0 ? ids : undefined;
+  }
+
+  private async act(accountId: string, action: () => Promise<void>): Promise<boolean> {
+    const done = await this.actionErrors.attempt(action, accountId);
     this.afterChange();
     return done;
   }

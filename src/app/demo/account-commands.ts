@@ -5,6 +5,8 @@ const WITHOUT_ACCOUNT: ReadonlySet<string> = new Set([
   "auth_status",
   "sign_in",
   "cancel_sign_in",
+  "joint_messages",
+  "joint_conversations",
   "open_link",
   "open_saved_file",
   "print_mail",

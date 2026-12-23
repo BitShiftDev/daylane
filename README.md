@@ -29,7 +29,8 @@ unter GPL-3.0-or-later.
   Signatur, Senden rückgängig machen oder später senden, lokale Suche und
   Suche beim Anbieter, Archivieren, Verschieben, Kennzeichnen
 - **Mehrere Konten:** Private und Konten beliebig vieler Organisationen
-  nebeneinander, mit eigener Signatur, oben im Fenster umschaltbar
+  nebeneinander, mit eigener Signatur, oben im Fenster umschaltbar oder alle
+  zusammen in einem Posteingang, einem Kalender und einer Suche
 - **Geteilte Postfächer:** Lesen, ablegen und im Namen des Postfachs senden, im
   selben Umschalter
 - **Ordner und Druck:** Ordner anlegen, umbenennen und löschen; Mails drucken

@@ -101,6 +101,8 @@ pub struct GeneralSettings {
     pub intro_seen: bool,
     /// Zuletzt gezeigtes Konto (ID beim Anbieter); mit ihm beginnt der nächste Start.
     pub last_account: Option<String>,
+    /// Statt eines Kontos zeigt die Oberfläche alle zusammen.
+    pub all_accounts: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

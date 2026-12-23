@@ -93,7 +93,7 @@ export class RuleSuggestionNote {
 
   protected readonly text = computed(() => {
     const suggestion = this.store.suggestion();
-    const folders = this.mail.folders.hasValue() ? this.mail.folders.value() : [];
+    const folders = this.mail.folderList();
     const folder = folders.find((f) => f.id === suggestion?.folderId)?.name ?? null;
     return suggestion ? suggestionText(suggestion, folder) : "";
   });

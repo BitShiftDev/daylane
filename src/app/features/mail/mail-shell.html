@@ -12,9 +12,14 @@
   </button>
 
   <nav aria-label="Ordner">
-    @if (store.folders.hasValue()) {
+    @if (session.joint()) {
+      <app-joint-folders
+        (inboxPicked)="openFolder(store.selectedFolderId()!)"
+        (accountPicked)="session.show($event)"
+      />
+    } @else if (store.folders.hasValue()) {
       <app-folder-list
-        [folders]="store.folders.value()"
+        [folders]="store.folderList()"
         [selectedId]="store.selectedFolderId()"
         [dropTargets]="desk.dropTargets()"
         (selected)="openFolder($event)"
@@ -27,7 +32,7 @@
     <ng-container [ngTemplateOutlet]="pending" />
   }
 
-  @if (session.account(); as account) {
+  @if (!session.joint() && session.account(); as account) {
     <footer class="account">
       <span class="who">
         <span>{{ account.displayName ?? account.email }}</span>
@@ -81,10 +86,8 @@
         <span class="muted count-line" role="status">
           @if (!search.done) {
             Lokale Treffer; suche auch beim Anbieter …
-          } @else if (search.serverError) {
-            Nur lokal gesucht: {{ describeError(search.serverError) }}
           } @else {
-            {{ store.listEntries()?.length ?? 0 }} Treffer in allen Ordnern
+            {{ describeSearch(search, store.listEntries()?.length ?? 0) }}
           }
         </span>
       }
@@ -153,13 +156,13 @@
         [entries]="entries"
         [selectedKey]="store.selectedKey()"
         [checkedKeys]="store.checkedKeys()"
-        [folderNames]="store.searching() ? folderNames() : null"
+        [folderName]="store.searching() ? store.folderName : null"
         [empty]="emptyList()"
         labelledBy="folder-title"
         [openOnArrow]="!frame.narrow()"
         [sectioned]="!store.searching() && !store.inDrafts()"
-        [archiveId]="desk.archiveId()"
-        [trashId]="desk.trashId()"
+        [canArchive]="store.canArchive"
+        [canTrash]="store.canTrash"
         (selected)="openEntry($event)"
         (toggled)="actions.toggle($event)"
         (extended)="actions.extendTo($event)"
@@ -192,7 +195,7 @@
     @if (selected.length > 0) {
       <app-mail-toolbar
         [entries]="selected"
-        [folders]="store.folders.hasValue() ? store.folders.value() : []"
+        [folders]="store.foldersFor(selected)"
         (acted)="act(selected, $event)"
       />
     }
@@ -209,7 +212,7 @@
     @if (store.selectedEntry(); as entry) {
       <app-mail-toolbar
         [entries]="[entry]"
-        [folders]="store.folders.hasValue() ? store.folders.value() : []"
+        [folders]="store.threadFolders()"
         [replyable]="true"
         (acted)="act([entry], $event)"
         (replied)="composeFromThread($event)"
@@ -220,7 +223,7 @@
       [messages]="messages"
       [newestInToolbar]="true"
       [folderId]="store.threadFolderId()"
-      [folders]="store.folders.hasValue() ? store.folders.value() : []"
+      [folders]="store.threadFolders()"
       (linkOpened)="store.openLink($event)"
       (composed)="composeFor($event)"
     />

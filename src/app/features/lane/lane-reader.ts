@@ -22,7 +22,7 @@ import { LaneNavigator } from "./lane-navigator";
       <app-conversation-view
         [messages]="messages"
         [folderId]="mail.threadFolderId()"
-        [folders]="folders()"
+        [folders]="mail.threadFolders()"
         [linksPeople]="true"
         (linkOpened)="mail.openLink($event)"
         (personOpened)="navigator.openPerson($event.address, $event.name)"
@@ -62,9 +62,6 @@ export class LaneReader {
   /** Die Antwort ist unterwegs; `true` mit „erledigen“. */
   readonly sent = output<boolean>();
 
-  protected readonly folders = computed(() =>
-    this.mail.folders.hasValue() ? this.mail.folders.value() : [],
-  );
   protected readonly drafts = inlineDrafts();
 
   private readonly conversation = viewChild(ConversationView);
