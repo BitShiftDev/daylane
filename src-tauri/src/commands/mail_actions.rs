@@ -10,6 +10,7 @@ use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::auth;
 use crate::db;
 use crate::model::{MailAction, MailOp, Message, PendingChange};
+use crate::sync::SyncError;
 use crate::sync::mail_ops::{self, ActionError};
 use crate::sync::rule_habits;
 
@@ -86,6 +87,17 @@ async fn remember_filing(
         .map(|a| a.email)
         .unwrap_or_default();
     rule_habits::remember(&state.db, account_id, &own_address, messages, action).await
+}
+
+/// Ohne Verbindung lässt sich eine Änderung nicht verwerfen; sagt, dass sie noch wartet.
+pub(super) fn not_discarded(e: SyncError) -> CommandError {
+    let mut error = CommandError::from(e);
+    if error.kind == ErrorKind::Network {
+        error.message = "Die Änderung ist noch nicht verworfen. Versuch es erneut, sobald die \
+             Verbindung wieder steht."
+            .into();
+    }
+    error
 }
 
 #[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
@@ -182,11 +194,16 @@ pub async fn retry_mail_change(
 
 /// Verwirft eine Änderung an einer Mail. Die Mail wird beim Anbieter neu
 /// geholt, damit lokal wieder sein Stand gilt; offline schlägt das mit
-/// `network` fehl, verworfen ist die Änderung trotzdem.
+/// `network` fehl, und die Änderung bleibt stehen.
 #[tauri::command]
 pub async fn discard_mail_change(state: State<'_, AppState>, id: String) -> CommandResult<()> {
-    let _pending = state.pending_lock.lock().await;
-    let session = state.session().await?;
-    mail_ops::discard(&state.db, &state.graph(&session), session.account_id(), &id).await?;
+    let discard = async {
+        let _pending = state.pending_lock.lock().await;
+        let session = state.session().await?;
+        mail_ops::discard(&state.db, &state.graph(&session), session.account_id(), &id)
+            .await
+            .map_err(not_discarded)
+    };
+    state.sign_out_signal.run(discard).await?;
     Ok(())
 }

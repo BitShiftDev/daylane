@@ -78,7 +78,7 @@ export class EventForm {
     return { reminder: calendar.defaultReminder, allDayReminder: calendar.defaultAllDayReminder };
   });
 
-  protected readonly model = linkedSignal<EventFormModel>(() =>
+  private readonly initial = computed<EventFormModel>(() =>
     initialModel(
       this.editor(),
       untracked(this.defaultCalendarId),
@@ -86,6 +86,10 @@ export class EventForm {
       untracked(this.reminderDefaults),
     ),
   );
+  protected readonly model = linkedSignal<EventFormModel>(() => {
+    const editor = this.editor();
+    return untracked(() => this.store.formDraft.read(editor)) ?? this.initial();
+  });
   /** Beschreibung beim Öffnen, um Änderungen daran zu erkennen. */
   private readonly initialBody = computed(() =>
     initialModel(this.editor(), "", this.timeZone()).body,
@@ -164,6 +168,10 @@ export class EventForm {
 
   constructor() {
     afterNextRender(() => this.subjectField()?.nativeElement.focus());
+    effect(() => {
+      const [editor, model, initial] = [this.editor(), this.model(), this.initial()];
+      untracked(() => this.store.formDraft.update(editor, model, initial));
+    });
 
     // Verschiebt sich der Beginn, wandert das Ende mit; die Dauer bleibt.
     let previous: { editor: EventEditor; allDay: boolean; start: number } | null = null;

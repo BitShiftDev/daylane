@@ -66,11 +66,18 @@ ohne Berechtigung bleibt es bei den lokalen.
 
 Was man im Formular tippt, wird 1,5 Sekunden nach der letzten Eingabe lokal
 als Entwurf gespeichert, ebenso beim Schließen (×) und wenn ein anderes
-Formular oder eine Mail das Formular verdrängt. „Verwerfen“ löscht den
-Entwurf, auch beim Anbieter, aber erst, wenn „Rückgängig“ verschwindet: mit der
-nächsten Mail-Aktion, dem Öffnen einer Mail, dem Schließen der Meldung oder dem
-nächsten Start (die ID merkt sich bis dahin der `localStorage`). „Rückgängig“ (Z)
-öffnet die Mail wieder samt Anhängen und allem noch nicht Gespeicherten. Ein Entwurf ist eine Mail in der Outbox mit
+Formular oder eine Mail das Formular verdrängt. Scheitert das Speichern beim
+Schließen, bleibt das Formular mit einer Meldung offen; eine verdrängte Mail
+bietet „Wieder öffnen“ an. Beim Wechsel des Bereichs bleibt eine angefangene
+Mail offen.
+
+„Verwerfen“ löscht den Entwurf, auch beim Anbieter, aber erst, wenn
+„Rückgängig“ verschwindet: mit der nächsten Mail-Aktion, dem Öffnen einer Mail,
+dem Schließen der Meldung oder dem nächsten Start (die ID merkt sich bis dahin
+der `localStorage`). „Rückgängig“ (Z) öffnet die Mail wieder samt Anhängen und
+allem noch nicht Gespeicherten.
+
+Ein Entwurf ist eine Mail in der Outbox mit
 Status `draft`: Der Abruf im Hintergrund legt ihn beim Anbieter als Entwurf ab
 und aktualisiert ihn nach jeder Änderung (`revision` gegen
 `uploaded_revision`), verschickt ihn aber erst nach „Senden“. Halb getippte
@@ -95,8 +102,10 @@ kein Token. Ging die Antwort auf einen Upload verloren, ordnet der nächste
 Versuch den schon angekommenen Anhang über seinen Namen zu, statt ihn doppelt
 anzuhängen. Entfernte Anhänge werden beim Anbieter gelöscht.
 
-Anhänge empfangener Mails stehen über dem Text, ohne eingebettete Bilder. Die
-Liste und der Inhalt kommen beim Anbieter (offline nicht verfügbar).
+Anhänge empfangener Mails stehen über dem Text, ohne die Bilder, die der Text
+selbst zeigt. Die Liste und der Inhalt kommen beim Anbieter (offline nicht
+verfügbar). Graph meldet eine Mail, an der nur eingebettete Dateien hängen, als
+Mail ohne Anhänge; deshalb fragt jede geöffnete Mail nach der Liste.
 „Speichern“ legt die Datei im Download-Ordner ab, ohne Vorhandenes zu
 überschreiben; angehängte Mails werden `.eml`. Danach lässt sie sich im
 Dateimanager zeigen. „Öffnen“ mit dem Standardprogramm gibt es nur für
@@ -188,7 +197,7 @@ Eine ungelesene Konversation gilt beim Öffnen als gelesen.
   Lehnt Graph eine ab, steht sie links unter „Nicht ausgeführt“ mit
   „Erneut versuchen“ und „Verwerfen“; spätere Änderungen an derselben Mail
   warten. Verwerfen holt die Mail beim Anbieter neu, damit lokal wieder
-  sein Stand gilt.
+  sein Stand gilt; ohne Verbindung bleibt die Änderung stehen.
 
 ## Mail-Regeln
 
@@ -316,7 +325,9 @@ Beginn, wandert das Ende mit. Eigene Termine lassen sich bearbeiten und
 löschen; bei Serien fragt die App, ob die Änderung für diesen Termin oder
 die ganze Serie gilt. Auf Einladungen anderer antwortet man mit Zusagen,
 Mit Vorbehalt oder Absagen, mit Kommentar und wahlweise ohne Antwort an den
-Organisator.
+Organisator. Schließt sich das Formular mit ungespeicherten Eingaben (Esc,
+Abbrechen, Klick auf einen anderen Termin), fragt die App nach; ein Wechsel
+des Bereichs behält die Eingaben. Für Kontakte gilt dasselbe.
 
 - **Ziehen (klassische Oberfläche):** Eigene Termine lassen sich im Raster
   verschieben, auch zwischen „Ganztägig“ und einer Uhrzeit, und an der
@@ -450,7 +461,8 @@ nach; der Kontakt landet beim Anbieter in „Gelöschte Elemente“.
   verrät die ID des Standardordners.
 - Offline warten Änderungen (30 s bis 30 min, bei `429` laut `Retry-After`);
   lehnt Graph eine ab, steht sie über der Liste mit „Erneut versuchen“ und
-  „Verwerfen“. Verwerfen holt den Kontakt beim Anbieter neu.
+  „Verwerfen“. Verwerfen holt den Kontakt beim Anbieter neu;
+  ohne Verbindung bleibt die Änderung stehen.
 
 ## Einstellungen
 
@@ -740,6 +752,9 @@ Mail-HTML ist fremder Inhalt und wird dreifach abgesichert:
 - Das Mail-Dokument hat eine eigene Content Security Policy
   (`default-src 'none'`). Externe Bilder lädt es erst nach Klick auf
   „Bilder laden“, und nur über https.
+- Bilder, die an der Mail hängen (`cid:`), holt der Kern beim Anbieter
+  (`message_inline_images`, höchstens 10 MB je Bild) und setzt sie als
+  `data:`-Adresse ein; der Absender erfährt davon nichts.
 
 Links öffnet das Kommando `open_link` im Systembrowser, aber nur für `http`,
 `https` und `mailto`.

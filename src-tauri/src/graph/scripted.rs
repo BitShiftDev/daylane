@@ -717,6 +717,7 @@ impl Provider for ScriptedProvider {
                         // Wie Graph: etwas mehr als der Inhalt.
                         size: content.len() as i64 + 200,
                         is_inline: false,
+                        content_id: None,
                         kind: AttachmentKind::File,
                     })
                     .collect()

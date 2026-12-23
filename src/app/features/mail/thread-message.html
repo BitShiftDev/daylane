@@ -109,12 +109,11 @@
       </button>
     </div>
   }
-  @if (message().hasAttachments) {
-    <app-message-attachments [messageId]="message().id" />
-  }
+  <app-message-attachments [messageId]="message().id" [announced]="message().hasAttachments" />
   @if (detail.hasValue()) {
     <app-mail-body
       [body]="detail.value().body"
+      [images]="images()"
       (linkOpened)="linkOpened.emit($event)"
       (linkHovered)="linkHovered.emit($event)"
     />

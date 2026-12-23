@@ -38,6 +38,7 @@ import {
   DEMO_ATTACHMENTS,
   DEMO_DETAILS,
   DEMO_FOLDERS,
+  DEMO_INLINE_IMAGES,
   DEMO_MESSAGES,
   DEMO_REMOTE_DRAFTS,
 } from "./demo-data";
@@ -176,6 +177,8 @@ export class DemoBackend {
         return this.online(
           (DEMO_ATTACHMENTS[args["messageId"] as string] ?? []).filter((a) => !a.isInline),
         );
+      case "message_inline_images":
+        return this.online(DEMO_INLINE_IMAGES[args["messageId"] as string] ?? []);
       case "save_attachment":
         return this.saveAttachment(args["attachment"] as RemoteAttachment);
       case "open_saved_file":

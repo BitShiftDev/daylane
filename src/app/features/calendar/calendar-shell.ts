@@ -150,8 +150,7 @@ export class CalendarShell implements OnInit {
     eventClick: (info) => {
       info.jsEvent.preventDefault();
       this.opener = info.el;
-      this.store.closeEditor();
-      this.store.select(info.event.id);
+      this.store.pick(info.event.id);
     },
     eventDrop: ({ event }) => void this.desk.move(event.id, event.start!, event.end, event.allDay),
     eventResize: ({ event }) => void this.desk.move(event.id, event.start!, event.end, event.allDay),

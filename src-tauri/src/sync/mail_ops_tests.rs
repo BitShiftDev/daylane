@@ -7,7 +7,7 @@ use super::*;
 use crate::db::PendingStatus;
 use crate::graph::scripted::{Fault, ScriptedProvider, Step};
 use crate::model::{MailAction, MailOp, PendingChange};
-use crate::sync::mail_ops::{ActionError, affected_messages, discard, queue_action};
+use crate::sync::mail_ops::{ActionError, affected_messages, apply, discard, queue_action};
 
 const ACCOUNT: &str = "acc-1";
 
@@ -519,6 +519,95 @@ async fn missing_destination_is_rejected_and_discard_restores_the_folder() {
     assert_eq!(local(&db, "b1").await.unwrap().folder_id, folder.id);
 
     discard(&db, &provider, ACCOUNT, &op.id).await.unwrap();
+    assert_eq!(local(&db, "b1").await.unwrap().folder_id, "inbox");
+}
+
+/// Die Aktion kommt, nachdem der Lauf seine Liste gelesen hat, aber bevor ihre
+/// Änderung an der Reihe ist.
+#[tokio::test]
+async fn action_during_a_run_replaces_what_is_sent() {
+    let (db, provider) = setup().await;
+    act(&db, "inbox", &["b1"], false, MailAction::Archive)
+        .await
+        .unwrap();
+    act(&db, "inbox", &["a3"], false, MailAction::MarkRead)
+        .await
+        .unwrap();
+    let listed = ops(&db).await;
+    act(
+        &db,
+        "archive",
+        &["b1"],
+        false,
+        MailAction::Move {
+            folder_id: "f-projekte".into(),
+        },
+    )
+    .await
+    .unwrap();
+    act(&db, "inbox", &["a3"], false, MailAction::MarkUnread)
+        .await
+        .unwrap();
+
+    for op in &listed {
+        assert!(
+            apply(&db, &provider, ACCOUNT, op, &op.target_id)
+                .await
+                .is_ok()
+        );
+    }
+
+    assert!(ops(&db).await.is_empty());
+    let remote = provider.remote_message("b1").unwrap();
+    assert_eq!(remote.folder_id, "f-projekte");
+    assert_eq!(local(&db, "b1").await.unwrap().folder_id, "f-projekte");
+    assert_eq!(provider.remote_message("a3").unwrap().is_read, Some(false));
+    assert_eq!(local(&db, "a3").await.unwrap().is_read, Some(false));
+}
+
+#[tokio::test]
+async fn change_dropped_during_a_run_is_not_sent() {
+    let (db, provider) = setup().await;
+    act(&db, "inbox", &["b1"], false, MailAction::Delete)
+        .await
+        .unwrap();
+    let listed = ops(&db).await;
+    // In „Gelöschte Elemente“ endgültig gelöscht: Das Verschieben erübrigt sich.
+    act(&db, "trash", &["b1"], false, MailAction::Delete)
+        .await
+        .unwrap();
+
+    assert!(
+        apply(&db, &provider, ACCOUNT, &listed[0], "b1")
+            .await
+            .is_ok()
+    );
+
+    assert_eq!(provider.remote_message("b1").unwrap().folder_id, "inbox");
+    let waiting = ops(&db).await;
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].op, PendingChange::Mail(MailOp::Delete));
+}
+
+#[tokio::test]
+async fn discard_without_connection_keeps_the_change() {
+    let (db, provider) = setup().await;
+    act(&db, "inbox", &["b1"], false, MailAction::Archive)
+        .await
+        .unwrap();
+    let id = ops(&db).await[0].id.clone();
+    provider.fault(
+        "get_message",
+        Fault::Fail(ProviderError::Network("offline".into())),
+    );
+
+    assert!(discard(&db, &provider, ACCOUNT, &id).await.is_err());
+    assert_eq!(ops(&db).await.len(), 1);
+    assert_eq!(local(&db, "b1").await.unwrap().folder_id, "archive");
+
+    // Wieder verbunden, gilt der Stand des Anbieters.
+    assert!(discard(&db, &provider, ACCOUNT, &id).await.unwrap());
+    assert!(ops(&db).await.is_empty());
     assert_eq!(local(&db, "b1").await.unwrap().folder_id, "inbox");
 }
 

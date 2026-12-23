@@ -40,6 +40,14 @@ import { MailStore } from "./mail-store";
         </button>
       </div>
     }
+    @for (draft of compose.stranded(); track draft.id) {
+      <div class="notice error" role="alert">
+        <p>
+          Deine Mail „{{ draft.subject || "Ohne Betreff" }}“ ließ sich nicht als Entwurf speichern.
+        </p>
+        <button type="button" (click)="compose.reopen(draft)">Wieder öffnen</button>
+      </div>
+    }
     <app-rule-suggestion-note />
   `,
   styles: `

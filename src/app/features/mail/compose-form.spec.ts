@@ -1,4 +1,5 @@
-import { render, screen, within } from "@testing-library/angular";
+import { TestBed } from "@angular/core/testing";
+import { render, screen, waitFor, within } from "@testing-library/angular";
 
 import {
   ACCOUNT,
@@ -10,6 +11,7 @@ import {
   outboxItem,
   status,
 } from "../../testing/mock-commands";
+import { ComposeStore } from "./compose-store";
 import { MailShell } from "./mail-shell";
 import { SUGGEST_DELAY_MS } from "./recipient-field";
 import { OUTBOX_CHANGED_EVENT } from "./outbox-store";
@@ -213,5 +215,73 @@ describe("Mail schreiben", () => {
     await fixture.whenStable();
 
     expect(screen.queryByRole("list", { name: /Postausgang/ })).toBeNull();
+  });
+
+  it("bleibt beim Schließen offen, wenn sich der Entwurf nicht speichern lässt", async () => {
+    commands.fails("save_draft", { kind: "other", message: "Der Datenträger ist voll." });
+    const { fixture } = await renderShell();
+    screen.getByRole("button", { name: "Neue Mail" }).click();
+    await fixture.whenStable();
+    type(field("Betreff"), "Termin am Dienstag");
+    await fixture.whenStable();
+
+    screen.getByRole("button", { name: "Schließen und als Entwurf behalten" }).click();
+    expect((await screen.findByRole("alert")).textContent).toContain("Der Datenträger ist voll.");
+    expect(field("Betreff").value).toBe("Termin am Dienstag");
+
+    commands.returns("save_draft", "out-1");
+    screen.getByRole("button", { name: "Schließen und als Entwurf behalten" }).click();
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Neue Mail" })).toBeNull());
+  });
+
+  it("bietet eine verdrängte Mail wieder an, die sich nicht speichern ließ", async () => {
+    commands.fails("save_draft", { kind: "other", message: "Der Datenträger ist voll." });
+    const { fixture } = await renderShell();
+    const compose = TestBed.inject(ComposeStore);
+    compose.openNew();
+    await fixture.whenStable();
+    type(field("Betreff"), "Termin am Dienstag");
+    await fixture.whenStable();
+
+    compose.openNew();
+    (await screen.findByRole("button", { name: "Wieder öffnen" })).click();
+    await fixture.whenStable();
+
+    expect(field("Betreff").value).toBe("Termin am Dienstag");
+    expect(compose.stranded()).toEqual([]);
+  });
+
+  it("zeigt eine offene Mail nach einem Wechsel des Bereichs weiter", async () => {
+    commands.returns("save_draft", "out-1");
+    const { fixture } = await renderShell();
+    const compose = TestBed.inject(ComposeStore);
+    compose.openNew();
+    await fixture.whenStable();
+    type(field("Betreff"), "Termin am Dienstag");
+    await fixture.whenStable();
+    fixture.destroy();
+
+    await waitFor(() => expect(compose.draft()?.outboxId).toBe("out-1"));
+    expect(compose.draft()?.subject).toBe("Termin am Dienstag");
+  });
+
+  it("holt eine verworfene Mail zurück, die sich nicht speichern ließ", async () => {
+    commands.fails("save_draft", { kind: "other", message: "Der Datenträger ist voll." });
+    const { fixture } = await renderShell();
+    const compose = TestBed.inject(ComposeStore);
+    compose.openNew();
+    await fixture.whenStable();
+    type(field("Betreff"), "Termin am Dienstag");
+    await fixture.whenStable();
+    screen.getByRole("button", { name: "Schließen und als Entwurf behalten" }).click();
+    await screen.findByText(/Der Datenträger ist voll/);
+
+    screen.getByRole("button", { name: "Verwerfen" }).click();
+    await waitFor(() => expect(compose.draft()).toBeNull());
+    expect(compose.stranded()).toEqual([]);
+    compose.restoreDiscarded();
+    await fixture.whenStable();
+
+    expect(field("Betreff").value).toBe("Termin am Dienstag");
   });
 });

@@ -48,6 +48,16 @@ impl AppState {
         everything: bool,
         also: &BTreeSet<String>,
     ) -> CommandResult<CalendarSyncSummary> {
+        self.sign_out_signal
+            .run(self.sync_calendar_locked(everything, also))
+            .await
+    }
+
+    async fn sync_calendar_locked(
+        &self,
+        everything: bool,
+        also: &BTreeSet<String>,
+    ) -> CommandResult<CalendarSyncSummary> {
         let _sync = self.calendar_lock.lock().await;
         let session = self.session().await?;
         let account_id = session.account_id().to_owned();
@@ -922,12 +932,14 @@ pub async fn discard_calendar_change(
 impl AppState {
     /// Schickt die fälligen eigenen Änderungen an Terminen und Mails an den Anbieter.
     pub(super) async fn process_pending_now(&self) -> CommandResult<PendingReport> {
-        let _pending = self.pending_lock.lock().await;
-        let session = self.session().await?;
-        Ok(
-            sync::process_pending_ops(&self.db, &self.graph(&session), session.account_id())
-                .await?,
-        )
+        self.sign_out_signal
+            .run(async {
+                let _pending = self.pending_lock.lock().await;
+                let session = self.session().await?;
+                let graph = self.graph(&session);
+                Ok(sync::process_pending_ops(&self.db, &graph, session.account_id()).await?)
+            })
+            .await
     }
 }
 

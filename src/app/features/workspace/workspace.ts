@@ -5,6 +5,7 @@ import { Icon } from "../../shared/icons/icon";
 import { ShortcutGroup, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { ShortcutHelp } from "../../shared/shortcuts/shortcut-help";
 import { ShortcutService, registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { UnsavedQuestionDialog } from "../../shared/unsaved-question";
 import { CalendarShell } from "../calendar/calendar-shell";
 import { PaneStore } from "../classic/pane-store";
 import { QuickFind } from "../classic/quick-find";
@@ -44,6 +45,7 @@ import { WorkspaceStore } from "./workspace-store";
     RuleDialog,
     SettingsPage,
     ShortcutHelp,
+    UnsavedQuestionDialog,
   ],
   template: `
     @if (lane()) {
@@ -108,6 +110,7 @@ import { WorkspaceStore } from "./workspace-store";
     }
     <app-shortcut-help [area]="helpArea()" />
     <app-rule-dialog />
+    <app-unsaved-question />
     <!-- Die Einstellungen bringen ihr <main> selbst mit. -->
     @if (area() !== "settings") {
       <main class="area"><ng-container [ngTemplateOutlet]="content" /></main>

@@ -17,7 +17,8 @@
 //! - Gibt es den Kontakt beim Anbieter nicht mehr (404), verschwindet er
 //!   auch lokal.
 //! - Verwerfen holt den Kontakt beim Anbieter neu, damit lokal wieder sein
-//!   Stand gilt; ein neuer Kontakt verschwindet samt seinen Änderungen.
+//!   Stand gilt; ohne Verbindung bleibt die Änderung stehen. Ein neuer
+//!   Kontakt verschwindet samt seinen Änderungen.
 
 use super::pending::Step;
 use super::{SyncError, with_retry};
@@ -305,7 +306,8 @@ async fn create<P: Provider>(
 
 /// Verwirft eine wartende oder abgelehnte Änderung an einem Kontakt. Ein
 /// neuer Kontakt verschwindet samt allen Änderungen an ihm; sonst wird der
-/// Kontakt beim Anbieter neu geholt, damit lokal wieder sein Stand gilt.
+/// Kontakt beim Anbieter neu geholt, damit lokal wieder sein Stand gilt. Ist
+/// der Anbieter nicht erreichbar, bleibt die Änderung stehen.
 /// `false`, wenn es die Änderung nicht (mehr) gibt.
 pub async fn discard<P: Provider>(
     db: &Db,
@@ -320,17 +322,18 @@ pub async fn discard<P: Provider>(
         return Ok(false);
     };
     let target = op.target_id.as_str();
-    let mut tx = db.begin().await?;
     if matches!(contact_op, ContactOp::Create { .. }) {
+        let mut tx = db.begin().await?;
         db::delete_contact(&mut tx, account_id, target).await?;
         db::delete_ops_for_target(&mut tx, account_id, target).await?;
         tx.commit().await?;
         return Ok(true);
     }
-    db::delete_op(&mut tx, account_id, &op.id).await?;
-    tx.commit().await?;
     // Ein neuer Kontakt, dessen Anlegen noch unterwegs ist, kommt mit ihm.
     if target.starts_with(LOCAL_PREFIX) {
+        let mut tx = db.begin().await?;
+        db::delete_op(&mut tx, account_id, &op.id).await?;
+        tx.commit().await?;
         return Ok(true);
     }
 
@@ -339,6 +342,7 @@ pub async fn discard<P: Provider>(
         .map(|c| c.folder_id);
     let current = with_retry(|| provider.get_contact(target)).await?;
     let mut tx = db.begin().await?;
+    db::delete_op(&mut tx, account_id, &op.id).await?;
     if !db::has_pending_op(&mut tx, account_id, target).await? {
         match current {
             Some(mut contact) => {

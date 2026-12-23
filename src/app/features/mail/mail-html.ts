@@ -1,6 +1,6 @@
 import DOMPurify from "dompurify";
 
-import type { MessageBody } from "./mail-api";
+import type { InlineImage, MessageBody } from "./mail-api";
 
 /**
  * Sichere Anzeige von Mailtexten.
@@ -43,6 +43,34 @@ const COLOR_ATTRIBUTES = ["color", "bgcolor", "background", "text", "link", "vli
 
 /** Attribute, über die Elemente Bilder oder Medien laden. */
 const LOADING_ATTRIBUTES = ["src", "srcset", "background", "poster"];
+
+/** `cid:…`, der Verweis auf ein Bild, das an derselben Mail hängt. */
+const CID_URL = /^\s*cid:(.+)$/i;
+
+/** `url(cid:…)` in CSS. */
+const CSS_CID_URL = /url\(\s*(['"]?)\s*cid:([^'")]+)\1\s*\)/gi;
+
+/** Eingebettete Bilder: `data:`-Adresse je Content-ID, klein geschrieben (`inlineImageMap`). */
+export type InlineImages = ReadonlyMap<string, string>;
+
+const NO_IMAGES: InlineImages = new Map();
+
+/**
+ * Ordnet Bilder so, dass Verweise im Text sie unabhängig von der Schreibweise
+ * finden. Nur `data:`-Adressen kommen infrage, damit nichts nachlädt.
+ */
+export function inlineImageMap(images: readonly InlineImage[]): InlineImages {
+  return new Map(
+    images
+      .filter(({ url }) => url.startsWith("data:image/"))
+      .map(({ contentId, url }) => [contentId.toLowerCase(), url]),
+  );
+}
+
+/** Der Text verweist auf Bilder, die an der Mail hängen. */
+export function hasInlineImages(body: MessageBody): boolean {
+  return body.contentType === "html" && /cid:/i.test(body.content);
+}
 
 /** Elemente, die in einer Mail nichts verloren haben. */
 const FORBIDDEN_TAGS = [
@@ -106,10 +134,11 @@ export function mailDocument(
   body: MessageBody,
   allowRemote: boolean,
   preferDark = false,
+  images: InlineImages = NO_IMAGES,
 ): MailDocument {
   const { html, blockedRemote, ownColors } =
     body.contentType === "html"
-      ? sanitizeMailHtml(body.content, allowRemote)
+      ? sanitizeMailHtml(body.content, allowRemote, images)
       : { html: plainTextHtml(body.content), blockedRemote: 0, ownColors: false };
   const dark = preferDark && !ownColors;
   return {
@@ -149,10 +178,15 @@ export interface SanitizedMail {
 
 /**
  * Bereinigt Mail-HTML. Ohne `allowRemote` werden externe Bilder und
- * CSS-Hintergründe entfernt und gezählt. Nebenbei wird vermerkt, ob die Mail
- * eigene Farben setzt.
+ * CSS-Hintergründe entfernt und gezählt. Bilder aus `images` treten an die
+ * Stelle ihrer `cid:`-Verweise; sie laden nichts nach. Nebenbei wird vermerkt,
+ * ob die Mail eigene Farben setzt.
  */
-export function sanitizeMailHtml(html: string, allowRemote: boolean): SanitizedMail {
+export function sanitizeMailHtml(
+  html: string,
+  allowRemote: boolean,
+  images: InlineImages = NO_IMAGES,
+): SanitizedMail {
   const purify = DOMPurify(window);
   const source = withHeadStyles(html);
   let blockedRemote = 0;
@@ -164,11 +198,18 @@ export function sanitizeMailHtml(html: string, allowRemote: boolean): SanitizedM
       return "none";
     });
 
+  const embedCss = (css: string): string =>
+    css.replace(CSS_CID_URL, (reference, _quote, id: string) => {
+      const url = images.get(contentId(id));
+      return url ? `url("${url}")` : reference;
+    });
+
   purify.addHook("uponSanitizeElement", (node, data) => {
     if (data.tagName !== "style" || !node.textContent) {
       return;
     }
     ownColors ||= CSS_COLOR.test(node.textContent);
+    node.textContent = embedCss(node.textContent);
     if (!allowRemote) {
       node.textContent = stripRemoteCss(node.textContent);
     }
@@ -183,6 +224,11 @@ export function sanitizeMailHtml(html: string, allowRemote: boolean): SanitizedM
       // Links öffnet die App selbst im Systembrowser; kein Ziel im iframe.
       node.removeAttribute("target");
       node.setAttribute("rel", "noopener noreferrer");
+    }
+    embedImages(node, images);
+    const css = node.getAttribute("style");
+    if (css && images.size > 0) {
+      node.setAttribute("style", embedCss(css));
     }
     if (allowRemote) {
       return;
@@ -216,6 +262,27 @@ function hasColors(element: Element): boolean {
   }
   const style = element.getAttribute("style");
   return style !== null && CSS_COLOR.test(style);
+}
+
+/** Setzt eingebettete Bilder in `src` und `background` ein. */
+function embedImages(element: Element, images: InlineImages): void {
+  for (const name of ["src", "background"]) {
+    const id = CID_URL.exec(element.getAttribute(name) ?? "")?.[1];
+    const url = id ? images.get(contentId(id)) : undefined;
+    if (url) {
+      element.setAttribute(name, url);
+    }
+  }
+}
+
+/** Content-ID aus einem Verweis: klein geschrieben und ohne `%40` und Ähnliches. */
+function contentId(reference: string): string {
+  const id = reference.trim().toLowerCase();
+  try {
+    return decodeURIComponent(id);
+  } catch {
+    return id;
+  }
 }
 
 /** Reiner Text als HTML: maskiert, Zeilen erhalten, Webadressen als Links. */

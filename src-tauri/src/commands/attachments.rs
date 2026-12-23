@@ -1,8 +1,11 @@
 //! Anhänge: an Entwürfe hängen, von empfangenen Mails speichern und öffnen.
 
+use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{InvokeBody, Request};
 use tauri::{AppHandle, Manager, State};
@@ -12,7 +15,9 @@ use super::{AppState, AttachmentItem, CommandError, CommandResult, ErrorKind};
 use crate::auth;
 use crate::db;
 use crate::graph::{MAX_ATTACHMENT_SIZE, Provider};
+use crate::inline::{embedded_image_type, referenced_ids};
 use crate::model::{AttachmentKind, RemoteAttachment};
+use crate::sync;
 
 /// Angaben zu einer Datei, die vor ihrem Inhalt im Aufruf steht.
 #[derive(Debug, Deserialize, PartialEq, Eq)]
@@ -54,12 +59,29 @@ fn clean_file_name(name: &str) -> String {
         })
         .collect();
     let trimmed = cleaned.trim().trim_start_matches('.').trim();
-    let limited: String = trimmed.chars().take(200).collect();
-    if limited.is_empty() {
+    if trimmed.is_empty() {
         "Anhang".into()
     } else {
-        limited
+        shorten(trimmed, MAX_NAME_BYTES)
     }
+}
+
+/// Linux erlaubt 255 Byte je Dateiname, und ein Umlaut braucht zwei. Der Rest
+/// bleibt für ein angehängtes `.eml` und eine Nummer wie ` (999)`.
+const MAX_NAME_BYTES: usize = 240;
+
+/// Kürzt einen Dateinamen vor seiner Endung auf höchstens `max` Byte.
+fn shorten(name: &str, max: usize) -> String {
+    if name.len() <= max {
+        return name.to_owned();
+    }
+    // Was nach dem letzten Punkt noch lang ist, ist keine Endung.
+    let (stem, ext) = match name.rfind('.') {
+        Some(dot) if dot > 0 && name.len() - dot <= 20 => name.split_at(dot),
+        _ => (name, ""),
+    };
+    let end = stem.floor_char_boundary(max - ext.len());
+    format!("{}{ext}", stem[..end].trim_end())
 }
 
 /// Hängt eine Datei an einen Entwurf. Erwartet den Inhalt roh (siehe
@@ -128,20 +150,80 @@ pub async fn remove_attachment(
     Ok(())
 }
 
-/// Anhänge einer empfangenen Mail, ohne die in den Text eingebetteten.
+/// Anhänge einer empfangenen Mail, ohne die Bilder, die ihr Text selbst zeigt.
 /// Sie werden beim Anbieter abgefragt; offline schlägt das mit `network` fehl.
 #[tauri::command]
 pub async fn message_attachments(
     state: State<'_, AppState>,
     message_id: String,
 ) -> CommandResult<Vec<RemoteAttachment>> {
+    let (list, referenced) = state.attachments_and_references(&message_id).await?;
+    Ok(list
+        .into_iter()
+        .filter(|a| embedded_image_type(a, &referenced).is_none())
+        .collect())
+}
+
+/// Ein Bild, auf das der Mailtext mit `cid:` verweist.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InlineImage {
+    content_id: String,
+    /// `data:`-Adresse mit dem Inhalt.
+    url: String,
+}
+
+/// Bilder, die der Text einer Mail selbst zeigt, etwa das Logo einer Signatur.
+/// Sie gehören zur Mail; der Absender erfährt davon nichts. Offline schlägt
+/// das mit `network` fehl.
+#[tauri::command]
+pub async fn message_inline_images(
+    state: State<'_, AppState>,
+    message_id: String,
+) -> CommandResult<Vec<InlineImage>> {
+    let (list, referenced) = state.attachments_and_references(&message_id).await?;
     let session = state.session().await?;
-    let list = state
-        .graph(&session)
-        .list_attachments(&message_id)
-        .await?
-        .ok_or_else(|| CommandError::new(ErrorKind::NotFound, "Die Mail gibt es nicht mehr."))?;
-    Ok(list.into_iter().filter(|a| !a.is_inline).collect())
+    let graph = state.graph(&session);
+    let mut images = Vec::new();
+    // Nacheinander: Graph lässt je Postfach nur wenige Anfragen zugleich zu.
+    for attachment in list {
+        let Some(media_type) = embedded_image_type(&attachment, &referenced) else {
+            continue;
+        };
+        if let Some(content) = graph
+            .attachment_content(&message_id, &attachment.id)
+            .await?
+        {
+            images.push(InlineImage {
+                content_id: attachment.content_id.unwrap_or_default(),
+                url: format!("data:{media_type};base64,{}", STANDARD.encode(content)),
+            });
+        }
+    }
+    Ok(images)
+}
+
+impl AppState {
+    /// Alle Anhänge einer Mail und die Content-IDs, auf die ihr Text verweist.
+    async fn attachments_and_references(
+        &self,
+        message_id: &str,
+    ) -> CommandResult<(Vec<RemoteAttachment>, HashSet<String>)> {
+        let session = self.session().await?;
+        let graph = self.graph(&session);
+        let list = graph.list_attachments(message_id).await?.ok_or_else(|| {
+            CommandError::new(ErrorKind::NotFound, "Die Mail gibt es nicht mehr.")
+        })?;
+        let referenced = if list.iter().any(|a| a.content_id.is_some()) {
+            sync::message_body(&self.db, &graph, session.account_id(), message_id)
+                .await?
+                .map(|body| referenced_ids(&body))
+                .unwrap_or_default()
+        } else {
+            HashSet::new()
+        };
+        Ok((list, referenced))
+    }
 }
 
 /// Eine gespeicherte Datei.
@@ -341,6 +423,25 @@ mod tests {
         assert_eq!(clean_file_name("a\u{0}b\nc?.txt"), "abc_.txt");
         assert_eq!(clean_file_name("  "), "Anhang");
         assert_eq!(clean_file_name("..."), "Anhang");
+    }
+
+    #[test]
+    fn long_file_names_fit_and_keep_their_extension() {
+        let long = format!("{}.pdf", "ä".repeat(200));
+        let name = clean_file_name(&long);
+        assert!(name.len() <= MAX_NAME_BYTES);
+        assert!(name.ends_with("ä.pdf"));
+        // Ohne echte Endung zählt alles zum Namen.
+        let sentence = format!("Bericht. {}", "ü".repeat(200));
+        assert!(clean_file_name(&sentence).ends_with('ü'));
+
+        // Auch mit Nummer und `.eml` passt der Name noch auf die Platte.
+        let dir = std::env::temp_dir().join(format!("daylane-test-{}", auth::pkce::random_token()));
+        let mail = format!("{}.eml", clean_file_name(&"ö".repeat(200)));
+        write_new(&dir, &mail, b"1").unwrap();
+        let second = write_new(&dir, &mail, b"2").unwrap();
+        assert!(second.to_string_lossy().ends_with(" (2).eml"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

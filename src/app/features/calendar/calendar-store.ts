@@ -10,6 +10,8 @@ import {
 import { listen } from "@tauri-apps/api/event";
 
 import { CommandError, toCommandError } from "../../shared/command-error";
+import { FormDraft } from "../../shared/form-draft";
+import { UnsavedQuestion } from "../../shared/unsaved-question";
 import { SessionStore } from "../account/session-store";
 import { resourceError } from "../mail/mail-store";
 import { CalendarView } from "../settings/settings-api";
@@ -28,6 +30,7 @@ import {
 } from "./calendar-api";
 import { CalendarEntry, calendarColor, canChange, toCalendarEntry } from "./calendar-format";
 import { splitWall } from "./calendar-time";
+import type { EventFormModel } from "./event-form-model";
 import type { EventTimes } from "./event-move";
 
 /** Ereignisse des Abrufs im Hintergrund, Spiegel der Konstanten in `src-tauri/src/commands/calendar.rs`. */
@@ -76,6 +79,7 @@ export class CalendarStore {
   private readonly api = inject(CalendarApi);
   private readonly session = inject(SessionStore);
   private readonly settings = inject(SettingsStore);
+  private readonly unsaved = inject(UnsavedQuestion);
 
   readonly calendars = resource({
     params: () => this.session.account()?.id,
@@ -202,9 +206,14 @@ export class CalendarStore {
       : 0,
   );
 
-  private readonly editorState = signal<EventEditor | null>(null);
+  private readonly editorState = linkedSignal<unknown, EventEditor | null>({
+    source: () => this.session.account()?.id,
+    computation: () => null,
+  });
   /** Offenes Formular; solange es offen ist, ersetzt es die Details. */
   readonly editor = this.editorState.asReadonly();
+  /** Ungespeicherte Eingaben im offenen Formular. */
+  readonly formDraft = new FormDraft<EventEditor, EventFormModel>(this.editor);
 
   private readonly actionErrorState = signal<CommandError | null>(null);
   /** Fehler der letzten Aktion im Detailbereich (löschen, antworten). */
@@ -319,10 +328,17 @@ export class CalendarStore {
     this.focusState.set(null);
   }
 
+  /** Wählt einen Termin aus der Ansicht; ein offenes Formular schließt sich, nach Rückfrage. */
+  pick(eventId: string): void {
+    this.leaveEditor(() => this.select(eventId));
+  }
+
   /** Öffnet das Formular für einen neuen Termin im Zeitraum `[start, end)`. */
   startCreate(start: Date, end: Date, allDay: boolean): void {
-    this.select(null);
-    this.editorState.set({ mode: "create", start, end, allDay });
+    this.leaveEditor(() => {
+      this.select(null);
+      this.editorState.set({ mode: "create", start, end, allDay });
+    });
   }
 
   /** Öffnet das Formular für den gewählten Termin bzw. seine Serie. */
@@ -335,8 +351,16 @@ export class CalendarStore {
     this.editorState.set({ mode: "edit", event, detail, scope });
   }
 
+  /** Schließt das Formular; sind Eingaben noch nicht gespeichert, erst nach Rückfrage. */
   closeEditor(): void {
-    this.editorState.set(null);
+    this.leaveEditor(() => undefined);
+  }
+
+  private leaveEditor(then: () => void): void {
+    this.unsaved.ask(this.formDraft.unsaved(), "Der Termin", () => {
+      this.editorState.set(null);
+      then();
+    });
   }
 
   /** Legt einen Termin an und wählt ihn aus. Wirft den Fehler des Kerns. */

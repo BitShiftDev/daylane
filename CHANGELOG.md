@@ -41,6 +41,22 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
   und bei den Tagen der Woche
 - Zeitspur: Die Jetzt-Linie läuft nicht mehr durch Titel, die neben einem kurzen
   Termin stehen
+- Eine zweite Aktion an einer Mail geht nicht mehr verloren, während die erste
+  gerade zum Anbieter geht
+- „Verwerfen“ bei einer nicht ausgeführten Änderung an Mail oder Kontakt lässt
+  ohne Verbindung keinen falschen Stand mehr zurück: Die Änderung bleibt stehen,
+  bis der Stand beim Anbieter gelesen ist
+- Termin- und Kontaktformular fragen nach, bevor Eingaben verloren gehen; ein
+  Wechsel des Bereichs behält sie
+- Lässt sich ein Entwurf nicht speichern, bleibt die Mail offen und sagt es,
+  statt mit dem Text zu verschwinden
+- Bilder, die an einer Mail hängen und in ihrem Text stehen, etwa Logos,
+  erscheinen im Text; andere als eingebettet markierte Dateien stehen bei den
+  Anhängen
+- Große Anhänge brechen beim Speichern nicht mehr nach 60 Sekunden ab
+- Anhänge mit sehr langem Namen lassen sich speichern und behalten ihre Endung
+- Mails mit sehr vielen Anhängen zeigen alle
+- Abmelden wartet nicht mehr auf einen laufenden Abgleich
 
 ## [0.2.0] – 2026-12-22
 

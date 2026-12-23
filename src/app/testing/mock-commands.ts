@@ -52,6 +52,9 @@ export class MockCommands {
     this.returns("rule_job", null);
     this.returns("rule_suggestion", null);
     this.returns("used_categories", []);
+    // Jede geöffnete Mail fragt nach Anhängen und Bildern im Text.
+    this.returns("message_attachments", []);
+    this.returns("message_inline_images", []);
     this.handles("update_settings", (args) => args["settings"]);
   }
 

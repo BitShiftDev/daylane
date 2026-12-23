@@ -10,9 +10,11 @@ import {
 import { listen } from "@tauri-apps/api/event";
 
 import { CommandError, toCommandError } from "../../shared/command-error";
+import { FormDraft } from "../../shared/form-draft";
+import { UnsavedQuestion } from "../../shared/unsaved-question";
 import { SessionStore } from "../account/session-store";
 import { resourceError } from "../mail/mail-store";
-import { ContactEditor, ContactPrefill } from "./contact-form-model";
+import { ContactEditor, ContactFormModel, ContactPrefill } from "./contact-form-model";
 import {
   ContactChange,
   ContactChangesSummary,
@@ -43,6 +45,7 @@ const CONTACT_CANDIDATES = 5;
 export class ContactsStore {
   private readonly api = inject(ContactsApi);
   private readonly session = inject(SessionStore);
+  private readonly unsaved = inject(UnsavedQuestion);
 
   readonly folders = resource({
     params: () => this.session.account()?.id,
@@ -129,9 +132,14 @@ export class ContactsStore {
       : 0,
   );
 
-  private readonly editorState = signal<ContactEditor | null>(null);
+  private readonly editorState = linkedSignal<unknown, ContactEditor | null>({
+    source: () => this.session.account()?.id,
+    computation: () => null,
+  });
   /** Offenes Formular; solange es offen ist, ersetzt es die Details. */
   readonly editor = this.editorState.asReadonly();
+  /** Ungespeicherte Eingaben im offenen Formular. */
+  readonly formDraft = new FormDraft<ContactEditor, ContactFormModel>(this.editor);
 
   private readonly actionErrorState = signal<CommandError | null>(null);
   /** Fehler der letzten Aktion (löschen, erneut versuchen, verwerfen). */
@@ -191,19 +199,23 @@ export class ContactsStore {
     this.selectedFolderId.set(folderId);
   }
 
-  /** Wählt einen Kontakt; ein offenes Formular schließt sich. */
+  /** Wählt einen Kontakt; ein offenes Formular schließt sich, mit Eingaben erst nach Rückfrage. */
   select(contactId: string | null): void {
-    this.selectedId.set(contactId);
-    this.editorState.set(null);
-    this.actionErrorState.set(null);
+    this.leaveEditor(() => {
+      this.selectedId.set(contactId);
+      this.actionErrorState.set(null);
+    });
   }
 
   /** Öffnet das Formular für einen neuen Kontakt im gewählten Ordner, auf Wunsch vorbelegt. */
   startCreate(prefill?: ContactPrefill): void {
     const folder = this.selectedFolder();
     const folderId = folder && !folder.isDefault ? folder.id : null;
-    this.select(null);
-    this.editorState.set({ mode: "create", folderId, prefill });
+    this.leaveEditor(() => {
+      this.selectedId.set(null);
+      this.actionErrorState.set(null);
+      this.editorState.set({ mode: "create", folderId, prefill });
+    });
   }
 
   /** Öffnet das Formular für den gewählten Kontakt. */
@@ -213,8 +225,17 @@ export class ContactsStore {
     }
   }
 
+  /** Schließt das Formular; sind Eingaben noch nicht gespeichert, erst nach Rückfrage. */
   closeEditor(): void {
-    this.editorState.set(null);
+    this.leaveEditor(() => undefined);
+  }
+
+  /** Schließt das Formular und führt danach `then` aus; mit Eingaben beides erst nach Rückfrage. */
+  leaveEditor(then: () => void): void {
+    this.unsaved.ask(this.formDraft.unsaved(), "Der Kontakt", () => {
+      this.editorState.set(null);
+      then();
+    });
   }
 
   /** Legt einen Kontakt an und wählt ihn aus. Wirft den Fehler des Kerns. */
@@ -314,7 +335,9 @@ export class ContactsStore {
       }
       const editor = this.editorState();
       if (editor?.mode === "edit" && editor.contact.id === localId) {
-        this.editorState.set({ mode: "edit", contact: { ...editor.contact, id } });
+        const renamed: ContactEditor = { mode: "edit", contact: { ...editor.contact, id } };
+        this.formDraft.move(editor, renamed);
+        this.editorState.set(renamed);
       }
     }
     this.afterChange();

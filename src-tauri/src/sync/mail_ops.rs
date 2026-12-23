@@ -16,7 +16,8 @@
 //!   Verschieben eine neue ID (Graph ohne unveränderliche IDs), gelten
 //!   spätere Änderungen der neuen ID. Gibt es sie nicht mehr, verschwindet
 //!   sie auch lokal.
-//! - Verwerfen holt die Mail beim Anbieter neu, damit lokal wieder sein Stand gilt.
+//! - Verwerfen holt die Mail beim Anbieter neu, damit lokal wieder sein Stand
+//!   gilt; ohne Verbindung bleibt die Änderung stehen.
 
 use std::collections::HashSet;
 
@@ -209,7 +210,6 @@ pub(super) async fn apply<P: Provider>(
     provider: &P,
     account_id: &str,
     op: &PendingOp,
-    mail_op: &MailOp,
     target: &str,
 ) -> Result<Option<String>, Step> {
     // Ab jetzt lässt sich die Änderung nicht mehr ersetzen; eine weitere
@@ -217,7 +217,16 @@ pub(super) async fn apply<P: Provider>(
     if !op.started {
         db::mark_op_started(db, account_id, &op.id).await?;
     }
-    let result = match mail_op {
+    // Seit der Lauf seine Liste gelesen hat, durfte eine weitere Aktion den
+    // Inhalt noch ersetzen oder die Änderung (vor endgültigem Löschen) entfernen.
+    let Some(PendingOp {
+        op: PendingChange::Mail(mail_op),
+        ..
+    }) = db::get_pending_op(db, account_id, &op.id).await?
+    else {
+        return Ok(None);
+    };
+    let result = match &mail_op {
         MailOp::SetRead { is_read } => {
             let flags = MessageFlags {
                 is_read: Some(*is_read),
@@ -300,8 +309,9 @@ pub(super) async fn apply<P: Provider>(
 
 /// Verwirft eine wartende oder abgelehnte Mail-Aktion und holt die Mail beim
 /// Anbieter neu, damit lokal wieder sein Stand gilt (außer bei Feldern, an
-/// denen weitere Änderungen warten). `false`, wenn es die Änderung nicht
-/// (mehr) gibt.
+/// denen weitere Änderungen warten). Ist der Anbieter nicht erreichbar, bleibt
+/// die Änderung stehen: Ohne seinen Stand ließe sie sich lokal nicht
+/// zurücknehmen. `false`, wenn es die Änderung nicht (mehr) gibt.
 pub async fn discard<P: Provider>(
     db: &Db,
     provider: &P,
@@ -314,12 +324,9 @@ pub async fn discard<P: Provider>(
     if !matches!(op.op, PendingChange::Mail(_)) {
         return Ok(false);
     }
-    let mut tx = db.begin().await?;
-    db::delete_op(&mut tx, account_id, &op.id).await?;
-    tx.commit().await?;
-
     let current = with_retry(|| provider.get_message(&op.target_id)).await?;
     let mut tx = db.begin().await?;
+    db::delete_op(&mut tx, account_id, &op.id).await?;
     match current {
         Some(message) => db::upsert_synced_message(&mut tx, account_id, &message).await?,
         None => db::delete_message_anywhere(&mut tx, account_id, &op.target_id).await?,

@@ -86,6 +86,12 @@
     <p class="muted quote-note">{{ note }}</p>
   }
 
+  @if (closeFailed() && saveError(); as error) {
+    <p class="notice error" role="alert">
+      Der Entwurf ließ sich nicht speichern: {{ describeError(error) }} Die Mail bleibt offen,
+      damit dein Text nicht verloren geht.
+    </p>
+  }
   @if (sendError(); as error) {
     <p class="notice error" role="alert">{{ describeError(error) }}</p>
   }

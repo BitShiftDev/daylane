@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use super::calendar::spawn_pending_changes;
+use super::mail_actions::not_discarded;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::auth;
 use crate::db;
@@ -46,6 +47,15 @@ impl AppState {
     /// Gleicht Kontaktordner und Kontakte ab, wenn `force` gesetzt oder es
     /// fällig ist. `None`, wenn nichts zu tun war.
     pub(super) async fn sync_contacts_now(
+        &self,
+        force: bool,
+    ) -> CommandResult<Option<ContactsSyncSummary>> {
+        self.sign_out_signal
+            .run(self.sync_contacts_locked(force))
+            .await
+    }
+
+    async fn sync_contacts_locked(
         &self,
         force: bool,
     ) -> CommandResult<Option<ContactsSyncSummary>> {
@@ -714,12 +724,17 @@ pub async fn retry_contact_change(
 
 /// Verwirft eine Änderung an einem Kontakt. Der Kontakt wird beim Anbieter
 /// neu geholt, damit lokal wieder sein Stand gilt; offline schlägt das mit
-/// `network` fehl, verworfen ist die Änderung trotzdem.
+/// `network` fehl, und die Änderung bleibt stehen.
 #[tauri::command]
 pub async fn discard_contact_change(state: State<'_, AppState>, id: String) -> CommandResult<()> {
-    let _pending = state.pending_lock.lock().await;
-    let session = state.session().await?;
-    contact_ops::discard(&state.db, &state.graph(&session), session.account_id(), &id).await?;
+    let discard = async {
+        let _pending = state.pending_lock.lock().await;
+        let session = state.session().await?;
+        contact_ops::discard(&state.db, &state.graph(&session), session.account_id(), &id)
+            .await
+            .map_err(not_discarded)
+    };
+    state.sign_out_signal.run(discard).await?;
     Ok(())
 }
 

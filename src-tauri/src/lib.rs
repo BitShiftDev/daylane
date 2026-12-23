@@ -3,6 +3,7 @@ pub mod civil;
 pub mod commands;
 pub mod db;
 pub mod graph;
+pub mod inline;
 pub mod model;
 pub mod notify;
 pub mod rule_file;
@@ -84,6 +85,7 @@ pub fn run() {
             commands::add_attachment,
             commands::remove_attachment,
             commands::message_attachments,
+            commands::message_inline_images,
             commands::save_attachment,
             commands::open_saved_file,
             commands::search_messages,

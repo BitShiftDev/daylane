@@ -212,8 +212,11 @@ pub struct RemoteAttachment {
     pub content_type: Option<String>,
     /// Größe laut Anbieter in Bytes; bei Dateien etwas größer als der Inhalt.
     pub size: i64,
-    /// Eingebettet in den Text, etwa ein Bild in der Signatur.
+    /// Als eingebettet markiert; ob der Text ihn wirklich zeigt, sagt `inline`.
     pub is_inline: bool,
+    /// Name, unter dem der Text mit `cid:` auf den Anhang verweist.
+    #[serde(skip)]
+    pub content_id: Option<String>,
     pub kind: AttachmentKind,
 }
 

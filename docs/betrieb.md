@@ -136,6 +136,7 @@ Daylane mit dem Namen der App-Registrierung.
   Schlüsselbund und alle Daten des Kontos aus der Datenbank, auch Entwürfe
   und noch nicht gesendete Mails. `config.json`, `settings.json` und eine
   beiseitegelegte frühere Datenbank (`daylane-alt-…`) bleiben.
+  Ein laufender Abgleich wird dafür abgebrochen.
 - **Zugriff zentral entziehen:** In Entra ID die Sitzungen des Benutzers
   widerrufen („Revoke sessions“) oder die Zustimmung für die App entfernen.
   Daylane bekommt dann kein neues Access-Token mehr und fordert eine neue

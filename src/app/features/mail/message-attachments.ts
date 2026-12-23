@@ -74,6 +74,12 @@ type SaveResult =
 })
 export class MessageAttachments {
   readonly messageId = input.required<string>();
+  /**
+   * Der Anbieter meldet Anhänge. Dateien, die nur als eingebettet markiert
+   * sind, meldet er nicht; die Liste fragt deshalb immer nach, sagt aber nur
+   * dann, dass sie fehlt, wenn etwas zu erwarten war.
+   */
+  readonly announced = input(true);
 
   private readonly api = inject(MailApi);
 
@@ -87,7 +93,7 @@ export class MessageAttachments {
 
   protected readonly problem = computed(() => {
     const error = resourceError(this.list.error());
-    if (!error) {
+    if (!error || !this.announced()) {
       return null;
     }
     return error.kind === "network"

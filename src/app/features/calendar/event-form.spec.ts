@@ -2,6 +2,8 @@ import { TestBed } from "@angular/core/testing";
 import { render, screen, waitFor } from "@testing-library/angular";
 
 import { ACCOUNT, MockCommands, status } from "../../testing/mock-commands";
+import { UnsavedQuestionDialog } from "../../shared/unsaved-question";
+import { SessionStore } from "../account/session-store";
 import type { CalendarSummary, EventInput, EventSummary } from "./calendar-api";
 import { CalendarStore, EventEditor } from "./calendar-store";
 import { EventForm } from "./event-form";
@@ -195,5 +197,64 @@ describe("EventForm", () => {
       startUtc: "2027-04-05T08:00:00Z",
       bodyHtml: null,
     });
+  });
+
+  it("fragt nach, bevor Eingaben verloren gehen", async () => {
+    const question = await render(UnsavedQuestionDialog);
+    const store = TestBed.inject(CalendarStore);
+    TestBed.tick();
+    await waitFor(() => expect(TestBed.inject(SessionStore).account()).toBeTruthy());
+    store.startCreate(CREATE.start, CREATE.end, false);
+    const editor = store.editor()!;
+    const fixture = TestBed.createComponent(EventForm);
+    fixture.componentRef.setInput("editor", editor);
+    fixture.componentRef.setInput("timeZone", "Europe/Berlin");
+    // TestBed räumt beim Erzeugen auf; das Fenster gehört wieder dazu.
+    document.body.append(question.fixture.nativeElement, fixture.nativeElement);
+    await fixture.whenStable();
+    type(input("Titel"), "Zahnarzt");
+    await fixture.whenStable();
+
+    input("Titel").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    (await screen.findByRole("button", { name: "Weiter bearbeiten" })).click();
+    await fixture.whenStable();
+    expect(store.editor()).toBe(editor);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // Ein Klick auf einen anderen Termin.
+    store.pick("ev-2");
+    expect(store.selectedEventId()).toBeNull();
+    (await screen.findByRole("button", { name: "Verwerfen" })).click();
+    expect(store.editor()).toBeNull();
+    expect(store.selectedEventId()).toBe("ev-2");
+    fixture.destroy();
+  });
+
+  it("schließt ein unverändertes Formular ohne Rückfrage", async () => {
+    const { fixture } = await renderForm(CREATE);
+    const store = TestBed.inject(CalendarStore);
+    store.startCreate(CREATE.start, CREATE.end, false);
+    fixture.componentRef.setInput("editor", store.editor());
+    await fixture.whenStable();
+
+    screen.getAllByRole("button", { name: "Abbrechen" })[0].click();
+
+    expect(store.editor()).toBeNull();
+  });
+
+  it("zeigt nach einem Wechsel des Bereichs die Eingaben wieder", async () => {
+    const { fixture } = await renderForm(CREATE);
+    type(input("Titel"), "Zahnarzt");
+    await fixture.whenStable();
+    fixture.destroy();
+
+    const again = TestBed.createComponent(EventForm);
+    again.componentRef.setInput("editor", CREATE);
+    again.componentRef.setInput("timeZone", "Europe/Berlin");
+    document.body.append(again.nativeElement);
+    await again.whenStable();
+
+    expect(input("Titel").value).toBe("Zahnarzt");
+    again.destroy();
   });
 });

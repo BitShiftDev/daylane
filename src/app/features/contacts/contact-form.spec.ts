@@ -123,4 +123,20 @@ describe("ContactForm", () => {
     expect(screen.getByRole("alert").textContent).toContain("höchstens drei Mailadressen");
     expect(TestBed.inject(ContactsStore).editor()).toBeNull();
   });
+
+  it("behält Eingaben, wenn das Formular verschwindet und wiederkommt", async () => {
+    const editor: ContactEditor = { mode: "create", folderId: null };
+    const { fixture } = await renderForm(editor);
+    type(field("Vorname"), "Lena");
+    await fixture.whenStable();
+    fixture.destroy();
+
+    const again = TestBed.createComponent(ContactForm);
+    again.componentRef.setInput("editor", editor);
+    document.body.append(again.nativeElement);
+    await again.whenStable();
+
+    expect(field("Vorname").value).toBe("Lena");
+    again.destroy();
+  });
 });
