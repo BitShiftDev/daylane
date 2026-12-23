@@ -57,7 +57,7 @@ button.quiet {
   border-color: transparent;
 }
 
-button:disabled {
+button:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.55;
   cursor: default;
 }

@@ -18,7 +18,7 @@ const PLACE = "main :is(app-lane-reader, h2[tabindex='-1'])";
     @if (store.suggestion(); as suggestion) {
       <div class="note" role="group" aria-label="Vorschlag für eine Regel" (focusin)="used = true">
         <dl-icon name="folder-move" [size]="18" />
-        <p role="status">{{ text() }}</p>
+        <p>{{ text() }}</p>
         <div class="buttons">
           <button type="button" class="primary" (click)="starter.fromSuggestion(suggestion)">
             Regel ansehen …
@@ -35,6 +35,8 @@ const PLACE = "main :is(app-lane-reader, h2[tabindex='-1'])";
         </div>
       </div>
     }
+    <!-- Steht immer da, sonst sagen Screenreader den Vorschlag nicht an. -->
+    <p class="visually-hidden" aria-live="polite">{{ text() }}</p>
   `,
   styles: `
     :host {

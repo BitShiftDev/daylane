@@ -133,7 +133,7 @@ const SUB_MODES: readonly Choice<GroupMode>[] = [
       </div>
     }
     <div class="adds">
-      <button type="button" class="quiet add" (click)="add()">
+      <button type="button" class="quiet add" [attr.aria-label]="noun() + ' hinzufügen'" (click)="add()">
         <dl-icon name="plus" [size]="16" />
         {{ noun() }}
       </button>
@@ -141,6 +141,7 @@ const SUB_MODES: readonly Choice<GroupMode>[] = [
         <button
           type="button"
           class="quiet"
+          aria-label="Gruppe hinzufügen"
           title="Mehrere Bedingungen, die zusammen beurteilt werden"
           (click)="addGroup()"
         >

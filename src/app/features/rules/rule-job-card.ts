@@ -1,7 +1,9 @@
-import { Component, computed, inject } from "@angular/core";
+import { Component, ElementRef, computed, inject, viewChild } from "@angular/core";
 
 import { describeError } from "../../shared/command-error";
+import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
+import { focusHeading } from "./rule-focus";
 import { RuleJobStore } from "./rule-job-store";
 import { mailCount } from "./rule-text";
 import type { RuleJob } from "./rules-api";
@@ -12,7 +14,7 @@ import type { RuleJob } from "./rules-api";
   imports: [Icon],
   template: `
     @if (jobs.error(); as error) {
-      <div class="card error" role="alert">
+      <div class="card error" role="alert" (focusin)="used = true">
         <p>{{ describeError(error) }}</p>
         <button type="button" class="quiet symbol" (click)="jobs.dismissError()">
           <dl-icon name="close" [size]="16" label="Meldung schließen" />
@@ -20,7 +22,7 @@ import type { RuleJob } from "./rules-api";
       </div>
     }
     @if (jobs.job(); as job) {
-      <div class="card">
+      <div #card class="card" tabindex="-1" (focusin)="used = true">
         <div class="text">
           <p>{{ text() }}</p>
           @if (jobs.active()) {
@@ -68,6 +70,10 @@ import type { RuleJob } from "./rules-api";
     }
     .card:first-child {
       border-radius: 11px 11px 0 0;
+    }
+    .card:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
     }
     .error {
       background: var(--error-bg);
@@ -117,6 +123,11 @@ export class RuleJobCard {
   protected readonly jobs = inject(RuleJobStore);
   protected readonly describeError = describeError;
 
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private readonly card = viewChild<ElementRef<HTMLElement>>("card");
+  /** Jemand war mit dem Fokus in der Karte. */
+  protected used = false;
+
   protected readonly text = computed(() => {
     const job = this.jobs.job();
     return job ? jobText(job) : "";
@@ -132,6 +143,24 @@ export class RuleJobCard {
       ? `${jobCount(job.kind, job.total)} ${job.total === 1 ? "wird" : "werden"} ${VERBS[job.kind]}.`
       : jobText(job);
   });
+
+  constructor() {
+    // Die Knöpfe wechseln mit Anfang und Ende eines Laufs und verschwinden mit der Meldung.
+    rescueFocus(
+      () => [this.jobs.job()?.runId, this.jobs.active(), this.jobs.error()],
+      () => {
+        if (this.used) {
+          const card = this.card()?.nativeElement;
+          if (card) {
+            card.focus();
+          } else {
+            this.used = false;
+            focusHeading(this.host);
+          }
+        }
+      },
+    );
+  }
 }
 
 const VERBS: Record<RuleJob["kind"], string> = {

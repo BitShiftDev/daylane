@@ -32,10 +32,11 @@ type Step = { kind: "edit" } | { kind: "saved" | "tidy"; ruleId: string };
     @if (starter.start(); as start) {
       <dialog
         #dialog
-        aria-label="Neue Regel"
+        aria-labelledby="rule-dialog-title"
         (cancel)="cancel($event)"
         (keydown)="$event.stopPropagation()"
       >
+        <h2 id="rule-dialog-title" class="visually-hidden">Neue Regel</h2>
         @switch (step().kind) {
           @case ("edit") {
             <app-rule-editor

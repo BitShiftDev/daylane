@@ -2,7 +2,7 @@
   @if (store.error(); as error) {
     <div class="notice" role="alert">
       <p>{{ describeError(error) }}</p>
-      <button type="button" class="quiet icon" (click)="store.dismissError()">
+      <button type="button" class="quiet icon" (click)="dismissError()">
         <dl-icon name="close" [size]="16" label="Meldung schließen" />
       </button>
     </div>
@@ -119,19 +119,19 @@
   <div class="card" role="group" aria-labelledby="rules-existing-title">
     @if (rules.length > 0) {
       <div class="row">
-        <p class="text">
+        <p class="text" id="rules-tidy-text">
           Vorhandene Mails aufräumen
           <span class="hint">Regeln auf Mails anwenden, die schon da sind. Du siehst vorher, was sich ändert.</span>
         </p>
-        <button type="button" class="new" id="rules-tidy" (click)="openPanel('tidy')">Aufräumen …</button>
+        <button type="button" class="new" id="rules-tidy" aria-describedby="rules-tidy-text" (click)="openPanel('tidy')">Aufräumen …</button>
       </div>
     }
     <div class="row">
-      <p class="text">
+      <p class="text" id="rules-history-text">
         Verlauf
         <span class="hint">Was die Regeln getan haben und warum, mit „Rückgängig“.</span>
       </p>
-      <button type="button" class="new" id="rules-history" (click)="openPanel('history')">Anzeigen</button>
+      <button type="button" class="new" id="rules-history" aria-describedby="rules-history-text" (click)="openPanel('history')">Anzeigen</button>
     </div>
   </div>
   <h3 id="rules-more-title">Vorschläge und Sicherung</h3>

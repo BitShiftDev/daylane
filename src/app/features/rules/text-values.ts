@@ -35,7 +35,12 @@ import { Icon } from "../../shared/icons/icon";
       (keydown.backspace)="takeBack($event)"
     />
     @if (pending().trim()) {
-      <button type="button" class="quiet add" (click)="add()">
+      <button
+        type="button"
+        class="quiet add"
+        [attr.aria-label]="link() + ': weiteren Eintrag hinzufügen'"
+        (click)="add()"
+      >
         <dl-icon name="plus" [size]="16" />
         {{ link() }}
       </button>

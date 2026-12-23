@@ -46,7 +46,7 @@ import { RuleEntry, RuleStep, RulesApi } from "./rules-api";
             </p>
           }
         </div>
-        <button type="button" class="quiet" [disabled]="undoing()" (click)="undo(entry)">
+        <button type="button" class="quiet" [attr.aria-disabled]="undoing()" (click)="undo(entry)">
           <dl-icon name="undo" [size]="16" />
           Rückgängig
         </button>
@@ -157,6 +157,9 @@ export class RuleNote {
   }
 
   protected async undo(entry: RuleEntry): Promise<void> {
+    if (this.undoing()) {
+      return;
+    }
     this.undoing.set(true);
     // Erst hier: Der Verlauf einer Mail braucht die Aktionen sonst nicht.
     const actions = this.injector.get(MailActionsStore);

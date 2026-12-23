@@ -18,7 +18,7 @@ import { avatarHue } from "../contacts/contact-format";
 import { moveTargets } from "../mail/folder-tree";
 import type { FolderSummary } from "../mail/mail-api";
 import { RuleConditions } from "./rule-conditions";
-import { MAX_WAIT_DAYS, Place, RuleDraft, draftProblem, toDefinition } from "./rule-draft";
+import { MAX_WAIT_DAYS, Place, RuleDraft, draftProblem, hasValidDays, toDefinition } from "./rule-draft";
 import { type RuleOffer, hasOffer, takeOffer } from "./rule-from-mail";
 import { RulePreview } from "./rule-preview";
 import { Choice, automaticName } from "./rule-text";
@@ -98,6 +98,8 @@ export class RuleEditor {
     () => this.targets().find((t) => t.id === this.draft().folderId)?.id ?? null,
   );
 
+  protected readonly validDays = computed(() => hasValidDays(this.draft()));
+
   protected readonly MAX_WAIT_DAYS = MAX_WAIT_DAYS;
   protected readonly hue = avatarHue;
 
@@ -133,15 +135,14 @@ export class RuleEditor {
   protected take(offer: RuleOffer): void {
     this.patch({ conditions: takeOffer(this.draft().conditions, offer) });
     // Der Knopf ist mit dem Fokus verschwunden.
-    afterNextRender(
-      () => this.host.querySelector<HTMLElement>(".offers button, select")?.focus(),
-      { injector: this.injector },
-    );
+    this.focusAfterRender(".offers button, select");
   }
 
   /** Ein Vorschlag ersetzt, was schon getippt ist. */
   protected addCategory(name: string): void {
     this.patch({ categories: [...this.draft().categories, name], pendingCategory: "" });
+    // Der Vorschlag ist mit dem Fokus verschwunden.
+    this.focusAfterRender(".categories input");
   }
 
   protected setPlace(value: string): void {
@@ -156,7 +157,14 @@ export class RuleEditor {
     this.failure.set(null);
     const draft = this.draft();
     const definition = this.definition();
-    if (this.saving() || !definition || this.missing()) {
+    if (this.saving()) {
+      return;
+    }
+    if (!definition || this.missing()) {
+      // Zur ersten Lücke; ohne eine einzige Bedingung zum Knopf dafür.
+      this.focusAfterRender(
+        draft.conditions.items.length === 0 ? ".add" : "[aria-invalid='true']",
+      );
       return;
     }
     this.saving.set(true);
@@ -168,5 +176,11 @@ export class RuleEditor {
     } finally {
       this.saving.set(false);
     }
+  }
+
+  private focusAfterRender(selector: string): void {
+    afterNextRender(() => this.host.querySelector<HTMLElement>(selector)?.focus(), {
+      injector: this.injector,
+    });
   }
 }

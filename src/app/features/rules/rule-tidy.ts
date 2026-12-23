@@ -112,7 +112,7 @@ const UNSORTED = new Set<FolderRole>(["drafts", "outbox", "sentitems", "junkemai
     </div>
 
     <div class="buttons">
-      <button type="button" class="primary" [disabled]="!ready()" (click)="start()">
+      <button type="button" class="primary" [disabled]="!ready()" [attr.aria-disabled]="starting()" (click)="start()">
         {{ ready() ? count(shown()!.matched) + " aufräumen" : "Aufräumen" }}
       </button>
       <button type="button" class="quiet" (click)="closed.emit()">Abbrechen</button>
@@ -221,9 +221,9 @@ export class RuleTidy {
   });
 
   protected readonly ready = computed(
-    () => (this.shown()?.matched ?? 0) > 0 && !this.jobs.active() && !this.starting(),
+    () => (this.shown()?.matched ?? 0) > 0 && !this.jobs.active(),
   );
-  private readonly starting = signal(false);
+  protected readonly starting = signal(false);
 
   protected readonly count = mailCount;
   protected readonly missingText = missingText;
@@ -246,7 +246,7 @@ export class RuleTidy {
 
   protected async start(): Promise<void> {
     const folderId = this.folderId();
-    if (!folderId || !this.ready()) {
+    if (!folderId || !this.ready() || this.starting()) {
       return;
     }
     this.starting.set(true);
@@ -258,10 +258,11 @@ export class RuleTidy {
   }
 
   /** Der Fortschritt steht darüber; danach rechnet die Vorschau neu. */
-  protected loadTexts(): void {
+  protected async loadTexts(): Promise<void> {
     const folderId = this.folderId();
-    if (folderId) {
-      void this.jobs.loadTexts(this.ruleId(), folderId);
+    if (folderId && (await this.jobs.loadTexts(this.ruleId(), folderId))) {
+      // Während des Ladens ist der Knopf gesperrt, danach meist weg.
+      this.title().nativeElement.focus();
     }
   }
 
