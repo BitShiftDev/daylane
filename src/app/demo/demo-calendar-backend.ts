@@ -1,6 +1,8 @@
 import { emit } from "@tauri-apps/api/event";
 
 import type {
+  AttendeeTimes,
+  BusyTime,
   CalendarChange,
   CalendarEvents,
   EditScope,
@@ -101,6 +103,27 @@ export class DemoCalendarBackend {
       })
       .sort((a, b) => a.start.localeCompare(b.start))
       .map((e) => ({ ...e }));
+  }
+
+  /**
+   * Belegte Zeiten wie von `getSchedule`: die Termine der Demo, dazu erfundene
+   * je Person. Außerhalb von `example.org` und `example.com` ist nichts zu sehen.
+   */
+  attendeeTimes(addresses: string[], start: string, end: string): AttendeeTimes[] {
+    return addresses.map((address) => {
+      const key = address.toLowerCase();
+      if (!/@example\.(org|com)$/.test(key)) {
+        return { address, busy: null };
+      }
+      const own = key === DEMO_ACCOUNT.email.toLowerCase();
+      const events = own
+        ? this.events.filter((e) => e.calendarId === "cal-default" && e.responseStatus !== "declined")
+        : this.eventsWith((a) => a?.toLowerCase() === key);
+      const busy = [...events.flatMap(busyTime), ...(own ? [] : inventedTimes(key, start, end))]
+        .filter((b) => b.start < toUtc(new Date(end)) && b.end > toUtc(new Date(start)))
+        .sort((a, b) => a.start.localeCompare(b.start));
+      return { address, busy };
+    });
   }
 
   eventDetail(id: string): EventDetail {
@@ -371,6 +394,47 @@ function* starts(first: EventSummary, { kind, interval, weekdays }: Recurrence):
     const last = new Date(Date.UTC(y, month + 1, 0)).getUTCDate();
     yield at(new Date(Date.UTC(y, month, Math.min(d, last))).toISOString().slice(0, 10));
   }
+}
+
+function busyTime(e: EventSummary): BusyTime[] {
+  if (e.isCancelled || !e.showAs || e.showAs === "free" || e.showAs === "workingElsewhere") {
+    return [];
+  }
+  // Ganztägige liegen auf Mitternacht UTC, belegt ist aber der Tag vor Ort.
+  const at = (time: string) =>
+    e.isAllDay ? toUtc(wallToUtc(time.slice(0, 10), "00:00")!) : time;
+  return [{ start: at(e.start), end: at(e.end), status: e.showAs }];
+}
+
+/** Je Person und Werktag ein bis zwei erfundene Termine, bei jedem Aufruf dieselben. */
+function inventedTimes(address: string, start: string, end: string): BusyTime[] {
+  const seed = [...address].reduce((sum, c) => sum + c.charCodeAt(0), 0);
+  const times: BusyTime[] = [];
+  const last = splitWall(new Date(end)).date;
+  for (let day = splitWall(new Date(start)).date; day <= last; day = addDays(day, 1)) {
+    const date = new Date(`${day}T00:00:00Z`);
+    if (date.getUTCDay() % 6 === 0) {
+      continue;
+    }
+    const n = seed + date.getTime() / 86_400_000;
+    const add = (from: number, hours: number, status: BusyTime["status"]) => {
+      const begin = wallToUtc(day, `${String(from).padStart(2, "0")}:00`)!;
+      times.push({
+        start: toUtc(begin),
+        end: toUtc(new Date(begin.getTime() + hours * 3_600_000)),
+        status,
+      });
+    };
+    if (n % 11 === 0) {
+      add(0, 24, "oof");
+      continue;
+    }
+    add(9 + (n % 4), 1 + (n % 2), "busy");
+    if (n % 3 === 0) {
+      add(14 + (n % 2), 1, "tentative");
+    }
+  }
+  return times;
 }
 
 function toUtc(date: Date): string {

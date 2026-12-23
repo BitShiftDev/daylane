@@ -8,11 +8,11 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::{GraphBody, GraphRecipient, invalid, message_body, parse_list_page, parse_page};
-use crate::civil::{parse_date, weekday};
+use crate::civil::{format_utc, parse_date, parse_utc, weekday};
 use crate::graph::ProviderError;
 use crate::model::{
-    Attendee, Calendar, Event, EventBody, EventFields, Page, Recipient, Recurrence, RecurrenceKind,
-    ZonedTime,
+    Attendee, BusyStatus, BusyTime, Calendar, Event, EventBody, EventFields, Page, Recipient,
+    Recurrence, RecurrenceKind, Schedule, TimeWindow, ZonedTime,
 };
 
 /// Teams unter den Anbietern für Online-Besprechungen.
@@ -412,6 +412,114 @@ fn recurrence_json(recurrence: &Recurrence, start: &ZonedTime) -> Option<Value> 
     Some(json!({ "pattern": pattern, "range": range }))
 }
 
+/// Länge eines Zeichens in `availabilityView`, in Minuten.
+const VIEW_MINUTES: i64 = 15;
+
+/// Inhalt für `getSchedule`.
+pub fn schedule_payload(addresses: &[String], window: &TimeWindow) -> Value {
+    let utc = |time: &str| json!({ "dateTime": time.trim_end_matches('Z'), "timeZone": "UTC" });
+    json!({
+        "schedules": addresses,
+        "startTime": utc(&window.start),
+        "endTime": utc(&window.end),
+        "availabilityViewInterval": VIEW_MINUTES,
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GraphSchedule {
+    schedule_id: String,
+    availability_view: Option<String>,
+    schedule_items: Option<Vec<GraphScheduleItem>>,
+    error: Option<Value>,
+}
+
+/// Titel und Ort liefert Graph mit, wenn die Person sie freigibt; Daylane
+/// liest sie gar nicht erst.
+#[derive(Deserialize)]
+struct GraphScheduleItem {
+    status: Option<String>,
+    start: GraphDateTime,
+    end: GraphDateTime,
+}
+
+/// Antwort von `getSchedule` für den angefragten Zeitraum `window`.
+pub fn parse_schedules(body: &str, window: &TimeWindow) -> Result<Vec<Schedule>, ProviderError> {
+    #[derive(Deserialize)]
+    struct List {
+        value: Vec<GraphSchedule>,
+    }
+    let list: List = serde_json::from_str(body).map_err(invalid)?;
+    list.value
+        .into_iter()
+        .map(|s| {
+            let items = s.schedule_items.unwrap_or_default();
+            let busy = if s.error.is_some() {
+                None
+            } else if !items.is_empty() {
+                Some(busy_items(items)?)
+            } else {
+                // Manche Postfächer geben nur die zusammengefasste Übersicht heraus.
+                s.availability_view
+                    .filter(|v| !v.is_empty())
+                    .map(|view| busy_view(&view, &window.start))
+            };
+            Ok(Schedule {
+                address: s.schedule_id,
+                busy,
+            })
+        })
+        .collect()
+}
+
+fn busy_items(items: Vec<GraphScheduleItem>) -> Result<Vec<BusyTime>, ProviderError> {
+    let mut busy = Vec::new();
+    for item in items {
+        // Die Doku zeigt die Werte mal klein, mal groß geschrieben.
+        let status = match item.status.map(|s| s.to_ascii_lowercase()).as_deref() {
+            Some("free" | "workingelsewhere") => continue,
+            Some("busy") => BusyStatus::Busy,
+            Some("tentative") => BusyStatus::Tentative,
+            Some("oof") => BusyStatus::Oof,
+            _ => BusyStatus::Unknown,
+        };
+        busy.push(BusyTime {
+            start: utc_time(item.start)?,
+            end: utc_time(item.end)?,
+            status,
+        });
+    }
+    Ok(busy)
+}
+
+/// `"0022"` ab `start` → belegt von der dritten bis zur vierten Viertelstunde.
+fn busy_view(view: &str, start: &str) -> Vec<BusyTime> {
+    let Some(start) = parse_utc(start) else {
+        return Vec::new();
+    };
+    let at = |slot: usize| format_utc(start + slot as i64 * VIEW_MINUTES * 60);
+    let mut busy: Vec<BusyTime> = Vec::new();
+    for (slot, code) in view.chars().enumerate() {
+        let status = match code {
+            '0' | '4' => continue,
+            '1' => BusyStatus::Tentative,
+            '2' => BusyStatus::Busy,
+            '3' => BusyStatus::Oof,
+            _ => BusyStatus::Unknown,
+        };
+        match busy.last_mut() {
+            Some(last) if last.status == status && last.end == at(slot) => last.end = at(slot + 1),
+            _ => busy.push(BusyTime {
+                start: at(slot),
+                end: at(slot + 1),
+                status,
+            }),
+        }
+    }
+    busy
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -733,5 +841,50 @@ mod tests {
         assert_eq!(start.date_time, "2027-03-15T09:00:00");
         assert_eq!(start.time_zone, "Europe/Berlin");
         assert_eq!(end.date_time, "2027-03-15T09:30:00");
+    }
+
+    fn day() -> TimeWindow {
+        TimeWindow {
+            start: "2027-04-05T00:00:00Z".into(),
+            end: "2027-04-06T00:00:00Z".into(),
+        }
+    }
+
+    #[test]
+    fn reads_busy_times_and_hides_what_the_provider_hides() {
+        let body = include_str!("../../fixtures/graph/schedules.json");
+        let schedules = parse_schedules(body, &day()).unwrap();
+        let time = |start: &str, end: &str, status| BusyTime {
+            start: format!("2027-04-05T{start}:00Z"),
+            end: format!("2027-04-05T{end}:00Z"),
+            status,
+        };
+        assert_eq!(schedules.len(), 4);
+        // Frei und „an anderem Ort“ belegen nichts, unbekannte Werte schon.
+        assert_eq!(
+            schedules[0].busy,
+            Some(vec![
+                time("07:00", "08:30", BusyStatus::Busy),
+                time("12:00", "13:00", BusyStatus::Tentative),
+                time("14:00", "15:00", BusyStatus::Unknown),
+            ])
+        );
+        // Nur die Übersicht: „0“ × 4, „2“ × 2, „3“, „0“.
+        assert_eq!(
+            schedules[1].busy,
+            Some(vec![
+                time("01:00", "01:30", BusyStatus::Busy),
+                time("01:30", "01:45", BusyStatus::Oof),
+            ])
+        );
+        // Unbekannte Adresse mit Fehler; ganz frei.
+        assert_eq!(schedules[2].busy, None);
+        assert_eq!(schedules[3].busy, Some(Vec::new()));
+    }
+
+    #[test]
+    fn schedule_without_any_information_is_not_free() {
+        let body = r#"{"value":[{"scheduleId":"a@example.org","scheduleItems":[]}]}"#;
+        assert_eq!(parse_schedules(body, &day()).unwrap()[0].busy, None);
     }
 }

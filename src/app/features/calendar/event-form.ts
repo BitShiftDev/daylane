@@ -19,10 +19,12 @@ import { MailEditor } from "../mail/mail-editor";
 import { RecipientField } from "../mail/recipient-field";
 import { parseRecipients } from "../mail/recipients";
 import { SettingsStore } from "../settings/settings-store";
+import { AttendeeTimesPanel } from "./attendee-times";
+import type { OriginalEvent, Span } from "./attendee-times-model";
 import { describeReminder } from "./calendar-format";
 import type { Weekday } from "./calendar-api";
 import { CalendarStore, EventEditor } from "./calendar-store";
-import { addDays, splitWall, systemTimeZone } from "./calendar-time";
+import { addDays, splitWall, systemTimeZone, wallToUtc } from "./calendar-time";
 import {
   EventFormModel,
   MAX_COUNT,
@@ -63,7 +65,7 @@ function numberError(limit: number) {
  */
 @Component({
   selector: "app-event-form",
-  imports: [FormField, FormRoot, Icon, MailEditor, RecipientField],
+  imports: [AttendeeTimesPanel, FormField, FormRoot, Icon, MailEditor, RecipientField],
   templateUrl: "./event-form.html",
   styleUrl: "./event-form.css",
 })
@@ -185,6 +187,23 @@ export class EventForm {
       : "Die Teilnehmenden bekommen die Änderung.";
   });
 
+  /** Beginn und Ende als Zeitpunkte, ganztägig von Mitternacht zu Mitternacht. */
+  protected readonly eventSpan = computed(() => this.spanOf(this.model()));
+
+  /** Der Termin vor der Änderung: Er steht bei den schon Eingeladenen im Kalender. */
+  protected readonly original = computed<OriginalEvent | null>(() => {
+    const editor = this.editor();
+    const span = editor.mode === "edit" ? this.spanOf(this.initial()) : null;
+    if (editor.mode !== "edit" || !span) {
+      return null;
+    }
+    const people = [editor.detail?.organizer, ...(editor.detail?.attendees ?? [])];
+    return {
+      ...span,
+      addresses: new Set(people.flatMap((p) => (p?.address ? [p.address.toLowerCase()] : []))),
+    };
+  });
+
   protected readonly saveError = signal<CommandError | null>(null);
 
   protected readonly f = form(
@@ -285,6 +304,23 @@ export class EventForm {
 
   protected close(): void {
     this.store.closeEditor();
+  }
+
+  /** Legt den Beginn auf `start`; das Ende wandert mit wie bei einer Eingabe. */
+  protected moveTo(start: Date): void {
+    const { date, time } = splitWall(start, this.timeZone());
+    this.model.update((m) => ({ ...m, startDate: date, startTime: m.allDay ? m.startTime : time }));
+  }
+
+  private spanOf(m: EventFormModel): Span | null {
+    if (!m.allDay) {
+      return formTimes(m, this.timeZone());
+    }
+    const start = wallToUtc(m.startDate, "00:00", this.timeZone());
+    const last = wallToUtc(m.endDate, "00:00", this.timeZone());
+    return start && last
+      ? { start, end: wallToUtc(addDays(m.endDate, 1), "00:00", this.timeZone())! }
+      : null;
   }
 
   private shiftEnd(deltaMs: number): void {

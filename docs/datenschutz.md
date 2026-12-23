@@ -23,6 +23,7 @@ für Microsoft 365; Daylane ändert daran nichts.
 | Mails | Absender, Empfänger, Betreff, Text, Zeitpunkte, Kennzeichen, Ordner | Benutzer und Korrespondenten | Microsoft Graph | Lesen, Schreiben, Offline-Zugriff, Suche |
 | Anhänge | Dateien und Bilder im Text ausgehender Mails bis zum Senden; empfangene Anhänge nur auf Abruf | Benutzer und Korrespondenten | Benutzer bzw. Graph | Senden; Speichern auf ausdrücklichen Wunsch |
 | Termine | Titel, Zeit, Ort, Teilnehmende und ihre Antworten, Beschreibung, Besprechungslink | Benutzer und Teilnehmende | Microsoft Graph | Kalenderanzeige, Termine bearbeiten, Erinnerungen |
+| Zeiten der Teilnehmenden | Wann Eingeladene belegt, abwesend oder unter Vorbehalt verplant sind, ohne Titel und Ort | Teilnehmende | Microsoft Graph, soweit sie es freigeben | Freie Zeiten beim Einladen; werden nicht gespeichert |
 | Kontakte | Namen, Mailadressen, Telefonnummern, Anschriften, Firma, Geburtstag, Notizen | Kontakte des Benutzers | Microsoft Graph | Anzeige, Bearbeiten, Adressvorschläge |
 | Personenvorschläge (optional) | Namen und Adressen häufiger Kontakte aus `/me/people` | Kontakte des Benutzers | Microsoft Graph, nur mit Schalter `people` | Adressvorschläge; werden nicht gespeichert |
 | Zugangsdaten | Refresh-Token, Access-Token | Benutzer | Entra ID | Zugriff auf Graph |

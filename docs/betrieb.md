@@ -66,14 +66,15 @@ private Konten einmal insgesamt):
 | `User.Read` | Name und Adresse des angemeldeten Kontos |
 | `Mail.ReadWrite` | Ordner und Mails lesen, Entwürfe anlegen, verschieben, kennzeichnen, löschen |
 | `Mail.Send` | Mails senden |
-| `Calendars.ReadWrite` | Kalender lesen, Termine anlegen, ändern, löschen, beantworten |
+| `Calendars.ReadWrite` | Kalender lesen, Termine anlegen, ändern, löschen, beantworten, Zeiten der Teilnehmenden abfragen |
 | `Contacts.ReadWrite` | Kontakte lesen, anlegen, ändern, löschen |
 | `offline_access` | Refresh-Token, damit die Anmeldung einen Neustart übersteht |
 | `People.Read` (optional) | Adressvorschläge aus `/me/people`, nur mit Schalter `people` |
 
 Daylane nutzt ausschließlich delegierte Berechtigungen: Es sieht immer nur
 das Postfach des angemeldeten Benutzers, nie fremde Postfächer, und braucht
-keine Anwendungsberechtigungen. Bedingter Zugriff (Conditional Access), MFA
+keine Anwendungsberechtigungen. Von Eingeladenen erfährt es nur, wann sie belegt
+sind, soweit sie das in Outlook freigeben. Bedingter Zugriff (Conditional Access), MFA
 und Sitzungsrichtlinien der Organisation gelten wie für jeden anderen Client,
 weil die Anmeldung im Browser bei Microsoft stattfindet.
 

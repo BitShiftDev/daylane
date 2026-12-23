@@ -1,0 +1,57 @@
+@if (scale(); as scale) {
+  <section aria-labelledby="attendee-times-title">
+    <h3 id="attendee-times-title">Zeiten der Teilnehmenden</h3>
+    <p class="summary" role="status">
+      @if (answers.isLoading()) {
+        Zeiten werden geladen …
+      } @else {
+        {{ summary() }}
+      }
+    </p>
+
+    @if (error(); as error) {
+      <p class="problem">
+        {{ error }}
+        <button type="button" (click)="retry()">Erneut versuchen</button>
+      </p>
+    } @else {
+      <div class="scale" aria-hidden="true">
+        @for (hour of scale.hours; track hour.label) {
+          <span [style.left.%]="hour.at">{{ hour.label }}</span>
+        }
+      </div>
+      <ul>
+        @for (row of rows(); track row.address) {
+          <li>
+            <span class="name" [title]="row.address">{{ row.name }}</span>
+            <span class="state" [class]="row.availability">{{ row.text }}</span>
+            <span class="bar" [class.hidden]="row.availability === 'hidden'" aria-hidden="true">
+              @for (bar of row.bars; track $index) {
+                <span class="block" [class]="bar.status" [style.left.%]="bar.left" [style.width.%]="bar.width"></span>
+              }
+              @if (eventBar(); as bar) {
+                <span class="event" [style.left.%]="bar.left" [style.width.%]="bar.width"></span>
+              }
+            </span>
+          </li>
+        }
+      </ul>
+
+      @if (repeats()) {
+        <p class="muted">Geprüft ist nur dieser Termin, nicht die ganze Serie.</p>
+      }
+      @if (alternatives(); as alternatives) {
+        @if (alternatives.length > 0) {
+          <div class="alternatives" role="group" aria-labelledby="attendee-times-other">
+            <span id="attendee-times-other" class="muted">Passt besser:</span>
+            @for (option of alternatives; track option.label) {
+              <button type="button" (click)="picked.emit(option.span)">{{ option.label }}</button>
+            }
+          </div>
+        } @else {
+          <p class="muted">In den nächsten Tagen gibt es keine Zeit, die allen passt.</p>
+        }
+      }
+    }
+  </section>
+}

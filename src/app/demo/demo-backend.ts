@@ -235,6 +235,14 @@ export class DemoBackend {
         return this.calendar.calendarEvents(args["start"] as string, args["end"] as string);
       case "event_detail":
         return this.calendar.eventDetail(args["eventId"] as string);
+      case "attendee_times":
+        return this.online(
+          this.calendar.attendeeTimes(
+            args["addresses"] as string[],
+            args["start"] as string,
+            args["end"] as string,
+          ),
+        );
       case "create_event":
         return this.calendar.createEvent(args["event"] as EventInput);
       case "update_event":

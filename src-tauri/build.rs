@@ -52,6 +52,7 @@ fn main() {
             "calendars",
             "calendar_events",
             "event_detail",
+            "attendee_times",
             "create_event",
             "update_event",
             "delete_event",

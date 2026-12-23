@@ -80,6 +80,22 @@ export interface EventDetail {
   reminderMinutes: number | null;
 }
 
+/** Eine belegte Zeit einer Person, ohne Titel und Ort. */
+export interface BusyTime {
+  /** UTC, `YYYY-MM-DDTHH:MM:SSZ`; Ende ausschließlich. */
+  start: string;
+  end: string;
+  /** `unknown`: belegt, aber der Anbieter sagt nicht, wie. */
+  status: "tentative" | "busy" | "oof" | "unknown";
+}
+
+/** Spiegel von `AttendeeTimes` in `src-tauri/src/commands/availability.rs`. */
+export interface AttendeeTimes {
+  address: string;
+  /** `null`, wenn der Anbieter die Zeiten nicht zeigt. */
+  busy: BusyTime[] | null;
+}
+
 export interface CalendarSyncSummary {
   calendarsChanged: number;
   eventsChanged: number;
@@ -181,6 +197,15 @@ export class CalendarApi {
 
   eventDetail(eventId: string): Promise<EventDetail> {
     return invoke("event_detail", { eventId });
+  }
+
+  /** Belegte Zeiten im Zeitraum `[start, end)`, je Adresse eine Antwort; nur online. */
+  attendeeTimes(addresses: string[], start: Date, end: Date): Promise<AttendeeTimes[]> {
+    return invoke("attendee_times", {
+      addresses,
+      start: start.toISOString(),
+      end: end.toISOString(),
+    });
   }
 
   /** Legt einen Termin an und gibt seine lokale ID zurück. */

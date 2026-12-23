@@ -73,6 +73,9 @@ Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
   Teams-Besprechung bekommt nach dem Abgleich einen erfundenen Link.
   In der klassischen Oberfläche lassen sie sich auch ziehen: „Wochenrückblick“
   sofort, „Sprint-Planung“ (Eingeladene) und „Stand-up“ (Serie) mit Rückfrage.
+- Lädt man jemanden ein, zeigt das Formular erfundene Zeiten für Adressen unter
+  `example.org` und `example.com`; alle anderen gelten als nicht sichtbar. Mit
+  `?demo=offline` erscheint stattdessen die Meldung samt „Erneut versuchen“.
 - Die Kontakte (in der Zeitspur „Personen“) liegen im Standardordner
   „Kontakte“ und im Ordner „Familie“, darunter ein Kontakt nur mit Firma
   und ein Geburtstag ohne Jahr („Max Neumann“). Die Suche verlangt jedes

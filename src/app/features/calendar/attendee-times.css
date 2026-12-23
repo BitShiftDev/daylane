@@ -1,0 +1,136 @@
+:host {
+  display: contents;
+}
+
+section {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.25rem 0;
+  padding: 0.65rem 0.8rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+h3,
+p,
+ul {
+  margin: 0;
+}
+
+h3 {
+  font-size: 1em;
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.problem {
+  color: var(--muted);
+}
+
+.scale {
+  position: relative;
+  height: 1.1rem;
+  color: var(--muted);
+  font-size: 0.8em;
+  font-variant-numeric: tabular-nums;
+}
+
+.scale span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+
+.scale span:first-child {
+  transform: none;
+}
+
+ul {
+  display: grid;
+  gap: 0.5rem;
+  max-height: 15rem;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.15rem 0.6rem;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.state {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.state:is(.busy, .oof) {
+  color: var(--error-fg);
+}
+
+.bar {
+  position: relative;
+  grid-column: 1 / -1;
+  height: 0.85rem;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--surface);
+}
+
+.bar.hidden {
+  background: none;
+  border: 1px dashed var(--line);
+}
+
+.block,
+.event {
+  position: absolute;
+  inset-block: 0;
+}
+
+.block {
+  background: var(--muted);
+}
+
+.block.oof {
+  background: var(--text);
+}
+
+/* Unsicher: gestreift statt gefüllt. */
+.block:is(.tentative, .unknown) {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--muted) 0 2px,
+    transparent 2px 6px
+  );
+}
+
+/* Der geplante Termin, über allen Balken an derselben Stelle. */
+.event {
+  border: 2px solid var(--accent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.alternatives {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.alternatives button,
+.problem button {
+  padding: 0.25rem 0.6rem;
+  font-size: 0.9em;
+}
