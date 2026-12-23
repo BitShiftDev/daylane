@@ -1,0 +1,70 @@
+:host {
+  position: fixed;
+  inset: auto;
+  display: block;
+  width: max-content;
+  max-width: min(28rem, calc(100vw - 1rem));
+  margin: 0;
+  padding: 0.35rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 10px 30px var(--menu-shadow);
+  /* Unabhängig davon, in welchem Dialog die Liste hängt. */
+  font-weight: 400;
+  font-size: 1rem;
+  line-height: 1.4;
+  text-align: start;
+  cursor: default;
+  user-select: none;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.1rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+:host-context([data-layout="lane"]) .option {
+  min-height: 2.5rem;
+}
+
+.option.active {
+  background: var(--selected-bg);
+  color: var(--selected-fg);
+}
+
+.option[aria-selected="true"] {
+  font-weight: 600;
+}
+
+.option[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: default;
+}
+
+.label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* Unterordner sind mit Leerzeichen eingerückt. */
+  white-space: pre;
+}
+
+.group {
+  padding: 0.5rem 0.7rem 0.25rem;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.92em;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

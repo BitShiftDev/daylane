@@ -58,6 +58,32 @@ button:focus-visible {
   opacity: 1;
 }
 
+/*
+ * Auswahlfelder in den Farbrollen: WebKitGTK malt sonst ein graues Feld des
+ * Systems über den Grund, den die Komponente setzt. `!important`, damit der Pfeil
+ * und sein Platz bleiben, wenn sie dort `background` und `padding` angibt.
+ * Die aufgeklappte Liste zeichnet `shared/select-menu.ts`.
+ */
+select {
+  padding-inline-end: 1.9rem !important;
+  appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(-45deg, transparent 50%, currentColor 50%) !important;
+  background-position:
+    right calc(0.75rem + 4px) center,
+    right 0.75rem center !important;
+  background-size: 4px 4px !important;
+  background-repeat: no-repeat !important;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+select:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 /* Schalter: wirkt sofort, deshalb kein Kästchen. */
 [role="switch"] {
   position: relative;

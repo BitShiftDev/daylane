@@ -25,6 +25,9 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Behoben
 
+- Aufgeklappte Auswahlfelder sehen jetzt aus wie der Rest von Daylane, auch
+  dunkel und mit eigenen Farben. Bisher zeichnete das System die Liste: im
+  dunklen Design weiß, wenn der Desktop hell war
 - Platzhalter in Eingabefeldern, das Namensfeld für neue Ordner und das Kürzel
   auf der Marke eines Kontos sind besser zu lesen
 

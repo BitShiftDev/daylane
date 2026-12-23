@@ -1,6 +1,7 @@
 import { Component, ElementRef, computed, inject, input, output, viewChild } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
+import { SelectMenus } from "../../shared/select-menu";
 import { ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { moveTargets } from "../mail/folder-tree";
 import { FolderSummary, MailAction } from "../mail/mail-api";
@@ -107,6 +108,7 @@ export class LaneMailActions {
   private readonly target = viewChild<ElementRef<HTMLSelectElement>>("target");
 
   protected readonly rules = inject(RuleStarter);
+  private readonly selectMenus = inject(SelectMenus);
 
   protected readonly title = withShortcut;
   protected readonly keys = ariaShortcuts;
@@ -135,18 +137,13 @@ export class LaneMailActions {
     return entry && more.length === 0 && this.rules.offeredFor(entry.latest) ? entry.latest : null;
   });
 
-  /** V: Fokus auf die Ordnerauswahl und, wo der Browser es kann, gleich aufklappen. */
+  /** V: Klappt die Ordnerauswahl auf. */
   openMove(): boolean {
     const select = this.target()?.nativeElement;
     if (!select) {
       return false;
     }
-    select.focus();
-    try {
-      select.showPicker?.();
-    } catch {
-      // Ohne Nutzergeste oder ohne Unterstützung bleibt es beim Fokus.
-    }
+    this.selectMenus.open(select);
     return true;
   }
 

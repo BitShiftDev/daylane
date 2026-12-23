@@ -54,11 +54,6 @@ select {
   font: inherit;
 }
 
-option {
-  background: var(--bg);
-  color: var(--text);
-}
-
 :host(:not(.row)) .group {
   margin-top: 0.5rem;
   background: none;
