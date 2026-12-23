@@ -18,6 +18,24 @@ import { formatRecipients } from "./recipients";
 /** Hier steht der verworfene Entwurf, bis er im Kern gelöscht ist, auch über einen Neustart hinweg. */
 const DISCARDED_KEY = "daylane.discardedDraft";
 
+interface StoredDraft {
+  accountId: string;
+  outboxId: string;
+}
+
+/** Der gemerkte Entwurf; ältere Fassungen schrieben nur seine ID, er gehört dann zu `accountId`. */
+function storedDiscard(accountId: string): StoredDraft | null {
+  const stored = localStorage.getItem(DISCARDED_KEY);
+  if (!stored?.startsWith("{")) {
+    return stored ? { accountId, outboxId: stored } : null;
+  }
+  try {
+    return JSON.parse(stored) as StoredDraft;
+  } catch {
+    return null;
+  }
+}
+
 /** Das offene Verfassen-Formular. Es ersetzt den Lesebereich, bis es gesendet oder verworfen ist. */
 @Service()
 export class ComposeStore {
@@ -77,8 +95,8 @@ export class ComposeStore {
     // Beim letzten Mal beendet, solange „Rückgängig“ noch dastand.
     effect(() => {
       const account = this.session.account();
-      const left = account ? localStorage.getItem(DISCARDED_KEY) : null;
-      if (left && left !== untracked(this.discardedId)) {
+      const left = account && storedDiscard(account.id);
+      if (left && left.outboxId !== untracked(this.discardedId)) {
         void this.deleteDraft(left);
       }
     });
@@ -86,14 +104,14 @@ export class ComposeStore {
 
   openNew(): void {
     this.openErrorState.set(null);
-    this.draftState.set(newDraft(this.mailSettings().signature));
+    this.draftState.set(newDraft(this.session.requireAccountId(), this.mailSettings().signature));
   }
 
   /** Neue Mail an `to`, etwa aus den Kontakten. */
   openNewTo(to: readonly Recipient[]): void {
     this.openErrorState.set(null);
     this.draftState.set({
-      ...newDraft(this.mailSettings().signature),
+      ...newDraft(this.session.requireAccountId(), this.mailSettings().signature),
       to: formatRecipients(to),
     });
   }
@@ -104,16 +122,14 @@ export class ComposeStore {
     source: MessageSummary,
     detail: MessageDetail | null,
   ): void {
+    const account = this.session.account();
+    if (!account) {
+      return;
+    }
     this.openErrorState.set(null);
     const { signature, signatureOnReplies } = this.mailSettings();
     this.draftState.set(
-      draftFor(
-        kind,
-        source,
-        detail,
-        this.session.account()?.email ?? null,
-        signatureOnReplies ? signature : "",
-      ),
+      draftFor(account, kind, source, detail, signatureOnReplies ? signature : ""),
     );
   }
 
@@ -121,7 +137,7 @@ export class ComposeStore {
   async openForMessage(kind: Exclude<ComposeKind, "new">, source: MessageSummary): Promise<void> {
     let detail: MessageDetail | null = null;
     try {
-      detail = await this.api.messageDetail(source.id);
+      detail = await this.api.messageDetail(this.session.requireAccountId(), source.id);
     } catch {
       // Dann antwortet man nur dem Absender.
     }
@@ -130,17 +146,17 @@ export class ComposeStore {
 
   /** Öffnet einen lokalen Entwurf zum Weiterbearbeiten. */
   openDraft(outboxId: string): Promise<void> {
-    return this.load(() => this.api.openDraft(outboxId));
+    return this.load((accountId) => this.api.openDraft(accountId, outboxId));
   }
 
   /** Öffnet einen Entwurf aus dem Entwurfsordner, auch einen in Outlook angefangenen. */
   adoptDraft(messageId: string): Promise<void> {
-    return this.load(() => this.api.adoptDraft(messageId));
+    return this.load((accountId) => this.api.adoptDraft(accountId, messageId));
   }
 
   /** Holt eine Mail zurück, die noch nicht gesendet ist, und öffnet sie wieder. */
   recall(outboxId: string): Promise<void> {
-    return this.load(() => this.api.recallOutboxItem(outboxId));
+    return this.load((accountId) => this.api.recallOutboxItem(accountId, outboxId));
   }
 
   /** Ein Entwurf wurde gespeichert, gesendet oder verworfen. */
@@ -152,8 +168,12 @@ export class ComposeStore {
   discard(draft: ComposeDraft): void {
     this.finishDiscard();
     this.discardedState.set(draft);
-    if (draft.outboxId) {
-      localStorage.setItem(DISCARDED_KEY, draft.outboxId);
+    const { accountId, outboxId } = draft;
+    if (outboxId) {
+      localStorage.setItem(
+        DISCARDED_KEY,
+        JSON.stringify({ accountId, outboxId } satisfies StoredDraft),
+      );
       this.notifyDraftsChanged();
     }
   }
@@ -172,10 +192,10 @@ export class ComposeStore {
 
   /** Löscht die verworfene Mail endgültig. */
   finishDiscard(): void {
-    const id = this.discardedId();
+    const draft = this.discardedState();
     this.discardedState.set(null);
-    if (id) {
-      void this.deleteDraft(id);
+    if (draft?.outboxId) {
+      void this.deleteDraft({ accountId: draft.accountId, outboxId: draft.outboxId });
     }
   }
 
@@ -218,27 +238,28 @@ export class ComposeStore {
     this.notifyDraftsChanged();
   }
 
-  private async deleteDraft(id: string): Promise<void> {
-    if (localStorage.getItem(DISCARDED_KEY) === id) {
+  private async deleteDraft({ accountId, outboxId }: StoredDraft): Promise<void> {
+    if (storedDiscard(accountId)?.outboxId === outboxId) {
       localStorage.removeItem(DISCARDED_KEY);
     }
     try {
-      await this.api.discardOutboxItem(id);
+      await this.api.discardOutboxItem(accountId, outboxId);
     } catch {
       // Der Entwurf bleibt dann liegen und steht wieder in der Liste.
     }
     this.notifyDraftsChanged();
   }
 
-  private async load(fetch: () => Promise<DraftDetail>): Promise<void> {
+  private async load(fetch: (accountId: string) => Promise<DraftDetail>): Promise<void> {
     this.openErrorState.set(null);
     try {
-      const detail = await fetch();
+      const accountId = this.session.requireAccountId();
+      const detail = await fetch(accountId);
       if (detail.id === this.discardedId()) {
         // Über die Suche doch wieder geöffnet: Dann gilt das Verwerfen nicht mehr.
         this.forgetDiscarded();
       }
-      this.draftState.set(draftFromDetail(detail));
+      this.draftState.set(draftFromDetail(accountId, detail));
       // Ein übernommener Entwurf aus Outlook steht jetzt auch lokal.
       this.notifyDraftsChanged();
     } catch (error) {

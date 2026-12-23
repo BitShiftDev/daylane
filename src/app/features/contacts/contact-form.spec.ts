@@ -29,7 +29,7 @@ describe("ContactForm", () => {
 
   beforeEach(() => {
     commands = new MockCommands()
-      .returns("auth_status", status({ account: ACCOUNT }))
+      .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("contact_folders", CONTACT_FOLDERS)
       .returns("contacts", [])
       .returns("contact_changes", [])

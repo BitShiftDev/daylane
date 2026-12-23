@@ -31,7 +31,7 @@ describe("QuickFind", () => {
     localStorage.clear();
     commands = new MockCommands()
       .returns("settings", settingsState({ general: { layout: "classic" } }))
-      .returns("auth_status", status({ account: ACCOUNT }))
+      .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("mail_folders", FOLDERS)
       .returns("folder_conversations", [conversation(), conversation(HIT)])
       .returns("sync_mail", { foldersChanged: 0, messagesChanged: 0 })

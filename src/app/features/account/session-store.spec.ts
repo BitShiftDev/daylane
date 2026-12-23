@@ -26,7 +26,7 @@ describe("SessionStore", () => {
   }
 
   it("lädt den Status", async () => {
-    commands.returns("auth_status", status({ account: ACCOUNT }));
+    commands.returns("auth_status", status({ accounts: [ACCOUNT] }));
 
     const store = await createStore();
 
@@ -41,7 +41,7 @@ describe("SessionStore", () => {
     const done = store.signIn();
     expect(store.busy()).toBe("signingIn");
 
-    commands.returns("auth_status", status({ account: ACCOUNT }));
+    commands.returns("auth_status", status({ accounts: [ACCOUNT] }));
     signIn.resolve(ACCOUNT);
     await done;
     await settle();
@@ -76,9 +76,7 @@ describe("SessionStore", () => {
   });
 
   it("meldet ab und lädt den Status neu", async () => {
-    commands
-      .returns("auth_status", status({ account: ACCOUNT }))
-      .returns("sign_out", null);
+    commands.returns("auth_status", status({ accounts: [ACCOUNT] })).returns("sign_out", null);
     const store = await createStore();
 
     commands.returns("auth_status", status());

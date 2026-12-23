@@ -22,16 +22,16 @@ export function planTime(start: Date): string {
 @Service()
 export class PlanApi {
   /** Auch vergangene; ob ein Platz noch gilt, entscheidet `PlanStore`. */
-  plans(): Promise<MailPlan[]> {
-    return invoke("mail_plans");
+  plans(accountId: string): Promise<MailPlan[]> {
+    return invoke("mail_plans", { accountId });
   }
 
   /** Legt eine Mail auf `start` oder verlegt sie dorthin; kennzeichnet sie auch. */
-  plan(messageId: string, start: string): Promise<void> {
-    return invoke("plan_mail", { messageId, start });
+  plan(accountId: string, messageId: string, start: string): Promise<void> {
+    return invoke("plan_mail", { accountId, messageId, start });
   }
 
-  unplan(messageId: string): Promise<void> {
-    return invoke("unplan_mail", { messageId });
+  unplan(accountId: string, messageId: string): Promise<void> {
+    return invoke("unplan_mail", { accountId, messageId });
   }
 }

@@ -34,7 +34,7 @@ export class PlanStore {
       const account = this.accountId();
       return account ? { account, revision: this.mail.revision() } : undefined;
     },
-    loader: () => this.api.plans(),
+    loader: ({ params }) => this.api.plans(params.account),
   });
 
   /** Bleibt beim Neulesen stehen und nimmt eigene Änderungen sofort auf. */
@@ -101,7 +101,9 @@ export class PlanStore {
     const plan = this.active().get(messageId);
     if (plan) {
       this.put({ ...plan, start: planTime(start) });
-      await this.actions.change(() => this.api.plan(messageId, planTime(start)));
+      await this.actions.change(() =>
+        this.api.plan(this.session.requireAccountId(), messageId, planTime(start)),
+      );
     }
   }
 

@@ -8,13 +8,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::watch;
 
-use crate::auth::{self, AuthConfig, AuthError, ConfigError, KeyringStore, Session};
+use crate::auth::{self, AuthConfig, AuthError, ConfigError, KeyringStore};
 use crate::db::{self, Db};
-use crate::graph::http::GraphClient;
 use crate::graph::{Provider, ProviderError};
 use crate::model::{Account, ComposeKind, DraftContent, Message, MessageBody, Recipient};
 use crate::senders::looks_like_person;
@@ -25,8 +24,6 @@ use crate::sync::{self, SyncError};
 const INBOX: &str = "inbox";
 const SENT_ITEMS: &str = "sentitems";
 
-type KeyringSession = Session<KeyringStore>;
-
 pub struct AppState {
     db: Db,
     /// Bisherige Datenbank, falls sie sich beim Start nicht öffnen ließ.
@@ -35,43 +32,20 @@ pub struct AppState {
     config_path: PathBuf,
     store: Result<Arc<KeyringStore>, String>,
     http: reqwest::Client,
-    session: RwLock<Option<Arc<KeyringSession>>>,
+    /// Die angemeldeten Konten, jedes mit eigener Sitzung; siehe `commands/accounts.rs`.
+    accounts: Accounts,
     /// Laufende Anmeldung, damit ein zweiter Versuch oder „Abbrechen“ sie beenden kann.
-    sign_in_task: std::sync::Mutex<Option<tokio::task::AbortHandle>>,
-    /// Bricht beim Abmelden laufende Abgleiche ab.
-    sign_out_signal: SignOutSignal,
-    /// Verhindert, dass zwei Abgleiche gleichzeitig laufen.
-    sync_lock: Mutex<()>,
-    /// Verhindert, dass zwei Vorabladungen von Mailtexten gleichzeitig laufen.
-    prefetch_lock: Mutex<()>,
-    /// Verhindert, dass die Outbox doppelt abgearbeitet oder währenddessen verändert wird.
-    outbox_lock: Mutex<()>,
-    /// Eine Mail mit eigenem Zeitpunkt kam in die Outbox; siehe `commands/send_later.rs`.
-    outbox_scheduled: tokio::sync::Notify,
-    /// Verhindert, dass zwei Kalenderabgleiche gleichzeitig laufen.
-    calendar_lock: Mutex<()>,
-    /// Verhindert, dass die allgemeine Outbox doppelt abgearbeitet wird.
-    pending_lock: Mutex<()>,
-    /// Wann Kalenderliste und weitere Kalender zuletzt abgeglichen wurden.
-    other_calendars_synced: std::sync::Mutex<Option<std::time::Instant>>,
-    /// Verhindert, dass zwei Kontaktabgleiche gleichzeitig laufen.
-    contacts_lock: Mutex<()>,
-    /// Wann die Kontakte zuletzt abgeglichen wurden.
-    contacts_synced: std::sync::Mutex<Option<std::time::Instant>>,
-    /// Der Anbieter hat `/me/people` verweigert; bis zum nächsten Start nicht mehr fragen.
-    people_denied: std::sync::atomic::AtomicBool,
+    browser_round: std::sync::Mutex<Option<BrowserRound>>,
     /// Einstellungen aus `settings.json`; siehe `commands/settings.rs`.
     settings: std::sync::RwLock<SettingsSlot>,
     settings_path: PathBuf,
-    /// Weckt den Abruf im Hintergrund, wenn sich seine Einstellungen geändert haben.
-    settings_changed: tokio::sync::Notify,
-    /// Lauf der Regeln über vorhandene Mails; siehe `commands/rule_jobs.rs`.
-    rule_job: std::sync::Mutex<Option<rule_jobs::JobSlot>>,
+    /// Weckt den Abruf im Hintergrund bei jedem Konto, wenn sich seine
+    /// Einstellungen geändert haben.
+    settings_changed: watch::Sender<()>,
 }
 
 impl AppState {
-    /// Liest Konfiguration und Konto. Ein angemeldetes Konto wird ohne
-    /// Netzwerkzugriff wiederhergestellt; das Token holt erst der erste Abgleich.
+    /// Liest Konfiguration, Einstellungen und Konten.
     pub async fn load(opened: db::Opened, config_dir: PathBuf) -> Result<Self, sqlx::Error> {
         let db::Opened { db, set_aside } = opened;
         let config = AuthConfig::load(&config_dir);
@@ -81,48 +55,21 @@ impl AppState {
             .map(Arc::new)
             .map_err(|e| e.to_string());
         let http = auth::http_client();
-        let session = match (&config, &store, db::current_account(&db).await?) {
-            (Ok(config), Ok(store), Some(account)) => Some(Arc::new(Session::restore(
-                config.clone(),
-                http.clone(),
-                store.clone(),
-                account.id,
-            ))),
-            _ => None,
-        };
-        Ok(Self {
+        let state = Self {
             db,
             set_aside,
             config,
             config_path: config_dir.join(auth::config::CONFIG_FILE),
             store,
             http,
-            session: RwLock::new(session),
-            sign_in_task: std::sync::Mutex::new(None),
-            sign_out_signal: SignOutSignal::new(),
-            sync_lock: Mutex::new(()),
-            prefetch_lock: Mutex::new(()),
-            outbox_lock: Mutex::new(()),
-            outbox_scheduled: tokio::sync::Notify::new(),
-            calendar_lock: Mutex::new(()),
-            pending_lock: Mutex::new(()),
-            other_calendars_synced: std::sync::Mutex::new(None),
-            contacts_lock: Mutex::new(()),
-            contacts_synced: std::sync::Mutex::new(None),
-            people_denied: std::sync::atomic::AtomicBool::new(false),
+            accounts: Accounts::default(),
+            browser_round: std::sync::Mutex::new(None),
             settings: std::sync::RwLock::new(settings),
             settings_path,
-            settings_changed: tokio::sync::Notify::new(),
-            rule_job: std::sync::Mutex::new(None),
-        })
-    }
-
-    async fn session(&self) -> Result<Arc<KeyringSession>, CommandError> {
-        self.session
-            .read()
-            .await
-            .clone()
-            .ok_or_else(|| CommandError::new(ErrorKind::SignedOut, "Nicht angemeldet"))
+            settings_changed: watch::Sender::new(()),
+        };
+        state.restore_accounts().await?;
+        Ok(state)
     }
 
     /// Die geltenden Einstellungen.
@@ -226,8 +173,8 @@ fn now_seconds() -> i64 {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthStatus {
-    /// Angemeldetes Konto; `None`, wenn abgemeldet.
-    account: Option<Account>,
+    /// Angemeldete Konten in der Reihenfolge ihrer Anmeldung; leer, wenn abgemeldet.
+    accounts: Vec<Account>,
     /// Ohne Client-ID ist keine Anmeldung möglich.
     configured: bool,
     /// Warum die Anmeldung nicht möglich ist (Konfiguration, Schlüsselbund).
@@ -241,17 +188,17 @@ pub struct AuthStatus {
 
 #[tauri::command]
 pub async fn auth_status(state: State<'_, AppState>) -> CommandResult<AuthStatus> {
-    let account = match state.session.read().await.as_ref() {
-        Some(_) => db::current_account(&state.db).await?,
-        None => None,
-    };
+    let mut accounts = Vec::new();
+    for account in state.accounts.all() {
+        accounts.extend(db::get_account(&state.db, account.id()).await?);
+    }
     let problem = match (&state.config, &state.store) {
         (Err(e), _) => Some(e.to_string()),
         (_, Err(e)) => Some(format!("Schlüsselbund nicht verfügbar: {e}")),
         _ => None,
     };
     Ok(AuthStatus {
-        account,
+        accounts,
         configured: state.config.is_ok(),
         problem,
         config_path: state.config_path.display().to_string(),
@@ -271,21 +218,28 @@ fn browser(app: AppHandle) -> impl FnOnce(&str) -> Result<(), AuthError> {
     }
 }
 
+/// Eine Runde durch den Browser, die noch auf die Rückkehr wartet.
+struct BrowserRound {
+    task: tokio::task::AbortHandle,
+    /// Konto, für das jemand zustimmen soll; `None` bei einer Anmeldung.
+    account_id: Option<String>,
+}
+
 impl AppState {
     /// Führt eine Runde durch den Browser aus, die `cancel_sign_in` beenden
     /// kann. Eine frühere, die noch wartet, endet damit.
     async fn in_browser<T: Send + 'static>(
         &self,
+        account_id: Option<&str>,
         work: impl Future<Output = Result<T, AuthError>> + Send + 'static,
     ) -> CommandResult<T> {
         let task = tokio::spawn(work);
-        if let Some(previous) = self
-            .sign_in_task
-            .lock()
-            .expect("Sperre nicht vergiftet")
-            .replace(task.abort_handle())
-        {
-            previous.abort();
+        let round = BrowserRound {
+            task: task.abort_handle(),
+            account_id: account_id.map(str::to_owned),
+        };
+        if let Some(previous) = self.browser_round().replace(round) {
+            previous.task.abort();
         }
         match task.await {
             Ok(result) => Ok(result?),
@@ -297,20 +251,21 @@ impl AppState {
         }
     }
 
-    fn stop_browser_round(&self) {
-        if let Some(task) = self
-            .sign_in_task
-            .lock()
-            .expect("Sperre nicht vergiftet")
-            .take()
-        {
-            task.abort();
+    /// Beendet die laufende Runde, wenn `applies` für sie gilt.
+    fn stop_browser_round(&self, applies: impl FnOnce(&BrowserRound) -> bool) {
+        if let Some(round) = self.browser_round().take_if(|round| applies(round)) {
+            round.task.abort();
         }
+    }
+
+    fn browser_round(&self) -> std::sync::MutexGuard<'_, Option<BrowserRound>> {
+        self.browser_round.lock().expect("Sperre nicht vergiftet")
     }
 }
 
 /// Öffnet die Anmeldeseite im Systembrowser und wartet auf die Rückkehr.
 /// Meldet sich ein anderes Konto an als bisher, werden die alten Daten gelöscht.
+/// Der Abruf im Hintergrund beginnt für ein neues Konto damit.
 #[tauri::command]
 pub async fn sign_in(app: AppHandle, state: State<'_, AppState>) -> CommandResult<Account> {
     let config = state.config.clone().map_err(AuthError::from)?;
@@ -320,61 +275,30 @@ pub async fn sign_in(app: AppHandle, state: State<'_, AppState>) -> CommandResul
         .map_err(|e| CommandError::new(ErrorKind::Other, format!("Schlüsselbund: {e}")))?;
     let http = state.http.clone();
 
+    let open = browser(app.clone());
     let (account, session) = state
-        .in_browser(async move {
-            auth::sign_in(&config, &http, store, browser(app), auth::SIGN_IN_TIMEOUT).await
+        .in_browser(None, async move {
+            auth::sign_in(&config, &http, store, open, auth::SIGN_IN_TIMEOUT).await
         })
         .await?;
-
-    let mut current = state.session.write().await;
-    if let Some(previous) = db::current_account(&state.db).await?
-        && previous.id != account.id
-    {
-        state.drop_rule_job();
-        if let Some(old) = current.as_ref() {
-            old.forget().await?;
-        }
-        db::remove_account(&state.db, &previous.id).await?;
+    if let Some(added) = state.admit(&account, session).await? {
+        run_in_background(&app, &added);
     }
-    db::upsert_account(
-        &state.db,
-        &account.id,
-        &account.email,
-        account.display_name.as_deref(),
-    )
-    .await?;
-    *current = Some(Arc::new(session));
     Ok(account)
 }
 
 #[tauri::command]
 pub fn cancel_sign_in(state: State<'_, AppState>) {
-    state.stop_browser_round();
+    state.stop_browser_round(|_| true);
 }
 
 /// Entfernt das Token aus dem Schlüsselbund und alle Daten des Kontos aus der
 /// Datenbank. Laufende Abgleiche bricht es ab, statt auf sie zu warten.
 #[tauri::command]
-pub async fn sign_out(state: State<'_, AppState>) -> CommandResult<()> {
-    let _signing_out = state.sign_out_signal.raise();
+pub async fn sign_out(state: State<'_, AppState>, account_id: String) -> CommandResult<()> {
     // Sonst legte eine Zustimmung, die noch kommt, das Token wieder ab.
-    state.stop_browser_round();
-    let _sync = state.sync_lock.lock().await;
-    let _calendar = state.calendar_lock.lock().await;
-    let _pending = state.pending_lock.lock().await;
-    let _contacts = state.contacts_lock.lock().await;
-    let mut current = state.session.write().await;
-    if let Some(session) = current.take() {
-        state.drop_rule_job();
-        session.forget().await?;
-        db::remove_account(&state.db, session.account_id()).await?;
-        // Ein neues Konto beginnt mit einem vollständigen Abgleich.
-        *state
-            .contacts_synced
-            .lock()
-            .expect("Sperre nicht vergiftet") = None;
-    }
-    Ok(())
+    state.stop_browser_round(|round| round.account_id.as_ref().is_none_or(|id| *id == account_id));
+    state.dismiss(&account_id).await
 }
 
 // ---------- Mail ----------
@@ -402,40 +326,17 @@ struct MailSync {
 
 impl MailSync {
     /// Meldet neue Mails und schickt, was die Regeln geändert haben.
-    async fn finish(&self, app: &AppHandle) {
+    async fn finish(&self, app: &AppHandle, account: &Arc<AccountState>) {
         if self.sorted > 0 {
-            spawn_pending_changes(app.clone());
+            spawn_pending_changes(app.clone(), account.clone());
         }
         if let Some((inbox_id, ids)) = &self.new_in_inbox {
-            notify_new_mail(app, inbox_id, ids).await;
+            notify_new_mail(app, account, inbox_id, ids).await;
         }
     }
 }
 
-impl AppState {
-    /// Wie `graph`, aber mit Tokens, die auch für die Einstellungen des
-    /// Postfachs gelten; ohne Zustimmung scheitert jeder Aufruf.
-    fn mailbox_settings(
-        &self,
-        session: &Arc<KeyringSession>,
-    ) -> GraphClient<auth::MailboxSettingsTokens<KeyringStore>> {
-        GraphClient::new(
-            session.http().clone(),
-            session.config().graph_base.clone(),
-            auth::MailboxSettingsTokens(session.clone()),
-        )
-    }
-
-    fn graph(&self, session: &Arc<KeyringSession>) -> GraphClient<Arc<KeyringSession>> {
-        GraphClient::new(
-            session.http().clone(),
-            session.config().graph_base.clone(),
-            session.clone(),
-        )
-    }
-}
-
-impl AppState {
+impl AccountState {
     /// Gleicht die Ordnerliste, den Posteingang und die gesendeten Elemente ab.
     /// Die Rollen der Standardordner werden nur neu erfragt, wenn sich Ordner geändert haben
     /// oder noch kein Posteingang bekannt ist.
@@ -445,32 +346,31 @@ impl AppState {
 
     async fn sync_mail_locked(&self) -> CommandResult<MailSync> {
         let _sync = self.sync_lock.lock().await;
-        let session = self.session().await?;
-        let account_id = session.account_id().to_owned();
-        let graph = self.graph(&session);
+        let account_id = self.id();
+        let graph = self.graph()?;
 
-        let folders = sync::sync_mail_folders(&self.db, &graph, &account_id).await?;
+        let folders = sync::sync_mail_folders(&self.db, &graph, account_id).await?;
         let folders_changed = folders.upserted + folders.removed;
-        let mut inbox_id = db::well_known_folder(&self.db, &account_id, INBOX).await?;
+        let mut inbox_id = db::well_known_folder(&self.db, account_id, INBOX).await?;
         if folders_changed > 0 || inbox_id.is_none() {
-            sync::sync_folder_roles(&self.db, &graph, &account_id).await?;
-            inbox_id = db::well_known_folder(&self.db, &account_id, INBOX).await?;
+            sync::sync_folder_roles(&self.db, &graph, account_id).await?;
+            inbox_id = db::well_known_folder(&self.db, account_id, INBOX).await?;
         }
         // Ohne Gesendete fehlten in Konversationen die eigenen Antworten.
-        let sent_id = db::well_known_folder(&self.db, &account_id, SENT_ITEMS).await?;
+        let sent_id = db::well_known_folder(&self.db, account_id, SENT_ITEMS).await?;
         let mut messages_changed = 0;
         let mut new_in_inbox = None;
         let mut sorted = 0;
         if let Some(inbox_id) = inbox_id {
             let (report, inserted) =
-                sync::sync_messages_tracking_new(&self.db, &graph, &account_id, &inbox_id).await?;
+                sync::sync_messages_tracking_new(&self.db, &graph, account_id, &inbox_id).await?;
             messages_changed += report.upserted + report.removed;
             // Vor den Meldungen: Was eine Regel wegräumt oder als gelesen markiert, meldet sich nicht.
-            sorted = self.sort_new_mail(&graph, &account_id, &inbox_id).await?;
+            sorted = self.sort_new_mail(&graph, &inbox_id).await?;
             new_in_inbox = Some((inbox_id, inserted));
         }
         if let Some(sent_id) = sent_id {
-            let report = sync::sync_messages(&self.db, &graph, &account_id, &sent_id).await?;
+            let report = sync::sync_messages(&self.db, &graph, account_id, &sent_id).await?;
             messages_changed += report.upserted + report.removed;
         }
 
@@ -490,15 +390,12 @@ impl AppState {
     async fn sort_new_mail(
         &self,
         provider: &impl Provider,
-        account_id: &str,
         inbox_id: &str,
     ) -> CommandResult<usize> {
+        let account_id = self.id();
         db::advance_rules_since(&self.db, account_id, inbox_id).await?;
         db::prune_rule_log(&self.db, account_id).await?;
-        let own_address = db::current_account(&self.db)
-            .await?
-            .map(|a| a.email)
-            .unwrap_or_default();
+        let own_address = db::own_address(&self.db, account_id).await?;
         Ok(sync::rules::run_rules(
             &self.db,
             provider,
@@ -518,11 +415,10 @@ impl AppState {
         let Ok(_running) = self.prefetch_lock.try_lock() else {
             return;
         };
-        let Ok(session) = self.session().await else {
+        let Ok(graph) = self.graph() else {
             return;
         };
-        let account_id = session.account_id();
-        let graph = self.graph(&session);
+        let account_id = self.id();
         for (role, limit) in PREFETCH_BODIES {
             let Ok(Some(folder_id)) = db::well_known_folder(&self.db, account_id, role).await
             else {
@@ -543,6 +439,9 @@ impl AppState {
 /// Gesendeten genügen weniger; sie werden vor allem in Konversationen gelesen.
 const PREFETCH_BODIES: [(&str, i64); 2] = [(INBOX, 50), (SENT_ITEMS, 20)];
 
+// Alle Ereignisse zu einem Postfach nennen zusätzlich ihr Konto als `accountId`
+// (siehe `accounts::emit_for`).
+
 /// Ereignis nach jedem Abruf im Hintergrund, mit `SyncSummary`.
 pub const MAIL_SYNCED_EVENT: &str = "mail-synced";
 /// Ereignis nach einem fehlgeschlagenen Abruf im Hintergrund, mit `CommandError`.
@@ -551,54 +450,56 @@ pub const MAIL_SYNC_FAILED_EVENT: &str = "mail-sync-failed";
 /// Gleicht die Ordnerliste, den Posteingang und die gesendeten Elemente ab und
 /// lädt danach im Hintergrund die Texte der neuesten Mails.
 #[tauri::command]
-pub async fn sync_mail(app: AppHandle, state: State<'_, AppState>) -> CommandResult<SyncSummary> {
-    let sync = state.sync_mail_now().await?;
-    sync.finish(&app).await;
-    spawn_prefetch(app);
+pub async fn sync_mail(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    account_id: String,
+) -> CommandResult<SyncSummary> {
+    let account = state.account(&account_id)?;
+    let sync = account.sync_mail_now().await?;
+    sync.finish(&app, &account).await;
+    spawn_prefetch(account);
     Ok(sync.summary)
 }
 
-fn spawn_prefetch(app: AppHandle) {
-    tauri::async_runtime::spawn(async move {
-        app.state::<AppState>().prefetch_bodies().await;
-    });
+fn spawn_prefetch(account: Arc<AccountState>) {
+    tauri::async_runtime::spawn(async move { account.prefetch_bodies().await });
 }
 
-/// Fragt in regelmäßigen Abständen Posteingang, gesendete Elemente und den
-/// Standardkalender ab (weitere Kalender und Kontakte seltener) und schickt eigene
-/// Mails sowie Änderungen an Mails und Terminen, solange die App läuft, und
-/// meldet die Ergebnisse der Oberfläche als Ereignisse. Ohne Anmeldung ruht der Abruf.
+/// Fragt für ein Konto in regelmäßigen Abständen Posteingang, gesendete
+/// Elemente und den Standardkalender ab (weitere Kalender und Kontakte seltener)
+/// und schickt eigene Mails sowie Änderungen an Mails und Terminen, bis es
+/// abgemeldet wird, und meldet die Ergebnisse der Oberfläche als Ereignisse.
 ///
 /// Ohne eigenen Server gibt es keine Push-Nachrichten von Graph, deshalb wird
 /// gefragt; den Abstand bestimmen die Einstellungen. Ändert er sich, beginnt
 /// die Wartezeit mit dem neuen Abstand von vorn. Den Abruf beim Start übernimmt
 /// die Oberfläche.
-pub async fn auto_sync(app: AppHandle) {
+async fn auto_sync(app: AppHandle, account: Arc<AccountState>) {
+    let state = app.state::<AppState>();
+    let mut settings_changed = state.settings_changed.subscribe();
     loop {
-        let state = app.state::<AppState>();
         tokio::select! {
+            () = account.sign_out_signal.raised() => return,
             () = tokio::time::sleep(state.settings().sync_interval()) => {}
-            () = state.settings_changed.notified() => continue,
+            _ = settings_changed.changed() => continue,
         }
-        if state.session.read().await.is_none() {
-            continue;
-        }
-        process_outbox(&app).await;
+        process_outbox(&app, &account).await;
         // Eigene Änderungen an Mails und Terminen zuerst, damit der Abgleich sie mitbringt.
-        let changed = process_pending_changes(&app).await;
-        // Schlägt das Senden fehl, gibt es kein Fenster mehr; der Abgleich zählt trotzdem.
-        let _ = match state.sync_mail_now().await {
+        let changed = process_pending_changes(&app, &account).await;
+        match account.sync_mail_now().await {
             Ok(sync) => {
-                sync.finish(&app).await;
-                spawn_prefetch(app.clone());
-                app.emit(MAIL_SYNCED_EVENT, sync.summary)
+                sync.finish(&app, &account).await;
+                spawn_prefetch(account.clone());
+                emit_for(&app, &account, MAIL_SYNCED_EVENT, sync.summary);
             }
-            // Zwischen Prüfung und Abruf abgemeldet: nichts zu melden.
-            Err(e) if e.kind == ErrorKind::SignedOut => continue,
-            Err(e) => app.emit(MAIL_SYNC_FAILED_EVENT, e),
-        };
-        emit_sync(&app, state.sync_calendar_now(false, &changed).await);
-        sync_contacts_if_due(&app).await;
+            // Währenddessen abgemeldet: nichts zu melden.
+            Err(e) if e.kind == ErrorKind::SignedOut => return,
+            Err(e) => emit_for(&app, &account, MAIL_SYNC_FAILED_EVENT, e),
+        }
+        let calendar = account.sync_calendar_now(false, &changed).await;
+        emit_sync(&app, &account, calendar);
+        sync_contacts_if_due(&app, &account).await;
     }
 }
 
@@ -607,32 +508,33 @@ pub async fn auto_sync(app: AppHandle) {
 pub async fn sync_folder(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     folder_id: String,
 ) -> CommandResult<usize> {
-    let (changed, sorted) = state
+    let account = state.account(&account_id)?;
+    let (changed, sorted) = account
         .sign_out_signal
-        .run(state.sync_folder_locked(&folder_id))
+        .run(account.sync_folder_locked(&folder_id))
         .await?;
     if sorted > 0 {
-        spawn_pending_changes(app);
+        spawn_pending_changes(app, account);
     }
     Ok(changed)
 }
 
-impl AppState {
+impl AccountState {
     /// Zahl der Änderungen im Ordner und der Mails, die Regeln verändert haben.
     async fn sync_folder_locked(&self, folder_id: &str) -> CommandResult<(usize, usize)> {
         let _sync = self.sync_lock.lock().await;
-        let session = self.session().await?;
-        let account_id = session.account_id().to_owned();
-        if !db::folder_exists(&self.db, &account_id, folder_id).await? {
+        let account_id = self.id();
+        let graph = self.graph()?;
+        if !db::folder_exists(&self.db, account_id, folder_id).await? {
             return Err(CommandError::new(ErrorKind::Other, "Ordner nicht gefunden"));
         }
-        let graph = self.graph(&session);
-        let report = sync::sync_messages(&self.db, &graph, &account_id, folder_id).await?;
-        let inbox_id = db::well_known_folder(&self.db, &account_id, INBOX).await?;
+        let report = sync::sync_messages(&self.db, &graph, account_id, folder_id).await?;
+        let inbox_id = db::well_known_folder(&self.db, account_id, INBOX).await?;
         let sorted = if inbox_id.as_deref() == Some(folder_id) {
-            self.sort_new_mail(&graph, &account_id, folder_id).await?
+            self.sort_new_mail(&graph, folder_id).await?
         } else {
             0
         };
@@ -655,9 +557,12 @@ pub struct FolderSummary {
 /// Sichtbare Ordner aus der lokalen Datenbank, flach; die Hierarchie ergibt
 /// sich aus `parent_id`.
 #[tauri::command]
-pub async fn mail_folders(state: State<'_, AppState>) -> CommandResult<Vec<FolderSummary>> {
-    let session = state.session().await?;
-    let entries = db::list_folder_entries(&state.db, session.account_id()).await?;
+pub async fn mail_folders(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> CommandResult<Vec<FolderSummary>> {
+    let account = state.account(&account_id)?;
+    let entries = db::list_folder_entries(&state.db, account.id()).await?;
     Ok(entries
         .into_iter()
         .filter(|e| e.folder.is_hidden != Some(true))
@@ -696,13 +601,14 @@ pub struct MessageSummary {
 #[tauri::command]
 pub async fn folder_messages(
     state: State<'_, AppState>,
+    account_id: String,
     folder_id: String,
     limit: u32,
 ) -> CommandResult<Vec<MessageSummary>> {
-    let session = state.session().await?;
+    let account = state.account(&account_id)?;
     let messages = db::list_messages(
         &state.db,
-        session.account_id(),
+        account.id(),
         &folder_id,
         limit.min(MAX_FOLDER_MESSAGES).into(),
     )
@@ -748,13 +654,14 @@ pub struct ConversationSummary {
 #[tauri::command]
 pub async fn folder_conversations(
     state: State<'_, AppState>,
+    account_id: String,
     folder_id: String,
     limit: u32,
 ) -> CommandResult<Vec<ConversationSummary>> {
-    let session = state.session().await?;
+    let account = state.account(&account_id)?;
     let entries = db::list_conversations(
         &state.db,
-        session.account_id(),
+        account.id(),
         &folder_id,
         limit.min(MAX_FOLDER_MESSAGES).into(),
     )
@@ -776,12 +683,13 @@ pub async fn folder_conversations(
 #[tauri::command]
 pub async fn conversation_messages(
     state: State<'_, AppState>,
+    account_id: String,
     folder_id: String,
     message_id: String,
 ) -> CommandResult<Vec<MessageSummary>> {
-    let session = state.session().await?;
+    let account = state.account(&account_id)?;
     let messages =
-        db::conversation_messages(&state.db, session.account_id(), &folder_id, &message_id).await?;
+        db::conversation_messages(&state.db, account.id(), &folder_id, &message_id).await?;
     if messages.is_empty() {
         return Err(CommandError::new(
             ErrorKind::NotFound,
@@ -805,15 +713,16 @@ pub struct MessageDetail {
 #[tauri::command]
 pub async fn message_detail(
     state: State<'_, AppState>,
+    account_id: String,
     message_id: String,
 ) -> CommandResult<MessageDetail> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let not_found = || CommandError::new(ErrorKind::NotFound, "Die Mail gibt es nicht mehr.");
     let message = db::get_message(&state.db, account_id, &message_id)
         .await?
         .ok_or_else(not_found)?;
-    let body = sync::message_body(&state.db, &state.graph(&session), account_id, &message_id)
+    let body = sync::message_body(&state.db, &account.graph()?, account_id, &message_id)
         .await?
         .ok_or_else(not_found)?;
     Ok(MessageDetail {
@@ -823,6 +732,9 @@ pub async fn message_detail(
     })
 }
 
+mod accounts;
+#[cfg(test)]
+mod accounts_tests;
 mod arrived;
 mod attachments;
 mod auto_reply;
@@ -847,9 +759,10 @@ mod search;
 mod send_later;
 mod settings;
 
+use accounts::{AccountState, Accounts, emit_for, run_in_background};
 use calendar::spawn_pending_changes;
-use interrupt::SignOutSignal;
 
+pub use accounts::run_accounts;
 pub use arrived::*;
 pub use attachments::*;
 pub use auto_reply::*;
@@ -966,30 +879,26 @@ impl From<db::OutboxEntry> for OutboxItem {
     }
 }
 
-impl AppState {
-    /// Arbeitet die fälligen Mails der Outbox ab. Ohne Anmeldung passiert nichts.
+impl AccountState {
+    /// Arbeitet die fälligen Mails der Outbox ab.
     async fn process_outbox_now(&self) -> CommandResult<sync::OutboxReport> {
         let _outbox = self.outbox_lock.lock().await;
-        let session = self.session().await?;
-        let report =
-            sync::process_outbox(&self.db, &self.graph(&session), session.account_id()).await?;
-        Ok(report)
+        Ok(sync::process_outbox(&self.db, &self.graph()?, self.id()).await?)
     }
 }
 
 /// Arbeitet die Outbox ab und meldet Änderungen der Oberfläche. Fehler der
 /// einzelnen Mails stehen in der Outbox; hier bleibt nur die Datenbank übrig.
-async fn process_outbox(app: &AppHandle) {
-    let state = app.state::<AppState>();
-    if let Ok(report) = state.process_outbox_now().await
+async fn process_outbox(app: &AppHandle, account: &AccountState) {
+    if let Ok(report) = account.process_outbox_now().await
         && report.changed()
     {
-        let _ = app.emit(OUTBOX_CHANGED_EVENT, ());
+        emit_for(app, account, OUTBOX_CHANGED_EVENT, ());
     }
 }
 
-fn spawn_outbox(app: AppHandle) {
-    tauri::async_runtime::spawn(async move { process_outbox(&app).await });
+fn spawn_outbox(app: AppHandle, account: Arc<AccountState>) {
+    tauri::async_runtime::spawn(async move { process_outbox(&app, &account).await });
 }
 
 /// Legt eine Mail in die Outbox. Gesendet wird sie nach der Bedenkzeit aus den
@@ -1000,6 +909,7 @@ fn spawn_outbox(app: AppHandle) {
 pub async fn queue_mail(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     mail: OutgoingMail,
 ) -> CommandResult<OutboxItem> {
     mail.validate()?;
@@ -1008,8 +918,8 @@ pub async fn queue_mail(
         state.settings().mail.send_delay_secs,
         now_seconds(),
     )?;
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let content = DraftContent {
         subject: mail.subject.trim().to_owned(),
         to: mail.to,
@@ -1045,18 +955,21 @@ pub async fn queue_mail(
         .await?
         .ok_or_else(|| CommandError::new(ErrorKind::Other, "Outbox-Eintrag fehlt"))?;
     if send_at.is_some() {
-        state.outbox_scheduled.notify_one();
+        account.outbox_scheduled.notify_one();
     } else {
-        spawn_outbox(app);
+        spawn_outbox(app, account);
     }
     Ok(entry.into())
 }
 
 /// Mails, die noch nicht beim Anbieter angekommen sind, älteste zuerst.
 #[tauri::command]
-pub async fn outbox_items(state: State<'_, AppState>) -> CommandResult<Vec<OutboxItem>> {
-    let session = state.session().await?;
-    let entries = db::list_outbox(&state.db, session.account_id()).await?;
+pub async fn outbox_items(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> CommandResult<Vec<OutboxItem>> {
+    let account = state.account(&account_id)?;
+    let entries = db::list_outbox(&state.db, account.id()).await?;
     Ok(entries.into_iter().map(OutboxItem::from).collect())
 }
 
@@ -1065,16 +978,17 @@ pub async fn outbox_items(state: State<'_, AppState>) -> CommandResult<Vec<Outbo
 pub async fn retry_outbox_item(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     id: String,
 ) -> CommandResult<()> {
-    let session = state.session().await?;
-    if !db::requeue_outbox(&state.db, session.account_id(), &id).await? {
+    let account = state.account(&account_id)?;
+    if !db::requeue_outbox(&state.db, account.id(), &id).await? {
         return Err(CommandError::new(
             ErrorKind::NotFound,
             "Die Mail ist nicht mehr in der Outbox.",
         ));
     }
-    spawn_outbox(app);
+    spawn_outbox(app, account);
     Ok(())
 }
 
@@ -1082,10 +996,14 @@ pub async fn retry_outbox_item(
 /// Anbieter wird gelöscht, solange noch nicht gesendet wurde; offline bleibt
 /// er im Entwurfsordner.
 #[tauri::command]
-pub async fn discard_outbox_item(state: State<'_, AppState>, id: String) -> CommandResult<()> {
-    let _outbox = state.outbox_lock.lock().await;
-    let session = state.session().await?;
-    let account_id = session.account_id();
+pub async fn discard_outbox_item(
+    state: State<'_, AppState>,
+    account_id: String,
+    id: String,
+) -> CommandResult<()> {
+    let account = state.account(&account_id)?;
+    let _outbox = account.outbox_lock.lock().await;
+    let account_id = account.id();
     let Some(entry) = db::get_outbox(&state.db, account_id, &id).await? else {
         return Ok(());
     };
@@ -1093,7 +1011,7 @@ pub async fn discard_outbox_item(state: State<'_, AppState>, id: String) -> Comm
         && !entry.send_attempted
     {
         // Fehler hier lassen nur einen Entwurf zurück; das Verwerfen gilt trotzdem.
-        let _ = state.graph(&session).delete_message(draft_id).await;
+        let _ = account.graph()?.delete_message(draft_id).await;
     }
     db::delete_outbox(&state.db, account_id, &id).await?;
     if entry.status == db::OutboxStatus::Draft

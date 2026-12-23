@@ -22,6 +22,7 @@ import { FormValueControl } from "@angular/forms/signals";
 import { Icon } from "../../shared/icons/icon";
 import { IconName } from "../../shared/icons/icons";
 import { pause } from "../../shared/pause";
+import { SessionStore } from "../account/session-store";
 import { insertRecipient, otherAddresses, recipientSegment } from "./recipients";
 import {
   RecipientSuggestion,
@@ -66,6 +67,7 @@ const SOURCE_LABELS: Record<SuggestionSource, string> = {
 })
 export class RecipientField implements FormValueControl<string> {
   private readonly api = inject(SuggestionsApi);
+  private readonly session = inject(SessionStore);
   private readonly injector = inject(Injector);
 
   readonly value = model("");
@@ -101,7 +103,7 @@ export class RecipientField implements FormValueControl<string> {
     params: () => this.query(),
     loader: async ({ params, abortSignal }) => {
       await pause(SUGGEST_DELAY_MS, abortSignal);
-      return this.api.suggestRecipients(params, SUGGESTION_LIMIT);
+      return this.api.suggestRecipients(this.session.requireAccountId(), params, SUGGESTION_LIMIT);
     },
   });
 
@@ -113,7 +115,11 @@ export class RecipientField implements FormValueControl<string> {
     loader: async ({ params, abortSignal }) => {
       await pause(PEOPLE_DELAY_MS, abortSignal);
       try {
-        return await this.api.suggestPeople(params, SUGGESTION_LIMIT);
+        return await this.api.suggestPeople(
+          this.session.requireAccountId(),
+          params,
+          SUGGESTION_LIMIT,
+        );
       } catch {
         // Offline oder ohne Berechtigung: Die lokalen Vorschläge genügen.
         return [];

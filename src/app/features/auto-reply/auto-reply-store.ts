@@ -55,9 +55,11 @@ export class AutoReplyStore {
   /** Zählt hoch, wenn das Formular von außen einen neuen Stand bekommt; die Editoren entstehen dann neu. */
   readonly version = this.versionState.asReadonly();
 
-  private readonly consentState = signal(false);
+  private readonly consentState = signal<string | null>(null);
   /** Microsoft braucht erst eine Zustimmung. */
-  readonly consentMissing = this.consentState.asReadonly();
+  readonly consentMissing = computed(
+    () => this.consentState() !== null && this.consentState() === this.accountId(),
+  );
 
   /** Laufende Anfrage; Speichern wartet auf sie, statt verloren zu gehen. */
   private running: Promise<void> = Promise.resolve();
@@ -71,7 +73,7 @@ export class AutoReplyStore {
     effect(() => {
       this.hour();
       const accountId = this.accountId();
-      if (accountId && this.settings.settings().mail.autoReplyAccount === accountId) {
+      if (accountId && this.settings.settings().mail.autoReplyAccounts.includes(accountId)) {
         untracked(() => void this.load());
       }
     });
@@ -79,7 +81,9 @@ export class AutoReplyStore {
 
   /** Lädt den Stand; ungespeicherte Eingaben bleiben. */
   load(): Promise<void> {
-    return this.run("loading", async () => this.accept(await this.api.load()));
+    return this.run("loading", async (accountId) =>
+      this.accept(accountId, await this.api.load(accountId)),
+    );
   }
 
   edit(patch: Partial<AutoReplyForm>): void {
@@ -109,9 +113,9 @@ export class AutoReplyStore {
 
   /** Holt im Browser die Zustimmung ein und lädt danach. */
   async allow(): Promise<void> {
-    await this.run("allowing", async () => {
-      await this.api.allow();
-      this.accept(await this.api.load());
+    await this.run("allowing", async (accountId) => {
+      await this.api.allow(accountId);
+      this.accept(accountId, await this.api.load(accountId));
     });
   }
 
@@ -121,47 +125,67 @@ export class AutoReplyStore {
 
   private async store(reply: AutoReply): Promise<boolean> {
     let saved = false;
-    await this.run("saving", async () => {
-      const current = await this.api.save(reply);
-      this.draftState.set(null);
-      this.accept(current);
+    await this.run("saving", async (accountId) => {
+      const current = await this.api.save(accountId, reply);
+      this.draftState.update((draft) => (draft?.accountId === accountId ? null : draft));
+      this.accept(accountId, current);
       saved = true;
     });
     return saved;
   }
 
-  private accept(reply: AutoReply): void {
-    const accountId = this.accountId();
+  private accept(accountId: string, reply: AutoReply): void {
     this.loaded.set({ accountId, reply });
-    this.consentState.set(false);
+    this.consentState.set(null);
     if (!this.draft()) {
       this.versionState.update((v) => v + 1);
     }
-    this.settings.update("mail", { autoReplyAccount: accountId });
+    this.remember(accountId, true);
   }
 
-  private async run(busy: Busy, action: () => Promise<void>): Promise<void> {
+  /** Merkt sich, ob das Konto zugestimmt hat; nur dann fragt der Store von selbst nach. */
+  private remember(accountId: string, allowed: boolean): void {
+    const { autoReplyAccounts } = this.settings.settings().mail;
+    if (autoReplyAccounts.includes(accountId) !== allowed) {
+      this.settings.update("mail", {
+        autoReplyAccounts: allowed
+          ? [...autoReplyAccounts, accountId]
+          : autoReplyAccounts.filter((id) => id !== accountId),
+      });
+    }
+  }
+
+  /** `action` bekommt das Konto, das beim Aufruf galt, auch wenn sie erst warten muss. */
+  private async run(busy: Busy, action: (accountId: string) => Promise<void>): Promise<void> {
+    const accountId = this.accountId();
+    if (!accountId) {
+      return;
+    }
     while (this.busyState() !== "idle") {
       if (busy === "loading") {
         return;
       }
       await this.running;
     }
-    this.running = this.perform(busy, action);
+    this.running = this.perform(busy, accountId, action);
     await this.running;
   }
 
-  private async perform(busy: Busy, action: () => Promise<void>): Promise<void> {
+  private async perform(
+    busy: Busy,
+    accountId: string,
+    action: (accountId: string) => Promise<void>,
+  ): Promise<void> {
     this.busyState.set(busy);
     this.errorState.set(null);
     try {
-      await action();
+      await action(accountId);
     } catch (error) {
       const commandError = toCommandError(error);
       if (commandError.kind === "consentRequired") {
         this.loaded.set(null);
-        this.consentState.set(true);
-        this.settings.update("mail", { autoReplyAccount: null });
+        this.consentState.set(accountId);
+        this.remember(accountId, false);
       } else if (commandError.kind !== "cancelled") {
         this.errorState.set(commandError);
       }

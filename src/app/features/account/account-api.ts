@@ -9,7 +9,8 @@ export interface Account {
 }
 
 export interface AuthStatus {
-  account: Account | null;
+  /** Angemeldete Konten in der Reihenfolge ihrer Anmeldung. */
+  accounts: Account[];
   configured: boolean;
   problem: string | null;
   configPath: string;
@@ -32,7 +33,7 @@ export class AccountApi {
     return invoke("cancel_sign_in");
   }
 
-  signOut(): Promise<void> {
-    return invoke("sign_out");
+  signOut(accountId: string): Promise<void> {
+    return invoke("sign_out", { accountId });
   }
 }

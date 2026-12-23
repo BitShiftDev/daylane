@@ -1,5 +1,6 @@
 import { Service, inject } from "@angular/core";
 
+import { SessionStore } from "../account/session-store";
 import { MailAction, MailApi, MessageSummary } from "../mail/mail-api";
 import { removes } from "../mail/mail-actions-store";
 import { MailListEntry, MailStore } from "../mail/mail-store";
@@ -22,6 +23,7 @@ export class MailUndo {
   private readonly mail = inject(MailStore);
   private readonly planApi = inject(PlanApi);
   private readonly plans = inject(PlanStore);
+  private readonly session = inject(SessionStore);
 
   /**
    * Ermittelt vor `action`, wie sie sich zurücknehmen lässt; `null`, wenn sie
@@ -34,19 +36,20 @@ export class MailUndo {
     action: MailAction,
     folderId: string,
   ): Promise<(() => Promise<void>) | null> {
+    const accountId = this.session.requireAccountId();
     const active = this.plans.active();
     const planned = removes(action) ? entries.flatMap((e) => active.get(e.latest.id) ?? []) : [];
     if (action.action === "delete" && this.folder(folderId)?.role === "deleteditems") {
       return null;
     }
-    const reverse = await this.reverse(entries, action, folderId);
+    const reverse = await this.reverse(accountId, entries, action, folderId);
     if (!reverse) {
       return null;
     }
     return async () => {
-      await this.api.applyMailAction(folderId, reverse.ids, false, reverse.action);
+      await this.api.applyMailAction(accountId, folderId, reverse.ids, false, reverse.action);
       for (const plan of planned) {
-        await this.planApi.plan(plan.messageId, plan.start);
+        await this.planApi.plan(accountId, plan.messageId, plan.start);
       }
     };
   }
@@ -62,6 +65,7 @@ export class MailUndo {
    * `mail_ops::affected_messages` im Rust-Kern fest.
    */
   private async reverse(
+    accountId: string,
     entries: readonly MailListEntry[],
     action: MailAction,
     folderId: string,
@@ -79,7 +83,7 @@ export class MailUndo {
       default: {
         let messages: MessageSummary[];
         try {
-          messages = await this.withConversations(entries, folderId);
+          messages = await this.withConversations(accountId, entries, folderId);
         } catch {
           return null;
         }
@@ -99,12 +103,15 @@ export class MailUndo {
   }
 
   private async withConversations(
+    accountId: string,
     entries: readonly MailListEntry[],
     folderId: string,
   ): Promise<MessageSummary[]> {
     const threads = await Promise.all(
       entries.map((e) =>
-        e.messageCount > 1 ? this.api.conversationMessages(folderId, e.latest.id) : [e.latest],
+        e.messageCount > 1
+          ? this.api.conversationMessages(accountId, folderId, e.latest.id)
+          : [e.latest],
       ),
     );
     return threads.flat();

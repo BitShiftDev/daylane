@@ -1,5 +1,3 @@
-import { emit } from "@tauri-apps/api/event";
-
 import type {
   MailAction,
   MessageDetail,
@@ -30,6 +28,7 @@ import {
 import type { CommandError } from "../shared/command-error";
 import { DEMO_CONTACTS } from "./demo-contacts";
 import { DEMO_ACCOUNT, DEMO_DETAILS, DEMO_FOLDERS } from "./demo-data";
+import { emitForAccount } from "./demo-events";
 
 type Detail = (messageId: string) => MessageDetail;
 
@@ -380,8 +379,8 @@ export class DemoRules {
         setTimeout(next, TIDY_DELAY_MS);
       }
       this.currentJob = job;
-      void emit(RULE_JOB_EVENT, job);
-      void emit(MAIL_CHANGES_EVENT, null);
+      emitForAccount(RULE_JOB_EVENT, job);
+      emitForAccount(MAIL_CHANGES_EVENT);
     };
     setTimeout(next, TIDY_DELAY_MS);
     return job;

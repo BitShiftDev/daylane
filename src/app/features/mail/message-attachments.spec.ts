@@ -98,8 +98,15 @@ describe("Hilfen für Anhänge", () => {
   });
 
   it("packt Angaben und Inhalt so, dass sie sich wieder lesen lassen", () => {
-    const payload = attachmentPayload("o-1", "Grüße.txt", "text/plain", new Uint8Array([1, 2, 3]));
+    const payload = attachmentPayload(
+      "user-1",
+      "o-1",
+      "Grüße.txt",
+      "text/plain",
+      new Uint8Array([1, 2, 3]),
+    );
     const read = readAttachmentPayload(payload);
+    expect(read.accountId).toBe("user-1");
     expect(read.outboxId).toBe("o-1");
     expect(read.name).toBe("Grüße.txt");
     expect(Array.from(read.content)).toEqual([1, 2, 3]);

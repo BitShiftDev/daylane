@@ -49,7 +49,7 @@ describe("AccountHome", () => {
 
     const button = await screen.findByRole("button", { name: "Mit Microsoft anmelden" });
     commands
-      .returns("auth_status", status({ account: ACCOUNT }))
+      .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("mail_folders", FOLDERS)
       .returns("folder_conversations", [conversation()])
       .returns("sync_mail", { foldersChanged: 0, messagesChanged: 0 })

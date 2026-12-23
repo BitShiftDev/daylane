@@ -28,7 +28,7 @@ describe("Signatur, Bedenkzeit und Bilder", () => {
     localStorage.clear();
     outbox = [];
     commands = new MockCommands()
-      .returns("auth_status", status({ account: ACCOUNT }))
+      .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("mail_folders", [...FOLDERS, folder({ id: "drafts-id", name: "Entwürfe", role: "drafts" })])
       .returns("folder_conversations", [conversation()])
       .returns("folder_messages", [])

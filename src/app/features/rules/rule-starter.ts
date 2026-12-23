@@ -62,7 +62,7 @@ export class RuleStarter {
   /** Ohne diese Auskunft wählt man den Ordner selbst. */
   private async usualFolder(address: string): Promise<string | null> {
     try {
-      return await this.api.senderFolder(address);
+      return await this.api.senderFolder(this.session.requireAccountId(), address);
     } catch {
       return null;
     }

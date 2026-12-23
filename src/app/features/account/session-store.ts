@@ -1,7 +1,7 @@
 import { Service, computed, inject, resource, signal } from "@angular/core";
 
 import { CommandError, toCommandError } from "../../shared/command-error";
-import { AccountApi } from "./account-api";
+import { Account, AccountApi } from "./account-api";
 
 type Busy = "idle" | "signingIn" | "signingOut";
 
@@ -12,8 +12,9 @@ export class SessionStore {
 
   readonly status = resource({ loader: () => this.api.authStatus() });
 
-  readonly account = computed(() =>
-    this.status.hasValue() ? this.status.value().account : null,
+  /** Das Konto, das die Oberfläche zeigt: das zuerst angemeldete. */
+  readonly account = computed<Account | null>(() =>
+    this.status.hasValue() ? (this.status.value().accounts[0] ?? null) : null,
   );
 
   private readonly busyState = signal<Busy>("idle");
@@ -35,9 +36,27 @@ export class SessionStore {
 
   async signOut(): Promise<void> {
     await this.run("signingOut", async () => {
-      await this.api.signOut();
+      await this.api.signOut(this.requireAccountId());
       this.status.reload();
     });
+  }
+
+  /**
+   * ID des gezeigten Kontos für eine Aktion; wirft wie der Rust-Kern, wenn
+   * keines angemeldet ist. Aktionen mit mehreren Schritten und „Rückgängig“
+   * fragen am Anfang einmal, damit alles beim selben Konto bleibt.
+   */
+  requireAccountId(): string {
+    const account = this.account();
+    if (!account) {
+      throw { kind: "signedOut", message: "Nicht angemeldet" } satisfies CommandError;
+    }
+    return account.id;
+  }
+
+  /** Ob die Oberfläche dieses Konto noch zeigt; für Antworten, auf die eine Aktion gewartet hat. */
+  shows(accountId: string): boolean {
+    return this.account()?.id === accountId;
   }
 
   dismissError(): void {

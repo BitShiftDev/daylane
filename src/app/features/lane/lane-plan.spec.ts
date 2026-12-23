@@ -43,7 +43,7 @@ describe("Mails einplanen", () => {
     plans = new Map();
     inbox = [PLAN, LUNCH];
     commands = new MockCommands()
-      .returns("auth_status", status({ account: ACCOUNT }))
+      .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("mail_folders", FOLDERS)
       .handles("folder_conversations", () => inbox)
       .returns("sync_mail", { foldersChanged: 0, messagesChanged: 0 })
@@ -239,7 +239,7 @@ describe("Mails einplanen", () => {
     const fixture = await open();
     expect(row("Projektplan")).toBeUndefined();
     plans.set("plan", utc(at(22, 15)));
-    await commands.emit("mail-changes", null);
+    await commands.emit("mail-changes");
     await fixture.whenStable();
     slip(/^Mail von Anna/)!.click();
     await fixture.whenStable();

@@ -30,8 +30,8 @@ export interface Settings {
     /** Signatur als HTML; leer, wenn es keine gibt. */
     signature: string;
     signatureOnReplies: boolean;
-    /** Konto, das der Abwesenheitsnotiz schon zugestimmt hat; nur dafür fragt Daylane beim Start nach ihr. */
-    autoReplyAccount: string | null;
+    /** Konten, die der Abwesenheitsnotiz schon zugestimmt haben; nur für sie fragt Daylane beim Start nach ihr. */
+    autoReplyAccounts: string[];
   };
   calendar: {
     view: CalendarView;
@@ -95,7 +95,7 @@ export const DEFAULT_SETTINGS: Settings = {
     sendDelaySecs: 10,
     signature: "",
     signatureOnReplies: true,
-    autoReplyAccount: null,
+    autoReplyAccounts: [],
   },
   calendar: {
     view: "timeGridWeek",

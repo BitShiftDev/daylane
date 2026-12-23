@@ -41,7 +41,7 @@ describe("Mail schreiben", () => {
   beforeEach(() => {
     localStorage.clear();
     commands = new MockCommands()
-      .returns("auth_status", status({ account: ACCOUNT }))
+      .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("mail_folders", FOLDERS)
       .returns("folder_conversations", [conversation()])
       .returns("sync_folder", 0)
@@ -212,7 +212,7 @@ describe("Mail schreiben", () => {
     expect(screen.getByRole("list", { name: /Postausgang/ })).toBeTruthy();
 
     commands.returns("outbox_items", []);
-    await commands.emit(OUTBOX_CHANGED_EVENT, null);
+    await commands.emit(OUTBOX_CHANGED_EVENT);
     await fixture.whenStable();
 
     expect(screen.queryByRole("list", { name: /Postausgang/ })).toBeNull();

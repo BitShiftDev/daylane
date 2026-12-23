@@ -1,5 +1,3 @@
-import { emit } from "@tauri-apps/api/event";
-
 import type {
   AttendeeTimes,
   BusyTime,
@@ -19,6 +17,7 @@ import { weekdayOf } from "../features/calendar/event-form-model";
 import type { CommandError } from "../shared/command-error";
 import { DEMO_ACCOUNT } from "./demo-data";
 import { demoBusyDay, demoEventDetail, demoEvents } from "./demo-calendar";
+import { emitForAccount } from "./demo-events";
 
 /** So lange „übermittelt“ die Demo eine Änderung an den Anbieter. */
 const APPLY_DELAY_MS = 1500;
@@ -355,7 +354,7 @@ export class DemoCalendarBackend {
           }
         }
       }
-      void emit(CALENDAR_CHANGES_EVENT, null);
+      emitForAccount(CALENDAR_CHANGES_EVENT);
     }, APPLY_DELAY_MS);
   }
 }

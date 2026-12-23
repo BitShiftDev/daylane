@@ -1,15 +1,7 @@
-import {
-  DestroyRef,
-  Service,
-  computed,
-  inject,
-  linkedSignal,
-  resource,
-  signal,
-} from "@angular/core";
-import { listen } from "@tauri-apps/api/event";
+import { Service, computed, inject, linkedSignal, resource, signal } from "@angular/core";
 
 import { CommandError, describeError, toCommandError } from "../../shared/command-error";
+import { onAccountEvent } from "../account/account-events";
 import { SessionStore } from "../account/session-store";
 import { SettingsStore } from "../settings/settings-store";
 import { ComposeStore } from "./compose-store";
@@ -119,6 +111,7 @@ export function mergeDrafts(
 }
 
 interface ThreadParams {
+  accountId: string;
   folderId: string;
   messageId: string;
   messageCount: number;
@@ -129,6 +122,7 @@ interface ThreadParams {
 /** Gleich, solange dieselbe Mail mit derselben Zahl an Mails die Zeile bildet. */
 function sameThread(a: ThreadParams | undefined, b: ThreadParams | undefined): boolean {
   return (
+    a?.accountId === b?.accountId &&
     a?.folderId === b?.folderId &&
     a?.messageId === b?.messageId &&
     a?.messageCount === b?.messageCount &&
@@ -147,7 +141,7 @@ export class MailStore {
 
   readonly folders = resource({
     params: () => this.session.account()?.id,
-    loader: () => this.api.mailFolders(),
+    loader: ({ params: accountId }) => this.api.mailFolders(accountId),
   });
 
   private readonly folderList = computed(() =>
@@ -191,15 +185,17 @@ export class MailStore {
   /** Zeilen der Mailliste des gewählten Ordners. */
   readonly entries = resource({
     params: () => {
+      const accountId = this.session.account()?.id;
       const folderId = this.selectedFolderId();
-      if (!this.session.account() || !folderId) {
+      if (!accountId || !folderId) {
         return undefined;
       }
       return this.inDrafts()
-        ? { folderId, threaded: false, drafts: this.compose.draftsChanged() }
-        : { folderId, threaded: this.threaded(), drafts: null };
+        ? { accountId, folderId, threaded: false, drafts: this.compose.draftsChanged() }
+        : { accountId, folderId, threaded: this.threaded(), drafts: null };
     },
     loader: async ({ params, abortSignal }) => {
+      const { accountId, folderId } = params;
       const limit = this.limit();
       const note = <T>(rows: T[]): T[] => {
         if (!abortSignal.aborted) {
@@ -209,17 +205,17 @@ export class MailStore {
       };
       if (params.drafts !== null) {
         const [local, remote] = await Promise.all([
-          this.api.drafts(),
-          this.api.folderMessages(params.folderId, limit).then(note),
+          this.api.drafts(accountId),
+          this.api.folderMessages(accountId, folderId, limit).then(note),
         ]);
         const discarded = this.compose.discardedId();
-        return mergeDrafts(local, remote, params.folderId).filter(
-          (e) => e.key !== `draft:${discarded}`,
-        );
+        return mergeDrafts(local, remote, folderId).filter((e) => e.key !== `draft:${discarded}`);
       }
       return params.threaded
-        ? note(await this.api.folderConversations(params.folderId, limit)).map(conversationEntry)
-        : note(await this.api.folderMessages(params.folderId, limit)).map(messageEntry);
+        ? note(await this.api.folderConversations(accountId, folderId, limit)).map(
+            conversationEntry,
+          )
+        : note(await this.api.folderMessages(accountId, folderId, limit)).map(messageEntry);
     },
   });
 
@@ -232,16 +228,24 @@ export class MailStore {
   readonly searching = computed(() => this.searchQuery().trim().length > 0);
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
 
+  private readonly searchParams = computed(
+    () => {
+      const accountId = this.session.account()?.id;
+      return accountId && this.searching() ? { accountId, query: this.searchQuery() } : undefined;
+    },
+    { equal: (a, b) => a?.accountId === b?.accountId && a?.query === b?.query },
+  );
+
   /** Treffer aus der lokalen Datenbank; sofort da, auch offline. */
   private readonly localResults = resource({
-    params: () => (this.session.account() && this.searching() ? this.searchQuery() : undefined),
-    loader: ({ params }) => this.api.searchMessages(params, false),
+    params: () => this.searchParams(),
+    loader: ({ params }) => this.api.searchMessages(params.accountId, params.query, false),
   });
 
   /** Treffer samt Suche beim Anbieter; ersetzen die lokalen, sobald sie da sind. */
   private readonly serverResults = resource({
-    params: () => (this.session.account() && this.searching() ? this.searchQuery() : undefined),
-    loader: ({ params }) => this.api.searchMessages(params, true),
+    params: () => this.searchParams(),
+    loader: ({ params }) => this.api.searchMessages(params.accountId, params.query, true),
   });
 
   /** Stand der Suche für die Kopfzeile der Liste. */
@@ -326,12 +330,14 @@ export class MailStore {
 
   private readonly threadParams = computed<ThreadParams | undefined>(
     () => {
+      const accountId = this.session.account()?.id;
       const entry = this.selectedEntry();
       const folderId = this.threadFolderId();
-      if (!this.session.account() || !entry || !folderId || entry.draft) {
+      if (!accountId || !entry || !folderId || entry.draft) {
         return undefined;
       }
       return {
+        accountId,
         folderId,
         messageId: entry.latest.id,
         messageCount: entry.messageCount,
@@ -347,7 +353,7 @@ export class MailStore {
     loader: async ({ params }) =>
       params.single
         ? [params.single]
-        : this.api.conversationMessages(params.folderId, params.messageId),
+        : this.api.conversationMessages(params.accountId, params.folderId, params.messageId),
   });
 
   /**
@@ -396,19 +402,12 @@ export class MailStore {
   });
 
   constructor() {
-    const listeners = [
-      listen<SyncSummary>(MAIL_SYNCED_EVENT, (event) => this.onBackgroundSync(event.payload)),
-      listen<CommandError>(MAIL_SYNC_FAILED_EVENT, (event) =>
-        this.onBackgroundSyncFailed(event.payload),
-      ),
-      // Angenommene Änderungen bringen den Stand des Anbieters, verworfene den alten.
-      listen(MAIL_CHANGES_EVENT, () => this.refresh()),
-    ];
-    inject(DestroyRef).onDestroy(() => {
-      for (const listener of listeners) {
-        void listener.then((unlisten) => unlisten()).catch(() => undefined);
-      }
-    });
+    onAccountEvent<SyncSummary>(MAIL_SYNCED_EVENT, (summary) => this.onBackgroundSync(summary));
+    onAccountEvent<CommandError>(MAIL_SYNC_FAILED_EVENT, (error) =>
+      this.onBackgroundSyncFailed(error),
+    );
+    // Angenommene Änderungen bringen den Stand des Anbieters, verworfene den alten.
+    onAccountEvent(MAIL_CHANGES_EVENT, () => this.refresh());
   }
 
   /** Lädt ältere Mails des Ordners dazu; die Liste behält bis dahin ihren Stand. */
@@ -425,11 +424,16 @@ export class MailStore {
    */
   async syncAll(): Promise<void> {
     await this.run(async () => {
-      this.lastSync.set(await this.api.syncMail());
+      const accountId = this.session.requireAccountId();
+      const summary = await this.api.syncMail(accountId);
+      if (!this.session.shows(accountId)) {
+        return;
+      }
+      this.lastSync.set(summary);
       this.folders.reload();
       const folder = this.selectedFolder();
       if (folder && folder.role !== "inbox" && folder.role !== "sentitems") {
-        await this.api.syncFolder(folder.id);
+        await this.api.syncFolder(accountId, folder.id);
       }
       this.reloadMail();
     });
@@ -440,7 +444,7 @@ export class MailStore {
     this.clearSearch();
     this.selectedFolderId.set(folderId);
     await this.run(async () => {
-      if ((await this.api.syncFolder(folderId)) > 0) {
+      if ((await this.api.syncFolder(this.session.requireAccountId(), folderId)) > 0) {
         this.reloadMail();
       }
     });

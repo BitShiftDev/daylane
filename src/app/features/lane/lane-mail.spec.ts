@@ -46,7 +46,7 @@ describe("LaneMail", () => {
     inbox = [PLAN, LUNCH, INVOICE, TICKETS, OLD];
     const all = inbox;
     commands = new MockCommands()
-      .returns("auth_status", status({ account: ACCOUNT }))
+      .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("mail_folders", FOLDERS)
       .handles("folder_conversations", () => inbox)
       .returns("conversation_messages", [

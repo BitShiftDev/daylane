@@ -16,7 +16,7 @@ export interface PersonHistory {
 @Service()
 export class PeopleApi {
   /** `addresses` sind alle Mailadressen derselben Person. */
-  history(addresses: readonly string[]): Promise<PersonHistory> {
-    return invoke("person_history", { addresses });
+  history(accountId: string, addresses: readonly string[]): Promise<PersonHistory> {
+    return invoke("person_history", { accountId, addresses });
   }
 }

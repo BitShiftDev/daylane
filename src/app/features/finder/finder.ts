@@ -27,6 +27,7 @@ import {
   withShortcut,
 } from "../../shared/shortcuts/shortcut-catalog";
 import { ShortcutService } from "../../shared/shortcuts/shortcut-service";
+import { SessionStore } from "../account/session-store";
 import { CalendarStore, CalendarView } from "../calendar/calendar-store";
 import { nextFullHour } from "../calendar/event-form-model";
 import { ContactsStore } from "../contacts/contacts-store";
@@ -70,6 +71,7 @@ interface Found {
 export class Finder {
   private readonly mailApi = inject(MailApi);
   private readonly suggestions = inject(SuggestionsApi);
+  private readonly session = inject(SessionStore);
   private readonly mail = inject(MailStore);
   private readonly compose = inject(ComposeStore);
   private readonly contacts = inject(ContactsStore);
@@ -100,15 +102,19 @@ export class Finder {
   private before: HTMLElement | null = null;
 
   private readonly search = resource({
-    params: () => (this.focused() && this.query() ? this.query() : undefined),
-    loader: async ({ params: query, abortSignal }): Promise<Found> => {
+    params: () => {
+      const accountId = this.session.account()?.id;
+      const query = this.query();
+      return accountId && this.focused() && query ? { accountId, query } : undefined;
+    },
+    loader: async ({ params: { accountId, query }, abortSignal }): Promise<Found> => {
       await new Promise((resolve) => setTimeout(resolve, FIND_DELAY_MS));
       if (abortSignal.aborted) {
         return { query, people: [], mails: [] };
       }
       const [people, mails] = await Promise.all([
-        this.suggestions.suggestRecipients(query, PEOPLE_LIMIT).catch(() => []),
-        this.mailApi.searchMessages(query, false).catch(() => []),
+        this.suggestions.suggestRecipients(accountId, query, PEOPLE_LIMIT).catch(() => []),
+        this.mailApi.searchMessages(accountId, query, false).catch(() => []),
       ]);
       return { query, people, mails };
     },

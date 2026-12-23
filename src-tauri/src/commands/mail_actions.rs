@@ -5,6 +5,7 @@
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
+use super::accounts::AccountState;
 use super::calendar::spawn_pending_changes;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::auth;
@@ -34,13 +35,14 @@ impl From<ActionError> for CommandError {
 pub async fn apply_mail_action(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     folder_id: String,
     message_ids: Vec<String>,
     whole_conversations: bool,
     action: MailAction,
 ) -> CommandResult<usize> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let messages = mail_ops::affected_messages(
         &state.db,
         account_id,
@@ -65,9 +67,9 @@ pub async fn apply_mail_action(
     )
     .await?;
     if changed > 0 {
-        spawn_pending_changes(app);
+        spawn_pending_changes(app, account.clone());
         if state.suggests_rules()
-            && let Err(e) = remember_filing(&state, account_id, &messages, &action).await
+            && let Err(e) = remember_filing(&account, &messages, &action).await
         {
             // Die Aktion selbst ist ausgeführt; nur der Vorschlag fehlt dann.
             eprintln!("Daylane: Weggeräumte Mail nicht gemerkt: {e}");
@@ -77,16 +79,13 @@ pub async fn apply_mail_action(
 }
 
 async fn remember_filing(
-    state: &AppState,
-    account_id: &str,
+    account: &AccountState,
     messages: &[Message],
     action: &MailAction,
 ) -> sqlx::Result<()> {
-    let own_address = db::current_account(&state.db)
-        .await?
-        .map(|a| a.email)
-        .unwrap_or_default();
-    rule_habits::remember(&state.db, account_id, &own_address, messages, action).await
+    let (db, account_id) = (&account.db, account.id());
+    let own_address = db::own_address(db, account_id).await?;
+    rule_habits::remember(db, account_id, &own_address, messages, action).await
 }
 
 /// Ohne Verbindung lässt sich eine Änderung nicht verwerfen; sagt, dass sie noch wartet.
@@ -132,9 +131,12 @@ pub struct MailChange {
 /// Eigene Änderungen an Mails, die noch nicht beim Anbieter angekommen
 /// sind, älteste zuerst.
 #[tauri::command]
-pub async fn mail_changes(state: State<'_, AppState>) -> CommandResult<Vec<MailChange>> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+pub async fn mail_changes(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> CommandResult<Vec<MailChange>> {
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let folders = db::list_folder_entries(&state.db, account_id).await?;
     let ops = db::list_pending_ops(&state.db, account_id).await?;
     Ok(ops
@@ -179,16 +181,17 @@ pub async fn mail_changes(state: State<'_, AppState>) -> CommandResult<Vec<MailC
 pub async fn retry_mail_change(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     id: String,
 ) -> CommandResult<()> {
-    let session = state.session().await?;
-    if !db::requeue_op(&state.db, session.account_id(), &id).await? {
+    let account = state.account(&account_id)?;
+    if !db::requeue_op(&state.db, account.id(), &id).await? {
         return Err(CommandError::new(
             ErrorKind::NotFound,
             "Die Änderung wartet nicht mehr.",
         ));
     }
-    spawn_pending_changes(app);
+    spawn_pending_changes(app, account);
     Ok(())
 }
 
@@ -196,14 +199,18 @@ pub async fn retry_mail_change(
 /// geholt, damit lokal wieder sein Stand gilt; offline schlägt das mit
 /// `network` fehl, und die Änderung bleibt stehen.
 #[tauri::command]
-pub async fn discard_mail_change(state: State<'_, AppState>, id: String) -> CommandResult<()> {
+pub async fn discard_mail_change(
+    state: State<'_, AppState>,
+    account_id: String,
+    id: String,
+) -> CommandResult<()> {
+    let account = state.account(&account_id)?;
     let discard = async {
-        let _pending = state.pending_lock.lock().await;
-        let session = state.session().await?;
-        mail_ops::discard(&state.db, &state.graph(&session), session.account_id(), &id)
+        let _pending = account.pending_lock.lock().await;
+        mail_ops::discard(&state.db, &account.graph()?, account.id(), &id)
             .await
             .map_err(not_discarded)
     };
-    state.sign_out_signal.run(discard).await?;
+    account.sign_out_signal.run(discard).await?;
     Ok(())
 }

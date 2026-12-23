@@ -195,7 +195,7 @@ export class ContactHistory {
     },
     loader: async ({ params }) => ({
       of: params.addresses.join("\n"),
-      ...(await this.api.history(params.addresses)),
+      ...(await this.api.history(params.account, params.addresses)),
     }),
   });
   protected readonly error = computed(() => resourceError(this.history.error()));

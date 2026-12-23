@@ -5,8 +5,9 @@
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, State};
 
+use super::accounts::{AccountState, emit_for};
 use super::calendar::spawn_pending_changes;
 use super::mail_actions::not_discarded;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
@@ -43,7 +44,7 @@ pub struct ContactsSyncSummary {
     contacts_changed: usize,
 }
 
-impl AppState {
+impl AccountState {
     /// Gleicht Kontaktordner und Kontakte ab, wenn `force` gesetzt oder es
     /// fällig ist. `None`, wenn nichts zu tun war.
     pub(super) async fn sync_contacts_now(
@@ -69,14 +70,13 @@ impl AppState {
         if !due {
             return Ok(None);
         }
-        let session = self.session().await?;
-        let account_id = session.account_id().to_owned();
-        let graph = self.graph(&session);
+        let account_id = self.id();
+        let graph = self.graph()?;
 
-        let folders_report = sync::sync_contact_folders(&self.db, &graph, &account_id).await?;
+        let folders_report = sync::sync_contact_folders(&self.db, &graph, account_id).await?;
         let mut contacts_changed = 0;
-        for folder in db::list_contact_folders(&self.db, &account_id).await? {
-            match sync::sync_contacts(&self.db, &graph, &account_id, &folder).await {
+        for folder in db::list_contact_folders(&self.db, account_id).await? {
+            match sync::sync_contacts(&self.db, &graph, account_id, &folder).await {
                 Ok(report) => contacts_changed += report.upserted + report.removed,
                 // Ein Ordner, der gerade verschwunden ist, soll die übrigen
                 // nicht aufhalten; der nächste Ordnerabgleich räumt ihn weg.
@@ -96,21 +96,24 @@ impl AppState {
 
 /// Gleicht die Kontakte ab, wenn es fällig ist, und meldet das Ergebnis der
 /// Oberfläche.
-pub(super) async fn sync_contacts_if_due(app: &AppHandle) {
-    let state = app.state::<AppState>();
-    let _ = match state.sync_contacts_now(false).await {
-        Ok(Some(summary)) => app.emit(CONTACTS_SYNCED_EVENT, summary),
-        Ok(None) => Ok(()),
-        Err(e) if e.kind == ErrorKind::SignedOut => Ok(()),
-        Err(e) => app.emit(CONTACTS_SYNC_FAILED_EVENT, e),
-    };
+pub(super) async fn sync_contacts_if_due(app: &AppHandle, account: &AccountState) {
+    match account.sync_contacts_now(false).await {
+        Ok(Some(summary)) => emit_for(app, account, CONTACTS_SYNCED_EVENT, summary),
+        Ok(None) => {}
+        Err(e) if e.kind == ErrorKind::SignedOut => {}
+        Err(e) => emit_for(app, account, CONTACTS_SYNC_FAILED_EVENT, e),
+    }
 }
 
 /// Gleicht Kontaktordner und Kontakte sofort ab, etwa beim Öffnen der
 /// Kontakte oder über „Abgleichen“.
 #[tauri::command]
-pub async fn sync_contacts(state: State<'_, AppState>) -> CommandResult<ContactsSyncSummary> {
-    Ok(state.sync_contacts_now(true).await?.unwrap_or_default())
+pub async fn sync_contacts(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> CommandResult<ContactsSyncSummary> {
+    let account = state.account(&account_id)?;
+    Ok(account.sync_contacts_now(true).await?.unwrap_or_default())
 }
 
 #[derive(Debug, Serialize)]
@@ -127,9 +130,10 @@ pub struct ContactFolderSummary {
 #[tauri::command]
 pub async fn contact_folders(
     state: State<'_, AppState>,
+    account_id: String,
 ) -> CommandResult<Vec<ContactFolderSummary>> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let counts = db::contact_counts(&state.db, account_id).await?;
     Ok(db::list_contact_folders(&state.db, account_id)
         .await?
@@ -177,11 +181,12 @@ impl From<Contact> for ContactSummary {
 #[tauri::command]
 pub async fn contacts(
     state: State<'_, AppState>,
+    account_id: String,
     folder_id: Option<String>,
     query: Option<String>,
 ) -> CommandResult<Vec<ContactSummary>> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let folder_id = folder_id.as_deref();
     let found = match query.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
         None => db::list_contacts(&state.db, account_id, folder_id).await?,
@@ -286,10 +291,11 @@ impl From<Contact> for ContactDetail {
 #[tauri::command]
 pub async fn contact_detail(
     state: State<'_, AppState>,
+    account_id: String,
     contact_id: String,
 ) -> CommandResult<ContactDetail> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let mut detail = ContactDetail::from(stored_contact(&state, account_id, &contact_id).await?);
     let mut conn = state.db.acquire().await?;
     detail.is_pending = db::has_pending_op(&mut conn, account_id, &contact_id).await?;
@@ -539,11 +545,12 @@ impl ContactInput {
 pub async fn create_contact(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     contact: ContactInput,
 ) -> CommandResult<String> {
     contact.validate()?;
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let folders = db::list_contact_folders(&state.db, account_id).await?;
     let folder = match &contact.folder_id {
         Some(id) => Some(folders.iter().find(|f| &f.id == id).ok_or_else(|| {
@@ -565,7 +572,7 @@ pub async fn create_contact(
         &contact.display_name(),
     )
     .await?;
-    spawn_pending_changes(app);
+    spawn_pending_changes(app, account);
     Ok(id)
 }
 
@@ -574,12 +581,13 @@ pub async fn create_contact(
 pub async fn update_contact(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     contact_id: String,
     contact: ContactInput,
 ) -> CommandResult<()> {
     contact.validate()?;
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let stored = stored_contact(&state, account_id, &contact_id).await?;
     let fields = contact.changes(&stored);
     if fields.is_empty() {
@@ -594,7 +602,7 @@ pub async fn update_contact(
         &contact.display_name(),
     )
     .await?;
-    spawn_pending_changes(app);
+    spawn_pending_changes(app, account);
     Ok(())
 }
 
@@ -603,10 +611,11 @@ pub async fn update_contact(
 pub async fn delete_contact(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     contact_id: String,
 ) -> CommandResult<()> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let stored = stored_contact(&state, account_id, &contact_id).await?;
     contact_ops::queue_delete(
         &state.db,
@@ -616,7 +625,7 @@ pub async fn delete_contact(
         &contact_name(&stored).unwrap_or_default(),
     )
     .await?;
-    spawn_pending_changes(app);
+    spawn_pending_changes(app, account);
     Ok(())
 }
 
@@ -677,9 +686,12 @@ pub struct ContactChange {
 /// Eigene Änderungen an Kontakten, die noch nicht beim Anbieter angekommen
 /// sind, älteste zuerst.
 #[tauri::command]
-pub async fn contact_changes(state: State<'_, AppState>) -> CommandResult<Vec<ContactChange>> {
-    let session = state.session().await?;
-    let ops = db::list_pending_ops(&state.db, session.account_id()).await?;
+pub async fn contact_changes(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> CommandResult<Vec<ContactChange>> {
+    let account = state.account(&account_id)?;
+    let ops = db::list_pending_ops(&state.db, account.id()).await?;
     Ok(ops
         .into_iter()
         .filter_map(|op| {
@@ -709,16 +721,17 @@ pub async fn contact_changes(state: State<'_, AppState>) -> CommandResult<Vec<Co
 pub async fn retry_contact_change(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     id: String,
 ) -> CommandResult<()> {
-    let session = state.session().await?;
-    if !db::requeue_op(&state.db, session.account_id(), &id).await? {
+    let account = state.account(&account_id)?;
+    if !db::requeue_op(&state.db, account.id(), &id).await? {
         return Err(CommandError::new(
             ErrorKind::NotFound,
             "Die Änderung wartet nicht mehr.",
         ));
     }
-    spawn_pending_changes(app);
+    spawn_pending_changes(app, account);
     Ok(())
 }
 
@@ -726,15 +739,19 @@ pub async fn retry_contact_change(
 /// neu geholt, damit lokal wieder sein Stand gilt; offline schlägt das mit
 /// `network` fehl, und die Änderung bleibt stehen.
 #[tauri::command]
-pub async fn discard_contact_change(state: State<'_, AppState>, id: String) -> CommandResult<()> {
+pub async fn discard_contact_change(
+    state: State<'_, AppState>,
+    account_id: String,
+    id: String,
+) -> CommandResult<()> {
+    let account = state.account(&account_id)?;
     let discard = async {
-        let _pending = state.pending_lock.lock().await;
-        let session = state.session().await?;
-        contact_ops::discard(&state.db, &state.graph(&session), session.account_id(), &id)
+        let _pending = account.pending_lock.lock().await;
+        contact_ops::discard(&state.db, &account.graph()?, account.id(), &id)
             .await
             .map_err(not_discarded)
     };
-    state.sign_out_signal.run(discard).await?;
+    account.sign_out_signal.run(discard).await?;
     Ok(())
 }
 

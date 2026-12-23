@@ -82,10 +82,13 @@ export class AttendeeTimesPanel {
   /** Was zu fragen ist; bleibt gleich, solange sich nur die Uhrzeit ändert. */
   private readonly query = computed(
     () => {
+      const accountId = this.session.account()?.id;
       const event = this.event();
       const window = event && queryWindow(event, this.timeZone());
       const addresses = this.people().map((p) => p.address);
-      return window && addresses.length > 0 ? { addresses, window } : undefined;
+      return accountId && window && addresses.length > 0
+        ? { accountId, addresses, window }
+        : undefined;
     },
     { equal: sameJson },
   );
@@ -94,7 +97,8 @@ export class AttendeeTimesPanel {
     params: () => this.query(),
     loader: async ({ params, abortSignal }) => {
       await pause(QUERY_DELAY_MS, abortSignal);
-      return this.api.attendeeTimes(params.addresses, params.window.start, params.window.end);
+      const { accountId, addresses, window } = params;
+      return this.api.attendeeTimes(accountId, addresses, window.start, window.end);
     },
   });
 

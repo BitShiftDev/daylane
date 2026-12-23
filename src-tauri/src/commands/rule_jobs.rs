@@ -8,12 +8,14 @@
 
 use std::collections::HashMap;
 use std::ops::Range;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, State};
 use tokio::sync::watch;
 
+use super::accounts::{AccountState, emit_for};
 use super::calendar::{send_pending_changes, spawn_pending_changes};
 use super::rules::NO_CONTACTS;
 use super::{AppState, CommandError, CommandResult, ErrorKind, MessageSummary, now_seconds};
@@ -85,7 +87,7 @@ pub(super) struct JobSlot {
     cancel: watch::Sender<bool>,
 }
 
-impl AppState {
+impl AccountState {
     /// Beendet einen Lauf und vergisst ihn, etwa beim Abmelden.
     pub(super) fn drop_rule_job(&self) {
         if let Some(slot) = self.job_slot().take() {
@@ -107,7 +109,6 @@ enum Work {
         ids: Vec<String>,
     },
     Undo {
-        account_id: String,
         ids: Vec<i64>,
     },
     Load {
@@ -131,7 +132,7 @@ impl Work {
     fn len(&self) -> usize {
         match self {
             Work::Sort { ids, .. } | Work::Load { ids } => ids.len(),
-            Work::Undo { ids, .. } => ids.len(),
+            Work::Undo { ids } => ids.len(),
         }
     }
 
@@ -142,9 +143,9 @@ impl Work {
         }
     }
 
-    async fn apply(&self, state: &AppState, range: Range<usize>) -> Batch {
+    async fn apply(&self, account: &AccountState, range: Range<usize>) -> Batch {
         let next_id = auth::pkce::random_token;
-        let db = &state.db;
+        let db = &account.db;
         let changed = match self {
             Work::Sort {
                 sorter,
@@ -155,15 +156,12 @@ impl Work {
                 let (ids, now) = (&ids[range], now_seconds());
                 rules::sort_existing(db, sorter, folder_id, run_id, ids, now, next_id).await
             }
-            Work::Undo { account_id, ids } => {
-                rules::undo(db, account_id, &ids[range], next_id).await
-            }
+            Work::Undo { ids } => rules::undo(db, account.id(), &ids[range], next_id).await,
             Work::Load { ids } => {
-                let Ok(session) = state.session().await else {
+                let Ok(graph) = account.graph() else {
                     return Batch::Gone;
                 };
-                let graph = state.graph(&session);
-                return load_texts(db, &graph, session.account_id(), &ids[range]).await;
+                return load_texts(db, &graph, account.id(), &ids[range]).await;
             }
         };
         match changed {
@@ -176,14 +174,14 @@ impl Work {
     }
 
     /// Wartet, bis das vorige Päckchen beim Anbieter ist oder abgelehnt wurde.
-    async fn settle(&self, app: &AppHandle) -> Batch {
+    async fn settle(&self, app: &AppHandle, account: &AccountState) -> Batch {
         if matches!(self, Work::Load { .. }) {
             return Batch::Done(0);
         }
-        match send_pending_changes(app).await {
+        match send_pending_changes(app, account).await {
             None => Batch::Gone,
             Some(sent) if sent.deferred == 0 => Batch::Done(0),
-            Some(_) => Batch::Wait(wait_for_retry(&app.state::<AppState>()).await),
+            Some(_) => Batch::Wait(wait_for_retry(account).await),
         }
     }
 }
@@ -224,7 +222,7 @@ fn busy() -> CommandError {
 /// Belegt den Platz für einen Lauf und startet ihn im Hintergrund.
 fn start(
     app: AppHandle,
-    state: &AppState,
+    account: Arc<AccountState>,
     kind: JobKind,
     run_id: String,
     work: Work,
@@ -239,7 +237,7 @@ fn start(
     };
     let (cancel, cancelled) = watch::channel(false);
     {
-        let mut slot = state.job_slot();
+        let mut slot = account.job_slot();
         if slot.as_ref().is_some_and(|s| s.job.active()) {
             return Err(busy());
         }
@@ -249,19 +247,23 @@ fn start(
         });
     }
     tauri::async_runtime::spawn(async move {
-        let status = run(&app, &work, cancelled.clone()).await;
-        report(&app, &cancelled, |job| job.status = status);
+        let status = run(&app, &account, &work, cancelled.clone()).await;
+        report(&app, &account, &cancelled, |job| job.status = status);
         // Was das letzte Päckchen geändert hat, geht ohne den Lauf hinaus.
-        spawn_pending_changes(app);
+        spawn_pending_changes(app, account);
     });
     Ok(job)
 }
 
 /// Ändert den Stand und meldet ihn. Ein vergessener Lauf meldet nichts mehr.
-fn report(app: &AppHandle, own: &watch::Receiver<bool>, change: impl FnOnce(&mut RuleJob)) {
-    let state = app.state::<AppState>();
+fn report(
+    app: &AppHandle,
+    account: &AccountState,
+    own: &watch::Receiver<bool>,
+    change: impl FnOnce(&mut RuleJob),
+) {
     let job = {
-        let mut slot = state.job_slot();
+        let mut slot = account.job_slot();
         // Inzwischen kann hier ein anderer Lauf stehen.
         let Some(slot) = slot
             .as_mut()
@@ -272,7 +274,7 @@ fn report(app: &AppHandle, own: &watch::Receiver<bool>, change: impl FnOnce(&mut
         change(&mut slot.job);
         slot.job.clone()
     };
-    let _ = app.emit(RULE_JOB_EVENT, job);
+    emit_for(app, account, RULE_JOB_EVENT, job);
 }
 
 /// Was `drive` zwischendurch meldet.
@@ -330,21 +332,22 @@ async fn drive(
 
 struct Live<'a> {
     app: &'a AppHandle,
+    account: &'a AccountState,
     work: &'a Work,
     own: watch::Receiver<bool>,
 }
 
 impl Steps for Live<'_> {
     async fn settle(&self) -> Batch {
-        self.work.settle(self.app).await
+        self.work.settle(self.app, self.account).await
     }
 
     async fn apply(&self, range: Range<usize>) -> Batch {
-        self.work.apply(&self.app.state::<AppState>(), range).await
+        self.work.apply(self.account, range).await
     }
 
     fn report(&self, progress: Progress) {
-        report(self.app, &self.own, |job| match progress {
+        report(self.app, self.account, &self.own, |job| match progress {
             Progress::Waiting => job.status = JobStatus::Waiting,
             Progress::Done { done, changed } => {
                 job.status = JobStatus::Running;
@@ -355,9 +358,15 @@ impl Steps for Live<'_> {
     }
 }
 
-async fn run(app: &AppHandle, work: &Work, cancelled: watch::Receiver<bool>) -> JobStatus {
+async fn run(
+    app: &AppHandle,
+    account: &AccountState,
+    work: &Work,
+    cancelled: watch::Receiver<bool>,
+) -> JobStatus {
     let steps = Live {
         app,
+        account,
         work,
         own: cancelled.clone(),
     };
@@ -365,14 +374,11 @@ async fn run(app: &AppHandle, work: &Work, cancelled: watch::Receiver<bool>) -> 
 }
 
 /// Wie lange der Anbieter noch in Ruhe gelassen werden will.
-async fn wait_for_retry(state: &AppState) -> Duration {
-    let seconds = match state.session().await {
-        Ok(session) => db::seconds_to_next_attempt(&state.db, session.account_id())
-            .await
-            .ok()
-            .flatten(),
-        Err(_) => None,
-    };
+async fn wait_for_retry(account: &AccountState) -> Duration {
+    let seconds = db::seconds_to_next_attempt(&account.db, account.id())
+        .await
+        .ok()
+        .flatten();
     let wait = Duration::from_secs(seconds.unwrap_or(0).max(1).unsigned_abs());
     wait.min(MAX_WAIT)
 }
@@ -410,24 +416,17 @@ pub struct TidyPreview {
     hits: Vec<TidyHit>,
 }
 
-impl AppState {
+impl AccountState {
     /// Die gewählte oder alle aktiven Regeln, geprüft für den Ordner.
-    async fn sorter_for(
-        &self,
-        account_id: &str,
-        rule_id: Option<&str>,
-        folder_id: &str,
-    ) -> CommandResult<Sorter> {
+    async fn sorter_for(&self, rule_id: Option<&str>, folder_id: &str) -> CommandResult<Sorter> {
+        let account_id = self.id();
         if !rules::is_sortable(&self.db, account_id, folder_id).await? {
             return Err(CommandError::new(
                 ErrorKind::Invalid,
                 "Dieser Ordner lässt sich nicht mit Regeln aufräumen.",
             ));
         }
-        let own_address = db::current_account(&self.db)
-            .await?
-            .map(|a| a.email)
-            .unwrap_or_default();
+        let own_address = db::own_address(&self.db, account_id).await?;
         let mut sorter = Sorter::load(&self.db, account_id, &own_address).await?;
         if let Some(rule_id) = rule_id {
             if !sorter.restrict_to(rule_id) {
@@ -457,14 +456,13 @@ impl AppState {
 #[tauri::command]
 pub async fn preview_rule_run(
     state: State<'_, AppState>,
+    account_id: String,
     rule_id: Option<String>,
     folder_id: String,
 ) -> CommandResult<TidyPreview> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
-    let sorter = state
-        .sorter_for(account_id, rule_id.as_deref(), &folder_id)
-        .await?;
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
+    let sorter = account.sorter_for(rule_id.as_deref(), &folder_id).await?;
     let candidates = rules::find_candidates(&state.db, &sorter, &folder_id, now_seconds()).await?;
 
     let mut counts: HashMap<&str, usize> = HashMap::new();
@@ -511,18 +509,17 @@ pub async fn preview_rule_run(
 pub async fn load_rule_texts(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     rule_id: Option<String>,
     folder_id: String,
 ) -> CommandResult<RuleJob> {
-    let session = state.session().await?;
-    let sorter = state
-        .sorter_for(session.account_id(), rule_id.as_deref(), &folder_id)
-        .await?;
+    let account = state.account(&account_id)?;
+    let sorter = account.sorter_for(rule_id.as_deref(), &folder_id).await?;
     let ids = rules::find_candidates(&state.db, &sorter, &folder_id, now_seconds())
         .await?
         .without_text;
     let id = auth::pkce::random_token();
-    start(app, &state, JobKind::Load, id, Work::Load { ids })
+    start(app, account, JobKind::Load, id, Work::Load { ids })
 }
 
 /// Wendet Regeln auf die vorhandenen Mails eines Ordners an, wie in
@@ -531,17 +528,15 @@ pub async fn load_rule_texts(
 pub async fn start_rule_run(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     rule_id: Option<String>,
     folder_id: String,
 ) -> CommandResult<RuleJob> {
-    if state.job_slot().as_ref().is_some_and(|s| s.job.active()) {
+    let account = state.account(&account_id)?;
+    if account.job_slot().as_ref().is_some_and(|s| s.job.active()) {
         return Err(busy());
     }
-    let session = state.session().await?;
-    let account_id = session.account_id();
-    let sorter = state
-        .sorter_for(account_id, rule_id.as_deref(), &folder_id)
-        .await?;
+    let sorter = account.sorter_for(rule_id.as_deref(), &folder_id).await?;
     let ids: Vec<String> = rules::find_candidates(&state.db, &sorter, &folder_id, now_seconds())
         .await?
         .found
@@ -552,7 +547,7 @@ pub async fn start_rule_run(
     let rule_name = rule_id.is_some().then(|| sorter.rules[0].name.clone());
     db::insert_rule_run(
         &state.db,
-        account_id,
+        account.id(),
         &run_id,
         rule_name.as_deref(),
         &folder_id,
@@ -564,7 +559,7 @@ pub async fn start_rule_run(
         run_id: run_id.clone(),
         ids,
     };
-    start(app, &state, JobKind::Sort, run_id, work)
+    start(app, account, JobKind::Sort, run_id, work)
 }
 
 /// Nimmt einen Lauf über vorhandene Mails zurück, soweit die Mails seitdem
@@ -573,25 +568,31 @@ pub async fn start_rule_run(
 pub async fn undo_rule_run(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     run_id: String,
 ) -> CommandResult<RuleJob> {
-    let session = state.session().await?;
-    let account_id = session.account_id().to_owned();
-    let ids = db::undoable_in_run(&state.db, &account_id, &run_id).await?;
-    let work = Work::Undo { account_id, ids };
-    start(app, &state, JobKind::Undo, run_id, work)
+    let account = state.account(&account_id)?;
+    let ids = db::undoable_in_run(&state.db, account.id(), &run_id).await?;
+    let work = Work::Undo { ids };
+    start(app, account, JobKind::Undo, run_id, work)
 }
 
 /// Der laufende oder zuletzt beendete Lauf seit dem Start.
 #[tauri::command]
-pub async fn rule_job(state: State<'_, AppState>) -> CommandResult<Option<RuleJob>> {
-    Ok(state.job_slot().as_ref().map(|s| s.job.clone()))
+pub async fn rule_job(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> CommandResult<Option<RuleJob>> {
+    let account = state.account(&account_id)?;
+    let slot = account.job_slot();
+    Ok(slot.as_ref().map(|s| s.job.clone()))
 }
 
 /// Hält den Lauf nach dem aktuellen Päckchen an; der Rest bleibt, wie er ist.
 #[tauri::command]
-pub async fn cancel_rule_job(state: State<'_, AppState>) -> CommandResult<()> {
-    if let Some(slot) = state.job_slot().as_ref() {
+pub async fn cancel_rule_job(state: State<'_, AppState>, account_id: String) -> CommandResult<()> {
+    let account = state.account(&account_id)?;
+    if let Some(slot) = account.job_slot().as_ref() {
         let _ = slot.cancel.send(true);
     }
     Ok(())

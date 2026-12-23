@@ -106,6 +106,12 @@ Die Client-ID wird in dieser Reihenfolge gesucht; die erste gefundene gilt:
 Wer `people` nachträglich einschaltet, muss sich neu anmelden. Ohne
 Client-ID startet die App und zeigt einen Hinweis.
 
+Ein Refresh-Token gilt nur für die Client-ID, mit der es geholt wurde.
+Daylane merkt sich deshalb zu jedem Konto Client-ID und Tenant seiner
+Anmeldung. Bringt ein neues Paket eine andere eingebaute Client-ID mit, bleibt
+das Konto angemeldet. Was in der Umgebungsvariable oder in `config.json`
+steht, geht immer vor; eine andere Client-ID dort verlangt eine neue Anmeldung.
+
 Alle übrigen Einstellungen (Design, Abrufabstand, Benachrichtigungen usw.)
 ändert man in der App; sie stehen in `settings.json` daneben (siehe
 [funktionen.md](funktionen.md#einstellungen)).

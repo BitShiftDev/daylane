@@ -47,7 +47,7 @@ describe.each<Layout>(["classic", "lane"])("Ordner ändern (%s)", (layout) => {
       folder({ id: "bills-26", parentId: "bills-id", name: "2026", role: null, totalCount: 8 }),
     ];
     commands = new MockCommands()
-      .returns("auth_status", status({ account: ACCOUNT }))
+      .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("settings", settingsState({ general: { layout } }))
       .handles("mail_folders", () => folders)
       .returns("folder_conversations", [conversation()])

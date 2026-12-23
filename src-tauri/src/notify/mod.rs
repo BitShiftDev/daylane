@@ -18,24 +18,30 @@ use serde::Serialize;
 
 use crate::model::Message;
 
-/// Wohin ein Klick auf eine Meldung führt; geht als Ereignis an die Oberfläche.
+/// Wohin ein Klick auf eine Meldung führt, und in welchem Konto; geht als
+/// Ereignis an die Oberfläche.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Target {
     /// Eine Mail im Lesebereich.
     #[serde(rename_all = "camelCase")]
     Message {
+        account_id: String,
         folder_id: String,
         message_id: String,
         conversation_id: Option<String>,
     },
     /// Ein Ordner, etwa der Posteingang nach einer Sammelmeldung.
     #[serde(rename_all = "camelCase")]
-    Folder { folder_id: String },
+    Folder {
+        account_id: String,
+        folder_id: String,
+    },
     /// Ein Termin; `start` (UTC, bei ganztägigen Mitternacht des Tags in UTC)
     /// führt die Ansicht zum richtigen Tag.
     #[serde(rename_all = "camelCase")]
     Event {
+        account_id: String,
         event_id: String,
         start: String,
         all_day: bool,
@@ -67,13 +73,14 @@ const PREVIEW_CHARS: usize = 140;
 
 /// Meldungen für neue Mails eines Ordners, `mails` neueste zuerst: bis drei
 /// je eine, ab vier eine Sammelmeldung, die den Ordner öffnet.
-pub fn new_mail_notes(folder_id: &str, mails: &[Message]) -> Vec<Note> {
+pub fn new_mail_notes(account_id: &str, folder_id: &str, mails: &[Message]) -> Vec<Note> {
     if mails.len() >= SUMMARY_FROM {
         return vec![Note {
             kind: Kind::Mail,
             title: format!("{} neue Mails", mails.len()),
             body: summary_body(mails),
             target: Target::Folder {
+                account_id: account_id.to_owned(),
                 folder_id: folder_id.to_owned(),
             },
         }];
@@ -85,6 +92,7 @@ pub fn new_mail_notes(folder_id: &str, mails: &[Message]) -> Vec<Note> {
             title: sender(m),
             body: mail_body(m),
             target: Target::Message {
+                account_id: account_id.to_owned(),
                 folder_id: folder_id.to_owned(),
                 message_id: m.id.clone(),
                 conversation_id: m.conversation_id.clone(),
@@ -189,13 +197,14 @@ mod tests {
             mail("m2", None, Some("   ")),
             mail("m3", Some(""), None),
         ];
-        let notes = new_mail_notes("inbox", &mails);
+        let notes = new_mail_notes("user-1", "inbox", &mails);
         assert_eq!(notes.len(), 3);
         assert_eq!(notes[0].title, "Anna Berg");
         assert_eq!(notes[0].body, "Zahlen\nHallo, anbei die Zahlen.");
         assert_eq!(
             notes[0].target,
             Target::Message {
+                account_id: "user-1".into(),
                 folder_id: "inbox".into(),
                 message_id: "m1".into(),
                 conversation_id: Some("conv-m1".into()),
@@ -216,13 +225,14 @@ mod tests {
             mail("m3", Some("Anna"), None),
             mail("m4", Some("Carla"), None),
         ];
-        let notes = new_mail_notes("inbox", &mails);
+        let notes = new_mail_notes("user-1", "inbox", &mails);
         assert_eq!(notes.len(), 1);
         assert_eq!(notes[0].title, "4 neue Mails");
         assert_eq!(notes[0].body, "Von Anna, Ben, Carla");
         assert_eq!(
             notes[0].target,
             Target::Folder {
+                account_id: "user-1".into(),
                 folder_id: "inbox".into()
             }
         );
@@ -233,19 +243,19 @@ mod tests {
             .map(|(i, n)| mail(&format!("x{i}"), Some(n), None))
             .collect();
         assert_eq!(
-            new_mail_notes("inbox", &many)[0].body,
+            new_mail_notes("user-1", "inbox", &many)[0].body,
             "Von A, B, C und 2 weiteren"
         );
         many.pop();
         assert_eq!(
-            new_mail_notes("inbox", &many)[0].body,
+            new_mail_notes("user-1", "inbox", &many)[0].body,
             "Von A, B, C und einem weiteren Absender"
         );
     }
 
     #[test]
     fn no_mails_no_notes() {
-        assert!(new_mail_notes("inbox", &[]).is_empty());
+        assert!(new_mail_notes("user-1", "inbox", &[]).is_empty());
     }
 
     #[test]
@@ -268,22 +278,24 @@ mod tests {
     #[test]
     fn targets_serialize_for_the_interface() {
         let target = Target::Event {
+            account_id: "user-1".into(),
             event_id: "e1".into(),
             start: "2026-12-17T09:00:00Z".into(),
             all_day: false,
         };
         assert_eq!(
             serde_json::to_value(&target).unwrap(),
-            serde_json::json!({"kind": "event", "eventId": "e1", "start": "2026-12-17T09:00:00Z", "allDay": false})
+            serde_json::json!({"kind": "event", "accountId": "user-1", "eventId": "e1", "start": "2026-12-17T09:00:00Z", "allDay": false})
         );
         let target = Target::Message {
+            account_id: "user-1".into(),
             folder_id: "f".into(),
             message_id: "m".into(),
             conversation_id: None,
         };
         assert_eq!(
             serde_json::to_value(&target).unwrap(),
-            serde_json::json!({"kind": "message", "folderId": "f", "messageId": "m", "conversationId": null})
+            serde_json::json!({"kind": "message", "accountId": "user-1", "folderId": "f", "messageId": "m", "conversationId": null})
         );
     }
 }

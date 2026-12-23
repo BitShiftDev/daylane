@@ -14,6 +14,7 @@ import {
 
 import { Clock } from "../../shared/clock";
 import { Icon } from "../../shared/icons/icon";
+import { SessionStore } from "../account/session-store";
 import type { MessageSummary } from "../mail/mail-api";
 import { MailActionsStore } from "../mail/mail-actions-store";
 import { receivedFull, receivedLabel } from "../mail/received-label";
@@ -108,6 +109,7 @@ import { RuleEntry, RuleStep, RulesApi } from "./rules-api";
 })
 export class RuleNote {
   private readonly api = inject(RulesApi);
+  private readonly session = inject(SessionStore);
   private readonly clock = inject(Clock);
   private readonly injector = inject(Injector);
 
@@ -115,8 +117,12 @@ export class RuleNote {
 
   /** Jeder neue Stand der Mail fragt neu: Von Hand verändert, liegt es nicht mehr an der Regel. */
   private readonly stored = resource({
-    params: () => ({ message: this.message() }),
-    loader: ({ params }) => this.api.messageEntry(params.message.id),
+    params: () => {
+      const accountId = this.session.account()?.id;
+      const message = this.message();
+      return accountId ? { accountId, message } : undefined;
+    },
+    loader: ({ params }) => this.api.messageEntry(params.accountId, params.message.id),
   });
 
   /** Bleibt beim Neuladen derselben Mail stehen, statt kurz zu verschwinden. */
@@ -163,7 +169,7 @@ export class RuleNote {
     this.undoing.set(true);
     // Erst hier: Der Verlauf einer Mail braucht die Aktionen sonst nicht.
     const actions = this.injector.get(MailActionsStore);
-    if (await actions.change(() => this.api.undoEntry(entry.id))) {
+    if (await actions.change(() => this.api.undoEntry(this.session.requireAccountId(), entry.id))) {
       this.entry.set(null);
       this.reverted.set(
         entry.toFolder && entry.fromFolder

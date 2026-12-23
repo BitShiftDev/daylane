@@ -47,7 +47,7 @@ describe("MailStore", () => {
 
   function signedIn(): MockCommands {
     return commands
-      .returns("auth_status", status({ account: ACCOUNT }))
+      .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("mail_folders", FOLDERS)
       .returns("folder_conversations", [conversation()])
       .returns("folder_messages", [message()]);

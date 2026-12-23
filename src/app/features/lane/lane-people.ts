@@ -1,4 +1,4 @@
-import { Component, ElementRef, OnInit, computed, inject, linkedSignal, viewChild } from "@angular/core";
+import { Component, ElementRef, computed, inject, linkedSignal, viewChild } from "@angular/core";
 
 import { describeError } from "../../shared/command-error";
 import { EmptyState } from "../../shared/empty-state";
@@ -6,6 +6,7 @@ import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { syncOnOpen } from "../account/sync-on-open";
 import {
   UNNAMED_CONTACT,
   avatarHue,
@@ -123,7 +124,7 @@ const HINTS = {
   `,
   styleUrls: ["./lane-page.css", "./lane-people.css"],
 })
-export class LanePeople implements OnInit {
+export class LanePeople {
   protected readonly store = inject(ContactsStore);
   protected readonly people = inject(PersonStore);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
@@ -164,6 +165,7 @@ export class LanePeople implements OnInit {
   );
 
   constructor() {
+    syncOnOpen(this.store);
     registerShortcuts({
       contactsNew: () => {
         // Ein offenes Formular bliebe sonst ungespeichert zurück.
@@ -189,12 +191,6 @@ export class LanePeople implements OnInit {
       () => this.restoreFocus(),
       () => this.people.shown(),
     );
-  }
-
-  ngOnInit(): void {
-    if (!this.store.lastSync()) {
-      void this.store.syncAll();
-    }
   }
 
   protected open(id: string): void {

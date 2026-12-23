@@ -56,7 +56,7 @@ describe("EventDesk", () => {
       isPending: false,
     };
     commands = new MockCommands()
-      .returns("auth_status", status({ account: ACCOUNT }))
+      .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("calendars", [CALENDAR])
       .handles("calendar_events", () => ({
         events: [{ ...stored }],

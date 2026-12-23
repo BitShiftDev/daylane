@@ -227,13 +227,16 @@ export const MAX_INLINE_IMAGE_SIZE = 10 * 1024 * 1024;
  * im Rust-Kern an.
  */
 export function attachmentPayload(
+  accountId: string,
   outboxId: string,
   name: string,
   contentType: string,
   content: Uint8Array,
   inline = false,
 ): Uint8Array {
-  const header = new TextEncoder().encode(JSON.stringify({ outboxId, name, contentType, inline }));
+  const header = new TextEncoder().encode(
+    JSON.stringify({ accountId, outboxId, name, contentType, inline }),
+  );
   const payload = new Uint8Array(4 + header.length + content.length);
   new DataView(payload.buffer).setUint32(0, header.length, true);
   payload.set(header, 4);
@@ -243,6 +246,7 @@ export function attachmentPayload(
 
 /** Liest einen Inhalt von `attachmentPayload`; für Demo und Tests. */
 export function readAttachmentPayload(payload: Uint8Array): {
+  accountId: string;
   outboxId: string;
   name: string;
   contentType: string;
@@ -271,84 +275,96 @@ export interface SyncSummary {
 @Service()
 export class MailApi {
   /** Ordnerliste, Posteingang und gesendete Elemente abgleichen. */
-  syncMail(): Promise<SyncSummary> {
-    return invoke("sync_mail");
+  syncMail(accountId: string): Promise<SyncSummary> {
+    return invoke("sync_mail", { accountId });
   }
 
   /** Mails eines Ordners abgleichen; liefert die Zahl der Änderungen. */
-  syncFolder(folderId: string): Promise<number> {
-    return invoke("sync_folder", { folderId });
+  syncFolder(accountId: string, folderId: string): Promise<number> {
+    return invoke("sync_folder", { accountId, folderId });
   }
 
-  mailFolders(): Promise<FolderSummary[]> {
-    return invoke("mail_folders");
+  mailFolders(accountId: string): Promise<FolderSummary[]> {
+    return invoke("mail_folders", { accountId });
   }
 
   /** Legt einen Ordner an, ohne `parentId` auf oberster Ebene, und gibt seine ID zurück. */
-  createFolder(parentId: string | null, name: string): Promise<string> {
-    return invoke("create_mail_folder", { parentId, name });
+  createFolder(accountId: string, parentId: string | null, name: string): Promise<string> {
+    return invoke("create_mail_folder", { accountId, parentId, name });
   }
 
-  renameFolder(folderId: string, name: string): Promise<void> {
-    return invoke("rename_mail_folder", { folderId, name });
+  renameFolder(accountId: string, folderId: string, name: string): Promise<void> {
+    return invoke("rename_mail_folder", { accountId, folderId, name });
   }
 
   /** Verschiebt einen Ordner samt Inhalt nach „Gelöschte Elemente“. */
-  trashFolder(folderId: string): Promise<FolderOrigin> {
-    return invoke("trash_mail_folder", { folderId });
+  trashFolder(accountId: string, folderId: string): Promise<FolderOrigin> {
+    return invoke("trash_mail_folder", { accountId, folderId });
   }
 
   /** Holt einen Ordner aus „Gelöschte Elemente“ zurück. */
-  restoreFolder(folderId: string, { parentId, name }: FolderOrigin): Promise<void> {
-    return invoke("restore_mail_folder", { folderId, parentId, name });
+  restoreFolder(
+    accountId: string,
+    folderId: string,
+    { parentId, name }: FolderOrigin,
+  ): Promise<void> {
+    return invoke("restore_mail_folder", { accountId, folderId, parentId, name });
   }
 
   /** Löscht einen Ordner aus „Gelöschte Elemente“ samt Inhalt endgültig. */
-  deleteFolder(folderId: string): Promise<void> {
-    return invoke("delete_mail_folder", { folderId });
+  deleteFolder(accountId: string, folderId: string): Promise<void> {
+    return invoke("delete_mail_folder", { accountId, folderId });
   }
 
-  folderMessages(folderId: string, limit: number): Promise<MessageSummary[]> {
-    return invoke("folder_messages", { folderId, limit });
+  folderMessages(accountId: string, folderId: string, limit: number): Promise<MessageSummary[]> {
+    return invoke("folder_messages", { accountId, folderId, limit });
   }
 
   /** Konversationen mit Mails im Ordner, nach ihrer neuesten Mail dort sortiert. */
-  folderConversations(folderId: string, limit: number): Promise<ConversationSummary[]> {
-    return invoke("folder_conversations", { folderId, limit });
+  folderConversations(
+    accountId: string,
+    folderId: string,
+    limit: number,
+  ): Promise<ConversationSummary[]> {
+    return invoke("folder_conversations", { accountId, folderId, limit });
   }
 
   /** Alle Mails der Konversation einer Mail, älteste zuerst, aus Sicht des Ordners. */
-  conversationMessages(folderId: string, messageId: string): Promise<MessageSummary[]> {
-    return invoke("conversation_messages", { folderId, messageId });
+  conversationMessages(
+    accountId: string,
+    folderId: string,
+    messageId: string,
+  ): Promise<MessageSummary[]> {
+    return invoke("conversation_messages", { accountId, folderId, messageId });
   }
 
   /** Empfänger und Text; der Text wird bei Bedarf beim Anbieter geholt. */
-  messageDetail(messageId: string): Promise<MessageDetail> {
-    return invoke("message_detail", { messageId });
+  messageDetail(accountId: string, messageId: string): Promise<MessageDetail> {
+    return invoke("message_detail", { accountId, messageId });
   }
 
   /** Legt eine Mail in die Outbox; gesendet wird im Hintergrund. */
-  queueMail(mail: OutgoingMail): Promise<OutboxItem> {
-    return invoke("queue_mail", { mail });
+  queueMail(accountId: string, mail: OutgoingMail): Promise<OutboxItem> {
+    return invoke("queue_mail", { accountId, mail });
   }
 
   /** Mails, die noch nicht beim Anbieter angekommen sind, älteste zuerst. */
-  outboxItems(): Promise<OutboxItem[]> {
-    return invoke("outbox_items");
+  outboxItems(accountId: string): Promise<OutboxItem[]> {
+    return invoke("outbox_items", { accountId });
   }
 
-  retryOutboxItem(id: string): Promise<void> {
-    return invoke("retry_outbox_item", { id });
+  retryOutboxItem(accountId: string, id: string): Promise<void> {
+    return invoke("retry_outbox_item", { accountId, id });
   }
 
   /** Holt eine Mail zurück, die noch auf ihren Zeitpunkt wartet; sie ist dann wieder ein Entwurf. */
-  recallOutboxItem(id: string): Promise<DraftDetail> {
-    return invoke("recall_outbox_item", { id });
+  recallOutboxItem(accountId: string, id: string): Promise<DraftDetail> {
+    return invoke("recall_outbox_item", { accountId, id });
   }
 
   /** Nimmt eine Mail aus der Outbox und löscht ihren Entwurf beim Anbieter. */
-  discardOutboxItem(id: string): Promise<void> {
-    return invoke("discard_outbox_item", { id });
+  discardOutboxItem(accountId: string, id: string): Promise<void> {
+    return invoke("discard_outbox_item", { accountId, id });
   }
 
   /** Öffnet einen Link aus einer Mail im Systembrowser (nur http, https, mailto). */
@@ -357,55 +373,65 @@ export class MailApi {
   }
 
   /** Speichert einen Entwurf lokal und gibt seine ID zurück; `uploadNow` lädt ihn sofort hoch. */
-  saveDraft(draft: DraftInput, uploadNow: boolean): Promise<string> {
-    return invoke("save_draft", { draft, uploadNow });
+  saveDraft(accountId: string, draft: DraftInput, uploadNow: boolean): Promise<string> {
+    return invoke("save_draft", { accountId, draft, uploadNow });
   }
 
   /** Lokale Entwürfe, zuletzt bearbeitete zuerst. */
-  drafts(): Promise<DraftItem[]> {
-    return invoke("drafts");
+  drafts(accountId: string): Promise<DraftItem[]> {
+    return invoke("drafts", { accountId });
   }
 
-  openDraft(id: string): Promise<DraftDetail> {
-    return invoke("open_draft", { id });
+  openDraft(accountId: string, id: string): Promise<DraftDetail> {
+    return invoke("open_draft", { accountId, id });
   }
 
   /** Öffnet einen Entwurf aus dem Entwurfsordner, auch einen in Outlook angefangenen. */
-  adoptDraft(messageId: string): Promise<DraftDetail> {
-    return invoke("adopt_draft", { messageId });
+  adoptDraft(accountId: string, messageId: string): Promise<DraftDetail> {
+    return invoke("adopt_draft", { accountId, messageId });
   }
 
   /** Hängt eine Datei an einen Entwurf; hochgeladen wird im Hintergrund. */
-  async addAttachment(outboxId: string, file: File, inline = false): Promise<AttachmentItem> {
+  async addAttachment(
+    accountId: string,
+    outboxId: string,
+    file: File,
+    inline = false,
+  ): Promise<AttachmentItem> {
     const content = new Uint8Array(await file.arrayBuffer());
     return invoke(
       "add_attachment",
-      attachmentPayload(outboxId, file.name, file.type, content, inline),
+      attachmentPayload(accountId, outboxId, file.name, file.type, content, inline),
     );
   }
 
-  removeAttachment(outboxId: string, attachmentId: string): Promise<void> {
-    return invoke("remove_attachment", { outboxId, attachmentId });
+  removeAttachment(accountId: string, outboxId: string, attachmentId: string): Promise<void> {
+    return invoke("remove_attachment", { accountId, outboxId, attachmentId });
   }
 
   /** Anhänge einer empfangenen Mail ohne die Bilder, die ihr Text zeigt; fragt den Anbieter. */
-  messageAttachments(messageId: string): Promise<RemoteAttachment[]> {
-    return invoke("message_attachments", { messageId });
+  messageAttachments(accountId: string, messageId: string): Promise<RemoteAttachment[]> {
+    return invoke("message_attachments", { accountId, messageId });
   }
 
   /** Bilder, auf die der Mailtext mit `cid:` verweist; fragt den Anbieter. */
-  messageInlineImages(messageId: string): Promise<InlineImage[]> {
-    return invoke("message_inline_images", { messageId });
+  messageInlineImages(accountId: string, messageId: string): Promise<InlineImage[]> {
+    return invoke("message_inline_images", { accountId, messageId });
   }
 
   /** Bilder, die der Text eines Entwurfs zeigt. */
-  draftInlineImages(id: string): Promise<InlineImage[]> {
-    return invoke("draft_inline_images", { id });
+  draftInlineImages(accountId: string, id: string): Promise<InlineImage[]> {
+    return invoke("draft_inline_images", { accountId, id });
   }
 
   /** Speichert einen Anhang im Download-Ordner. */
-  saveAttachment(messageId: string, attachment: RemoteAttachment): Promise<SavedFile> {
+  saveAttachment(
+    accountId: string,
+    messageId: string,
+    attachment: RemoteAttachment,
+  ): Promise<SavedFile> {
     return invoke("save_attachment", {
+      accountId,
       messageId,
       attachment: { id: attachment.id, name: attachment.name, kind: attachment.kind },
     });
@@ -427,8 +453,12 @@ export class MailApi {
   }
 
   /** Mails zu `query` aus allen Ordnern; mit `includeServer` auch beim Anbieter gesucht. */
-  searchMessages(query: string, includeServer: boolean): Promise<MessageSummary[]> {
-    return invoke("search_messages", { query, includeServer });
+  searchMessages(
+    accountId: string,
+    query: string,
+    includeServer: boolean,
+  ): Promise<MessageSummary[]> {
+    return invoke("search_messages", { accountId, query, includeServer });
   }
 
   /**
@@ -436,23 +466,30 @@ export class MailApi {
    * Konversation im Ordner `folderId`. Gibt die Zahl der geänderten Mails zurück.
    */
   applyMailAction(
+    accountId: string,
     folderId: string,
     messageIds: string[],
     wholeConversations: boolean,
     action: MailAction,
   ): Promise<number> {
-    return invoke("apply_mail_action", { folderId, messageIds, wholeConversations, action });
+    return invoke("apply_mail_action", {
+      accountId,
+      folderId,
+      messageIds,
+      wholeConversations,
+      action,
+    });
   }
 
-  mailChanges(): Promise<MailChange[]> {
-    return invoke("mail_changes");
+  mailChanges(accountId: string): Promise<MailChange[]> {
+    return invoke("mail_changes", { accountId });
   }
 
-  retryMailChange(id: string): Promise<void> {
-    return invoke("retry_mail_change", { id });
+  retryMailChange(accountId: string, id: string): Promise<void> {
+    return invoke("retry_mail_change", { accountId, id });
   }
 
-  discardMailChange(id: string): Promise<void> {
-    return invoke("discard_mail_change", { id });
+  discardMailChange(accountId: string, id: string): Promise<void> {
+    return invoke("discard_mail_change", { accountId, id });
   }
 }

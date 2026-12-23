@@ -13,7 +13,7 @@ export class RulesStore {
 
   private readonly stored = resource({
     params: () => this.session.account()?.id,
-    loader: () => this.api.rules(),
+    loader: ({ params: accountId }) => this.api.rules(accountId),
   });
 
   /** `null`, bis die Regeln gelesen sind. Umsortieren und Pausieren zeigen sich hier sofort. */
@@ -33,8 +33,9 @@ export class RulesStore {
 
   /** Speichert und gibt die ID zurück; ein Fehler geht an den Editor. */
   async save(id: string | null, name: string, definition: RuleDefinition): Promise<string> {
+    const accountId = this.session.requireAccountId();
     await this.queue;
-    const saved = await this.api.save(id, name, definition);
+    const saved = await this.api.save(accountId, id, name, definition);
     // Erst mit der neuen Liste zurück, damit der Fokus auf ihre Zeile kann.
     await this.refresh();
     return saved;
@@ -42,8 +43,9 @@ export class RulesStore {
 
   /** Lädt Regeln aus einer Sicherung dazu und gibt ihre Zahl zurück; ein Fehler geht an den Aufrufer. */
   async import(rules: readonly RuleToLoad[]): Promise<number> {
+    const accountId = this.session.requireAccountId();
     await this.queue;
-    const count = await this.api.importRules(rules);
+    const count = await this.api.importRules(accountId, rules);
     await this.refresh();
     return count;
   }
@@ -51,14 +53,14 @@ export class RulesStore {
   delete(id: string): Promise<void> {
     return this.change(
       (rules) => rules.filter((r) => r.id !== id),
-      () => this.api.delete(id),
+      (accountId) => this.api.delete(accountId, id),
     );
   }
 
   enable(id: string, enabled: boolean): Promise<void> {
     return this.change(
       (rules) => rules.map((r) => (r.id === id ? { ...r, enabled } : r)),
-      () => this.api.enable(id, enabled),
+      (accountId) => this.api.enable(accountId, id, enabled),
     );
   }
 
@@ -74,14 +76,21 @@ export class RulesStore {
     moved.splice(to, 0, rules[from]);
     void this.change(
       () => moved,
-      () => this.api.order(moved.map((r) => r.id)),
+      (accountId) =>
+        this.api.order(
+          accountId,
+          moved.map((r) => r.id),
+        ),
     );
     return to;
   }
 
   /** Liest die Regeln neu, etwa weil inzwischen ein Zielordner fehlen kann. */
   refresh(): Promise<void> {
-    this.queue = this.queue.then(() => this.reload());
+    const accountId = this.session.account()?.id;
+    if (accountId) {
+      this.queue = this.queue.then(() => this.reload(accountId));
+    }
     return this.queue;
   }
 
@@ -92,24 +101,31 @@ export class RulesStore {
   /** Zeigt die Änderung sofort; schlägt sie fehl, gilt wieder der gespeicherte Stand. */
   private change(
     show: (rules: MailRule[]) => MailRule[],
-    send: () => Promise<void>,
+    send: (accountId: string) => Promise<void>,
   ): Promise<void> {
+    const accountId = this.session.account()?.id;
+    if (!accountId) {
+      return this.queue;
+    }
     this.actionError.set(null);
     this.list.update((rules) => rules && show(rules));
     this.queue = this.queue.then(async () => {
       try {
-        await send();
+        await send(accountId);
       } catch (error) {
         this.actionError.set(toCommandError(error));
-        await this.reload();
+        await this.reload(accountId);
       }
     });
     return this.queue;
   }
 
-  private async reload(): Promise<void> {
+  private async reload(accountId: string): Promise<void> {
     try {
-      this.list.set(await this.api.rules());
+      const rules = await this.api.rules(accountId);
+      if (this.session.shows(accountId)) {
+        this.list.set(rules);
+      }
     } catch (error) {
       this.actionError.set(toCommandError(error));
     }

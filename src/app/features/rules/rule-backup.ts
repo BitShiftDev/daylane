@@ -2,6 +2,7 @@ import { Component, inject, input, signal } from "@angular/core";
 
 import { type CommandError, describeError, toCommandError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { SessionStore } from "../account/session-store";
 import { MailApi, type SavedFile } from "../mail/mail-api";
 import { RulesApi } from "./rules-api";
 
@@ -57,6 +58,7 @@ import { RulesApi } from "./rules-api";
 })
 export class RuleBackup {
   private readonly api = inject(RulesApi);
+  private readonly session = inject(SessionStore);
   private readonly mailApi = inject(MailApi);
 
   readonly label = input("Als Datei sichern");
@@ -72,7 +74,9 @@ export class RuleBackup {
     }
     this.saving.set(true);
     this.file.set(null);
-    await this.attempt(async () => this.file.set(await this.api.exportRules()));
+    await this.attempt(async () =>
+      this.file.set(await this.api.exportRules(this.session.requireAccountId())),
+    );
     this.saving.set(false);
   }
 

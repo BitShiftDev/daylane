@@ -15,13 +15,17 @@ export interface RecipientSuggestion {
 @Service()
 export class SuggestionsApi {
   /** Vorschläge aus Kontakten und Mails, beste zuerst; geht offline. */
-  suggestRecipients(query: string, limit: number): Promise<RecipientSuggestion[]> {
-    return invoke("suggest_recipients", { query, limit });
+  suggestRecipients(
+    accountId: string,
+    query: string,
+    limit: number,
+  ): Promise<RecipientSuggestion[]> {
+    return invoke("suggest_recipients", { accountId, query, limit });
   }
 
   /** Vorschläge vom Anbieter (`/me/people`); leer, wenn nicht eingeschaltet. */
-  suggestPeople(query: string, limit: number): Promise<RecipientSuggestion[]> {
-    return invoke("suggest_people", { query, limit });
+  suggestPeople(accountId: string, query: string, limit: number): Promise<RecipientSuggestion[]> {
+    return invoke("suggest_people", { accountId, query, limit });
   }
 }
 

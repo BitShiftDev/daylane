@@ -98,7 +98,7 @@ fn store(state: &AppState, settings: Settings) -> CommandResult<Settings> {
     slot.problem = None;
     drop(slot);
     if interval_changed {
-        state.settings_changed.notify_one();
+        state.settings_changed.send_replace(());
     }
     Ok(settings)
 }

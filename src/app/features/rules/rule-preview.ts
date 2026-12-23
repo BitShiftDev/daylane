@@ -2,6 +2,7 @@ import { Component, computed, inject, input, linkedSignal, resource } from "@ang
 
 import { describeError } from "../../shared/command-error";
 import { Clock } from "../../shared/clock";
+import { SessionStore } from "../account/session-store";
 import { MailStore, resourceError } from "../mail/mail-store";
 import { receivedFull, receivedLabel } from "../mail/received-label";
 import { missingText } from "./rule-text";
@@ -110,6 +111,7 @@ export const PREVIEW_DELAY_MS = 250;
 })
 export class RulePreview {
   private readonly api = inject(RulesApi);
+  private readonly session = inject(SessionStore);
   private readonly mail = inject(MailStore);
   private readonly clock = inject(Clock);
 
@@ -126,13 +128,17 @@ export class RulePreview {
 
   private readonly preview = resource({
     params: () => {
+      const accountId = this.session.account()?.id;
       const query = this.query();
-      return query ? { query, id: this.ruleId(), revision: this.mail.revision() } : undefined;
+      return accountId && query
+        ? { accountId, query, id: this.ruleId(), revision: this.mail.revision() }
+        : undefined;
     },
     loader: async ({ params, abortSignal }) => {
       await new Promise((resolve) => setTimeout(resolve, PREVIEW_DELAY_MS));
       abortSignal.throwIfAborted();
-      return this.api.preview(params.id, JSON.parse(params.query) as RuleDefinition);
+      const definition = JSON.parse(params.query) as RuleDefinition;
+      return this.api.preview(params.accountId, params.id, definition);
     },
   });
 

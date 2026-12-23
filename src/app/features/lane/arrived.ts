@@ -1,7 +1,6 @@
 import {
   Component,
   ElementRef,
-  OnInit,
   computed,
   effect,
   inject,
@@ -16,6 +15,7 @@ import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { StepFocus } from "../../shared/step-focus";
+import { syncOnOpen } from "../account/sync-on-open";
 import { ComposeForm } from "../mail/compose-form";
 import { ComposeStore } from "../mail/compose-store";
 import { moveTargets } from "../mail/folder-tree";
@@ -82,7 +82,7 @@ const LOADING: EmptyView = { icon: "refresh", title: "Mails werden abgerufen …
   styleUrls: ["./lane-page.css", "./arrived.css"],
   host: { "[class.reading]": "reading()" },
 })
-export class Arrived implements OnInit {
+export class Arrived {
   private readonly navigator = inject(LaneNavigator);
   protected readonly store = inject(ArrivedStore);
   protected readonly mail = inject(MailStore);
@@ -141,6 +141,7 @@ export class Arrived implements OnInit {
     () => this.store.selection.entries().length > 0 && !this.reading(),
   );
   constructor() {
+    syncOnOpen(this.mail);
     registerShortcuts({
       mailNew: () => {
         // Ein offenes Formular behält, was darin steht.
@@ -208,12 +209,6 @@ export class Arrived implements OnInit {
       () => this.restoreFocus(),
       () => this.navigator.takeReturn() || this.mail.selectedKey() !== null,
     );
-  }
-
-  ngOnInit(): void {
-    if (!this.mail.lastSync()) {
-      void this.mail.syncAll();
-    }
   }
 
   protected find(key: string): MailListEntry[] {

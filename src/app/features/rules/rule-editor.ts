@@ -14,6 +14,7 @@ import {
 
 import { describeError, toCommandError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { SessionStore } from "../account/session-store";
 import { avatarHue } from "../contacts/contact-format";
 import { moveTargets } from "../mail/folder-tree";
 import type { FolderSummary } from "../mail/mail-api";
@@ -50,6 +51,7 @@ export class RuleEditor {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly store = inject(RulesStore);
   private readonly api = inject(RulesApi);
+  private readonly session = inject(SessionStore);
   private readonly injector = inject(Injector);
 
   readonly initial = input.required<RuleDraft>();
@@ -107,7 +109,10 @@ export class RuleEditor {
   protected readonly initialDays = computed(() => this.initial().days);
 
   /** Ohne sie lässt sich eine Kategorie immer noch tippen. */
-  private readonly usedCategories = resource({ loader: () => this.api.usedCategories() });
+  private readonly usedCategories = resource({
+    params: () => this.session.account()?.id,
+    loader: ({ params: accountId }) => this.api.usedCategories(accountId),
+  });
 
   /** Passend zum Getippten und noch nicht vergeben. */
   protected readonly suggestions = computed(() => {

@@ -59,7 +59,7 @@ describe("CalendarStore", () => {
   beforeEach(() => {
     localStorage.clear();
     commands = new MockCommands()
-      .returns("auth_status", status({ account: ACCOUNT }))
+      .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("calendars", CALENDARS)
       .returns(
         "calendar_events",
@@ -320,7 +320,7 @@ describe("CalendarStore", () => {
       // Nur schon vergeblich versuchte Änderungen warten auf die Verbindung.
       expect(store.deferredChanges()).toBe(1);
 
-      await commands.emit(CALENDAR_CHANGES_EVENT, null);
+      await commands.emit(CALENDAR_CHANGES_EVENT);
       await settle();
       expect(commands.count("calendar_changes")).toBe(2);
       expect(commands.count("calendar_events")).toBe(2);

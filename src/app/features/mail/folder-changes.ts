@@ -95,21 +95,22 @@ export class FolderChanges {
 
   /** Führt die offene Aufgabe aus; ein Fehler geht an das Fenster. */
   async finish(name: string): Promise<void> {
+    const accountId = this.session.requireAccountId();
     const task = this.taskState();
     switch (task?.kind) {
       case "create":
-        await this.api.createFolder(task.parent?.id ?? null, name);
+        await this.api.createFolder(accountId, task.parent?.id ?? null, name);
         this.filledState.set(task.parent && { id: task.parent.id });
         break;
       case "rename":
-        await this.api.renameFolder(task.folder.id, name);
+        await this.api.renameFolder(accountId, task.folder.id, name);
         break;
       case "delete":
         if (task.forever) {
-          await this.api.deleteFolder(task.folder.id);
+          await this.api.deleteFolder(accountId, task.folder.id);
         } else {
-          const origin = await this.api.trashFolder(task.folder.id);
-          this.offerRestore(task.folder.id, origin);
+          const origin = await this.api.trashFolder(accountId, task.folder.id);
+          this.offerRestore(accountId, task.folder.id, origin);
         }
         break;
     }
@@ -121,7 +122,10 @@ export class FolderChanges {
   /** Holt einen Ordner aus „Gelöschte Elemente“ auf die oberste Ebene zurück. */
   async restore(folder: FolderSummary): Promise<void> {
     this.undoState.set(null);
-    await this.moveBack(folder.id, { name: folder.name, parentId: null });
+    await this.moveBack(this.session.requireAccountId(), folder.id, {
+      name: folder.name,
+      parentId: null,
+    });
   }
 
   async undo(): Promise<void> {
@@ -134,20 +138,20 @@ export class FolderChanges {
     this.undoState.set(null);
   }
 
-  private offerRestore(folderId: string, origin: FolderOrigin): void {
+  private offerRestore(accountId: string, folderId: string, origin: FolderOrigin): void {
     // „Rückgängig“ gilt ab jetzt dem Ordner, nicht einer verworfenen oder gesendeten Mail.
     this.compose.finishDiscard();
     this.sending.yieldShortcut();
     this.undoState.set({
       text: `Ordner „${origin.name}“ gelöscht`,
       key: folderId,
-      run: () => this.moveBack(folderId, origin),
+      run: () => this.moveBack(accountId, folderId, origin),
     });
   }
 
   /** Ein Fehler steht danach bei denen der Mail-Aktionen. */
-  private async moveBack(folderId: string, origin: FolderOrigin): Promise<void> {
-    await this.actions.change(() => this.api.restoreFolder(folderId, origin));
+  private async moveBack(accountId: string, folderId: string, origin: FolderOrigin): Promise<void> {
+    await this.actions.change(() => this.api.restoreFolder(accountId, folderId, origin));
     void this.rules.refresh();
   }
 }

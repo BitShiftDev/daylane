@@ -26,9 +26,12 @@ pub struct ArrivedState {
 
 /// Stand für „Angekommen“; der erste Aufruf legt den Beginn fest.
 #[tauri::command]
-pub async fn arrived_state(state: State<'_, AppState>) -> CommandResult<ArrivedState> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+pub async fn arrived_state(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> CommandResult<ArrivedState> {
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     Ok(ArrivedState {
         since: db::arrived_since(&state.db, account_id).await?,
         done_folder_id: db::done_folder(&state.db, account_id).await?,
@@ -47,6 +50,7 @@ pub async fn arrived_state(state: State<'_, AppState>) -> CommandResult<ArrivedS
 #[tauri::command]
 pub async fn set_sender_group(
     state: State<'_, AppState>,
+    account_id: String,
     address: String,
     is_person: bool,
 ) -> CommandResult<()> {
@@ -56,16 +60,20 @@ pub async fn set_sender_group(
             "Der Absender hat keine Adresse.",
         ));
     }
-    let session = state.session().await?;
-    db::set_sender_group(&state.db, session.account_id(), &address, is_person).await?;
+    let account = state.account(&account_id)?;
+    db::set_sender_group(&state.db, account.id(), &address, is_person).await?;
     Ok(())
 }
 
 /// Merkt sich, wohin Erledigtes geht, wenn es keinen Archivordner gibt.
 #[tauri::command]
-pub async fn set_done_folder(state: State<'_, AppState>, folder_id: String) -> CommandResult<()> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+pub async fn set_done_folder(
+    state: State<'_, AppState>,
+    account_id: String,
+    folder_id: String,
+) -> CommandResult<()> {
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     if !db::folder_exists(&state.db, account_id, &folder_id).await? {
         return Err(CommandError::new(
             ErrorKind::Invalid,

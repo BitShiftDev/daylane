@@ -19,7 +19,7 @@ für Microsoft 365; Daylane ändert daran nichts.
 
 | Kategorie | Beispiele | Betroffene | Herkunft | Zweck |
 | --- | --- | --- | --- | --- |
-| Kontodaten | Name, Mailadresse, Objekt-ID des angemeldeten Kontos | Benutzer | Microsoft Graph `/me` | Anzeige, Zuordnung der Daten zum Konto |
+| Kontodaten | Name, Mailadresse, Objekt-ID des angemeldeten Kontos; Client-ID, Tenant und Zeitpunkt seiner Anmeldung | Benutzer | Microsoft Graph `/me`, Daylane | Anzeige, Zuordnung der Daten zum Konto, Anmeldung erneuern |
 | Mails | Absender, Empfänger, Betreff, Text, Zeitpunkte, Kennzeichen, Ordner | Benutzer und Korrespondenten | Microsoft Graph | Lesen, Schreiben, Offline-Zugriff, Suche |
 | Anhänge | Dateien und Bilder im Text ausgehender Mails bis zum Senden; empfangene Anhänge nur auf Abruf | Benutzer und Korrespondenten | Benutzer bzw. Graph | Senden; Speichern auf ausdrücklichen Wunsch |
 | Termine | Titel, Zeit, Ort, Teilnehmende und ihre Antworten, Beschreibung, Besprechungslink | Benutzer und Teilnehmende | Microsoft Graph | Kalenderanzeige, Termine bearbeiten, Erinnerungen |

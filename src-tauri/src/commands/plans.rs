@@ -27,9 +27,12 @@ pub struct MailPlan {
 
 /// Eingeplante Mails im Posteingang, früheste zuerst, auch von vergangenen Tagen.
 #[tauri::command]
-pub async fn mail_plans(state: State<'_, AppState>) -> CommandResult<Vec<MailPlan>> {
-    let session = state.session().await?;
-    Ok(db::mail_plans(&state.db, session.account_id())
+pub async fn mail_plans(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> CommandResult<Vec<MailPlan>> {
+    let account = state.account(&account_id)?;
+    Ok(db::mail_plans(&state.db, account.id())
         .await?
         .into_iter()
         .map(|p| MailPlan {
@@ -49,6 +52,7 @@ pub async fn mail_plans(state: State<'_, AppState>) -> CommandResult<Vec<MailPla
 pub async fn plan_mail(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     message_id: String,
     start: String,
 ) -> CommandResult<()> {
@@ -58,17 +62,17 @@ pub async fn plan_mail(
             "Der Zeitpunkt ist ungültig.",
         ));
     }
-    let session = state.session().await?;
+    let account = state.account(&account_id)?;
     let changed = mail_plan::plan(
         &state.db,
-        session.account_id(),
+        account.id(),
         &message_id,
         &start,
         &auth::pkce::random_token(),
     )
     .await?;
     if changed {
-        spawn_pending_changes(app);
+        spawn_pending_changes(app, account);
     }
     Ok(())
 }
@@ -78,18 +82,19 @@ pub async fn plan_mail(
 pub async fn unplan_mail(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     message_id: String,
 ) -> CommandResult<()> {
-    let session = state.session().await?;
+    let account = state.account(&account_id)?;
     let changed = mail_plan::unplan(
         &state.db,
-        session.account_id(),
+        account.id(),
         &message_id,
         &auth::pkce::random_token(),
     )
     .await?;
     if changed {
-        spawn_pending_changes(app);
+        spawn_pending_changes(app, account);
     }
     Ok(())
 }

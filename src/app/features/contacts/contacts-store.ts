@@ -1,17 +1,9 @@
-import {
-  DestroyRef,
-  Service,
-  computed,
-  inject,
-  linkedSignal,
-  resource,
-  signal,
-} from "@angular/core";
-import { listen } from "@tauri-apps/api/event";
+import { Service, computed, inject, linkedSignal, resource, signal } from "@angular/core";
 
 import { CommandError, toCommandError } from "../../shared/command-error";
 import { FormDraft } from "../../shared/form-draft";
 import { UnsavedQuestion } from "../../shared/unsaved-question";
+import { onAccountEvent } from "../account/account-events";
 import { SessionStore } from "../account/session-store";
 import { resourceError } from "../mail/mail-store";
 import { ContactEditor, ContactFormModel, ContactPrefill } from "./contact-form-model";
@@ -49,7 +41,7 @@ export class ContactsStore {
 
   readonly folders = resource({
     params: () => this.session.account()?.id,
-    loader: () => this.api.contactFolders(),
+    loader: ({ params: accountId }) => this.api.contactFolders(accountId),
   });
 
   /** Gewählter Ordner; `null` zeigt alle Kontakte. Ein Kontowechsel setzt ihn zurück. */
@@ -86,11 +78,13 @@ export class ContactsStore {
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
 
   readonly contacts = resource({
-    params: () =>
-      this.session.account()
-        ? { folderId: this.listFolderId(), query: this.searchQuery() || null }
-        : undefined,
-    loader: ({ params }) => this.api.contacts(params.folderId, params.query),
+    params: () => {
+      const accountId = this.session.account()?.id;
+      return accountId
+        ? { accountId, folderId: this.listFolderId(), query: this.searchQuery() || null }
+        : undefined;
+    },
+    loader: ({ params }) => this.api.contacts(params.accountId, params.folderId, params.query),
   });
 
   /** Letzte geladene Liste; beim Tippen bleibt sie stehen, bis die neue da ist. */
@@ -108,8 +102,12 @@ export class ContactsStore {
   });
 
   readonly detail = resource({
-    params: () => (this.session.account() ? (this.selectedId() ?? undefined) : undefined),
-    loader: ({ params }) => this.api.contactDetail(params),
+    params: () => {
+      const accountId = this.session.account()?.id;
+      const contactId = this.selectedId();
+      return accountId && contactId ? { accountId, contactId } : undefined;
+    },
+    loader: ({ params }) => this.api.contactDetail(params.accountId, params.contactId),
   });
 
   readonly detailError = computed(() => resourceError(this.detail.error()));
@@ -117,7 +115,7 @@ export class ContactsStore {
   /** Eigene Änderungen, die noch nicht beim Anbieter sind. */
   readonly changes = resource({
     params: () => this.session.account()?.id,
-    loader: () => this.api.contactChanges(),
+    loader: ({ params: accountId }) => this.api.contactChanges(accountId),
   });
 
   /** Vom Anbieter abgelehnte Änderungen; sie warten auf „Erneut versuchen“ oder „Verwerfen“. */
@@ -158,23 +156,16 @@ export class ContactsStore {
   });
 
   constructor() {
-    const listeners = [
-      listen<ContactsSyncSummary>(CONTACTS_SYNCED_EVENT, (event) =>
-        this.onBackgroundSync(event.payload),
-      ),
-      listen<ContactChangesSummary>(CONTACT_CHANGES_EVENT, (event) =>
-        this.onChangesApplied(event.payload),
-      ),
-      listen<CommandError>(CONTACTS_SYNC_FAILED_EVENT, (event) => {
-        // Netzfehler im Hintergrund bleiben still; nur eine abgelaufene Anmeldung zählt.
-        if (event.payload.kind === "reauthRequired") {
-          this.errorState.set(event.payload);
-        }
-      }),
-    ];
-    inject(DestroyRef).onDestroy(() => {
-      for (const listener of listeners) {
-        void listener.then((unlisten) => unlisten()).catch(() => undefined);
+    onAccountEvent<ContactsSyncSummary>(CONTACTS_SYNCED_EVENT, (summary) =>
+      this.onBackgroundSync(summary),
+    );
+    onAccountEvent<ContactChangesSummary>(CONTACT_CHANGES_EVENT, (summary) =>
+      this.onChangesApplied(summary),
+    );
+    onAccountEvent<CommandError>(CONTACTS_SYNC_FAILED_EVENT, (error) => {
+      // Netzfehler im Hintergrund bleiben still; nur eine abgelaufene Anmeldung zählt.
+      if (error.kind === "reauthRequired") {
+        this.errorState.set(error);
       }
     });
   }
@@ -184,7 +175,11 @@ export class ContactsStore {
     this.pending.update((n) => n + 1);
     this.errorState.set(null);
     try {
-      const summary = await this.api.syncContacts();
+      const accountId = this.session.requireAccountId();
+      const summary = await this.api.syncContacts(accountId);
+      if (!this.session.shows(accountId)) {
+        return;
+      }
       this.lastSync.set(summary);
       this.reload();
     } catch (error) {
@@ -240,7 +235,7 @@ export class ContactsStore {
 
   /** Legt einen Kontakt an und wählt ihn aus. Wirft den Fehler des Kerns. */
   async createContact(input: ContactInput): Promise<void> {
-    const id = await this.api.createContact(input);
+    const id = await this.api.createContact(this.session.requireAccountId(), input);
     this.editorState.set(null);
     this.selectedId.set(id);
     this.afterChange();
@@ -248,7 +243,7 @@ export class ContactsStore {
 
   /** Ändert einen Kontakt. Wirft den Fehler des Kerns. */
   async updateContact(contactId: string, input: ContactInput): Promise<void> {
-    await this.api.updateContact(contactId, input);
+    await this.api.updateContact(this.session.requireAccountId(), contactId, input);
     this.editorState.set(null);
     this.afterChange();
   }
@@ -256,7 +251,7 @@ export class ContactsStore {
   /** Löscht einen Kontakt; Fehler stehen in `actionError`. */
   async deleteContact(contactId: string): Promise<boolean> {
     return this.act(async () => {
-      await this.api.deleteContact(contactId);
+      await this.api.deleteContact(this.session.requireAccountId(), contactId);
       if (this.selectedId() === contactId) {
         this.selectedId.set(null);
       }
@@ -264,12 +259,12 @@ export class ContactsStore {
   }
 
   async retryChange(id: string): Promise<void> {
-    await this.act(() => this.api.retryContactChange(id));
+    await this.act(() => this.api.retryContactChange(this.session.requireAccountId(), id));
   }
 
   /** Verwirft eine Änderung; danach gilt wieder der Stand des Anbieters. */
   async discardChange(id: string): Promise<void> {
-    await this.act(() => this.api.discardContactChange(id));
+    await this.act(() => this.api.discardContactChange(this.session.requireAccountId(), id));
   }
 
   dismissActionError(): void {
@@ -295,14 +290,15 @@ export class ContactsStore {
   async findByAddress(address: string): Promise<string | null> {
     const wanted = address.toLowerCase();
     try {
-      const found = await this.api.contacts(null, address);
+      const accountId = this.session.requireAccountId();
+      const found = await this.api.contacts(accountId, null, address);
       const exact = found.find((c) => c.email?.toLowerCase() === wanted);
       if (exact) {
         return exact.id;
       }
       // Die Liste nennt nur die erste Adresse; die Person kann über eine weitere schreiben.
       const details = await Promise.all(
-        found.slice(0, CONTACT_CANDIDATES).map((c) => this.api.contactDetail(c.id)),
+        found.slice(0, CONTACT_CANDIDATES).map((c) => this.api.contactDetail(accountId, c.id)),
       );
       const match = details.find((d) =>
         d.emailAddresses.some((e) => e.address?.toLowerCase() === wanted),

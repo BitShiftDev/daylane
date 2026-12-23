@@ -126,47 +126,51 @@ export interface ContactChangesSummary {
 @Service()
 export class ContactsApi {
   /** Gleicht Kontaktordner und Kontakte sofort ab. */
-  syncContacts(): Promise<ContactsSyncSummary> {
-    return invoke("sync_contacts");
+  syncContacts(accountId: string): Promise<ContactsSyncSummary> {
+    return invoke("sync_contacts", { accountId });
   }
 
-  contactFolders(): Promise<ContactFolderSummary[]> {
-    return invoke("contact_folders");
+  contactFolders(accountId: string): Promise<ContactFolderSummary[]> {
+    return invoke("contact_folders", { accountId });
   }
 
   /** Kontakte nach Namen sortiert; `folderId` `null` heißt alle Ordner, `query` filtert. */
-  contacts(folderId: string | null, query: string | null): Promise<ContactSummary[]> {
-    return invoke("contacts", { folderId, query });
+  contacts(
+    accountId: string,
+    folderId: string | null,
+    query: string | null,
+  ): Promise<ContactSummary[]> {
+    return invoke("contacts", { accountId, folderId, query });
   }
 
-  contactDetail(contactId: string): Promise<ContactDetail> {
-    return invoke("contact_detail", { contactId });
+  contactDetail(accountId: string, contactId: string): Promise<ContactDetail> {
+    return invoke("contact_detail", { accountId, contactId });
   }
 
   /** Legt einen Kontakt an; gibt seine lokale ID zurück. */
-  createContact(contact: ContactInput): Promise<string> {
-    return invoke("create_contact", { contact });
+  createContact(accountId: string, contact: ContactInput): Promise<string> {
+    return invoke("create_contact", { accountId, contact });
   }
 
-  updateContact(contactId: string, contact: ContactInput): Promise<void> {
-    return invoke("update_contact", { contactId, contact });
+  updateContact(accountId: string, contactId: string, contact: ContactInput): Promise<void> {
+    return invoke("update_contact", { accountId, contactId, contact });
   }
 
-  deleteContact(contactId: string): Promise<void> {
-    return invoke("delete_contact", { contactId });
+  deleteContact(accountId: string, contactId: string): Promise<void> {
+    return invoke("delete_contact", { accountId, contactId });
   }
 
   /** Eigene Änderungen, die noch nicht beim Anbieter sind, älteste zuerst. */
-  contactChanges(): Promise<ContactChange[]> {
-    return invoke("contact_changes");
+  contactChanges(accountId: string): Promise<ContactChange[]> {
+    return invoke("contact_changes", { accountId });
   }
 
-  retryContactChange(id: string): Promise<void> {
-    return invoke("retry_contact_change", { id });
+  retryContactChange(accountId: string, id: string): Promise<void> {
+    return invoke("retry_contact_change", { accountId, id });
   }
 
   /** Verwirft eine Änderung; danach gilt wieder der Stand des Anbieters. */
-  discardContactChange(id: string): Promise<void> {
-    return invoke("discard_contact_change", { id });
+  discardContactChange(accountId: string, id: string): Promise<void> {
+    return invoke("discard_contact_change", { accountId, id });
   }
 }

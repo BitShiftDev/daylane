@@ -17,6 +17,7 @@ import {
 import { Clock } from "../../shared/clock";
 import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { SessionStore } from "../account/session-store";
 import { ClassicNavigator } from "../classic/classic-navigator";
 import { LaneNavigator } from "../lane/lane-navigator";
 import { MailActionsStore } from "../mail/mail-actions-store";
@@ -160,6 +161,7 @@ const RUN_LIMIT = 200;
 })
 export class RuleHistory {
   private readonly api = inject(RulesApi);
+  private readonly session = inject(SessionStore);
   private readonly mail = inject(MailStore);
   private readonly settings = inject(SettingsStore);
   private readonly injector = inject(Injector);
@@ -184,13 +186,14 @@ export class RuleHistory {
   protected readonly announcement = signal("");
 
   private readonly history = resource({
-    params: () => ({
-      ruleId: this.ruleId(),
-      limit: this.limit(),
-      revision: this.mail.revision(),
-      job: this.jobs.active(),
-    }),
-    loader: ({ params }) => this.api.history(params.ruleId, params.limit),
+    params: () => {
+      const accountId = this.session.account()?.id;
+      const [ruleId, limit] = [this.ruleId(), this.limit()];
+      return accountId
+        ? { accountId, ruleId, limit, revision: this.mail.revision(), job: this.jobs.active() }
+        : undefined;
+    },
+    loader: ({ params }) => this.api.history(params.accountId, params.ruleId, params.limit),
   });
 
   /** Beim Neuladen bleibt der letzte Stand stehen, statt zu flackern. */
@@ -206,11 +209,12 @@ export class RuleHistory {
 
   protected readonly runEntries = resource({
     params: () => {
+      const accountId = this.session.account()?.id;
       const id = this.openRun();
       // Mit dem Verlauf zusammen neu lesen.
-      return id ? { id, history: this.shown() } : undefined;
+      return accountId && id ? { accountId, id, history: this.shown() } : undefined;
     },
-    loader: ({ params }) => this.api.runEntries(params.id, RUN_LIMIT),
+    loader: ({ params }) => this.api.runEntries(params.accountId, params.id, RUN_LIMIT),
   });
 
   protected readonly describeError = describeError;
@@ -248,7 +252,9 @@ export class RuleHistory {
   protected async undo(entry: RuleEntry): Promise<void> {
     this.announcement.set("");
     this.undoing.set(entry.id);
-    if (await this.actions.change(() => this.api.undoEntry(entry.id))) {
+    if (
+      await this.actions.change(() => this.api.undoEntry(this.session.requireAccountId(), entry.id))
+    ) {
       this.announcement.set(`„${entry.message.subject || "(kein Betreff)"}“ zurückgesetzt.`);
     }
     this.undoing.set(null);

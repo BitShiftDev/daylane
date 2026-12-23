@@ -2,7 +2,6 @@ import {
   Component,
   DOCUMENT,
   ElementRef,
-  OnInit,
   afterRenderEffect,
   computed,
   effect,
@@ -17,6 +16,7 @@ import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { syncOnOpen } from "../account/sync-on-open";
 import { CalendarList } from "../calendar/calendar-list";
 import { CalendarNotices } from "../calendar/calendar-notices";
 import { CalendarPanel } from "../calendar/calendar-panel";
@@ -81,7 +81,7 @@ const FULL_DATE = new Intl.DateTimeFormat("de-DE", { dateStyle: "full" });
   styleUrl: "./lane-calendar.css",
   host: { "[class.week]": "week()", "[class.wide]": "!single()", "[class.open]": "panelOpen()" },
 })
-export class LaneCalendar implements OnInit {
+export class LaneCalendar {
   private readonly navigator = inject(LaneNavigator);
   protected readonly store = inject(CalendarStore);
   protected readonly plans = inject(PlanStore);
@@ -184,6 +184,7 @@ export class LaneCalendar implements OnInit {
   protected readonly canCreate = computed(() => this.store.editableCalendars().length > 0);
 
   constructor() {
+    syncOnOpen(this.store);
     registerShortcuts({
       calendarNew: () => {
         // Ein offenes Formular bliebe sonst ungespeichert zurück.
@@ -229,12 +230,6 @@ export class LaneCalendar implements OnInit {
       () => this.navigator.takeReturn(),
     );
     this.revealNow();
-  }
-
-  ngOnInit(): void {
-    if (!this.store.lastSync()) {
-      void this.store.syncAll();
-    }
   }
 
   protected setView(view: CalendarView): void {

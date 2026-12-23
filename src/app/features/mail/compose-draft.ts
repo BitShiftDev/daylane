@@ -1,3 +1,4 @@
+import type { Account } from "../account/account-api";
 import {
   AttachmentItem,
   ComposeKind,
@@ -12,6 +13,8 @@ import { formatRecipients } from "./recipients";
 export interface ComposeDraft {
   /** Neu je geöffnetem Formular, damit ein neues Formular frisch beginnt. */
   id: number;
+  /** Konto, aus dem die Mail geschrieben wird; dort liegt auch der Entwurf. */
+  accountId: string;
   kind: ComposeKind;
   /** Gespeicherter Entwurf, den das Formular weiterbearbeitet; `null` bei einem neuen. */
   outboxId: string | null;
@@ -98,10 +101,11 @@ function bodyWith(signature: string): string {
 }
 
 /** Neue Mail, auf Wunsch mit `signature` (HTML) unter dem Text. */
-export function newDraft(signature = ""): ComposeDraft {
+export function newDraft(accountId: string, signature = ""): ComposeDraft {
   const body = bodyWith(signature);
   return {
     id: nextId++,
+    accountId,
     kind: "new",
     outboxId: null,
     source: null,
@@ -123,9 +127,9 @@ export function reopenedDraft(draft: ComposeDraft): ComposeDraft {
 }
 
 /** Ein gespeicherter Entwurf zum Weiterbearbeiten. */
-export function draftFromDetail(detail: DraftDetail): ComposeDraft {
+export function draftFromDetail(accountId: string, detail: DraftDetail): ComposeDraft {
   return {
-    ...newDraft(),
+    ...newDraft(accountId),
     kind: detail.kind,
     outboxId: detail.id,
     source: detail.source,
@@ -142,24 +146,24 @@ export function draftFromDetail(detail: DraftDetail): ComposeDraft {
 
 /** Antwort oder Weiterleitung zu `source`; `detail` liefert die übrigen Empfänger, `signature` steht darunter. */
 export function draftFor(
+  account: Account,
   kind: Exclude<ComposeKind, "new">,
   source: MessageSummary,
   detail: MessageDetail | null,
-  ownAddress: string | null,
   signature = "",
 ): ComposeDraft {
   if (kind === "forward") {
     return {
-      ...newDraft(signature),
+      ...newDraft(account.id, signature),
       kind,
       source,
       sourceMessageId: source.id,
       subject: forwardSubject(source.subject),
     };
   }
-  const { to, cc } = replyRecipients(kind, source, detail, ownAddress);
+  const { to, cc } = replyRecipients(kind, source, detail, account.email);
   return {
-    ...newDraft(signature),
+    ...newDraft(account.id, signature),
     kind,
     source,
     sourceMessageId: source.id,

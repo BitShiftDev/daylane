@@ -14,6 +14,7 @@ import {
 
 import { Clock } from "../../shared/clock";
 import { describeError } from "../../shared/command-error";
+import { SessionStore } from "../account/session-store";
 import { moveTargets } from "../mail/folder-tree";
 import { FolderRole, FolderSummary, MailApi } from "../mail/mail-api";
 import { MailStore, resourceError } from "../mail/mail-store";
@@ -125,6 +126,7 @@ const UNSORTED = new Set<FolderRole>(["drafts", "outbox", "sentitems", "junkemai
 })
 export class RuleTidy {
   private readonly api = inject(RulesApi);
+  private readonly session = inject(SessionStore);
   private readonly mailApi = inject(MailApi);
   private readonly mail = inject(MailStore);
   private readonly clock = inject(Clock);
@@ -168,9 +170,11 @@ export class RuleTidy {
 
   private readonly preview = resource({
     params: () => {
+      const accountId = this.session.account()?.id;
       const folderId = this.folderId();
-      return folderId
+      return accountId && folderId
         ? {
+            accountId,
             folderId,
             ruleId: this.ruleId(),
             revision: this.mail.revision(),
@@ -178,10 +182,10 @@ export class RuleTidy {
           }
         : undefined;
     },
-    loader: async ({ params: { folderId, ruleId }, abortSignal }) => {
-      const stale = !(await this.sync(folderId));
+    loader: async ({ params: { accountId, folderId, ruleId }, abortSignal }) => {
+      const stale = !(await this.sync(accountId, folderId));
       abortSignal.throwIfAborted();
-      const preview = await this.api.previewRun(ruleId, folderId);
+      const preview = await this.api.previewRun(accountId, ruleId, folderId);
       abortSignal.throwIfAborted();
       this.stale.set(stale);
       return preview;
@@ -266,13 +270,13 @@ export class RuleTidy {
     }
   }
 
-  private async sync(folderId: string): Promise<boolean> {
+  private async sync(accountId: string, folderId: string): Promise<boolean> {
     const inbox = this.folders().find((f) => f.id === folderId)?.role === "inbox";
     if (inbox || this.synced.has(folderId)) {
       return true;
     }
     try {
-      await this.mailApi.syncFolder(folderId);
+      await this.mailApi.syncFolder(accountId, folderId);
       this.synced.add(folderId);
       return true;
     } catch {

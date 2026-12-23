@@ -28,10 +28,11 @@ pub struct PersonHistory {
 #[tauri::command]
 pub async fn person_history(
     state: State<'_, AppState>,
+    account_id: String,
     addresses: Vec<String>,
 ) -> CommandResult<PersonHistory> {
-    let session = state.session().await?;
-    let account_id = session.account_id();
+    let account = state.account(&account_id)?;
+    let account_id = account.id();
     let addresses = normalize(addresses);
     let messages = db::person_messages(&state.db, account_id, &addresses, MESSAGE_LIMIT).await?;
     let now = format_utc(unix_now());

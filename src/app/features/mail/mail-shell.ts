@@ -3,7 +3,6 @@ import {
   Component,
   ElementRef,
   Injector,
-  OnInit,
   afterNextRender,
   computed,
   inject,
@@ -17,6 +16,7 @@ import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { SessionStore } from "../account/session-store";
+import { syncOnOpen } from "../account/sync-on-open";
 import { ClassicNavigator, onArrival } from "../classic/classic-navigator";
 import { MailDesk } from "../classic/mail-desk";
 import { PaneDivider } from "../classic/pane-divider";
@@ -82,7 +82,7 @@ const HINTS = {
   templateUrl: "./mail-shell.html",
   styleUrls: ["../classic/panes.css", "./mail-shell.css"],
 })
-export class MailShell implements OnInit {
+export class MailShell {
   protected readonly store = inject(MailStore);
   protected readonly session = inject(SessionStore);
   protected readonly compose = inject(ComposeStore);
@@ -201,6 +201,7 @@ export class MailShell implements OnInit {
   }
 
   constructor() {
+    syncOnOpen(this.store);
     registerShortcuts({
       mailNew: () => this.compose.openNew(),
       mailReply: () => this.composeFromThread("reply"),
@@ -282,10 +283,6 @@ export class MailShell implements OnInit {
         }
       },
     });
-  }
-
-  ngOnInit(): void {
-    this.syncOnStart();
   }
 
   /**
@@ -387,12 +384,5 @@ export class MailShell implements OnInit {
       },
       { injector: this.injector },
     );
-  }
-
-  /** Beim Start abrufen; kehrt man aus dem Kalender zurück, genügt der Abruf im Hintergrund. */
-  private syncOnStart(): void {
-    if (!this.store.lastSync()) {
-      void this.store.syncAll();
-    }
   }
 }

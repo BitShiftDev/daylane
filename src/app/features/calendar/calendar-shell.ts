@@ -22,6 +22,7 @@ import { focusLost, rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { syncOnOpen } from "../account/sync-on-open";
 import { onArrival } from "../classic/classic-navigator";
 import { EventDesk } from "../classic/event-desk";
 import { MoveQuestion } from "../classic/move-question";
@@ -174,6 +175,7 @@ export class CalendarShell implements OnInit {
   });
 
   constructor() {
+    syncOnOpen(this.store);
     registerShortcuts({
       calendarNew: () => {
         // Ein offenes Formular bliebe sonst ungespeichert zurück.
@@ -245,9 +247,6 @@ export class CalendarShell implements OnInit {
   ngOnInit(): void {
     if (this.store.focusDate()) {
       this.store.focusReached();
-    }
-    if (!this.store.lastSync()) {
-      void this.store.syncAll();
     }
   }
 

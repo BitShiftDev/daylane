@@ -76,7 +76,7 @@ pub fn due<'a>(events: &'a [Event], now: i64, tz: &TimeZone) -> Vec<&'a Event> {
 }
 
 /// Meldung zu einer fälligen Erinnerung.
-pub fn reminder_note(event: &Event, now: i64, tz: &TimeZone) -> Option<Note> {
+pub fn reminder_note(account_id: &str, event: &Event, now: i64, tz: &TimeZone) -> Option<Note> {
     let start = start_instant(event, tz)?;
     let title = event
         .subject
@@ -104,6 +104,7 @@ pub fn reminder_note(event: &Event, now: i64, tz: &TimeZone) -> Option<Note> {
         title,
         body,
         target: Target::Event {
+            account_id: account_id.to_owned(),
             event_id: event.id.clone(),
             start: event.start.clone()?,
             all_day: event.is_all_day == Some(true),
@@ -318,20 +319,21 @@ mod tests {
         let tz = berlin();
         let mut event = timed("a", "2026-12-17T09:00:00Z", "2026-12-17T09:30:00Z", 15);
         event.location = Some(" Raum 4 ".into());
-        let note = reminder_note(&event, at("2026-12-17T08:45:00Z"), &tz).unwrap();
+        let note = reminder_note("user-1", &event, at("2026-12-17T08:45:00Z"), &tz).unwrap();
         assert_eq!(note.kind, Kind::Reminder);
         assert_eq!(note.title, "Termin a");
         assert_eq!(note.body, "Beginnt in 15 Minuten · 10:00–10:30\nRaum 4");
         assert_eq!(
             note.target,
             Target::Event {
+                account_id: "user-1".into(),
                 event_id: "a".into(),
                 start: "2026-12-17T09:00:00Z".into(),
                 all_day: false
             }
         );
 
-        let body = |now: &str| reminder_note(&event, at(now), &tz).unwrap().body;
+        let body = |now: &str| reminder_note("user-1", &event, at(now), &tz).unwrap().body;
         assert!(body("2026-12-17T08:59:30Z").starts_with("Jetzt · 10:00"));
         assert!(body("2026-12-17T08:59:00Z").starts_with("Beginnt in 1 Minute ·"));
         assert!(body("2026-12-17T09:05:00Z").starts_with("Hat vor 5 Minuten begonnen ·"));
@@ -345,10 +347,10 @@ mod tests {
         let tz = berlin();
         let mut event = all_day("h", "2026-12-17", 18 * 60);
         event.subject = Some("  ".into());
-        let note = reminder_note(&event, at("2026-12-16T05:00:00Z"), &tz).unwrap();
+        let note = reminder_note("user-1", &event, at("2026-12-16T05:00:00Z"), &tz).unwrap();
         assert_eq!(note.title, "(Ohne Titel)");
         assert_eq!(note.body, "Ganztägig, morgen");
-        let note = reminder_note(&event, at("2026-12-16T23:30:00Z"), &tz).unwrap();
+        let note = reminder_note("user-1", &event, at("2026-12-16T23:30:00Z"), &tz).unwrap();
         assert_eq!(note.body, "Ganztägig, heute");
     }
 }

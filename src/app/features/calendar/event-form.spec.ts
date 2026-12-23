@@ -57,7 +57,7 @@ describe("EventForm", () => {
 
   beforeEach(() => {
     commands = new MockCommands()
-      .returns("auth_status", status({ account: ACCOUNT }))
+      .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("calendars", CALENDARS)
       .returns("calendar_changes", [])
       .returns("calendar_events", { events: [], syncedFrom: "2027-01-01T00:00:00Z", syncedUntil: "2028-05-01T00:00:00Z" })

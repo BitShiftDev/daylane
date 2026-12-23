@@ -39,7 +39,7 @@ describe("MailShell", () => {
   beforeEach(() => {
     localStorage.clear();
     commands = new MockCommands()
-      .returns("auth_status", status({ account: ACCOUNT }))
+      .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("mail_folders", FOLDERS)
       .returns("folder_conversations", [conversation()])
       .returns("folder_messages", [message()])
@@ -220,6 +220,7 @@ describe("MailShell", () => {
       expect(within(reader).getAllByTitle("Mailtext")).toHaveLength(2);
       expect(commands.calls).toContainEqual({
         cmd: "message_detail",
+        accountId: "user-1",
         args: { messageId: "frage" },
       });
 

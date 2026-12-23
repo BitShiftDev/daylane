@@ -1,7 +1,11 @@
+import { ApplicationRef } from "@angular/core";
+import { TestBed } from "@angular/core/testing";
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 
+import { namedAccount, needsAccount } from "../demo/account-commands";
 import type { Account, AuthStatus } from "../features/account/account-api";
+import { SessionStore } from "../features/account/session-store";
 import type {
   ContactDetail,
   ContactFolderSummary,
@@ -26,25 +30,40 @@ import type { CommandError } from "../shared/command-error";
 /** Antwort auf ein Kommando: Wert, Fehler oder eine Funktion der Argumente. */
 type Handler = (args: Record<string, unknown>) => unknown;
 
+interface Call {
+  cmd: string;
+  /** Konto, das der Aufruf nennt; steht nicht noch einmal in `args`. */
+  accountId?: string;
+  args: Record<string, unknown>;
+}
+
 /**
  * Ersetzt die Rust-Kommandos im Test. Unbekannte Kommandos schlagen fehl,
- * damit kein Aufruf unbemerkt bleibt. `calls` hält alle Aufrufe fest.
+ * damit kein Aufruf unbemerkt bleibt. `calls` hält alle Aufrufe fest; wer ein
+ * Konto nennen muss und es nicht tut, lässt den Test in `clear` scheitern.
  * Ereignisse aus Rust stellt `emit` nach.
  */
 export class MockCommands {
-  readonly calls: { cmd: string; args: Record<string, unknown> }[] = [];
+  readonly calls: Call[] = [];
   private readonly handlers = new Map<string, Handler>();
 
   constructor() {
     mockIPC((cmd, payload) => {
-      const args = (payload ?? {}) as Record<string, unknown>;
-      this.calls.push({ cmd, args });
+      let args = (payload ?? {}) as Record<string, unknown>;
+      const accountId = needsAccount(cmd) ? namedAccount(args) : undefined;
+      if (accountId !== undefined && !(args instanceof Uint8Array)) {
+        const { accountId: _, ...rest } = args;
+        args = rest;
+      }
+      this.calls.push({ cmd, accountId, args });
       const handler = this.handlers.get(cmd);
       if (!handler) {
         throw new Error(`Kein Testverhalten für Kommando ${cmd}`);
       }
       return handler(args);
     }, { shouldMockEvents: true });
+    // Fast jede Ansicht gehört zu einem Konto.
+    this.returns("auth_status", status({ accounts: [ACCOUNT] }));
     // Fast jede Ansicht liest oder schreibt Einstellungen; Tests überschreiben das bei Bedarf.
     this.returns("settings", settingsState());
     this.returns("mail_rules", []);
@@ -63,9 +82,9 @@ export class MockCommands {
     this.handles("update_settings", (args) => args["settings"]);
   }
 
-  /** Ereignis, wie es der Rust-Kern sendet. */
-  emit(event: string, payload: unknown): Promise<void> {
-    return emit(event, payload);
+  /** Ereignis zu einem Konto, wie es der Rust-Kern sendet. */
+  emit(event: string, content: object = {}, accountId = ACCOUNT.id): Promise<void> {
+    return emit(event, { ...content, accountId });
   }
 
   /** Kommando liefert `value`. */
@@ -107,6 +126,10 @@ export class MockCommands {
 
   clear(): void {
     clearMocks();
+    const nameless = this.calls.filter((c) => needsAccount(c.cmd) && !c.accountId);
+    if (nameless.length > 0) {
+      throw new Error(`Ohne Konto aufgerufen: ${nameless.map((c) => c.cmd).join(", ")}`);
+    }
   }
 }
 
@@ -116,9 +139,15 @@ export const ACCOUNT: Account = {
   displayName: "Alex Neumann",
 };
 
+/** Wartet nach `render`, bis das Konto geladen ist; im Programm ist es das immer schon. */
+export async function signedIn(): Promise<void> {
+  TestBed.inject(SessionStore);
+  await TestBed.inject(ApplicationRef).whenStable();
+}
+
 export function status(overrides: Partial<AuthStatus> = {}): AuthStatus {
   return {
-    account: null,
+    accounts: [],
     configured: true,
     problem: null,
     configPath: "/home/test/.config/io.github.BitShiftDev.daylane/config.json",

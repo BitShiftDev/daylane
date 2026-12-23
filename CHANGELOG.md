@@ -46,6 +46,10 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
   mit „…“
 - Einstellungen in Gruppen statt einer langen Liste: Die Leiste öffnet je einen
   Abschnitt, darin steht Zusammengehöriges unter einer eigenen Überschrift
+- Unterbau für mehrere Konten: Jeder Abruf und jede Aktion nennt ihr Konto. Zu
+  sehen ist davon noch nichts
+- Bringt eine neue Version eine andere eingebaute Client-ID mit, bleibt man
+  angemeldet
 
 ### Behoben
 
