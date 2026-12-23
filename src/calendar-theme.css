@@ -42,6 +42,29 @@
   overflow-wrap: anywhere;
 }
 
+/* Zeile im Monat oder über dem Raster: der Titel gibt nach, die Uhrzeit bleibt. */
+.dl-event-row {
+  display: flex;
+  align-items: center;
+  height: 24px;
+}
+
+.dl-event-row > :has(> .dl-event-title) {
+  flex: 1;
+  min-width: 0;
+}
+
+.dl-event-row .dl-event-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dl-event-row .dl-event-time {
+  flex: none;
+}
+
 /* Einzeilig: Passt die Uhrzeit nicht ganz daneben, rutscht sie aus dem Bild. */
 .dl-event-short {
   flex-wrap: wrap;
@@ -52,7 +75,7 @@
 
 .dl-event-short > * {
   max-width: 100%;
-  line-height: 18px;
+  line-height: 22px;
 }
 
 /* Offene Einladung: gestrichelter Rand, heller Grund. */

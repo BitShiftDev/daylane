@@ -4,6 +4,7 @@ import { describeWhen, eventStateClasses, eventTitle } from "../calendar/calenda
 import type { VisibleEvent } from "../calendar/calendar-store";
 import { SKY, blockColors } from "./lane-colors";
 import {
+  BESIDE_MINUTES,
   HourWindow,
   LaneDay,
   LaneSlip,
@@ -80,15 +81,17 @@ export class LaneTrack {
 
   protected readonly blocks = computed(() => {
     const window = this.window();
+    const now = this.now();
     return this.day().timed.map((item) => {
       const left = percentAt(item.start, window);
       return {
-        ...describe(item),
+        ...describe(item, this.compact() ? null : clockLabel(item.start)),
         ...item,
         left,
         width: percentAt(item.end, window) - left,
         top: (item.row / item.rows) * 100,
         height: 100 / item.rows,
+        underNow: item.beside && now !== null && now >= item.end && now < item.end + BESIDE_MINUTES,
       };
     });
   });
@@ -228,8 +231,12 @@ export class LaneTrack {
   }
 }
 
-/** Beschriftung, Farben und Zustand eines Termins für die Anzeige. */
-export function describe({ event, color }: VisibleEvent) {
+/**
+ * Beschriftung, Farben und Zustand eines Termins für die Anzeige. `clock` ist
+ * die Uhrzeit, die sichtbar hinter dem Titel steht; bei mehrtägigen Terminen
+ * folgt sie auch im Namen für Screenreader und Sprachsteuerung direkt auf ihn.
+ */
+export function describe({ event, color }: VisibleEvent, clock: string | null = null) {
   // Durchgestrichen ist die Absage schon zu sehen; das Wort nähme dem Titel den Platz.
   const title = eventTitle({ ...event, isCancelled: false });
   const when = describeWhen(event);
@@ -237,7 +244,11 @@ export function describe({ event, color }: VisibleEvent) {
   return {
     id: event.id,
     title,
-    label: [eventTitle(event), when.time === "Mehrtägig" ? when.date : when.time, event.location]
+    label: [
+      eventTitle(event),
+      ...(when.time === "Mehrtägig" ? [clock, when.date] : [when.time]),
+      event.location,
+    ]
       .filter(Boolean)
       .join(", "),
     fill,
