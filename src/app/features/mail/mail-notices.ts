@@ -19,6 +19,12 @@ import { MailStore } from "./mail-store";
         <p>{{ describeError(error) }}</p>
         @if (error.kind === "reauthRequired") {
           <button type="button" (click)="session.renew()">Erneut anmelden</button>
+        } @else if (error.kind === "consentRequired") {
+          <button type="button" [disabled]="session.busy() !== 'idle'" (click)="allow()">
+            Zustimmen
+          </button>
+        } @else if (error.kind === "noAccess") {
+          <button type="button" (click)="store.syncAll()">Erneut versuchen</button>
         }
         <button type="button" class="quiet" (click)="store.dismissError()">
           <dl-icon name="close" [size]="16" label="Meldung schließen" />
@@ -77,6 +83,13 @@ export class MailNotices {
   protected readonly actions = inject(MailActionsStore);
   protected readonly compose = inject(ComposeStore);
   protected readonly describeError = describeError;
+
+  /** Danach gleich abgleichen, statt auf den nächsten Abruf zu warten. */
+  protected async allow(): Promise<void> {
+    if (await this.session.allowSharing(this.session.requireAccountId())) {
+      await this.store.syncAll();
+    }
+  }
 
   protected draftProblem(error: CommandError): string {
     switch (error.kind) {

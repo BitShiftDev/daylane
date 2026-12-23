@@ -284,12 +284,15 @@ impl<P: Provider> Texts<'_, P> {
 /// Betrifft der Fehler alle Mails und nicht nur die eine?
 pub fn is_outage(error: &ProviderError) -> bool {
     match error {
-        ProviderError::Network(_) | ProviderError::Throttled { .. } | ProviderError::Auth(_) => {
-            true
-        }
+        ProviderError::Network(_)
+        | ProviderError::Throttled { .. }
+        | ProviderError::Auth(_)
+        | ProviderError::NoAccess => true,
         // Mit 500 antwortet Graph auch bei einer einzelnen beschädigten Mail.
         ProviderError::Http { status, .. } => matches!(status, 401 | 502..=504),
-        ProviderError::Reset | ProviderError::InvalidResponse(_) => false,
+        ProviderError::Reset | ProviderError::SendAsDenied | ProviderError::InvalidResponse(_) => {
+            false
+        }
     }
 }
 

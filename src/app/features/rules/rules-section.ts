@@ -25,6 +25,7 @@ import { focusHeading } from "./rule-focus";
 import { describeThen, describeWhen } from "./rule-text";
 import { RuleTidy } from "./rule-tidy";
 import { MailRule } from "./rules-api";
+import { RulesPaused } from "./rules-paused";
 import { RulesStore } from "./rules-store";
 
 const RUNNING_HINT =
@@ -43,7 +44,17 @@ type Panel = "tidy" | "history" | "import";
  */
 @Component({
   selector: "app-rules-section",
-  imports: [Icon, RuleBackup, RuleEditor, RuleHistory, RuleImport, RuleJobCard, RuleTidy, StepFocus],
+  imports: [
+    Icon,
+    RuleBackup,
+    RuleEditor,
+    RuleHistory,
+    RuleImport,
+    RuleJobCard,
+    RuleTidy,
+    RulesPaused,
+    StepFocus,
+  ],
   templateUrl: "./rules-section.html",
   styleUrl: "./rules-section.css",
 })

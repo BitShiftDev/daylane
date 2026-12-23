@@ -20,6 +20,7 @@ für Microsoft 365; Daylane ändert daran nichts.
 | Kategorie | Beispiele | Betroffene | Herkunft | Zweck |
 | --- | --- | --- | --- | --- |
 | Kontodaten | Name, Mailadresse, Objekt-ID jedes angemeldeten Kontos; Client-ID, Tenant und Zeitpunkt seiner Anmeldung | Benutzer | Microsoft Graph `/me`, Daylane | Anzeige, Zuordnung der Daten zum Konto, Anmeldung erneuern |
+| Geteilte Postfächer | Adresse, das Konto dahinter, was Daylane darin von selbst tun darf | Benutzer, Organisation | Benutzer | Mails gemeinsam genutzter Postfächer lesen und in deren Namen senden |
 | Mails | Absender, Empfänger, Betreff, Text, Zeitpunkte, Kennzeichen, Ordner | Benutzer und Korrespondenten | Microsoft Graph | Lesen, Schreiben, Offline-Zugriff, Suche |
 | Anhänge | Dateien und Bilder im Text ausgehender Mails bis zum Senden; empfangene Anhänge nur auf Abruf | Benutzer und Korrespondenten | Benutzer bzw. Graph | Senden; Speichern auf ausdrücklichen Wunsch |
 | Termine | Titel, Zeit, Ort, Teilnehmende und ihre Antworten, Beschreibung, Besprechungslink | Benutzer und Teilnehmende | Microsoft Graph | Kalenderanzeige, Termine bearbeiten, Erinnerungen |
@@ -33,6 +34,10 @@ für Microsoft 365; Daylane ändert daran nichts.
 | Vorschläge für Mail-Regeln | Absender von Hand weggeräumter Mails, Zielordner, Zeitpunkt, ob ungelesen; Absender mit abgelehntem Vorschlag | Korrespondenten | Daylane | Regeln vorschlagen; bleibt lokal, höchstens 90 Tage, Abschalten löscht es. Abgelehnte Absender bleiben bis zum Abmelden |
 | Verlauf der Mail-Regeln | Welche Regel welche Mail wann verändert hat, Ordner davor und danach, vergebene Kategorien, zutreffende Bedingungen | Benutzer und Korrespondenten | Daylane | Nachvollziehen und zurücknehmen; bleibt lokal, höchstens 90 Tage und nur solange es die Mail gibt |
 | Einstellungen | Design, Abrufabstand, ausgeblendete Kalender, Signatur je Konto, zuletzt gezeigtes Konto | Benutzer | Benutzer | Bedienung |
+
+Fügt jemand ein geteiltes Postfach hinzu, gelten die Zeilen zu Mails, Anhängen
+und Mail-Regeln auch dafür: Auf dem Rechner liegt dann eine Kopie von Mails, die
+an mehrere gerichtet sind. Kalender und Kontakte des Postfachs lädt Daylane nicht.
 
 Besondere Kategorien (Art. 9 DSGVO) können in Mails und Terminen enthalten
 sein, werden von Daylane aber nicht gesondert ausgewertet.
@@ -79,6 +84,8 @@ dadurch auch auf die Kopie.
 | Anlass | Was gelöscht wird |
 | --- | --- |
 | Abmelden eines Kontos | Nur seine Daten, die anderer Konten bleiben: Refresh-Token im Schlüsselbund, Access-Token im Speicher, alle Daten des Kontos in der Datenbank samt Outbox, Entwürfen, Anhängen und Mail-Regeln samt Verlauf und Vorschlägen. Als Datei gesicherte Regeln bleiben im Download-Ordner |
+| Entfernen eines geteilten Postfachs, auch durch Abmelden des Kontos dahinter | Alle lokalen Daten des Postfachs samt Outbox, Entwürfen, Anhängen und Mail-Regeln; bei Microsoft bleibt es, wie es ist |
+| Entzogener Zugriff auf ein geteiltes Postfach | Nichts von selbst: Die lokale Kopie bleibt, bis jemand das Postfach entfernt |
 | Löschung in Microsoft 365 | Entsprechende lokale Mail, Termin oder Kontakt beim nächsten Abgleich |
 | Termine außerhalb des Zeitraums | Werden beim Verschieben des Zeitraums (Monatswechsel) entfernt |
 | Deinstallation | Paket entfernen und die Ordner aus [betrieb.md](betrieb.md#speicherorte) löschen |
@@ -100,14 +107,14 @@ vollständig löschen.
 
 | Maßnahme | Umsetzung |
 | --- | --- |
-| Zugriffskontrolle | Anmeldung über Entra ID mit MFA und bedingtem Zugriff der Organisation; nur delegierte Rechte auf die Postfächer der angemeldeten Konten |
+| Zugriffskontrolle | Anmeldung über Entra ID mit MFA und bedingtem Zugriff der Organisation; nur delegierte Rechte auf die Postfächer der angemeldeten Konten und auf geteilte, die jemand hinzufügt und auf die das Konto Zugriff hat |
 | Weitergabekontrolle | Nur HTTPS zu Microsoft; keine weiteren Empfänger |
 | Datensparsamkeit | Texte nur für neueste und geöffnete Mails, fester Zeitraum für Termine, Personenvorschläge nur mit Schalter und ohne Speicherung, keine Telemetrie |
 | Schutz vor Tracking | Externe Bilder blockiert, `no-referrer` |
 | Vertraulichkeit lokal | Verschlüsselte Datenbank (SQLCipher), Schlüssel und Tokens im Schlüsselbund, Ordnerrechte `0700` |
 | Trennung | Jeder Datensatz, jedes Kommando und jedes Token gehört zu genau einem Konto |
 | Löschbarkeit | Abmelden löscht alle Daten dieses Kontos |
-| Datenschutz durch Technik (Art. 25) | Datenschutzfreundliche Vorgaben: externe Bilder aus, Personenvorschläge aus |
+| Datenschutz durch Technik (Art. 25) | Datenschutzfreundliche Vorgaben: externe Bilder aus, Personenvorschläge aus, in geteilten Postfächern keine Meldungen, keine Regeln und kein „gelesen“ beim Öffnen |
 
 ## Hinweise für den Einsatz in Organisationen
 
@@ -118,5 +125,8 @@ vollständig löschen.
   [betrieb.md](betrieb.md#entra-app-registrierung)).
 - Daylane im Verzeichnis von Verarbeitungstätigkeiten als weiteren Client für
   die bestehende Verarbeitung „E-Mail und Kalender (Microsoft 365)“ aufführen.
+- Geteilte Postfächer: Wird jemandem der Zugriff entzogen, bleibt die Kopie auf
+  dem Rechner, bis das Postfach dort entfernt ist. Das gehört zum Austritt und zum
+  Wechsel der Abteilung.
 - Benachrichtigungen mit Vorschau auf gemeinsam genutzten Bildschirmen in den
   Einstellungen abschalten.

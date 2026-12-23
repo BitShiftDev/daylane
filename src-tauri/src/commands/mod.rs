@@ -99,6 +99,8 @@ pub enum ErrorKind {
     Cancelled,
     Denied,
     Network,
+    /// Auf das geteilte Postfach hat das Konto keinen Zugriff (mehr).
+    NoAccess,
     /// Die Mail oder der Ordner existiert nicht mehr.
     NotFound,
     /// Die Eingabe ist unvollständig oder ungültig, etwa eine Mail ohne Empfänger.
@@ -145,6 +147,7 @@ impl From<ProviderError> for CommandError {
             ProviderError::Network(_) | ProviderError::Throttled { .. } => {
                 Self::new(ErrorKind::Network, e.to_string())
             }
+            ProviderError::NoAccess => Self::new(ErrorKind::NoAccess, e.to_string()),
             other => Self::new(ErrorKind::Other, other.to_string()),
         }
     }
@@ -179,7 +182,8 @@ fn now_seconds() -> i64 {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthStatus {
-    /// Angemeldete Konten in der Reihenfolge ihrer Anmeldung; leer, wenn abgemeldet.
+    /// Angemeldete Konten und geteilte Postfächer in der Reihenfolge, in der
+    /// sie dazukamen; leer, wenn abgemeldet.
     accounts: Vec<SignedInAccount>,
     /// Ohne Client-ID ist keine Anmeldung möglich.
     configured: bool,
@@ -203,6 +207,8 @@ pub struct SignedInAccount {
     account: Account,
     /// Die App-Registrierung, die jemand für dieses Konto eingetragen hat.
     own_registration: Option<OwnRegistration>,
+    #[serde(flatten)]
+    sharing: Sharing,
 }
 
 /// Eigene App-Registrierung für ein einzelnes Konto.
@@ -222,9 +228,13 @@ pub async fn auth_status(state: State<'_, AppState>) -> CommandResult<AuthStatus
             continue;
         };
         let registration = account.registration();
+        let sharing = Sharing::of(&account);
+        // Ein geteiltes Postfach hat keine Anmeldung, also auch keine Registrierung.
+        let own = registration.own && account.mailbox.is_none();
         accounts.push(SignedInAccount {
+            sharing,
             account: profile,
-            own_registration: registration.own.then_some(OwnRegistration {
+            own_registration: own.then_some(OwnRegistration {
                 client_id: registration.client_id,
                 tenant: Some(registration.tenant),
             }),
@@ -340,7 +350,7 @@ pub async fn sign_in(
     account_id: Option<String>,
     registration: Option<OwnRegistration>,
 ) -> CommandResult<Account> {
-    let known = account_id.map(|id| state.account(&id)).transpose()?;
+    let known = account_id.map(|id| state.person(&id)).transpose()?;
     let config = state.sign_in_config(known.as_deref(), registration.as_ref())?;
     let expected = match &known {
         Some(account) => Some(
@@ -375,8 +385,9 @@ pub fn cancel_sign_in(state: State<'_, AppState>) {
     state.stop_browser_round(|_| true);
 }
 
-/// Entfernt das Token aus dem Schlüsselbund und alle Daten des Kontos aus der
-/// Datenbank. Seine laufenden Abgleiche bricht es ab, statt auf sie zu warten;
+/// Entfernt das Token aus dem Schlüsselbund und alle Daten des Kontos und
+/// seiner geteilten Postfächer aus der Datenbank; bei einem geteilten Postfach
+/// nur dessen Daten. Seine laufenden Abgleiche bricht es ab, statt auf sie zu warten;
 /// andere Konten bleiben, wie sie sind.
 #[tauri::command]
 pub async fn sign_out(state: State<'_, AppState>, account_id: String) -> CommandResult<()> {
@@ -476,6 +487,9 @@ impl AccountState {
         provider: &impl Provider,
         inbox_id: &str,
     ) -> CommandResult<usize> {
+        if !self.applies_rules() {
+            return Ok(0);
+        }
         let account_id = self.id();
         db::advance_rules_since(&self.db, account_id, inbox_id).await?;
         db::prune_rule_log(&self.db, account_id).await?;
@@ -559,12 +573,17 @@ fn spawn_prefetch(account: Arc<AccountState>) {
 /// gefragt; den Abstand bestimmen die Einstellungen. Ändert er sich, beginnt
 /// die Wartezeit mit dem neuen Abstand von vorn. Den ersten Abruf des Kontos,
 /// das die Oberfläche zeigt, übernimmt sie; die übrigen beginnen kurz danach.
+/// Bei geteilten Postfächern bleibt es bei der Mail.
 async fn auto_sync(app: AppHandle, account: Arc<AccountState>, first: FirstSync) {
     let state = app.state::<AppState>();
     let mut settings_changed = state.settings_changed.subscribe();
     let mut first_wait = first.wait();
+    let mut no_access = false;
     loop {
-        let interval = state.settings().sync_interval();
+        let mut interval = state.settings().sync_interval();
+        if no_access {
+            interval = interval.max(NO_ACCESS_WAIT);
+        }
         tokio::select! {
             () = account.sign_out_signal.raised() => return,
             () = tokio::time::sleep(first_wait.unwrap_or(interval)) => first_wait = None,
@@ -573,7 +592,9 @@ async fn auto_sync(app: AppHandle, account: Arc<AccountState>, first: FirstSync)
         process_outbox(&app, &account).await;
         // Eigene Änderungen an Mails und Terminen zuerst, damit der Abgleich sie mitbringt.
         let changed = process_pending_changes(&app, &account).await;
-        match account.sync_mail_now().await {
+        let synced = account.sync_mail_now().await;
+        no_access = matches!(&synced, Err(e) if e.kind == ErrorKind::NoAccess);
+        match synced {
             Ok(sync) => {
                 sync.finish(&app, &account).await;
                 spawn_prefetch(account.clone());
@@ -582,6 +603,9 @@ async fn auto_sync(app: AppHandle, account: Arc<AccountState>, first: FirstSync)
             // Währenddessen abgemeldet: nichts zu melden.
             Err(e) if e.kind == ErrorKind::SignedOut => return,
             Err(e) => emit_for(&app, &account, MAIL_SYNC_FAILED_EVENT, e),
+        }
+        if account.mailbox.is_some() {
+            continue;
         }
         let calendar = account.sync_calendar_now(false, &changed).await;
         emit_sync(&app, &account, calendar);
@@ -831,6 +855,9 @@ mod drafts;
 mod folders;
 mod interrupt;
 mod mail_actions;
+mod mailboxes;
+#[cfg(test)]
+mod mailboxes_tests;
 mod notifications;
 mod people;
 mod plans;
@@ -858,6 +885,7 @@ pub use contacts::*;
 pub use drafts::*;
 pub use folders::*;
 pub use mail_actions::*;
+pub use mailboxes::*;
 pub use notifications::*;
 pub use people::*;
 pub use plans::*;

@@ -81,9 +81,9 @@ async fn ops(db: &Db) -> Vec<MailOp> {
 #[tokio::test]
 async fn planning_flags_and_unplanning_unflags() {
     let db = setup().await;
-    assert!(plan(&db, ACCOUNT, "a", NOON, "op-1").await.unwrap());
+    assert!(plan(&db, ACCOUNT, "a", NOON, true, "op-1").await.unwrap());
     // Verlegen kennzeichnet nicht noch einmal, merkt sich aber, woher es kam.
-    assert!(!plan(&db, ACCOUNT, "a", TEN, "op-2").await.unwrap());
+    assert!(!plan(&db, ACCOUNT, "a", TEN, true, "op-2").await.unwrap());
     assert_eq!(plans(&db).await, [("a".into(), TEN.into())]);
     assert!(is_flagged(&db, "a").await);
     assert_eq!(ops(&db).await, [MailOp::SetFlag { flagged: true }]);
@@ -97,7 +97,11 @@ async fn planning_flags_and_unplanning_unflags() {
 #[tokio::test]
 async fn own_flag_survives() {
     let db = setup().await;
-    assert!(!plan(&db, ACCOUNT, "flagged", TEN, "op-1").await.unwrap());
+    assert!(
+        !plan(&db, ACCOUNT, "flagged", TEN, true, "op-1")
+            .await
+            .unwrap()
+    );
     assert!(!unplan(&db, ACCOUNT, "flagged", "op-2").await.unwrap());
     assert!(is_flagged(&db, "flagged").await);
     assert!(ops(&db).await.is_empty());
@@ -106,8 +110,10 @@ async fn own_flag_survives() {
 #[tokio::test]
 async fn archiving_clears_plan_and_flag() {
     let db = setup().await;
-    plan(&db, ACCOUNT, "a", TEN, "op-1").await.unwrap();
-    plan(&db, ACCOUNT, "flagged", NOON, "op-2").await.unwrap();
+    plan(&db, ACCOUNT, "a", TEN, true, "op-1").await.unwrap();
+    plan(&db, ACCOUNT, "flagged", NOON, true, "op-2")
+        .await
+        .unwrap();
     let mut messages = Vec::new();
     for id in ["a", "flagged"] {
         messages.push(db::get_message(&db, ACCOUNT, id).await.unwrap().unwrap());
@@ -137,10 +143,10 @@ async fn archiving_clears_plan_and_flag() {
 #[tokio::test]
 async fn newer_mail_in_the_conversation_brings_it_back() {
     let db = setup().await;
-    plan(&db, ACCOUNT, "a", TEN, "op-1").await.unwrap();
+    plan(&db, ACCOUNT, "a", TEN, true, "op-1").await.unwrap();
     add(&db, "b", Some("c1"), "2026-12-22T07:00:00Z", "notFlagged").await;
     assert!(plans(&db).await.is_empty());
-    plan(&db, ACCOUNT, "b", NOON, "op-2").await.unwrap();
+    plan(&db, ACCOUNT, "b", NOON, true, "op-2").await.unwrap();
     assert_eq!(plans(&db).await, [("b".into(), NOON.into())]);
 }
 
@@ -154,7 +160,7 @@ async fn only_mails_in_the_inbox() {
     .await
     .unwrap();
     for id in ["a", "fehlt"] {
-        let result = plan(&db, ACCOUNT, id, TEN, "op-2").await;
+        let result = plan(&db, ACCOUNT, id, TEN, true, "op-2").await;
         assert!(matches!(result, Err(ActionError::Invalid(_))), "{id}");
     }
     assert!(!unplan(&db, ACCOUNT, "fehlt", "op-3").await.unwrap());

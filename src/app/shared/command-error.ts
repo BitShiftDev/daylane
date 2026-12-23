@@ -11,6 +11,8 @@ export type ErrorKind =
   | "adminConsentRequired"
   /** Statt des erwarteten Kontos hat sich ein anderes angemeldet. */
   | "otherAccount"
+  /** Auf das geteilte Postfach hat das Konto keinen Zugriff (mehr). */
+  | "noAccess"
   | "network"
   | "notFound"
   | "invalid"

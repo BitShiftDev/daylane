@@ -31,11 +31,11 @@ const NEXT_YEAR: &str = "2027-06-01T09:00:00Z";
 
 /// Zwei angemeldete Konten. Der Schlüsselbund gilt für alle Tests zugleich,
 /// deshalb tragen die Konto-IDs den Namen des Tests.
-struct Pair {
-    state: AppState,
-    server: MockServer,
-    a: String,
-    b: String,
+pub(super) struct Pair {
+    pub(super) state: AppState,
+    pub(super) server: MockServer,
+    pub(super) a: String,
+    pub(super) b: String,
     dir: PathBuf,
 }
 
@@ -45,7 +45,7 @@ impl Drop for Pair {
     }
 }
 
-fn keyring() -> Arc<KeyringStore> {
+pub(super) fn keyring() -> Arc<KeyringStore> {
     static MOCK: Once = Once::new();
     MOCK.call_once(|| {
         keyring_core::set_default_store(keyring_core::mock::Store::new().unwrap());
@@ -53,7 +53,7 @@ fn keyring() -> Arc<KeyringStore> {
     Arc::new(KeyringStore)
 }
 
-fn config(server: &MockServer) -> AuthConfig {
+pub(super) fn config(server: &MockServer) -> AuthConfig {
     let mut config = AuthConfig::new(CLIENT_ID, None).unwrap();
     config.login_base = Url::parse(&server.uri()).unwrap();
     config.graph_base = Url::parse(&format!("{}/v1.0/", server.uri())).unwrap();
@@ -61,7 +61,7 @@ fn config(server: &MockServer) -> AuthConfig {
 }
 
 /// Zustand der App ohne Konten, außer denen, die schon in `db` stehen.
-async fn app_state(server: &MockServer, db: Db) -> AppState {
+pub(super) async fn app_state(server: &MockServer, db: Db) -> AppState {
     let state = AppState {
         db,
         set_aside: None,
@@ -86,7 +86,7 @@ async fn app_state(server: &MockServer, db: Db) -> AppState {
 impl Pair {
     /// `graph` beantwortet Anfragen an Graph; das erste Argument ist das
     /// Konto, dessen Token sie tragen.
-    async fn new(
+    pub(super) async fn new(
         test: &str,
         graph: impl Fn(&str, &Request) -> ResponseTemplate + Send + Sync + 'static,
     ) -> Self {
@@ -126,22 +126,24 @@ impl Pair {
 
     /// Am Ende jedes Tests: Verbindungen, die beim Beenden des Testlaufs noch
     /// offen sind, lassen SQLCipher abstürzen.
-    async fn close(self) {
+    pub(super) async fn close(self) {
         self.state.db.close().await;
     }
 
-    fn account(&self, id: &str) -> Arc<AccountState> {
+    pub(super) fn account(&self, id: &str) -> Arc<AccountState> {
         self.state.account(id).unwrap()
     }
 }
 
 /// Der Anmeldeserver: Das Refresh-Token `rt-x` ergibt das Access-Token `at-x`.
+/// `…ohne-zustimmung` gilt nicht für geteilte Postfächer.
 fn token_for(request: &Request) -> ResponseTemplate {
     let form: BTreeMap<String, String> = url::form_urlencoded::parse(&request.body)
         .into_owned()
         .collect();
     let refresh = &form["refresh_token"];
-    if refresh.ends_with("abgelaufen") {
+    let shared = form["scope"].contains(".Shared");
+    if refresh.ends_with("abgelaufen") || (shared && refresh.ends_with("ohne-zustimmung")) {
         return ResponseTemplate::new(400).set_body_json(json!({ "error": "invalid_grant" }));
     }
     ResponseTemplate::new(200).set_body_json(json!({
@@ -295,7 +297,7 @@ fn definition() -> Definition {
 
 /// Alles, was die Datenbank zu einem Konto weiß, Zeile für Zeile. Neue Tabellen
 /// sind von selbst dabei.
-async fn snapshot(db: &Db, account_id: &str) -> BTreeMap<String, Vec<String>> {
+pub(super) async fn snapshot(db: &Db, account_id: &str) -> BTreeMap<String, Vec<String>> {
     let tables: Vec<(String, String)> = sqlx::query_as(
         "SELECT t.name, c.name FROM sqlite_master t, pragma_table_info(t.name) c
          WHERE t.type = 'table'
@@ -427,7 +429,7 @@ async fn planning_a_mail_changes_only_its_account() {
     let mut watch = Watch::new(&pair).await;
     let db = &pair.state.db;
     assert!(
-        mail_plan::plan(db, &pair.a, "m-1", NEXT_YEAR, "op-1")
+        mail_plan::plan(db, &pair.a, "m-1", NEXT_YEAR, true, "op-1")
             .await
             .unwrap()
     );
@@ -438,7 +440,7 @@ async fn planning_a_mail_changes_only_its_account() {
 }
 
 /// So kommt es in der Oberfläche an.
-fn text_of(value: &impl Serialize) -> String {
+pub(super) fn text_of(value: &impl Serialize) -> String {
     serde_json::to_string(value).unwrap()
 }
 
@@ -587,7 +589,7 @@ fn mailbox(account: &str, request: &Request) -> ResponseTemplate {
 }
 
 /// Anfragen an Graph mit dem Token dieses Kontos.
-async fn requests_of(server: &MockServer, account_id: &str) -> Vec<String> {
+pub(super) async fn requests_of(server: &MockServer, account_id: &str) -> Vec<String> {
     let token = format!("Bearer at-{account_id}");
     let requests = server.received_requests().await.unwrap();
     requests
@@ -681,7 +683,11 @@ async fn signing_out_stops_only_the_syncs_of_that_account() {
 }
 
 /// Übernimmt eine Anmeldung, wie `sign_in` es nach dem Browser tut.
-async fn admit(state: &AppState, id: &str, config: AuthConfig) -> Option<Arc<AccountState>> {
+pub(super) async fn admit(
+    state: &AppState,
+    id: &str,
+    config: AuthConfig,
+) -> Option<Arc<AccountState>> {
     let account = Account {
         id: id.into(),
         email: format!("{id}@neu.example"),

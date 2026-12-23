@@ -10,11 +10,13 @@ import {
   viewChild,
 } from "@angular/core";
 
+import { SessionStore } from "../account/session-store";
 import { MailStore } from "../mail/mail-store";
 import { RuleEditor } from "./rule-editor";
 import { RuleJobCard } from "./rule-job-card";
 import { RuleStarter } from "./rule-starter";
 import { RuleTidy } from "./rule-tidy";
+import { RulesPaused } from "./rules-paused";
 import { RulesStore } from "./rules-store";
 
 /** Schritt im Fenster; nach dem Speichern gibt es die ID der Regel. */
@@ -27,7 +29,7 @@ type Step = { kind: "edit" } | { kind: "saved" | "tidy"; ruleId: string };
  */
 @Component({
   selector: "app-rule-dialog",
-  imports: [RuleEditor, RuleJobCard, RuleTidy],
+  imports: [RuleEditor, RuleJobCard, RuleTidy, RulesPaused],
   template: `
     @if (starter.start(); as start) {
       <dialog
@@ -48,10 +50,11 @@ type Step = { kind: "edit" } | { kind: "saved" | "tidy"; ruleId: string };
           }
           @case ("saved") {
             <app-rule-job-card />
+            <app-rules-paused />
             <div class="saved">
               <h3 #saved tabindex="-1">Regel gespeichert</h3>
               <p>
-                Sie gilt ab jetzt für neue Mails im Posteingang. Ändern oder
+                Sie gilt {{ resting() ? "dann" : "ab jetzt" }} für neue Mails im Posteingang. Ändern oder
                 pausieren kannst du sie in den Einstellungen unter „Regeln“.
               </p>
               <div class="buttons">
@@ -129,6 +132,7 @@ export class RuleDialog {
   protected readonly starter = inject(RuleStarter);
   protected readonly rules = inject(RulesStore);
   private readonly mail = inject(MailStore);
+  private readonly session = inject(SessionStore);
   private readonly injector = inject(Injector);
 
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>("dialog");
@@ -145,6 +149,9 @@ export class RuleDialog {
   protected readonly folders = computed(() =>
     this.mail.folders.hasValue() ? this.mail.folders.value() : [],
   );
+
+  /** Das geteilte Postfach wendet noch keine Regeln an. */
+  protected readonly resting = computed(() => this.session.account()?.mailbox?.rules === false);
 
   constructor() {
     effect(() => {

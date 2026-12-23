@@ -40,10 +40,32 @@ pub const SCOPES: &str =
 /// Zusätzliche Berechtigung für Vorschläge aus `/me/people`, nur mit Schalter.
 pub const PEOPLE_SCOPE: &str = "People.Read";
 
-/// Berechtigung für die Abwesenheitsnotiz. Die Anmeldung fragt sie nicht an,
-/// sondern erst, wer die Notiz einrichtet (`Session::allow_mailbox_settings`):
-/// Muss in einer Organisation die IT zustimmen, betrifft das nur die Notiz.
+/// Berechtigung für die Abwesenheitsnotiz.
 pub const MAILBOX_SETTINGS_SCOPE: &str = "MailboxSettings.ReadWrite";
+
+/// Berechtigungen für geteilte Postfächer. Es gibt sie nur für Geschäfts- und
+/// Schulkonten.
+pub const SHARED_MAILBOX_SCOPES: &str = "Mail.ReadWrite.Shared Mail.Send.Shared";
+
+/// Was die Anmeldung nicht anfragt, sondern erst, wer die Funktion nutzt
+/// (`Session::allow`): Muss in einer Organisation die IT zustimmen, betrifft
+/// das nur diese Funktion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Extra {
+    /// Abwesenheitsnotiz.
+    MailboxSettings,
+    /// Geteilte Postfächer.
+    SharedMailboxes,
+}
+
+impl Extra {
+    fn scopes(self) -> &'static str {
+        match self {
+            Extra::MailboxSettings => MAILBOX_SETTINGS_SCOPE,
+            Extra::SharedMailboxes => SHARED_MAILBOX_SCOPES,
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthConfig {
@@ -226,9 +248,9 @@ impl AuthConfig {
         }
     }
 
-    /// Wie `scopes`, dazu die Einstellungen des Postfachs.
-    pub fn mailbox_scopes(&self) -> String {
-        format!("{} {MAILBOX_SETTINGS_SCOPE}", self.scopes())
+    /// Wie `scopes`, dazu die Berechtigungen für `extra`.
+    pub fn scopes_with(&self, extra: Extra) -> String {
+        format!("{} {}", self.scopes(), extra.scopes())
     }
 
     pub fn authorize_endpoint(&self) -> Url {

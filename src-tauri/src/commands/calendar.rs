@@ -121,7 +121,7 @@ pub async fn sync_calendar(
     state: State<'_, AppState>,
     account_id: String,
 ) -> CommandResult<CalendarSyncSummary> {
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     account.sync_calendar_now(true, &BTreeSet::new()).await
 }
 
@@ -165,7 +165,7 @@ pub async fn calendars(
     state: State<'_, AppState>,
     account_id: String,
 ) -> CommandResult<Vec<CalendarSummary>> {
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     let calendars = db::list_calendars(&state.db, account.id()).await?;
     Ok(calendars.into_iter().map(CalendarSummary::from).collect())
 }
@@ -238,7 +238,7 @@ pub async fn calendar_events(
     start: String,
     end: String,
 ) -> CommandResult<CalendarEvents> {
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     let (Some(start), Some(end)) = (utc_seconds(&start), utc_seconds(&end)) else {
         return Err(CommandError::new(
             ErrorKind::Invalid,
@@ -313,7 +313,7 @@ pub async fn event_detail(
     account_id: String,
     event_id: String,
 ) -> CommandResult<EventDetail> {
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     let event = db::get_event(&state.db, account.id(), &event_id)
         .await?
         .ok_or_else(|| CommandError::new(ErrorKind::NotFound, "Termin nicht gefunden"))?;
@@ -582,7 +582,7 @@ pub async fn create_event(
     event: EventInput,
 ) -> CommandResult<String> {
     let times = event.validate()?;
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     let account_id = account.id();
     let calendars = db::list_calendars(&state.db, account_id).await?;
     let calendar = match &event.calendar_id {
@@ -832,7 +832,7 @@ pub async fn update_event(
     event: EventInput,
 ) -> CommandResult<()> {
     let times = event.validate()?;
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     let account_id = account.id();
     let (stored, calendar) = editable_event(&state, account_id, &event_id).await?;
     check_scope(&stored, scope)?;
@@ -873,7 +873,7 @@ pub async fn delete_event(
     event_id: String,
     scope: EditScope,
 ) -> CommandResult<()> {
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     let account_id = account.id();
     let (stored, _) = editable_event(&state, account_id, &event_id).await?;
     check_scope(&stored, scope)?;
@@ -903,7 +903,7 @@ pub async fn respond_to_event(
     comment: Option<String>,
     send_response: bool,
 ) -> CommandResult<()> {
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     let account_id = account.id();
     let (stored, _) = editable_event(&state, account_id, &event_id).await?;
     check_scope(&stored, scope)?;
@@ -959,7 +959,7 @@ pub async fn calendar_changes(
     state: State<'_, AppState>,
     account_id: String,
 ) -> CommandResult<Vec<CalendarChange>> {
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     let ops = db::list_pending_ops(&state.db, account.id()).await?;
     Ok(ops
         .into_iter()
@@ -988,7 +988,7 @@ pub async fn retry_calendar_change(
     account_id: String,
     id: String,
 ) -> CommandResult<()> {
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     if !db::requeue_op(&state.db, account.id(), &id).await? {
         return Err(CommandError::new(
             ErrorKind::NotFound,
@@ -1008,7 +1008,7 @@ pub async fn discard_calendar_change(
     account_id: String,
     id: String,
 ) -> CommandResult<()> {
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     let calendar = {
         let _pending = account.pending_lock.lock().await;
         let account_id = account.id();

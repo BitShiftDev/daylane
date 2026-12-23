@@ -3,7 +3,9 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import type {
   Account,
   AuthStatus,
+  MailboxOptions,
   OwnRegistration,
+  SharedMailbox,
   SignInRequest,
 } from "../features/account/account-api";
 import type { SavedFile } from "../features/mail/mail-api";
@@ -12,8 +14,15 @@ import type { Settings } from "../features/settings/settings-api";
 import type { CommandError } from "../shared/command-error";
 import { namedAccount, needsAccount } from "./account-commands";
 import { DemoAccountBackend } from "./demo-account-backend";
-import { type DemoAccount, clubAccount, privateAccount, workAccount } from "./demo-accounts";
+import {
+  type DemoAccount,
+  clubAccount,
+  privateAccount,
+  sharedMailbox,
+  workAccount,
+} from "./demo-accounts";
 import { emitForAccount } from "./demo-events";
+import { PRIVATE_ACCOUNT } from "./demo-private-data";
 import { DemoSettings } from "./demo-settings";
 
 /** So lange „wartet“ die Demo auf die Anmeldung im Browser. */
@@ -24,10 +33,18 @@ const EXPIRED: CommandError = {
   kind: "reauthRequired",
   message: "Anmeldung abgelaufen, bitte neu anmelden",
 };
+const NO_ACCESS: CommandError = {
+  kind: "noAccess",
+  message:
+    "Dein Konto hat keinen Zugriff auf dieses Postfach. Freigeben kann es deine IT; " +
+    "nötig ist Vollzugriff.",
+};
 
 interface SignedIn {
   account: Account;
+  data: DemoAccount;
   ownRegistration: OwnRegistration | null;
+  mailbox: SharedMailbox | null;
   backend: DemoAccountBackend;
 }
 
@@ -43,6 +60,10 @@ export class DemoBackend {
   private cancelSignIn: (() => void) | null = null;
   /** Konto, das sich erst nach einer neuen Anmeldung wieder abgleichen lässt. */
   private expiredId: string | null = null;
+  /** Geteiltes Postfach, auf das der Zugriff fehlt. */
+  private closedId: string | null = null;
+  /** Konten, die geteilten Postfächern zugestimmt haben. */
+  private readonly sharing = new Set<string>();
 
   private constructor(private readonly variant: string | null) {
     this.settings = new DemoSettings(this.configured);
@@ -51,11 +72,15 @@ export class DemoBackend {
     if (!signedOut.includes(variant ?? "")) {
       this.admit(null);
       if (variant !== "ein-konto") {
+        this.share(this.accounts[0]);
         this.admit(null);
       }
     }
+    if (variant === "entzogen") {
+      setTimeout(() => this.close(this.accounts[1].account.id), EXPIRY_DELAY_MS);
+    }
     if (variant === "abgelaufen") {
-      setTimeout(() => this.expire(this.accounts[1].account.id), EXPIRY_DELAY_MS);
+      setTimeout(() => this.expire(this.accounts[2].account.id), EXPIRY_DELAY_MS);
     }
   }
 
@@ -79,14 +104,27 @@ export class DemoBackend {
       }
       switch (cmd) {
         case "sign_out":
-          this.accounts.splice(this.accounts.indexOf(signedIn), 1);
+          this.signOut(signedIn.account.id);
+          return null;
+        case "allow_shared_mailboxes":
+          return this.allowSharing(signedIn);
+        case "add_shared_mailbox":
+          return this.addMailbox(signedIn, args["address"] as string);
+        case "set_mailbox_options":
+          Object.assign(signedIn.mailbox!, args["options"] as MailboxOptions);
           return null;
         case "change_draft_sender":
           return this.changeSender(signedIn, args["id"] as string, args["senderId"] as string);
         default:
-          return cmd.startsWith("sync_") && signedIn.account.id === this.expiredId
-            ? reject(EXPIRED)
-            : signedIn.backend.handle(cmd, args);
+          if (cmd.startsWith("sync_")) {
+            if (signedIn.account.id === this.expiredId) {
+              return reject(EXPIRED);
+            }
+            if (signedIn.account.id === this.closedId) {
+              return reject(NO_ACCESS);
+            }
+          }
+          return signedIn.backend.handle(cmd, args);
       }
     }
     switch (cmd) {
@@ -128,15 +166,68 @@ export class DemoBackend {
     emitForAccount(accountId, MAIL_SYNC_FAILED_EVENT, EXPIRED);
   }
 
+  private close(mailboxId: string): void {
+    this.closedId = mailboxId;
+    emitForAccount(mailboxId, MAIL_SYNC_FAILED_EVENT, NO_ACCESS);
+  }
+
+  /** Mit dem Konto gehen seine geteilten Postfächer. */
+  private signOut(accountId: string): void {
+    for (let i = this.accounts.length - 1; i >= 0; i--) {
+      const { account, mailbox } = this.accounts[i];
+      if (account.id === accountId || mailbox?.ownerId === accountId) {
+        this.accounts.splice(i, 1);
+      }
+    }
+  }
+
+  private async allowSharing(owner: SignedIn): Promise<null> {
+    if (await this.browserCancelled()) {
+      return reject({ kind: "cancelled", message: "Anmeldung abgebrochen" });
+    }
+    this.sharing.add(owner.account.id);
+    return null;
+  }
+
+  /** Ein Postfach mit „gesperrt“ in der Adresse darf das Konto nicht öffnen. */
+  private addMailbox(owner: SignedIn, address: string): string | Promise<never> {
+    const known = this.accounts.find(
+      ({ account, mailbox }) => mailbox?.ownerId === owner.account.id && account.email === address,
+    );
+    if (known) {
+      return reject({
+        kind: "invalid",
+        message: "Dieses Postfach ist über das Konto schon in Daylane.",
+      });
+    }
+    if (!this.sharing.has(owner.account.id)) {
+      return reject({
+        kind: "consentRequired",
+        message: "Dafür fehlt noch deine Zustimmung bei Microsoft",
+      });
+    }
+    return address.includes("gesperrt") ? reject(NO_ACCESS) : this.share(owner, address);
+  }
+
+  private share(owner: SignedIn, address?: string): string {
+    this.sharing.add(owner.account.id);
+    const data = sharedMailbox(owner.data, address);
+    const ownerId = owner.account.id;
+    this.keep(data, null, { ownerId, notify: false, markRead: false, rules: false });
+    return data.account.id;
+  }
+
   private find(accountId: string | undefined): SignedIn | undefined {
     return this.accounts.find(({ account }) => account.id === accountId);
   }
 
   private authStatus(): AuthStatus {
     return {
-      accounts: this.accounts.map(({ account, ownRegistration }) => ({
+      accounts: this.accounts.map(({ account, ownRegistration, mailbox }) => ({
         ...account,
         ownRegistration,
+        mailbox: mailbox && { ...mailbox },
+        canShare: !mailbox && account.id !== PRIVATE_ACCOUNT.id,
       })),
       configured: this.configured,
       problem: this.configured ? null : "Keine Client-ID eingetragen (Demo)",
@@ -152,12 +243,7 @@ export class DemoBackend {
 
   /** Meldet nach kurzer „Wartezeit im Browser“ das nächste Konto an oder erneut das genannte. */
   private async signIn({ accountId, registration }: SignInRequest): Promise<Account> {
-    const cancelled = await new Promise<boolean>((resolve) => {
-      this.cancelSignIn = () => resolve(true);
-      setTimeout(() => resolve(false), SIGN_IN_DELAY_MS);
-    });
-    this.cancelSignIn = null;
-    if (cancelled) {
+    if (await this.browserCancelled()) {
       return reject({ kind: "cancelled", message: "Anmeldung abgebrochen" });
     }
     const known = this.find(accountId);
@@ -175,17 +261,35 @@ export class DemoBackend {
     return this.admit(registration ?? null);
   }
 
+  /** „Wartet“ auf den Browser; `true`, wenn jemand abbricht. */
+  private async browserCancelled(): Promise<boolean> {
+    const cancelled = await new Promise<boolean>((resolve) => {
+      this.cancelSignIn = () => resolve(true);
+      setTimeout(() => resolve(false), SIGN_IN_DELAY_MS);
+    });
+    this.cancelSignIn = null;
+    return cancelled;
+  }
+
   /** Ist niemand mehr übrig, meldet sich das letzte Konto noch einmal an. */
   private admit(ownRegistration: OwnRegistration | null): Account {
     const data = this.waiting.shift();
     if (!data) {
       return this.accounts[this.accounts.length - 1].account;
     }
+    this.keep(data, ownRegistration, null);
+    return data.account;
+  }
+
+  private keep(
+    data: DemoAccount,
+    ownRegistration: OwnRegistration | null,
+    mailbox: SharedMailbox | null,
+  ): void {
     const { account } = data;
     const offline = this.variant === "offline";
     const backend = new DemoAccountBackend(data, offline, () => this.settings.state().settings.mail);
-    this.accounts.push({ account, ownRegistration, backend });
-    return account;
+    this.accounts.push({ account, data, ownRegistration, mailbox, backend });
   }
 
   private changeSender(from: SignedIn, id: string, senderId: string): null | Promise<never> {

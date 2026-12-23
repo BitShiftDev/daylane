@@ -34,15 +34,20 @@
         @if (account.displayName) {
           <span class="muted">{{ account.email }}</span>
         }
+        @if (account.mailbox) {
+          <span class="muted">Geteiltes Postfach</span>
+        }
       </span>
-      <button
-        type="button"
-        class="quiet"
-        (click)="session.signOut(account.id)"
-        [disabled]="session.busy() !== 'idle'"
-      >
-        <dl-icon name="sign-out" [size]="18" label="Abmelden" />
-      </button>
+      @if (!account.mailbox) {
+        <button
+          type="button"
+          class="quiet"
+          (click)="session.signOut(account.id)"
+          [disabled]="session.busy() !== 'idle'"
+        >
+          <dl-icon name="sign-out" [size]="18" label="Abmelden" />
+        </button>
+      }
     </footer>
   }
 </aside>

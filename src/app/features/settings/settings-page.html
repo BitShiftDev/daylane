@@ -131,7 +131,7 @@
       <div class="row">
         <div class="text">
           <label for="settings-mark-read">Ungelesene Mails beim Öffnen als gelesen markieren</label>
-          <p class="hint" id="settings-mark-read-hint">Sonst bleibt eine Mail ungelesen, bis du sie über „Gelesen“ markierst.</p>
+          <p class="hint" id="settings-mark-read-hint">Sonst bleibt eine Mail ungelesen, bis du sie über „Gelesen“ markierst.{{ mailboxHint() }}</p>
         </div>
         <input
           id="settings-mark-read"
@@ -194,13 +194,13 @@
 
   <section id="settings-absence" [hidden]="current() !== 'settings-absence'" aria-labelledby="settings-absence-title">
     <h2 id="settings-absence-title" tabindex="-1">Abwesenheit</h2>
-    <ng-container [ngTemplateOutlet]="ownedBy" [ngTemplateOutletContext]="{ $implicit: 'Die Notiz gilt für' }" />
+    <ng-container [ngTemplateOutlet]="ownedBy" [ngTemplateOutletContext]="{ $implicit: 'Die Notiz gilt für', address: ownAddress() }" />
     <app-auto-reply-section [open]="current() === 'settings-absence'" />
   </section>
 
   <section id="settings-rules" [hidden]="current() !== 'settings-rules'" aria-labelledby="settings-rules-title">
     <h2 id="settings-rules-title" tabindex="-1">Regeln</h2>
-    <ng-container [ngTemplateOutlet]="ownedBy" [ngTemplateOutletContext]="{ $implicit: 'Die Regeln gelten für' }" />
+    <ng-container [ngTemplateOutlet]="ownedBy" [ngTemplateOutletContext]="{ $implicit: 'Die Regeln gelten für', address: shownAddress() }" />
     <app-rules-section />
   </section>
 
@@ -284,7 +284,7 @@
       <div class="row">
         <div class="text">
           <label for="settings-new-mail">Neue Mails im Posteingang melden</label>
-          <p class="hint" id="settings-new-mail-hint">Nur solange das Fenster nicht im Vordergrund ist, ab vier Mails in einer Meldung.</p>
+          <p class="hint" id="settings-new-mail-hint">Nur solange das Fenster nicht im Vordergrund ist, ab vier Mails in einer Meldung.{{ mailboxHint() }}</p>
         </div>
         <input
           id="settings-new-mail"
@@ -364,8 +364,8 @@
   </section>
 </main>
 
-<ng-template #ownedBy let-text>
-  @if (shownAddress(); as address) {
+<ng-template #ownedBy let-text let-address="address">
+  @if (address) {
     <p class="hint">{{ text }} {{ address }}. Ein anderes Konto wählst du oben im Fenster.</p>
   }
 </ng-template>

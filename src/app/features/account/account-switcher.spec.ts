@@ -39,6 +39,8 @@ describe("AccountSwitcher", () => {
     const { fixture } = await render(AccountSwitcher);
     await fixture.whenStable();
     expect(screen.queryByRole("button")).toBeNull();
+    // Ohne Knopf hielte sich das Menü für dauerhaft offen.
+    expect(screen.queryByRole("menu", { hidden: true })).toBeNull();
   });
 
   it("nennt das gezeigte Konto und wechselt zum gewählten", async () => {

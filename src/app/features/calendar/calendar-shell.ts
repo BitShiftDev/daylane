@@ -22,6 +22,7 @@ import { focusLost, rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { OwnAccount } from "../account/own-account";
 import { syncOnOpen } from "../account/sync-on-open";
 import { onArrival } from "../classic/classic-navigator";
 import { EventDesk } from "../classic/event-desk";
@@ -175,7 +176,7 @@ export class CalendarShell implements OnInit {
   });
 
   constructor() {
-    syncOnOpen(this.store);
+    syncOnOpen(this.store, inject(OwnAccount));
     registerShortcuts({
       calendarNew: () => {
         // Ein offenes Formular bliebe sonst ungespeichert zurück.

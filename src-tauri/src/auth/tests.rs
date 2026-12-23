@@ -329,6 +329,13 @@ async fn mount_account(server: &MockServer, id: &str) {
         .await;
 }
 
+fn mailbox_settings(session: Arc<Session<MemoryStore>>) -> SessionTokens<MemoryStore> {
+    SessionTokens {
+        session,
+        extra: Some(Extra::MailboxSettings),
+    }
+}
+
 fn mailbox_scope_requested() -> impl wiremock::Match {
     body_string_contains(config::MAILBOX_SETTINGS_SCOPE)
 }
@@ -356,7 +363,7 @@ async fn missing_consent_leaves_the_session_usable() {
 
     let (session, store) = restored(&server, Some("rt-1"));
     let session = Arc::new(session);
-    let result = MailboxSettingsTokens(session.clone()).access_token().await;
+    let result = mailbox_settings(session.clone()).access_token().await;
     assert!(matches!(result, Err(AuthError::ConsentRequired)));
     assert_eq!(session.access_token().await.unwrap(), "at-1");
     assert_eq!(store.load("user-1").unwrap().as_deref(), Some("rt-2"));
@@ -373,9 +380,7 @@ async fn expired_session_is_not_mistaken_for_missing_consent() {
         .mount(&server)
         .await;
     let (session, _) = restored(&server, Some("rt-1"));
-    let result = MailboxSettingsTokens(Arc::new(session))
-        .access_token()
-        .await;
+    let result = mailbox_settings(Arc::new(session)).access_token().await;
     assert!(matches!(result, Err(AuthError::ReauthRequired)));
 }
 
@@ -402,7 +407,8 @@ async fn consent_adds_the_scope_for_the_same_account() {
     let (session, store) = restored(&server, Some("rt-1"));
     let seen = Arc::new(Mutex::new(Seen::default()));
     session
-        .allow_mailbox_settings(
+        .allow(
+            Extra::MailboxSettings,
             "alex.neumann@example.org",
             browser("code=c", seen.clone()),
             Duration::from_secs(10),
@@ -417,7 +423,7 @@ async fn consent_adds_the_scope_for_the_same_account() {
         format!("{} {}", config::SCOPES, config::MAILBOX_SETTINGS_SCOPE)
     );
     assert_eq!(store.load("user-1").unwrap().as_deref(), Some("rt-2"));
-    let tokens = MailboxSettingsTokens(Arc::new(session));
+    let tokens = mailbox_settings(Arc::new(session));
     assert_eq!(tokens.access_token().await.unwrap(), "at-mbx");
 }
 
@@ -433,7 +439,8 @@ async fn consent_of_another_account_changes_nothing() {
 
     let (session, store) = restored(&server, Some("rt-1"));
     let result = session
-        .allow_mailbox_settings(
+        .allow(
+            Extra::MailboxSettings,
             "alex.neumann@example.org",
             browser("code=c", Arc::default()),
             Duration::from_secs(10),

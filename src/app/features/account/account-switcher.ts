@@ -19,7 +19,10 @@ import { SessionStore } from "./session-store";
 /** Wert des Menüeintrags zu den Einstellungen; Konto-IDs sehen anders aus. */
 const MANAGE = "manage";
 
-/** Knopf mit dem gezeigten Konto und Menü zum Umschalten; erst ab zwei Konten zu sehen. */
+/**
+ * Knopf mit dem gezeigten Konto und Menü zum Umschalten, auch zu geteilten
+ * Postfächern; erst ab zwei Einträgen zu sehen.
+ */
 @Component({
   selector: "app-account-switcher",
   imports: [AccountMark, Icon, Menu, MenuItem, MenuTrigger],
@@ -45,45 +48,48 @@ const MANAGE = "manage";
           <dl-icon name="chevron-down" [size]="16" />
         }
       </button>
-    }
-    <!-- Als Popover, sonst läge es hinter der Seite darunter. -->
-    <div
-      ngMenu
-      #menu="ngMenu"
-      popover="manual"
-      class="menu"
-      [class.open]="menu.visible()"
-      aria-label="Konto wechseln"
-      (itemSelected)="choose($event)"
-    >
-      @for (account of session.accounts(); track account.id) {
-        @let unread = overview.unread(account.id);
-        <div ngMenuItem [value]="account.id" [searchTerm]="account.email">
-          <app-account-mark [account]="account" />
-          <span class="who">
-            <span>{{ account.displayName ?? account.email }}</span>
-            @if (account.displayName) {
-              <span class="detail">{{ account.email }}</span>
+      <!-- Als Popover, sonst läge es hinter der Seite darunter. -->
+      <div
+        ngMenu
+        #menu="ngMenu"
+        popover="manual"
+        class="menu"
+        [class.open]="menu.visible()"
+        aria-label="Konto wechseln"
+        (itemSelected)="choose($event)"
+      >
+        @for (account of session.accounts(); track account.id) {
+          @let unread = overview.unread(account.id);
+          <div ngMenuItem [value]="account.id" [searchTerm]="account.email">
+            <app-account-mark [account]="account" />
+            <span class="who">
+              <span>{{ account.displayName ?? account.email }}</span>
+              @if (account.displayName) {
+                <span class="detail">{{ account.email }}</span>
+              }
+              @if (account.mailbox) {
+                <span class="detail">Geteiltes Postfach</span>
+              }
+              @if (overview.problem(account.id); as problem) {
+                <span class="detail expired">{{ problem }}</span>
+              }
+            </span>
+            @if (unread > 0) {
+              <span class="unread">{{ unread }}<span class="visually-hidden"> ungelesen</span></span>
             }
-            @if (overview.expired(account.id)) {
-              <span class="detail expired">Anmeldung abgelaufen</span>
-            }
-          </span>
-          @if (unread > 0) {
-            <span class="unread">{{ unread }}<span class="visually-hidden"> ungelesen</span></span>
-          }
-          <span class="check">
-            @if (session.shows(account.id)) {
-              <dl-icon name="check" [size]="16" label="wird gezeigt" />
-            }
-          </span>
+            <span class="check">
+              @if (session.shows(account.id)) {
+                <dl-icon name="check" [size]="16" label="wird gezeigt" />
+              }
+            </span>
+          </div>
+        }
+        <div class="manage" ngMenuItem [value]="manage" searchTerm="Konten verwalten">
+          <span class="icon"><dl-icon name="settings" [size]="18" /></span>
+          Konten verwalten
         </div>
-      }
-      <div class="manage" ngMenuItem [value]="manage" searchTerm="Konten verwalten">
-        <span class="icon"><dl-icon name="settings" [size]="18" /></span>
-        Konten verwalten
       </div>
-    </div>
+    }
   `,
   styleUrl: "./account-switcher.css",
 })
@@ -96,7 +102,7 @@ export class AccountSwitcher {
   readonly labelled = input(false);
 
   private readonly button = viewChild<ElementRef<HTMLElement>>("button");
-  private readonly menu = viewChild.required(Menu);
+  private readonly menu = viewChild(Menu);
 
   protected readonly manage = MANAGE;
   protected readonly buttonLabel = computed(() => {
@@ -109,7 +115,10 @@ export class AccountSwitcher {
     afterRenderEffect(() => {
       const menu = this.menu();
       const button = this.button()?.nativeElement;
-      if (menu.visible() && button) {
+      if (!menu || !button) {
+        return;
+      }
+      if (menu.visible()) {
         showMenu(menu.element, button);
       } else {
         hideMenu(menu.element);

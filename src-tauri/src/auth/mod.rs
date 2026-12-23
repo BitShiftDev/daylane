@@ -18,13 +18,14 @@ mod token;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use url::Url;
 
-pub use config::{AuthConfig, ConfigError, Registration};
+pub use config::{AuthConfig, ConfigError, Extra, Registration};
 pub use store::{KeyringStore, SecretStore};
 
 use crate::graph;
@@ -94,8 +95,8 @@ pub struct Session<S: SecretStore> {
 #[derive(Default)]
 struct Cache {
     access: Option<(String, Instant)>,
-    /// Token, das auch für die Einstellungen des Postfachs gilt.
-    mailbox: Option<(String, Instant)>,
+    /// Tokens, die zusätzlich für eine weitere Berechtigung gelten.
+    extra: HashMap<Extra, (String, Instant)>,
     /// Erst beim ersten Bedarf aus dem Schlüsselbund geladen.
     refresh: Option<String>,
 }
@@ -129,11 +130,12 @@ impl<S: SecretStore> Session<S> {
         &self.http
     }
 
-    /// Holt im Browser die Zustimmung zu `MAILBOX_SETTINGS_SCOPE` ein, für das
-    /// Konto dieser Sitzung mit der Adresse `email`. Lehnt jemand ab, bleibt
-    /// die Anmeldung, wie sie ist.
-    pub async fn allow_mailbox_settings(
+    /// Holt im Browser die Zustimmung zu `extra` ein, für das Konto dieser
+    /// Sitzung mit der Adresse `email`. Lehnt jemand ab, bleibt die Anmeldung,
+    /// wie sie ist.
+    pub async fn allow(
         &self,
+        extra: Extra,
         email: &str,
         open_browser: impl FnOnce(&str) -> Result<(), AuthError>,
         timeout: Duration,
@@ -146,7 +148,7 @@ impl<S: SecretStore> Session<S> {
         let granted = authorize(
             &self.config,
             &self.http,
-            &self.config.mailbox_scopes(),
+            &self.config.scopes_with(extra),
             Some(&expected),
             open_browser,
             timeout,
@@ -155,7 +157,7 @@ impl<S: SecretStore> Session<S> {
         let mut cache = self.cache.lock().await;
         self.save_refresh_token(&granted.refresh_token).await?;
         cache.refresh = Some(granted.refresh_token);
-        cache.mailbox = Some(granted.access);
+        cache.extra.insert(extra, granted.access);
         Ok(())
     }
 
@@ -224,41 +226,46 @@ impl<S: SecretStore> AccessTokens for Session<S> {
     }
 }
 
-/// Tokens einer Sitzung, die auch für die Einstellungen des Postfachs gelten.
-/// Getrennt von den übrigen, damit eine fehlende Zustimmung den Abgleich nicht
-/// anhält: Dann meldet nur diese Quelle `ConsentRequired`.
-pub struct MailboxSettingsTokens<S: SecretStore>(pub Arc<Session<S>>);
+/// Tokens einer Sitzung, auf Wunsch solche, die zusätzlich für `extra` gelten.
+/// Beide sind getrennt, damit eine fehlende Zustimmung den übrigen Abgleich
+/// nicht anhält: Dann meldet nur diese Quelle `ConsentRequired`.
+pub struct SessionTokens<S: SecretStore> {
+    pub session: Arc<Session<S>>,
+    pub extra: Option<Extra>,
+}
 
-impl<S: SecretStore> AccessTokens for MailboxSettingsTokens<S> {
+impl<S: SecretStore> AccessTokens for SessionTokens<S> {
     async fn access_token(&self) -> Result<String, AuthError> {
         // Zuerst das gewöhnliche Token: Ist die Anmeldung selbst abgelaufen,
         // zeigt sich das hier, und der Fehler danach heißt „nicht zugestimmt“.
-        self.0.access_token().await?;
+        let plain = self.session.access_token().await?;
+        let Some(extra) = self.extra else {
+            return Ok(plain);
+        };
 
-        let mut cache = self.0.cache.lock().await;
-        if let Some((token, expires_at)) = &cache.mailbox
+        let mut cache = self.session.cache.lock().await;
+        if let Some((token, expires_at)) = cache.extra.get(&extra)
             && Instant::now() < *expires_at
         {
             return Ok(token.clone());
         }
-        let scopes = self.0.config.mailbox_scopes();
+        let scopes = self.session.config.scopes_with(extra);
         let access = self
-            .0
+            .session
             .renew(&mut cache, &scopes)
             .await
             .map_err(|e| match e {
                 AuthError::ReauthRequired => AuthError::ConsentRequired,
                 other => other,
             })?;
-        cache.mailbox = Some(access.clone());
+        cache.extra.insert(extra, access.clone());
         Ok(access.0)
     }
 
     async fn invalidate(&self, token: &str) {
-        let mut cache = self.0.cache.lock().await;
-        if cache.mailbox.as_ref().is_some_and(|(t, _)| t == token) {
-            cache.mailbox = None;
-        }
+        self.session.invalidate(token).await;
+        let mut cache = self.session.cache.lock().await;
+        cache.extra.retain(|_, (t, _)| t != token);
     }
 }
 
@@ -291,7 +298,7 @@ pub async fn sign_in<S: SecretStore>(
     session.save_refresh_token(&refresh_token).await?;
     *session.cache.lock().await = Cache {
         access: Some(access),
-        mailbox: None,
+        extra: HashMap::new(),
         refresh: Some(refresh_token),
     };
     Ok((account, session))

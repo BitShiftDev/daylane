@@ -57,13 +57,15 @@ export class MailActionsStore {
 
   /**
    * Öffnet eine Zeile im Lesebereich. Eine ungelesene Konversation bzw. Mail
-   * gilt damit als gelesen, sofern die Einstellungen das nicht abschalten;
-   * Entwürfe öffnen sich im Formular.
+   * gilt damit als gelesen, sofern die Einstellungen das nicht abschalten. In
+   * einem geteilten Postfach sehen das alle, deshalb gilt dort sein eigener
+   * Schalter. Entwürfe öffnen sich im Formular.
    */
   open(key: string): void {
     this.mail.selectEntry(key);
     const entry = this.mail.selectedEntry();
-    const markRead = this.settings.settings().mail.markReadOnOpen;
+    const mailbox = this.session.account()?.mailbox;
+    const markRead = mailbox ? mailbox.markRead : this.settings.settings().mail.markReadOnOpen;
     if (markRead && entry && !entry.draft && entry.unreadCount > 0) {
       void this.applyTo([entry], { action: "markRead" });
     }

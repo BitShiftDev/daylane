@@ -2,14 +2,12 @@
 //! `sync::folder_ops`, direkt beim Anbieter und deshalb nur mit Verbindung.
 
 use std::future::Future;
-use std::sync::Arc;
 
 use tauri::{AppHandle, State};
 
-use super::accounts::{AccountState, KeyringSession};
+use super::accounts::{AccountState, KeyringGraph};
 use super::calendar::process_pending_changes;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
-use crate::graph::http::GraphClient;
 use crate::sync::folder_ops::{self, FolderError, Trashed};
 
 impl From<FolderError> for CommandError {
@@ -32,10 +30,7 @@ impl From<FolderError> for CommandError {
 impl AccountState {
     /// Führt eine Änderung an Ordnern aus, während kein Abgleich läuft: Der
     /// könnte sonst den Stand davor zurückschreiben.
-    async fn change_folders<T, F>(
-        &self,
-        change: impl FnOnce(GraphClient<Arc<KeyringSession>>) -> F,
-    ) -> CommandResult<T>
+    async fn change_folders<T, F>(&self, change: impl FnOnce(KeyringGraph) -> F) -> CommandResult<T>
     where
         F: Future<Output = Result<T, FolderError>>,
     {

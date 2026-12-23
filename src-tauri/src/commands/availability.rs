@@ -39,7 +39,7 @@ pub async fn attendee_times(
     start: String,
     end: String,
 ) -> CommandResult<Vec<AttendeeTimes>> {
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     let addresses = checked_addresses(addresses)?;
     let window = checked_window(&start, &end)?;
     if addresses.is_empty() {

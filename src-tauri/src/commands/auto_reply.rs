@@ -19,7 +19,7 @@ pub async fn auto_reply(
     state: State<'_, AppState>,
     account_id: String,
 ) -> CommandResult<AutoReply> {
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     account
         .sign_out_signal
         .run(async { Ok(account.mailbox_settings()?.auto_reply().await?) })
@@ -34,7 +34,7 @@ pub async fn save_auto_reply(
     reply: AutoReply,
 ) -> CommandResult<AutoReply> {
     validate(&reply)?;
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     account
         .sign_out_signal
         .run(async { Ok(account.mailbox_settings()?.set_auto_reply(&reply).await?) })
@@ -49,13 +49,18 @@ pub async fn allow_auto_reply(
     state: State<'_, AppState>,
     account_id: String,
 ) -> CommandResult<()> {
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     let session = account.session()?;
     let email = db::own_address(&state.db, account.id()).await?;
     state
         .in_browser(Some(account.id()), async move {
             session
-                .allow_mailbox_settings(&email, browser(app), auth::SIGN_IN_TIMEOUT)
+                .allow(
+                    auth::Extra::MailboxSettings,
+                    &email,
+                    browser(app),
+                    auth::SIGN_IN_TIMEOUT,
+                )
                 .await
         })
         .await

@@ -107,6 +107,9 @@ hinzufügen“ bringt ein drittes. Schreiben, Antworten und Weiterleiten funktio
   Regel vor; zwei frühere Rechnungen gelten schon als dorthin verschoben.
 - Unter Einstellungen → Abwesenheit „stimmt“ die Demo nach zwei Sekunden selbst zu;
   nach einem Neuladen fehlt die Zustimmung wieder und die Notiz ist aus.
+- Neben den beiden Konten steht das geteilte Postfach `info@example.org`
+  (`src/app/demo/demo-shared-data.ts`). Weitere kommen unter Einstellungen →
+  Konten über ihre Adresse dazu; auf Adressen mit `gesperrt` fehlt der Zugriff.
 - Eingeplante Mails gelten in der Demo bis zum Neuladen. Viele Zettel neben
   vielen Terminen zeigt `?demo=voller-tag`.
 
@@ -115,7 +118,8 @@ Weitere Zustände über den Parameter `demo`:
 | Adresse | Zeigt |
 | --- | --- |
 | `http://localhost:1420/?demo=abgemeldet` | Anmeldeseite |
-| `http://localhost:1420/?demo=ein-konto` | Nur ein Konto, ohne Umschalter; „Konto hinzufügen“ bringt weitere |
+| `http://localhost:1420/?demo=ein-konto` | Nur ein Konto, ohne Umschalter; „Konto hinzufügen“ bringt weitere, das erste geteilte Postfach fragt nach der Zustimmung |
+| `http://localhost:1420/?demo=entzogen` | Auf das geteilte Postfach fehlt der Zugriff |
 | `http://localhost:1420/?demo=abgelaufen` | Die Anmeldung des privaten Kontos läuft gleich nach dem Start ab |
 | `http://localhost:1420/?demo=freigabe` | Anmeldeseite; Anmelden scheitert an der fehlenden Freigabe durch die IT, mit eigener App-Registrierung klappt es |
 | `http://localhost:1420/?demo=ohne-client-id` | Hinweis auf die fehlende Client-ID |

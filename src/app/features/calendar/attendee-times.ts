@@ -3,7 +3,7 @@ import { Component, computed, inject, input, output, resource } from "@angular/c
 import { Clock } from "../../shared/clock";
 import { describeError } from "../../shared/command-error";
 import { pause } from "../../shared/pause";
-import { SessionStore } from "../account/session-store";
+import { OwnAccount } from "../account/own-account";
 import { resourceError } from "../mail/mail-store";
 import { parseRecipients } from "../mail/recipients";
 import {
@@ -39,7 +39,7 @@ const QUERY_DELAY_MS = 500;
 })
 export class AttendeeTimesPanel {
   private readonly api = inject(CalendarApi);
-  private readonly session = inject(SessionStore);
+  private readonly session = inject(OwnAccount);
   private readonly clock = inject(Clock);
 
   /** Empfängerzeilen aus dem Formular. */

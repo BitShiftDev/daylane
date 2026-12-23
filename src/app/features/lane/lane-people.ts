@@ -6,6 +6,7 @@ import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { OwnAccount } from "../account/own-account";
 import { syncOnOpen } from "../account/sync-on-open";
 import {
   UNNAMED_CONTACT,
@@ -165,7 +166,7 @@ export class LanePeople {
   );
 
   constructor() {
-    syncOnOpen(this.store);
+    syncOnOpen(this.store, inject(OwnAccount));
     registerShortcuts({
       contactsNew: () => {
         // Ein offenes Formular bliebe sonst ungespeichert zurück.

@@ -4,7 +4,10 @@ import type { SignedInAccount } from "./account-api";
 import { accountMarks } from "./account-marks";
 import { SessionStore } from "./session-store";
 
-/** Runde Marke mit Kürzel, an der ein Konto auf einen Blick zu erkennen ist. Schmuck neben Name oder Adresse. */
+/**
+ * Marke mit Kürzel, an der ein Konto auf einen Blick zu erkennen ist: rund,
+ * bei einem geteilten Postfach eckig. Schmuck neben Name oder Adresse.
+ */
 @Component({
   selector: "app-account-mark",
   template: `{{ mark()?.initials }}`,
@@ -22,8 +25,15 @@ import { SessionStore } from "./session-store";
       font-weight: 700;
       letter-spacing: 0.02em;
     }
+    :host(.shared) {
+      border-radius: 28%;
+    }
   `,
-  host: { "aria-hidden": "true", "[style.--hue]": "mark()?.hue" },
+  host: {
+    "aria-hidden": "true",
+    "[class.shared]": "account().mailbox !== null",
+    "[style.--hue]": "mark()?.hue",
+  },
 })
 export class AccountMark {
   private readonly session = inject(SessionStore);
@@ -31,6 +41,6 @@ export class AccountMark {
   readonly account = input.required<SignedInAccount>();
 
   protected readonly mark = computed(() =>
-    accountMarks(this.session.accounts()).get(this.account().id),
+    accountMarks(this.session.byAge()).get(this.account().id),
   );
 }

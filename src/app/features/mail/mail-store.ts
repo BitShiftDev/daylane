@@ -4,6 +4,7 @@ import { CommandError, describeError, toCommandError } from "../../shared/comman
 import { onAccountEvent, onAnyAccountEvent } from "../account/account-events";
 import { AccountErrors, PerAccount } from "../account/per-account";
 import { SessionStore } from "../account/session-store";
+import { SyncProblems } from "../account/sync-problems";
 import { SettingsStore } from "../settings/settings-store";
 import { ComposeStore } from "./compose-store";
 import {
@@ -138,6 +139,7 @@ export class MailStore {
   private readonly session = inject(SessionStore);
   private readonly compose = inject(ComposeStore);
   private readonly outbox = inject(OutboxStore);
+  private readonly problems = inject(SyncProblems);
   private readonly settings = inject(SettingsStore);
 
   readonly folders = resource({
@@ -421,6 +423,7 @@ export class MailStore {
 
   constructor() {
     onAccountEvent<SyncSummary>(MAIL_SYNCED_EVENT, (summary) => this.onBackgroundSync(summary));
+    onAnyAccountEvent(MAIL_SYNCED_EVENT, (_, accountId) => this.errors.noteSynced(accountId));
     onAnyAccountEvent<CommandError>(MAIL_SYNC_FAILED_EVENT, (error, accountId) =>
       this.errors.noteSyncFailed(accountId, error),
     );
@@ -443,6 +446,7 @@ export class MailStore {
   async syncAll(): Promise<void> {
     await this.run(async (accountId) => {
       const summary = await this.api.syncMail(accountId);
+      this.problems.noteSynced(accountId);
       if (!this.session.shows(accountId)) {
         return;
       }

@@ -14,6 +14,12 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
   Benachrichtigungen nennen das Konto. Was schon da ist, bleibt beim ersten
 - Neue Mails: Mit mehreren Konten steht der Absender dabei und lässt sich
   wechseln. Antworten kommen immer von dem Konto, in dem die Mail liegt
+- Geteilte Postfächer: In den Einstellungen unter „Konten“ über die Adresse
+  hinzufügen, danach stehen sie im selben Umschalter. Lesen, ablegen, antworten
+  und senden geht im Namen des Postfachs, Kalender und Kontakte bleiben die des
+  Kontos. Von selbst ändert und meldet Daylane dort nichts, bis man es
+  einschaltet. Beim ersten Mal fragt Microsoft nach zwei weiteren Berechtigungen
+  (`Mail.ReadWrite.Shared`, `Mail.Send.Shared`)
 - Verlangt eine Organisation die Freigabe durch einen Administrator, erklärt
   Daylane das und nennt den Link für die IT. Schreibt sie eine eigene
   App-Registrierung vor, trägt man deren Client-ID beim Anmelden ein
@@ -64,6 +70,8 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Behoben
 
+- Mit nur einem Konto stand die Auswahl zum Umschalten dauernd offen und
+  verdeckte Knöpfe oben im Fenster
 - Ein Klick in die leere Fläche unter dem Mailtext setzt die Schreibmarke auch
   in der Zeitspur
 - In den Einstellungen ließ sich über das Ende hinaus in eine leere Fläche

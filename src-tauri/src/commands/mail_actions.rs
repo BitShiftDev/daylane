@@ -69,6 +69,7 @@ pub async fn apply_mail_action(
     if changed > 0 {
         spawn_pending_changes(app, account.clone());
         if state.suggests_rules()
+            && account.applies_rules()
             && let Err(e) = remember_filing(&account, &messages, &action).await
         {
             // Die Aktion selbst ist ausgeführt; nur der Vorschlag fehlt dann.

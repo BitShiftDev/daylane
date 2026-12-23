@@ -1,4 +1,4 @@
-import { Component, inject, resource, signal } from "@angular/core";
+import { Component, computed, inject, resource, signal } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
 import { StepFocus } from "../../shared/step-focus";
@@ -6,13 +6,26 @@ import { RuleBackup } from "../rules/rule-backup";
 import { RulesApi } from "../rules/rules-api";
 import { AccountMark } from "./account-mark";
 import { AccountOverview } from "./account-overview";
+import { AddMailbox } from "./add-mailbox";
+import { MailboxRow } from "./mailbox-row";
 import { OwnRegistrationForm } from "./own-registration";
 import { SessionStore } from "./session-store";
 
-/** Alle angemeldeten Konten: jedes einzeln abmelden oder erneut anmelden, und weitere hinzufügen. */
+/**
+ * Alle angemeldeten Konten: jedes einzeln abmelden oder erneut anmelden, seine
+ * geteilten Postfächer verwalten, und weitere hinzufügen.
+ */
 @Component({
   selector: "app-account-list",
-  imports: [AccountMark, Icon, OwnRegistrationForm, RuleBackup, StepFocus],
+  imports: [
+    AccountMark,
+    AddMailbox,
+    Icon,
+    MailboxRow,
+    OwnRegistrationForm,
+    RuleBackup,
+    StepFocus,
+  ],
   templateUrl: "./account-list.html",
   styleUrl: "./account-list.css",
 })
@@ -20,6 +33,9 @@ export class AccountList {
   protected readonly session = inject(SessionStore);
   protected readonly overview = inject(AccountOverview);
   private readonly rulesApi = inject(RulesApi);
+
+  /** Mehr als ein angemeldetes Konto; geteilte Postfächer zählen nicht. */
+  protected readonly several = computed(() => this.session.ownAccounts().length > 1);
 
   /** Konto, bei dem die Rückfrage vor dem Abmelden offen ist; sie nennt, was dabei verschwindet. */
   protected readonly leaving = signal<string | null>(null);

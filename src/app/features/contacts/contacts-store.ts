@@ -4,8 +4,8 @@ import { CommandError, toCommandError } from "../../shared/command-error";
 import { FormDraft } from "../../shared/form-draft";
 import { UnsavedQuestion } from "../../shared/unsaved-question";
 import { onAccountEvent, onAnyAccountEvent } from "../account/account-events";
+import { OwnAccount } from "../account/own-account";
 import { AccountErrors, PerAccount } from "../account/per-account";
-import { SessionStore } from "../account/session-store";
 import { resourceError } from "../mail/mail-store";
 import { ContactEditor, ContactFormModel, ContactPrefill } from "./contact-form-model";
 import {
@@ -37,7 +37,7 @@ const CONTACT_CANDIDATES = 5;
 @Service()
 export class ContactsStore {
   private readonly api = inject(ContactsApi);
-  private readonly session = inject(SessionStore);
+  private readonly session = inject(OwnAccount);
   private readonly unsaved = inject(UnsavedQuestion);
 
   readonly folders = resource({
@@ -145,20 +145,20 @@ export class ContactsStore {
       : 0,
   );
 
-  private readonly editors = new PerAccount<ContactEditor | null>(null);
+  private readonly editors = new PerAccount<ContactEditor | null>(null, this.session);
   /** Offenes Formular; solange es offen ist, ersetzt es die Details. */
   readonly editor = this.editors.shown;
   /** Ungespeicherte Eingaben im offenen Formular. */
   readonly formDraft = new FormDraft<ContactEditor, ContactFormModel>(this.editor);
 
-  private readonly actionErrors = new AccountErrors();
+  private readonly actionErrors = new AccountErrors(this.session);
   /** Fehler der letzten Aktion (löschen, erneut versuchen, verwerfen). */
   readonly actionError = this.actionErrors.shown;
 
-  private readonly pending = new PerAccount(0);
+  private readonly pending = new PerAccount(0, this.session);
   readonly syncing = computed(() => this.pending.shown() > 0);
 
-  private readonly errors = new AccountErrors();
+  private readonly errors = new AccountErrors(this.session);
   readonly error = this.errors.shown;
 
   /** Ergebnis des letzten Abgleichs; ein Kontowechsel setzt es zurück. */
@@ -168,9 +168,7 @@ export class ContactsStore {
   });
 
   constructor() {
-    onAccountEvent<ContactsSyncSummary>(CONTACTS_SYNCED_EVENT, (summary) =>
-      this.onBackgroundSync(summary),
-    );
+    onAccountEvent<ContactsSyncSummary>(CONTACTS_SYNCED_EVENT, (summary) => this.onBackgroundSync(summary), this.session);
     onAnyAccountEvent<ContactChangesSummary>(CONTACT_CHANGES_EVENT, (summary, accountId) =>
       this.onChangesApplied(summary, accountId),
     );

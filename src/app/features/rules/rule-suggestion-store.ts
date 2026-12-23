@@ -15,7 +15,10 @@ export class RuleSuggestionStore {
   private readonly session = inject(SessionStore);
   private readonly settings = inject(SettingsStore);
 
-  private readonly enabled = computed(() => this.settings.settings().mail.suggestRules);
+  private readonly enabled = computed(() => {
+    const mailbox = this.session.account()?.mailbox;
+    return this.settings.settings().mail.suggestRules && (!mailbox || mailbox.rules);
+  });
 
   /** Fragt nach jeder Änderung an Mails und Regeln neu. */
   private readonly loaded = resource({

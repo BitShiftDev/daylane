@@ -1,21 +1,28 @@
 import { Service, computed, inject, linkedSignal, resource, signal } from "@angular/core";
 
-import type { CommandError } from "../../shared/command-error";
+import type { CommandError, ErrorKind } from "../../shared/command-error";
 import { CALENDAR_SYNC_FAILED_EVENT } from "../calendar/calendar-store";
 import { CONTACTS_SYNC_FAILED_EVENT } from "../contacts/contacts-store";
 import { MailApi } from "../mail/mail-api";
 import { MAIL_CHANGES_EVENT, MAIL_SYNCED_EVENT, MAIL_SYNC_FAILED_EVENT } from "../mail/mail-store";
 import { onAnyAccountEvent } from "./account-events";
-import { AccountErrors } from "./per-account";
 import { SessionStore } from "./session-store";
+import { SyncProblems } from "./sync-problems";
 
-/** Was die Oberfläche von allen Konten auf einmal weiß: Ungelesenes und abgelaufene Anmeldungen. */
+/** Was unter einem Konto steht, solange es sich nicht abgleichen lässt. */
+const PROBLEMS: Partial<Record<ErrorKind, string>> = {
+  reauthRequired: "Anmeldung abgelaufen",
+  consentRequired: "Zustimmung fehlt",
+  noAccess: "Kein Zugriff mehr",
+};
+
+/** Was die Oberfläche von allen Konten auf einmal weiß: Ungelesenes und warum sich eins nicht abgleichen lässt. */
 @Service()
 export class AccountOverview {
   private readonly api = inject(MailApi);
   private readonly session = inject(SessionStore);
 
-  private readonly expiries = new AccountErrors();
+  private readonly problems = inject(SyncProblems);
   private readonly revision = signal(0);
 
   /** Ungelesene Mails im Posteingang je Konto; nur bei mehreren Konten. */
@@ -36,16 +43,19 @@ export class AccountOverview {
     computation: (counts, previous) => counts ?? previous?.value ?? new Map(),
   });
 
-  /** Ein nicht gezeigtes Konto hat Ungelesenes oder braucht eine neue Anmeldung. */
+  /** Ein nicht gezeigtes Konto hat Ungelesenes oder lässt sich nicht abgleichen. */
   readonly attention = computed(() =>
     this.session
       .accountIds()
-      .some((id) => !this.session.shows(id) && (this.unread(id) > 0 || this.expired(id))),
+      .some((id) => !this.session.shows(id) && (this.unread(id) > 0 || this.problem(id) !== null)),
   );
 
   constructor() {
     const refresh = () => this.revision.update((n) => n + 1);
-    onAnyAccountEvent(MAIL_SYNCED_EVENT, refresh);
+    onAnyAccountEvent(MAIL_SYNCED_EVENT, (_, accountId) => {
+      this.problems.noteSynced(accountId);
+      refresh();
+    });
     onAnyAccountEvent(MAIL_CHANGES_EVENT, refresh);
     for (const event of [
       MAIL_SYNC_FAILED_EVENT,
@@ -53,7 +63,7 @@ export class AccountOverview {
       CONTACTS_SYNC_FAILED_EVENT,
     ]) {
       onAnyAccountEvent<CommandError>(event, (error, accountId) =>
-        this.expiries.noteSyncFailed(accountId, error),
+        this.problems.noteSyncFailed(accountId, error),
       );
     }
   }
@@ -64,7 +74,13 @@ export class AccountOverview {
 
   /** Das Konto lässt sich erst nach einer neuen Anmeldung wieder abgleichen. */
   expired(accountId: string): boolean {
-    return this.expiries.of(accountId) !== null;
+    return this.problems.of(accountId)?.kind === "reauthRequired";
+  }
+
+  /** Warum sich das Konto nicht abgleichen lässt, in zwei, drei Worten; sonst `null`. */
+  problem(accountId: string): string | null {
+    const kind = this.problems.of(accountId)?.kind;
+    return (kind && PROBLEMS[kind]) ?? null;
   }
 
   private async countUnread(accountId: string): Promise<number> {

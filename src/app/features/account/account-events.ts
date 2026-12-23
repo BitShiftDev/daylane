@@ -1,6 +1,7 @@
 import { DestroyRef, inject } from "@angular/core";
 import { listen } from "@tauri-apps/api/event";
 
+import type { ShownAccount } from "./own-account";
 import { SessionStore } from "./session-store";
 
 /** Ereignis des Rust-Kerns zu einem Konto; Spiegel von `AccountEvent` in `commands/accounts.rs`. */
@@ -11,8 +12,11 @@ export type AccountEvent<T = unknown> = T & { accountId: string };
  * Der Kern gleicht jedes angemeldete Konto ab; `handle` bekommt nur, was zum
  * gezeigten gehört. Aufruf im Konstruktor.
  */
-export function onAccountEvent<T>(name: string, handle: (payload: T) => void): void {
-  const session = inject(SessionStore);
+export function onAccountEvent<T>(
+  name: string,
+  handle: (payload: T) => void,
+  session: ShownAccount = inject(SessionStore),
+): void {
   onAnyAccountEvent<T>(name, (payload, accountId) => {
     if (session.shows(accountId)) {
       handle(payload);
