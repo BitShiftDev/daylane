@@ -335,6 +335,11 @@ export class MailShell implements OnInit {
 
   /** Fokus auf die gewählte Zeile, nach dem Wegräumen auf ihren Nachbarn, ohne beide auf die Überschrift der Liste. */
   private focusList(): void {
+    if (this.view.detailShown()) {
+      // Die Liste ist im engen Fenster verdeckt und nähme den Fokus nicht an.
+      this.back()?.nativeElement.focus();
+      return;
+    }
     const next = this.desk.nextKey();
     const key = this.store.selectedKey() ?? (next && this.entriesFor([next]).length > 0 ? next : null);
     const list = this.messageList();

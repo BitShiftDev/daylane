@@ -18,6 +18,12 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
   nach dem Speichern springt er zur ersten Lücke, Vorschläge und Ergebnisse
   werden angesagt, Knöpfe haben eindeutige Namen, und die Pfeile für die
   Reihenfolge sind groß genug
+- Klassische Oberfläche im schmalen Fenster: Nach dem Archivieren, Löschen oder
+  Verschieben einer offenen Mail bleibt der Fokus im Lesebereich
+- Klassische Oberfläche: Der Pfeil zum Zuklappen von Ordnern ist leichter zu
+  treffen
+- Zeitspur: Der sichtbare Text von Terminen auf der Spur stimmt mit dem Namen für
+  Screenreader und Sprachsteuerung überein
 
 ## [0.2.0] – 2026-12-22
 

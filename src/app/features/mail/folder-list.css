@@ -12,12 +12,18 @@ li {
 .toggle {
   position: absolute;
   top: 50%;
-  left: calc(var(--depth, 0) * 1rem - 0.1rem);
+  /* Mindestens 24 px breit und hoch; der Einzug der Ordner lässt dafür Platz. */
+  left: calc(var(--depth, 0) * 1rem);
   translate: 0 -50%;
-  padding: 0.2rem;
+  padding: 0.4rem 0.55rem 0.4rem 0.2rem;
   border: none;
   background: none;
   color: var(--muted);
+}
+
+/* Innen, sonst schneidet der Rand der Leiste ihn ab. */
+.toggle:focus-visible {
+  outline-offset: -2px;
 }
 
 .folder {
@@ -25,7 +31,7 @@ li {
   align-items: center;
   gap: 0.6rem;
   width: 100%;
-  padding: 0.4rem 0.6rem 0.4rem 1.2rem;
+  padding: 0.4rem 0.6rem 0.4rem 1.6rem;
   border: none;
   border-radius: 8px;
   background: none;
