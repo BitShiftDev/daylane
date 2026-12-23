@@ -143,11 +143,6 @@
   outline: none;
 }
 
-.search input::placeholder {
-  color: var(--muted);
-  opacity: 1;
-}
-
 /* Das Suchfeld hat einen eigenen Knopf zum Leeren. */
 .search input::-webkit-search-cancel-button {
   appearance: none;

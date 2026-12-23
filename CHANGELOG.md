@@ -5,6 +5,17 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
+### Geändert
+
+- Die klassische Oberfläche nutzt dieselben Farben wie die Zeitspur, also
+  Violett statt Blau, auch auf der Anmeldeseite. Dunkel angezeigte Mails haben
+  jetzt denselben Hintergrund wie der Rest des Fensters
+
+### Behoben
+
+- Platzhalter in Eingabefeldern, das Namensfeld für neue Ordner und das Kürzel
+  auf der Marke eines Kontos sind besser zu lesen
+
 ## [0.3.0] – 2026-12-23
 
 Mehrere Konten und geteilte Postfächer, einzeln oder zusammen in einem

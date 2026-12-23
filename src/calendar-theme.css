@@ -10,8 +10,8 @@
   --fc-classic-button-foreground: var(--text);
   --fc-classic-primary: var(--accent);
   --fc-classic-primary-foreground: var(--accent-fg);
-  --fc-classic-highlight: color-mix(in srgb, var(--accent) 12%, transparent);
-  --fc-classic-today: color-mix(in srgb, var(--accent) 6%, transparent);
+  --fc-classic-highlight: color-mix(in srgb, var(--selected-bg) 80%, transparent);
+  --fc-classic-today: color-mix(in srgb, var(--selected-bg) 40%, transparent);
   --fc-classic-now: var(--now);
   --fc-classic-background: var(--bg);
   --fc-classic-foreground: var(--text);

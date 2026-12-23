@@ -116,6 +116,22 @@ const MAX_NAME_LENGTH = 255;
     label {
       font-weight: 600;
     }
+    input {
+      min-width: 0;
+      padding: 0.45rem 0.6rem;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--bg);
+      color: inherit;
+      font: inherit;
+    }
+    input:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+    input[aria-invalid="true"] {
+      border-color: var(--error-fg);
+    }
     .rules {
       display: grid;
       gap: 0.4rem;
