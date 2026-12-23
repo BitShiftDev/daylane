@@ -202,8 +202,8 @@ Artefakt `paketpruefung` am Lauf.
 ## Farben
 
 Alle Farben der Oberfläche stehen als Farbrollen in `src/colors.css`, jede mit
-einem Wert für hell und dunkel. Oben stehen die Werte der klassischen
-Oberfläche, darunter belegt die Zeitspur einen Teil davon neu.
+einem Wert für hell und dunkel. Die Zeitspur und die klassische Oberfläche
+nutzen dieselben Werte; sie unterscheiden sich in Aufbau, Schrift und Formen.
 
 | Gruppe | Rollen |
 | --- | --- |
@@ -218,8 +218,11 @@ Oberfläche, darunter belegt die Zeitspur einen Teil davon neu.
   `color-mix(in srgb, var(--text) 6%, transparent)`.
 - Avatare, Kategorien und Kontomarken bekommen ihren Farbton aus Name oder
   Konto: Das Element trägt die Klasse `dl-hue` und setzt `--hue`.
+- Dunkel angezeigte Mails nennen die dunklen Werte von `--bg`, `--text` und
+  `--accent` selbst (`mail-html.ts`), denn Variablen erreichen ihr iframe nicht.
+  Die Prüfung unten meldet, wenn sie von den Rollen abweichen.
 - Fest bleiben Kalenderfarben aus Outlook, das Logo und der Anmeldeknopf von
-  Microsoft, der Mailtext im iframe und der Druck.
+  Microsoft, hell angezeigte Mails und der Druck.
 
 `npm run check:colors` bricht ab, wenn anderswo eine feste Farbe steht oder eine
 Variable fehlt. Ausnahmen stehen mit Begründung in `scripts/check-colors.mjs`.

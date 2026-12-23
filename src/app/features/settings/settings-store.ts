@@ -105,7 +105,7 @@ function sameValue(a: unknown, b: unknown): boolean {
 
 /**
  * Setzt das Farbschema der Seite. Die Farben folgen `light-dark()` in
- * `styles.css`; ohne Vorgabe entscheidet das System.
+ * `colors.css`; ohne Vorgabe entscheidet das System.
  */
 function applyTheme(theme: Settings["general"]["theme"]): void {
   const root = globalThis.document?.documentElement;
@@ -114,7 +114,7 @@ function applyTheme(theme: Settings["general"]["theme"]): void {
   }
 }
 
-/** Merkt die Oberfläche an der Seite vor; Farben und Schrift dazu stehen in `lane-theme.css`. */
+/** Merkt die Oberfläche an der Seite vor; Schrift und Formen dazu stehen in `lane-theme.css`. */
 function applyLayout(layout: Settings["general"]["layout"]): void {
   const root = globalThis.document?.documentElement;
   if (root) {

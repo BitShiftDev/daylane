@@ -4,22 +4,22 @@
  * (`npm run check:colors` prüft das). Durchscheinende Töne mischt
  * `color-mix()` aus einer Rolle.
  *
- * Oben stehen die Werte der klassischen Oberfläche, darunter belegt die
- * Zeitspur einen Teil davon neu. Rollen, die nur eine Oberfläche braucht,
- * stehen nur oben.
+ * Die Zeitspur und die klassische Oberfläche teilen sich diese Werte. Die
+ * dunklen Werte von `--bg`, `--text` und `--accent` stehen auch in
+ * `mail-html.ts`, denn Variablen erreichen das iframe der Mail nicht.
  */
 :root {
   /* ---------- Flächen ---------- */
 
   /* Blatt, auf dem Inhalte stehen. */
-  --bg: light-dark(#ffffff, #181d27);
+  --bg: light-dark(#ffffff, #15111d);
   /* Abgesetzte Fläche: Knöpfe, Karten, Hinweise. */
-  --surface: light-dark(#f2f5fa, #232a37);
+  --surface: light-dark(#f4f1f8, #211b2d);
   /* Grund, auf dem Leiste und Ordner stehen; Liste und Lesebereich liegen als Blätter darauf. */
-  --ground: light-dark(#e9eef6, #0f131a);
-  --line: light-dark(#dde3ed, #313a4a);
+  --ground: light-dark(#ece7f4, #0e0b14);
+  --line: light-dark(#e2ddea, #352d45);
   /* Schatten und der Schleier hinter Dialogen; wie stark, sagt die Stelle. */
-  --shadow: light-dark(#182033, #000000);
+  --shadow: light-dark(#1b1230, #000000);
   --scrim: #000000;
   /* Schatten aufgeklappter Menüs, im dunklen Design kräftiger. */
   --menu-shadow: light-dark(
@@ -29,15 +29,15 @@
 
   /* ---------- Schrift ---------- */
 
-  --text: light-dark(#182033, #e6eaf3);
-  --muted: light-dark(#556075, #a3adc0);
+  --text: light-dark(#221a33, #f0ecf7);
+  --muted: light-dark(#645b78, #b0a6c4);
 
   /* ---------- Akzent ---------- */
 
-  --accent: light-dark(#2453c7, #84a8ff);
-  --accent-fg: light-dark(#ffffff, #0e1424);
-  --selected-bg: light-dark(#dde7fd, #28365a);
-  --selected-fg: light-dark(#173a94, #c9d7ff);
+  --accent: light-dark(#35245c, #cbb8ff);
+  --accent-fg: light-dark(#ffffff, #1b1230);
+  --selected-bg: light-dark(#e6dff5, #3a2f55);
+  --selected-fg: light-dark(#35245c, #e4d9ff);
 
   /* ---------- Meldungen ---------- */
 
@@ -51,7 +51,7 @@
   /* ---------- Kalender ---------- */
 
   /* Jetzt-Linie und heutiger Tag. */
-  --now: light-dark(#d93025, #ff7b72);
+  --now: light-dark(#cf2a14, #ff705c);
   --now-fg: light-dark(#ffffff, #1b1230);
   /* Zettel eingeplanter Mails und Termine, die keine Zeit belegen, auf dem Himmel. */
   --slip: light-dark(#ffffff, #2b2439);
@@ -89,12 +89,11 @@
 
   /* ---------- Markenfläche der Anmeldeseite, in hell und dunkel gleich ---------- */
 
-  --hero-start: #0f1c2e;
-  --hero-end: #0b1320;
-  --hero-light: #1b3a5c;
+  --hero-start: #35245c;
+  --hero-end: #1b1230;
   --hero-text: #f4f7fb;
-  --hero-cool: #3fd6e4;
-  --hero-warm: #ffc94d;
+  --hero-cool: var(--sky-12);
+  --hero-warm: var(--sky-8);
   --hero-violet: #bcb0ff;
 
   /* ---------- Fest: Vorgabe von Microsoft für den Anmeldeknopf, keine Rolle ---------- */
@@ -110,39 +109,11 @@
  * ein Element darüber.
  */
 .dl-hue {
-  --avatar-bg: light-dark(hsl(var(--hue) 55% 88%), hsl(var(--hue) 30% 30%));
-  --avatar-fg: light-dark(hsl(var(--hue) 50% 25%), hsl(var(--hue) 60% 88%));
+  --avatar-bg: oklch(0.87 0.075 var(--hue));
+  --avatar-fg: #221a33;
   --category-bg: light-dark(hsl(var(--hue) 55% 90%), hsl(var(--hue) 30% 28%));
   --category-fg: light-dark(hsl(var(--hue) 60% 22%), hsl(var(--hue) 60% 88%));
   --category-dot: light-dark(hsl(var(--hue) 55% 45%), hsl(var(--hue) 55% 65%));
-  --account-bg: hsl(var(--hue) 45% 36%);
+  --account-bg: hsl(var(--hue) 45% 33%);
   --account-fg: #ffffff;
-}
-
-/* Eigene Werte der Zeitspur, mit `data-layout="lane"` an der Seite (setzt `SettingsStore`). */
-:root[data-layout="lane"] {
-  --bg: light-dark(#ffffff, #15111d);
-  --surface: light-dark(#f4f1f8, #211b2d);
-  --line: light-dark(#e2ddea, #352d45);
-  --shadow: light-dark(#1b1230, #000000);
-
-  --text: light-dark(#221a33, #f0ecf7);
-  --muted: light-dark(#645b78, #b0a6c4);
-
-  --accent: light-dark(#35245c, #cbb8ff);
-  --accent-fg: light-dark(#ffffff, #1b1230);
-  --selected-bg: light-dark(#e6dff5, #3a2f55);
-  --selected-fg: light-dark(#35245c, #e4d9ff);
-
-  --now: light-dark(#cf2a14, #ff705c);
-
-  --hero-start: #35245c;
-  --hero-end: #1b1230;
-  --hero-cool: var(--sky-12);
-  --hero-warm: var(--sky-8);
-}
-
-:root[data-layout="lane"] .dl-hue {
-  --avatar-bg: oklch(0.87 0.075 var(--hue));
-  --avatar-fg: #221a33;
 }

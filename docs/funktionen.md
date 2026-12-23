@@ -744,10 +744,10 @@ Daylane hat zwei Oberflächen: die Zeitspur und die klassische. Beide bleiben,
 zeigen dieselben Daten und lassen sich unter „Allgemein“ jederzeit umschalten.
 Ohne eigene Wahl gilt die Zeitspur, auch nach einem Update von 0.1.0; steht in
 `settings.json` schon `"layout": "classic"`, bleibt es dabei. Die Zeitspur bringt eine Kopfzeile mit
-Datum, Bereichen und einem Suchfeld für alles statt der Leiste links, eigene
-Farben und eine eigene Schrift, im Kalender die Zeitspur für Tag, Woche und
-Monat, in der Mail „Angekommen“, Ordner und das Einplanen von Mails und statt
-der Kontakte die Personen.
+Datum, Bereichen und einem Suchfeld für alles statt der Leiste links, eine
+eigene Schrift, im Kalender die Zeitspur für Tag, Woche und Monat, in der Mail
+„Angekommen“, Ordner und das Einplanen von Mails und statt der Kontakte die
+Personen. Die Farben sind in beiden dieselben.
 
 **Einstieg** (`lane-intro.ts`): Über „Angekommen“ steht beim ersten Mal in drei
 Sätzen, wie die Zeitspur funktioniert, mit einem Knopf zurück zur klassischen
@@ -857,9 +857,9 @@ Person eine Seite. Auch ein Klick auf einen Namen in einer Mail öffnet sie;
 
 Für alle Teile gilt:
 
-- Schriftgröße und Formen stehen in `src/lane-theme.css`, die Farben als
-  [Farbrollen](entwicklung.md#farben) in `src/colors.css`. Beides gilt nur mit
-  `data-layout="lane"` an der Seite.
+- Schriftgröße und Formen stehen in `src/lane-theme.css` und gelten nur mit
+  `data-layout="lane"` an der Seite. Die Farben sind in beiden Oberflächen
+  gleich und stehen als [Farbrollen](entwicklung.md#farben) in `src/colors.css`.
 - Die Schrift Schibsted Grotesk (SIL Open Font License 1.1) liegt unter
   `src/assets/fonts/` und wird mitgeliefert, nicht aus dem Netz geladen.
 
