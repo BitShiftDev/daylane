@@ -202,8 +202,8 @@ export class Finder {
         .map((account) => ({
           id: `account:${account.id}`,
           icon: "contacts" as const,
-          title: `Konto ${account.email} zeigen`,
-          also: `wechseln umschalten ${account.displayName ?? ""}`,
+          title: `${account.mailbox ? "Postfach" : "Konto"} ${account.email} zeigen`,
+          also: `wechseln umschalten ${account.mailbox ? "geteilt Konto" : ""} ${account.displayName ?? ""}`,
           run: () => this.session.show(account.id),
         })),
       { id: "layout", icon: "undo", ...otherLayout },

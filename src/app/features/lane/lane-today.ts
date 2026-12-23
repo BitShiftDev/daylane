@@ -11,6 +11,7 @@ import {
 } from "@angular/core";
 
 import { Clock } from "../../shared/clock";
+import { OwnAccount } from "../account/own-account";
 import { syncOnOpen } from "../account/sync-on-open";
 import { CalendarStore } from "../calendar/calendar-store";
 import { SettingsStore } from "../settings/settings-store";
@@ -85,7 +86,7 @@ export class LaneToday {
   );
 
   constructor() {
-    syncOnOpen(this.store);
+    syncOnOpen(this.store, inject(OwnAccount));
     effect(() => {
       const start = this.today();
       untracked(() =>

@@ -25,6 +25,8 @@ pub struct PersonHistory {
 }
 
 /// Mails und Termine mit einer Person, die unter `addresses` erreichbar ist.
+/// Aus einem geteilten Postfach kommen nur die Mails, die Termine aus dem
+/// Kalender des Kontos.
 #[tauri::command]
 pub async fn person_history(
     state: State<'_, AppState>,
@@ -36,7 +38,14 @@ pub async fn person_history(
     let addresses = normalize(addresses);
     let messages = db::person_messages(&state.db, account_id, &addresses, MESSAGE_LIMIT).await?;
     let now = format_utc(unix_now());
-    let events = db::person_events(&state.db, account_id, &addresses, &now, EVENT_LIMIT).await?;
+    let events = db::person_events(
+        &state.db,
+        account.person_id(),
+        &addresses,
+        &now,
+        EVENT_LIMIT,
+    )
+    .await?;
     Ok(PersonHistory {
         messages: messages.into_iter().map(MessageSummary::from).collect(),
         events: events

@@ -1,0 +1,52 @@
+@let id = account().id;
+@let mailbox = account().mailbox;
+<div class="row">
+  <app-account-mark [account]="account()" />
+  <span class="text">
+    <span [id]="'mailbox-' + id">{{ account().email }}</span>
+    <span class="hint">Geteiltes Postfach</span>
+    @if (overview.problem(id); as problem) {
+      <span class="expired">{{ problem }}</span>
+    }
+  </span>
+  <button
+    type="button"
+    class="sign-out"
+    [attr.aria-describedby]="'mailbox-' + id"
+    [disabled]="leaving() || session.busy() !== 'idle'"
+    (click)="leaving.set(true)"
+  >
+    <dl-icon name="trash" [size]="16" />
+    Entfernen
+  </button>
+</div>
+@if (leaving()) {
+  <div class="step" role="group" aria-label="Entfernen bestätigen" dlStep>
+    <p>
+      Entfernen löscht, was auf diesem Rechner von {{ account().email }} gespeichert ist, auch noch
+      nicht gesendete Mails und Änderungen und die Regeln dafür. Das Postfach selbst bleibt, wie es
+      ist, und dein Konto bleibt angemeldet.
+    </p>
+    @if (hasRules()) {
+      <app-rule-backup class="backup" label="Regeln vorher als Datei sichern" [accountId]="id" />
+    }
+    <div class="buttons">
+      <button type="button" class="danger" dlStepFocus (click)="remove()">Entfernen</button>
+      <button type="button" class="quiet" (click)="leaving.set(false)">Abbrechen</button>
+    </div>
+  </div>
+}
+<div class="switches" role="group" [attr.aria-labelledby]="'mailbox-' + id">
+  @for (option of switches; track option.key) {
+    <label>
+      {{ option.label }}
+      <input
+        #toggle
+        type="checkbox"
+        role="switch"
+        [checked]="mailbox?.[option.key]"
+        (change)="set(option.key, toggle.checked)"
+      />
+    </label>
+  }
+</div>

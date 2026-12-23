@@ -6,8 +6,8 @@ import { AdminConsentHelp } from "./admin-consent-help";
 import { SessionStore } from "./session-store";
 
 /**
- * Leiste über der ganzen App: eine Anmeldung, die auf den Browser wartet, und
- * warum die letzte An- oder Abmeldung nicht durchging, samt Ausweg.
+ * Leiste über der ganzen App: eine Anmeldung oder Zustimmung, die auf den
+ * Browser wartet, und warum die letzte nicht durchging, samt Ausweg.
  */
 @Component({
   selector: "app-session-notice",
@@ -18,6 +18,13 @@ import { SessionStore } from "./session-store";
       <div class="notice waiting">
         <p role="status">
           Warte auf Microsoft … Melde dich im Browser an, danach geht es hier von selbst weiter.
+        </p>
+        <button type="button" (click)="session.cancelSignIn()">Abbrechen</button>
+      </div>
+    } @else if (session.busy() === "allowing") {
+      <div class="notice waiting">
+        <p role="status">
+          Warte auf Microsoft … Stimme im Browser zu, danach geht es hier von selbst weiter.
         </p>
         <button type="button" (click)="session.cancelSignIn()">Abbrechen</button>
       </div>
@@ -47,12 +54,14 @@ import { SessionStore } from "./session-store";
         </div>
         @switch (error.kind) {
           @case ("otherAccount") {
-            <button type="button" (click)="session.signIn(session.request())">Noch einmal</button>
-            <button type="button" (click)="session.signIn()">Als weiteres Konto hinzufügen</button>
+            <button type="button" (click)="session.retry()">Noch einmal</button>
+            @if (!session.request().sharing) {
+              <button type="button" (click)="session.signIn()">Als weiteres Konto hinzufügen</button>
+            }
           }
           @case ("adminConsentRequired") {
-            <button type="button" (click)="session.signIn(session.request())">
-              Noch einmal anmelden
+            <button type="button" (click)="session.retry()">
+              {{ session.request().sharing ? "Noch einmal versuchen" : "Noch einmal anmelden" }}
             </button>
           }
         }

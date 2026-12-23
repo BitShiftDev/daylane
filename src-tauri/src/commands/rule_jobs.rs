@@ -196,9 +196,11 @@ async fn load_texts<P: Provider>(db: &Db, provider: &P, account_id: &str, ids: &
             Err(SyncError::Provider(ProviderError::Throttled { retry_after })) => {
                 return Batch::Wait(retry_after.min(MAX_WAIT));
             }
-            Err(SyncError::Provider(ProviderError::Auth(AuthError::ReauthRequired))) => {
-                return Batch::Failed;
-            }
+            // Darauf zu warten hilft nicht.
+            Err(SyncError::Provider(
+                ProviderError::NoAccess
+                | ProviderError::Auth(AuthError::ReauthRequired | AuthError::ConsentRequired),
+            )) => return Batch::Failed,
             Err(SyncError::Provider(e)) if rules::is_outage(&e) => {
                 return Batch::Wait(OFFLINE_WAIT);
             }

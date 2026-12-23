@@ -11,15 +11,21 @@ use super::{Db, from_json, to_json};
 use crate::model::{Contact, ContactFolder, PostalAddress};
 
 /// Alle Mailadressen aus den Kontakten, klein geschrieben; `None`, solange der
-/// Standardordner noch nie vollständig abgeglichen wurde.
+/// Standardordner noch nie vollständig abgeglichen wurde. Bei einem geteilten
+/// Postfach sind es die Kontakte des Kontos, über das es läuft.
 pub async fn contact_addresses(db: &Db, account_id: &str) -> sqlx::Result<Option<HashSet<String>>> {
+    let person_id: String =
+        sqlx::query_scalar("SELECT COALESCE(MAX(shared_via), ?1) FROM account WHERE id = ?1")
+            .bind(account_id)
+            .fetch_one(db)
+            .await?;
     let synced: bool = sqlx::query_scalar(
         "SELECT EXISTS (
              SELECT 1 FROM contact_folder f
              JOIN sync_state s ON s.account_id = f.account_id AND s.resource = 'contacts:' || f.id
              WHERE f.account_id = ? AND f.is_default = 1)",
     )
-    .bind(account_id)
+    .bind(&person_id)
     .fetch_one(db)
     .await?;
     if !synced {
@@ -30,7 +36,7 @@ pub async fn contact_addresses(db: &Db, account_id: &str) -> sqlx::Result<Option
          FROM contact c, json_each(COALESCE(NULLIF(c.email_addresses, ''), '[]')) e
          WHERE c.account_id = ? AND json_extract(e.value, '$.address') IS NOT NULL",
     )
-    .bind(account_id)
+    .bind(&person_id)
     .fetch_all(db)
     .await?;
     Ok(Some(

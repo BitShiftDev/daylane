@@ -15,6 +15,7 @@ import { describeError } from "../../shared/command-error";
 import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { AccountList } from "../account/account-list";
+import { OwnAccount } from "../account/own-account";
 import { SessionStore } from "../account/session-store";
 import { AutoReplySection } from "../auto-reply/auto-reply-section";
 import { describeReminder } from "../calendar/calendar-format";
@@ -120,6 +121,7 @@ function withCurrent<T>(options: Option<T>[], current: T, label: (value: T) => s
 export class SettingsPage {
   protected readonly store = inject(SettingsStore);
   protected readonly session = inject(SessionStore);
+  private readonly own = inject(OwnAccount);
   private readonly api = inject(SettingsApi);
   private readonly workspace = inject(WorkspaceStore);
   private readonly document = inject(DOCUMENT);
@@ -164,6 +166,17 @@ export class SettingsPage {
     const account = this.session.account();
     return account && this.session.distinguishingName(account.id);
   });
+  /** Die Abwesenheitsnotiz gehört immer zu einem Konto, nie zu einem geteilten Postfach. */
+  protected readonly ownAddress = computed(() => {
+    const account = this.own.account();
+    return account && this.session.distinguishingName(account.id);
+  });
+  /** Geteilte Postfächer haben dafür eigene Schalter. */
+  protected readonly mailboxHint = computed(() =>
+    this.session.accounts().some((a) => a.mailbox)
+      ? " Für geteilte Postfächer stellst du das unter „Konten“ ein."
+      : "",
+  );
   protected readonly from = computed(() => {
     const address = this.shownAddress();
     return address ? ` von ${address}` : "";

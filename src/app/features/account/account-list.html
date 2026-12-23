@@ -1,6 +1,7 @@
 <div class="card">
   <ul>
-    @for (account of session.accounts(); track account.id) {
+    @for (account of session.ownAccounts(); track account.id) {
+      @let mailboxes = session.mailboxesOf(account.id);
       <li>
         <div class="row">
           <app-account-mark [account]="account" />
@@ -40,11 +41,15 @@
         @if (leaving() === account.id) {
           <div class="step" role="group" aria-label="Abmelden bestätigen" dlStep>
             <p>
-              Abmelden entfernt {{ session.several() ? account.email : "das Konto" }} und alle auf diesem
+              Abmelden entfernt {{ several() ? account.email : "das Konto" }} und alle auf diesem
               Rechner davon gespeicherten Mails, Termine und Kontakte, auch noch nicht gesendete Mails
-              und Änderungen, dazu die Regeln des Kontos. Beim Anbieter bleibt alles erhalten.
+              und Änderungen, dazu die Regeln des Kontos.
+              @if (mailboxes.length > 0) {
+                Seine geteilten Postfächer verschwinden samt ihren Regeln ebenso aus Daylane.
+              }
+              Beim Anbieter bleibt alles erhalten.
               {{
-                session.several()
+                several()
                   ? "Die anderen Konten und die Einstellungen bleiben auch."
                   : "Die Einstellungen bleiben auch."
               }}
@@ -63,6 +68,22 @@
               <button type="button" class="quiet" (click)="leaving.set(null)">Abbrechen</button>
             </div>
           </div>
+        }
+        @if (mailboxes.length > 0) {
+          <div class="mailboxes">
+            <div role="list" aria-label="Geteilte Postfächer">
+              @for (mailbox of mailboxes; track mailbox.id) {
+                <app-mailbox-row [account]="mailbox" />
+              }
+            </div>
+            <p class="hint">
+              Andere sehen, was in einem geteilten Postfach passiert. Deshalb ändert und meldet
+              Daylane dort nur, was du einschaltest.
+            </p>
+          </div>
+        }
+        @if (account.canShare) {
+          <app-add-mailbox [owner]="account" />
         }
       </li>
     }

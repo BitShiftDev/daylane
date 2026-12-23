@@ -84,6 +84,17 @@ Konto an als erwartet, verwirft der Kern dessen Tokens und meldet
 `otherAccount`. Zu jedem Konto merkt er sich Client-ID und Tenant und ob jemand
 sie selbst eingetragen hat (`account.own_registration`).
 
+**Geteilte Postfächer.** Ein geteiltes Postfach steht in derselben Tabelle wie
+die Konten, mit dem Konto dahinter in `account.shared_via`, und hat wie sie
+eigenen Abgleich, eigene Outbox und eigene Regeln. Sitzung und Refresh-Token sind
+die des Kontos; sein Graph-Client fragt `/users/<Adresse>` statt `/me` und nimmt
+dafür ein eigenes Access-Token mit den zusätzlichen Berechtigungen
+(`auth::Extra::SharedMailboxes`), damit der normale Abgleich nicht an ihnen hängt.
+Was es nur beim Konto gibt (Kalender, Kontakte, Abwesenheit), lehnt der Kern für
+ein Postfach ab (`AppState::person`); die Oberfläche fragt dort das Konto dahinter
+(`OwnAccount`). Ob ein `403` oder `404` fehlenden Zugriff heißt oder nur eine
+fehlende Mail, klärt ein Abruf des Posteingangs (`ProviderError::NoAccess`).
+
 **Abgleich.** Ein Hintergrundtakt (Vorgabe eine Minute, einstellbar bis eine
 Stunde) holt Änderungen über Graph-Delta-Abfragen und schreibt sie in SQLite.
 Die Oberfläche liest nur aus der lokalen Datenbank und wird über Ereignisse

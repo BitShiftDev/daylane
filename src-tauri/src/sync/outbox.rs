@@ -559,13 +559,17 @@ pub(super) enum Retry {
 pub(super) fn classify(error: &ProviderError) -> Retry {
     match error {
         ProviderError::Throttled { retry_after } => Retry::Later(Some(*retry_after)),
-        ProviderError::Network(_) | ProviderError::Auth(_) | ProviderError::Reset => {
-            Retry::Later(None)
-        }
+        // Ohne Zugriff aufs Postfach ist nichts abgelehnt; es wartet, bis er wieder da ist.
+        ProviderError::Network(_)
+        | ProviderError::Auth(_)
+        | ProviderError::Reset
+        | ProviderError::NoAccess => Retry::Later(None),
         ProviderError::Http { status, .. } if *status >= 500 || *status == 408 => {
             Retry::Later(None)
         }
-        ProviderError::Http { .. } | ProviderError::InvalidResponse(_) => Retry::Never,
+        ProviderError::Http { .. }
+        | ProviderError::SendAsDenied
+        | ProviderError::InvalidResponse(_) => Retry::Never,
     }
 }
 

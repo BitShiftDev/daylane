@@ -1658,3 +1658,71 @@ async fn asks_for_schedules_in_groups_of_twenty() {
         .unwrap();
     assert_eq!(found.len(), 8);
 }
+
+#[tokio::test]
+async fn shared_mailbox_sends_under_its_own_name() {
+    let server = MockServer::start().await;
+    let content = DraftContent {
+        subject: "Angebot".into(),
+        to: vec![],
+        cc: vec![],
+        bcc: vec![],
+        body_html: String::new(),
+    };
+    let mut payload = json::draft_payload(&content, &marker_json("out-1"));
+    payload["from"] = json!({ "emailAddress": { "address": "info@example.org" } });
+    Mock::given(method("PATCH"))
+        .and(path("/v1.0/users/info@example.org/messages/draft-1"))
+        .and(body_json(payload))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": "draft-1" })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1.0/users/info@example.org/messages/draft-1/send"))
+        .respond_with(ResponseTemplate::new(403).set_body_json(json!({
+            "error": { "code": "ErrorSendAsDenied", "message": "nicht erlaubt" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/users/info@example.org/mailFolders/inbox"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": "inbox" })))
+        .mount(&server)
+        .await;
+
+    let graph = client(&server, &["t"]).for_mailbox("info@example.org");
+    assert!(
+        graph
+            .update_draft("draft-1", &content, "out-1")
+            .await
+            .unwrap()
+    );
+    let error = graph.send_draft("draft-1").await.unwrap_err();
+    assert!(matches!(error, ProviderError::SendAsDenied), "{error}");
+}
+
+#[tokio::test]
+async fn missing_mail_and_missing_mailbox_are_told_apart() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/users/offen@example.org/mailFolders/inbox"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": "inbox" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/users/gedrosselt@example.org/mailFolders/inbox"))
+        .respond_with(ResponseTemplate::new(429))
+        .mount(&server)
+        .await;
+    // Alles andere, auch der Posteingang von `zu@…`, ist „nicht gefunden“.
+    let body = async |address: &str| {
+        let graph = client(&server, &["t"]).for_mailbox(address);
+        graph.message_body("weg").await
+    };
+    assert!(matches!(body("offen@example.org").await, Ok(None)));
+    let closed = body("zu@example.org").await;
+    assert!(matches!(closed, Err(ProviderError::NoAccess)));
+    let unsure = body("gedrosselt@example.org").await;
+    assert!(matches!(unsure, Err(ProviderError::Throttled { .. })));
+}

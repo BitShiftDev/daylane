@@ -2,6 +2,10 @@
 //! Sperren und einen eigenen Abruf im Hintergrund, damit keins auf ein anderes
 //! wartet und Abmelden nur das jeweilige Konto trifft.
 //!
+//! Geteilte Postfächer (`commands/mailboxes.rs`) stehen in derselben Liste:
+//! Auch sie haben eigene Sperren und einen eigenen Abruf, nur die Sitzung ist
+//! die des Kontos, über das sie laufen.
+//!
 //! Ein „aktives“ Konto kennt der Kern nicht: Jedes Kommando zu einem Postfach
 //! nennt seins (`AppState::account`). Sonst landete eine Aktion, die noch
 //! unterwegs ist, beim Umschalten im falschen Konto.
@@ -15,23 +19,29 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{Mutex, Notify};
 
 use super::interrupt::SignOutSignal;
+use super::mailboxes::SharedMailbox;
 use super::rule_jobs::JobSlot;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
-use crate::auth::{self, KeyringStore, Registration, Session};
+use crate::auth::{Extra, KeyringStore, Registration, Session, SessionTokens};
 use crate::db::{self, Db, StoredAccount};
 use crate::graph::http::GraphClient;
 use crate::model::Account;
 
 pub(super) type KeyringSession = Session<KeyringStore>;
+/// Wechselt, wenn sich dasselbe Konto neu anmeldet, und gilt dann auch für
+/// seine geteilten Postfächer.
+type SharedSession = Arc<StdRwLock<Arc<KeyringSession>>>;
 
-/// Ein angemeldetes Konto. Nach dem Abmelden beginnt nichts Neues mehr damit;
+/// Ein angemeldetes Konto oder ein geteiltes Postfach. Nach dem Abmelden beginnt nichts Neues mehr damit;
 /// eine neue Anmeldung legt einen neuen Zustand an.
 pub struct AccountState {
     pub(super) db: Db,
     id: String,
-    /// Wechselt, wenn sich dasselbe Konto neu anmeldet. Die Sperren bleiben
-    /// dabei, sonst ginge eine Mail doppelt hinaus.
-    session: StdRwLock<Arc<KeyringSession>>,
+    /// Die Sperren bleiben bei einer neuen Anmeldung, sonst ginge eine Mail
+    /// doppelt hinaus.
+    session: SharedSession,
+    /// `None` beim Konto selbst.
+    pub(super) mailbox: Option<SharedMailbox>,
     /// Bricht beim Abmelden laufende Abgleiche ab.
     pub(super) sign_out_signal: SignOutSignal,
     /// Verhindert, dass zwei Abgleiche gleichzeitig laufen.
@@ -60,10 +70,21 @@ pub struct AccountState {
 
 impl AccountState {
     pub(super) fn new(db: Db, session: Arc<KeyringSession>) -> Self {
+        let id = session.account_id().to_owned();
+        Self::build(db, id, Arc::new(StdRwLock::new(session)), None)
+    }
+
+    /// Ein geteiltes Postfach, das über die Anmeldung von `owner` läuft.
+    pub(super) fn for_mailbox(id: String, owner: &AccountState, mailbox: SharedMailbox) -> Self {
+        Self::build(owner.db.clone(), id, owner.session.clone(), Some(mailbox))
+    }
+
+    fn build(db: Db, id: String, session: SharedSession, mailbox: Option<SharedMailbox>) -> Self {
         Self {
             db,
-            id: session.account_id().to_owned(),
-            session: StdRwLock::new(session),
+            id,
+            session,
+            mailbox,
             sign_out_signal: SignOutSignal::new(),
             sync_lock: Mutex::new(()),
             prefetch_lock: Mutex::new(()),
@@ -79,7 +100,8 @@ impl AccountState {
         }
     }
 
-    /// Unveränderliche Benutzer-ID beim Anbieter, Schlüssel aller Daten.
+    /// Schlüssel aller Daten: die unveränderliche Benutzer-ID beim Anbieter,
+    /// bei einem geteilten Postfach eine eigene.
     pub(super) fn id(&self) -> &str {
         &self.id
     }
@@ -100,29 +122,58 @@ impl AccountState {
         self.current_session().config().registration()
     }
 
-    /// Zugang zum Anbieter mit den Tokens dieses Kontos.
-    pub(super) fn graph(&self) -> CommandResult<GraphClient<Arc<KeyringSession>>> {
-        let session = self.session()?;
-        Ok(GraphClient::new(
-            session.http().clone(),
-            session.config().graph_base.clone(),
-            session,
-        ))
+    /// ID des Kontos, dem Kalender und Kontakte gehören: bei einem geteilten
+    /// Postfach das, über das es läuft.
+    pub(super) fn person_id(&self) -> &str {
+        self.mailbox.as_ref().map_or(&self.id, |m| &m.owner_id)
+    }
+
+    /// Zugang zum Postfach beim Anbieter.
+    pub(super) fn graph(&self) -> CommandResult<KeyringGraph> {
+        match &self.mailbox {
+            Some(mailbox) => self.shared_graph(&mailbox.address),
+            None => self.client(None),
+        }
+    }
+
+    /// Zugang zum geteilten Postfach `address` mit der Anmeldung dieses
+    /// Kontos; ohne Zustimmung scheitert jeder Aufruf.
+    pub(super) fn shared_graph(&self, address: &str) -> CommandResult<KeyringGraph> {
+        let client = self.client(Some(Extra::SharedMailboxes))?;
+        Ok(client.for_mailbox(address))
     }
 
     /// Wie `graph`, aber mit Tokens, die auch für die Einstellungen des
     /// Postfachs gelten; ohne Zustimmung scheitert jeder Aufruf.
-    pub(super) fn mailbox_settings(
-        &self,
-    ) -> CommandResult<GraphClient<auth::MailboxSettingsTokens<KeyringStore>>> {
+    pub(super) fn mailbox_settings(&self) -> CommandResult<KeyringGraph> {
+        self.client(Some(Extra::MailboxSettings))
+    }
+
+    fn client(&self, extra: Option<Extra>) -> CommandResult<KeyringGraph> {
         let session = self.session()?;
         Ok(GraphClient::new(
             session.http().clone(),
             session.config().graph_base.clone(),
-            auth::MailboxSettingsTokens(session),
+            SessionTokens { session, extra },
         ))
     }
+
+    /// Beendet, was noch läuft, und wartet, bis nichts mehr schreibt.
+    async fn retire(&self) {
+        self.sign_out_signal.raise();
+        self.drop_rule_job();
+        for lock in [
+            &self.sync_lock,
+            &self.calendar_lock,
+            &self.pending_lock,
+            &self.contacts_lock,
+        ] {
+            drop(lock.lock().await);
+        }
+    }
 }
+
+pub(super) type KeyringGraph = GraphClient<SessionTokens<KeyringStore>>;
 
 pub(super) fn signed_out() -> CommandError {
     CommandError::new(ErrorKind::SignedOut, "Nicht angemeldet")
@@ -133,7 +184,7 @@ pub(super) fn signed_out() -> CommandError {
 pub(super) struct Accounts {
     list: StdRwLock<Vec<Arc<AccountState>>>,
     /// An- und Abmelden nacheinander; dazwischen liegen Schlüsselbund und Datenbank.
-    changing: Mutex<()>,
+    pub(super) changing: Mutex<()>,
 }
 
 impl Accounts {
@@ -141,7 +192,7 @@ impl Accounts {
         self.list.read().expect("Sperre nicht vergiftet").clone()
     }
 
-    fn get(&self, id: &str) -> Option<Arc<AccountState>> {
+    pub(super) fn get(&self, id: &str) -> Option<Arc<AccountState>> {
         let list = self.list.read().expect("Sperre nicht vergiftet");
         list.iter().find(|a| a.id == id).cloned()
     }
@@ -152,7 +203,12 @@ impl Accounts {
         Some(list.remove(at))
     }
 
-    fn push(&self, account: Arc<AccountState>) {
+    fn sort_like(&self, order: &[String]) {
+        let mut list = self.list.write().expect("Sperre nicht vergiftet");
+        list.sort_by_key(|a| order.iter().position(|id| *id == a.id));
+    }
+
+    pub(super) fn push(&self, account: Arc<AccountState>) {
         self.list
             .write()
             .expect("Sperre nicht vergiftet")
@@ -166,10 +222,28 @@ impl AppState {
         self.accounts.get(id).ok_or_else(signed_out)
     }
 
+    /// Wie `account`, aber nur das Konto eines Menschen: Kalender, Kontakte und
+    /// Abwesenheitsnotiz gibt es bei geteilten Postfächern nicht.
+    pub(super) fn person(&self, id: &str) -> CommandResult<Arc<AccountState>> {
+        let account = self.account(id)?;
+        if account.mailbox.is_some() {
+            return Err(CommandError::new(
+                ErrorKind::Invalid,
+                "Das gibt es bei geteilten Postfächern nicht.",
+            ));
+        }
+        Ok(account)
+    }
+
     /// Stellt die Konten aus der Datenbank wieder her, ohne Netzwerkzugriff;
     /// das Token holt erst der erste Abgleich.
     pub(super) async fn restore_accounts(&self) -> sqlx::Result<()> {
-        for stored in db::list_accounts(&self.db).await? {
+        let stored = db::list_accounts(&self.db).await?;
+        let order: Vec<String> = stored.iter().map(|s| s.account.id.clone()).collect();
+        // Geteilte Postfächer brauchen die Sitzung ihres Kontos.
+        let (mailboxes, own): (Vec<_>, Vec<_>) =
+            stored.into_iter().partition(|s| s.mailbox.is_some());
+        for stored in own {
             if let Some(account) = self.restore(&stored) {
                 if stored.registration.is_none() {
                     let registration = account.registration();
@@ -178,6 +252,19 @@ impl AppState {
                 self.accounts.push(account);
             }
         }
+        for StoredAccount {
+            account, mailbox, ..
+        } in mailboxes
+        {
+            if let Some(mailbox) = mailbox
+                && let Some(owner) = self.accounts.get(&mailbox.owner_id)
+            {
+                let shared = SharedMailbox::new(mailbox.owner_id, account.email, mailbox.options);
+                let restored = AccountState::for_mailbox(account.id, &owner, shared);
+                self.accounts.push(Arc::new(restored));
+            }
+        }
+        self.accounts.sort_like(&order);
         Ok(())
     }
 
@@ -237,11 +324,14 @@ impl AppState {
         Some(account.email)
     }
 
-    /// Meldet ein Konto ab; die anderen merken davon nichts.
+    /// Meldet ein Konto ab, mit seinen geteilten Postfächern, oder entfernt ein
+    /// geteiltes Postfach; die anderen merken davon nichts.
     pub(super) async fn dismiss(&self, id: &str) -> CommandResult<()> {
         // Laufendes gleich abbrechen, auch wenn gerade noch eine Anmeldung an der Reihe ist.
-        if let Some(account) = self.accounts.get(id) {
-            account.sign_out_signal.raise();
+        for account in self.accounts.all() {
+            if account.id == id || account.person_id() == id {
+                account.sign_out_signal.raise();
+            }
         }
         let _changing = self.accounts.changing.lock().await;
         let accounts = db::list_accounts(&self.db).await?;
@@ -252,18 +342,24 @@ impl AppState {
     }
 
     /// Entfernt das Token aus dem Schlüsselbund und alle Daten des Kontos aus
-    /// der Datenbank. Nur mit der Sperre `changing` aufrufen.
+    /// der Datenbank. Ein geteiltes Postfach hat kein eigenes Token. Nur mit
+    /// der Sperre `changing` aufrufen.
     async fn remove(&self, stored: &StoredAccount) -> CommandResult<()> {
         let id = &stored.account.id;
+        for account in self.accounts.all() {
+            if account.mailbox.is_some() && (account.id == *id || account.person_id() == id) {
+                self.accounts.take(&account.id);
+                account.retire().await;
+            }
+        }
+        if stored.mailbox.is_some() {
+            db::remove_account(&self.db, id).await?;
+            return Ok(());
+        }
         // Nicht in der Liste steht es, wenn ein früheres Abmelden auf halbem Weg scheiterte.
         let account = self.accounts.take(id).or_else(|| self.restore(stored));
         if let Some(account) = account {
-            account.sign_out_signal.raise();
-            account.drop_rule_job();
-            let _sync = account.sync_lock.lock().await;
-            let _calendar = account.calendar_lock.lock().await;
-            let _pending = account.pending_lock.lock().await;
-            let _contacts = account.contacts_lock.lock().await;
+            account.retire().await;
             account.current_session().forget().await?;
         }
         db::remove_account(&self.db, id).await?;

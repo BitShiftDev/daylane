@@ -1,5 +1,6 @@
 import { Signal, computed, effect, inject, untracked } from "@angular/core";
 
+import type { ShownAccount } from "./own-account";
 import { SessionStore } from "./session-store";
 
 interface SyncedStore {
@@ -13,8 +14,10 @@ interface SyncedStore {
  * abgeglichen ist, und wieder, wenn ein anderes an seine Stelle tritt. Sonst
  * genügt der Abruf im Hintergrund. Aufruf im Konstruktor.
  */
-export function syncOnOpen(store: SyncedStore): void {
-  const session = inject(SessionStore);
+export function syncOnOpen(
+  store: SyncedStore,
+  session: ShownAccount = inject(SessionStore),
+): void {
   const accountId = computed(() => session.account()?.id);
   effect(() => {
     if (accountId()) {

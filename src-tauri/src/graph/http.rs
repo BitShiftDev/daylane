@@ -71,28 +71,73 @@ pub struct GraphClient<T> {
     /// Basisadresse mit abschließendem `/`, z. B. `https://graph.microsoft.com/v1.0/`.
     base: Url,
     tokens: T,
+    /// Adresse des geteilten Postfachs; `None` für das eigene (`/me`).
+    mailbox: Option<String>,
 }
 
 impl<T: AccessTokens> GraphClient<T> {
     pub fn new(http: reqwest::Client, base: Url, tokens: T) -> Self {
-        Self { http, base, tokens }
+        Self {
+            http,
+            base,
+            tokens,
+            mailbox: None,
+        }
+    }
+
+    /// Zugang zum geteilten Postfach `address` statt zum eigenen. Dafür müssen
+    /// die Tokens für `auth::Extra::SharedMailboxes` gelten.
+    pub fn for_mailbox(self, address: &str) -> Self {
+        Self {
+            mailbox: Some(address.to_owned()),
+            ..self
+        }
+    }
+
+    /// Ob sich das Postfach lesen lässt; sonst `NoAccess`.
+    pub async fn check_access(&self) -> Result<(), ProviderError> {
+        self.get(self.access_url()).await.map(|_| ())
+    }
+
+    /// Den Posteingang hat jedes Postfach; fehlt er, fehlt der Zugriff.
+    fn access_url(&self) -> Url {
+        let mut url = self.url(&["mailFolders", "inbox"]);
+        url.query_pairs_mut().append_pair("$select", "id");
+        url
+    }
+
+    /// Adresse im Postfach, um das es geht.
+    fn url(&self, segments: &[&str]) -> Url {
+        let mut url = match &self.mailbox {
+            Some(address) => api_url(&self.base, &["users", address]),
+            None => api_url(&self.base, &["me"]),
+        };
+        url.path_segments_mut()
+            .expect("Graph-Basis ist eine http(s)-Adresse")
+            .extend(segments);
+        url
     }
 
     /// Die Abwesenheitsnotiz des Postfachs. Dafür müssen die Tokens auch für
-    /// `MailboxSettings.ReadWrite` gelten (`auth::MailboxSettingsTokens`).
+    /// `MailboxSettings.ReadWrite` gelten (`auth::Extra::MailboxSettings`).
     pub async fn auto_reply(&self) -> Result<AutoReply, ProviderError> {
-        let url = api_url(
-            &self.base,
-            &["me", "mailboxSettings", "automaticRepliesSetting"],
-        );
+        let url = self.url(&["mailboxSettings", "automaticRepliesSetting"]);
         json::parse_auto_reply(&self.get(url).await?)
     }
 
     /// Stellt die Abwesenheitsnotiz ein und gibt zurück, was danach gilt.
     pub async fn set_auto_reply(&self, reply: &AutoReply) -> Result<AutoReply, ProviderError> {
-        let url = api_url(&self.base, &["me", "mailboxSettings"]);
+        let url = self.url(&["mailboxSettings"]);
         let payload = json::auto_reply_payload(reply);
         json::parse_mailbox_auto_reply(&self.request(Method::PATCH, url, Some(&payload)).await?)
+    }
+
+    /// Kontakte eines Ordners; ohne Ordner die des Standardordners (`/me/contacts`).
+    fn contacts_url(&self, folder_id: Option<&str>) -> Url {
+        match folder_id {
+            Some(folder) => self.url(&["contactFolders", folder, "contacts"]),
+            None => self.url(&["contacts"]),
+        }
     }
 
     async fn get(&self, url: Url) -> Result<String, ProviderError> {
@@ -198,7 +243,37 @@ impl<T: AccessTokens> GraphClient<T> {
                 retried = true;
                 continue;
             }
+            if matches!(status, 403 | 404) && self.lost_access(&token, &url).await? {
+                return Err(ProviderError::NoAccess);
+            }
             return Ok(response);
+        }
+    }
+
+    /// Ob ein 403 oder 404 auf `url` das ganze Postfach meint. Ohne Zugriff
+    /// auf ein geteiltes Postfach meldet Graph beides auch für Mails und
+    /// Ordner, die es noch gibt; sie dürfen dann nicht als gelöscht gelten.
+    async fn lost_access(&self, token: &str, url: &Url) -> Result<bool, ProviderError> {
+        if self.mailbox.is_none() {
+            return Ok(false);
+        }
+        let inbox = self.access_url();
+        if *url == inbox {
+            return Ok(true);
+        }
+        let response = self
+            .http
+            .get(inbox)
+            .bearer_auth(token)
+            .header("Prefer", PREFER_IMMUTABLE_ID)
+            .send()
+            .await
+            .map_err(network)?;
+        match response.status().as_u16() {
+            403 | 404 => Ok(true),
+            200..300 => Ok(false),
+            // Ungewiss, etwa gedrosselt: später noch einmal, statt falsch zu raten.
+            _ => Err(error_from(response).await),
         }
     }
 }
@@ -220,7 +295,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         let url = match cursor {
             Some(link) => parse_link(link)?,
             None => {
-                let mut url = api_url(&self.base, &["me", "mailFolders", "delta"]);
+                let mut url = self.url(&["mailFolders", "delta"]);
                 url.query_pairs_mut().append_pair("$select", FOLDER_FIELDS);
                 url
             }
@@ -236,10 +311,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         let url = match cursor {
             Some(link) => parse_link(link)?,
             None => {
-                let mut url = api_url(
-                    &self.base,
-                    &["me", "mailFolders", folder_id, "messages", "delta"],
-                );
+                let mut url = self.url(&["mailFolders", folder_id, "messages", "delta"]);
                 url.query_pairs_mut().append_pair("$select", MESSAGE_FIELDS);
                 url
             }
@@ -252,7 +324,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         struct Folder {
             id: String,
         }
-        let mut url = api_url(&self.base, &["me", "mailFolders", name]);
+        let mut url = self.url(&["mailFolders", name]);
         url.query_pairs_mut().append_pair("$select", "id");
         let body = match self.get(url).await {
             Ok(body) => body,
@@ -267,7 +339,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
     /// Der Text kommt im Originalformat (HTML oder reiner Text), damit nichts
     /// verloren geht; bereinigt wird erst bei der Anzeige.
     async fn message_body(&self, message_id: &str) -> Result<Option<MessageBody>, ProviderError> {
-        let mut url = api_url(&self.base, &["me", "messages", message_id]);
+        let mut url = self.url(&["messages", message_id]);
         url.query_pairs_mut().append_pair("$select", "body");
         match self.get(url).await {
             Ok(body) => json::parse_message_body(&body).map(Some),
@@ -284,7 +356,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
     ) -> Result<String, ProviderError> {
         let (url, payload) = match (kind, source_id) {
             (ComposeKind::New, _) => (
-                api_url(&self.base, &["me", "messages"]),
+                self.url(&["messages"]),
                 json!({ "singleValueExtendedProperties": [marker_property(marker)] }),
             ),
             (kind, Some(source)) => {
@@ -295,10 +367,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
                 };
                 // Die Markierung folgt mit `update_draft`; hier bleibt der
                 // Entwurf so, wie ihn der Anbieter samt Zitat anlegt.
-                (
-                    api_url(&self.base, &["me", "messages", source, action]),
-                    json!({}),
-                )
+                (self.url(&["messages", source, action]), json!({}))
             }
             (_, None) => {
                 return Err(ProviderError::InvalidResponse(
@@ -317,7 +386,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
     }
 
     async fn find_by_marker(&self, marker: &str) -> Result<Vec<RemoteDraft>, ProviderError> {
-        let mut url = api_url(&self.base, &["me", "messages"]);
+        let mut url = self.url(&["messages"]);
         url.query_pairs_mut()
             .append_pair("$filter", &marker_filter(marker))
             .append_pair("$select", "id,isDraft");
@@ -330,8 +399,11 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         content: &DraftContent,
         marker: &str,
     ) -> Result<bool, ProviderError> {
-        let url = api_url(&self.base, &["me", "messages", draft_id]);
-        let payload = json::draft_payload(content, &marker_property(marker));
+        let url = self.url(&["messages", draft_id]);
+        let mut payload = json::draft_payload(content, &marker_property(marker));
+        if let Some(address) = &self.mailbox {
+            payload["from"] = json!({ "emailAddress": { "address": address } });
+        }
         match self.request(Method::PATCH, url, Some(&payload)).await {
             Ok(_) => Ok(true),
             Err(ProviderError::Http { status: 404, .. }) => Ok(false),
@@ -340,7 +412,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
     }
 
     async fn send_draft(&self, draft_id: &str) -> Result<bool, ProviderError> {
-        let url = api_url(&self.base, &["me", "messages", draft_id, "send"]);
+        let url = self.url(&["messages", draft_id, "send"]);
         match self.request(Method::POST, url, None).await {
             Ok(_) => Ok(true),
             Err(ProviderError::Http { status: 404, .. }) => Ok(false),
@@ -349,7 +421,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
     }
 
     async fn delete_message(&self, message_id: &str) -> Result<(), ProviderError> {
-        let url = api_url(&self.base, &["me", "messages", message_id]);
+        let url = self.url(&["messages", message_id]);
         match self.request(Method::DELETE, url, None).await {
             Ok(_) | Err(ProviderError::Http { status: 404, .. }) => Ok(()),
             Err(e) => Err(e),
@@ -357,7 +429,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
     }
 
     async fn get_message(&self, message_id: &str) -> Result<Option<Message>, ProviderError> {
-        let mut url = api_url(&self.base, &["me", "messages", message_id]);
+        let mut url = self.url(&["messages", message_id]);
         url.query_pairs_mut().append_pair("$select", SEARCH_FIELDS);
         unless_missing(self.get(url).await)?
             .map(|body| json::parse_message(&body))
@@ -369,7 +441,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         message_id: &str,
         flags: &MessageFlags,
     ) -> Result<Option<Message>, ProviderError> {
-        let url = api_url(&self.base, &["me", "messages", message_id]);
+        let url = self.url(&["messages", message_id]);
         let payload = json::message_flags_payload(flags);
         unless_missing(self.request(Method::PATCH, url, Some(&payload)).await)?
             .map(|body| json::parse_message(&body))
@@ -382,7 +454,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         message_id: &str,
         destination_id: &str,
     ) -> Result<Option<Message>, ProviderError> {
-        let url = api_url(&self.base, &["me", "messages", message_id, "move"]);
+        let url = self.url(&["messages", message_id, "move"]);
         let payload = json!({ "destinationId": destination_id });
         unless_missing(self.request(Method::POST, url, Some(&payload)).await)?
             .map(|body| json::parse_message(&body))
@@ -395,8 +467,8 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         name: &str,
     ) -> Result<Option<MailFolder>, ProviderError> {
         let url = match parent_id {
-            Some(id) => api_url(&self.base, &["me", "mailFolders", id, "childFolders"]),
-            None => api_url(&self.base, &["me", "mailFolders"]),
+            Some(id) => self.url(&["mailFolders", id, "childFolders"]),
+            None => self.url(&["mailFolders"]),
         };
         let payload = json!({ "displayName": name });
         unless_missing(self.request(Method::POST, url, Some(&payload)).await)?
@@ -409,7 +481,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         folder_id: &str,
         name: &str,
     ) -> Result<Option<MailFolder>, ProviderError> {
-        let url = api_url(&self.base, &["me", "mailFolders", folder_id]);
+        let url = self.url(&["mailFolders", folder_id]);
         let payload = json!({ "displayName": name });
         unless_missing(self.request(Method::PATCH, url, Some(&payload)).await)?
             .map(|body| json::parse_mail_folder(&body))
@@ -421,7 +493,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         folder_id: &str,
         destination_id: &str,
     ) -> Result<Option<MailFolder>, ProviderError> {
-        let url = api_url(&self.base, &["me", "mailFolders", folder_id, "move"]);
+        let url = self.url(&["mailFolders", folder_id, "move"]);
         let payload = json!({ "destinationId": destination_id });
         unless_missing(self.request(Method::POST, url, Some(&payload)).await)?
             .map(|body| json::parse_mail_folder(&body))
@@ -429,7 +501,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
     }
 
     async fn delete_mail_folder(&self, folder_id: &str) -> Result<(), ProviderError> {
-        let url = api_url(&self.base, &["me", "mailFolders", folder_id]);
+        let url = self.url(&["mailFolders", folder_id]);
         unless_missing(self.request(Method::DELETE, url, None).await).map(|_| ())
     }
 
@@ -437,7 +509,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         &self,
         message_id: &str,
     ) -> Result<Option<RemoteDraftContent>, ProviderError> {
-        let mut url = api_url(&self.base, &["me", "messages", message_id]);
+        let mut url = self.url(&["messages", message_id]);
         url.query_pairs_mut().append_pair(
             "$select",
             "subject,toRecipients,ccRecipients,bccRecipients,body,isDraft",
@@ -451,7 +523,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         &self,
         message_id: &str,
     ) -> Result<Option<Vec<RemoteAttachment>>, ProviderError> {
-        let mut url = api_url(&self.base, &["me", "messages", message_id, "attachments"]);
+        let mut url = self.url(&["messages", message_id, "attachments"]);
         url.query_pairs_mut()
             .append_pair("$select", ATTACHMENT_FIELDS);
         let mut attachments = Vec::new();
@@ -473,17 +545,13 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         message_id: &str,
         attachment_id: &str,
     ) -> Result<Option<Vec<u8>>, ProviderError> {
-        let url = api_url(
-            &self.base,
-            &[
-                "me",
-                "messages",
-                message_id,
-                "attachments",
-                attachment_id,
-                "$value",
-            ],
-        );
+        let url = self.url(&[
+            "messages",
+            message_id,
+            "attachments",
+            attachment_id,
+            "$value",
+        ]);
         unless_missing(self.request_bytes(url).await)
     }
 
@@ -493,7 +561,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         file: FileInfo<'_>,
         content: &[u8],
     ) -> Result<Option<String>, ProviderError> {
-        let url = api_url(&self.base, &["me", "messages", draft_id, "attachments"]);
+        let url = self.url(&["messages", draft_id, "attachments"]);
         let payload = json::small_attachment_payload(file, content);
         let Some(body): Option<String> =
             unless_missing(self.request(Method::POST, url, Some(&payload)).await)?
@@ -515,16 +583,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         file: FileInfo<'_>,
         size: u64,
     ) -> Result<Option<String>, ProviderError> {
-        let url = api_url(
-            &self.base,
-            &[
-                "me",
-                "messages",
-                draft_id,
-                "attachments",
-                "createUploadSession",
-            ],
-        );
+        let url = self.url(&["messages", draft_id, "attachments", "createUploadSession"]);
         let payload = json::upload_session_payload(file, size);
         unless_missing(self.request(Method::POST, url, Some(&payload)).await)?
             .map(|body: String| json::parse_upload_url(&body))
@@ -583,10 +642,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         draft_id: &str,
         attachment_id: &str,
     ) -> Result<(), ProviderError> {
-        let url = api_url(
-            &self.base,
-            &["me", "messages", draft_id, "attachments", attachment_id],
-        );
+        let url = self.url(&["messages", draft_id, "attachments", attachment_id]);
         match self.request(Method::DELETE, url, None).await {
             Ok(_) | Err(ProviderError::Http { status: 404, .. }) => Ok(()),
             Err(e) => Err(e),
@@ -594,7 +650,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
     }
 
     async fn search_messages(&self, query: &str) -> Result<Vec<Message>, ProviderError> {
-        let mut url = api_url(&self.base, &["me", "messages"]);
+        let mut url = self.url(&["messages"]);
         url.query_pairs_mut()
             .append_pair("$search", &search_term(query))
             .append_pair("$select", SEARCH_FIELDS)
@@ -603,7 +659,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
     }
 
     async fn calendars(&self) -> Result<Vec<Calendar>, ProviderError> {
-        let mut url = api_url(&self.base, &["me", "calendars"]);
+        let mut url = self.url(&["calendars"]);
         url.query_pairs_mut()
             .append_pair("$select", CALENDAR_FIELDS);
         let mut calendars = Vec::new();
@@ -620,7 +676,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         }
         // Manche Konten kennzeichnen den Standardkalender nicht; dann fragen.
         if !calendars.iter().any(|c| c.is_default) {
-            let mut url = api_url(&self.base, &["me", "calendar"]);
+            let mut url = self.url(&["calendar"]);
             url.query_pairs_mut().append_pair("$select", "id");
             let id = json::parse_calendar_id(&self.get(url).await?)?;
             for calendar in &mut calendars {
@@ -639,7 +695,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         let url = match cursor {
             Some(link) => parse_link(link)?,
             None => {
-                let mut url = api_url(&self.base, &["me", "calendarView", "delta"]);
+                let mut url = self.url(&["calendarView", "delta"]);
                 url.query_pairs_mut()
                     .append_pair("startDateTime", &window.start)
                     .append_pair("endDateTime", &window.end);
@@ -658,10 +714,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         let url = match cursor {
             Some(link) => parse_link(link)?,
             None => {
-                let mut url = api_url(
-                    &self.base,
-                    &["me", "calendars", calendar_id, "calendarView"],
-                );
+                let mut url = self.url(&["calendars", calendar_id, "calendarView"]);
                 url.query_pairs_mut()
                     .append_pair("startDateTime", &window.start)
                     .append_pair("endDateTime", &window.end)
@@ -679,7 +732,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         recurrence: Option<&Recurrence>,
         transaction_id: &str,
     ) -> Result<Event, ProviderError> {
-        let url = api_url(&self.base, &["me", "calendars", calendar_id, "events"]);
+        let url = self.url(&["calendars", calendar_id, "events"]);
         let payload = json::event_payload(fields, recurrence, Some(transaction_id));
         let response = self
             .send_with(Method::POST, url, Some(&payload), &[PREFER_UTC])
@@ -693,7 +746,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         calendar_id: &str,
         fields: &EventFields,
     ) -> Result<Option<Event>, ProviderError> {
-        let url = api_url(&self.base, &["me", "events", event_id]);
+        let url = self.url(&["events", event_id]);
         let payload = json::event_payload(fields, None, None);
         let response = self
             .send_with(Method::PATCH, url, Some(&payload), &[PREFER_UTC])
@@ -704,7 +757,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
     }
 
     async fn delete_event(&self, event_id: &str) -> Result<(), ProviderError> {
-        let url = api_url(&self.base, &["me", "events", event_id]);
+        let url = self.url(&["events", event_id]);
         match self.request(Method::DELETE, url, None).await {
             Ok(_) | Err(ProviderError::Http { status: 404, .. }) => Ok(()),
             Err(e) => Err(e),
@@ -718,7 +771,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         comment: Option<&str>,
         send_response: bool,
     ) -> Result<bool, ProviderError> {
-        let url = api_url(&self.base, &["me", "events", event_id, response.action()]);
+        let url = self.url(&["events", event_id, response.action()]);
         let payload = json!({
             "comment": comment.unwrap_or_default(),
             "sendResponse": send_response,
@@ -740,7 +793,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
                 "Ungültige Zeitzone: {time_zone}"
             )));
         }
-        let mut url = api_url(&self.base, &["me", "events", event_id]);
+        let mut url = self.url(&["events", event_id]);
         url.query_pairs_mut().append_pair("$select", "start,end");
         let prefer = format!(r#"outlook.timezone="{time_zone}""#);
         let response = self
@@ -752,7 +805,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
     }
 
     async fn event_body(&self, event_id: &str) -> Result<Option<EventBody>, ProviderError> {
-        let mut url = api_url(&self.base, &["me", "events", event_id]);
+        let mut url = self.url(&["events", event_id]);
         url.query_pairs_mut()
             .append_pair("$select", "isOnlineMeeting,body");
         let response = self.send_with(Method::GET, url, None, &[]).await?;
@@ -766,7 +819,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
     /// Kontakt darin (`/me/contacts` liest den Standardordner), sonst aus dem
     /// übergeordneten Ordner der genannten.
     async fn contact_folders(&self) -> Result<Vec<ContactFolder>, ProviderError> {
-        let mut url = api_url(&self.base, &["me", "contactFolders"]);
+        let mut url = self.url(&["contactFolders"]);
         url.query_pairs_mut()
             .append_pair("$select", CONTACT_FOLDER_FIELDS);
         let mut folders = Vec::new();
@@ -782,7 +835,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
             }
         }
 
-        let mut url = api_url(&self.base, &["me", "contacts"]);
+        let mut url = self.url(&["contacts"]);
         url.query_pairs_mut()
             .append_pair("$top", "1")
             .append_pair("$select", "parentFolderId");
@@ -819,10 +872,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         let url = match cursor {
             Some(link) => parse_link(link)?,
             None => {
-                let mut url = api_url(
-                    &self.base,
-                    &["me", "contactFolders", folder_id, "contacts", "delta"],
-                );
+                let mut url = self.url(&["contactFolders", folder_id, "contacts", "delta"]);
                 url.query_pairs_mut().append_pair("$select", CONTACT_FIELDS);
                 url
             }
@@ -836,7 +886,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         fields: &ContactFields,
         marker: &str,
     ) -> Result<Contact, ProviderError> {
-        let url = contacts_url(&self.base, folder_id);
+        let url = self.contacts_url(folder_id);
         let mut payload = json::contact_payload(fields);
         payload["singleValueExtendedProperties"] = json!([marker_property(marker)]);
         let body = self.request(Method::POST, url, Some(&payload)).await?;
@@ -848,7 +898,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         folder_id: Option<&str>,
         marker: &str,
     ) -> Result<Option<Contact>, ProviderError> {
-        let mut url = contacts_url(&self.base, folder_id);
+        let mut url = self.contacts_url(folder_id);
         url.query_pairs_mut()
             .append_pair("$filter", &marker_filter(marker))
             .append_pair("$select", CONTACT_FIELDS);
@@ -864,7 +914,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         contact_id: &str,
         fields: &ContactFields,
     ) -> Result<Option<Contact>, ProviderError> {
-        let url = api_url(&self.base, &["me", "contacts", contact_id]);
+        let url = self.url(&["contacts", contact_id]);
         let payload = json::contact_payload(fields);
         unless_missing(self.request(Method::PATCH, url, Some(&payload)).await)?
             .map(|body| json::parse_contact(&body, ""))
@@ -872,7 +922,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
     }
 
     async fn delete_contact(&self, contact_id: &str) -> Result<(), ProviderError> {
-        let url = api_url(&self.base, &["me", "contacts", contact_id]);
+        let url = self.url(&["contacts", contact_id]);
         match self.request(Method::DELETE, url, None).await {
             Ok(_) | Err(ProviderError::Http { status: 404, .. }) => Ok(()),
             Err(e) => Err(e),
@@ -880,7 +930,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
     }
 
     async fn get_contact(&self, contact_id: &str) -> Result<Option<Contact>, ProviderError> {
-        let mut url = api_url(&self.base, &["me", "contacts", contact_id]);
+        let mut url = self.url(&["contacts", contact_id]);
         url.query_pairs_mut().append_pair("$select", CONTACT_FIELDS);
         unless_missing(self.get(url).await)?
             .map(|body| json::parse_contact(&body, ""))
@@ -888,7 +938,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
     }
 
     async fn search_people(&self, query: &str) -> Result<Vec<Recipient>, ProviderError> {
-        let mut url = api_url(&self.base, &["me", "people"]);
+        let mut url = self.url(&["people"]);
         url.query_pairs_mut()
             .append_pair("$search", &search_term(query))
             .append_pair("$select", "displayName,scoredEmailAddresses")
@@ -903,7 +953,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
     ) -> Result<Vec<Schedule>, ProviderError> {
         let mut schedules = Vec::new();
         for some in addresses.chunks(SCHEDULE_LIMIT) {
-            let url = api_url(&self.base, &["me", "calendar", "getSchedule"]);
+            let url = self.url(&["calendar", "getSchedule"]);
             let payload = json::schedule_payload(some, window);
             let response = self
                 .send_with(Method::POST, url, Some(&payload), &[PREFER_UTC])
@@ -951,14 +1001,6 @@ fn marker_filter(marker: &str) -> String {
         "singleValueExtendedProperties/Any(ep: ep/id eq '{MARKER_PROPERTY}' and ep/value eq '{}')",
         marker.replace('\'', "''")
     )
-}
-
-/// Kontakte eines Ordners; ohne Ordner die des Standardordners (`/me/contacts`).
-fn contacts_url(base: &Url, folder_id: Option<&str>) -> Url {
-    match folder_id {
-        Some(folder) => api_url(base, &["me", "contactFolders", folder, "contacts"]),
-        None => api_url(base, &["me", "contacts"]),
-    }
 }
 
 /// Profil des angemeldeten Kontos. Bei privaten Konten fehlt `mail` oft,

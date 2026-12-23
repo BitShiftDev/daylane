@@ -90,7 +90,8 @@ pub fn quit(app: AppHandle) {
 
 /// Meldet neue Mails im Posteingang: `ids` sind die Mails, die der Abgleich
 /// gerade neu angelegt hat (ohne Vollabgleich). Nur ungelesene zählen, und
-/// nur, wenn das Fenster keinen Fokus hat.
+/// nur, wenn das Fenster keinen Fokus hat. Ein geteiltes Postfach meldet erst
+/// etwas, wenn es jemand einschaltet.
 pub(super) async fn notify_new_mail(
     app: &AppHandle,
     account: &AccountState,
@@ -98,7 +99,11 @@ pub(super) async fn notify_new_mail(
     ids: &[String],
 ) {
     let state = app.state::<AppState>();
-    if ids.is_empty() || !state.settings().notifications.new_mail || window_has_focus(app) {
+    if ids.is_empty()
+        || !account.notifies()
+        || !state.settings().notifications.new_mail
+        || window_has_focus(app)
+    {
         return;
     }
     let Ok(mails) = db::unread_messages_in_folder(&state.db, account.id(), folder_id, ids).await

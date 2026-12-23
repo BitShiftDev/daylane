@@ -4,8 +4,8 @@ import { CommandError, toCommandError } from "../../shared/command-error";
 import { FormDraft } from "../../shared/form-draft";
 import { UnsavedQuestion } from "../../shared/unsaved-question";
 import { onAccountEvent, onAnyAccountEvent } from "../account/account-events";
+import { OwnAccount } from "../account/own-account";
 import { AccountErrors, PerAccount } from "../account/per-account";
-import { SessionStore } from "../account/session-store";
 import { resourceError } from "../mail/mail-store";
 import { CalendarView } from "../settings/settings-api";
 import { SettingsStore } from "../settings/settings-store";
@@ -70,7 +70,7 @@ export type EventEditor =
 @Service()
 export class CalendarStore {
   private readonly api = inject(CalendarApi);
-  private readonly session = inject(SessionStore);
+  private readonly session = inject(OwnAccount);
   private readonly settings = inject(SettingsStore);
   private readonly unsaved = inject(UnsavedQuestion);
 
@@ -219,20 +219,20 @@ export class CalendarStore {
       : 0,
   );
 
-  private readonly editors = new PerAccount<EventEditor | null>(null);
+  private readonly editors = new PerAccount<EventEditor | null>(null, this.session);
   /** Offenes Formular; solange es offen ist, ersetzt es die Details. */
   readonly editor = this.editors.shown;
   /** Ungespeicherte Eingaben im offenen Formular. */
   readonly formDraft = new FormDraft<EventEditor, EventFormModel>(this.editor);
 
-  private readonly actionErrors = new AccountErrors();
+  private readonly actionErrors = new AccountErrors(this.session);
   /** Fehler der letzten Aktion im Detailbereich (löschen, antworten). */
   readonly actionError = this.actionErrors.shown;
 
-  private readonly pending = new PerAccount(0);
+  private readonly pending = new PerAccount(0, this.session);
   readonly syncing = computed(() => this.pending.shown() > 0);
 
-  private readonly errors = new AccountErrors();
+  private readonly errors = new AccountErrors(this.session);
   readonly error = this.errors.shown;
 
   /** Ergebnis des letzten Abgleichs; ein Kontowechsel setzt es zurück. */
@@ -242,10 +242,8 @@ export class CalendarStore {
   });
 
   constructor() {
-    onAccountEvent<CalendarSyncSummary>(CALENDAR_SYNCED_EVENT, (summary) =>
-      this.onBackgroundSync(summary),
-    );
-    onAccountEvent(CALENDAR_CHANGES_EVENT, () => this.afterChange());
+    onAccountEvent<CalendarSyncSummary>(CALENDAR_SYNCED_EVENT, (summary) => this.onBackgroundSync(summary), this.session);
+    onAccountEvent(CALENDAR_CHANGES_EVENT, () => this.afterChange(), this.session);
     onAnyAccountEvent<CommandError>(CALENDAR_SYNC_FAILED_EVENT, (error, accountId) =>
       this.errors.noteSyncFailed(accountId, error),
     );

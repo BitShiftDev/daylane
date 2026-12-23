@@ -30,6 +30,8 @@ unter GPL-3.0-or-later.
   Suche beim Anbieter, Archivieren, Verschieben, Kennzeichnen
 - **Mehrere Konten:** Private und Konten beliebig vieler Organisationen
   nebeneinander, mit eigener Signatur, oben im Fenster umschaltbar
+- **Geteilte Postfächer:** Lesen, ablegen und im Namen des Postfachs senden, im
+  selben Umschalter
 - **Ordner und Druck:** Ordner anlegen, umbenennen und löschen; Mails drucken
   oder als PDF sichern
 - **Mail-Regeln:** Neue Mails verschieben, archivieren, kennzeichnen oder mit

@@ -149,41 +149,6 @@ select {
   outline-offset: 2px;
 }
 
-/* Schalter: wirkt sofort, deshalb kein Kästchen. */
-[role="switch"] {
-  position: relative;
-  width: 2.5rem;
-  height: 1.45rem;
-  margin: 0;
-  border: 1px solid var(--muted);
-  border-radius: 1rem;
-  appearance: none;
-  background: var(--surface);
-  cursor: pointer;
-}
-
-[role="switch"]::before {
-  position: absolute;
-  top: 50%;
-  left: 0.2rem;
-  width: 0.95rem;
-  height: 0.95rem;
-  border-radius: 50%;
-  background: var(--muted);
-  content: "";
-  translate: 0 -50%;
-}
-
-[role="switch"]:checked {
-  border-color: var(--accent);
-  background: var(--accent);
-}
-
-[role="switch"]:checked::before {
-  left: calc(100% - 1.15rem);
-  background: var(--accent-fg);
-}
-
 .hint {
   margin: 0;
   color: var(--muted);

@@ -69,17 +69,21 @@ private Konten einmal insgesamt):
 | `Calendars.ReadWrite` | Kalender lesen, Termine anlegen, ändern, löschen, beantworten, Zeiten der Teilnehmenden abfragen |
 | `Contacts.ReadWrite` | Kontakte lesen, anlegen, ändern, löschen |
 | `MailboxSettings.ReadWrite` (bei Bedarf) | Abwesenheitsnotiz lesen und einstellen; Daylane fragt sie erst an, wenn jemand die Notiz einrichtet |
+| `Mail.ReadWrite.Shared` (bei Bedarf) | Mails in geteilten Postfächern lesen und ablegen; Daylane fragt sie erst an, wenn jemand ein geteiltes Postfach hinzufügt |
+| `Mail.Send.Shared` (bei Bedarf) | Im Namen eines geteilten Postfachs senden; wird zusammen damit angefragt |
 | `offline_access` | Refresh-Token, damit die Anmeldung einen Neustart übersteht |
 | `People.Read` (optional) | Adressvorschläge aus `/me/people`, nur mit Schalter `people` |
 
-Verlangt eine Organisation für `MailboxSettings.ReadWrite` die Zustimmung
-eines Administrators (so die von Microsoft verwaltete Vorgabe für die
-Benutzerzustimmung), geht ohne sie nur die Abwesenheitsnotiz nicht. Anmeldung und
-Abgleich brauchen die Berechtigung nicht.
+Verlangt eine Organisation für die Berechtigungen „bei Bedarf“ die Zustimmung
+eines Administrators, geht ohne sie nur die Abwesenheitsnotiz nicht oder das
+geteilte Postfach. Anmeldung und Abgleich brauchen sie nicht. Eingetragen sein
+sollten sie trotzdem: Der Link für die IT gibt nur frei, was in der
+App-Registrierung steht.
 
-Daylane nutzt ausschließlich delegierte Berechtigungen: Es sieht immer nur
-die Postfächer der angemeldeten Konten, nie fremde Postfächer, und braucht
-keine Anwendungsberechtigungen. Von Eingeladenen erfährt es nur, wann sie belegt
+Daylane nutzt ausschließlich delegierte Berechtigungen: Es sieht nur die
+Postfächer der angemeldeten Konten und geteilte Postfächer, die jemand selbst
+hinzufügt und auf die sein Konto in Exchange Zugriff hat. Es braucht keine
+Anwendungsberechtigungen. Von Eingeladenen erfährt es nur, wann sie belegt
 sind, soweit sie das in Outlook freigeben. Bedingter Zugriff (Conditional Access), MFA
 und Sitzungsrichtlinien der Organisation gelten wie für jeden anderen Client,
 weil die Anmeldung im Browser bei Microsoft stattfindet.
@@ -120,6 +124,23 @@ Konto; andere daneben behalten ihre Registrierung.
 
 Quellen: [Administratorzustimmung](https://learn.microsoft.com/de-de/entra/identity/enterprise-apps/grant-admin-consent),
 [Fehlercodes](https://learn.microsoft.com/de-de/entra/identity-platform/reference-error-codes).
+
+### Geteilte Postfächer freigeben
+
+Welche geteilten Postfächer jemand in Daylane öffnen kann, entscheidet Exchange,
+nicht Daylane. Im [Exchange Admin Center](https://admin.exchange.microsoft.com)
+beim Postfach unter „Delegierung“ eintragen:
+
+1. **„Lesen und verwalten“ (Vollzugriff)**, damit Daylane die Mails lesen und
+   ablegen kann.
+2. **„Senden als“** oder **„Senden im Auftrag von“**, damit Mails im Namen des
+   Postfachs hinausgehen. Bei „Senden im Auftrag von“ sehen Empfänger auch, wer
+   gesendet hat.
+
+Danach fügt man das Postfach unter Einstellungen → Konten über seine Adresse
+hinzu. Neue Rechte wirken bei Microsoft oft erst nach einer Weile.
+
+Quelle: [Aus einem anderen Postfach senden](https://learn.microsoft.com/graph/outlook-send-mail-from-other-user).
 
 ## Konfiguration
 
@@ -193,7 +214,11 @@ Daylane mit dem Namen der App-Registrierung.
   Datenbank, auch Entwürfe und noch nicht gesendete Mails. Die anderen Konten
   laufen weiter. `config.json`, `settings.json` und eine
   beiseitegelegte frühere Datenbank (`daylane-alt-…`) bleiben.
-  Ein laufender Abgleich wird dafür abgebrochen.
+  Ein laufender Abgleich wird dafür abgebrochen. Geteilte Postfächer, die über
+  das Konto laufen, gehen mit.
+- **Geteiltes Postfach entziehen:** In Exchange die Rechte entfernen. Daylane
+  zeigt dann „Kein Zugriff mehr“ und holt nichts Neues; die lokale Kopie bleibt,
+  bis jemand das Postfach unter Einstellungen → Konten entfernt.
 - **Zugriff zentral entziehen:** In Entra ID die Sitzungen des Benutzers
   widerrufen („Revoke sessions“) oder die Zustimmung für die App entfernen.
   Daylane bekommt dann kein neues Access-Token mehr und fordert eine neue
@@ -215,6 +240,8 @@ Daylane mit dem Namen der App-Registrierung.
 | „Deine Organisation muss Daylane erst freigeben“, `AADSTS65001`, `AADSTS90094` | Ein Administrator muss zustimmen, siehe „Freigabe durch die IT“ |
 | `AADSTS50194` (App nur für eine Organisation) | Die Registrierung lässt nur ihre eigene Organisation zu; als Tenant deren Tenant-ID oder Domain eintragen statt `common` |
 | „Anmeldung abgelaufen“ bei einem Konto | Nur dieses Konto erneut anmelden, oben im Fenster oder unter Einstellungen → Konten; die anderen laufen weiter |
+| „Dein Konto hat keinen Zugriff auf dieses Postfach“ oder „Kein Zugriff mehr“ | Adresse prüfen; in Exchange fehlt der Vollzugriff oder wirkt noch nicht, siehe „Geteilte Postfächer freigeben“ |
+| Mail aus einem geteilten Postfach geht nicht hinaus | In Exchange fehlt „Senden als“ oder „Senden im Auftrag von“; danach die Mail im Postausgang erneut senden |
 | `AADSTS50011` (Redirect-URI) | In der Registrierung fehlt `http://localhost` unter „Mobile und Desktop“ |
 | Anmeldung wartet und läuft nach fünf Minuten ab | Der Browser konnte `http://localhost:<Port>` nicht erreichen (z. B. Proxy ohne Ausnahme für `localhost`) |
 | Keine Benachrichtigungen | Kein `org.freedesktop.Notifications` auf dem Sitzungsbus |

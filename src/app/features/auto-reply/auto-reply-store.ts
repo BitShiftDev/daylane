@@ -3,8 +3,8 @@ import { Service, computed, effect, inject, signal, untracked } from "@angular/c
 import { Clock } from "../../shared/clock";
 import { toCommandError } from "../../shared/command-error";
 import { AccountApi } from "../account/account-api";
+import { OwnAccount } from "../account/own-account";
 import { AccountErrors, PerAccount } from "../account/per-account";
-import { SessionStore } from "../account/session-store";
 import { SettingsStore } from "../settings/settings-store";
 import { AutoReply, AutoReplyApi } from "./auto-reply-api";
 import { AutoReplyForm, isActive, toForm, toReply } from "./auto-reply-form";
@@ -22,14 +22,14 @@ const HOUR_MS = 3_600_000;
 export class AutoReplyStore {
   private readonly api = inject(AutoReplyApi);
   private readonly accountApi = inject(AccountApi);
-  private readonly session = inject(SessionStore);
+  private readonly session = inject(OwnAccount);
   private readonly settings = inject(SettingsStore);
   private readonly clock = inject(Clock);
 
   readonly accountId = computed(() => this.session.account()?.id ?? null);
   private readonly hour = computed(() => Math.floor(this.clock.now().getTime() / HOUR_MS));
 
-  private readonly loaded = new PerAccount<AutoReply | null>(null);
+  private readonly loaded = new PerAccount<AutoReply | null>(null, this.session);
   /** `null`, solange sie nicht geladen ist. */
   readonly reply = this.loaded.shown;
   readonly active = computed(() => {
@@ -37,7 +37,7 @@ export class AutoReplyStore {
     return reply !== null && isActive(reply, this.clock.now());
   });
 
-  private readonly drafts = new PerAccount<AutoReplyForm | null>(null);
+  private readonly drafts = new PerAccount<AutoReplyForm | null>(null, this.session);
   /** Es gibt Eingaben, die noch nicht gespeichert sind; sie überstehen einen Wechsel des Bereichs oder Kontos. */
   readonly unsaved = computed(() => this.reply() !== null && this.drafts.shown() !== null);
   readonly form = computed(() => {
@@ -48,16 +48,16 @@ export class AutoReplyStore {
   /** Zählt hoch, wenn das Formular von außen einen neuen Stand bekommt; die Editoren entstehen dann neu. */
   readonly version = this.versionState.asReadonly();
 
-  private readonly consent = new PerAccount<"unknown" | "missing">("unknown");
+  private readonly consent = new PerAccount<"unknown" | "missing">("unknown", this.session);
   /** Microsoft braucht erst eine Zustimmung. */
   readonly consentMissing = computed(() => this.consent.shown() === "missing");
 
   /** Laufende Anfrage; Speichern wartet auf sie, statt verloren zu gehen. */
-  private readonly running = new PerAccount<Promise<void>>(Promise.resolve());
-  private readonly busyStates = new PerAccount<Busy>("idle");
+  private readonly running = new PerAccount<Promise<void>>(Promise.resolve(), this.session);
+  private readonly busyStates = new PerAccount<Busy>("idle", this.session);
   readonly busy = this.busyStates.shown;
 
-  private readonly errors = new AccountErrors();
+  private readonly errors = new AccountErrors(this.session);
   readonly error = this.errors.shown;
 
   constructor() {

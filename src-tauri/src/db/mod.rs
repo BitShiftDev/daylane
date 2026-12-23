@@ -18,6 +18,7 @@ mod arrived;
 mod calendar;
 mod contacts;
 pub mod crypt;
+mod mailboxes;
 mod outbox;
 mod pending;
 mod plans;
@@ -29,6 +30,7 @@ pub use arrived::*;
 pub use calendar::*;
 pub use contacts::*;
 pub use crypt::DbKey;
+pub use mailboxes::*;
 pub use outbox::*;
 pub use pending::*;
 pub use plans::*;
@@ -146,6 +148,8 @@ pub struct StoredAccount {
     pub account: Account,
     /// `None` bei Konten von vor Version 18 der Datenbank.
     pub registration: Option<Registration>,
+    /// Nur bei einem geteilten Postfach.
+    pub mailbox: Option<StoredMailbox>,
 }
 
 pub async fn upsert_account(
@@ -183,10 +187,12 @@ pub async fn set_registration(
     Ok(())
 }
 
-/// Alle Konten in der Reihenfolge, in der sie dazukamen.
+/// Alle Konten und geteilten Postfächer in der Reihenfolge, in der sie dazukamen.
 pub async fn list_accounts(db: &Db) -> sqlx::Result<Vec<StoredAccount>> {
     let rows = sqlx::query(
-        "SELECT id, email, display_name, client_id, tenant, own_registration FROM account
+        "SELECT id, email, display_name, client_id, tenant, own_registration,
+                shared_via, mailbox_notify, mailbox_mark_read, mailbox_rules
+         FROM account
          ORDER BY signed_in_at IS NOT NULL, signed_in_at, rowid",
     )
     .fetch_all(db)
@@ -209,6 +215,7 @@ pub async fn list_accounts(db: &Db) -> sqlx::Result<Vec<StoredAccount>> {
                         tenant,
                         own,
                     }),
+                mailbox: mailboxes::stored_mailbox(r)?,
             })
         })
         .collect()

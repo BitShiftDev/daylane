@@ -1,6 +1,8 @@
 //! Mails einplanen. Der Platz im Tag bleibt lokal (`mail_plan`), beim Anbieter
 //! kommt nur die Kennzeichnung an, über dieselbe Outbox wie von Hand gesetzt.
 //!
+//! - In einem geteilten Postfach bleibt auch die Kennzeichnung weg: Alle sähen
+//!   sie, der Platz im Tag gehört aber nur einem.
 //! - War die Mail schon gekennzeichnet, bleibt sie es auch ohne Platz.
 //! - Wird sie archiviert, gelöscht oder verschoben, verliert sie Platz und
 //!   Kennzeichnung (`mail_ops::queue_action` ruft dafür `clear` auf).
@@ -11,13 +13,14 @@ use super::mail_ops::{ActionError, queue_one};
 use crate::db::{self, Db};
 use crate::model::{MailOp, Message};
 
-/// Legt eine Mail des Posteingangs auf `start_at` (UTC) und kennzeichnet sie;
-/// `op_id` wird die ID der Änderung. `true`, wenn etwas zum Anbieter muss.
+/// Legt eine Mail des Posteingangs auf `start_at` (UTC) und kennzeichnet sie
+/// mit `flag`; `op_id` wird die ID der Änderung. `true`, wenn etwas zum Anbieter muss.
 pub async fn plan(
     db: &Db,
     account_id: &str,
     message_id: &str,
     start_at: &str,
+    flag: bool,
     op_id: &str,
 ) -> Result<bool, ActionError> {
     let inbox = db::well_known_folder(db, account_id, "inbox").await?;
@@ -28,8 +31,8 @@ pub async fn plan(
             ActionError::Invalid("Einplanen lassen sich nur Mails im Posteingang.".into())
         })?;
     let mut tx = db::begin_write(db).await?;
-    let flag = MailOp::SetFlag { flagged: true };
-    let changed = queue_one(&mut tx, account_id, op_id, &message, flag).await?;
+    let set_flag = MailOp::SetFlag { flagged: true };
+    let changed = flag && queue_one(&mut tx, account_id, op_id, &message, set_flag).await?;
     db::set_mail_plan(&mut tx, account_id, message_id, start_at, changed).await?;
     tx.commit().await?;
     Ok(changed)

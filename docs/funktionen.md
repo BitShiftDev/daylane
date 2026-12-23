@@ -57,6 +57,33 @@ aus verschiedenen Organisationen (`src/app/features/account/`, im Kern
   je Konto eintragen, außer `config.json` gibt die Client-ID vor (siehe
   [betrieb.md](betrieb.md#freigabe-durch-die-it)).
 
+## Geteilte Postfächer
+
+Postfächer wie `info@…`, auf die ein Geschäfts- oder Schulkonto Vollzugriff hat,
+stehen neben den Konten im selben Umschalter, mit eckigem statt rundem Zeichen
+(`src/app/features/account/`, im Kern `commands/mailboxes.rs`).
+
+- **Hinzufügen:** unter Einstellungen → Konten beim Konto, das darauf zugreifen
+  darf, über die Adresse. Beim ersten Mal fragt Microsoft im Browser nach zwei
+  weiteren Berechtigungen; danach prüft Daylane den Zugriff. Fehlt er, kommt das
+  Postfach nicht dazu. Mit privaten Konten gibt es das nicht.
+- **Nur Mail:** Ordner, Lesen, Suchen, Ablegen, Schreiben und Regeln wie im
+  eigenen Postfach. Kalender, Kontakte und Abwesenheitsnotiz bleiben die des
+  Kontos, über das es läuft; auch Adressvorschläge kommen aus dessen Kontakten.
+- **Senden:** Neue Mails, Antworten und Weiterleitungen gehen im Namen des
+  Postfachs hinaus. „Von“ bietet es neben den Konten an, die Signatur ist eine
+  eigene. Ohne das Recht dazu bleibt die Mail im Postausgang stehen und sagt,
+  was fehlt.
+- **Nichts von selbst:** Andere sehen, was darin passiert. Deshalb sind „Neue
+  Mails melden“, „Beim Öffnen als gelesen markieren“ und „Regeln anwenden“ je
+  Postfach erst einmal aus. Auch das Einplanen auf der Zeitspur kennzeichnet
+  die Mail dort nicht.
+- **Zugriff entzogen:** steht beim Postfach. Was schon geladen ist, bleibt
+  lesbar; Daylane versucht es höchstens alle 15 Minuten wieder, oder sofort mit
+  „Erneut versuchen“. Wartende Änderungen bleiben stehen.
+- **Entfernen** löscht nur die lokalen Daten des Postfachs. Wer das Konto
+  dahinter abmeldet, entfernt seine geteilten Postfächer mit.
+
 ## Schreiben und Senden
 
 „Neue Mail“, „Antworten“, „Allen antworten“ und „Weiterleiten“ öffnen das
@@ -629,13 +656,13 @@ damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
 
 | Abschnitt | Was sich einstellen lässt |
 | --- | --- |
-| Konten | [Angemeldete Konten](#mehrere-konten), jedes einzeln abmelden (mit Rückfrage) oder erneut anmelden, weitere hinzufügen, auch mit eigener App-Registrierung; eingeklappt unter „Technische Angaben“: Client-ID, Tenant, Vorschläge vom Anbieter und die Pfade der beiden Dateien |
+| Konten | [Angemeldete Konten](#mehrere-konten), jedes einzeln abmelden (mit Rückfrage) oder erneut anmelden, weitere hinzufügen, auch mit eigener App-Registrierung; [geteilte Postfächer](#geteilte-postfächer) hinzufügen, entfernen und einstellen, was Daylane darin von selbst tut; eingeklappt unter „Technische Angaben“: Client-ID, Tenant, Vorschläge vom Anbieter und die Pfade der beiden Dateien |
 | Allgemein | Oberfläche (Zeitspur oder klassisch), Design (wie im System, hell, dunkel), Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte) |
-| Mail | Nach Konversationen gruppieren, ungelesene Mails beim Öffnen als gelesen markieren, Bedenkzeit nach „Senden“, Signatur des gezeigten Kontos |
+| Mail | Nach Konversationen gruppieren, ungelesene Mails beim Öffnen als gelesen markieren (geteilte Postfächer haben dafür einen eigenen Schalter), Bedenkzeit nach „Senden“, Signatur des gezeigten Kontos |
 | Abwesenheit | [Abwesenheitsnotiz](#abwesenheitsnotiz); liegt bei Microsoft, nicht in `settings.json` |
 | Regeln | [Mail-Regeln](#mail-regeln) anlegen, ordnen, pausieren und löschen, Verlauf, vorhandene Mails aufräumen, sichern und laden; liegen in der Datenbank, nicht in `settings.json`. Dazu, ob Daylane Regeln vorschlägt |
 | Kalender | Erster Tag der Woche, ab wann Tag und Woche gezeigt werden, Erinnerung neuer Termine und ganztägiger Termine |
-| Benachrichtigungen | Neue Mails, Erinnerungen an Termine |
+| Benachrichtigungen | Neue Mails (aus geteilten Postfächern nur, wenn es dort eingeschaltet ist), Erinnerungen an Termine |
 | Hintergrund | Abstand der Abrufe (eine Minute bis eine Stunde), bei geschlossenem Fenster weiterlaufen, Daylane beenden |
 
 Daneben stehen in der Datei, was die Oberfläche sich merkt: zuletzt

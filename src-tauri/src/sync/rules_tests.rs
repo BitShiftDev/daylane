@@ -488,9 +488,16 @@ async fn existing_mail_is_sorted_on_request_except_planned() {
         .await
         .unwrap();
     existing(&db, &["a", "b", "planned"]).await;
-    mail_plan::plan(&db, ACCOUNT, "planned", "2026-12-23T09:00:00Z", "plan")
-        .await
-        .unwrap();
+    mail_plan::plan(
+        &db,
+        ACCOUNT,
+        "planned",
+        "2026-12-23T09:00:00Z",
+        true,
+        "plan",
+    )
+    .await
+    .unwrap();
 
     let all = sorter(&db).await;
     let found = find_candidates(&db, &all, "inbox", NOW).await.unwrap();
@@ -512,7 +519,7 @@ async fn existing_mail_is_sorted_on_request_except_planned() {
     assert!(!only.restrict_to("weg"));
 
     // Zwischen Suche und Lauf eingeplant oder verschoben: bleibt.
-    mail_plan::plan(&db, ACCOUNT, "b", "2026-12-23T10:00:00Z", "plan-b")
+    mail_plan::plan(&db, ACCOUNT, "b", "2026-12-23T10:00:00Z", true, "plan-b")
         .await
         .unwrap();
     db::insert_rule_run(&db, ACCOUNT, "run", None, "inbox")
@@ -818,9 +825,16 @@ async fn waiting_rule_takes_new_mail_once_it_is_read_and_old_enough() {
     })
     .await
     .unwrap();
-    mail_plan::plan(&db, ACCOUNT, "planned", "2026-12-23T09:00:00Z", "plan")
-        .await
-        .unwrap();
+    mail_plan::plan(
+        &db,
+        ACCOUNT,
+        "planned",
+        "2026-12-23T09:00:00Z",
+        true,
+        "plan",
+    )
+    .await
+    .unwrap();
 
     let at = async |days: i64| run_at(&db, &provider, NOW + days * DAY).await;
     assert_eq!(at(0).await, 0);

@@ -1,6 +1,6 @@
 //! Mails einplanen: Eine Mail aus dem Posteingang bekommt einen Platz im Tag.
 //! Die Uhrzeit liegt nur lokal in der verschlüsselten Datenbank; beim Anbieter
-//! wird die Mail gekennzeichnet.
+//! wird die Mail gekennzeichnet, außer in geteilten Postfächern.
 
 use serde::Serialize;
 use tauri::{AppHandle, State};
@@ -68,6 +68,7 @@ pub async fn plan_mail(
         account.id(),
         &message_id,
         &start,
+        account.mailbox.is_none(),
         &auth::pkce::random_token(),
     )
     .await?;

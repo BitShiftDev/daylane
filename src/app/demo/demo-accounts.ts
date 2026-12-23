@@ -18,6 +18,7 @@ import {
 } from "./demo-private-data";
 import type { DemoFiling } from "./demo-rule-habits";
 import type { DemoLogEntry } from "./demo-rules";
+import { SHARED_FOLDERS, SHARED_MAILBOX, SHARED_MESSAGES } from "./demo-shared-data";
 import { WORK_RULES, WORK_RULE_LOG } from "./demo-work-rules";
 
 /** Womit ein Konto der Demo beginnt. Ordner, Mails und Kontakte ändert die Demo an Ort und Stelle. */
@@ -67,6 +68,24 @@ export function privateAccount(): DemoAccount {
 /** Kommt mit „Konto hinzufügen“ dazu: ein Konto einer weiteren Organisation. */
 export function clubAccount(): DemoAccount {
   return { ...emptyAccount(CLUB_ACCOUNT), messages: [...CLUB_MESSAGES] };
+}
+
+/**
+ * Geteiltes Postfach, das über das Konto `owner` läuft, mit dessen Kontakten
+ * und Terminen. Eine andere Adresse als die der Beispieldaten ist noch leer.
+ */
+export function sharedMailbox(owner: DemoAccount, address = SHARED_MAILBOX.email): DemoAccount {
+  const known = address === SHARED_MAILBOX.email;
+  return {
+    ...emptyAccount(
+      known ? SHARED_MAILBOX : { id: `demo-geteilt-${address}`, email: address, displayName: null },
+    ),
+    folders: copies(SHARED_FOLDERS),
+    messages: known ? [...SHARED_MESSAGES] : [],
+    contacts: owner.contacts,
+    calendars: owner.calendars,
+    events: owner.events,
+  };
 }
 
 function emptyAccount(account: Account): DemoAccount {

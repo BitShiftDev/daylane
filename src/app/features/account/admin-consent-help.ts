@@ -2,9 +2,8 @@ import { Component, computed, inject, input, signal } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
 import { SettingsStore } from "../settings/settings-store";
-import type { SignInRequest } from "./account-api";
 import { adminConsentUrl } from "./admin-consent";
-import { SessionStore } from "./session-store";
+import { BrowserRequest, SessionStore } from "./session-store";
 
 /** Was die IT tun muss, wenn eine Organisation Daylane erst freigeben will, samt Link für sie. */
 @Component({
@@ -30,11 +29,12 @@ import { SessionStore } from "./session-store";
         Cloudanwendungsadministrator, und stimmt zu. Dass der Browser danach eine Seite nicht
         findet, ist normal.
       </li>
-      <li>Melde dich hier noch einmal an.</li>
+      <li>Versuch es hier noch einmal.</li>
     </ol>
     <p>
-      Daylane sieht damit weiter nur dein eigenes Postfach. Manche Organisationen verlangen statt der
-      Freigabe eine eigene App-Registrierung; deren Client-ID trägst du beim Anmelden ein.
+      Daylane sieht damit weiter nur, was dein Konto auch in Outlook öffnen darf. Manche
+      Organisationen verlangen statt der Freigabe eine eigene App-Registrierung; deren Client-ID
+      trägst du beim Anmelden ein.
     </p>
   `,
   styles: `
@@ -80,8 +80,8 @@ export class AdminConsentHelp {
   private readonly session = inject(SessionStore);
   private readonly settings = inject(SettingsStore);
 
-  /** Die Anmeldung, die nicht durchging; sie sagt, um welche App-Registrierung es geht. */
-  readonly request = input.required<SignInRequest>();
+  /** Was nicht durchging; es sagt, um welche App-Registrierung es geht. */
+  readonly request = input.required<BrowserRequest>();
 
   protected readonly link = computed(() => {
     const { accountId, registration } = this.request();

@@ -19,7 +19,7 @@
         >
           @for (account of session.accounts(); track account.id) {
             <option [value]="account.id" [selected]="account.id === draft().accountId">
-              {{ account.email }}
+              {{ account.email }}{{ account.mailbox ? " (geteiltes Postfach)" : "" }}
             </option>
           }
         </select>

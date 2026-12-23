@@ -4,6 +4,7 @@ import { Clock } from "../../shared/clock";
 import { describeError } from "../../shared/command-error";
 import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
+import { SessionStore } from "../account/session-store";
 import { WorkspaceStore } from "../workspace/workspace-store";
 import { describeReply } from "./auto-reply-form";
 import { AutoReplyStore } from "./auto-reply-store";
@@ -11,12 +12,15 @@ import { AutoReplyStore } from "./auto-reply-store";
 /** Worauf der Fokus nach dem Ausschalten liegt: die offene Mail der Zeitspur oder die Überschrift der Liste. */
 const PLACE = "main :is(app-lane-reader, h2[tabindex='-1'])";
 
-/** Über den Mails, solange die Abwesenheitsnotiz an ist, damit niemand vergisst, sie auszuschalten. */
+/**
+ * Über den Mails, solange die Abwesenheitsnotiz an ist, damit niemand
+ * vergisst, sie auszuschalten. Für ein geteiltes Postfach gilt sie nicht.
+ */
 @Component({
   selector: "app-auto-reply-note",
   imports: [Icon],
   template: `
-    @if (store.active()) {
+    @if (store.active() && !session.account()?.mailbox) {
       <div class="note" role="group" aria-label="Abwesenheitsnotiz">
         <dl-icon name="reply" [size]="18" />
         <div class="text">
@@ -77,6 +81,7 @@ const PLACE = "main :is(app-lane-reader, h2[tabindex='-1'])";
 export class AutoReplyNote {
   protected readonly store = inject(AutoReplyStore);
   protected readonly workspace = inject(WorkspaceStore);
+  protected readonly session = inject(SessionStore);
   private readonly clock = inject(Clock);
   private readonly document = inject(DOCUMENT);
   protected readonly describeError = describeError;

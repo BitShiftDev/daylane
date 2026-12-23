@@ -54,7 +54,8 @@ pub struct RecipientSuggestion {
 }
 
 /// Vorschläge aus Kontakten und Mails für das, was gerade getippt wird,
-/// beste zuerst. Ohne Netz; leer, wenn `query` kein Wort enthält.
+/// beste zuerst. In einem geteilten Postfach sind es die Kontakte des Kontos
+/// und die Mails des Postfachs. Ohne Netz; leer, wenn `query` kein Wort enthält.
 #[tauri::command]
 pub async fn suggest_recipients(
     state: State<'_, AppState>,
@@ -68,7 +69,8 @@ pub async fn suggest_recipients(
         return Ok(Vec::new());
     };
     let own = db::own_address(&state.db, account_id).await?;
-    let contacts = db::suggest_contacts(&state.db, account_id, &fts, CONTACT_CANDIDATES).await?;
+    let contacts =
+        db::suggest_contacts(&state.db, account.person_id(), &fts, CONTACT_CANDIDATES).await?;
     let uses = db::address_uses(&state.db, account_id, &own, &fts, MESSAGE_CANDIDATES).await?;
     Ok(rank(&matcher, &own, &contacts, &uses, clamp(limit)))
 }
@@ -83,7 +85,9 @@ pub async fn suggest_people(
     query: String,
     limit: Option<usize>,
 ) -> CommandResult<Vec<RecipientSuggestion>> {
+    // Ein geteiltes Postfach hat kein eigenes Verzeichnis; es fragt das Konto.
     let account = state.account(&account_id)?;
+    let account = state.person(account.person_id())?;
     if !account.session()?.config().people || account.people_denied.load(Ordering::Relaxed) {
         return Ok(Vec::new());
     }

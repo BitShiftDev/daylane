@@ -112,7 +112,7 @@ pub async fn sync_contacts(
     state: State<'_, AppState>,
     account_id: String,
 ) -> CommandResult<ContactsSyncSummary> {
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     Ok(account.sync_contacts_now(true).await?.unwrap_or_default())
 }
 
@@ -132,7 +132,7 @@ pub async fn contact_folders(
     state: State<'_, AppState>,
     account_id: String,
 ) -> CommandResult<Vec<ContactFolderSummary>> {
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     let account_id = account.id();
     let counts = db::contact_counts(&state.db, account_id).await?;
     Ok(db::list_contact_folders(&state.db, account_id)
@@ -185,7 +185,7 @@ pub async fn contacts(
     folder_id: Option<String>,
     query: Option<String>,
 ) -> CommandResult<Vec<ContactSummary>> {
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     let account_id = account.id();
     let folder_id = folder_id.as_deref();
     let found = match query.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
@@ -294,7 +294,7 @@ pub async fn contact_detail(
     account_id: String,
     contact_id: String,
 ) -> CommandResult<ContactDetail> {
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     let account_id = account.id();
     let mut detail = ContactDetail::from(stored_contact(&state, account_id, &contact_id).await?);
     let mut conn = state.db.acquire().await?;
@@ -549,7 +549,7 @@ pub async fn create_contact(
     contact: ContactInput,
 ) -> CommandResult<String> {
     contact.validate()?;
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     let account_id = account.id();
     let folders = db::list_contact_folders(&state.db, account_id).await?;
     let folder = match &contact.folder_id {
@@ -586,7 +586,7 @@ pub async fn update_contact(
     contact: ContactInput,
 ) -> CommandResult<()> {
     contact.validate()?;
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     let account_id = account.id();
     let stored = stored_contact(&state, account_id, &contact_id).await?;
     let fields = contact.changes(&stored);
@@ -614,7 +614,7 @@ pub async fn delete_contact(
     account_id: String,
     contact_id: String,
 ) -> CommandResult<()> {
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     let account_id = account.id();
     let stored = stored_contact(&state, account_id, &contact_id).await?;
     contact_ops::queue_delete(
@@ -690,7 +690,7 @@ pub async fn contact_changes(
     state: State<'_, AppState>,
     account_id: String,
 ) -> CommandResult<Vec<ContactChange>> {
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     let ops = db::list_pending_ops(&state.db, account.id()).await?;
     Ok(ops
         .into_iter()
@@ -724,7 +724,7 @@ pub async fn retry_contact_change(
     account_id: String,
     id: String,
 ) -> CommandResult<()> {
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     if !db::requeue_op(&state.db, account.id(), &id).await? {
         return Err(CommandError::new(
             ErrorKind::NotFound,
@@ -744,7 +744,7 @@ pub async fn discard_contact_change(
     account_id: String,
     id: String,
 ) -> CommandResult<()> {
-    let account = state.account(&account_id)?;
+    let account = state.person(&account_id)?;
     let discard = async {
         let _pending = account.pending_lock.lock().await;
         contact_ops::discard(&state.db, &account.graph()?, account.id(), &id)

@@ -35,6 +35,18 @@ pub enum ProviderError {
         code: String,
         message: String,
     },
+    /// Das geteilte Postfach lässt sich nicht (mehr) öffnen, oder es gibt es nicht.
+    #[error(
+        "Dein Konto hat keinen Zugriff auf dieses Postfach. Freigeben kann es deine IT; \
+         nötig ist Vollzugriff."
+    )]
+    NoAccess,
+    /// Unter dem Absender der Mail darf das Konto nicht senden.
+    #[error(
+        "Dein Konto darf nicht als dieses Postfach senden. Dafür braucht es das Recht \
+         „Senden als“ oder „Senden im Auftrag“; das vergibt deine IT."
+    )]
+    SendAsDenied,
     #[error("Unerwartete Antwort: {0}")]
     InvalidResponse(String),
     /// Kein gültiges Token; meist ist eine neue Anmeldung nötig.
@@ -399,6 +411,7 @@ pub fn classify_error(status: u16, retry_after: Option<&str>, body: &str) -> Pro
         400 | 404 if code_lower.contains("syncstate") || code_lower == "resyncrequired" => {
             ProviderError::Reset
         }
+        403 if code_lower == "errorsendasdenied" => ProviderError::SendAsDenied,
         429 => ProviderError::Throttled {
             retry_after: retry_after.unwrap_or(DEFAULT_RETRY_AFTER),
         },

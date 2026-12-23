@@ -138,6 +138,8 @@ export const ACCOUNT: SignedInAccount = {
   email: "alex.neumann@example.org",
   displayName: "Alex Neumann",
   ownRegistration: null,
+  mailbox: null,
+  canShare: true,
 };
 
 /** Ein zweites Konto, etwa privat neben dem der Firma. */
@@ -146,6 +148,18 @@ export const OTHER_ACCOUNT: SignedInAccount = {
   email: "post@example.com",
   displayName: null,
   ownRegistration: null,
+  mailbox: null,
+  canShare: false,
+};
+
+/** Ein geteiltes Postfach, das über `ACCOUNT` läuft; Daylane tut darin nichts von selbst. */
+export const MAILBOX: SignedInAccount = {
+  id: "shared-1",
+  email: "info@example.org",
+  displayName: null,
+  ownRegistration: null,
+  mailbox: { ownerId: ACCOUNT.id, notify: false, markRead: false, rules: false },
+  canShare: false,
 };
 
 /** Wartet nach `render`, bis das Konto geladen ist; im Programm ist es das immer schon. */

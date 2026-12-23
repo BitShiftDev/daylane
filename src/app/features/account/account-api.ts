@@ -14,9 +14,29 @@ export interface OwnRegistration {
   tenant: string | null;
 }
 
+/** Was Daylane in einem geteilten Postfach von selbst tut; am Anfang nichts. */
+export interface MailboxOptions {
+  /** Neue Mails melden. */
+  notify: boolean;
+  /** Mails beim Öffnen als gelesen markieren. */
+  markRead: boolean;
+  /** Regeln anwenden und vorschlagen. */
+  rules: boolean;
+}
+
+/** Ein geteiltes Postfach läuft über die Anmeldung eines Kontos. */
+export interface SharedMailbox extends MailboxOptions {
+  ownerId: string;
+}
+
+/** Ein angemeldetes Konto oder ein geteiltes Postfach; beide stehen im Umschalter. */
 export interface SignedInAccount extends Account {
   /** Die eigene App-Registrierung des Kontos; `null`, wenn die von Daylane gilt. */
   ownRegistration: OwnRegistration | null;
+  /** `null` beim Konto selbst. */
+  mailbox: SharedMailbox | null;
+  /** Über dieses Konto lassen sich geteilte Postfächer hinzufügen. */
+  canShare: boolean;
 }
 
 /** Was eine Anmeldung bewirken soll; ohne Angaben kommt ein Konto dazu. */
@@ -27,7 +47,7 @@ export interface SignInRequest {
 }
 
 export interface AuthStatus {
-  /** Angemeldete Konten in der Reihenfolge ihrer Anmeldung. */
+  /** Angemeldete Konten und geteilte Postfächer in der Reihenfolge, in der sie dazukamen. */
   accounts: SignedInAccount[];
   configured: boolean;
   problem: string | null;
@@ -55,7 +75,22 @@ export class AccountApi {
     return invoke("cancel_sign_in");
   }
 
+  /** Meldet ein Konto samt seinen geteilten Postfächern ab oder entfernt ein geteiltes Postfach. */
   signOut(accountId: string): Promise<void> {
     return invoke("sign_out", { accountId });
+  }
+
+  /** Holt im Browser die Zustimmung zu geteilten Postfächern ein. */
+  allowSharedMailboxes(accountId: string): Promise<void> {
+    return invoke("allow_shared_mailboxes", { accountId });
+  }
+
+  /** Fügt ein geteiltes Postfach hinzu und liefert seine Konto-ID. */
+  addSharedMailbox(accountId: string, address: string): Promise<string> {
+    return invoke("add_shared_mailbox", { accountId, address });
+  }
+
+  setMailboxOptions(accountId: string, options: MailboxOptions): Promise<void> {
+    return invoke("set_mailbox_options", { accountId, options });
   }
 }

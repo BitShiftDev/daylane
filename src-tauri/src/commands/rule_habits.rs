@@ -16,7 +16,7 @@ impl AppState {
 }
 
 /// Eine Regel, die sich lohnen könnte; `None`, wenn es keine gibt oder
-/// Vorschläge abgeschaltet sind.
+/// Vorschläge abgeschaltet sind oder Regeln in diesem Postfach ruhen.
 #[tauri::command]
 pub async fn rule_suggestion(
     state: State<'_, AppState>,
@@ -26,6 +26,9 @@ pub async fn rule_suggestion(
         return Ok(None);
     }
     let account = state.account(&account_id)?;
+    if !account.applies_rules() {
+        return Ok(None);
+    }
     Ok(rule_habits::suggest(&state.db, account.id()).await?)
 }
 
