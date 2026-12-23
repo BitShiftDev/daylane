@@ -31,8 +31,11 @@ Dann <http://localhost:1420> im Browser öffnen. Ordner, Mails und
 Konversationen sind erfunden; nach einem Neuladen ist alles wieder im
 Ausgangszustand. Schreiben, Antworten und Weiterleiten funktionieren:
 
-- Gesendete Mails stehen kurz im Postausgang und landen nach etwa zwei
-  Sekunden in „Gesendete Elemente“ bzw. in ihrer Konversation.
+- Gesendete Mails warten die Bedenkzeit ab (so lange geht „Rückgängig“) und
+  landen etwa zwei Sekunden danach in „Gesendete Elemente“ bzw. in ihrer Konversation.
+- Mit „Später senden“ wartet eine Mail im Postausgang, in der Demo bis zum
+  Neuladen. Bilder lassen sich in den Text einfügen und stehen danach auch in
+  der gesendeten Mail.
 - Eine Empfängeradresse, die `abgelehnt` enthält (etwa
   `test@abgelehnt.example.org`), lehnt die Demo ab wie Graph. So lassen sich
   „Erneut versuchen“ und „Verwerfen“ prüfen.

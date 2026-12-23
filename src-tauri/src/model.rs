@@ -205,6 +205,15 @@ pub enum AttachmentKind {
     Reference,
 }
 
+/// Angaben zu einer Datei, die an einen Entwurf kommt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileInfo<'a> {
+    pub name: &'a str,
+    pub content_type: &'a str,
+    /// Bild im Mailtext, der mit `cid:` darauf verweist; `None` bei gewöhnlichen Anhängen.
+    pub content_id: Option<&'a str>,
+}
+
 /// Ein Anhang einer Mail beim Anbieter, ohne Inhalt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

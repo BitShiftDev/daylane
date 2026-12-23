@@ -4,7 +4,7 @@
 use sqlx::Row;
 
 use super::{Db, from_json, to_json};
-use crate::model::{ComposeKind, DraftContent, Recipient};
+use crate::model::{ComposeKind, DraftContent, FileInfo, Recipient};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutboxStatus {
@@ -56,6 +56,8 @@ macro_rules! outbox_columns {
     };
 }
 
+/// Legt eine Mail in die Outbox. Mit `send_at` (UTC wie `next_attempt_at`)
+/// geht sie erst dann hinaus, sonst mit dem nächsten Lauf.
 pub async fn insert_outbox(
     db: &Db,
     account_id: &str,
@@ -63,11 +65,14 @@ pub async fn insert_outbox(
     kind: ComposeKind,
     source_message_id: Option<&str>,
     content: &DraftContent,
+    send_at: Option<&str>,
 ) -> sqlx::Result<()> {
     sqlx::query(
         "INSERT INTO outbox (account_id, id, kind, source_message_id, subject,
-             to_recipients, cc_recipients, bcc_recipients, body_html, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+             to_recipients, cc_recipients, bcc_recipients, body_html, next_attempt_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
+                 coalesce(?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                 strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
     )
     .bind(account_id)
     .bind(id)
@@ -78,6 +83,7 @@ pub async fn insert_outbox(
     .bind(to_json(&Some(&content.cc)))
     .bind(to_json(&Some(&content.bcc)))
     .bind(&content.body_html)
+    .bind(send_at)
     .execute(db)
     .await?;
     Ok(())
@@ -230,6 +236,66 @@ pub async fn requeue_outbox(db: &Db, account_id: &str, id: &str) -> sqlx::Result
     Ok(result.rows_affected() > 0)
 }
 
+/// Sekunden, bis die nächste Mail, die noch nie versucht wurde, an der Reihe
+/// ist; negativ, wenn ihr Zeitpunkt schon vorbei ist.
+pub async fn next_first_attempt_in(db: &Db, account_id: &str) -> sqlx::Result<Option<f64>> {
+    sqlx::query_scalar(
+        "SELECT (julianday(min(next_attempt_at)) - julianday('now')) * 86400.0
+         FROM outbox WHERE account_id = ? AND status = 'queued' AND attempts = 0",
+    )
+    .bind(account_id)
+    .fetch_one(db)
+    .await
+}
+
+/// Macht aus einer Mail, die noch auf ihren Zeitpunkt wartet, wieder einen
+/// Entwurf. `false`, wenn sie schon an der Reihe war: Die Outbox nimmt nur
+/// fällige Mails, eine zurückgeholte sendet sie also nie.
+pub async fn recall_outbox(db: &Db, account_id: &str, id: &str) -> sqlx::Result<bool> {
+    let result = sqlx::query(
+        "UPDATE outbox SET status = 'draft', attempts = 0, last_error = NULL,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE account_id = ? AND id = ? AND status = 'queued' AND send_attempted = 0
+           AND next_attempt_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
+    )
+    .bind(account_id)
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Macht Mails sofort fällig, die in höchstens `within_secs` Sekunden an der
+/// Reihe wären. Gibt zurück, wie viele das sind.
+pub async fn hurry_outbox(db: &Db, account_id: &str, within_secs: u32) -> sqlx::Result<u64> {
+    let result = sqlx::query(
+        "UPDATE outbox SET next_attempt_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE account_id = ? AND status = 'queued' AND attempts = 0
+           AND next_attempt_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)",
+    )
+    .bind(account_id)
+    .bind(format!("+{within_secs} seconds"))
+    .execute(db)
+    .await?;
+    Ok(result.rows_affected())
+}
+
+/// Der Entwurf beim Anbieter gehört zu einer Mail, die gesendet werden soll.
+pub async fn is_queued_draft(
+    db: &Db,
+    account_id: &str,
+    remote_draft_id: &str,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM outbox
+         WHERE account_id = ? AND remote_draft_id = ? AND status <> 'draft')",
+    )
+    .bind(account_id)
+    .bind(remote_draft_id)
+    .fetch_one(db)
+    .await
+}
+
 pub async fn delete_outbox(db: &Db, account_id: &str, id: &str) -> sqlx::Result<()> {
     sqlx::query("DELETE FROM outbox WHERE account_id = ? AND id = ?")
         .bind(account_id)
@@ -324,12 +390,14 @@ async fn update_content(
 }
 
 /// Macht aus einem Entwurf eine Mail zum Senden, mit dem zuletzt bearbeiteten
-/// Inhalt. `false`, wenn es keinen Entwurf mit dieser ID gibt.
+/// Inhalt; `send_at` wie bei `insert_outbox`. `false`, wenn es keinen Entwurf
+/// mit dieser ID gibt.
 pub async fn queue_draft(
     db: &Db,
     account_id: &str,
     id: &str,
     content: &DraftContent,
+    send_at: Option<&str>,
 ) -> sqlx::Result<bool> {
     let mut tx = db.begin().await?;
     let is_draft: bool = sqlx::query_scalar(
@@ -345,9 +413,10 @@ pub async fn queue_draft(
     update_content(&mut tx, account_id, id, content).await?;
     sqlx::query(
         "UPDATE outbox SET status = 'queued', attempts = 0, last_error = NULL,
-             next_attempt_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+             next_attempt_at = coalesce(?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
          WHERE account_id = ? AND id = ?",
     )
+    .bind(send_at)
     .bind(account_id)
     .bind(id)
     .execute(&mut *tx)
@@ -480,10 +549,22 @@ pub struct OutboxAttachment {
     pub name: String,
     pub content_type: String,
     pub size: i64,
+    /// Bild im Mailtext, der mit `cid:` darauf verweist; `None` bei gewöhnlichen Anhängen.
+    pub content_id: Option<String>,
     pub remote_id: Option<String>,
     pub upload_attempted: bool,
     /// Wartet darauf, beim Anbieter gelöscht zu werden.
     pub removed: bool,
+}
+
+impl OutboxAttachment {
+    pub fn info(&self) -> FileInfo<'_> {
+        FileInfo {
+            name: &self.name,
+            content_type: &self.content_type,
+            content_id: self.content_id.as_deref(),
+        }
+    }
 }
 
 /// Hängt eine Datei an einen Entwurf. `false`, wenn es keinen Entwurf mit
@@ -493,21 +574,22 @@ pub async fn add_attachment(
     account_id: &str,
     outbox_id: &str,
     id: &str,
-    name: &str,
-    content_type: &str,
+    file: FileInfo<'_>,
     content: &[u8],
 ) -> sqlx::Result<bool> {
     let mut tx = db.begin().await?;
     let inserted = sqlx::query(
-        "INSERT INTO outbox_attachment (account_id, outbox_id, id, name, content_type, size, content)
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
+        "INSERT INTO outbox_attachment (account_id, outbox_id, id, name, content_type, content_id,
+             size, content)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
          WHERE EXISTS (SELECT 1 FROM outbox WHERE account_id = ?1 AND id = ?2 AND status = 'draft')",
     )
     .bind(account_id)
     .bind(outbox_id)
     .bind(id)
-    .bind(name)
-    .bind(content_type)
+    .bind(file.name)
+    .bind(file.content_type)
+    .bind(file.content_id)
     .bind(content.len() as i64)
     .bind(content)
     .execute(&mut *tx)
@@ -560,7 +642,7 @@ pub async fn outbox_attachments(
     outbox_id: &str,
 ) -> sqlx::Result<Vec<OutboxAttachment>> {
     let rows = sqlx::query(
-        "SELECT id, name, content_type, size, remote_id, upload_attempted, removed
+        "SELECT id, name, content_type, content_id, size, remote_id, upload_attempted, removed
          FROM outbox_attachment WHERE account_id = ? AND outbox_id = ?
          ORDER BY created_at, rowid",
     )
@@ -574,6 +656,7 @@ pub async fn outbox_attachments(
                 id: r.try_get("id")?,
                 name: r.try_get("name")?,
                 content_type: r.try_get("content_type")?,
+                content_id: r.try_get("content_id")?,
                 size: r.try_get("size")?,
                 remote_id: r.try_get("remote_id")?,
                 upload_attempted: r.try_get("upload_attempted")?,

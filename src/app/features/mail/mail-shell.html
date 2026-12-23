@@ -225,16 +225,19 @@
 </section>
 
 <div class="undo">
+  <app-undo-toast [step]="sending.step()" (undone)="sending.undo()" (dismissed)="sending.dismiss()" />
   <app-undo-toast [step]="desk.undoStep()" (undone)="undo()" (dismissed)="desk.dismissUndo()" />
 </div>
 
 <!-- Postausgang und offene Änderungen; ohne Seitenleiste stehen sie über der Liste. -->
 <ng-template #pending>
-  @if (outbox.list().length > 0) {
+  @let waiting = sending.otherOutbox();
+  @if (waiting.length > 0) {
     <app-outbox-panel
-      [items]="outbox.list()"
+      [items]="waiting"
       (retried)="outbox.retry($event)"
       (discarded)="outbox.discard($event)"
+      (recalled)="sending.recall($event)"
     />
   }
   @if (outbox.error(); as error) {

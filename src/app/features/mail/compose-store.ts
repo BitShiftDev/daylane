@@ -3,6 +3,7 @@ import { Service, computed, effect, inject, linkedSignal, signal, untracked } fr
 import { CommandError, toCommandError } from "../../shared/command-error";
 import { SessionStore } from "../account/session-store";
 import type { UndoStep } from "../lane/mail-undo";
+import { SettingsStore } from "../settings/settings-store";
 import { ComposeDraft, draftFor, draftFromDetail, newDraft, reopenedDraft } from "./compose-draft";
 import {
   ComposeKind,
@@ -22,6 +23,7 @@ const DISCARDED_KEY = "daylane.discardedDraft";
 export class ComposeStore {
   private readonly session = inject(SessionStore);
   private readonly api = inject(MailApi);
+  private readonly settings = inject(SettingsStore);
 
   private readonly draftState = signal<ComposeDraft | null>(null);
   readonly draft = this.draftState.asReadonly();
@@ -84,13 +86,16 @@ export class ComposeStore {
 
   openNew(): void {
     this.openErrorState.set(null);
-    this.draftState.set(newDraft());
+    this.draftState.set(newDraft(this.mailSettings().signature));
   }
 
   /** Neue Mail an `to`, etwa aus den Kontakten. */
   openNewTo(to: readonly Recipient[]): void {
     this.openErrorState.set(null);
-    this.draftState.set({ ...newDraft(), to: formatRecipients(to) });
+    this.draftState.set({
+      ...newDraft(this.mailSettings().signature),
+      to: formatRecipients(to),
+    });
   }
 
   /** Antwort oder Weiterleitung; `detail` liefert die Empfänger für „Allen antworten“. */
@@ -100,7 +105,16 @@ export class ComposeStore {
     detail: MessageDetail | null,
   ): void {
     this.openErrorState.set(null);
-    this.draftState.set(draftFor(kind, source, detail, this.session.account()?.email ?? null));
+    const { signature, signatureOnReplies } = this.mailSettings();
+    this.draftState.set(
+      draftFor(
+        kind,
+        source,
+        detail,
+        this.session.account()?.email ?? null,
+        signatureOnReplies ? signature : "",
+      ),
+    );
   }
 
   /** Wie `openFor`, lädt aber die Empfänger; offline ohne gespeicherten Text geht es ohne sie. */
@@ -122,6 +136,11 @@ export class ComposeStore {
   /** Öffnet einen Entwurf aus dem Entwurfsordner, auch einen in Outlook angefangenen. */
   adoptDraft(messageId: string): Promise<void> {
     return this.load(() => this.api.adoptDraft(messageId));
+  }
+
+  /** Holt eine Mail zurück, die noch nicht gesendet ist, und öffnet sie wieder. */
+  recall(outboxId: string): Promise<void> {
+    return this.load(() => this.api.recallOutboxItem(outboxId));
   }
 
   /** Ein Entwurf wurde gespeichert, gesendet oder verworfen. */
@@ -187,6 +206,10 @@ export class ComposeStore {
 
   dismissOpenError(): void {
     this.openErrorState.set(null);
+  }
+
+  private mailSettings() {
+    return this.settings.settings().mail;
   }
 
   private forgetDiscarded(): void {

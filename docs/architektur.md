@@ -73,7 +73,8 @@ seltener abgeglichen (höchstens alle 15 Minuten).
 
 **Eigene Änderungen (Outbox).** Senden, Verschieben, Termine und Kontakte
 wirken zuerst lokal und warten in den Tabellen `outbox` bzw. `pending_op`, bis
-Graph sie angenommen hat. Markierungen (`transactionId`, eigene
+Graph sie angenommen hat. Eine Mail wartet dort auch ihre Bedenkzeit oder den
+Zeitpunkt von „Später senden“ ab. Markierungen (`transactionId`, eigene
 MAPI-Eigenschaft) verhindern doppelte Mails, Termine und Kontakte, wenn eine
 Antwort verloren geht. Abgelehnte Änderungen zeigt die Oberfläche mit
 „Erneut versuchen“ und „Verwerfen“.

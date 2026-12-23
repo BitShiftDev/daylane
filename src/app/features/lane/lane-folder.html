@@ -150,5 +150,6 @@
       </button>
     </div>
   }
+  <app-undo-toast [step]="sending.step()" (undone)="sending.undo()" (dismissed)="sending.dismiss()" />
   <app-undo-toast [step]="store.undoStep()" (undone)="store.undo()" (dismissed)="store.dismissUndo()" />
 </div>

@@ -25,6 +25,10 @@ pub const DEFAULT_SYNC_INTERVAL_SECS: u32 = 60;
 const MIN_SYNC_INTERVAL_SECS: u32 = 60;
 const MAX_SYNC_INTERVAL_SECS: u32 = 60 * 60;
 
+/// Bedenkzeit nach „Senden“: Vorgabe und Höchstwert (Sekunden).
+const DEFAULT_SEND_DELAY_SECS: u32 = 10;
+pub const MAX_SEND_DELAY_SECS: u32 = 30;
+
 /// Erlaubte Breiten der Spalten in der klassischen Oberfläche (Pixel), gleich
 /// denen in `src/app/features/classic/pane-store.ts`.
 const SIDE_WIDTH: RangeInclusive<u16> = 180..=360;
@@ -105,6 +109,12 @@ pub struct MailSettings {
     pub mark_read_on_open: bool,
     /// Regeln vorschlagen, wenn jemand Mails immer wieder gleich wegräumt.
     pub suggest_rules: bool,
+    /// So lange wartet eine Mail nach „Senden“, damit man sie zurückholen kann; 0 sendet sofort.
+    pub send_delay_secs: u32,
+    /// Signatur als HTML aus dem Editor; leer, wenn es keine gibt.
+    pub signature: String,
+    /// Die Signatur steht auch unter Antworten und Weiterleitungen.
+    pub signature_on_replies: bool,
 }
 
 impl Default for MailSettings {
@@ -113,6 +123,9 @@ impl Default for MailSettings {
             threaded: true,
             mark_read_on_open: true,
             suggest_rules: true,
+            send_delay_secs: DEFAULT_SEND_DELAY_SECS,
+            signature: String::new(),
+            signature_on_replies: true,
         }
     }
 }
@@ -219,6 +232,8 @@ impl Default for BackgroundSettings {
 impl Settings {
     /// Rückt Werte außerhalb ihres Bereichs zurecht, statt sie abzulehnen.
     pub fn normalize(mut self) -> Self {
+        self.mail.send_delay_secs = self.mail.send_delay_secs.min(MAX_SEND_DELAY_SECS);
+
         let calendar = &mut self.calendar;
         if calendar.first_day > 6 {
             calendar.first_day = CalendarSettings::default().first_day;
@@ -373,6 +388,9 @@ mod tests {
         assert!(!loaded.settings.mail.threaded);
         assert!(loaded.settings.mail.mark_read_on_open);
         assert!(loaded.settings.mail.suggest_rules);
+        assert_eq!(loaded.settings.mail.send_delay_secs, 10);
+        assert_eq!(loaded.settings.mail.signature, "");
+        assert!(loaded.settings.mail.signature_on_replies);
         assert_eq!(loaded.settings.calendar.view, CalendarView::Month);
         assert_eq!(loaded.settings.general.layout, Layout::Lane);
         assert!(!loaded.settings.general.intro_seen);
@@ -405,6 +423,9 @@ mod tests {
         settings.general.theme = Theme::Dark;
         settings.general.layout = Layout::Classic;
         settings.general.intro_seen = true;
+        settings.mail.signature = "<p>Viele Grüße<br>Alex</p>".into();
+        settings.mail.signature_on_replies = false;
+        settings.mail.send_delay_secs = 0;
         settings.calendar.hidden_calendars = vec!["cal-2".into()];
         settings.calendar.default_reminder = None;
         settings.classic.side_hidden = true;
@@ -440,6 +461,7 @@ mod tests {
         settings.classic.side_width = 10;
         settings.classic.list_width = 9_000;
         settings.background.sync_interval_secs = 5;
+        settings.mail.send_delay_secs = 600;
         let settings = settings.normalize();
         assert_eq!(settings.calendar.first_day, 1);
         assert_eq!(settings.calendar.day_start_minutes, 450);
@@ -451,6 +473,7 @@ mod tests {
         assert_eq!(settings.classic.side_width, 180);
         assert_eq!(settings.classic.list_width, 560);
         assert_eq!(settings.background.sync_interval_secs, 60);
+        assert_eq!(settings.mail.send_delay_secs, MAX_SEND_DELAY_SECS);
 
         let mut slow = Settings::default();
         slow.background.sync_interval_secs = 24 * 60 * 60;

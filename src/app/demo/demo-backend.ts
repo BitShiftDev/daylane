@@ -21,6 +21,7 @@ import {
   type DraftInput,
   type DraftItem,
   type FolderSummary,
+  type InlineImage,
   type MailAction,
   type MessageDetail,
   type MessageSummary,
@@ -52,8 +53,10 @@ import { DemoRules, coversSender } from "./demo-rules";
 import { DemoSettings } from "./demo-settings";
 import { demoPeople, demoSuggestions } from "./demo-suggestions";
 
-/** So lange „sendet“ die Demo eine Mail aus der Outbox. */
+/** So lange „sendet“ die Demo eine Mail, sobald sie an der Reihe ist. */
 const SEND_DELAY_MS = 2500;
+/** Länger wartet `setTimeout` nicht; so weit im Voraus Geplantes bleibt in der Demo liegen. */
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 /** So lange „sucht“ die Demo beim Anbieter. */
 const SERVER_SEARCH_DELAY_MS = 600;
 
@@ -63,6 +66,14 @@ interface DemoDraft {
   updatedAt: string;
   remoteDraftId: string | null;
   attachments: AttachmentItem[];
+  /** Bilder im Text; auch die, die gerade nicht darin stehen. */
+  images: InlineImage[];
+}
+
+/** Eine Mail in der Outbox mit dem Entwurf, zu dem sie wieder werden kann. */
+interface DemoOutgoing {
+  item: OutboxItem;
+  draft: DemoDraft;
 }
 
 /**
@@ -77,7 +88,7 @@ export class DemoBackend {
   private readonly configured: boolean;
   private readonly setAside: boolean;
   private readonly messages = [...DEMO_MESSAGES];
-  private readonly outbox: (OutboxItem & { mail: OutgoingMail; attachments: number })[] = [];
+  private readonly outbox: DemoOutgoing[] = [];
   private readonly drafts = new Map<string, DemoDraft>();
   private nextId = 1;
   private readonly arrived: ArrivedState = {
@@ -154,9 +165,11 @@ export class DemoBackend {
       case "queue_mail":
         return this.queue(args["mail"] as OutgoingMail);
       case "outbox_items":
-        return this.outbox.map(({ mail: _mail, attachments: _attachments, ...item }) => item);
+        return this.outbox.map(({ item }) => item);
       case "retry_outbox_item":
         return this.retry(args["id"] as string);
+      case "recall_outbox_item":
+        return this.recall(args["id"] as string);
       case "discard_outbox_item":
         this.removeFromOutbox(args["id"] as string);
         this.discardDraft(args["id"] as string);
@@ -179,6 +192,8 @@ export class DemoBackend {
         );
       case "message_inline_images":
         return this.online(DEMO_INLINE_IMAGES[args["messageId"] as string] ?? []);
+      case "draft_inline_images":
+        return this.drafts.get(args["id"] as string)?.images ?? [];
       case "save_attachment":
         return this.saveAttachment(args["attachment"] as RemoteAttachment);
       case "open_saved_file":
@@ -335,7 +350,7 @@ export class DemoBackend {
           DEMO_ACCOUNT.email,
           this.messages,
           DEMO_DETAILS,
-          this.outbox.flatMap((o) => [...o.mail.to, ...o.mail.cc, ...o.mail.bcc]),
+          this.outbox.flatMap(({ draft: { input } }) => [...input.to, ...input.cc, ...input.bcc]),
         );
       case "suggest_people":
         return this.online(
@@ -454,28 +469,40 @@ export class DemoBackend {
         message: "Die Mail braucht mindestens einen Empfänger.",
       } satisfies CommandError);
     }
-    const draft = mail.id ? this.drafts.get(mail.id) : undefined;
-    if (draft) {
-      this.discardDraft(draft.input.id);
-    }
-    const now = new Date().toISOString();
-    const item = {
-      attachments: draft?.attachments.length ?? 0,
-      id: draft?.input.id ?? `demo-out-${this.nextId++}`,
+    const { sendDelaySecs } = this.settings.state().settings.mail;
+    const now = new Date();
+    const id = this.saveDraft(mail);
+    const draft = this.drafts.get(id)!;
+    this.discardDraft(id);
+    const item: OutboxItem = {
+      id,
       kind: mail.kind,
       subject: mail.subject,
       to: mail.to,
-      status: "queued" as const,
+      status: "queued",
       attempts: 0,
       lastError: null,
-      createdAt: now,
-      nextAttemptAt: now,
-      mail,
+      createdAt: now.toISOString(),
+      nextAttemptAt: mail.sendAt ?? new Date(now.getTime() + sendDelaySecs * 1000).toISOString(),
+      remoteDraftId: null,
     };
-    this.outbox.push(item);
-    this.scheduleSend(item.id);
-    const { mail: _mail, attachments: _attachments, ...summary } = item;
-    return summary;
+    this.outbox.push({ item, draft: { ...draft, remoteDraftId: null } });
+    this.scheduleSend(item);
+    return { ...item };
+  }
+
+  /** Eine Mail, die noch wartet, ist danach wieder ein Entwurf. */
+  private recall(id: string): DraftDetail | Promise<never> {
+    const waiting = this.outbox.find(({ item }) => item.id === id);
+    if (!waiting || waiting.item.attempts > 0 || Date.parse(waiting.item.nextAttemptAt) <= Date.now()) {
+      return Promise.reject<never>({
+        kind: "invalid",
+        message: "Die Mail ist schon unterwegs und lässt sich nicht mehr zurückholen.",
+      } satisfies CommandError);
+    }
+    this.removeFromOutbox(id);
+    this.drafts.set(id, waiting.draft);
+    return this.draftDetail(id);
   }
 
   private saveDraft(input: DraftInput): string {
@@ -486,6 +513,7 @@ export class DemoBackend {
       updatedAt: new Date().toISOString(),
       remoteDraftId: previous?.remoteDraftId ?? null,
       attachments: previous?.attachments ?? [],
+      images: previous?.images ?? [],
     });
     return id;
   }
@@ -501,7 +529,7 @@ export class DemoBackend {
         preview: plainText(d.input.bodyHtml).slice(0, 160),
         updatedAt: d.updatedAt,
         remoteDraftId: d.remoteDraftId,
-        hasAttachments: d.attachments.length > 0,
+        hasAttachments: hasFiles(d),
         lastError: null,
       }));
   }
@@ -562,6 +590,7 @@ export class DemoBackend {
       updatedAt: message.receivedAt ?? new Date().toISOString(),
       remoteDraftId: messageId,
       attachments: [],
+      images: [],
     });
     return this.draftDetail(id);
   }
@@ -581,7 +610,7 @@ export class DemoBackend {
   }
 
   private addAttachment(payload: Uint8Array): AttachmentItem | Promise<never> {
-    const { outboxId, name, contentType, content } = readAttachmentPayload(payload);
+    const { outboxId, name, contentType, inline, content } = readAttachmentPayload(payload);
     const draft = this.drafts.get(outboxId);
     if (!draft) {
       return Promise.reject<never>({
@@ -589,13 +618,20 @@ export class DemoBackend {
         message: "Den Entwurf gibt es nicht mehr.",
       } satisfies CommandError);
     }
+    const id = `demo-att-${this.nextId++}`;
+    const contentId = inline ? `${id}@daylane` : null;
     const item: AttachmentItem = {
-      id: `demo-att-${this.nextId++}`,
+      id,
       name,
       contentType: contentType || "application/octet-stream",
       size: content.length,
+      contentId,
     };
     draft.attachments.push(item);
+    if (contentId) {
+      const binary = Array.from(content, (byte) => String.fromCharCode(byte)).join("");
+      draft.images.push({ contentId, url: `data:${contentType};base64,${btoa(binary)}` });
+    }
     return item;
   }
 
@@ -684,58 +720,74 @@ export class DemoBackend {
   }
 
   private retry(id: string): null {
-    const item = this.outbox.find((i) => i.id === id);
-    if (item) {
+    const waiting = this.outbox.find(({ item }) => item.id === id);
+    if (waiting) {
+      const { item, draft } = waiting;
       item.status = "queued";
-      item.attempts += 1;
-      item.mail = { ...item.mail, to: item.mail.to.filter((r) => !isRejected(r.address)) };
-      item.to = item.mail.to;
-      this.scheduleSend(id);
+      // „Jetzt senden“ bei einer geplanten Mail ist noch kein Versuch.
+      item.attempts += Date.parse(item.nextAttemptAt) > Date.now() ? 0 : 1;
+      item.nextAttemptAt = new Date().toISOString();
+      item.to = item.to.filter((r) => !isRejected(r.address));
+      draft.input = { ...draft.input, to: item.to };
+      this.scheduleSend(item);
     }
     return null;
   }
 
-  /** Nach kurzer Zeit gesendet oder abgelehnt, wie es der Rust-Kern meldet. */
-  private scheduleSend(id: string): void {
+  /** Kurz nach ihrem Zeitpunkt gesendet oder abgelehnt, wie es der Rust-Kern meldet. */
+  private scheduleSend(item: OutboxItem): void {
+    const planned = item.nextAttemptAt;
+    const wait = Math.max(Date.parse(planned) - Date.now(), 0) + SEND_DELAY_MS;
+    if (wait > MAX_TIMEOUT_MS) {
+      return;
+    }
     setTimeout(() => {
-      const item = this.outbox.find((i) => i.id === id);
-      if (!item) {
+      const waiting = this.outbox.find((o) => o.item === item);
+      if (!waiting || item.nextAttemptAt !== planned) {
         return;
       }
+      const { draft } = waiting;
       if (this.offline) {
         item.attempts += 1;
         item.lastError = "Netzwerkfehler: Demo im Offline-Modus";
-      } else if ([...item.mail.to, ...item.mail.cc].some((r) => isRejected(r.address))) {
+      } else if ([...draft.input.to, ...draft.input.cc].some((r) => isRejected(r.address))) {
         item.status = "failed";
         item.attempts += 1;
         item.lastError = "Ungültiger Empfänger (Demo: Adresse enthält „abgelehnt“)";
       } else {
-        this.removeFromOutbox(id);
-        this.messages.push(sentCopy(item.mail, item.id, item.attachments > 0));
+        this.removeFromOutbox(item.id);
+        this.messages.push(sentCopy(draft));
         void emit(MAIL_SYNCED_EVENT, { foldersChanged: 0, messagesChanged: 1 });
       }
       void emit(OUTBOX_CHANGED_EVENT, null);
-    }, SEND_DELAY_MS);
+    }, wait);
   }
 
   private removeFromOutbox(id: string): void {
-    const index = this.outbox.findIndex((i) => i.id === id);
+    const index = this.outbox.findIndex(({ item }) => item.id === id);
     if (index >= 0) {
       this.outbox.splice(index, 1);
     }
   }
 }
 
+/** Anhänge, die nicht nur Bilder im Text sind. */
+function hasFiles(draft: DemoDraft): boolean {
+  return draft.attachments.some((a) => a.contentId === null);
+}
+
 function isRejected(address: string | null): boolean {
   return address?.includes("abgelehnt") ?? false;
 }
 
-/** Kopie in „Gesendete Elemente“, bei Antworten in derselben Konversation. */
 function plainText(html: string): string {
   return html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 }
 
-function sentCopy(mail: OutgoingMail, id: string, hasAttachments: boolean): MessageSummary {
+/** Kopie in „Gesendete Elemente“, bei Antworten in derselben Konversation. */
+function sentCopy(draft: DemoDraft): MessageSummary {
+  const { input: mail } = draft;
+  const { id } = mail;
   const source = DEMO_MESSAGES.find((m) => m.id === mail.sourceMessageId);
   const text = plainText(mail.bodyHtml);
   DEMO_DETAILS[id] = {
@@ -743,6 +795,7 @@ function sentCopy(mail: OutgoingMail, id: string, hasAttachments: boolean): Mess
     ccRecipients: mail.cc,
     body: { contentType: "html", content: mail.bodyHtml || "<p></p>" },
   };
+  DEMO_INLINE_IMAGES[id] = draft.images;
   return {
     id,
     folderId: "sent-id",
@@ -752,7 +805,7 @@ function sentCopy(mail: OutgoingMail, id: string, hasAttachments: boolean): Mess
     fromAddress: DEMO_ACCOUNT.email,
     receivedAt: new Date().toISOString(),
     isRead: true,
-    hasAttachments,
+    hasAttachments: hasFiles(draft),
     isFlagged: false,
     preview: text,
     categories: [],

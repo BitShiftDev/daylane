@@ -38,16 +38,18 @@
   background: var(--line);
 }
 
+/* Als Raster füllt der Text die Fläche auch in WebKitGTK; ein Klick darunter ginge sonst ins Leere. */
 .surface {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   flex: 1;
-  min-height: 12rem;
+  min-height: var(--editor-min-height, 12rem);
   overflow-y: auto;
   cursor: text;
 }
 
 /* Inhalt von Tiptap: liegt außerhalb der Kapselung dieser Komponente. */
 .surface ::ng-deep .content {
-  min-height: 100%;
   padding: 0.75rem 1rem;
   outline: none;
   line-height: 1.5;
@@ -66,4 +68,15 @@
 
 .surface ::ng-deep .content a {
   color: var(--accent);
+}
+
+.surface ::ng-deep .content img[data-content-id] {
+  max-width: 100%;
+  height: auto;
+  vertical-align: bottom;
+}
+
+.surface ::ng-deep .content img.ProseMirror-selectednode {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
