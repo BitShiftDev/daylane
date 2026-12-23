@@ -24,6 +24,8 @@ const PAGE_STYLE = `
 :root { color-scheme: light; }
 html { background: #ffffff; color: #1c1d21; }
 body { margin: 0; font: 10.5pt/1.45 system-ui, sans-serif; overflow-wrap: anywhere; }
+/* Sonderformen der Schrift für „:“ und „-“ zwischen Ziffern fehlten beim Kopieren aus dem PDF. */
+body { font-variant-ligatures: no-contextual; }
 h1 { margin: 0 0 8pt; font-size: 15pt; line-height: 1.25; }
 header { margin: 0 0 14pt; }
 table.head { border-bottom: 1px solid #b9bdc8; padding-bottom: 8pt; width: 100%; }
