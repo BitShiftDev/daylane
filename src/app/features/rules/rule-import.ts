@@ -49,8 +49,9 @@ interface Row {
     @if (error(); as error) {
       <p class="error" role="alert">{{ describeError(error) }}</p>
     }
+    <!-- Steht immer da, sonst sagen Screenreader den ersten Text nicht an. -->
+    <p role="status" [class.visually-hidden]="!rows()">{{ summary() }}</p>
     @if (rows(); as rows) {
-      <p role="status">{{ summary() }}</p>
       @if (rows.length > 0) {
         <ul aria-label="Regeln in der Datei">
           @for (row of rows; track $index; let i = $index) {
@@ -104,7 +105,7 @@ interface Row {
       }
     }
     <div class="buttons">
-      <button type="button" class="primary" [disabled]="!ready()" (click)="load()">
+      <button type="button" class="primary" [disabled]="!ready()" [attr.aria-disabled]="loading()" (click)="load()">
         {{ chosen().length > 0 ? count(chosen().length) + " laden" : "Laden" }}
       </button>
       <button type="button" class="quiet" (click)="closed.emit(null)">Abbrechen</button>
@@ -125,7 +126,7 @@ export class RuleImport {
   protected readonly fileName = signal<string | null>(null);
   protected readonly rows = signal<Row[] | null>(null);
   protected readonly error = signal<CommandError | null>(null);
-  private readonly loading = signal(false);
+  protected readonly loading = signal(false);
 
   protected readonly targets = computed(() => {
     const inbox = this.folders().find((f) => f.role === "inbox");
@@ -137,10 +138,13 @@ export class RuleImport {
     () => this.chosen().filter((r) => r.rule.missingFolder !== null && !r.folderId).length,
   );
   protected readonly ready = computed(
-    () => this.chosen().length > 0 && this.unassigned() === 0 && !this.loading(),
+    () => this.chosen().length > 0 && this.unassigned() === 0,
   );
   protected readonly summary = computed(() => {
-    const total = this.rows()?.length ?? 0;
+    const total = this.rows()?.length;
+    if (total === undefined) {
+      return "";
+    }
     return total === 0
       ? "In der Datei sind keine Regeln."
       : `Die Datei enthält ${ruleCount(total)}. Geladene Regeln kommen ans Ende der Liste.`;
@@ -204,7 +208,7 @@ export class RuleImport {
   }
 
   protected async load(): Promise<void> {
-    if (!this.ready()) {
+    if (!this.ready() || this.loading()) {
       return;
     }
     const rules = this.chosen().flatMap(({ rule, folderId }): RuleToLoad[] =>

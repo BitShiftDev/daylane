@@ -147,11 +147,11 @@ export function draftProblem(draft: RuleDraft): string | null {
   if (!demandsSomething(conditions)) {
     return "„Nichts davon“ reicht allein nicht: Es braucht auch eine Bedingung, die zutreffen muss.";
   }
-  if (draft.place === "move" && !draft.folderId) {
-    return "Bitte einen Zielordner wählen.";
-  }
   if (draft.waits && !hasValidDays(draft)) {
     return `Bitte zwischen 1 und ${MAX_WAIT_DAYS} Tagen warten.`;
+  }
+  if (draft.place === "move" && !draft.folderId) {
+    return "Bitte einen Zielordner wählen.";
   }
   if (toActions(draft).length === 0 && !stops(draft)) {
     return "Bitte wählen, was mit den Mails geschehen soll.";
@@ -178,7 +178,7 @@ function demandsSomething(node: RuleNode): boolean {
   }
 }
 
-function hasValidDays({ days }: RuleDraft): boolean {
+export function hasValidDays({ days }: RuleDraft): boolean {
   return Number.isInteger(days) && days >= 1 && days <= MAX_WAIT_DAYS;
 }
 

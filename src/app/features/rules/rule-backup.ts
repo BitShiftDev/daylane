@@ -10,7 +10,7 @@ import { RulesApi } from "./rules-api";
   selector: "app-rule-backup",
   imports: [Icon],
   template: `
-    <button type="button" class="save" [disabled]="saving()" (click)="save()">
+    <button type="button" class="save" [attr.aria-disabled]="saving()" (click)="save()">
       <dl-icon name="download" [size]="16" />
       {{ label() }}
     </button>
@@ -38,8 +38,9 @@ import { RulesApi } from "./rules-api";
       align-items: center;
       gap: 0.45rem;
     }
+    /* Nicht ausgeblendet, sonst sagen Screenreader den Text nicht an. */
     .result:empty {
-      display: none;
+      position: absolute;
     }
     .result {
       overflow-wrap: anywhere;
@@ -66,6 +67,9 @@ export class RuleBackup {
   protected readonly describeError = describeError;
 
   protected async save(): Promise<void> {
+    if (this.saving()) {
+      return;
+    }
     this.saving.set(true);
     this.file.set(null);
     await this.attempt(async () => this.file.set(await this.api.exportRules()));

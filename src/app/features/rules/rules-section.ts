@@ -21,6 +21,7 @@ import { RuleEditor } from "./rule-editor";
 import { RuleHistory } from "./rule-history";
 import { RuleImport, ruleCount } from "./rule-import";
 import { RuleJobCard } from "./rule-job-card";
+import { focusHeading } from "./rule-focus";
 import { describeThen, describeWhen } from "./rule-text";
 import { RuleTidy } from "./rule-tidy";
 import { MailRule } from "./rules-api";
@@ -52,6 +53,7 @@ export class RulesSection {
   private readonly mail = inject(MailStore);
   private readonly document = inject(DOCUMENT);
   private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   private readonly add = viewChild<ElementRef<HTMLElement>>("add");
 
@@ -82,6 +84,11 @@ export class RulesSection {
     if (this.store.rules()) {
       void this.store.refresh();
     }
+  }
+
+  protected dismissError(): void {
+    this.store.dismissError();
+    focusHeading(this.host);
   }
 
   protected create(): void {

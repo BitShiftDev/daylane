@@ -1,7 +1,7 @@
 <form (submit)="$event.preventDefault(); save()" novalidate>
   <h3>{{ draft().id ? "Regel bearbeiten" : "Neue Regel" }}</h3>
 
-  <div class="part">
+  <div class="part" role="group" aria-labelledby="rule-when">
     <h4 id="rule-when">Wenn</h4>
     <div class="body">
       <app-rule-conditions
@@ -23,8 +23,8 @@
     </div>
   </div>
 
-  <div class="part">
-    <h4>Außer</h4>
+  <div class="part" role="group" aria-labelledby="rule-except">
+    <h4 id="rule-except">Außer</h4>
     <div class="body">
       <app-rule-conditions
         noun="Ausnahme"
@@ -35,8 +35,8 @@
     </div>
   </div>
 
-  <div class="part">
-    <h4>Wann</h4>
+  <div class="part" role="group" aria-labelledby="rule-timing">
+    <h4 id="rule-timing">Wann</h4>
     <div class="body">
       <div class="when">
         <select #when aria-label="Wann die Regel greift" (change)="patch({ waits: when.value === 'later' })">
@@ -52,6 +52,7 @@
               min="1"
               [max]="MAX_WAIT_DAYS"
               aria-label="Tage nach dem Eintreffen"
+              [attr.aria-invalid]="attempted() && !validDays() ? 'true' : null"
               [value]="initialDays()"
               (input)="patch({ days: days.valueAsNumber })"
             />
@@ -76,8 +77,8 @@
     </div>
   </div>
 
-  <div class="part">
-    <h4>Dann</h4>
+  <div class="part" role="group" aria-labelledby="rule-then">
+    <h4 id="rule-then">Dann</h4>
     <div class="body">
       <div class="place">
         <select #place aria-label="Wohin mit der Mail" (change)="setPlace(place.value)">
@@ -180,7 +181,7 @@
     <p class="error" role="alert">{{ text }}</p>
   }
   <div class="buttons">
-    <button type="submit" class="primary" [disabled]="saving()">Speichern</button>
+    <button type="submit" class="primary" [attr.aria-disabled]="saving()">Speichern</button>
     <button type="button" class="quiet" (click)="closed.emit(null)">Abbrechen</button>
   </div>
 </form>

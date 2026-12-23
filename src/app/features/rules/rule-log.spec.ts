@@ -159,6 +159,9 @@ describe("Regeln nachvollziehen", () => {
       screen.getByRole("button", { name: "1.100 Mails rückgängig" }).click();
       await vi.waitFor(() => expect(args("undo_rule_run")).toEqual({ runId: "run-1" }));
       expect(await screen.findByText("0 von 1.100 Mails zurückgesetzt …")).toBeTruthy();
+      await vi.waitFor(() =>
+        expect(document.activeElement).toBe(document.getElementById("rule-run-run-1")),
+      );
 
       const select = screen.getByLabelText("Welche Regel") as HTMLSelectElement;
       select.value = "b";
@@ -230,6 +233,22 @@ describe("Regeln nachvollziehen", () => {
       expect(await screen.findByText("0 von 119 Mails zurückgesetzt …")).toBeTruthy();
     });
 
+    it("hält den Fokus in der Meldung, wenn ihre Knöpfe wechseln", async () => {
+      commands
+        .returns("preview_rule_run", preview)
+        .returns("start_rule_run", job())
+        .returns("cancel_rule_job", null);
+      await openTidy();
+      (await screen.findByRole("button", { name: "120 Mails aufräumen" })).click();
+      await screen.findByText("0 von 120 Mails aufgeräumt …");
+      const cancel = screen.getByRole("button", { name: "Abbrechen" });
+      cancel.focus();
+      await commands.emit(RULE_JOB_EVENT, job({ status: "cancelled", done: 50, changed: 50 }));
+      await vi.waitFor(() =>
+        expect(document.activeElement?.textContent).toContain("Abgebrochen. 50 Mails"),
+      );
+    });
+
     it("lädt fehlende Mailtexte und rechnet dann neu", async () => {
       commands
         .returns("preview_rule_run", { ...preview, withoutText: 12 })
@@ -238,6 +257,11 @@ describe("Regeln nachvollziehen", () => {
       expect(await screen.findByText(/Bei 12 Mails ist der Text noch nicht geladen/)).toBeTruthy();
       screen.getByRole("button", { name: "Texte laden und prüfen" }).click();
       expect(await screen.findByText("0 von 12 Mailtexte geladen …")).toBeTruthy();
+      await vi.waitFor(() =>
+        expect(document.activeElement).toBe(
+          screen.getByRole("heading", { name: "Vorhandene Mails aufräumen" }),
+        ),
+      );
       expect(args("load_rule_texts")).toEqual({ ruleId: null, folderId: "inbox-id" });
 
       commands.returns("preview_rule_run", { ...preview, matched: 125 });

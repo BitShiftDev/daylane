@@ -175,7 +175,7 @@ describe("RulesSection", () => {
     await vi.waitFor(() => expect(text.value).toBe("anna"));
     expect(screen.queryByRole("button", { name: "„anna“ entfernen" })).toBeNull();
 
-    screen.getByRole("button", { name: "Ausnahme" }).click();
+    screen.getByRole("button", { name: "Ausnahme hinzufügen" }).click();
     const exception = await screen.findByRole("group", { name: "Ausnahme 1" });
     pick(within(exception).getByLabelText("Was geprüft wird"), "attachments");
     await vi.waitFor(() =>
@@ -192,7 +192,7 @@ describe("RulesSection", () => {
     await render(RulesSection);
     (await screen.findByRole("button", { name: "Neue Regel" })).click();
     type(await screen.findByLabelText("Text"), "anna");
-    screen.getAllByRole("button", { name: "Gruppe" })[0].click();
+    screen.getAllByRole("button", { name: "Gruppe hinzufügen" })[0].click();
 
     const group = await screen.findByRole("group", { name: "Gruppe 2" });
     const mode = within(group).getByLabelText<HTMLSelectElement>("Wie viel davon zutreffen muss");
@@ -212,11 +212,11 @@ describe("RulesSection", () => {
     );
 
     // Drei Ebenen tief ist Schluss.
-    within(group).getByRole("button", { name: "Gruppe" }).click();
+    within(group).getByRole("button", { name: "Gruppe hinzufügen" }).click();
     const second = await screen.findByRole("group", { name: "Gruppe 2.2" });
-    within(second).getByRole("button", { name: "Gruppe" }).click();
+    within(second).getByRole("button", { name: "Gruppe hinzufügen" }).click();
     const third = await screen.findByRole("group", { name: "Gruppe 2.2.2" });
-    expect(within(third).queryByRole("button", { name: "Gruppe" })).toBeNull();
+    expect(within(third).queryByRole("button", { name: "Gruppe hinzufügen" })).toBeNull();
     screen.getByRole("button", { name: "Gruppe 2.2 entfernen" }).click();
     await vi.waitFor(() => expect(screen.queryByRole("group", { name: "Gruppe 2.2" })).toBeNull());
 
@@ -288,6 +288,51 @@ describe("RulesSection", () => {
     screen.getByRole("button", { name: "Abbrechen" }).click();
     await vi.waitFor(() =>
       expect(document.activeElement).toBe(document.getElementById("rule-edit-b")),
+    );
+  });
+
+  it("führt nach einem Versuch zu speichern zur ersten Lücke", async () => {
+    await render(RulesSection);
+    (await screen.findByRole("button", { name: "Neue Regel" })).click();
+    const text = await screen.findByLabelText("Text");
+    const save = screen.getByRole("button", { name: "Speichern" });
+    save.click();
+    await vi.waitFor(() => expect(document.activeElement).toBe(text));
+
+    type(text, "shop");
+    pick(screen.getByLabelText("Wann die Regel greift"), "later");
+    const days = await screen.findByLabelText("Tage nach dem Eintreffen");
+    type(days, "");
+    save.click();
+    // „Wann“ steht im Formular vor dem Zielordner, der auch noch fehlt.
+    await vi.waitFor(() => expect(document.activeElement).toBe(days));
+    expect(days.getAttribute("aria-invalid")).toBe("true");
+    type(days, "3");
+    save.click();
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByLabelText("Zielordner")),
+    );
+
+    screen.getByRole("button", { name: "Bedingung 1 entfernen" }).click();
+    await vi.waitFor(() => expect(screen.queryByLabelText("Text")).toBeNull());
+    save.focus();
+    save.click();
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Bedingung hinzufügen" }),
+      ),
+    );
+  });
+
+  it("behält den Fokus nach der Wahl einer Kategorie", async () => {
+    commands.returns("used_categories", ["Privat"]);
+    await render(RulesSection);
+    (await screen.findByRole("button", { name: "Neue Regel" })).click();
+    const suggestion = await screen.findByRole("button", { name: "Privat" });
+    suggestion.focus();
+    suggestion.click();
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByLabelText("Kategorie")),
     );
   });
 });

@@ -58,7 +58,7 @@ const RUN_LIMIT = 200;
     @if (actions.error(); as error) {
       <div class="notice" role="alert">
         <p>{{ describeError(error) }}</p>
-        <button type="button" class="quiet symbol" (click)="actions.dismissError()">
+        <button type="button" class="quiet symbol" (click)="dismissError()">
           <dl-icon name="close" [size]="16" label="Meldung schließen" />
         </button>
       </div>
@@ -82,6 +82,8 @@ const RUN_LIMIT = 200;
                 <button
                   type="button"
                   class="quiet symbol"
+                  [id]="'rule-run-' + run.id"
+                  [attr.aria-describedby]="'rule-run-text-' + run.id"
                   [attr.aria-expanded]="openRun() === run.id"
                   (click)="toggle(run)"
                 >
@@ -92,7 +94,7 @@ const RUN_LIMIT = 200;
                     [label]="'Mails dieses Durchgangs zeigen'"
                   />
                 </button>
-                <div class="text">
+                <div class="text" [id]="'rule-run-text-' + run.id">
                   <p>
                     <b>{{ count(run.total) }} aufgeräumt</b>
                     @if (run.folder) {
@@ -111,8 +113,9 @@ const RUN_LIMIT = 200;
                   <button
                     type="button"
                     class="quiet undo"
+                    [attr.aria-describedby]="'rule-run-text-' + run.id"
                     [disabled]="jobs.active()"
-                    (click)="jobs.undo(run.id)"
+                    (click)="undoRun(run)"
                   >
                     <dl-icon name="undo" [size]="16" />
                     {{ run.undoable === run.total ? "Alle rückgängig" : count(run.undoable) + " rückgängig" }}
@@ -151,6 +154,7 @@ const RUN_LIMIT = 200;
     } @else {
       <p class="hint">Der Verlauf wird geladen …</p>
     }
+    <p class="visually-hidden" role="status">{{ announcement() }}</p>
   `,
   styleUrl: "./rule-history.css",
 })
@@ -175,6 +179,9 @@ export class RuleHistory {
   protected readonly openRun = signal<string | null>(null);
   /** Eintrag, der gerade zurückgenommen wird. */
   protected readonly undoing = signal<number | null>(null);
+
+  /** Was „Rückgängig“ bewirkt hat, für Screenreader. */
+  protected readonly announcement = signal("");
 
   private readonly history = resource({
     params: () => ({
@@ -239,12 +246,29 @@ export class RuleHistory {
   }
 
   protected async undo(entry: RuleEntry): Promise<void> {
+    this.announcement.set("");
     this.undoing.set(entry.id);
-    await this.actions.change(() => this.api.undoEntry(entry.id));
+    if (await this.actions.change(() => this.api.undoEntry(entry.id))) {
+      this.announcement.set(`„${entry.message.subject || "(kein Betreff)"}“ zurückgesetzt.`);
+    }
     this.undoing.set(null);
     // Der Knopf verschwindet mit dem neuen Stand; der Fokus bleibt in der Zeile.
-    afterNextRender(() => this.document.getElementById(`rule-entry-${entry.id}`)?.focus(), {
-      injector: this.injector,
-    });
+    this.focusAfterRender(`rule-entry-${entry.id}`);
+  }
+
+  /** Den Fortschritt meldet die Karte darüber. */
+  protected async undoRun(run: RuleRun): Promise<void> {
+    await this.jobs.undo(run.id);
+    // Während des Laufs ist der Knopf gesperrt, danach meist weg.
+    this.focusAfterRender(`rule-run-${run.id}`);
+  }
+
+  protected dismissError(): void {
+    this.actions.dismissError();
+    this.title().nativeElement.focus();
+  }
+
+  private focusAfterRender(id: string): void {
+    afterNextRender(() => this.document.getElementById(id)?.focus(), { injector: this.injector });
   }
 }

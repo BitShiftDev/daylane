@@ -14,6 +14,10 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 - In den Einstellungen ließ sich über das Ende hinaus in eine leere Fläche
   rollen
+- Mail-Regeln mit Tastatur und Screenreader: Der Fokus geht nicht mehr verloren,
+  nach dem Speichern springt er zur ersten Lücke, Vorschläge und Ergebnisse
+  werden angesagt, Knöpfe haben eindeutige Namen, und die Pfeile für die
+  Reihenfolge sind groß genug
 
 ## [0.2.0] – 2026-12-22
 
