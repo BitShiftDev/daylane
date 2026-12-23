@@ -16,7 +16,7 @@ iframe {
 }
 
 iframe.dark {
-  background: #18191d;
+  background: var(--bg);
 }
 
 /* Klein in der Ecke, über dem Rand des Mailtexts. */

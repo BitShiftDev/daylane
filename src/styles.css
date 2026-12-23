@@ -52,6 +52,12 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
+/* Die Vorgabe der Browser ist auf dunklem Grund zu blass. */
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
 /* Schalter: wirkt sofort, deshalb kein Kästchen. */
 [role="switch"] {
   position: relative;

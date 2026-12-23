@@ -1,7 +1,7 @@
 /*
  * Schriftgröße und Formen der Zeitspur. Sie gelten nur mit
- * `data-layout="lane"` an der Seite (setzt `SettingsStore`); ihre Farben
- * stehen in `colors.css`.
+ * `data-layout="lane"` an der Seite (setzt `SettingsStore`). Die Farben teilt
+ * sie sich mit der klassischen Oberfläche, siehe `colors.css`.
  */
 :root[data-layout="lane"] {
   font-size: 15px;

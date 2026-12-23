@@ -4,6 +4,7 @@ import {
   calendarColor,
   describeReminder,
   describeWhen,
+  eventColors,
   isPendingInvitation,
   responseLabel,
   toCalendarEntry,
@@ -42,6 +43,14 @@ describe("calendarColor", () => {
     expect(calendarColor({ color: null, hexColor: "red;background:url(x)" })).toBe(
       DEFAULT_CALENDAR_COLOR,
     );
+  });
+});
+
+describe("eventColors", () => {
+  it("nimmt ohne eigene Kalenderfarbe die Farben der Auswahl statt des Akzents auf Grund", () => {
+    const { color, contrastColor } = eventColors(DEFAULT_CALENDAR_COLOR);
+    expect(color).toContain("var(--selected-bg)");
+    expect(contrastColor).toBe("var(--selected-fg)");
   });
 });
 

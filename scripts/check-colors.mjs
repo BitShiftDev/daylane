@@ -1,7 +1,8 @@
 /**
  * Prüft, dass die Oberfläche ihre Farben nur über die Farbrollen aus
  * `src/colors.css` bezieht: keine festen Farben im übrigen Code und kein
- * Verweis auf eine Variable, die es nicht gibt.
+ * Verweis auf eine Variable, die es nicht gibt. Dunkel angezeigte Mails, die
+ * keine Variablen erreichen, müssen dieselben Werte nennen wie die Rollen.
  *
  * Aufruf: `npm run check:colors`
  */
@@ -70,6 +71,21 @@ for (const { path, text } of files) {
       }
     }
   });
+}
+
+const textOf = (path) => files.find((file) => file.path === path).text;
+const MAIL = "src/app/features/mail/mail-html.ts";
+const mailDark = /DARK_STYLE = `([^`]*)`/.exec(textOf(MAIL))?.[1] ?? "";
+for (const [role, rule] of [
+  ["--bg", /html \{[^}]*background: (#\w+)/],
+  ["--text", /html \{[^}]*(?<!-)color: (#\w+)/],
+  ["--accent", /\ba \{[^}]*(?<!-)color: (#\w+)/],
+]) {
+  const expected = new RegExp(`^\\s*${role}: light-dark\\([^,]+, (#\\w+)\\);`, "m").exec(textOf(ROLES))?.[1];
+  const actual = rule.exec(mailDark)?.[1];
+  if (!expected || actual !== expected) {
+    problems.push(`${MAIL}: dunkle Mails nutzen ${actual}, ${role} ist dunkel ${expected}`);
+  }
 }
 
 if (problems.length > 0) {

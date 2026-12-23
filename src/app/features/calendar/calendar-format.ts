@@ -32,9 +32,17 @@ export function calendarColor(calendar: Pick<CalendarSummary, "color" | "hexColo
 /**
  * Füllung (`color`) und Schrift (`contrastColor`) eines Termins aus der
  * Kalenderfarbe, wie FullCalendar 7 sie erwartet. Die Mischung mit `--bg`
- * und `--text` passt sich hellem und dunklem Modus an.
+ * und `--text` passt sich hellem und dunklem Modus an. Ohne eigene Farbe gilt
+ * der Ton der Auswahl: Der dunkle Akzent ergäbe mit `--bg` gemischt ein Grau,
+ * das nach abgesagt aussieht.
  */
 export function eventColors(color: string): { color: string; contrastColor: string } {
+  if (color === DEFAULT_CALENDAR_COLOR) {
+    return {
+      color: "color-mix(in srgb, var(--accent) 10%, var(--selected-bg))",
+      contrastColor: "var(--selected-fg)",
+    };
+  }
   return {
     color: `color-mix(in srgb, ${color} 20%, var(--bg))`,
     contrastColor: `color-mix(in srgb, ${color} 50%, var(--text))`,

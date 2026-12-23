@@ -9,34 +9,7 @@
   padding: 2.5rem 3rem;
   overflow: hidden;
   color: var(--hero-text);
-  background:
-    radial-gradient(120% 80% at 0% 0%, var(--hero-light), transparent 60%),
-    linear-gradient(160deg, var(--hero-start), var(--hero-end) 60%, var(--hero-start));
-}
-
-.glow {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(80px);
-  pointer-events: none;
-}
-
-.glow-a {
-  width: 24rem;
-  height: 24rem;
-  left: -8rem;
-  bottom: -9rem;
-  background: var(--hero-cool);
-  opacity: 0.45;
-}
-
-.glow-b {
-  width: 18rem;
-  height: 18rem;
-  right: -6rem;
-  top: -6rem;
-  background: var(--hero-warm);
-  opacity: 0.3;
+  background: linear-gradient(160deg, var(--hero-start), var(--hero-end) 70%);
 }
 
 .brand,
@@ -73,7 +46,7 @@ h1 {
 
 .claim span {
   display: block;
-  background: linear-gradient(90deg, var(--hero-cool), var(--hero-warm));
+  background: linear-gradient(90deg, var(--hero-warm), var(--hero-cool) 55%, var(--sky-18));
   background-clip: text;
   color: transparent;
 }
@@ -132,19 +105,6 @@ li:nth-child(2) .feature-icon {
 li:nth-child(3) .feature-icon {
   background: color-mix(in srgb, var(--hero-violet) 16%, transparent);
   color: var(--hero-violet);
-}
-
-/* Zeitspur: Pflaume und die Farben des Tages statt Petrol und Gelb. */
-:host-context([data-layout="lane"]) {
-  background: linear-gradient(160deg, var(--hero-start), var(--hero-end) 70%);
-
-  .glow {
-    display: none;
-  }
-
-  .claim span {
-    background-image: linear-gradient(90deg, var(--hero-warm), var(--hero-cool) 55%, var(--sky-18));
-  }
 }
 
 /* Ein Tag von Morgen bis Abend mit drei Terminen. */

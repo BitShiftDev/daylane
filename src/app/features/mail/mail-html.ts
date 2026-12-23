@@ -119,15 +119,15 @@ html { background: #ffffff; color: #1c1d21; }
 `;
 
 /**
- * Farben für dunkel, nur für Mails ohne eigene Farben. Sie sind an `--bg`,
- * `--text` und `--accent` aus `colors.css` angelehnt; Variablen der App
- * erreichen das iframe nicht.
+ * Farben für dunkel, nur für Mails ohne eigene Farben: die dunklen Werte von
+ * `--bg`, `--text` und `--accent` aus `colors.css`. Variablen der App erreichen
+ * das iframe nicht; `npm run check:colors` prüft, dass beide übereinstimmen.
  */
 const DARK_STYLE = `
 :root { color-scheme: dark; }
-html { background: #18191d; color: #e7e8ec; }
-a { color: #7ea2ff; }
-blockquote { border-left-color: #4a4d56; }
+html { background: #15111d; color: #f0ecf7; }
+a { color: #cbb8ff; }
+blockquote { border-left-color: #564a6d; }
 `;
 
 /**
