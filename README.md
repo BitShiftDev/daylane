@@ -15,6 +15,8 @@ unter GPL-3.0-or-later.
 | ![Ordner, Mailliste und Lesebereich nebeneinander](docs/screenshots/classic.png) | ![Suchfeld über der klassischen Oberfläche mit Ordnern, Personen und Mails](docs/screenshots/classic-search.png) |
 | **Kalender in der klassischen Oberfläche** | **Mail-Regeln** |
 | ![Woche mit Seitenleiste und Monatsübersicht](docs/screenshots/classic-calendar.png) | ![Liste der Mail-Regeln in den Einstellungen](docs/screenshots/rules.png) |
+| **Alle Konten in einem Posteingang** | **Wann haben die anderen Zeit?** |
+| ![Gemeinsamer Posteingang mit geöffnetem Umschalter für Konten und geteilte Postfächer](docs/screenshots/accounts.png) | ![Terminformular mit den Zeiten der Teilnehmenden und Vorschlägen](docs/screenshots/attendees.png) |
 
 <sub>Alle Bilder stammen aus dem Demo-Modus mit erfundenen Daten.</sub>
 
@@ -27,7 +29,8 @@ unter GPL-3.0-or-later.
 - **Mail:** Ordner, Konversationen, Lesen mit abgesicherter HTML-Anzeige,
   Schreiben, Antworten, Weiterleiten, Entwürfe, Anhänge, Bilder im Text,
   Signatur, Senden rückgängig machen oder später senden, lokale Suche und
-  Suche beim Anbieter, Archivieren, Verschieben, Kennzeichnen
+  Suche beim Anbieter, Archivieren, Verschieben, Kennzeichnen,
+  Abwesenheitsnotiz
 - **Mehrere Konten:** Private und Konten beliebig vieler Organisationen
   nebeneinander, mit eigener Signatur, oben im Fenster umschaltbar oder alle
   zusammen in einem Posteingang, einem Kalender und einer Suche
@@ -40,7 +43,8 @@ unter GPL-3.0-or-later.
   „Rückgängig“; auch für vorhandene Mails. Vorschläge für Regeln sind
   abschaltbar, die Regeln liegen nur auf dem Gerät
 - **Kalender:** Tag, Woche, Monat; Termine anlegen, ändern, löschen,
-  Einladungen beantworten, Serien, Teams-Besprechungen, Erinnerungen
+  Einladungen beantworten, Serien, Teams-Besprechungen, freie Zeiten der
+  Teilnehmenden, Erinnerungen
 - **Kontakte:** Ordner, Suche, Anlegen, Bearbeiten, Löschen,
   Adressvorschläge beim Schreiben
 - **Offline:** Abgeglichene Daten bleiben lesbar; Änderungen warten in einer
@@ -58,7 +62,7 @@ SHA256-Prüfsummen, SBOM und Herkunftsnachweis. Prüfen vor der Installation:
 
 ```bash
 sha256sum -c SHA256SUMS.txt --ignore-missing
-gh attestation verify Daylane_0.2.0_amd64.deb --repo BitShiftDev/daylane
+gh attestation verify Daylane_0.3.0_amd64.deb --repo BitShiftDev/daylane
 ```
 
 Voraussetzungen, Entra-App-Registrierung, Konfiguration und Speicherorte
