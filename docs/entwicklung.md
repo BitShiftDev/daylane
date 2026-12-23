@@ -144,6 +144,29 @@ Angular: Vitest mit jsdom und Angular Testing Library, Testdateien als
 `mail-html.spec.ts` enthält die Sammlung bösartiger und kaputter Mails.
 `npm run typecheck` prüft die Typen der Testdateien.
 
+### Gebautes Paket prüfen
+
+Die CSP und die Startskripte von Tauri gelten so nur im gebauten Paket, nicht in
+`npm run tauri dev` und nicht in der Demo im Browser. `scripts/check-package.mjs`
+startet deshalb das Paket in einem echten Fenster auf einem virtuellen
+Bildschirm und steuert es über WebDriver:
+
+- Anmeldeseite, klassische Oberfläche (Kalender, Mail, Kontakte,
+  Einstellungen) und Zeitspur (Kalender, Mail) erscheinen.
+- In jeder Ansicht wirken alle Stylesheets.
+- Beide Kalender zeigen einen Testtermin, der klassische dazu sieben Tage.
+
+```bash
+sudo apt install webkit2gtk-driver xvfb gnome-keyring
+npm run tauri -- build --bundles deb
+npm run check:package -- src-tauri/target/release/daylane
+```
+
+Jeder Durchlauf nutzt ein eigenes, leeres Profil samt Schlüsselbund und ein
+Testkonto ohne Token; das eigene Profil bleibt unberührt, und nichts geht ins
+Netz. Bilder der Ansichten liegen danach in `dist/package-check`, in der CI als
+Artefakt `paketpruefung` am Lauf.
+
 ## CI und Releases
 
 Alle Workflows liegen in `.github/workflows/`, laufen auf Ubuntu 24.04 mit
@@ -152,7 +175,7 @@ und nutzen Actions, die auf einen Commit-SHA gepinnt sind.
 
 | Workflow | Auslöser | Prüft |
 | --- | --- | --- |
-| `ci.yml` | Push auf `main`, Pull Request | Angular: Build (production und Demo), `npm run typecheck`, `npm test`. Rust: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (mit `--locked`, `Cargo.lock` muss also aktuell sein). Linux-Metadaten: `appstreamcli validate` und `desktop-file-validate`, neuester Release-Eintrag der Metainfo passt zur Version |
+| `ci.yml` | Push auf `main`, Pull Request | Angular: Build (production und Demo), `npm run typecheck`, `npm test`. Rust: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (mit `--locked`, `Cargo.lock` muss also aktuell sein). Linux-Metadaten: `appstreamcli validate` und `desktop-file-validate`, neuester Release-Eintrag der Metainfo passt zur Version. Gebautes Paket: siehe [oben](#gebautes-paket-prüfen) |
 | `security.yml` | Push auf `main`, Pull Request, montags 05:17 UTC, manuell | `npm audit`, `cargo audit` und `cargo deny` (Schwachstellen, Lizenzen, Herkunft), gitleaks über die ganze Historie, in Pull Requests zusätzlich Dependency Review; SBOM im CycloneDX-Format als Artefakt |
 | `codeql.yml` | Push auf `main`, Pull Request, wöchentlich | Statische Codeanalyse für JavaScript/TypeScript, Rust und die Workflows selbst |
 | `release.yml` | Tag `v*` | Version, CI, Pakete samt Prüfung ihres Inhalts, Prüfsummen, SBOM, Herkunftsnachweis |
@@ -173,10 +196,6 @@ zeigen auf den Tag der neuen Version, also auch deren Adressen und Bildtexte
 anpassen. Die Version steht außerdem in `package-lock.json`,
 `src-tauri/Cargo.lock`, `README.md` und im „Stand“ von `datenschutz.md` und
 `sicherheitskonzept.md`.
-
-Vor dem Tag außerdem ein Paket bauen und starten (`npm run tauri build`): Die
-CSP für gebaute Pakete gilt weder in `npm run tauri dev` noch in der Demo im
-Browser, fehlende Stile fallen also nur dort auf.
 
 ```bash
 git tag v0.2.0 && git push origin v0.2.0
