@@ -7,6 +7,7 @@
       "hexColor": "",
       "isDefaultCalendar": true,
       "canEdit": true,
+      "allowedOnlineMeetingProviders": ["teamsForBusiness", "skypeForBusiness"],
       "owner": { "name": "Alex Neumann", "address": "alex.neumann@example.org" }
     },
     {
@@ -16,6 +17,7 @@
       "hexColor": "#e07a1f",
       "isDefaultCalendar": false,
       "canEdit": false,
+      "allowedOnlineMeetingProviders": [],
       "owner": { "name": "Alex Neumann", "address": "alex.neumann@example.org" }
     }
   ]

@@ -8,14 +8,22 @@ import type {
   EventInput,
   EventResponse,
   EventSummary,
+  Recurrence,
 } from "../features/calendar/calendar-api";
+import { WEEKDAYS } from "../features/calendar/calendar-api";
 import { CALENDAR_CHANGES_EVENT } from "../features/calendar/calendar-store";
+import { addDays, splitWall, wallToUtc } from "../features/calendar/calendar-time";
+import { weekdayOf } from "../features/calendar/event-form-model";
 import type { CommandError } from "../shared/command-error";
 import { DEMO_ACCOUNT } from "./demo-data";
 import { demoBusyDay, demoEventDetail, demoEvents } from "./demo-calendar";
 
 /** So lange „übermittelt“ die Demo eine Änderung an den Anbieter. */
 const APPLY_DELAY_MS = 1500;
+/** So viele Termine einer neuen Serie zeigt die Demo höchstens. */
+const MAX_OCCURRENCES = 60;
+/** Beitrittslink neuer Teams-Besprechungen, sobald sie „übermittelt“ sind. */
+const JOIN_URL = "https://teams.example.org/l/meetup/demo-neu";
 
 const RESPONSE_STATUS: Record<EventResponse, EventSummary["responseStatus"]> = {
   accept: "accepted",
@@ -114,7 +122,7 @@ export class DemoCalendarBackend {
       responseStatus: "organizer",
       isCancelled: false,
       isRecurring: input.recurrence !== null,
-      isOnlineMeeting: false,
+      isOnlineMeeting: input.isOnlineMeeting,
       isOrganizer: true,
       isPrivate: input.isPrivate,
       isPending: true,
@@ -130,6 +138,7 @@ export class DemoCalendarBackend {
         response: "none",
       })),
       body: input.bodyHtml ? { contentType: "html", content: input.bodyHtml } : null,
+      ownHtml: null,
       joinUrl: null,
       categories: [],
       responseRequested: true,
@@ -157,6 +166,7 @@ export class DemoCalendarBackend {
         location: input.location || null,
         showAs: input.showAs,
         isPrivate: input.isPrivate,
+        isOnlineMeeting: e.isOnlineMeeting || input.isOnlineMeeting,
         isPending: true,
       });
       if (scope === "series") {
@@ -252,31 +262,17 @@ export class DemoCalendarBackend {
   /** Vorkommen einer neuen Serie, wie sie der Abgleich vom Anbieter brächte. */
   private occurrences(first: EventSummary, input: EventInput): EventSummary[] {
     const recurrence = input.recurrence!;
-    const until = recurrence.until ? new Date(`${recurrence.until}T23:59:59Z`).getTime() : Infinity;
+    const until = recurrence.until ?? "9999";
     const duration = new Date(first.end).getTime() - new Date(first.start).getTime();
     const list: EventSummary[] = [];
-    for (let n = 0; n < 26; n++) {
-      const start = new Date(first.start);
-      switch (recurrence.kind) {
-        case "daily":
-          start.setUTCDate(start.getUTCDate() + n);
-          break;
-        case "weekly":
-          start.setUTCDate(start.getUTCDate() + 7 * n);
-          break;
-        case "monthly":
-          start.setUTCMonth(start.getUTCMonth() + n);
-          break;
-        case "yearly":
-          start.setUTCFullYear(start.getUTCFullYear() + n);
-          break;
-      }
-      if (start.getTime() > until) {
+    for (const start of starts(first, recurrence)) {
+      const day = first.isAllDay ? toUtc(start).slice(0, 10) : splitWall(start).date;
+      if (day > until || list.length >= (recurrence.count ?? MAX_OCCURRENCES)) {
         break;
       }
       list.push({
         ...first,
-        id: n === 0 ? first.id : `${first.id}-${n}`,
+        id: list.length === 0 ? first.id : `${first.id}-${list.length}`,
         start: toUtc(start),
         end: toUtc(new Date(start.getTime() + duration)),
       });
@@ -329,11 +325,51 @@ export class DemoCalendarBackend {
         for (const e of this.events) {
           if (change.eventIds.includes(e.id) && !waiting.has(e.id)) {
             e.isPending = false;
+            const detail = this.eventDetail(e.id);
+            if (e.isOnlineMeeting && !detail.joinUrl) {
+              this.details.set(e.id, { ...detail, joinUrl: JOIN_URL });
+            }
           }
         }
       }
       void emit(CALENDAR_CHANGES_EVENT, null);
     }, APPLY_DELAY_MS);
+  }
+}
+
+/**
+ * Mögliche Anfänge einer Serie, nach Ortszeit wie beim Anbieter; ganztägige
+ * liegen auf Mitternacht UTC. Endet nach `MAX_OCCURRENCES` von selbst.
+ */
+function* starts(first: EventSummary, { kind, interval, weekdays }: Recurrence): Generator<Date> {
+  const begin = new Date(first.start);
+  const wall = splitWall(begin);
+  const date = first.isAllDay ? first.start.slice(0, 10) : wall.date;
+  const at = (day: string) =>
+    first.isAllDay ? new Date(`${day}T00:00:00Z`) : wallToUtc(day, wall.time)!;
+  if (kind === "weekly") {
+    const offset = WEEKDAYS.indexOf(weekdayOf(date)!);
+    const monday = addDays(date, -offset);
+    for (let week = 0, found = 0; found < MAX_OCCURRENCES; week += interval) {
+      for (const day of weekdays.map((d) => WEEKDAYS.indexOf(d))) {
+        if (week > 0 || day >= offset) {
+          found++;
+          yield at(addDays(monday, week * 7 + day));
+        }
+      }
+    }
+    return;
+  }
+  const [y, m, d] = date.split("-").map(Number);
+  for (let n = 0; n < MAX_OCCURRENCES * interval; n += interval) {
+    if (kind === "daily") {
+      yield at(addDays(date, n));
+      continue;
+    }
+    // Fehlt der Tag im Monat, gilt wie in Outlook der letzte.
+    const month = m - 1 + (kind === "monthly" ? n : 12 * n);
+    const last = new Date(Date.UTC(y, month + 1, 0)).getUTCDate();
+    yield at(new Date(Date.UTC(y, month, Math.min(d, last))).toISOString().slice(0, 10));
   }
 }
 

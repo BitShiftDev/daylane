@@ -81,5 +81,6 @@ export function moveInput(
     isPrivate: event.isPrivate,
     reminderMinutes: detail.reminderMinutes,
     recurrence: null,
+    isOnlineMeeting: event.isOnlineMeeting,
   };
 }

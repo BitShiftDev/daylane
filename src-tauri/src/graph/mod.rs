@@ -12,9 +12,10 @@ use std::future::Future;
 use std::time::Duration;
 
 use crate::model::{
-    Calendar, ComposeKind, Contact, ContactFields, ContactFolder, DraftContent, Event, EventFields,
-    EventResponse, MailFolder, Message, MessageBody, MessageFlags, Page, Recipient, Recurrence,
-    RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow, UploadProgress, ZonedTime,
+    Calendar, ComposeKind, Contact, ContactFields, ContactFolder, DraftContent, Event, EventBody,
+    EventFields, EventResponse, MailFolder, Message, MessageBody, MessageFlags, Page, Recipient,
+    Recurrence, RemoteAttachment, RemoteDraft, RemoteDraftContent, TimeWindow, UploadProgress,
+    ZonedTime,
 };
 
 /// Wartezeit bei Drosselung, wenn der Server keine `Retry-After`-Angabe macht.
@@ -265,6 +266,13 @@ pub trait Provider: Sync {
         event_id: &str,
         time_zone: &str,
     ) -> impl Future<Output = Result<Option<(ZonedTime, ZonedTime)>, ProviderError>> + Send;
+
+    /// Beschreibung eines Termins, Vorkommens oder einer Serienvorlage, wie sie
+    /// gerade beim Anbieter steht. `None`, wenn es den Termin nicht mehr gibt.
+    fn event_body(
+        &self,
+        event_id: &str,
+    ) -> impl Future<Output = Result<Option<EventBody>, ProviderError>> + Send;
 
     /// Alle Kontaktordner des Kontos, vollständig. Der Standardordner trägt
     /// `is_default`; lässt er sich nicht ermitteln (keine Unterordner, keine

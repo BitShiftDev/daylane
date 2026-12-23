@@ -26,6 +26,7 @@ const DETAIL: EventDetail = {
   organizer: { name: "Alex Neumann", address: "alex.neumann@example.org" },
   attendees: [],
   body: null,
+  ownHtml: null,
   joinUrl: null,
   categories: [],
   responseRequested: true,

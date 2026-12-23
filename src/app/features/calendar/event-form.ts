@@ -11,7 +11,7 @@ import {
   untracked,
   viewChild,
 } from "@angular/core";
-import { FormField, FormRoot, disabled, form, submit, validate } from "@angular/forms/signals";
+import { FormField, FormRoot, disabled, form, hidden, max, min, submit, validate } from "@angular/forms/signals";
 
 import { CommandError, describeError, toCommandError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
@@ -20,18 +20,26 @@ import { RecipientField } from "../mail/recipient-field";
 import { parseRecipients } from "../mail/recipients";
 import { SettingsStore } from "../settings/settings-store";
 import { describeReminder } from "./calendar-format";
+import type { Weekday } from "./calendar-api";
 import { CalendarStore, EventEditor } from "./calendar-store";
 import { addDays, splitWall, systemTimeZone } from "./calendar-time";
 import {
   EventFormModel,
+  MAX_COUNT,
+  MAX_INTERVAL,
   REMINDER_OPTIONS,
+  REPEAT_END_OPTIONS,
+  REPEAT_UNITS,
   ReminderDefaults,
   SHOW_AS_OPTIONS,
+  WEEKDAY_OPTIONS,
+  describeSeries,
   formTimes,
   initialModel,
   repeatOptions,
   timeError,
   toEventInput,
+  weekdayOf,
 } from "./event-form-model";
 
 /** Fehler für eine Zeile mit unverständlichen Adressen. */
@@ -40,6 +48,11 @@ function recipientError(line: string) {
   return invalid.length === 0
     ? undefined
     : { kind: "recipients", message: `Keine gültige Mailadresse: ${invalid.join(", ")}` };
+}
+
+/** Fehler für ein Zahlenfeld, das leer ist oder außerhalb von 1 bis `limit` liegt. */
+function numberError(limit: number) {
+  return { kind: "number", message: `Bitte eine ganze Zahl von 1 bis ${limit} angeben.` };
 }
 
 /**
@@ -66,6 +79,8 @@ export class EventForm {
 
   protected readonly calendars = this.store.editableCalendars;
   protected readonly showAsOptions = SHOW_AS_OPTIONS;
+  protected readonly weekdayOptions = WEEKDAY_OPTIONS;
+  protected readonly repeatEndOptions = REPEAT_END_OPTIONS;
   protected readonly describeError = describeError;
 
   private readonly defaultCalendarId = computed(
@@ -112,6 +127,43 @@ export class EventForm {
 
   protected readonly repeatOptions = computed(() => repeatOptions(this.model().startDate));
 
+  /** Ein neuer Termin, der sich wiederholt. */
+  protected readonly repeats = computed(() => this.isCreate() && this.model().repeat !== "none");
+  /** Einheit hinter dem Abstand, etwa „Wochen“. */
+  protected readonly repeatUnit = computed(() => {
+    const repeat = this.model().repeat;
+    return repeat === "none" ? "" : REPEAT_UNITS[repeat].plural;
+  });
+  /** Wochentag des ersten Termins; er gehört immer zur Serie. */
+  protected readonly firstWeekday = computed(() => weekdayOf(this.model().startDate));
+  protected readonly seriesText = computed(() => describeSeries(this.model()));
+
+  /**
+   * Schalter für Teams: `on`, wenn der Termin schon online stattfindet (das
+   * lässt sich nicht zurücknehmen), `series` bei einem einzelnen Termin aus
+   * einer Serie, `null`, wenn der Kalender keine Teams-Besprechungen kennt.
+   */
+  protected readonly teams = computed<"free" | "on" | "series" | null>(() => {
+    const editor = this.editor();
+    if (editor.mode === "edit" && editor.event.isOnlineMeeting) {
+      return "on";
+    }
+    const id = this.model().calendarId;
+    const calendar = this.calendars().find((c) => c.id === id);
+    if (calendar && !calendar.teamsMeetings) {
+      return null;
+    }
+    return editor.mode === "edit" && editor.event.isRecurring && editor.scope === "occurrence"
+      ? "series"
+      : "free";
+  });
+
+  /** Das Enddatum fehlt erst, wenn jemand das Feld verlassen oder gespeichert hat. */
+  protected readonly untilWrong = computed(() => {
+    const field = this.f.repeatUntil();
+    return field.invalid() && (field.touched() || field.value() !== "");
+  });
+
   /** Erinnerungen zur Auswahl, samt einer ungewöhnlichen, die schon eingestellt ist. */
   protected readonly reminderOptions = computed(() => {
     const current = this.model().reminder;
@@ -155,13 +207,36 @@ export class EventForm {
       validate(p.required, ({ value }) => recipientError(value()));
       validate(p.optional, ({ value }) => recipientError(value()));
       validate(p.repeatUntil, ({ value, valueOf }) =>
-        valueOf(p.repeat) !== "none" && value() && value() < valueOf(p.startDate)
-          ? { kind: "until", message: "Die Serie endet vor ihrem ersten Termin." }
+        value() < valueOf(p.startDate)
+          ? {
+              kind: "until",
+              message: value()
+                ? "Die Serie endet vor ihrem ersten Termin."
+                : "Bitte den letzten Tag der Serie angeben.",
+            }
           : undefined,
       );
+      // Was gerade nicht zu sehen ist, soll das Speichern nicht aufhalten.
+      hidden(p.repeatInterval, { when: () => !this.repeats() });
+      hidden(p.repeatUntil, { when: () => !this.repeats() || this.model().repeatEnd !== "until" });
+      hidden(p.repeatCount, { when: () => !this.repeats() || this.model().repeatEnd !== "count" });
+      for (const [path, limit] of [
+        [p.repeatInterval, MAX_INTERVAL],
+        [p.repeatCount, MAX_COUNT],
+      ] as const) {
+        const error = numberError(limit);
+        min(path, 1, { error });
+        max(path, limit, { error });
+        validate(path, ({ value }) => {
+          const n = value();
+          // Zu klein und zu groß melden schon `min` und `max`.
+          return n === null || (!Number.isInteger(n) && n > 1 && n < limit) ? error : undefined;
+        });
+      }
       disabled(p.startDate, { when: () => this.isSeries() });
       disabled(p.endDate, { when: () => this.isSeries() });
       disabled(p.allDay, { when: () => this.isSeries() });
+      disabled(p.online, { when: () => this.teams() !== "free" });
     },
     { submission: { action: async () => this.save() } },
   );
@@ -194,6 +269,14 @@ export class EventForm {
     });
   }
 
+  /** Nimmt einen Wochentag in die Serie auf oder heraus. */
+  protected toggleDay(day: Weekday, on: boolean): void {
+    this.model.update((m) => ({
+      ...m,
+      repeatDays: on ? [...m.repeatDays, day] : m.repeatDays.filter((d) => d !== day),
+    }));
+  }
+
   /** Strg+Enter speichert. */
   protected saveNow(event: Event): void {
     event.preventDefault();
@@ -221,8 +304,10 @@ export class EventForm {
   private async save(): Promise<undefined> {
     this.saveError.set(null);
     const editor = this.editor();
+    const model = this.model();
     const input = toEventInput(
-      this.model(),
+      // Ein Wechsel des Kalenders kann den Schalter wieder genommen haben.
+      { ...model, online: model.online && this.teams() !== null },
       this.timeZone(),
       editor.mode,
       this.initialBody(),
