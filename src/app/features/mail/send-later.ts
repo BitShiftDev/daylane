@@ -1,4 +1,13 @@
-import { Component, computed, inject, input, output, signal } from "@angular/core";
+import {
+  Component,
+  ElementRef,
+  afterNextRender,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+} from "@angular/core";
 
 import { Clock } from "../../shared/clock";
 import { clockLabel, dayKey, minuteOfDay } from "../lane/lane-layout";
@@ -63,6 +72,12 @@ export class SendLater {
 
   /** Vorgabe für eine andere Zeit: der erste Vorschlag beim Öffnen. */
   protected readonly other = signal(fields(sendTimes(new Date())[0].at)).asReadonly();
+
+  constructor() {
+    const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+    // In der Zeitspur steht das Ende eines langen Formulars unter dem Rand.
+    afterNextRender(() => host.scrollIntoView?.({ block: "nearest" }));
+  }
 
   protected choose(event: Event, date: string, time: string): void {
     // Enter gälte sonst dem Formular und sendete sofort.
