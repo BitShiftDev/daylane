@@ -57,7 +57,7 @@ wiremock = "0.6"
 [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
 zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
 # Benachrichtigungen über org.freedesktop.Notifications, mit Klick und Aktivierungstoken.
-zbus = "5"
+zbus = "6"
 futures-lite = "2"
 # Fenster nach einem Klick auf eine Benachrichtigung mit dem Token aktivieren (Wayland).
 gtk = "0.19"
