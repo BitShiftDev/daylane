@@ -56,13 +56,14 @@ nav ul {
 /* ---------- Inhalt ---------- */
 
 .content {
+  /* Hält die absolut gesetzten Texte für Screenreader hier drin; sonst verlängern sie die Seite selbst, und unter dem Inhalt rollt leere Fläche nach. */
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 1.75rem;
   min-height: 0;
   padding: 1.25rem 1.75rem 3rem;
   overflow-y: auto;
-  scroll-behavior: smooth;
   margin: 8px 8px 8px 0;
   border-radius: 14px;
   background: var(--bg);
@@ -73,13 +74,27 @@ section {
   flex-direction: column;
   gap: 0.6rem;
   max-width: 44rem;
-  scroll-margin-top: 1rem;
+}
+
+section[hidden] {
+  display: none;
 }
 
 h2 {
   align-self: flex-start;
   margin: 0;
   font-size: 1.15rem;
+}
+
+h3 {
+  margin: 0.9rem 0 0;
+  color: var(--muted);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+h2 + h3 {
+  margin-top: 0.2rem;
 }
 
 .card {
@@ -280,12 +295,6 @@ code {
 .error {
   background: var(--error-bg);
   color: var(--error-fg);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .content {
-    scroll-behavior: auto;
-  }
 }
 
 /* ---------- Zeitspur: ohne Leiste, Maße wie auf den anderen Seiten ---------- */

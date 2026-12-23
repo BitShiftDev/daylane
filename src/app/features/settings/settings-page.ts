@@ -1,4 +1,14 @@
-import { Component, ElementRef, computed, inject, signal, viewChild } from "@angular/core";
+import {
+  Component,
+  DOCUMENT,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  signal,
+  viewChild,
+} from "@angular/core";
 
 import { describeError } from "../../shared/command-error";
 import { rescueFocus } from "../../shared/focus-rescue";
@@ -19,7 +29,7 @@ interface Option<T> {
   label: string;
 }
 
-/** Abschnitte der Seite, in dieser Reihenfolge auch in der Leiste. */
+/** Abschnitte in der Reihenfolge der Leiste; zu sehen ist immer nur einer. */
 const SECTIONS = [
   { id: "settings-account", label: "Konto" },
   { id: "settings-general", label: "Allgemein" },
@@ -29,6 +39,8 @@ const SECTIONS = [
   { id: "settings-notifications", label: "Benachrichtigungen" },
   { id: "settings-background", label: "Hintergrund" },
 ] as const;
+
+type SectionId = (typeof SECTIONS)[number]["id"];
 
 const START_AREAS: Option<StartArea>[] = [
   { value: "last", label: "Zuletzt genutzter Bereich" },
@@ -75,7 +87,7 @@ function withCurrent<T>(options: Option<T>[], current: T, label: (value: T) => s
 
 /**
  * Einstellungen: Konto, Allgemein, Mail, Regeln, Kalender, Benachrichtigungen
- * und Abruf im Hintergrund. Jede Änderung wirkt sofort und wird gespeichert;
+ * und Abruf im Hintergrund, je Abschnitt eine Ansicht. Jede Änderung wirkt sofort und wird gespeichert;
  * einen Knopf zum Speichern hat nur der Editor für Regeln.
  */
 @Component({
@@ -89,6 +101,8 @@ export class SettingsPage {
   protected readonly session = inject(SessionStore);
   protected readonly rules = inject(RulesStore);
   private readonly api = inject(SettingsApi);
+  private readonly document = inject(DOCUMENT);
+  private readonly injector = inject(Injector);
 
   protected readonly describeError = describeError;
   protected readonly sections = SECTIONS;
@@ -129,10 +143,8 @@ export class SettingsPage {
   private readonly title = viewChild<ElementRef<HTMLElement>>("title");
   private readonly content = viewChild.required<ElementRef<HTMLElement>>("content");
 
-  /** Abschnitt, der gerade zu sehen ist; die Leiste hebt ihn hervor. */
-  protected readonly current = signal<string>(SECTIONS[0].id);
-  /** Aus der Leiste angesprungen: Der gilt, bis jemand selbst rollt, auch wenn er nicht bis nach oben kommt. */
-  protected readonly jumped = signal(false);
+  /** Abschnitt, der gerade offen ist. Die anderen bleiben ausgeblendet bestehen, samt einer halb fertigen Regel. */
+  protected readonly current = signal<SectionId>("settings-account");
 
   constructor() {
     // Der Bereich davor ist mit dem Fokus verschwunden.
@@ -143,24 +155,16 @@ export class SettingsPage {
     );
   }
 
-  protected jumpTo(id: string): void {
+  protected open(id: SectionId): void {
     this.current.set(id);
-    this.jumped.set(true);
-    document.getElementById(`${id}-title`)?.focus({ preventScroll: true });
-    document.getElementById(id)?.scrollIntoView({ block: "start" });
-  }
-
-  protected followScroll(): void {
-    if (this.jumped()) {
-      return;
-    }
-    const content = this.content().nativeElement;
-    const atEnd = content.scrollTop + content.clientHeight >= content.scrollHeight - 2;
-    const line = content.getBoundingClientRect().top + content.clientHeight / 3;
-    const passed = SECTIONS.filter(
-      ({ id }) => (document.getElementById(id)?.getBoundingClientRect().top ?? Infinity) <= line,
+    // Vorher ist der Abschnitt noch ausgeblendet und nimmt keinen Fokus an.
+    afterNextRender(
+      () => {
+        this.content().nativeElement.scrollTop = 0;
+        this.document.getElementById(`${id}-title`)?.focus({ preventScroll: true });
+      },
+      { injector: this.injector },
     );
-    this.current.set((atEnd ? SECTIONS.at(-1) : passed.at(-1))?.id ?? SECTIONS[0].id);
   }
 
   protected setStartArea(value: string): void {

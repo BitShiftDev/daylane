@@ -68,6 +68,10 @@ export class RulesSection {
   /** Offene Regel im Editor; die Liste ist dann ausgeblendet. */
   protected readonly editing = signal<RuleDraft | null>(null);
   protected readonly panel = signal<Panel | null>(null);
+  /** Die Regeln, solange weder Editor noch eine andere Ansicht offen ist. */
+  protected readonly overview = computed(() =>
+    this.editing() || this.panel() ? undefined : this.store.rules(),
+  );
   /** Regel, vor deren Löschen gerade nachgefragt wird. */
   protected readonly deleting = signal<string | null>(null);
   /** Neuer Platz einer Regel oder Zahl der geladenen, für Screenreader. */

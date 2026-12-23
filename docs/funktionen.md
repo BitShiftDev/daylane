@@ -448,7 +448,8 @@ nach; der Kontakt landet beim Anbieter in „Gelöschte Elemente“.
 ## Einstellungen
 
 Das Regler-Symbol öffnet die Einstellungen: in der Zeitspur oben rechts, in der
-klassischen Oberfläche in der Leiste links. Jede Änderung
+klassischen Oberfläche in der Leiste links. Zu sehen ist immer ein Abschnitt,
+die Leiste daneben wechselt zwischen ihnen. Jede Änderung
 wirkt sofort; gespeichert wird in
 `~/.config/io.github.BitShiftDev.daylane/settings.json` neben `config.json`,
 damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).

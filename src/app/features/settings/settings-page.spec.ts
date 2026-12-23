@@ -34,6 +34,12 @@ describe("SettingsPage", () => {
     field.dispatchEvent(new Event("change"));
   }
 
+  /** Wechselt über die Leiste zum Abschnitt. */
+  async function open(section: string): Promise<void> {
+    screen.getByRole("button", { name: section }).click();
+    await screen.findByRole("heading", { name: section, level: 2 });
+  }
+
   it("zeigt die gespeicherten Werte", async () => {
     commands.returns(
       "settings",
@@ -66,6 +72,7 @@ describe("SettingsPage", () => {
 
   it("zeigt die Zeitspur als Vorgabe und nennt die Kontakte dort Personen", async () => {
     await renderPage();
+    await open("Allgemein");
     const labels = () => [...select("Beim Start öffnen").options].map((o) => o.textContent!.trim());
     const group = screen.getByRole("group", { name: "Oberfläche" });
     expect(group.querySelector<HTMLInputElement>(":checked")?.value).toBe("lane");
@@ -78,6 +85,7 @@ describe("SettingsPage", () => {
 
   it("speichert jede Änderung sofort", async () => {
     await renderPage();
+    await open("Allgemein");
 
     choose("Beim Start öffnen", "contacts");
     (screen.getByRole("radio", { name: "Klassisch" }) as HTMLInputElement).click();
@@ -101,6 +109,7 @@ describe("SettingsPage", () => {
   it("läuft auf Wunsch bei geschlossenem Fenster weiter und lässt sich beenden", async () => {
     commands.returns("quit", null);
     await renderPage();
+    await open("Hintergrund");
 
     (screen.getByLabelText(/Bei geschlossenem Fenster weiterlaufen/) as HTMLInputElement).click();
     await vi.waitFor(() => expect(commands.savedSettings()?.background.keepRunning).toBe(true));
@@ -138,18 +147,29 @@ describe("SettingsPage", () => {
     expect(details.textContent).toContain("0b6f2c1e-1d2a-4c3b-9e8f-123456789abc");
   });
 
-  it("springt aus der Leiste zum Abschnitt, samt Fokus", async () => {
-    const scroll = vi.fn();
-    Element.prototype.scrollIntoView = scroll;
-    onTestFinished(() => {
-      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
-    });
-    const { fixture } = await renderPage();
-    const button = screen.getByRole("button", { name: "Kalender" });
-    button.click();
-    await fixture.whenStable();
-    expect(scroll).toHaveBeenCalledOnce();
-    expect(button.getAttribute("aria-current")).toBe("true");
+  it("zeigt immer nur einen Abschnitt und wechselt aus der Leiste, samt Fokus", async () => {
+    await renderPage();
+    const headings = () => screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(headings()).toEqual(["Konto"]);
+
+    await open("Kalender");
+    expect(headings()).toEqual(["Kalender"]);
+    expect(screen.getByRole("button", { name: "Kalender" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("button", { name: "Konto" }).hasAttribute("aria-current")).toBe(false);
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Kalender" }));
+    expect(screen.getByRole("group", { name: "Erinnerungen" })).toBeTruthy();
+  });
+
+  it("behält eine angefangene Regel beim Wechsel des Abschnitts", async () => {
+    commands.returns("mail_rules", []);
+    await renderPage();
+    await open("Regeln");
+    (await screen.findByRole("button", { name: "Neue Regel" })).click();
+    await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Neue Regel" })).toBeNull());
+    expect(screen.queryByRole("heading", { name: "Aufräumen und Verlauf" })).toBeNull();
+
+    await open("Mail");
+    await open("Regeln");
+    expect(screen.queryByRole("button", { name: "Neue Regel" })).toBeNull();
   });
 });
