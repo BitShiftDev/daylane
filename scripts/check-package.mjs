@@ -1,0 +1,347 @@
+// Startet die gebaute App in einem echten Fenster (WebKitGTK) und prüft, was
+// nur dort schiefgehen kann: CSP und Startskripte gelten weder in den Tests
+// noch in der Demo im Browser.
+//
+//   npm run check:package -- [Programm] [Ordner für Bilder]
+//
+// Ohne Angaben: /usr/bin/daylane und dist/package-check. Jeder Durchlauf hat
+// ein eigenes, leeres Profil samt Schlüsselbund; das eigene Profil bleibt
+// unberührt. Das Testkonto hat kein Token, die App geht also nicht ins Netz.
+
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+
+const APP_ID = "io.github.BitShiftDev.daylane";
+const MIGRATIONS = fileURLToPath(new URL("../src-tauri/migrations/", import.meta.url));
+const DRIVER_URL = "http://127.0.0.1:4444";
+const WAIT_MS = 20_000;
+const START_MS = 60_000;
+
+const CLIENT_ID = "00000000-0000-0000-0000-000000000000";
+const EVENT = { id: "termin-1", subject: "Paketprüfung" };
+
+const app = resolve(process.argv[2] ?? "/usr/bin/daylane");
+const shots = resolve(process.argv[3] ?? "dist/package-check");
+
+// ---------- Profil ----------
+
+/** Leeres Profil in `home`; mit `layout` angemeldet und mit einem Termin heute. */
+function writeProfile(home, layout) {
+  const config = join(home, "config", APP_ID);
+  const data = join(home, "data", APP_ID);
+  for (const dir of [config, data, join(home, "cache")]) {
+    mkdirSync(dir, { recursive: true });
+  }
+  writeFileSync(join(config, "config.json"), JSON.stringify({ clientId: CLIENT_ID }));
+  if (layout) {
+    const general = { layout, startArea: "calendar", theme: "light", introSeen: true };
+    writeFileSync(join(config, "settings.json"), JSON.stringify({ general }));
+    writeDatabase(join(data, "daylane.sqlite"));
+  }
+}
+
+/** Unverschlüsselte Datenbank wie aus frühen Versionen; die App verschlüsselt sie beim Start. */
+function writeDatabase(path) {
+  const db = new DatabaseSync(path);
+  // Tabelle von sqlx, damit die App die Migrationen als erledigt erkennt.
+  db.exec(`CREATE TABLE _sqlx_migrations (
+    version BIGINT PRIMARY KEY, description TEXT NOT NULL,
+    installed_on TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    success BOOLEAN NOT NULL, checksum BLOB NOT NULL, execution_time BIGINT NOT NULL)`);
+  const done = db.prepare(
+    "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (?, ?, TRUE, ?, 0)",
+  );
+  for (const file of readdirSync(MIGRATIONS).filter((name) => name.endsWith(".sql")).sort()) {
+    const sql = readFileSync(join(MIGRATIONS, file));
+    db.exec(sql.toString());
+    const [, version, description] = /^(\d+)_(.*)\.sql$/.exec(file);
+    done.run(Number(version), description.replaceAll("_", " "), createHash("sha384").update(sql).digest());
+  }
+
+  db.exec(`INSERT INTO account (id, email, display_name)
+    VALUES ('konto', 'test@example.org', 'Testkonto')`);
+  db.exec(`INSERT INTO calendar (account_id, id, name, is_default, can_edit)
+    VALUES ('konto', 'kalender', 'Kalender', 1, 1)`);
+  const at = (hour) => {
+    const date = new Date();
+    date.setHours(hour, 0, 0, 0);
+    return date.toISOString().replace(/\.\d+Z$/, "Z");
+  };
+  db.prepare(
+    `INSERT INTO event (account_id, id, calendar_id, event_type, subject, start_at, end_at,
+       is_all_day, is_organizer, show_as, is_reminder_on)
+     VALUES ('konto', ?, 'kalender', 'singleInstance', ?, ?, ?, 0, 1, 'busy', 0)`,
+  ).run(EVENT.id, EVENT.subject, at(10), at(12));
+  db.close();
+}
+
+// ---------- WebDriver ----------
+
+async function call(method, path, body) {
+  const response = await fetch(DRIVER_URL + path, {
+    method,
+    body: body && JSON.stringify(body),
+    signal: AbortSignal.timeout(START_MS),
+  });
+  const { value } = await response.json();
+  if (!response.ok) {
+    throw new Error(`WebDriver: ${value?.error}: ${value?.message}`);
+  }
+  return value;
+}
+
+async function until(what, ms, probe) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const problem = await probe();
+    if (!problem) {
+      return;
+    }
+    if (Date.now() > end) {
+      throw new Error(`${what}: ${problem}`);
+    }
+    await sleep(200);
+  }
+}
+
+/** Fenster der App. Die Prüfungen laufen in der Seite und liefern ein Problem oder `null`. */
+class Page {
+  constructor(session, name) {
+    this.path = `/session/${session}`;
+    this.name = name;
+  }
+
+  run(script, ...args) {
+    return call("POST", `${this.path}/execute/sync`, {
+      script: `return (${script}).apply(null, arguments)`,
+      args,
+    });
+  }
+
+  expect(what, script, ...args) {
+    return until(what, WAIT_MS, () => this.run(script, ...args));
+  }
+
+  async screenshot(view) {
+    const png = await call("GET", `${this.path}/screenshot`);
+    writeFileSync(join(shots, `${this.name}-${view}.png`), Buffer.from(png, "base64"));
+  }
+
+  /** Wartet auf `selector` und prüft Stile und Aufbau; ein Bild entsteht auch bei Fehlern. */
+  async view(view, selector, ...checks) {
+    try {
+      await this.expect(`${view} erscheint`, visible, selector);
+      await this.expect(`${view}: Stile`, stylesApplied);
+      for (const [what, script, ...args] of checks) {
+        await this.expect(`${view}: ${what}`, script, ...args);
+      }
+      console.log(`  ✓ ${view}`);
+    } finally {
+      await this.screenshot(view).catch((e) => console.error(`  Kein Bild: ${e.message}`));
+    }
+  }
+
+  async open(area) {
+    await this.run((label) => {
+      const button = [...document.querySelectorAll("button")].find(
+        (b) => (b.getAttribute("aria-label") ?? b.textContent).trim() === label ||
+          b.querySelector(`[aria-label="${label}"]`),
+      );
+      if (!button) throw new Error(`Knopf „${label}“ fehlt`);
+      button.click();
+    }, area);
+  }
+}
+
+// ---------- Prüfungen in der Seite (laufen dort, ohne Zugriff auf dieses Modul) ----------
+
+function visible(selector) {
+  const box = document.querySelector(selector)?.getBoundingClientRect();
+  if (!box) return `${selector} fehlt`;
+  return box.width > 0 && box.height > 0 ? null : `${selector} hat keine Fläche`;
+}
+
+/** Verwirft die CSP ein Stylesheet, steht das Element da, hat aber keine Regeln. */
+function stylesApplied() {
+  const links = [...document.querySelectorAll('link[rel="stylesheet"]')];
+  const inline = [...document.querySelectorAll("style")].filter((s) => s.textContent.trim());
+  if (!links.length || !inline.length) return "keine Stylesheets gefunden";
+  const dead = [...links, ...inline].filter((s) => !s.sheet?.cssRules.length);
+  if (dead.length) {
+    return `${dead.length} von ${links.length + inline.length} Stylesheets wirken nicht (CSP?)`;
+  }
+  return null;
+}
+
+/** Berechneter Stil, stellvertretend für die Regeln einer Komponente. */
+function hasStyle(selector, property, expected) {
+  const element = document.querySelector(selector);
+  if (!element) return `${selector} fehlt`;
+  const value = getComputedStyle(element)[property];
+  return value === expected ? null : `${selector} hat ${property}: ${value} statt ${expected}`;
+}
+
+/** Wochenraster von FullCalendar: füllt die Fläche, zeigt sieben Tage und den Termin. */
+function weekGrid(event) {
+  const root = document.querySelector("full-calendar");
+  const box = root.getBoundingClientRect();
+  if (box.width < 400 || box.height < 300) return `Raster nur ${box.width} × ${box.height} groß`;
+  const days = root.querySelectorAll('[role="columnheader"]').length;
+  if (days < 7) return `${days} Tage statt 7`;
+  const element = root.querySelector(`[data-event-id="${event.id}"]`);
+  if (!element) return "Termin fehlt";
+  if (!element.textContent.includes(event.subject)) return "Termin ohne Titel";
+  const { width, height } = element.getBoundingClientRect();
+  return width > 20 && height > 20 ? null : `Termin nur ${width} × ${height} groß`;
+}
+
+function showsText(selector, text) {
+  return document.querySelector(selector)?.textContent.includes(text)
+    ? null
+    : `„${text}“ steht nicht in ${selector}`;
+}
+
+// ---------- Durchläufe ----------
+
+const RUNS = {
+  anmeldung: {
+    layout: null,
+    async check(page) {
+      await page.view("Anmeldeseite", "app-welcome", [
+        "Knopf zum Anmelden",
+        hasStyle,
+        "app-welcome .ms-button",
+        "display",
+        "flex",
+      ]);
+    },
+  },
+  klassisch: {
+    layout: "classic",
+    async check(page) {
+      await page.view(
+        "Kalender",
+        "app-calendar-shell",
+        ["Leiste", hasStyle, "app-workspace .rail", "flexDirection", "column"],
+        ["Wochenraster", weekGrid, EVENT],
+      );
+      await page.open("Mail");
+      await page.view("Mail", "app-mail-shell");
+      await page.open("Kontakte");
+      await page.view("Kontakte", "app-contacts-shell");
+      await page.open("Einstellungen");
+      await page.view("Einstellungen", "app-settings-page");
+    },
+  },
+  zeitspur: {
+    layout: "lane",
+    async check(page) {
+      await page.view("Kalender", "app-lane-calendar", [
+        "Termin",
+        showsText,
+        "app-lane-calendar",
+        EVENT.subject,
+      ]);
+      await page.open("Mail");
+      await page.view("Mail", "app-lane-mail");
+    },
+  },
+};
+
+/** Ein Durchlauf in eigener D-Bus-Sitzung, siehe `main`. */
+async function runOne(name) {
+  const { layout, check } = RUNS[name];
+  const home = process.env.HOME;
+  writeProfile(home, layout);
+
+  const children = [];
+  const start = (command, args, options) => {
+    const child = spawn(command, args, options);
+    child.on("error", (e) => console.error(`${command}: ${e.message}`));
+    children.push(child);
+    return child;
+  };
+  let session;
+  try {
+    // Leeres Passwort: Der neue Schlüsselbund ist damit gleich offen.
+    const keyring = start("gnome-keyring-daemon", ["--foreground", "--unlock", "--components=secrets"], {
+      stdio: ["pipe", "ignore", "ignore"],
+    });
+    keyring.stdin.end("\n");
+    start("WebKitWebDriver", ["--port=4444"], {
+      stdio: ["ignore", "inherit", "inherit"],
+      env: { ...process.env, TAURI_WEBVIEW_AUTOMATION: "true" },
+    });
+    await until("WebDriver startet", WAIT_MS, () =>
+      call("GET", "/status").then((s) => (s.ready ? null : "nicht bereit"), (e) => e.message),
+    );
+    const options = { binary: app, args: [] };
+    ({ sessionId: session } = await call("POST", "/session", {
+      capabilities: { alwaysMatch: { "webkitgtk:browserOptions": options } },
+    }));
+    await check(new Page(session, name));
+  } finally {
+    if (session) {
+      await call("DELETE", `/session/${session}`).catch(() => {});
+    }
+    for (const child of children) {
+      child.kill();
+    }
+  }
+}
+
+async function main() {
+  if (!existsSync(app)) {
+    throw new Error(`${app} fehlt. Zuerst das Paket bauen und installieren.`);
+  }
+  mkdirSync(shots, { recursive: true });
+  const failed = [];
+  for (const name of Object.keys(RUNS)) {
+    console.log(name);
+    const home = mkdtempSync(join(tmpdir(), "daylane-check-"));
+    mkdirSync(join(home, "runtime"), { mode: 0o700 });
+    const child = spawn(
+      "xvfb-run",
+      ["-a", "-s", "-screen 0 1280x800x24", "dbus-run-session", "--",
+        process.execPath, "--disable-warning=ExperimentalWarning", fileURLToPath(import.meta.url), app, shots],
+      {
+        stdio: "inherit",
+        env: {
+          ...process.env,
+          CHECK_RUN: name,
+          HOME: home,
+          XDG_CONFIG_HOME: join(home, "config"),
+          XDG_DATA_HOME: join(home, "data"),
+          XDG_CACHE_HOME: join(home, "cache"),
+          XDG_RUNTIME_DIR: join(home, "runtime"),
+          TZ: "Europe/Berlin",
+          LANG: "C.UTF-8",
+        },
+      },
+    );
+    const [code] = await once(child, "exit");
+    if (code !== 0) {
+      failed.push(name);
+    }
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+  console.log(`Bilder: ${shots}`);
+  if (failed.length) {
+    throw new Error(`Paketprüfung fehlgeschlagen: ${failed.join(", ")}`);
+  }
+}
+
+try {
+  await (process.env.CHECK_RUN ? runOne(process.env.CHECK_RUN) : main());
+} catch (e) {
+  // In GitHub Actions als Anmerkung am Lauf, sonst als normale Zeile.
+  console.error(`${process.env.GITHUB_ACTIONS ? "::error::" : "✗ "}${e.message}`);
+  process.exitCode = 1;
+}
