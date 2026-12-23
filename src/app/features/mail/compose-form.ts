@@ -82,6 +82,7 @@ export class ComposeForm {
   private readonly outbox = inject(OutboxStore);
   private readonly compose = inject(ComposeStore);
   private readonly api = inject(MailApi);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly draft = input.required<ComposeDraft>();
   /**
@@ -185,6 +186,10 @@ export class ComposeForm {
       : `Die Mail von ${from} wird unter deinem Text zitiert.`;
   });
 
+  /** Warum das letzte Speichern des Entwurfs scheiterte. */
+  protected readonly saveError = signal<CommandError | null>(null);
+  /** Schließen ging nicht, weil sich der Entwurf nicht speichern ließ. */
+  protected readonly closeFailed = signal(false);
   protected readonly sendError = signal<CommandError | null>(null);
   protected readonly describeError = describeError;
 
@@ -195,15 +200,18 @@ export class ComposeForm {
       this.model();
       if (initial) {
         initial = false;
+        if (untracked(this.draft).unsaved) {
+          untracked(() => this.changed());
+        }
         return;
       }
       untracked(() => this.changed());
     });
-    inject(DestroyRef).onDestroy(() => {
+    this.destroyRef.onDestroy(() => {
       clearTimeout(this.saveTimer);
       // Ein anderes Formular verdrängt dieses: Getipptes nicht verlieren.
-      if (!this.finished && this.dirty) {
-        void this.persist(true).then(() => this.compose.notifyDraftsChanged());
+      if (!this.finished) {
+        void this.saveAtEnd();
       }
     });
   }
@@ -225,15 +233,35 @@ export class ComposeForm {
   }
 
   /** Schließt das Formular; Getipptes bleibt als Entwurf erhalten. */
-  protected closeAsDraft(): void {
+  protected async closeAsDraft(): Promise<void> {
     clearTimeout(this.saveTimer);
-    const keep = this.outboxId() !== null || !this.isEmpty();
-    this.finished = true;
-    if (keep) {
+    if (this.outboxId() !== null || !this.isEmpty()) {
       this.dirty = true;
-      void this.persist(true).then(() => this.compose.notifyDraftsChanged());
+      await this.persist(true);
+      if (this.finished || this.destroyRef.destroyed) {
+        return;
+      }
+      if (this.saveError()) {
+        // Offen bleiben: Nur hier steht der Text noch.
+        this.closeFailed.set(true);
+        return;
+      }
+      this.compose.notifyDraftsChanged();
     }
+    // Inzwischen Getipptes speichert das Ende des Formulars.
+    this.finished = !this.dirty;
     this.closed.emit();
+  }
+
+  /** Das Formular ist weg: Eingaben speichern und, solange die Mail offen ist, aufheben. */
+  private async saveAtEnd(): Promise<void> {
+    const { dirty } = this;
+    this.compose.keep(this.currentDraft());
+    await this.persist(true);
+    this.compose.keep(this.currentDraft());
+    if (dirty && !this.saveError()) {
+      this.compose.notifyDraftsChanged();
+    }
   }
 
   /** Verwirft die Mail samt gespeichertem Entwurf. */
@@ -409,13 +437,27 @@ export class ComposeForm {
           uploadNow,
         );
         this.outboxId.set(id);
+        this.saveError.set(null);
+        this.closeFailed.set(false);
         this.saveState.set(this.dirty ? "unsaved" : "saved");
-      } catch {
+      } catch (error) {
         this.dirty = true;
+        this.saveError.set(toCommandError(error));
         this.saveState.set("failed");
       }
     });
     return this.saving;
+  }
+
+  /** Der Entwurf mit allem, was gerade im Formular steht. */
+  private currentDraft(): ComposeDraft {
+    return {
+      ...this.draft(),
+      ...this.model(),
+      outboxId: this.outboxId(),
+      attachments: this.attachments(),
+      unsaved: this.saveError() !== null,
+    };
   }
 
   /** Noch nichts eingegeben, was sich zu speichern lohnt. */

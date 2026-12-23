@@ -249,6 +249,8 @@ pub fn http_client() -> reqwest::Client {
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(60))
+        // Downloads haben eine längere Frist; hängt die Leitung, enden auch sie.
+        .read_timeout(Duration::from_secs(60))
         .user_agent(concat!("Daylane/", env!("CARGO_PKG_VERSION")))
         .build()
         .expect("HTTP-Client mit festen Einstellungen")

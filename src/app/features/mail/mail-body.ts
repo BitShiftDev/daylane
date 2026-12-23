@@ -14,7 +14,7 @@ import { Icon } from "../../shared/icons/icon";
 import { ShortcutService } from "../../shared/shortcuts/shortcut-service";
 import { ColorScheme } from "../settings/color-scheme";
 import { MessageBody } from "./mail-api";
-import { mailDocument } from "./mail-html";
+import { InlineImages, mailDocument } from "./mail-html";
 
 /** Links, die die App im Systembrowser bzw. Mailprogramm öffnet. */
 const OPENABLE = /^(?:https?|mailto):/i;
@@ -71,6 +71,8 @@ const OPENABLE = /^(?:https?|mailto):/i;
 })
 export class MailBody {
   readonly body = input.required<MessageBody>();
+  /** Bilder, die an der Mail hängen und im Text stehen. */
+  readonly images = input<InlineImages>(new Map());
   /** Hinweis, wenn externe Bilder blockiert sind. */
   readonly blockedNotice = input(
     "Externe Bilder wurden blockiert, damit der Absender nicht erfährt, dass du die Mail geöffnet hast.",
@@ -97,7 +99,12 @@ export class MailBody {
   });
 
   protected readonly doc = computed(() =>
-    mailDocument(this.body(), this.allowRemote(), this.scheme.dark() && !this.light()),
+    mailDocument(
+      this.body(),
+      this.allowRemote(),
+      this.scheme.dark() && !this.light(),
+      this.images(),
+    ),
   );
 
   /** Umschalten lohnt nur im dunklen Design und bei Mails ohne eigene Farben. */

@@ -124,8 +124,12 @@ export class PersonStore {
   }
 
   /** Öffnet die Seite zu einer Adresse; gibt es dazu einen Kontakt, stehen dessen Daten dabei. */
-  async open(address: string, name: string | null, origin: Area | null): Promise<void> {
-    const person = { address, name };
+  open(address: string, name: string | null, origin: Area | null): void {
+    this.contacts.leaveEditor(() => void this.show({ address, name }, origin));
+  }
+
+  private async show(person: Person, origin: Area | null): Promise<void> {
+    const { address } = person;
     this.contacts.select(null);
     this.person.set(person);
     this.origin = origin;
@@ -137,18 +141,22 @@ export class PersonStore {
   }
 
   openContact(id: string, origin: Area | null = null): void {
-    this.person.set(null);
-    this.origin = origin;
-    this.contacts.select(id);
+    this.contacts.leaveEditor(() => {
+      this.person.set(null);
+      this.origin = origin;
+      this.contacts.select(id);
+    });
   }
 
-  /** Schließt die Seite und nennt den Bereich, aus dem sie geöffnet wurde. */
-  close(): Area | null {
-    const { origin } = this;
-    this.origin = null;
-    this.person.set(null);
-    this.contacts.select(null);
-    return origin;
+  /** Schließt die Seite und nennt `then` den Bereich, aus dem sie geöffnet wurde. */
+  close(then: (origin: Area | null) => void = () => undefined): void {
+    this.contacts.leaveEditor(() => {
+      const { origin } = this;
+      this.origin = null;
+      this.person.set(null);
+      this.contacts.select(null);
+      then(origin);
+    });
   }
 
   /** Öffnet das Formular, um aus der Person einen Kontakt zu machen. */

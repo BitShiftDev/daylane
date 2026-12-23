@@ -501,6 +501,30 @@ async fn discard_restores_the_provider_state() {
 }
 
 #[tokio::test]
+async fn discard_without_connection_keeps_the_change() {
+    let (db, provider) = setup().await;
+    let changed = ContactFields {
+        display_name: Some("Falsch".into()),
+        ..ContactFields::default()
+    };
+    update(&db, "op-1", "ct-anna", changed).await;
+    provider.fault(
+        "get_contact",
+        Fault::Fail(ProviderError::Network("offline".into())),
+    );
+
+    assert!(discard(&db, &provider, ACCOUNT, "op-1").await.is_err());
+    assert_eq!(ops(&db).await.len(), 1);
+
+    assert!(discard(&db, &provider, ACCOUNT, "op-1").await.unwrap());
+    assert!(ops(&db).await.is_empty());
+    assert_eq!(
+        local(&db, "ct-anna").await.unwrap().display_name.as_deref(),
+        Some("Anna Berger")
+    );
+}
+
+#[tokio::test]
 async fn first_contact_reveals_the_default_folder() {
     let db = db::open_in_memory().await;
     db::upsert_account(&db, ACCOUNT, "alex@example.org", None)

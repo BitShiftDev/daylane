@@ -35,6 +35,8 @@ pub struct AppState {
     session: RwLock<Option<Arc<KeyringSession>>>,
     /// Laufende Anmeldung, damit ein zweiter Versuch oder „Abbrechen“ sie beenden kann.
     sign_in_task: std::sync::Mutex<Option<tokio::task::AbortHandle>>,
+    /// Bricht beim Abmelden laufende Abgleiche ab.
+    sign_out_signal: SignOutSignal,
     /// Verhindert, dass zwei Abgleiche gleichzeitig laufen.
     sync_lock: Mutex<()>,
     /// Verhindert, dass zwei Vorabladungen von Mailtexten gleichzeitig laufen.
@@ -90,6 +92,7 @@ impl AppState {
             http,
             session: RwLock::new(session),
             sign_in_task: std::sync::Mutex::new(None),
+            sign_out_signal: SignOutSignal::new(),
             sync_lock: Mutex::new(()),
             prefetch_lock: Mutex::new(()),
             outbox_lock: Mutex::new(()),
@@ -313,9 +316,11 @@ pub fn cancel_sign_in(state: State<'_, AppState>) {
     }
 }
 
-/// Entfernt das Token aus dem Schlüsselbund und alle Daten des Kontos aus der Datenbank.
+/// Entfernt das Token aus dem Schlüsselbund und alle Daten des Kontos aus der
+/// Datenbank. Laufende Abgleiche bricht es ab, statt auf sie zu warten.
 #[tauri::command]
 pub async fn sign_out(state: State<'_, AppState>) -> CommandResult<()> {
+    let _signing_out = state.sign_out_signal.raise();
     let _sync = state.sync_lock.lock().await;
     let _calendar = state.calendar_lock.lock().await;
     let _pending = state.pending_lock.lock().await;
@@ -383,6 +388,10 @@ impl AppState {
     /// Die Rollen der Standardordner werden nur neu erfragt, wenn sich Ordner geändert haben
     /// oder noch kein Posteingang bekannt ist.
     async fn sync_mail_now(&self) -> CommandResult<MailSync> {
+        self.sign_out_signal.run(self.sync_mail_locked()).await
+    }
+
+    async fn sync_mail_locked(&self) -> CommandResult<MailSync> {
         let _sync = self.sync_lock.lock().await;
         let session = self.session().await?;
         let account_id = session.account_id().to_owned();
@@ -548,21 +557,35 @@ pub async fn sync_folder(
     state: State<'_, AppState>,
     folder_id: String,
 ) -> CommandResult<usize> {
-    let _sync = state.sync_lock.lock().await;
-    let session = state.session().await?;
-    let account_id = session.account_id().to_owned();
-    if !db::folder_exists(&state.db, &account_id, &folder_id).await? {
-        return Err(CommandError::new(ErrorKind::Other, "Ordner nicht gefunden"));
-    }
-    let graph = state.graph(&session);
-    let report = sync::sync_messages(&state.db, &graph, &account_id, &folder_id).await?;
-    let inbox_id = db::well_known_folder(&state.db, &account_id, INBOX).await?;
-    if inbox_id.as_deref() == Some(folder_id.as_str())
-        && state.sort_new_mail(&graph, &account_id, &folder_id).await? > 0
-    {
+    let (changed, sorted) = state
+        .sign_out_signal
+        .run(state.sync_folder_locked(&folder_id))
+        .await?;
+    if sorted > 0 {
         spawn_pending_changes(app);
     }
-    Ok(report.upserted + report.removed)
+    Ok(changed)
+}
+
+impl AppState {
+    /// Zahl der Änderungen im Ordner und der Mails, die Regeln verändert haben.
+    async fn sync_folder_locked(&self, folder_id: &str) -> CommandResult<(usize, usize)> {
+        let _sync = self.sync_lock.lock().await;
+        let session = self.session().await?;
+        let account_id = session.account_id().to_owned();
+        if !db::folder_exists(&self.db, &account_id, folder_id).await? {
+            return Err(CommandError::new(ErrorKind::Other, "Ordner nicht gefunden"));
+        }
+        let graph = self.graph(&session);
+        let report = sync::sync_messages(&self.db, &graph, &account_id, folder_id).await?;
+        let inbox_id = db::well_known_folder(&self.db, &account_id, INBOX).await?;
+        let sorted = if inbox_id.as_deref() == Some(folder_id) {
+            self.sort_new_mail(&graph, &account_id, folder_id).await?
+        } else {
+            0
+        };
+        Ok((report.upserted + report.removed, sorted))
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -753,6 +776,7 @@ mod attachments;
 mod calendar;
 mod contacts;
 mod drafts;
+mod interrupt;
 mod mail_actions;
 mod notifications;
 mod people;
@@ -767,6 +791,7 @@ mod search;
 mod settings;
 
 use calendar::spawn_pending_changes;
+use interrupt::SignOutSignal;
 
 pub use arrived::*;
 pub use attachments::*;

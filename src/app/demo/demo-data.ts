@@ -1,6 +1,7 @@
 import type { Account } from "../features/account/account-api";
 import type {
   FolderSummary,
+  InlineImage,
   MessageDetail,
   MessageSummary,
   RemoteAttachment,
@@ -200,7 +201,8 @@ export const DEMO_DETAILS: Record<string, MessageDetail> = {
 <p>anbei der <a href="https://example.org/plan">Entwurf für das erste Quartal</a>.
 Wann passt es euch für eine Abstimmung?</p>
 <p><img src="https://example.org/logo.png" alt="Logo" width="120"></p>
-<p>Viele Grüße<br>Anna</p>`,
+<p>Viele Grüße<br>Anna</p>
+<p><img src="cid:signatur@example.org" alt="Nordlicht Planung" width="180" height="40"></p>`,
     },
   },
   "plan-3": {
@@ -235,6 +237,21 @@ Wann passt es euch für eine Abstimmung?</p>
 </table>`,
     },
   },
+};
+
+const SIGNATURE = `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="40" viewBox="0 0 180 40">
+<circle cx="20" cy="20" r="14" fill="#2f6f8f"/><path d="M12 24 20 11l8 13z" fill="#fff"/>
+<text x="42" y="25" font-family="sans-serif" font-size="14" fill="#2f6f8f">Nordlicht Planung</text>
+</svg>`;
+
+/** Bilder je Mail-ID, die der Text mit `cid:` einbindet. */
+export const DEMO_INLINE_IMAGES: Record<string, InlineImage[]> = {
+  "plan-1": [
+    {
+      contentId: "signatur@example.org",
+      url: `data:image/svg+xml;base64,${btoa(SIGNATURE)}`,
+    },
+  ],
 };
 
 /** Anhänge je Mail-ID; eingebettete Bilder blendet die Liste aus. */

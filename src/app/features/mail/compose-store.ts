@@ -1,4 +1,4 @@
-import { Service, computed, inject, signal } from "@angular/core";
+import { Service, computed, inject, linkedSignal, signal } from "@angular/core";
 
 import { CommandError, toCommandError } from "../../shared/command-error";
 import { SessionStore } from "../account/session-store";
@@ -34,6 +34,13 @@ export class ComposeStore {
   private readonly openErrorState = signal<CommandError | null>(null);
   /** Warum sich ein Entwurf nicht öffnen ließ. */
   readonly openError = this.openErrorState.asReadonly();
+
+  private readonly strandedState = linkedSignal<unknown, readonly ComposeDraft[]>({
+    source: () => this.session.account()?.id,
+    computation: () => [],
+  });
+  /** Mails, deren Formular schon weg ist, die sich aber nicht speichern ließen. */
+  readonly stranded = this.strandedState.asReadonly();
 
   openNew(): void {
     this.openErrorState.set(null);
@@ -84,6 +91,27 @@ export class ComposeStore {
 
   close(): void {
     this.draftState.set(null);
+  }
+
+  /**
+   * Das Formular verschwindet, ohne dass es jemand geschlossen hat. Ist seine
+   * Mail noch offen (Bereichswechsel), geht es später mit `draft` weiter. Sonst
+   * bleibt eine Mail, die sich nicht speichern ließ, unter `stranded`.
+   */
+  keep(draft: ComposeDraft): void {
+    if (!this.session.account()) {
+      this.close();
+    } else if (this.draft()?.id === draft.id) {
+      this.draftState.set(draft);
+    } else if (draft.unsaved) {
+      this.strandedState.update((list) => [...list.filter((d) => d.id !== draft.id), draft]);
+    }
+  }
+
+  /** Öffnet eine Mail aus `stranded` wieder. */
+  reopen(draft: ComposeDraft): void {
+    this.strandedState.update((list) => list.filter((d) => d.id !== draft.id));
+    this.draftState.set(draft);
   }
 
   dismissOpenError(): void {

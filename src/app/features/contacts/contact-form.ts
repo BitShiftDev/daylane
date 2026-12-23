@@ -3,10 +3,12 @@ import {
   ElementRef,
   afterNextRender,
   computed,
+  effect,
   inject,
   input,
   linkedSignal,
   signal,
+  untracked,
   viewChild,
 } from "@angular/core";
 import { FormField, FormRoot, form, submit, validate } from "@angular/forms/signals";
@@ -47,7 +49,11 @@ export class ContactForm {
   protected readonly describeError = describeError;
   protected readonly folderName = folderName;
 
-  protected readonly model = linkedSignal<ContactFormModel>(() => initialModel(this.editor()));
+  private readonly initial = computed(() => initialModel(this.editor()));
+  protected readonly model = linkedSignal<ContactFormModel>(() => {
+    const editor = this.editor();
+    return untracked(() => this.store.formDraft.read(editor)) ?? this.initial();
+  });
 
   protected readonly isCreate = computed(() => this.editor().mode === "create");
   protected readonly heading = computed(() => (this.isCreate() ? "Neuer Kontakt" : "Kontakt bearbeiten"));
@@ -93,6 +99,10 @@ export class ContactForm {
 
   constructor() {
     afterNextRender(() => this.firstField()?.nativeElement.focus());
+    effect(() => {
+      const [editor, model, initial] = [this.editor(), this.model(), this.initial()];
+      untracked(() => this.store.formDraft.update(editor, model, initial));
+    });
   }
 
   /** Strg+Enter speichert. */

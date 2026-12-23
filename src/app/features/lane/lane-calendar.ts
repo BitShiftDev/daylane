@@ -274,8 +274,7 @@ export class LaneCalendar implements OnInit {
 
   protected pick(eventId: string): void {
     this.opener = this.eventElement(eventId);
-    this.store.closeEditor();
-    this.store.select(eventId);
+    this.store.pick(eventId);
   }
 
   /** Öffnet eine eingeplante Mail im Bereich Mail. */

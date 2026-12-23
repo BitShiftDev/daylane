@@ -27,6 +27,8 @@ export interface ComposeDraft {
   attachments: AttachmentItem[];
   /** Am Entwurf beim Anbieter hängen Dateien, die nur dort liegen. */
   hasRemoteAttachments: boolean;
+  /** Dieser Stand ließ sich nicht speichern; das Formular versucht es gleich erneut. */
+  unsaved?: boolean;
 }
 
 /** Vorsilben, wie sie Outlook auf Deutsch setzt. */

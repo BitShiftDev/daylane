@@ -11,6 +11,7 @@ import {
   message,
   status,
 } from "../../testing/mock-commands";
+import { UnsavedQuestion } from "../../shared/unsaved-question";
 import { ComposeStore } from "../mail/compose-store";
 import { CalendarStore } from "../calendar/calendar-store";
 import { MailStore } from "../mail/mail-store";
@@ -308,5 +309,29 @@ describe("ContactsShell", () => {
 
     expect(store.selectedId()).toBe("ct-new");
     expect(commands.count("contact_changes")).toBeGreaterThan(1);
+  });
+
+  it("fragt nach, bevor ein anderer Kontakt Eingaben verdrängt", async () => {
+    const { fixture } = await render(ContactsShell);
+    await fixture.whenStable();
+    const store = TestBed.inject(ContactsStore);
+    const question = TestBed.inject(UnsavedQuestion);
+    store.startCreate();
+    await fixture.whenStable();
+    const name = screen.getByLabelText("Vorname") as HTMLInputElement;
+    name.value = "Lena";
+    name.dispatchEvent(new Event("input"));
+    await fixture.whenStable();
+
+    store.select("ct-anna");
+    expect(question.question()?.what).toBe("Der Kontakt");
+    expect(store.editor()).not.toBeNull();
+    question.keep();
+    expect(store.selectedId()).toBeNull();
+
+    store.select("ct-anna");
+    question.discard();
+    expect(store.editor()).toBeNull();
+    expect(store.selectedId()).toBe("ct-anna");
   });
 });

@@ -6,6 +6,8 @@
 //!   Adressen unterhalb der eingestellten Graph-Basis.
 //! - Lehnt der Server ein Token ab (401), wird es einmal erneuert und die Anfrage wiederholt.
 
+use std::time::Duration;
+
 use reqwest::Method;
 use reqwest::header::CONTENT_LENGTH;
 use serde::Deserialize;
@@ -35,7 +37,9 @@ const MESSAGE_FIELDS: &str = "conversationId,internetMessageId,subject,bodyPrevi
 const SEARCH_FIELDS: &str = "parentFolderId,conversationId,internetMessageId,subject,bodyPreview,\
     from,toRecipients,ccRecipients,receivedDateTime,sentDateTime,isRead,isDraft,hasAttachments,\
     importance,flag,categories";
-const ATTACHMENT_FIELDS: &str = "id,name,contentType,size,isInline";
+/// `contentId` gibt es nur an Dateien; Graph verlangt dafür den Typ davor.
+const ATTACHMENT_FIELDS: &str = "id,name,contentType,size,isInline,\
+    microsoft.graph.fileAttachment/contentId";
 const CALENDAR_FIELDS: &str = "id,name,color,hexColor,isDefaultCalendar,canEdit,owner";
 /// Felder für `calendarView` ohne Delta; die Delta-Abfrage kennt kein `$select`.
 const EVENT_FIELDS: &str = "type,seriesMasterId,subject,bodyPreview,body,start,end,isAllDay,\
@@ -54,6 +58,10 @@ const CONTACT_FIELDS: &str = "parentFolderId,displayName,givenName,middleName,su
 const SEARCH_LIMIT: &str = "50";
 /// So viele Personen liefert `/me/people` je Anfrage höchstens.
 const PEOPLE_LIMIT: &str = "10";
+/// Frist für den Inhalt eines Anhangs, statt der kurzen für gewöhnliche
+/// Aufrufe: 150 MB brauchen auf einer langsamen Leitung lange. Kommt gar
+/// nichts mehr an, bricht der Client schon früher ab (`auth::http_client`).
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 
 pub struct GraphClient<T> {
     http: reqwest::Client,
@@ -83,7 +91,9 @@ impl<T: AccessTokens> GraphClient<T> {
 
     /// Wie `request`, liefert aber die Bytes der Antwort, etwa einen Anhang.
     async fn request_bytes(&self, url: Url) -> Result<Vec<u8>, ProviderError> {
-        let response = self.send(Method::GET, url, None).await?;
+        let response = self
+            .send_within(Some(DOWNLOAD_TIMEOUT), Method::GET, url, None, &[])
+            .await?;
         let status = response.status().as_u16();
         if (200..300).contains(&status) {
             Ok(response.bytes().await.map_err(network)?.to_vec())
@@ -119,6 +129,19 @@ impl<T: AccessTokens> GraphClient<T> {
         json: Option<&serde_json::Value>,
         extra_prefer: &[&str],
     ) -> Result<reqwest::Response, ProviderError> {
+        self.send_within(None, method, url, json, extra_prefer)
+            .await
+    }
+
+    /// Wie `send_with`, auf Wunsch mit eigener Frist statt der des Clients.
+    async fn send_within(
+        &self,
+        timeout: Option<Duration>,
+        method: Method,
+        url: Url,
+        json: Option<&serde_json::Value>,
+        extra_prefer: &[&str],
+    ) -> Result<reqwest::Response, ProviderError> {
         if !is_below(&url, &self.base) {
             return Err(ProviderError::InvalidResponse(format!(
                 "Link zeigt auf fremde Adresse: {}",
@@ -133,6 +156,9 @@ impl<T: AccessTokens> GraphClient<T> {
                 .request(method.clone(), url.clone())
                 .bearer_auth(&token)
                 .header("Prefer", PREFER_IMMUTABLE_ID);
+            if let Some(timeout) = timeout {
+                request = request.timeout(timeout);
+            }
             for prefer in extra_prefer {
                 request = request.header("Prefer", *prefer);
             }
@@ -364,9 +390,18 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         let mut url = api_url(&self.base, &["me", "messages", message_id, "attachments"]);
         url.query_pairs_mut()
             .append_pair("$select", ATTACHMENT_FIELDS);
-        unless_missing(self.get(url).await)?
-            .map(|body: String| json::parse_attachments(&body))
-            .transpose()
+        let mut attachments = Vec::new();
+        loop {
+            let Some(body) = unless_missing(self.get(url).await)? else {
+                return Ok(None);
+            };
+            let (page, next) = json::parse_attachments(&body)?;
+            attachments.extend(page);
+            match next {
+                Some(next) => url = parse_link(&next)?,
+                None => return Ok(Some(attachments)),
+            }
+        }
     }
 
     async fn attachment_content(

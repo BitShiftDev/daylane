@@ -75,6 +75,19 @@ describe("Anhänge einer Mail", () => {
 
     expect(await screen.findByText("Anhänge sind offline nicht verfügbar.")).toBeTruthy();
   });
+
+  it("meldet Fehler nur, wenn Anhänge zu erwarten waren", async () => {
+    commands.fails("message_attachments", { kind: "network", message: "Keine Verbindung." });
+    const { fixture } = await render(MessageAttachments, {
+      inputs: { messageId: "msg-1", announced: false },
+    });
+    await fixture.whenStable();
+    expect(fixture.nativeElement.textContent.trim()).toBe("");
+
+    fixture.componentRef.setInput("announced", true);
+    await fixture.whenStable();
+    expect(fixture.nativeElement.textContent.trim()).not.toBe("");
+  });
 });
 
 describe("Hilfen für Anhänge", () => {

@@ -6,6 +6,7 @@ import { Icon } from "../../shared/icons/icon";
 import { RuleNote } from "../rules/rule-note";
 import { ComposeKind, MailApi, MessageDetail, MessageSummary, Recipient } from "./mail-api";
 import { MailBody } from "./mail-body";
+import { hasInlineImages, inlineImageMap } from "./mail-html";
 import { MailCategories } from "./mail-categories";
 import { MessageAttachments } from "./message-attachments";
 import { resourceError } from "./mail-store";
@@ -53,6 +54,18 @@ export class ThreadMessage {
     params: () => (this.expanded() ? { messageId: this.message().id } : undefined),
     loader: ({ params }) => this.api.messageDetail(params.messageId),
   });
+
+  /** Bilder im Text, etwa Logos; bis sie da sind (oder offline) steht der Text ohne sie. */
+  private readonly inlineImages = resource({
+    params: () =>
+      this.detail.hasValue() && hasInlineImages(this.detail.value().body)
+        ? { messageId: this.message().id }
+        : undefined,
+    loader: ({ params }) => this.api.messageInlineImages(params.messageId),
+  });
+  protected readonly images = computed(() =>
+    inlineImageMap(this.inlineImages.hasValue() ? this.inlineImages.value() : []),
+  );
 
   protected readonly view = computed(() => {
     const m = this.message();

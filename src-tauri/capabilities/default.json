@@ -28,6 +28,7 @@
     "allow-add-attachment",
     "allow-remove-attachment",
     "allow-message-attachments",
+    "allow-message-inline-images",
     "allow-save-attachment",
     "allow-open-saved-file",
     "allow-search-messages",

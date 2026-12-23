@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/angular";
+import { render, screen, waitFor, within } from "@testing-library/angular";
 
 import { FOLDERS, MockCommands, detail, message } from "../../testing/mock-commands";
 import { ConversationView } from "./conversation-view";
@@ -88,5 +88,29 @@ describe("ConversationView", () => {
       { name: "Alex Neumann", address: "alex.neumann@example.org" },
     ]);
     expect(expansion()).toEqual(["zu", "offen", "offen"]);
+  });
+
+  it("zeigt Bilder, die an der Mail hängen, im Text", async () => {
+    const url = "data:image/png;base64,iVBORw0KGgo=";
+    commands
+      .returns(
+        "message_detail",
+        detail({ body: { contentType: "html", content: '<img src="cid:logo@example.org">' } }),
+      )
+      .returns("message_inline_images", [{ contentId: "logo@example.org", url }]);
+    const { fixture } = await renderThread([message()]);
+
+    await waitFor(() => {
+      const frame = (fixture.nativeElement as HTMLElement).querySelector("iframe");
+      expect(frame?.getAttribute("srcdoc") ?? frame?.srcdoc).toContain(url);
+    });
+  });
+
+  it("fragt nur nach Bildern, wenn der Text welche einbindet", async () => {
+    const { fixture } = await renderThread([message()]);
+    await fixture.whenStable();
+
+    expect(commands.count("message_detail")).toBe(1);
+    expect(commands.count("message_inline_images")).toBe(0);
   });
 });

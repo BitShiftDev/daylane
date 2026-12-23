@@ -744,12 +744,15 @@ async fn lists_and_downloads_attachments() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/v1.0/me/messages/msg-1/attachments"))
-        .and(query_param("$select", "id,name,contentType,size,isInline"))
+        .and(query_param(
+            "$select",
+            "id,name,contentType,size,isInline,microsoft.graph.fileAttachment/contentId",
+        ))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "value": [{
                 "@odata.type": "#microsoft.graph.fileAttachment",
                 "id": "a-1", "name": "Plan.pdf", "contentType": "application/pdf",
-                "size": 1234, "isInline": false
+                "size": 1234, "isInline": false, "contentId": "<plan@x>"
             }]
         })))
         .mount(&server)
@@ -768,6 +771,7 @@ async fn lists_and_downloads_attachments() {
 
     let list = graph.list_attachments("msg-1").await.unwrap().unwrap();
     assert_eq!(list[0].name, "Plan.pdf");
+    assert_eq!(list[0].content_id.as_deref(), Some("plan@x"));
     assert_eq!(
         graph.attachment_content("msg-1", "a-1").await.unwrap(),
         Some(vec![0u8, 159, 146, 150]),
@@ -1398,4 +1402,71 @@ async fn updates_deletes_and_reads_contacts_and_tolerates_missing_ones() {
     graph.delete_contact("ct-1").await.unwrap();
     graph.delete_contact("gone").await.unwrap();
     assert!(graph.get_contact("gone").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn lists_attachments_from_all_pages() {
+    let server = MockServer::start().await;
+    let page = |id: &str| {
+        serde_json::json!({
+            "@odata.type": "#microsoft.graph.fileAttachment",
+            "id": id, "name": format!("{id}.pdf"), "contentType": "application/pdf",
+            "size": 10, "isInline": false
+        })
+    };
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/messages/msg-1/attachments"))
+        .and(query_param("$skip", "50"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({ "value": [page("a-2")] })),
+        )
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1.0/me/messages/msg-1/attachments"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "value": [page("a-1")],
+            "@odata.nextLink": format!("{}/v1.0/me/messages/msg-1/attachments?$skip=50", server.uri()),
+        })))
+        .mount(&server)
+        .await;
+
+    let list = client(&server, &["t"])
+        .list_attachments("msg-1")
+        .await
+        .unwrap()
+        .unwrap();
+    let ids: Vec<_> = list.iter().map(|a| a.id.as_str()).collect();
+    assert_eq!(ids, ["a-1", "a-2"]);
+}
+
+/// Die Frist des Clients gilt für gewöhnliche Aufrufe, nicht für Dateien.
+#[tokio::test]
+async fn slow_download_outlives_the_request_timeout() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_bytes(b"%PDF".to_vec())
+                .set_delay(Duration::from_millis(600)),
+        )
+        .mount(&server)
+        .await;
+    let http = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_millis(200))
+        .build()
+        .unwrap();
+    let base = Url::parse(&format!("{}/v1.0/", server.uri())).unwrap();
+    let graph = GraphClient::new(http, base, Tokens::new(&["t"]));
+
+    assert_eq!(
+        graph.attachment_content("msg-1", "a-1").await.unwrap(),
+        Some(b"%PDF".to_vec())
+    );
+    assert!(matches!(
+        graph.get_message("msg-1").await,
+        Err(ProviderError::Network(_))
+    ));
 }

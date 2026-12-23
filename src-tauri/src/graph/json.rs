@@ -247,8 +247,11 @@ pub fn parse_draft_content(body: &str) -> Result<RemoteDraftContent, ProviderErr
     })
 }
 
-/// Anhänge aus `{"value": [{"@odata.type": "#microsoft.graph.fileAttachment", …}]}`.
-pub fn parse_attachments(body: &str) -> Result<Vec<RemoteAttachment>, ProviderError> {
+/// Anhänge aus `{"value": [{"@odata.type": "#microsoft.graph.fileAttachment", …}]}`
+/// und der Link zur nächsten Seite, falls es eine gibt.
+pub fn parse_attachments(
+    body: &str,
+) -> Result<(Vec<RemoteAttachment>, Option<String>), ProviderError> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Raw {
@@ -261,13 +264,16 @@ pub fn parse_attachments(body: &str) -> Result<Vec<RemoteAttachment>, ProviderEr
         size: i64,
         #[serde(default)]
         is_inline: bool,
+        content_id: Option<String>,
     }
     #[derive(Deserialize)]
     struct List {
         value: Vec<Raw>,
+        #[serde(rename = "@odata.nextLink")]
+        next_link: Option<String>,
     }
     let list: List = serde_json::from_str(body).map_err(invalid)?;
-    Ok(list
+    let attachments = list
         .value
         .into_iter()
         .map(|a| RemoteAttachment {
@@ -284,8 +290,14 @@ pub fn parse_attachments(body: &str) -> Result<Vec<RemoteAttachment>, ProviderEr
             content_type: a.content_type.filter(|t| !t.is_empty()),
             size: a.size,
             is_inline: a.is_inline,
+            // Je nach Absender mit oder ohne spitze Klammern; im Text stehen keine.
+            content_id: a
+                .content_id
+                .map(|id| id.trim_matches(['<', '>', ' ']).to_owned())
+                .filter(|id| !id.is_empty()),
         })
-        .collect())
+        .collect();
+    Ok((attachments, list.next_link))
 }
 
 /// Inhalt für eine kleine Datei als Anhang, Base64-kodiert.
@@ -622,7 +634,7 @@ mod tests {
 
     #[test]
     fn parses_attachment_kinds() {
-        let list = parse_attachments(
+        let (list, next) = parse_attachments(
             r##"{"value":[
                 {"@odata.type":"#microsoft.graph.fileAttachment","id":"a-1","name":"Plan.pdf",
                  "contentType":"application/pdf","size":1200,"isInline":false},
@@ -635,6 +647,7 @@ mod tests {
             ]}"##,
         )
         .unwrap();
+        assert_eq!(next, None);
         let kinds: Vec<_> = list
             .iter()
             .map(|a| (a.id.as_str(), a.kind, a.is_inline))

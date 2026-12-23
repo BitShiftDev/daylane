@@ -35,6 +35,7 @@ fn main() {
             "add_attachment",
             "remove_attachment",
             "message_attachments",
+            "message_inline_images",
             "save_attachment",
             "open_saved_file",
             "search_messages",

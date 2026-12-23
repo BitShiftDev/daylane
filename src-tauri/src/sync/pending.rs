@@ -114,9 +114,7 @@ pub async fn process_pending_ops<P: Provider>(
             PendingChange::Event(event_op) => {
                 apply(db, provider, account_id, &op, event_op, &target).await
             }
-            PendingChange::Mail(mail_op) => {
-                mail_ops::apply(db, provider, account_id, &op, mail_op, &target).await
-            }
+            PendingChange::Mail(_) => mail_ops::apply(db, provider, account_id, &op, &target).await,
             PendingChange::Contact(contact_op) => {
                 contact_ops::apply(db, provider, account_id, &op, contact_op, &target).await
             }

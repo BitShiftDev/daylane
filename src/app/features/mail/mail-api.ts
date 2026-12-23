@@ -236,6 +236,14 @@ export function readAttachmentPayload(payload: Uint8Array): {
   return { ...header, content: payload.subarray(4 + length) };
 }
 
+/** Ein Bild, das der Mailtext selbst zeigt, etwa das Logo einer Signatur. */
+export interface InlineImage {
+  /** Worauf der Text mit `cid:` verweist. */
+  contentId: string;
+  /** `data:`-Adresse mit dem Inhalt. */
+  url: string;
+}
+
 export interface SyncSummary {
   foldersChanged: number;
   messagesChanged: number;
@@ -333,9 +341,14 @@ export class MailApi {
     return invoke("remove_attachment", { outboxId, attachmentId });
   }
 
-  /** Anhänge einer empfangenen Mail ohne eingebettete; fragt den Anbieter. */
+  /** Anhänge einer empfangenen Mail ohne die Bilder, die ihr Text zeigt; fragt den Anbieter. */
   messageAttachments(messageId: string): Promise<RemoteAttachment[]> {
     return invoke("message_attachments", { messageId });
+  }
+
+  /** Bilder, auf die der Mailtext mit `cid:` verweist; fragt den Anbieter. */
+  messageInlineImages(messageId: string): Promise<InlineImage[]> {
+    return invoke("message_inline_images", { messageId });
   }
 
   /** Speichert einen Anhang im Download-Ordner. */

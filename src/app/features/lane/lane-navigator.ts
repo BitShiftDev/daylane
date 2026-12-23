@@ -56,16 +56,17 @@ export class LaneNavigator {
   }
 
   openPerson(address: string, name: string | null): void {
-    void this.people.open(address, name, this.origin());
+    this.people.open(address, name, this.origin());
     this.workspace.select("contacts");
   }
 
   closePerson(): void {
-    const origin = this.people.close();
-    if (origin) {
-      this.returned = true;
-      this.workspace.select(origin);
-    }
+    this.people.close((origin) => {
+      if (origin) {
+        this.returned = true;
+        this.workspace.select(origin);
+      }
+    });
   }
 
   /** Ob ein Bereich gerade durch „Zurück“ erschien; er übernimmt dann den Fokus. */

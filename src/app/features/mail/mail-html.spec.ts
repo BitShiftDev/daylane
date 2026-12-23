@@ -1,5 +1,7 @@
 import {
   contentSecurityPolicy,
+  hasInlineImages,
+  inlineImageMap,
   mailDocument,
   plainTextHtml,
   sanitizeMailHtml,
@@ -181,5 +183,34 @@ describe("eigene Farben und dunkles Design", () => {
 
     expect(mailDocument(body, false).html).toContain("color-scheme: light");
     expect(mailDocument(body, false, true).html).toContain("color-scheme: dark");
+  });
+});
+
+describe("eingebettete Bilder", () => {
+  const PNG = "data:image/png;base64,iVBORw0KGgo=";
+  const images = inlineImageMap([{ contentId: "Logo@example.org", url: PNG }]);
+  const embed = (html: string) =>
+    new DOMParser().parseFromString(sanitizeMailHtml(html, false, images).html, "text/html");
+
+  it("ersetzt Verweise unabhängig von Schreibweise und Kodierung", () => {
+    const doc = embed(
+      '<img src="cid:logo@example.org"><img src="CID:Logo%40example.org">' +
+        '<table background="cid:logo@example.org"><tr><td style="background: url(cid:logo@example.org)">x</td></tr></table>',
+    );
+
+    expect([...doc.images].map((i) => i.getAttribute("src"))).toEqual([PNG, PNG]);
+    expect(doc.querySelector("table")?.getAttribute("background")).toBe(PNG);
+    expect(doc.querySelector("td")?.getAttribute("style")).toContain(PNG);
+  });
+
+  it("zählt sie nicht als externe Inhalte und lässt Unbekanntes aus", () => {
+    const { blockedRemote } = sanitizeMailHtml('<img src="cid:logo@example.org">', false, images);
+    expect(blockedRemote).toBe(0);
+    expect(embed('<img src="cid:fremd@example.org">').images[0].getAttribute("src")).not.toBe(PNG);
+  });
+
+  it("erkennt Verweise nur in HTML", () => {
+    expect(hasInlineImages({ contentType: "html", content: '<img src="cid:a">' })).toBe(true);
+    expect(hasInlineImages({ contentType: "text", content: "cid:a" })).toBe(false);
   });
 });
