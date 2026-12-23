@@ -223,6 +223,23 @@ function showsText(selector, text) {
     : `„${text}“ steht nicht in ${selector}`;
 }
 
+/** Klappt ein Auswahlfeld auf: Die Liste zeichnet die App in ihren Farben, nicht GTK. */
+function selectOpens(selector) {
+  const select = document.querySelector(selector);
+  if (!select) return `${selector} fehlt`;
+  if (!select.hasAttribute("aria-expanded")) {
+    select.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  }
+  const list = document.getElementById(select.getAttribute("aria-controls"));
+  if (!list?.matches(":popover-open")) return "Liste ist nicht offen";
+  const shown = list.querySelectorAll('[role="option"]').length;
+  if (shown !== select.options.length) return `${shown} Einträge statt ${select.options.length}`;
+  const { width, height } = list.getBoundingClientRect();
+  if (width < select.offsetWidth || height < 40) return `Liste nur ${width} × ${height} groß`;
+  const [have, want] = [list, document.body].map((e) => getComputedStyle(e).backgroundColor);
+  return have === want ? null : `Liste hat den Hintergrund ${have} statt ${want}`;
+}
+
 /** Sichert ein Dokument als PDF. Das geht nur mit den Druckmodulen von GTK, die im Paket nicht stecken. */
 async function savesPdf(page) {
   const html = "<!doctype html><title>Paketprüfung</title><h1>Paketprüfung</h1><p>Grüße</p>";
@@ -273,6 +290,8 @@ const RUNS = {
       await page.view("Kontakte", "app-contacts-shell");
       await page.open("Einstellungen");
       await page.view("Einstellungen", "app-settings-page");
+      await page.open("Allgemein");
+      await page.view("Auswahlfeld", "#settings-theme", ["Liste", selectOpens, "#settings-theme"]);
     },
   },
   zeitspur: {

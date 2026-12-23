@@ -9,6 +9,7 @@ import { provideRouter } from "@angular/router";
 import { routes } from "./app.routes";
 import { AppColors } from "./features/settings/app-colors";
 import { SettingsStore } from "./features/settings/settings-store";
+import { SelectMenus } from "./shared/select-menu";
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -18,6 +19,8 @@ export const appConfig: ApplicationConfig = {
     provideAppInitializer(() => {
       // Setzt die eigenen Farben, sobald sie gelesen sind.
       inject(AppColors);
+      // Hört ab jetzt auf alle Auswahlfelder.
+      inject(SelectMenus);
       return inject(SettingsStore).load();
     }),
   ],

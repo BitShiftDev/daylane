@@ -190,6 +190,7 @@ Bildschirm und steuert es über WebDriver:
   Einstellungen) und Zeitspur (Kalender, Mail) erscheinen.
 - In jeder Ansicht wirken alle Stylesheets.
 - Beide Kalender zeigen einen Testtermin, der klassische dazu sieben Tage.
+- Ein Auswahlfeld klappt mit der Liste von Daylane auf, in den Farben der App.
 - Der Kern sichert ein Dokument als PDF.
 
 ```bash
@@ -222,6 +223,10 @@ nutzen dieselben Werte; sie unterscheiden sich in Aufbau, Schrift und Formen.
   `color-mix(in srgb, var(--text) 6%, transparent)`.
 - Avatare, Kategorien und Kontomarken bekommen ihren Farbton aus Name oder
   Konto: Das Element trägt die Klasse `dl-hue` und setzt `--hue`.
+- Die aufgeklappte Liste eines `<select>` zeichnet `src/app/shared/select-menu.ts`,
+  denn die von WebKitGTK folgt dem GTK-Design statt den Farbrollen. Das gilt von
+  selbst für jedes `<select>` mit einfacher Auswahl. Aus dem Code klappt man es mit
+  `SelectMenus.open()` auf, nicht mit `showPicker()`.
 - Eigene Farben aus den Einstellungen überschreiben die Rollen, die in
   `src/app/features/settings/color-roles.ts` stehen. `AppColors` setzt sie als
   Variablen an die Seite. Die Vorgaben liest die App als Text aus `colors.css`;
