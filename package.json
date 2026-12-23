@@ -10,6 +10,7 @@
     "watch": "ng build --watch --configuration development",
     "tauri": "tauri",
     "test": "ng test",
+    "check:colors": "node scripts/check-colors.mjs",
     "check:package": "node scripts/check-package.mjs",
     "typecheck": "tsc -p tsconfig.spec.json --noEmit --composite false"
   },

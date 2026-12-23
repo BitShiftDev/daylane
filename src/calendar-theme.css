@@ -1,6 +1,6 @@
 /*
  * FullCalendar (Thema „classic“) in den Farben von Daylane. Die Variablen
- * kommen aus `styles.css` und passen sich dem dunklen Modus an.
+ * kommen aus `colors.css` und passen sich dem dunklen Modus an.
  */
 :root {
   --fc-classic-button: var(--surface);
@@ -12,7 +12,7 @@
   --fc-classic-primary-foreground: var(--accent-fg);
   --fc-classic-highlight: color-mix(in srgb, var(--accent) 12%, transparent);
   --fc-classic-today: color-mix(in srgb, var(--accent) 6%, transparent);
-  --fc-classic-now: light-dark(#d93025, #ff7b72);
+  --fc-classic-now: var(--now);
   --fc-classic-background: var(--bg);
   --fc-classic-foreground: var(--text);
   --fc-classic-muted-foreground: var(--muted);

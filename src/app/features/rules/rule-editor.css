@@ -90,7 +90,7 @@ h3 {
   width: 0.6rem;
   height: 0.6rem;
   border-radius: 50%;
-  background: light-dark(hsl(var(--hue) 55% 45%), hsl(var(--hue) 55% 65%));
+  background: var(--category-dot);
 }
 
 .place {

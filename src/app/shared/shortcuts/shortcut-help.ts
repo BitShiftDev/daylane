@@ -83,7 +83,7 @@ const GROUP_ORDER: ShortcutGroup[] = ["general", "mail", "calendar", "contacts"]
       color: var(--text);
     }
     dialog::backdrop {
-      background: rgb(0 0 0 / 0.35);
+      background: color-mix(in srgb, var(--scrim) 35%, transparent);
     }
     header {
       display: flex;

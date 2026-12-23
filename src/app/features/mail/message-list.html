@@ -30,7 +30,7 @@
             (dragstart)="drag($event, row.key, row.subject)"
             (dragend)="dragEnded.emit()"
           >
-            <span class="avatar" [style.--hue]="row.hue" aria-hidden="true">
+            <span class="avatar dl-hue" [style.--hue]="row.hue" aria-hidden="true">
               @if (row.isDraft) {
                 <dl-icon name="draft" [size]="16" />
               } @else {

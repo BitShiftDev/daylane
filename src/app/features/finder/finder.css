@@ -59,7 +59,7 @@ kbd {
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--bg);
-  box-shadow: 0 14px 40px #1b12303d;
+  box-shadow: 0 14px 40px color-mix(in srgb, var(--shadow) 24%, transparent);
 }
 
 p {

@@ -119,8 +119,8 @@ html { background: #ffffff; color: #1c1d21; }
 `;
 
 /**
- * Farben für dunkel, nur für Mails ohne eigene Farben. Sie entsprechen
- * `--bg`, `--text` und `--accent` aus `styles.css`; Variablen der App
+ * Farben für dunkel, nur für Mails ohne eigene Farben. Sie sind an `--bg`,
+ * `--text` und `--accent` aus `colors.css` angelehnt; Variablen der App
  * erreichen das iframe nicht.
  */
 const DARK_STYLE = `

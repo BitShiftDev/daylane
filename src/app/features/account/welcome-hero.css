@@ -1,9 +1,6 @@
 /* Bewusst in beiden Farbschemata dunkel: Das ist die Markenfläche. */
 :host {
-  --hero-text: #f4f7fb;
-  --hero-soft: rgb(244 247 251 / 0.68);
-  --brand-teal: #3fd6e4;
-  --brand-yellow: #ffc94d;
+  --hero-soft: color-mix(in srgb, var(--hero-text) 68%, transparent);
 
   position: relative;
   display: flex;
@@ -13,8 +10,8 @@
   overflow: hidden;
   color: var(--hero-text);
   background:
-    radial-gradient(120% 80% at 0% 0%, #1b3a5c, transparent 60%),
-    linear-gradient(160deg, #0f1c2e, #0b1320 60%, #111a2b);
+    radial-gradient(120% 80% at 0% 0%, var(--hero-light), transparent 60%),
+    linear-gradient(160deg, var(--hero-start), var(--hero-end) 60%, var(--hero-start));
 }
 
 .glow {
@@ -29,7 +26,7 @@
   height: 24rem;
   left: -8rem;
   bottom: -9rem;
-  background: #1ec8d8;
+  background: var(--hero-cool);
   opacity: 0.45;
 }
 
@@ -38,7 +35,7 @@
   height: 18rem;
   right: -6rem;
   top: -6rem;
-  background: #ffbe3b;
+  background: var(--hero-warm);
   opacity: 0.3;
 }
 
@@ -76,7 +73,7 @@ h1 {
 
 .claim span {
   display: block;
-  background: linear-gradient(90deg, var(--brand-teal), var(--brand-yellow));
+  background: linear-gradient(90deg, var(--hero-cool), var(--hero-warm));
   background-clip: text;
   color: transparent;
 }
@@ -103,9 +100,9 @@ h1 {
   align-items: center;
   gap: 0.9rem;
   padding: 0.75rem 0.9rem;
-  border: 1px solid rgb(255 255 255 / 0.08);
+  border: 1px solid color-mix(in srgb, var(--hero-text) 8%, transparent);
   border-radius: 12px;
-  background: rgb(255 255 255 / 0.05);
+  background: color-mix(in srgb, var(--hero-text) 5%, transparent);
   backdrop-filter: blur(8px);
   color: var(--hero-soft);
 }
@@ -123,33 +120,30 @@ h1 {
   height: 2.4rem;
   flex: none;
   border-radius: 10px;
-  background: rgb(63 214 228 / 0.14);
-  color: var(--brand-teal);
+  background: color-mix(in srgb, var(--hero-cool) 14%, transparent);
+  color: var(--hero-cool);
 }
 
 li:nth-child(2) .feature-icon {
-  background: rgb(255 201 77 / 0.14);
-  color: var(--brand-yellow);
+  background: color-mix(in srgb, var(--hero-warm) 14%, transparent);
+  color: var(--hero-warm);
 }
 
 li:nth-child(3) .feature-icon {
-  background: rgb(170 150 255 / 0.16);
-  color: #bcb0ff;
+  background: color-mix(in srgb, var(--hero-violet) 16%, transparent);
+  color: var(--hero-violet);
 }
 
 /* Zeitspur: Pflaume und die Farben des Tages statt Petrol und Gelb. */
 :host-context([data-layout="lane"]) {
-  --brand-teal: #bfdff9;
-  --brand-yellow: #fbdcc0;
-
-  background: linear-gradient(160deg, #35245c, #1b1230 70%);
+  background: linear-gradient(160deg, var(--hero-start), var(--hero-end) 70%);
 
   .glow {
     display: none;
   }
 
   .claim span {
-    background-image: linear-gradient(90deg, #fbdcc0, #bfdff9 55%, #d9b8e6);
+    background-image: linear-gradient(90deg, var(--hero-warm), var(--hero-cool) 55%, var(--sky-18));
   }
 }
 
@@ -159,7 +153,7 @@ li:nth-child(3) .feature-icon {
   flex: none;
   height: 4.5rem;
   margin-inline: -3rem;
-  background: linear-gradient(90deg, #fac9b4, #fbdcc0 12%, #bfdff9 42%, #ddd2f2 75%, #d0abdd);
+  background: linear-gradient(90deg, var(--sky-7), var(--sky-8) 12%, var(--sky-12) 42%, var(--sky-16) 75%, var(--sky-18));
 }
 
 .day i {
@@ -168,7 +162,7 @@ li:nth-child(3) .feature-icon {
   left: 14%;
   width: 9%;
   border-radius: 8px;
-  background: #35245c;
+  background: var(--hero-start);
 }
 
 .day i:nth-child(2) {

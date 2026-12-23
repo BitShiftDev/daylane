@@ -38,7 +38,7 @@ export const CONTACT_ROW_HEIGHT = 56;
               [attr.aria-current]="row.id === selectedId() ? 'true' : null"
               (click)="selected.emit(row.id)"
             >
-              <span class="avatar" [style.--hue]="row.hue" aria-hidden="true">{{ row.initials }}</span>
+              <span class="avatar dl-hue" [style.--hue]="row.hue" aria-hidden="true">{{ row.initials }}</span>
               <span class="name">{{ row.name }}</span>
               <app-account-tag [accountId]="row.accountId" />
               @if (row.secondary) {
@@ -97,8 +97,8 @@ export const CONTACT_ROW_HEIGHT = 56;
       width: 2.2rem;
       height: 2.2rem;
       border-radius: 50%;
-      background: light-dark(hsl(var(--hue) 55% 88%), hsl(var(--hue) 30% 30%));
-      color: light-dark(hsl(var(--hue) 50% 25%), hsl(var(--hue) 60% 88%));
+      background: var(--avatar-bg);
+      color: var(--avatar-fg);
       font-size: 0.8rem;
       font-weight: 600;
     }

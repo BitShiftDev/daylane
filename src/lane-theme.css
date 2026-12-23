@@ -1,24 +1,10 @@
 /*
- * Farben, Schriftgröße und Formen der Zeitspur. Sie gilt nur
- * mit `data-layout="lane"` an der Seite (setzt `SettingsStore`) und belegt die
- * Variablen aus `styles.css` neu, damit alle Bereiche ohne Umbau mitziehen.
+ * Schriftgröße und Formen der Zeitspur. Sie gelten nur mit
+ * `data-layout="lane"` an der Seite (setzt `SettingsStore`); ihre Farben
+ * stehen in `colors.css`.
  */
 :root[data-layout="lane"] {
   font-size: 15px;
-
-  --text: light-dark(#221a33, #f0ecf7);
-  --bg: light-dark(#ffffff, #15111d);
-  --surface: light-dark(#f4f1f8, #211b2d);
-  --line: light-dark(#e2ddea, #352d45);
-  --muted: light-dark(#645b78, #b0a6c4);
-  --accent: light-dark(#35245c, #cbb8ff);
-  --accent-fg: light-dark(#ffffff, #1b1230);
-  --selected-bg: light-dark(#e6dff5, #3a2f55);
-  --selected-fg: light-dark(#35245c, #e4d9ff);
-  /* Jetzt-Linie und heutiger Tag. */
-  --now: light-dark(#cf2a14, #ff705c);
-
-  --fc-classic-now: var(--now);
 }
 
 :root[data-layout="lane"] button {

@@ -144,7 +144,7 @@ aside {
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--surface);
-  box-shadow: 0 8px 28px #1b123038;
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--shadow) 22%, transparent);
   pointer-events: auto;
 }
 

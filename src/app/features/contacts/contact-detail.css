@@ -52,8 +52,8 @@ header {
   width: 4rem;
   height: 4rem;
   border-radius: 50%;
-  background: light-dark(hsl(var(--hue) 55% 88%), hsl(var(--hue) 30% 30%));
-  color: light-dark(hsl(var(--hue) 50% 25%), hsl(var(--hue) 60% 88%));
+  background: var(--avatar-bg);
+  color: var(--avatar-fg);
   font-size: 1.4rem;
   font-weight: 600;
 }
@@ -107,8 +107,8 @@ h3 {
 }
 
 .status.pending {
-  background: light-dark(#fdf1d9, #3b3018);
-  color: light-dark(#7a4f00, #f5cf83);
+  background: var(--warning-bg);
+  color: var(--warning-fg);
 }
 
 .step {

@@ -19,8 +19,8 @@ import { SessionStore } from "./session-store";
       width: 2rem;
       height: 2rem;
       border-radius: 50%;
-      background: hsl(var(--hue) 45% 36%);
-      color: #ffffff;
+      background: var(--account-bg);
+      color: var(--account-fg);
       font-size: 0.8rem;
       font-weight: 700;
       letter-spacing: 0.02em;
@@ -30,6 +30,7 @@ import { SessionStore } from "./session-store";
     }
   `,
   host: {
+    class: "dl-hue",
     "aria-hidden": "true",
     "[class.shared]": "account().mailbox !== null",
     "[style.--hue]": "mark()?.hue",

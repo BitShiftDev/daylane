@@ -132,7 +132,7 @@ export class LaneMonth {
 
   protected readonly sky = computed(() => {
     const { from, to } = this.window();
-    const colors = SKY.slice(from, to).map((c) => `light-dark(${c}, color-mix(in srgb, ${c} 32%, #15111d))`);
+    const colors = SKY.slice(from, to).map((c) => `light-dark(${c}, color-mix(in srgb, ${c} 32%, var(--bg)))`);
     return `linear-gradient(to right, ${colors.join(", ")})`;
   });
 

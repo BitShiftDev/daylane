@@ -15,7 +15,7 @@
 
 <div class="wide page">
   <div class="hero">
-    <span class="avatar" [style.--hue]="hue()" aria-hidden="true">{{ initials(store.name()) }}</span>
+    <span class="avatar dl-hue" [style.--hue]="hue()" aria-hidden="true">{{ initials(store.name()) }}</span>
     <div>
       <h2 #title tabindex="-1">{{ store.name() }}</h2>
       @if (role()) {

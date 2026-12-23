@@ -106,7 +106,7 @@ const HINTS = {
               @for (row of rows(); track row.id) {
                 <li>
                   <button type="button" [attr.data-id]="row.id" (click)="open(row.id)">
-                    <span class="avatar" [style.--hue]="row.hue" aria-hidden="true">{{ row.initials }}</span>
+                    <span class="avatar dl-hue" [style.--hue]="row.hue" aria-hidden="true">{{ row.initials }}</span>
                     <b><span>{{ row.name }}</span><app-account-tag [accountId]="row.accountId" /></b>
                     <small>{{ row.secondary }}</small>
                   </button>
