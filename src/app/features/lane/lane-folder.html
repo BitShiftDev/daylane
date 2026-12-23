@@ -106,7 +106,7 @@
               (extended)="store.selection.extendTo($event)"
               (focused)="store.selection.setActive($event)"
             />
-            @if (entries.length > store.rows().length) {
+            @if (store.hasMore()) {
               <button type="button" class="more" (click)="store.showMore()">Weitere anzeigen</button>
             }
           } @else {

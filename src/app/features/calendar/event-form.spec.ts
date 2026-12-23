@@ -1,5 +1,5 @@
 import { TestBed } from "@angular/core/testing";
-import { render, screen } from "@testing-library/angular";
+import { render, screen, waitFor } from "@testing-library/angular";
 
 import { ACCOUNT, MockCommands, status } from "../../testing/mock-commands";
 import type { CalendarSummary, EventInput, EventSummary } from "./calendar-api";
@@ -114,6 +114,23 @@ describe("EventForm", () => {
       { name: "Jana Köhler", address: "jana.koehler@example.org", optional: false },
     ]);
     expect(TestBed.inject(CalendarStore).editor()).toBeNull();
+  });
+
+  it("schlägt beim Eintippen von Teilnehmenden Adressen vor", async () => {
+    commands
+      .returns("suggest_recipients", [
+        { name: "Anna Berger", address: "anna.berger@example.org", source: "contact" },
+      ])
+      .returns("suggest_people", []);
+    await renderForm(CREATE);
+    const field = input("Teilnehmende");
+    field.focus();
+    field.value = "ann";
+    field.dispatchEvent(new Event("input"));
+
+    (await screen.findByRole("option", { name: /Anna Berger/ })).click();
+
+    await waitFor(() => expect(field.value).toContain("Anna Berger <anna.berger@example.org>"));
   });
 
   it("sendet nichts, solange das Ende vor dem Beginn liegt", async () => {

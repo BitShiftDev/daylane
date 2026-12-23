@@ -99,6 +99,7 @@ Weitere Zustände über den Parameter `demo`:
 | --- | --- |
 | `http://localhost:1420/?demo=abgemeldet` | Anmeldeseite |
 | `http://localhost:1420/?demo=ohne-client-id` | Hinweis auf die fehlende Client-ID |
+| `http://localhost:1420/?demo=alte-datenbank` | Anmeldeseite mit dem Hinweis auf eine beiseitegelegte Datenbank |
 | `http://localhost:1420/?demo=voller-tag` | Überladener heutiger Tag: viele gleichzeitige, sehr kurze, frühe, späte und über Mitternacht laufende Termine |
 | `http://localhost:1420/?demo=offline` | Abruf ohne Verbindung; gesendete Mails warten im Postausgang |
 
@@ -234,5 +235,9 @@ Dependency Review.
 - `src/app/shared/icons`: eigenes Icon-Set (`icons.ts`) und `<dl-icon name="…" />`;
   im Entwicklungsmodus zeigt `/dev/icons` alle Icons in allen Größen
 - `src-tauri/src/{auth,graph,sync,db,commands}`: Rust-Kern (Anmeldung, Graph-Client, Sync, SQLite, Tauri-Kommandos)
+- `src-tauri/icons`: App-Symbol; Vorlage ist `icon.svg`. Nach einer Änderung als
+  PNG mit 1024 × 1024 Pixeln ausgeben und mit `npm run tauri icon <PNG>` die
+  übrigen Größen erzeugen (Ordner für Android und iOS wieder löschen,
+  `256x256.png` ist dasselbe Bild wie `128x128@2x.png`)
 - `src-tauri/linux`: Desktop-Datei (Vorlage für das Bundle von Tauri) und
   AppStream-Metainfo, die in alle Linux-Pakete kommen

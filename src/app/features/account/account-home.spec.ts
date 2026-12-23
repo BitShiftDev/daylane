@@ -31,6 +31,18 @@ describe("AccountHome", () => {
     expect(screen.queryByRole("button", { name: "Mit Microsoft anmelden" })).toBeNull();
   });
 
+  it("sagt, wo die alte Datenbank liegt, wenn sie sich nicht öffnen ließ", async () => {
+    commands.returns("auth_status", status({ setAside: "/home/test/daylane-alt-20261223.sqlite" }));
+
+    await render(AccountHome);
+
+    expect(
+      await screen.findByRole("region", { name: "Daylane beginnt mit leeren Daten" }),
+    ).toBeTruthy();
+    expect(screen.getByText("/home/test/daylane-alt-20261223.sqlite")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Mit Microsoft anmelden" })).toBeTruthy();
+  });
+
   it("meldet nach Klick an und zeigt dann „Angekommen“", async () => {
     commands.returns("auth_status", status()).returns("sign_in", ACCOUNT);
     const { fixture } = await render(AccountHome);

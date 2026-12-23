@@ -120,8 +120,12 @@ export class CalendarShell implements OnInit {
     dayMaxEvents: true,
     // Kurze Termine bleiben eine Zeile hoch; der Titel steht vor der Uhrzeit (`calendar-theme.css`).
     slotMinHeight: 26,
-    eventMinHeight: 20,
+    // FullCalendar zieht davon einen Pixel ab; zu sehen und zu treffen sind 24.
+    eventMinHeight: 25,
     eventShortHeight: 36,
+    // Ganztägige Termine und alle in der Monatsansicht.
+    rowEventClass: "dl-event-row",
+    listItemEventClass: "dl-event-row",
     eventTimeClass: "dl-event-time",
     eventTitleClass: "dl-event-title",
     columnEventInnerClass: (info) => (info.isShort ? "dl-event-short" : "dl-event-tall"),

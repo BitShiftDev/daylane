@@ -62,6 +62,11 @@ const HINTS = {
 };
 
 const WEEKDAY = new Intl.DateTimeFormat("de-DE", { weekday: "short" });
+const DAY_MONTH_YEAR = new Intl.DateTimeFormat("de-DE", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
 const FULL_DATE = new Intl.DateTimeFormat("de-DE", { dateStyle: "full" });
 
 /**
@@ -151,6 +156,8 @@ export class LaneCalendar implements OnInit {
       now: layout.key === today ? this.now() : null,
       weekday: WEEKDAY.format(layout.date),
       slips: this.plans.onDay(layout.key),
+      // Beginnt wie der sichtbare Text, damit Sprachsteuerung den Knopf findet.
+      openLabel: `${WEEKDAY.format(layout.date)} ${DAY_MONTH_YEAR.format(layout.date)}, öffnen`,
       label: `${FULL_DATE.format(layout.date)}${layout.key === today ? ", heute" : ""}`,
     }));
   });

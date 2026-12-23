@@ -105,14 +105,11 @@
     <input id="event-location" type="text" [formField]="f.location" />
 
     <label for="event-required">Teilnehmende</label>
-    <input
-      id="event-required"
-      type="text"
-      autocomplete="off"
-      placeholder="Adressen, durch Komma getrennt"
+    <app-recipient-field
+      inputId="event-required"
+      describedBy="event-required-error"
+      placeholder="Name oder Adresse, durch Komma getrennt"
       [formField]="f.required"
-      [attr.aria-invalid]="f.required().touched() && f.required().invalid()"
-      aria-describedby="event-required-error"
     />
     <p
       id="event-required-error"
@@ -125,13 +122,10 @@
     </p>
 
     <label for="event-optional">Optional</label>
-    <input
-      id="event-optional"
-      type="text"
-      autocomplete="off"
+    <app-recipient-field
+      inputId="event-optional"
+      describedBy="event-optional-error"
       [formField]="f.optional"
-      [attr.aria-invalid]="f.optional().touched() && f.optional().invalid()"
-      aria-describedby="event-optional-error"
     />
     <p
       id="event-optional-error"

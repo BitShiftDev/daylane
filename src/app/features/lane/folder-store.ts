@@ -52,6 +52,11 @@ export class FolderStore {
   /** Zeilen, die gerade zu sehen sind. */
   readonly rows = computed(() => (this.entries() ?? []).slice(0, this.limit()));
 
+  /** Es gibt weitere Zeilen, gelesene oder noch ungelesene. */
+  readonly hasMore = computed(
+    () => (this.entries()?.length ?? 0) > this.rows().length || this.mail.hasMore(),
+  );
+
   readonly selection = new RowSelection(this.rows);
 
   private readonly movesState = signal(0);
@@ -62,8 +67,10 @@ export class FolderStore {
     source: this.place,
     computation: () => null,
   });
-  /** Letzte Aktion, solange sie sich zurücknehmen lässt. */
-  readonly undoStep = this.undoState.asReadonly();
+  /** Letzte Aktion, solange sie sich zurücknehmen lässt; auch eine verworfene Mail. */
+  readonly undoStep = computed<UndoStep | null>(
+    () => this.compose.discarded() ?? this.undoState(),
+  );
 
   private readonly deletingState = linkedSignal<unknown, MailListEntry[] | null>({
     source: () => [this.place(), this.mail.selectedKey(), this.selection.checked()],
@@ -108,6 +115,9 @@ export class FolderStore {
 
   showMore(): void {
     this.limit.update((n) => n + FOLDER_STEP);
+    if (this.limit() >= (this.entries()?.length ?? 0)) {
+      this.mail.loadMore();
+    }
   }
 
   open(key: string): void {
@@ -170,7 +180,10 @@ export class FolderStore {
   }
 
   async undo(): Promise<void> {
-    const step = this.undoStep();
+    if (this.compose.restoreDiscarded()) {
+      return;
+    }
+    const step = this.undoState();
     if (!step) {
       return;
     }
@@ -183,6 +196,7 @@ export class FolderStore {
   }
 
   dismissUndo(): void {
+    this.compose.finishDiscard();
     this.undoState.set(null);
   }
 

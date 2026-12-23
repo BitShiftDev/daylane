@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { CommandError, toCommandError } from "../../shared/command-error";
 import { SessionStore } from "../account/session-store";
 import { SettingsStore } from "../settings/settings-store";
+import { ComposeStore } from "./compose-store";
 import { MailAction, MailApi, MailChange } from "./mail-api";
 import { MAIL_CHANGES_EVENT, MailListEntry, MailStore } from "./mail-store";
 
@@ -22,6 +23,7 @@ export function removes(action: MailAction): boolean {
 export class MailActionsStore {
   private readonly api = inject(MailApi);
   private readonly mail = inject(MailStore);
+  private readonly compose = inject(ComposeStore);
   private readonly session = inject(SessionStore);
   private readonly settings = inject(SettingsStore);
 
@@ -127,6 +129,8 @@ export class MailActionsStore {
 
   /** Führt Änderungen an Mails aus und liest danach alles neu; `false` bei einem Fehler. */
   async change(run: () => Promise<void>): Promise<boolean> {
+    // „Rückgängig“ gilt ab jetzt dieser Änderung, nicht mehr einer verworfenen Mail.
+    this.compose.finishDiscard();
     this.errorState.set(null);
     try {
       await run();

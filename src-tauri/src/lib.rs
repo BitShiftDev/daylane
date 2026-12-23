@@ -47,8 +47,10 @@ pub fn run() {
             let (key, key_is_new) = db::crypt::load_or_create_key(&store)
                 .map_err(|e| format!("Schlüssel der Datenbank: {e}"))?;
             let state = tauri::async_runtime::block_on(async {
-                let db = db::open(&dir.join("daylane.sqlite"), &key, key_is_new).await?;
-                Ok::<_, Box<dyn std::error::Error>>(commands::AppState::load(db, config_dir).await?)
+                let opened = db::open(&dir.join("daylane.sqlite"), &key, key_is_new).await?;
+                Ok::<_, Box<dyn std::error::Error>>(
+                    commands::AppState::load(opened, config_dir).await?,
+                )
             })?;
             app.manage(state);
             app.manage(commands::notifier(app.handle()));

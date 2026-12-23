@@ -1,4 +1,13 @@
-import { Service, computed, inject, linkedSignal, resource, signal } from "@angular/core";
+import {
+  Service,
+  computed,
+  effect,
+  inject,
+  linkedSignal,
+  resource,
+  signal,
+  untracked,
+} from "@angular/core";
 
 import { CommandError, toCommandError } from "../../shared/command-error";
 import { SessionStore } from "../account/session-store";
@@ -141,8 +150,10 @@ export class ArrivedStore {
     source: this.accountId,
     computation: () => null,
   });
-  /** Letzte Aktion, solange sie sich zurücknehmen lässt. */
-  readonly undoStep = this.undoState.asReadonly();
+  /** Letzte Aktion, solange sie sich zurücknehmen lässt; auch eine verworfene Mail. */
+  readonly undoStep = computed<UndoStep | null>(
+    () => this.compose.discarded() ?? this.undoState(),
+  );
 
   private readonly pendingState = linkedSignal<unknown, PendingDone | null>({
     source: this.accountId,
@@ -150,6 +161,17 @@ export class ArrivedStore {
   });
   /** „Erledigt“ wartet darauf, dass jemand einen Zielordner wählt. */
   readonly pendingDone = this.pendingState.asReadonly();
+
+  constructor() {
+    // Die Gruppen und ihre Zahlen sollen alles seit `since` umfassen, auch in einem sehr vollen Posteingang.
+    effect(() => {
+      const since = this.since();
+      const oldest = this.inboxEntries()?.at(-1)?.latest.receivedAt;
+      if (since !== null && oldest && Date.parse(oldest) >= since && this.mail.hasMore()) {
+        untracked(() => this.mail.loadMore());
+      }
+    });
+  }
 
   isPerson(entry: MailListEntry): boolean {
     const { fromAddress, fromPerson } = entry.latest;
@@ -294,7 +316,10 @@ export class ArrivedStore {
   }
 
   async undo(): Promise<void> {
-    const step = this.undoStep();
+    if (this.compose.restoreDiscarded()) {
+      return;
+    }
+    const step = this.undoState();
     if (!step) {
       return;
     }
@@ -306,6 +331,7 @@ export class ArrivedStore {
   }
 
   dismissUndo(): void {
+    this.compose.finishDiscard();
     this.undoState.set(null);
   }
 

@@ -162,6 +162,7 @@
         (quickAction)="actOnRow($event.key, $event.action)"
         (dragStarted)="startDrag($event)"
         (dragEnded)="desk.endDrag()"
+        (endReached)="store.loadMore()"
       />
     } @else if (!store.searching() && store.entries.error()) {
       <p class="muted pad">Mails konnten nicht gelesen werden.</p>

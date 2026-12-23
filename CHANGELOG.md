@@ -5,8 +5,22 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+
+- „Rückgängig“ nach dem Verwerfen einer geschriebenen Mail, samt Anhängen
+- Adressvorschläge bei den Teilnehmenden eines Termins, wie beim Schreiben von
+  Mails
+- Ordner mit mehr als 2000 Mails laden ältere beim Scrollen nach
+
 ### Geändert
 
+- Eigenes Logo als App-Symbol und auf der Anmeldeseite
+- Passt der Schlüssel nicht mehr zur lokalen Datenbank, legt Daylane die alte
+  Datei beiseite, statt sie zu löschen, und sagt auf der Anmeldeseite, wo sie
+  liegt
+- Klassischer Kalender: Ganztägige und kurze Termine und alle in der
+  Monatsansicht sind 24 statt 20 Pixel hoch, zu lange Titel in Zeilen enden
+  mit „…“
 - Einstellungen in Gruppen statt einer langen Liste: Die Leiste öffnet je einen
   Abschnitt, darin steht Zusammengehöriges unter einer eigenen Überschrift
 
@@ -23,7 +37,10 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 - Klassische Oberfläche: Der Pfeil zum Zuklappen von Ordnern ist leichter zu
   treffen
 - Zeitspur: Der sichtbare Text von Terminen auf der Spur stimmt mit dem Namen für
-  Screenreader und Sprachsteuerung überein
+  Screenreader und Sprachsteuerung überein, auch bei Terminen über Mitternacht
+  und bei den Tagen der Woche
+- Zeitspur: Die Jetzt-Linie läuft nicht mehr durch Titel, die neben einem kurzen
+  Termin stehen
 
 ## [0.2.0] – 2026-12-22
 

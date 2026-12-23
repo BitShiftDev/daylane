@@ -110,6 +110,7 @@ Alle übrigen Einstellungen (Design, Abrufabstand, Benachrichtigungen usw.)
 | `~/.config/io.github.BitShiftDev.daylane/config.json` | Client-ID, Tenant, Schalter `people` | vom Benutzer angelegt |
 | `~/.config/io.github.BitShiftDev.daylane/settings.json` | Einstellungen der App | Benutzer |
 | `~/.local/share/io.github.BitShiftDev.daylane/daylane.sqlite` (+ `-wal`, `-shm`) | Lokale Kopie von Ordnern, Mails, Terminen, Kontakten, Outbox samt Anhängen zum Senden, Suchindex; mit SQLCipher verschlüsselt (AES-256) | Ordner `0700` |
+| `~/.local/share/io.github.BitShiftDev.daylane/daylane-alt-<Datum>-<Uhrzeit>.sqlite` | Frühere Datenbank, die sich nicht öffnen ließ, siehe „Fehlersuche“; weiter verschlüsselt | Ordner `0700` |
 | `~/.local/share/io.github.BitShiftDev.daylane/` (weitere Dateien) und `~/.cache/io.github.BitShiftDev.daylane/` | Daten und Cache der WebView (WebKitGTK) | Benutzer |
 | Schlüsselbund (Secret Service), Dienst `io.github.BitShiftDev.daylane` | Refresh-Token je Konto, Schlüssel der Datenbank (`database-key`) | durch den Schlüsselbund geschützt |
 | `~/Downloads` (bzw. XDG-Download-Ordner) | Anhänge, die man ausdrücklich speichert | Benutzer |
@@ -133,7 +134,8 @@ Daylane mit dem Namen der App-Registrierung.
 
 - **Abmelden** (Einstellungen → Konto) löscht das Refresh-Token aus dem
   Schlüsselbund und alle Daten des Kontos aus der Datenbank, auch Entwürfe
-  und noch nicht gesendete Mails. `config.json` und `settings.json` bleiben.
+  und noch nicht gesendete Mails. `config.json`, `settings.json` und eine
+  beiseitegelegte frühere Datenbank (`daylane-alt-…`) bleiben.
 - **Zugriff zentral entziehen:** In Entra ID die Sitzungen des Benutzers
   widerrufen („Revoke sessions“) oder die Zustimmung für die App entfernen.
   Daylane bekommt dann kein neues Access-Token mehr und fordert eine neue
@@ -151,6 +153,7 @@ Daylane mit dem Namen der App-Registrierung.
 | --- | --- |
 | Hinweis auf fehlende Client-ID | `config.json` fehlt oder `clientId` ist leer, siehe „Konfiguration“ |
 | Daylane startet nicht, Meldung „Schlüsselbund nicht erreichbar“, oder die Anmeldung bricht mit Fehler zum Schlüsselbund ab | Kein Secret-Service-Dienst aktiv; GNOME Keyring oder KeePassXC mit Secret-Service-Integration starten |
+| „Daylane beginnt mit leeren Daten“ | Der Eintrag `database-key` im Schlüsselbund fehlt oder passt nicht zur Datenbank, oder die Datei ist beschädigt. Mails, Termine und Kontakte kommen nach dem Anmelden neu. Nicht gesendete Mails und Mail-Regeln stehen nur in `daylane-alt-…`: Mit dem alten Schlüssel im Schlüsselbund (etwa aus einer Sicherung) Daylane beenden, die Datei samt `-wal` und `-shm` in `daylane.sqlite` umbenennen und neu starten. Sonst kann sie gelöscht werden |
 | `AADSTS65001` (Zustimmung fehlt) | Administrator muss den Berechtigungen zustimmen |
 | `AADSTS50011` (Redirect-URI) | In der Registrierung fehlt `http://localhost` unter „Mobile und Desktop“ |
 | Anmeldung wartet und läuft nach fünf Minuten ab | Der Browser konnte `http://localhost:<Port>` nicht erreichen (z. B. Proxy ohne Ausnahme für `localhost`) |

@@ -89,6 +89,7 @@ export class RecipientField implements FormValueControl<string> {
   readonly inputId = input.required<string>();
   /** `id` der Fehlermeldung zum Feld. */
   readonly describedBy = input<string | null>(null);
+  readonly placeholder = input("");
   readonly touch = output<void>();
 
   private readonly field = viewChild.required<ElementRef<HTMLInputElement>>("field");
