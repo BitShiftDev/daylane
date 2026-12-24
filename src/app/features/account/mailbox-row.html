@@ -4,7 +4,7 @@
   <app-account-mark [account]="account()" />
   <span class="text">
     <span [id]="'mailbox-' + id">{{ account().email }}</span>
-    <span class="hint">Geteiltes Postfach</span>
+    <span class="hint">{{ sharedMailbox }}</span>
     @if (overview.problem(id); as problem) {
       <span class="expired">{{ problem }}</span>
     }
@@ -17,22 +17,18 @@
     (click)="leaving.set(true)"
   >
     <dl-icon name="trash" [size]="16" />
-    Entfernen
+    {{ t.remove }}
   </button>
 </div>
 @if (leaving()) {
-  <div class="step" role="group" aria-label="Entfernen bestätigen" dlStep>
-    <p>
-      Entfernen löscht, was auf diesem Rechner von {{ account().email }} gespeichert ist, auch noch
-      nicht gesendete Mails und Änderungen und die Regeln dafür. Das Postfach selbst bleibt, wie es
-      ist, und dein Konto bleibt angemeldet.
-    </p>
+  <div class="step" role="group" [attr.aria-label]="t.confirmRemove" dlStep>
+    <p>{{ t.removes(account().email) }}</p>
     @if (hasRules()) {
-      <app-rule-backup class="backup" label="Regeln vorher als Datei sichern" [accountId]="id" />
+      <app-rule-backup class="backup" [label]="backUpRules" [accountId]="id" />
     }
     <div class="buttons">
-      <button type="button" class="danger" dlStepFocus (click)="remove()">Entfernen</button>
-      <button type="button" class="quiet" (click)="leaving.set(false)">Abbrechen</button>
+      <button type="button" class="danger" dlStepFocus (click)="remove()">{{ t.remove }}</button>
+      <button type="button" class="quiet" (click)="leaving.set(false)">{{ cancel }}</button>
     </div>
   </div>
 }

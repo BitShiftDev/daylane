@@ -1,6 +1,7 @@
 import css from "../../../colors.css" with { loader: "text" };
 
 import { MIN_CONTRAST, contrast, parseHex } from "../../shared/contrast";
+import { texts } from "../../texts/texts";
 import type { CustomColors } from "./settings-api";
 
 export type Scheme = "light" | "dark";
@@ -33,46 +34,32 @@ export interface ColorRole {
   hint?: string;
 }
 
+const { roles: LABELS, roleHints, groups: GROUPS } = texts.settings.colors;
+const HINTS: Partial<Record<RoleId, string>> = roleHints;
+
+function described(...ids: RoleId[]): ColorRole[] {
+  return ids.map((id) => ({ id, label: LABELS[id], hint: HINTS[id] }));
+}
+
 /** Rollen, die zuerst zu sehen sind: Flächen, Schrift und Akzent. */
-export const MAIN_ROLES: readonly ColorRole[] = [
-  { id: "bg", label: "Hintergrund", hint: "Unter Listen, Mails und Formularen" },
-  { id: "ground", label: "Rahmen", hint: "Leiste und Ordner in der klassischen Oberfläche" },
-  { id: "text", label: "Schrift" },
-  { id: "accent", label: "Akzent", hint: "Wichtige Knöpfe, Links und Termine in der Zeitspur" },
-  { id: "accent-fg", label: "Schrift auf Akzent" },
-  { id: "selected-bg", label: "Auswahl", hint: "Gewählte Zeilen und Termine im klassischen Kalender" },
-  { id: "selected-fg", label: "Schrift in der Auswahl" },
-];
+export const MAIN_ROLES: readonly ColorRole[] = described(
+  "bg",
+  "ground",
+  "text",
+  "accent",
+  "accent-fg",
+  "selected-bg",
+  "selected-fg",
+);
 
 /** Die übrigen Rollen, nach Gruppen. */
 export const MORE_ROLES: readonly { label: string; roles: readonly ColorRole[] }[] = [
+  { label: GROUPS.surfaces, roles: described("surface", "line", "muted") },
   {
-    label: "Flächen und Nebentext",
-    roles: [
-      { id: "surface", label: "Knöpfe und Karten" },
-      { id: "line", label: "Linien" },
-      { id: "muted", label: "Nebentext" },
-    ],
+    label: GROUPS.messages,
+    roles: described("error-bg", "error-fg", "warning-bg", "warning-fg", "notice"),
   },
-  {
-    label: "Meldungen",
-    roles: [
-      { id: "error-bg", label: "Fehler" },
-      { id: "error-fg", label: "Schrift bei Fehlern" },
-      { id: "warning-bg", label: "Warnung" },
-      { id: "warning-fg", label: "Schrift bei Warnungen" },
-      { id: "notice", label: "Punkt für Neues", hint: "Am Umschalter, wenn ein anderes Konto Post hat" },
-    ],
-  },
-  {
-    label: "Kalender",
-    roles: [
-      { id: "now", label: "Jetzt", hint: "Linie der Uhrzeit und heutiger Tag" },
-      { id: "now-fg", label: "Schrift auf Jetzt" },
-      { id: "slip", label: "Zettel", hint: "Eingeplante Mails und freie Termine in der Zeitspur" },
-      { id: "slip-line", label: "Rand der Zettel" },
-    ],
-  },
+  { label: GROUPS.calendar, roles: described("now", "now-fg", "slip", "slip-line") },
 ];
 
 /** Alle einstellbaren Rollen. */

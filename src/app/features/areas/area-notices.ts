@@ -2,9 +2,10 @@ import { Component, Signal, computed, inject, input } from "@angular/core";
 
 import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import type { AreaSync } from "./area-sync";
-import { describeChange } from "./change-text";
+import { describeRejection } from "./change-text";
 import type { PendingChanges } from "./pending-changes";
 
 /** Was ein Bereich für seine Meldungsleiste mitbringt; die Stores erfüllen es. */
@@ -29,10 +30,10 @@ export interface NoticeArea {
       <div class="notice error" role="alert">
         <p>{{ nameOf(problem.accountId) }}{{ describeError(problem.error) }}</p>
         @if (problem.error.kind === "reauthRequired") {
-          <button type="button" (click)="session.renew(problem.accountId)">Erneut anmelden</button>
+          <button type="button" (click)="session.renew(problem.accountId)">{{ common.signInAgain }}</button>
         }
         <button type="button" class="quiet" (click)="area().sync?.errors?.setShown()">
-          <dl-icon name="close" [size]="16" label="Meldung schließen" />
+          <dl-icon name="close" [size]="16" [label]="common.dismiss" />
         </button>
       </div>
     }
@@ -41,9 +42,9 @@ export interface NoticeArea {
         @for (row of rejected(); track row.change.id) {
           <div class="notice error">
             <p>{{ row.text }}</p>
-            <button type="button" (click)="area().changes.retry(row.change)">Erneut versuchen</button>
+            <button type="button" (click)="area().changes.retry(row.change)">{{ common.retry }}</button>
             <button type="button" class="quiet" (click)="area().changes.discard(row.change)">
-              Verwerfen
+              {{ common.discard }}
             </button>
           </div>
         }
@@ -51,14 +52,14 @@ export interface NoticeArea {
     }
     @if (area().changes.deferred(); as deferred) {
       <p class="notice info" role="status">
-        {{ deferred === 1 ? "Eine Änderung wartet" : deferred + " Änderungen warten" }} auf Verbindung.
+        {{ t.deferred(deferred) }}
       </p>
     }
     @if (area().changes.errors.shownFrom(); as problem) {
       <div class="notice error" role="alert">
         <p>{{ nameOf(problem.accountId) }}{{ describeError(problem.error) }}</p>
         <button type="button" class="quiet" (click)="area().changes.errors.setShown()">
-          <dl-icon name="close" [size]="16" label="Meldung schließen" />
+          <dl-icon name="close" [size]="16" [label]="common.dismiss" />
         </button>
       </div>
     }
@@ -119,6 +120,9 @@ export interface NoticeArea {
   `,
 })
 export class AreaNotices {
+  protected readonly t = texts.changes;
+  protected readonly common = texts.common;
+
   readonly area = input.required<NoticeArea>();
 
   protected readonly session = inject(SessionStore);
@@ -129,7 +133,7 @@ export class AreaNotices {
       .changes.failed()
       .map((change) => ({
         change,
-        text: `${this.nameOf(change.accountId)}${describeChange(change)} abgelehnt: ${change.lastError ?? "unbekannter Fehler"}`,
+        text: `${this.nameOf(change.accountId)}${describeRejection(change)}`,
       })),
   );
 

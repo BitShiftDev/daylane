@@ -1,11 +1,8 @@
 import { render, screen } from "@testing-library/angular";
 
-import { inEnglish } from "../../testing/language";
+import { GERMAN, inEnglish } from "../../testing/language";
 import { MockCommands, status } from "../../testing/mock-commands";
 import { AccountHome } from "./account-home";
-
-/** Deutsche Buchstaben und Wörter, die in keinem englischen Satz vorkommen. */
-const GERMAN = /[äöüßÄÖÜ„]|\b(und|der|das|nicht|ist|mit|dein\w*|Anmeld\w*|Konto|Abbrechen)\b/;
 
 describe("Anmeldung auf Englisch", () => {
   inEnglish();

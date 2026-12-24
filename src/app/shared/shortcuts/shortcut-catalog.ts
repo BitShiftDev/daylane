@@ -1,3 +1,4 @@
+import { texts } from "../../texts/texts";
 import { Chord, ariaChord, chordLabel } from "./key-chord";
 
 /** Abschnitte der Übersicht; ein Bereich sieht nur die Kürzel von „Allgemein“ und seine eigenen. */
@@ -5,8 +6,6 @@ export type ShortcutGroup = "general" | "mail" | "calendar" | "contacts";
 
 export interface ShortcutDefinition {
   group: ShortcutGroup;
-  /** Was das Kürzel tut, für die Übersicht. */
-  label: string;
   keys: readonly Chord[];
   /** Gedrückt halten wiederholt es, etwa beim Blättern durch die Liste. */
   repeat?: boolean;
@@ -17,125 +16,74 @@ export interface ShortcutDefinition {
 /**
  * Alle Tastenkürzel der App, angelehnt an Outlook im Web („Outlook“-Belegung)
  * und, wo es dort Strg-Varianten gibt, an Outlook unter Windows. Strg+Q
- * („gelesen“ in Outlook) fehlt, weil es unter Linux beendet.
+ * („gelesen“ in Outlook) fehlt, weil es unter Linux beendet. Was ein Kürzel
+ * tut, sagt `shortcutDescription`.
  *
  * Die Bereiche hängen ihre Aktionen über `registerShortcuts` an; mehrere
  * Bereiche dürfen dieselbe Taste nutzen, weil immer nur einer offen ist.
  */
 export const SHORTCUTS = {
-  help: { group: "general", label: "Diese Übersicht", keys: ["?"] },
-  areaMail: { group: "general", label: "Zur Mail", keys: ["Ctrl+1"] },
-  areaCalendar: { group: "general", label: "Zum Kalender", keys: ["Ctrl+2"] },
-  areaContacts: { group: "general", label: "Zu den Kontakten", keys: ["Ctrl+3"] },
-  areaSettings: { group: "general", label: "Zu den Einstellungen", keys: ["Ctrl+4"] },
-  toggleSide: {
-    group: "general",
-    label: "Seitenleiste ein- oder ausblenden (nur klassische Oberfläche)",
-    keys: ["Ctrl+B"],
-  },
-  find: {
-    group: "general",
-    label: "Suche nach Mails, Ordnern, Personen und Befehlen",
-    keys: ["Ctrl+K"],
-  },
+  help: { group: "general", keys: ["?"] },
+  areaMail: { group: "general", keys: ["Ctrl+1"] },
+  areaCalendar: { group: "general", keys: ["Ctrl+2"] },
+  areaContacts: { group: "general", keys: ["Ctrl+3"] },
+  areaSettings: { group: "general", keys: ["Ctrl+4"] },
+  toggleSide: { group: "general", keys: ["Ctrl+B"] },
+  find: { group: "general", keys: ["Ctrl+K"] },
 
-  mailNew: { group: "mail", label: "Neue Mail", keys: ["N", "Ctrl+N"] },
-  mailReply: { group: "mail", label: "Antworten", keys: ["R", "Ctrl+R"] },
-  mailReplyAll: { group: "mail", label: "Allen antworten", keys: ["Shift+R", "Ctrl+Shift+R"] },
-  mailForward: { group: "mail", label: "Weiterleiten", keys: ["Shift+F", "Ctrl+F"] },
-  mailPrint: { group: "mail", label: "Drucken", keys: ["Ctrl+P"] },
-  mailRead: { group: "mail", label: "Als gelesen markieren", keys: ["Q"] },
-  mailUnread: { group: "mail", label: "Als ungelesen markieren", keys: ["U", "Ctrl+U"] },
-  mailFlag: { group: "mail", label: "Kennzeichnen oder Kennzeichnung entfernen", keys: ["Insert"] },
-  mailArchive: { group: "mail", label: "Archivieren", keys: ["E"] },
-  mailDelete: { group: "mail", label: "Löschen", keys: ["Delete"] },
-  mailMove: { group: "mail", label: "Verschieben (Ordner wählen)", keys: ["V"] },
-  mailPlan: {
-    group: "mail",
-    label: "Offene Mail auf einen der Vorschläge legen (nur Zeitspur)",
-    keys: ["1", "2", "3", "4"],
-  },
-  mailNext: { group: "mail", label: "Nächste Mail öffnen", keys: ["Ctrl+."], repeat: true },
-  mailPrevious: { group: "mail", label: "Vorige Mail öffnen", keys: ["Ctrl+,"], repeat: true },
-  mailListNext: { group: "mail", label: "Nächste Zeile", keys: ["ArrowDown"], repeat: true, inList: true },
-  mailListPrevious: { group: "mail", label: "Vorige Zeile", keys: ["ArrowUp"], repeat: true, inList: true },
-  mailListFirst: { group: "mail", label: "Erste Zeile", keys: ["Home"], inList: true },
-  mailListLast: { group: "mail", label: "Letzte Zeile", keys: ["End"], inList: true },
-  mailListOpen: { group: "mail", label: "Zeile öffnen", keys: ["Enter"], inList: true },
-  mailListToggle: {
-    group: "mail",
-    label: "Zeile zur Auswahl dazunehmen oder herausnehmen",
-    keys: ["Space"],
-    inList: true,
-  },
-  mailExtendNext: {
-    group: "mail",
-    label: "Auswahl nach unten erweitern",
-    keys: ["Shift+ArrowDown"],
-    repeat: true,
-    inList: true,
-  },
-  mailExtendPrevious: {
-    group: "mail",
-    label: "Auswahl nach oben erweitern",
-    keys: ["Shift+ArrowUp"],
-    repeat: true,
-    inList: true,
-  },
-  mailSelectAll: { group: "mail", label: "Alle Mails auswählen", keys: ["Ctrl+A"], inList: true },
-  mailClearSelection: { group: "mail", label: "Auswahl aufheben, in der Zeitspur auch zurück zur Liste", keys: ["Escape"] },
-  mailUndo: { group: "mail", label: "Letzte Aktion rückgängig machen", keys: ["Z"] },
-  mailSearch: { group: "mail", label: "Mails durchsuchen", keys: ["/", "Ctrl+E"] },
-  mailSync: { group: "mail", label: "Abrufen", keys: ["F9"] },
+  mailNew: { group: "mail", keys: ["N", "Ctrl+N"] },
+  mailReply: { group: "mail", keys: ["R", "Ctrl+R"] },
+  mailReplyAll: { group: "mail", keys: ["Shift+R", "Ctrl+Shift+R"] },
+  mailForward: { group: "mail", keys: ["Shift+F", "Ctrl+F"] },
+  mailPrint: { group: "mail", keys: ["Ctrl+P"] },
+  mailRead: { group: "mail", keys: ["Q"] },
+  mailUnread: { group: "mail", keys: ["U", "Ctrl+U"] },
+  mailFlag: { group: "mail", keys: ["Insert"] },
+  mailArchive: { group: "mail", keys: ["E"] },
+  mailDelete: { group: "mail", keys: ["Delete"] },
+  mailMove: { group: "mail", keys: ["V"] },
+  mailPlan: { group: "mail", keys: ["1", "2", "3", "4"] },
+  mailNext: { group: "mail", keys: ["Ctrl+."], repeat: true },
+  mailPrevious: { group: "mail", keys: ["Ctrl+,"], repeat: true },
+  mailListNext: { group: "mail", keys: ["ArrowDown"], repeat: true, inList: true },
+  mailListPrevious: { group: "mail", keys: ["ArrowUp"], repeat: true, inList: true },
+  mailListFirst: { group: "mail", keys: ["Home"], inList: true },
+  mailListLast: { group: "mail", keys: ["End"], inList: true },
+  mailListOpen: { group: "mail", keys: ["Enter"], inList: true },
+  mailListToggle: { group: "mail", keys: ["Space"], inList: true },
+  mailExtendNext: { group: "mail", keys: ["Shift+ArrowDown"], repeat: true, inList: true },
+  mailExtendPrevious: { group: "mail", keys: ["Shift+ArrowUp"], repeat: true, inList: true },
+  mailSelectAll: { group: "mail", keys: ["Ctrl+A"], inList: true },
+  mailClearSelection: { group: "mail", keys: ["Escape"] },
+  mailUndo: { group: "mail", keys: ["Z"] },
+  mailSearch: { group: "mail", keys: ["/", "Ctrl+E"] },
+  mailSync: { group: "mail", keys: ["F9"] },
 
-  calendarNew: { group: "calendar", label: "Neuer Termin", keys: ["N", "Ctrl+N"] },
-  calendarToday: { group: "calendar", label: "Heute", keys: ["T"] },
-  calendarDay: { group: "calendar", label: "Tagesansicht", keys: ["D", "Ctrl+Alt+1"] },
-  calendarWeek: { group: "calendar", label: "Wochenansicht", keys: ["W", "Ctrl+Alt+3"] },
-  calendarMonth: { group: "calendar", label: "Monatsansicht", keys: ["M", "Ctrl+Alt+4"] },
-  calendarPrevious: { group: "calendar", label: "Zurück", keys: ["ArrowLeft", "PageUp"], repeat: true },
-  calendarNext: { group: "calendar", label: "Weiter", keys: ["ArrowRight", "PageDown"], repeat: true },
-  calendarClose: { group: "calendar", label: "Termindetails schließen", keys: ["Escape"] },
-  calendarUndo: {
-    group: "calendar",
-    label: "Verschieben rückgängig machen (nur klassische Oberfläche)",
-    keys: ["Z"],
-  },
-  calendarSync: { group: "calendar", label: "Abgleichen", keys: ["F9"] },
+  calendarNew: { group: "calendar", keys: ["N", "Ctrl+N"] },
+  calendarToday: { group: "calendar", keys: ["T"] },
+  calendarDay: { group: "calendar", keys: ["D", "Ctrl+Alt+1"] },
+  calendarWeek: { group: "calendar", keys: ["W", "Ctrl+Alt+3"] },
+  calendarMonth: { group: "calendar", keys: ["M", "Ctrl+Alt+4"] },
+  calendarPrevious: { group: "calendar", keys: ["ArrowLeft", "PageUp"], repeat: true },
+  calendarNext: { group: "calendar", keys: ["ArrowRight", "PageDown"], repeat: true },
+  calendarClose: { group: "calendar", keys: ["Escape"] },
+  calendarUndo: { group: "calendar", keys: ["Z"] },
+  calendarSync: { group: "calendar", keys: ["F9"] },
 
-  contactsNew: { group: "contacts", label: "Neuer Kontakt", keys: ["N", "Ctrl+N"] },
-  contactsListNext: {
-    group: "contacts",
-    label: "Nächster Kontakt",
-    keys: ["ArrowDown"],
-    repeat: true,
-    inList: true,
-  },
-  contactsListPrevious: {
-    group: "contacts",
-    label: "Voriger Kontakt",
-    keys: ["ArrowUp"],
-    repeat: true,
-    inList: true,
-  },
-  contactsSearch: { group: "contacts", label: "Kontakte durchsuchen", keys: ["/", "Ctrl+E"] },
-  personClose: { group: "contacts", label: "Seite der Person schließen (nur Zeitspur)", keys: ["Escape"] },
-  contactsSync: { group: "contacts", label: "Abgleichen", keys: ["F9"] },
+  contactsNew: { group: "contacts", keys: ["N", "Ctrl+N"] },
+  contactsListNext: { group: "contacts", keys: ["ArrowDown"], repeat: true, inList: true },
+  contactsListPrevious: { group: "contacts", keys: ["ArrowUp"], repeat: true, inList: true },
+  contactsSearch: { group: "contacts", keys: ["/", "Ctrl+E"] },
+  personClose: { group: "contacts", keys: ["Escape"] },
+  contactsSync: { group: "contacts", keys: ["F9"] },
 } as const satisfies Record<string, ShortcutDefinition>;
 
 export type ShortcutId = keyof typeof SHORTCUTS;
 
-export const GROUP_LABELS: Record<ShortcutGroup, string> = {
-  general: "Allgemein",
-  mail: "Mail",
-  calendar: "Kalender",
-  contacts: "Kontakte",
-};
-
-/** Hinweise unter einem Abschnitt der Übersicht, für Kürzel mit der Maus. */
-export const GROUP_NOTES: Partial<Record<ShortcutGroup, string>> = {
-  mail: "Strg+Klick nimmt eine Mail zur Auswahl dazu oder heraus, Umschalt+Klick wählt alle bis zur angeklickten.",
-};
+/** Was das Kürzel tut, für die Übersicht. */
+export function shortcutDescription(id: ShortcutId): string {
+  return texts.shortcuts.labels[id];
+}
 
 /** Wert für `aria-keyshortcuts` eines Knopfs, der dasselbe tut wie das Kürzel. */
 export function ariaShortcuts(id: ShortcutId): string {

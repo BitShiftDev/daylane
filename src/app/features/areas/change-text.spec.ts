@@ -1,5 +1,12 @@
 import { pendingChange } from "../../testing/mock-commands";
-import { describeChange } from "./change-text";
+import { inEnglish } from "../../testing/language";
+import { describeRejection } from "./change-text";
+import type { PendingChange } from "./pending-changes-api";
+
+/** Der Satz bis „abgelehnt“: was die Änderung tut. */
+function describeChange(change: PendingChange): string {
+  return describeRejection({ ...change, lastError: "Grund" }).replace(/ abgelehnt: Grund$/, "");
+}
 
 describe("describeChange", () => {
   it("nennt Löschen und Archivieren statt des Zielordners", () => {
@@ -26,5 +33,28 @@ describe("describeChange", () => {
     expect(describeChange(change)).toBe("Änderung von „(kein Betreff)“");
     expect(describeChange({ ...change, area: "calendar" })).toBe("Änderung von „(Ohne Titel)“");
     expect(describeChange({ ...change, area: "contacts" })).toBe("Änderung von „(Ohne Namen)“");
+  });
+
+  it("ergibt mit dem Grund einen ganzen Satz", () => {
+    const change = pendingChange({ action: "markRead", subject: "Jour fixe", lastError: "HTTP 403" });
+    expect(describeRejection(change)).toBe("Markieren von „Jour fixe“ als gelesen abgelehnt: HTTP 403");
+    expect(describeRejection({ ...change, action: "flag", lastError: null })).toBe(
+      "Kennzeichnen von „Jour fixe“ abgelehnt: unbekannter Fehler",
+    );
+  });
+
+  describe("auf Englisch", () => {
+    inEnglish();
+
+    it("stellt den Satz um", () => {
+      const change = pendingChange({ subject: "Jour fixe", lastError: "HTTP 403" });
+      expect(describeRejection(change)).toBe("Moving “Jour fixe” to “Projekte” was rejected: HTTP 403");
+      expect(describeRejection({ ...change, action: "markRead" })).toBe(
+        "Marking “Jour fixe” as read was rejected: HTTP 403",
+      );
+      expect(describeRejection({ ...change, action: "respond", area: "calendar", subject: "" })).toBe(
+        "Your response to “(No title)” was rejected: HTTP 403",
+      );
+    });
   });
 });

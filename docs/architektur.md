@@ -132,8 +132,9 @@ Mails, Termine und Kontakte dieselbe Form und dieselben drei Kommandos
 `AreaSync` seinen Abgleich samt Fehlern (Kalender und Kontakte), und
 `<app-area-notices>` zeigt beides. Ein neuer Bereich braucht im Kern eine
 `ChangeArea` und seine Regel zum Verwerfen, in der Oberfläche einen Store mit
-`changes` und die Texte in `change-text.ts`. Abgleiche, die seltener laufen als
-der Hintergrundtakt, merken sich ihre Fälligkeit mit `commands/interval.rs`.
+`changes` und die Meldungen in `change-text.ts` samt `texts/de/changes.ts`.
+Abgleiche, die seltener laufen als der Hintergrundtakt, merken sich ihre
+Fälligkeit mit `commands/interval.rs`.
 
 **Fremde Inhalte.** Mail-HTML und Terminbeschreibungen kommen vom Absender
 und gelten als nicht vertrauenswürdig. Sie werden bereinigt und ohne Skripte

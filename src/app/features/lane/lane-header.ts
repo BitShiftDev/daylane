@@ -3,12 +3,14 @@ import { Component, computed, inject, input, output } from "@angular/core";
 import { Clock } from "../../shared/clock";
 import { Icon } from "../../shared/icons/icon";
 import { withShortcut } from "../../shared/shortcuts/shortcut-catalog";
+import { dateFormat } from "../../texts/format";
+import { texts } from "../../texts/texts";
 import { AccountSwitcher } from "../account/account-switcher";
 import type { AreaItem } from "../workspace/areas";
 import type { Area } from "../workspace/workspace-store";
 import { LaneFinder } from "./lane-finder";
 
-const DATE = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long" });
+const DATE = dateFormat({ weekday: "long", day: "numeric", month: "long" });
 
 /**
  * Kopfzeile der Zeitspur: das heutige Datum, die Bereiche, das
@@ -21,7 +23,7 @@ const DATE = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric",
     <header>
       <h1 class="visually-hidden">Daylane</h1>
       <p class="date">{{ today() }}</p>
-      <nav aria-label="Bereiche">
+      <nav [attr.aria-label]="t.nav">
         <div class="areas">
           @for (item of mainAreas(); track item.area) {
             <button
@@ -57,7 +59,7 @@ const DATE = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric",
           aria-keyshortcuts="?"
           (click)="helpOpened.emit()"
         >
-          <dl-icon name="keyboard" [size]="22" label="Tastenkürzel" />
+          <dl-icon name="keyboard" [size]="22" [label]="t.shortcuts" />
         </button>
         <app-account-switcher [labelled]="true" />
       </div>
@@ -66,6 +68,7 @@ const DATE = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric",
   styleUrl: "./lane-header.css",
 })
 export class LaneHeader {
+  protected readonly t = texts.workspace;
   private readonly clock = inject(Clock);
 
   readonly areas = input.required<readonly AreaItem[]>();
@@ -82,7 +85,7 @@ export class LaneHeader {
       .filter((a) => a.area !== "settings")
       .map((a) =>
         a.area === "contacts"
-          ? { ...a, label: "Personen", title: withShortcut("Personen", "areaContacts") }
+          ? { ...a, label: this.t.areas.people, title: withShortcut(this.t.areas.people, a.shortcut) }
           : a,
       ),
   );

@@ -1,3 +1,5 @@
+import { texts } from "../../texts/texts";
+
 /**
  * Eine Tastenkombination wie `Ctrl+Shift+R`, `?` oder `Delete`. Die Taste
  * steht als Wert von `KeyboardEvent.key`, Buchstaben klein oder groß; die
@@ -65,31 +67,23 @@ export function worksWhileTyping(chord: Chord): boolean {
   return c.ctrl || isFunctionKey(c.key);
 }
 
-/** Namen der Tasten für die Übersicht, wie sie auf deutschen Tastaturen stehen. */
-const KEY_LABELS: Record<string, string> = {
+const ARROWS: Record<string, string> = {
   ArrowUp: "↑",
   ArrowDown: "↓",
   ArrowLeft: "←",
   ArrowRight: "→",
-  PageUp: "Bild ↑",
-  PageDown: "Bild ↓",
-  Delete: "Entf",
-  Insert: "Einfg",
-  Escape: "Esc",
-  Enter: "Enter",
-  Home: "Pos1",
-  End: "Ende",
-  " ": "Leertaste",
 };
 
-/** Glieder der Kombination zum Anzeigen, etwa `["Strg", "Umschalt", "R"]`. */
+/** Glieder der Kombination zum Anzeigen, etwa `["Strg", "Umschalt", "R"]`; benannt wie auf der Tastatur. */
 export function chordLabel(chord: Chord): string[] {
   const c = parseChord(chord);
+  const { keys } = texts.shortcuts;
+  const names: Record<string, string> = { ...ARROWS, ...keys };
   const parts: string[] = [];
-  if (c.ctrl) parts.push("Strg");
-  if (c.alt) parts.push("Alt");
-  if (c.shift) parts.push("Umschalt");
-  parts.push(KEY_LABELS[c.key] ?? (c.key.length === 1 ? c.key.toUpperCase() : c.key));
+  if (c.ctrl) parts.push(keys.Ctrl);
+  if (c.alt) parts.push(keys.Alt);
+  if (c.shift) parts.push(keys.Shift);
+  parts.push(names[c.key] ?? (c.key.length === 1 ? c.key.toUpperCase() : c.key));
   return parts;
 }
 

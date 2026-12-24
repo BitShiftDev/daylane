@@ -2,6 +2,7 @@ import { Component, computed, inject, resource, signal } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
 import { StepFocus } from "../../shared/step-focus";
+import { texts } from "../../texts/texts";
 import { RuleBackup } from "../rules/rule-backup";
 import { RulesApi } from "../rules/rules-api";
 import { AccountMark } from "./account-mark";
@@ -30,6 +31,9 @@ import { SessionStore } from "./session-store";
   styleUrl: "./account-list.css",
 })
 export class AccountList {
+  protected readonly t = texts.accounts;
+  protected readonly cancel = texts.common.cancel;
+  protected readonly signInAgain = texts.common.signInAgain;
   protected readonly session = inject(SessionStore);
   protected readonly overview = inject(AccountOverview);
   private readonly rulesApi = inject(RulesApi);

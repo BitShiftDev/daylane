@@ -1,3 +1,5 @@
+import { inEnglish } from "../../testing/language";
+import { texts } from "../../texts/texts";
 import {
   ariaChord,
   chordLabel,
@@ -82,6 +84,16 @@ describe("Beschriftung", () => {
     expect(ariaChord("Insert")).toBe("Insert");
     expect(ariaChord("Space")).toBe("Space");
   });
+
+  describe("auf Englisch", () => {
+    inEnglish();
+
+    it("nennt die Tasten wie auf englischen Tastaturen", () => {
+      expect(chordLabel("Ctrl+Shift+R")).toEqual(["Ctrl", "Shift", "R"]);
+      expect(chordLabel("Delete")).toEqual(["Delete"]);
+      expect(chordLabel("Space")).toEqual(["Space"]);
+    });
+  });
 });
 
 describe("SHORTCUTS", () => {
@@ -100,6 +112,10 @@ describe("SHORTCUTS", () => {
         }
       }
     }
+  });
+
+  it("hat zu jedem Kürzel genau einen Text", () => {
+    expect(Object.keys(texts.shortcuts.labels).sort()).toEqual(Object.keys(SHORTCUTS).sort());
   });
 
   it("nutzt Strg+Q nicht, das unter Linux beendet", () => {

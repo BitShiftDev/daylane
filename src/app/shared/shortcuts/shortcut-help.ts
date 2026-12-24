@@ -1,13 +1,14 @@
 import { Component, ElementRef, computed, effect, inject, input, viewChild } from "@angular/core";
 
+import { texts } from "../../texts/texts";
 import { Icon } from "../icons/icon";
 import { chordLabel } from "./key-chord";
 import {
-  GROUP_LABELS,
-  GROUP_NOTES,
   SHORTCUTS,
   ShortcutDefinition,
   ShortcutGroup,
+  ShortcutId,
+  shortcutDescription,
 } from "./shortcut-catalog";
 import { ShortcutService } from "./shortcut-service";
 
@@ -24,14 +25,12 @@ const GROUP_ORDER: ShortcutGroup[] = ["general", "mail", "calendar", "contacts"]
   template: `
     <dialog #dialog aria-labelledby="shortcut-help-title" (close)="shortcuts.setHelpOpen(false)">
       <header>
-        <h2 id="shortcut-help-title">Tastenkürzel</h2>
+        <h2 id="shortcut-help-title">{{ t.title }}</h2>
         <button type="button" class="quiet" (click)="shortcuts.setHelpOpen(false)">
-          <dl-icon name="close" [size]="18" label="Schließen" />
+          <dl-icon name="close" [size]="18" [label]="closeLabel" />
         </button>
       </header>
-      <p class="muted">
-        Kürzel ohne Strg wirken nicht, solange man in einem Feld oder im Editor schreibt.
-      </p>
+      <p class="muted">{{ t.hint }}</p>
       <div class="groups">
         @for (group of groups(); track group.id) {
           <section [attr.aria-labelledby]="'shortcut-group-' + group.id">
@@ -42,13 +41,13 @@ const GROUP_ORDER: ShortcutGroup[] = ["general", "mail", "calendar", "contacts"]
                   <dt>
                     {{ row.label }}
                     @if (row.inList) {
-                      <span class="muted">(in der Liste)</span>
+                      <span class="muted">{{ t.inList }}</span>
                     }
                   </dt>
                   <dd>
                     @for (chord of row.chords; track $index) {
                       @if (!$first) {
-                        <span class="or">oder</span>
+                        <span class="or">{{ t.or }}</span>
                       }
                       <span class="chord">
                         @for (part of chord; track $index) {
@@ -160,6 +159,8 @@ const GROUP_ORDER: ShortcutGroup[] = ["general", "mail", "calendar", "contacts"]
   `,
 })
 export class ShortcutHelp {
+  protected readonly t = texts.shortcuts;
+  protected readonly closeLabel = texts.common.close;
   protected readonly shortcuts = inject(ShortcutService);
   /** Bereich, dessen Kürzel gleich nach „Allgemein“ kommen. */
   readonly area = input<ShortcutGroup | null>(null);
@@ -171,14 +172,18 @@ export class ShortcutHelp {
     const order = area
       ? ["general" as const, area, ...GROUP_ORDER.filter((g) => g !== "general" && g !== area)]
       : GROUP_ORDER;
-    const definitions = Object.values(SHORTCUTS) as ShortcutDefinition[];
+    const definitions = Object.entries(SHORTCUTS) as [ShortcutId, ShortcutDefinition][];
     return order.map((id) => ({
       id,
-      label: GROUP_LABELS[id],
-      note: GROUP_NOTES[id] ?? null,
+      label: this.t.groups[id],
+      note: id === "mail" ? this.t.mailNote : null,
       rows: definitions
-        .filter((d) => d.group === id)
-        .map((d) => ({ label: d.label, inList: !!d.inList, chords: d.keys.map(chordLabel) })),
+        .filter(([, d]) => d.group === id)
+        .map(([shortcut, d]) => ({
+          label: shortcutDescription(shortcut),
+          inList: !!d.inList,
+          chords: d.keys.map(chordLabel),
+        })),
     }));
   });
 

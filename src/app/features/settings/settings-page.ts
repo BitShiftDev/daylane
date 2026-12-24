@@ -1,4 +1,3 @@
-import { NgTemplateOutlet } from "@angular/common";
 import {
   Component,
   DOCUMENT,
@@ -14,6 +13,8 @@ import {
 import { describeError } from "../../shared/command-error";
 import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
+import { dateFormat } from "../../texts/format";
+import { texts } from "../../texts/texts";
 import { AccountList } from "../account/account-list";
 import { OwnAccount } from "../account/own-account";
 import { SessionStore } from "../account/session-store";
@@ -35,65 +36,54 @@ interface Option<T> {
 
 /** Abschnitte in der Reihenfolge der Leiste; zu sehen ist immer nur einer. */
 const SECTIONS = [
-  { id: "settings-account", label: "Konten" },
-  { id: "settings-general", label: "Allgemein" },
-  { id: "settings-colors", label: "Farben" },
-  { id: "settings-mail", label: "Mail" },
-  { id: "settings-absence", label: "Abwesenheit" },
-  { id: "settings-rules", label: "Regeln" },
-  { id: "settings-calendar", label: "Kalender" },
-  { id: "settings-notifications", label: "Benachrichtigungen" },
-  { id: "settings-background", label: "Hintergrund" },
+  { id: "settings-account", name: "accounts" },
+  { id: "settings-general", name: "general" },
+  { id: "settings-colors", name: "colors" },
+  { id: "settings-mail", name: "mail" },
+  { id: "settings-absence", name: "absence" },
+  { id: "settings-rules", name: "rules" },
+  { id: "settings-calendar", name: "calendar" },
+  { id: "settings-notifications", name: "notifications" },
+  { id: "settings-background", name: "background" },
 ] as const;
 
 type SectionId = (typeof SECTIONS)[number]["id"];
 
-const START_AREAS: Option<StartArea>[] = [
-  { value: "last", label: "Zuletzt genutzter Bereich" },
-  { value: "mail", label: "Mail" },
-  { value: "calendar", label: "Kalender" },
-  { value: "contacts", label: "Kontakte" },
-];
-
-const THEMES: Option<Theme>[] = [
-  { value: "system", label: "Wie im System" },
-  { value: "light", label: "Hell" },
-  { value: "dark", label: "Dunkel" },
-];
-
-const FIRST_DAYS: Option<number>[] = [
-  { value: 1, label: "Montag" },
-  { value: 0, label: "Sonntag" },
-  { value: 6, label: "Samstag" },
-];
-
+const START_AREAS: readonly StartArea[] = ["last", "mail", "calendar", "contacts"];
+const THEMES: readonly Theme[] = ["system", "light", "dark"];
+/** Wie in `Settings.calendar.firstDay`, 0 = Sonntag. */
+const FIRST_DAYS = [1, 0, 6];
 /** 5:00 bis 12:00 in halben Stunden. */
-const DAY_STARTS: Option<number>[] = Array.from({ length: 15 }, (_, i) => {
-  const minutes = 5 * 60 + i * 30;
-  return { value: minutes, label: clockLabel(minutes) };
-});
-
-const SYNC_INTERVALS: Option<number>[] = [
-  { value: 60, label: "Jede Minute" },
-  { value: 120, label: "Alle 2 Minuten" },
-  { value: 300, label: "Alle 5 Minuten" },
-  { value: 900, label: "Alle 15 Minuten" },
-  { value: 1800, label: "Alle 30 Minuten" },
-  { value: 3600, label: "Jede Stunde" },
-];
-
+const DAY_STARTS = Array.from({ length: 15 }, (_, i) => 5 * 60 + i * 30);
+const SYNC_INTERVALS = [60, 120, 300, 900, 1800, 3600];
 /** Bis `MAX_SEND_DELAY_SECS` im Rust-Kern. */
-const SEND_DELAYS: Option<number>[] = [
-  { value: 0, label: "Keine, sofort senden" },
-  ...[5, 10, 20, 30].map((secs) => ({ value: secs, label: sendDelayLabel(secs) })),
-];
+const SEND_DELAYS = [0, 5, 10, 20, 30];
 
-function sendDelayLabel(secs: number): string {
-  return `${secs} Sekunden`;
+function startAreaLabel(area: StartArea): string {
+  return area === "last" ? texts.settings.general.lastArea : texts.workspace.areas[area];
+}
+
+function weekdayLabel(day: number): string {
+  // Der 1. Januar 2023 war ein Sonntag.
+  return dateFormat({ weekday: "long" }).format(new Date(2023, 0, 1 + day));
 }
 
 function clockLabel(minutes: number): string {
-  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")} Uhr`;
+  return texts.settings.calendar.clock(new Date(2023, 0, 1, 0, minutes));
+}
+
+function syncIntervalLabel(secs: number): string {
+  const { everyHour, everyMinutes } = texts.settings.background;
+  return secs === 3600 ? everyHour : everyMinutes(Math.round(secs / 60));
+}
+
+function sendDelayLabel(secs: number): string {
+  const { noSendDelay, seconds } = texts.settings.mail;
+  return secs === 0 ? noSendDelay : seconds(secs);
+}
+
+function optionsOf<T>(values: readonly T[], label: (value: T) => string): Option<T>[] {
+  return values.map((value) => ({ value, label: label(value) }));
 }
 
 /** Auswahl samt eines ungewöhnlichen Werts, der schon eingestellt ist (etwa von Hand). */
@@ -114,7 +104,6 @@ function withCurrent<T>(options: Option<T>[], current: T, label: (value: T) => s
     ColorSettings,
     Icon,
     LayoutChoice,
-    NgTemplateOutlet,
     RulesSection,
     SignatureEditor,
   ],
@@ -122,6 +111,8 @@ function withCurrent<T>(options: Option<T>[], current: T, label: (value: T) => s
   styleUrl: "./settings-page.css",
 })
 export class SettingsPage {
+  protected readonly t = texts.settings;
+  protected readonly dismiss = texts.common.dismiss;
   protected readonly store = inject(SettingsStore);
   protected readonly session = inject(SessionStore);
   private readonly own = inject(OwnAccount);
@@ -132,27 +123,30 @@ export class SettingsPage {
 
   protected readonly describeError = describeError;
   protected readonly sections = SECTIONS;
-  protected readonly themes = THEMES;
-  protected readonly firstDays = FIRST_DAYS;
+  protected readonly themes = optionsOf(THEMES, (theme) => this.t.general.themes[theme]);
+  protected readonly firstDays = optionsOf(FIRST_DAYS, weekdayLabel);
 
   protected readonly settings = this.store.settings;
 
   /** Die Kontakte heißen in der Zeitspur „Personen“, wie in ihrer Kopfzeile. */
-  protected readonly startAreas = computed(() =>
-    this.settings().general.layout === "lane"
-      ? START_AREAS.map((o) => (o.value === "contacts" ? { ...o, label: "Personen" } : o))
-      : START_AREAS,
-  );
+  protected readonly startAreas = computed(() => {
+    const lane = this.settings().general.layout === "lane";
+    return optionsOf(START_AREAS, (area) =>
+      area === "contacts" && lane ? texts.workspace.areas.people : startAreaLabel(area),
+    );
+  });
 
   protected readonly dayStarts = computed(() =>
-    withCurrent(DAY_STARTS, this.settings().calendar.dayStartMinutes, clockLabel),
+    withCurrent(optionsOf(DAY_STARTS, clockLabel), this.settings().calendar.dayStartMinutes, clockLabel),
   );
   protected readonly sendDelays = computed(() =>
-    withCurrent(SEND_DELAYS, this.settings().mail.sendDelaySecs, sendDelayLabel),
+    withCurrent(optionsOf(SEND_DELAYS, sendDelayLabel), this.settings().mail.sendDelaySecs, sendDelayLabel),
   );
   protected readonly syncIntervals = computed(() =>
-    withCurrent(SYNC_INTERVALS, this.settings().background.syncIntervalSecs, (secs) =>
-      `Alle ${Math.round(secs / 60)} Minuten`,
+    withCurrent(
+      optionsOf(SYNC_INTERVALS, syncIntervalLabel),
+      this.settings().background.syncIntervalSecs,
+      syncIntervalLabel,
     ),
   );
   protected readonly reminders = computed(() => {
@@ -176,14 +170,8 @@ export class SettingsPage {
   });
   /** Geteilte Postfächer haben dafür eigene Schalter. */
   protected readonly mailboxHint = computed(() =>
-    this.session.accounts().some((a) => a.mailbox)
-      ? " Für geteilte Postfächer stellst du das unter „Konten“ ein."
-      : "",
+    this.session.accounts().some((a) => a.mailbox) ? ` ${this.t.mailboxesElsewhere}` : "",
   );
-  protected readonly from = computed(() => {
-    const address = this.shownAddress();
-    return address ? ` von ${address}` : "";
-  });
 
   protected readonly reminderValue = reminderValue;
 
@@ -224,14 +212,14 @@ export class SettingsPage {
   }
 
   protected setStartArea(value: string): void {
-    const startArea = START_AREAS.find((o) => o.value === value)?.value;
+    const startArea = START_AREAS.find((area) => area === value);
     if (startArea) {
       this.store.update("general", { startArea });
     }
   }
 
   protected setTheme(value: string): void {
-    const theme = THEMES.find((o) => o.value === value)?.value;
+    const theme = THEMES.find((t) => t === value);
     if (theme) {
       this.store.update("general", { theme });
     }

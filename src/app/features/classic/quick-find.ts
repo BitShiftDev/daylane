@@ -11,6 +11,7 @@ import {
 import { matchesChord } from "../../shared/shortcuts/key-chord";
 import { SHORTCUTS } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { texts } from "../../texts/texts";
 import { Finder } from "../finder/finder";
 import type { FinderItem } from "../finder/finder-items";
 import { ClassicNavigator } from "./classic-navigator";
@@ -26,7 +27,7 @@ import { ClassicNavigator } from "./classic-navigator";
     @if (opened()) {
       <dialog
         #dialog
-        aria-label="Suchen"
+        [attr.aria-label]="label"
         (cancel)="close()"
         (click)="closeOutside($event)"
         (keydown)="keepKeys($event)"
@@ -66,6 +67,7 @@ import { ClassicNavigator } from "./classic-navigator";
   `,
 })
 export class QuickFind {
+  protected readonly label = texts.workspace.search;
   protected readonly navigator = inject(ClassicNavigator);
   private readonly document = inject(DOCUMENT);
   private readonly changes = inject(ChangeDetectorRef);
