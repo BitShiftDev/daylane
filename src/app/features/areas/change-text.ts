@@ -1,41 +1,32 @@
+import { texts } from "../../texts/texts";
 import type { ChangeArea, PendingChange } from "./pending-changes-api";
 
 /** So heißt etwas ohne Betreff, Titel oder Namen. */
-const NAMELESS: Record<ChangeArea, string> = {
-  mail: "(kein Betreff)",
-  calendar: "(Ohne Titel)",
-  contacts: "(Ohne Namen)",
-};
+const NAMELESS = {
+  mail: "noSubject",
+  calendar: "untitled",
+  contacts: "unnamed",
+} as const satisfies Record<ChangeArea, string>;
 
-/** Was eine Änderung tut, als Satzanfang wie „Änderung von „Jour fixe““. */
-export function describeChange(change: PendingChange): string {
-  const what = `von „${change.subject || NAMELESS[change.area]}“`;
+/** Welche Änderung der Anbieter abgelehnt hat und warum, etwa „Änderung von „Jour fixe“ abgelehnt: …“. */
+export function describeRejection(change: PendingChange): string {
+  const { rejected, unknownError, unknownFolder } = texts.changes;
+  const name = change.subject || texts.common[NAMELESS[change.area]];
+  const reason = change.lastError ?? unknownError;
   switch (change.action) {
-    case "create":
-      return `Anlegen ${what}`;
-    case "update":
-      return `Änderung ${what}`;
-    case "respond":
-      return `Antworten ${what}`;
     case "delete":
-      return change.area === "mail" ? `Endgültiges Löschen ${what}` : `Löschen ${what}`;
-    case "markRead":
-      return `Markieren ${what} als gelesen`;
-    case "markUnread":
-      return `Markieren ${what} als ungelesen`;
-    case "flag":
-      return `Kennzeichnen ${what}`;
-    case "unflag":
-      return `Entfernen der Kennzeichnung ${what}`;
-    case "categorize":
-      return `Ändern der Kategorien ${what}`;
+      return change.area === "mail"
+        ? rejected.deletePermanently(name, reason)
+        : rejected.delete(name, reason);
     case "move":
       if (change.folderRole === "deleteditems") {
-        return `Löschen ${what}`;
+        return rejected.delete(name, reason);
       }
       if (change.folderRole === "archive") {
-        return `Archivieren ${what}`;
+        return rejected.archive(name, reason);
       }
-      return `Verschieben ${what} nach „${change.folderName ?? "unbekannter Ordner"}“`;
+      return rejected.move(name, change.folderName ?? unknownFolder, reason);
+    default:
+      return rejected[change.action](name, reason);
   }
 }

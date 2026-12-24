@@ -1,26 +1,14 @@
 import { Component, input, output } from "@angular/core";
 
+import { texts } from "../../texts/texts";
 import type { Layout } from "./settings-api";
-
-const LAYOUTS: { value: Layout; label: string; hint: string }[] = [
-  {
-    value: "lane",
-    label: "Zeitspur",
-    hint: "Der Tag läuft oben, darunter liegt, was offen ist.",
-  },
-  {
-    value: "classic",
-    label: "Klassisch",
-    hint: "Ordner, Mailliste und Lesebereich nebeneinander.",
-  },
-];
 
 /** Wahl der Oberfläche, jede mit einem kleinen Bild ihres Aufbaus. */
 @Component({
   selector: "app-layout-choice",
   template: `
     <fieldset>
-      <legend>Oberfläche</legend>
+      <legend>{{ legend }}</legend>
       @for (option of layouts; track option.value) {
         <label>
           <input
@@ -127,5 +115,10 @@ export class LayoutChoice {
   readonly layout = input.required<Layout>();
   readonly picked = output<Layout>();
 
-  protected readonly layouts = LAYOUTS;
+  protected readonly legend = texts.settings.general.layout;
+  private readonly t = texts.settings.general.layouts;
+  protected readonly layouts: readonly { value: Layout; label: string; hint: string }[] = [
+    { value: "lane", label: this.t.lane, hint: this.t.laneHint },
+    { value: "classic", label: this.t.classic, hint: this.t.classicHint },
+  ];
 }

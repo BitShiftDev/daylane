@@ -27,6 +27,7 @@ import {
   withShortcut,
 } from "../../shared/shortcuts/shortcut-catalog";
 import { ShortcutService } from "../../shared/shortcuts/shortcut-service";
+import { texts } from "../../texts/texts";
 import { AccountTag } from "../account/account-tag";
 import { SessionStore } from "../account/session-store";
 import { CalendarStore, CalendarView } from "../calendar/calendar-store";
@@ -40,7 +41,7 @@ import { receivedLabel } from "../mail/received-label";
 import { RecipientSuggestion, SuggestionsApi } from "../mail/suggestions-api";
 import { WorkspaceStore } from "../workspace/workspace-store";
 import { FinderGroup, FinderItem, matching } from "./finder-items";
-import type { FinderTargets } from "./finder-targets";
+import type { FinderTarget, FinderTargets } from "./finder-targets";
 
 /** Pause nach dem letzten Tastendruck, bevor gesucht wird. */
 export const FIND_DELAY_MS = 150;
@@ -70,6 +71,7 @@ interface Found {
   host: { role: "search", "[class.framed]": "framed()" },
 })
 export class Finder {
+  protected readonly t = texts.finder;
   private readonly mailApi = inject(MailApi);
   private readonly suggestions = inject(SuggestionsApi);
   protected readonly session = inject(SessionStore);
@@ -91,8 +93,9 @@ export class Finder {
   private readonly field = viewChild.required<ElementRef<HTMLInputElement>>("field");
   private readonly listbox = viewChild(Listbox);
 
-  protected readonly title = withShortcut("Suchen", "find");
+  protected readonly title = withShortcut(texts.workspace.search, "find");
   protected readonly keys = ariaShortcuts("find");
+  protected readonly keyHint = chordLabel(SHORTCUTS.find.keys[0]).join(" ");
 
   protected readonly text = signal("");
   private readonly query = computed(() => this.text().trim());
@@ -147,13 +150,13 @@ export class Finder {
     this.session.shownIds().map((accountId) => {
       const account = this.session.shownName(accountId);
       return {
-        label: account ? `Ordner in ${account}` : "Ordner",
+        label: account ? this.t.foldersIn(account) : this.t.folders,
         items: folderRows(this.mail.foldersOf(accountId), new Set()).map(
           ({ folder, icon }): FinderItem => ({
             id: `folder:${this.session.keyOf(accountId, folder.id)}`,
             icon,
             title: folder.name,
-            detail: folder.unreadCount > 0 ? `${folder.unreadCount} ungelesen` : undefined,
+            detail: folder.unreadCount > 0 ? this.t.unread(folder.unreadCount) : undefined,
             accountId,
             run: () => this.targets().openFolder(folder.id, accountId),
           }),
@@ -165,48 +168,47 @@ export class Finder {
   private readonly commands = computed<FinderItem[]>(() => {
     const { home, everyone, otherLayout } = this.targets();
     return [
-      this.command("mailNew", "compose", "Neue Mail", "schreiben verfassen", () => {
+      this.command("mailNew", "compose", this.t.newMail, () => {
         if (!this.compose.draft()) {
           this.compose.openNew();
         }
         this.workspace.select("mail");
       }),
-      this.command("calendarNew", "plus", "Neuer Termin", "anlegen Kalender", () => this.newEvent()),
-      this.command("contactsNew", "contacts", "Neuer Kontakt", "anlegen Person", () => {
+      this.command("calendarNew", "plus", this.t.newEvent, () => this.newEvent()),
+      this.command("contactsNew", "contacts", this.t.newContact, () => {
         if (!this.contacts.editor()) {
           this.contacts.startCreate();
         }
         this.workspace.select("contacts");
       }),
       {
-        ...this.command("mailSync", "refresh", "Mails abrufen", "aktualisieren synchronisieren", () => {
+        ...this.command("mailSync", "refresh", this.t.syncMail, () => {
           void this.mail.syncAll();
         }),
         stays: true,
       },
-      this.command("areaMail", "inbox", home.title, home.also, home.run),
-      this.command("calendarDay", "calendar", "Heute im Kalender", "Tag Tagesansicht", () =>
+      this.command("areaMail", "inbox", home, home.run),
+      this.command("calendarDay", "calendar", this.t.day, () =>
         this.showCalendar("timeGridDay"),
       ),
-      this.command("calendarWeek", "calendar", "Woche im Kalender", "Wochenansicht", () =>
+      this.command("calendarWeek", "calendar", this.t.week, () =>
         this.showCalendar("timeGridWeek"),
       ),
-      this.command("calendarMonth", "calendar", "Monat im Kalender", "Monatsansicht", () =>
+      this.command("calendarMonth", "calendar", this.t.month, () =>
         this.showCalendar("dayGridMonth"),
       ),
-      this.command("areaContacts", "contacts", everyone.title, everyone.also, everyone.run),
-      this.command("areaSettings", "settings", "Einstellungen", "Konten Optionen", () =>
+      this.command("areaContacts", "contacts", everyone, everyone.run),
+      this.command("areaSettings", "settings", this.t.settings, () =>
         this.workspace.select("settings"),
       ),
       {
         id: "command:absence",
         icon: "reply",
-        title: "Abwesenheitsnotiz",
-        also: "Urlaub automatische Antwort abwesend Einstellungen",
+        ...this.t.absence,
         run: () => this.workspace.openSettings("settings-absence"),
       },
       {
-        ...this.command("help", "keyboard", "Tastenkürzel", "Hilfe Übersicht", () =>
+        ...this.command("help", "keyboard", this.t.shortcuts, () =>
           this.shortcuts.setHelpOpen(true),
         ),
         stays: true,
@@ -214,20 +216,22 @@ export class Finder {
       ...this.session
         .accounts()
         .filter((account) => this.session.joint() || !this.session.shows(account.id))
-        .map((account) => ({
-          id: `account:${account.id}`,
-          icon: "contacts" as const,
-          title: `${account.mailbox ? "Postfach" : "Konto"} ${account.email} zeigen`,
-          also: `wechseln umschalten ${account.mailbox ? "geteilt Konto" : ""} ${account.displayName ?? ""}`,
-          run: () => this.session.show(account.id),
-        })),
+        .map((account) => {
+          const { title, also } = account.mailbox ? this.t.showMailbox : this.t.showAccount;
+          return {
+            id: `account:${account.id}`,
+            icon: "contacts" as const,
+            title: title(account.email),
+            also: `${also} ${account.displayName ?? ""}`,
+            run: () => this.session.show(account.id),
+          };
+        }),
       ...(this.session.canJoin() && !this.session.joint()
         ? [
             {
               id: "account:all",
               icon: "contacts" as const,
-              title: "Alle Konten zeigen",
-              also: "zusammen gemeinsam wechseln umschalten",
+              ...this.t.showAllAccounts,
               run: () => this.session.showAll(),
             },
           ]
@@ -242,7 +246,7 @@ export class Finder {
     const commands = matching(this.commands(), query, query ? COMMAND_LIMIT : ALL);
     if (!query) {
       return [
-        { label: "Befehle", items: commands },
+        { label: this.t.commands, items: commands },
         ...folderGroups.filter((group) => group.items.length > 0),
       ];
     }
@@ -250,10 +254,10 @@ export class Finder {
     const found = this.found();
     const now = new Date();
     return [
-      { label: "Ordner", items: folders },
-      { label: "Befehle", items: commands },
+      { label: this.t.folders, items: folders },
+      { label: this.t.commands, items: commands },
       {
-        label: "Personen",
+        label: this.t.people,
         items: (found?.people ?? []).map((p) => ({
           id: `person:${p.address}`,
           icon: "contacts" as const,
@@ -263,13 +267,13 @@ export class Finder {
         })),
       },
       {
-        label: "Mails",
+        label: this.t.mails,
         items: [
           ...(found?.mails ?? []).slice(0, MAIL_LIMIT).map((m) => ({
             id: `mail:${this.session.keyOf(m.accountId, m.id)}`,
             accountId: m.accountId,
             icon: "mail" as const,
-            title: m.subject || "(kein Betreff)",
+            title: m.subject || texts.common.noSubject,
             detail: [m.fromName || m.fromAddress, receivedLabel(m.receivedAt, now)]
               .filter(Boolean)
               .join(", "),
@@ -278,7 +282,7 @@ export class Finder {
           {
             id: "all",
             icon: "search" as const,
-            title: `Alle Mails mit „${query}“`,
+            title: this.t.allMailsWith(query),
             run: () => this.targets().openHits(query),
           },
         ],
@@ -359,8 +363,7 @@ export class Finder {
   private command(
     id: ShortcutId,
     icon: FinderItem["icon"],
-    title: string,
-    also: string,
+    { title, also }: Pick<FinderTarget, "title" | "also">,
     run: () => void,
   ): FinderItem {
     // Andere Kürzel wirken nur in ihrem Bereich und stehen deshalb nicht dabei.
@@ -372,7 +375,7 @@ export class Finder {
   /** Was ein Screenreader zu einem Eintrag sagt. */
   protected labelOf({ title, detail, accountId }: FinderItem): string {
     const account = accountId && this.session.shownName(accountId);
-    return [title, detail, account && `Konto ${account}`].filter(Boolean).join(", ");
+    return [title, detail, account && texts.common.account(account)].filter(Boolean).join(", ");
   }
 
   private showCalendar(view: CalendarView): void {

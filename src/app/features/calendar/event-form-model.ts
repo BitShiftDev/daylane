@@ -1,3 +1,4 @@
+import { texts } from "../../texts/texts";
 import type { MessageBody, Recipient } from "../mail/mail-api";
 import { formatRecipients, parseRecipients } from "../mail/recipients";
 import { WEEKDAYS } from "./calendar-api";
@@ -56,16 +57,18 @@ export const SHOW_AS_OPTIONS: { value: EventFormModel["showAs"]; label: string }
   { value: "workingElsewhere", label: "An anderem Ort tätig" },
 ];
 
+const REMINDER = texts.common.reminder;
+
 export const REMINDER_OPTIONS: { value: string; label: string }[] = [
-  { value: "none", label: "Keine" },
-  { value: "0", label: "Zu Beginn" },
-  { value: "5", label: "5 Minuten vorher" },
-  { value: "15", label: "15 Minuten vorher" },
-  { value: "30", label: "30 Minuten vorher" },
-  { value: "60", label: "1 Stunde vorher" },
-  { value: "120", label: "2 Stunden vorher" },
-  { value: "1440", label: "1 Tag vorher" },
-  { value: "10080", label: "1 Woche vorher" },
+  { value: "none", label: REMINDER.none },
+  { value: "0", label: REMINDER.atStart },
+  { value: "5", label: REMINDER.minutes(5) },
+  { value: "15", label: REMINDER.minutes(15) },
+  { value: "30", label: REMINDER.minutes(30) },
+  { value: "60", label: REMINDER.hours(1) },
+  { value: "120", label: REMINDER.hours(2) },
+  { value: "1440", label: REMINDER.days(1) },
+  { value: "10080", label: REMINDER.weeks(1) },
 ];
 
 /** Erinnerungen neuer Termine in Minuten vorher; `null` ohne Erinnerung. */

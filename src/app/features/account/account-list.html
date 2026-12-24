@@ -11,10 +11,10 @@
               <span class="hint">{{ account.email }}</span>
             }
             @if (account.ownRegistration; as own) {
-              <span class="hint">Eigene App-Registrierung <code>{{ own.clientId }}</code></span>
+              <span class="hint">{{ t.ownRegistration }} <code>{{ own.clientId }}</code></span>
             }
             @if (overview.expired(account.id)) {
-              <span class="expired">Anmeldung abgelaufen</span>
+              <span class="expired">{{ t.problems.reauthRequired }}</span>
             }
           </span>
           @if (overview.expired(account.id)) {
@@ -24,7 +24,7 @@
               [disabled]="session.busy() !== 'idle'"
               (click)="session.signIn({ accountId: account.id })"
             >
-              Erneut anmelden
+              {{ signInAgain }}
             </button>
           }
           <button
@@ -35,51 +35,42 @@
             (click)="leaving.set(account.id)"
           >
             <dl-icon name="sign-out" [size]="16" />
-            Abmelden
+            {{ t.signOut.button }}
           </button>
         </div>
         @if (leaving() === account.id) {
-          <div class="step" role="group" aria-label="Abmelden bestätigen" dlStep>
+          <div class="step" role="group" [attr.aria-label]="t.signOut.confirm" dlStep>
             <p>
-              Abmelden entfernt {{ several() ? account.email : "das Konto" }} und alle auf diesem
-              Rechner davon gespeicherten Mails, Termine und Kontakte, auch noch nicht gesendete Mails
-              und Änderungen, dazu die Regeln des Kontos.
+              {{ t.signOut.removes(several() ? account.email : null) }}
               @if (mailboxes.length > 0) {
-                Seine geteilten Postfächer verschwinden samt ihren Regeln ebenso aus Daylane.
+                {{ t.signOut.removesMailboxes }}
               }
-              Beim Anbieter bleibt alles erhalten.
-              {{
-                several()
-                  ? "Die anderen Konten und die Einstellungen bleiben auch."
-                  : "Die Einstellungen bleiben auch."
-              }}
+              {{ t.signOut.providerKeeps }}
+              {{ several() ? t.signOut.keepsOthers : t.signOut.keepsSettings }}
             </p>
             @if (hasRules()) {
               <app-rule-backup
                 class="backup"
-                label="Regeln vorher als Datei sichern"
+                [label]="t.backUpRules"
                 [accountId]="account.id"
               />
             }
             <div class="buttons">
               <button type="button" class="danger" dlStepFocus (click)="signOut(account.id)">
-                Abmelden
+                {{ t.signOut.button }}
               </button>
-              <button type="button" class="quiet" (click)="leaving.set(null)">Abbrechen</button>
+              <button type="button" class="quiet" (click)="leaving.set(null)">{{ cancel }}</button>
             </div>
           </div>
         }
         @if (mailboxes.length > 0) {
           <div class="mailboxes">
-            <div role="list" aria-label="Geteilte Postfächer">
+            <div role="list" [attr.aria-label]="t.mailboxes.list">
               @for (mailbox of mailboxes; track mailbox.id) {
                 <app-mailbox-row [account]="mailbox" />
               }
             </div>
-            <p class="hint">
-              Andere sehen, was in einem geteilten Postfach passiert. Deshalb ändert und meldet
-              Daylane dort nur, was du einschaltest.
-            </p>
+            <p class="hint">{{ t.mailboxes.hint }}</p>
           </div>
         }
         @if (account.canShare) {
@@ -90,11 +81,8 @@
   </ul>
   <div class="row">
     <p class="text" id="add-account-hint">
-      <span>Weiteres Konto</span>
-      <span class="hint">
-        Privat, Schule oder Arbeit, auch aus verschiedenen Organisationen. Jedes Konto behält seine
-        eigenen Mails, Termine, Kontakte und Regeln.
-      </span>
+      <span>{{ t.addTitle }}</span>
+      <span class="hint">{{ t.addHint }}</span>
     </p>
     <button
       type="button"
@@ -104,7 +92,7 @@
       (click)="session.signIn()"
     >
       <dl-icon name="plus" [size]="16" />
-      Konto hinzufügen
+      {{ t.add }}
     </button>
   </div>
   <app-own-registration />

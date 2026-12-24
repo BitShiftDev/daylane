@@ -1,12 +1,13 @@
 import { Service, computed, inject, resource, signal } from "@angular/core";
 
 import { CommandError, toCommandError } from "../../shared/command-error";
+import { texts } from "../../texts/texts";
 import { SettingsStore } from "../settings/settings-store";
 import { AccountApi, MailboxOptions, SignInRequest, SignedInAccount } from "./account-api";
 import { OwnedId, ownedKey } from "./owned";
 
 /** Wert von `SessionStore.view` für „Alle Konten“; Konto-IDs sehen anders aus. */
-export const JOINT_VIEW = "alle";
+export const JOINT_VIEW = "all";
 
 type Busy = "idle" | "signingIn" | "allowing" | "adding" | "signingOut";
 
@@ -219,7 +220,7 @@ export class SessionStore {
   requireAccountId(): string {
     const account = this.account();
     if (!account) {
-      throw { kind: "signedOut", message: "Nicht angemeldet" } satisfies CommandError;
+      throw { kind: "signedOut", message: texts.common.errors.signedOut } satisfies CommandError;
     }
     return account.id;
   }

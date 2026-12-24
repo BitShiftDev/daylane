@@ -2,6 +2,7 @@ import { Component, inject, input, resource, signal } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
 import { StepFocus } from "../../shared/step-focus";
+import { texts } from "../../texts/texts";
 import { RuleBackup } from "../rules/rule-backup";
 import { RulesApi } from "../rules/rules-api";
 import type { MailboxOptions, SignedInAccount } from "./account-api";
@@ -23,6 +24,11 @@ interface Switch {
   host: { role: "listitem" },
 })
 export class MailboxRow {
+  protected readonly t = texts.accounts.mailboxes;
+  protected readonly sharedMailbox = texts.accounts.sharedMailbox;
+  protected readonly backUpRules = texts.accounts.backUpRules;
+  protected readonly cancel = texts.common.cancel;
+
   readonly account = input.required<SignedInAccount>();
 
   protected readonly session = inject(SessionStore);
@@ -30,10 +36,10 @@ export class MailboxRow {
   private readonly rulesApi = inject(RulesApi);
 
   protected readonly switches: readonly Switch[] = [
-    { key: "notify", label: "Neue Mails melden" },
-    { key: "markRead", label: "Beim Öffnen als gelesen markieren" },
-    { key: "rules", label: "Regeln anwenden" },
-    { key: "joint", label: "Unter „Alle Konten“ mit anzeigen" },
+    { key: "notify", label: this.t.notify },
+    { key: "markRead", label: this.t.markRead },
+    { key: "rules", label: this.t.rules },
+    { key: "joint", label: this.t.joint },
   ];
 
   /** Die Rückfrage vor dem Entfernen ist offen. */

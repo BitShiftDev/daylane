@@ -22,11 +22,15 @@ const BASELINE = "scripts/texts-baseline.json";
 /** So viele Fundstellen zeigt eine Meldung je Datei. */
 const SHOWN = 20;
 
-/** Hier stehen die Texte selbst, Tests oder erfundene Daten; `index.html` bekommt seine Sprache beim Start. */
+/**
+ * Hier stehen die Texte selbst, Tests oder erfundene Daten; `index.html` bekommt
+ * seine Sprache beim Start, die Übersicht der Icons gibt es nur im Entwicklungsmodus.
+ */
 const EXCLUDED = [
   "src/index.html",
   "src/app/texts/",
   "src/app/demo/",
+  "src/app/shared/icons/icon-gallery.ts",
   "src/app/testing/",
   "src/test-setup.ts",
   "src-tauri/src/texts/",

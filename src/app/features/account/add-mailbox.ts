@@ -2,6 +2,7 @@ import { Component, computed, inject, input, signal } from "@angular/core";
 import { FormField, FormRoot, form, required, validate } from "@angular/forms/signals";
 
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 import { isPlausibleAddress } from "../mail/recipients";
 import type { SignedInAccount } from "./account-api";
 import { SessionStore } from "./session-store";
@@ -15,22 +16,22 @@ import { SessionStore } from "./session-store";
     <details [open]="open()" (toggle)="toggled($event)">
       <summary>
         <dl-icon name="chevron-right" [size]="16" />
-        Geteiltes Postfach hinzufügen
+        {{ t.title }}
       </summary>
       <form [formRoot]="f">
-        <label [for]="id">Adresse des Postfachs</label>
+        <label [for]="id">{{ t.address }}</label>
         <div class="line">
           <input
             [id]="id"
             type="email"
             autocomplete="off"
             spellcheck="false"
-            placeholder="info@firma.example"
+            [placeholder]="t.addressExample"
             [attr.aria-describedby]="id + '-error ' + id + '-hint'"
             [formField]="f.address"
           />
           <button type="submit" [disabled]="session.busy() !== 'idle'">
-            {{ adding() ? "Wird geprüft …" : "Hinzufügen" }}
+            {{ adding() ? t.checking : t.submit }}
           </button>
         </div>
         <p
@@ -40,12 +41,7 @@ import { SessionStore } from "./session-store";
         >
           {{ f.address().errors()[0]?.message }}
         </p>
-        <p [id]="id + '-hint'" class="hint">
-          Den Zugriff auf das Postfach vergibt deine IT. Beim ersten Mal öffnet sich Microsoft und
-          fragt, ob Daylane geteilte Postfächer lesen und darin senden darf. Daylane lädt nur die
-          Mails des Postfachs, nicht seinen Kalender und seine Kontakte, und ändert darin nichts von
-          selbst.
-        </p>
+        <p [id]="id + '-hint'" class="hint">{{ t.hint }}</p>
       </form>
     </details>
     <p class="visually-hidden" role="status">{{ announcement() }}</p>
@@ -112,6 +108,7 @@ import { SessionStore } from "./session-store";
   `,
 })
 export class AddMailbox {
+  protected readonly t = texts.accounts.addMailbox;
   protected readonly session = inject(SessionStore);
 
   readonly owner = input.required<SignedInAccount>();
@@ -127,11 +124,11 @@ export class AddMailbox {
   protected readonly f = form(
     this.model,
     (p) => {
-      required(p.address, { message: "Bitte die Adresse des Postfachs eintragen." });
+      required(p.address, { message: this.t.addressMissing });
       validate(p.address, ({ value }) =>
         !value().trim() || isPlausibleAddress(value().trim())
           ? null
-          : { kind: "address", message: "Das ist keine vollständige Mailadresse." },
+          : { kind: "address", message: this.t.addressInvalid },
       );
     },
     { submission: { action: async () => this.add() } },
@@ -147,7 +144,7 @@ export class AddMailbox {
     if (await this.session.addMailbox(this.owner().id, address)) {
       this.f().reset({ address: "" });
       this.open.set(false);
-      this.announcement.set(`${address} ist hinzugefügt und steht jetzt im Umschalter.`);
+      this.announcement.set(this.t.added(address));
     }
     return undefined;
   }

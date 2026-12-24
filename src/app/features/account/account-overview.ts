@@ -1,6 +1,7 @@
 import { Service, computed, inject, linkedSignal, resource, signal } from "@angular/core";
 
 import type { CommandError, ErrorKind } from "../../shared/command-error";
+import { texts } from "../../texts/texts";
 import { CALENDAR_SYNC_FAILED_EVENT } from "../calendar/calendar-store";
 import { CONTACTS_SYNC_FAILED_EVENT } from "../contacts/contacts-store";
 import { MailApi } from "../mail/mail-api";
@@ -8,13 +9,6 @@ import { MAIL_CHANGES_EVENT, MAIL_SYNCED_EVENT, MAIL_SYNC_FAILED_EVENT } from ".
 import { onAnyAccountEvent } from "./account-events";
 import { SessionStore } from "./session-store";
 import { SyncProblems } from "./sync-problems";
-
-/** Was unter einem Konto steht, solange es sich nicht abgleichen lässt. */
-const PROBLEMS: Partial<Record<ErrorKind, string>> = {
-  reauthRequired: "Anmeldung abgelaufen",
-  consentRequired: "Zustimmung fehlt",
-  noAccess: "Kein Zugriff mehr",
-};
 
 /** Was die Oberfläche von allen Konten auf einmal weiß: Ungelesenes und warum sich eins nicht abgleichen lässt. */
 @Service()
@@ -84,8 +78,9 @@ export class AccountOverview {
 
   /** Warum sich das Konto nicht abgleichen lässt, in zwei, drei Worten; sonst `null`. */
   problem(accountId: string): string | null {
+    const labels: Partial<Record<ErrorKind, string>> = texts.accounts.problems;
     const kind = this.problems.of(accountId)?.kind;
-    return (kind && PROBLEMS[kind]) ?? null;
+    return (kind && labels[kind]) ?? null;
   }
 
   private async countUnread(accountId: string): Promise<number> {

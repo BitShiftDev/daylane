@@ -1,5 +1,6 @@
 import { Component, computed, inject, input } from "@angular/core";
 
+import { texts } from "../../texts/texts";
 import { AccountMark } from "./account-mark";
 import { SessionStore } from "./session-store";
 
@@ -13,7 +14,7 @@ import { SessionStore } from "./session-store";
   template: `
     @if (account(); as account) {
       <app-account-mark [account]="account" [title]="account.email" />
-      <span class="visually-hidden">Konto {{ account.email }}</span>
+      <span class="visually-hidden">{{ label(account.email) }}</span>
     }
   `,
   styles: `
@@ -33,6 +34,7 @@ import { SessionStore } from "./session-store";
   `,
 })
 export class AccountTag {
+  protected readonly label = texts.common.account;
   private readonly session = inject(SessionStore);
 
   readonly accountId = input.required<string>();

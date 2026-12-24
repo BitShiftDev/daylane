@@ -1,7 +1,9 @@
-const TIME = new Intl.DateTimeFormat("de-DE", { timeStyle: "short" });
-const WEEKDAY = new Intl.DateTimeFormat("de-DE", { weekday: "short" });
-const DATE = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium" });
-const FULL = new Intl.DateTimeFormat("de-DE", {
+import { dateFormat } from "../../texts/format";
+
+const TIME = dateFormat({ timeStyle: "short" });
+const WEEKDAY = dateFormat({ weekday: "short" });
+const DATE = dateFormat({ dateStyle: "medium" });
+const FULL = dateFormat({
   dateStyle: "full",
   timeStyle: "short",
 });

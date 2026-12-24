@@ -1,3 +1,4 @@
+import { texts } from "../../texts/texts";
 import type { CalendarSummary, EventSummary, ResponseStatus } from "./calendar-api";
 
 /**
@@ -212,16 +213,15 @@ export function timeZoneLabel(at: Date = new Date()): string {
 
 /** Erinnerung in Worten, etwa „15 Minuten vorher“. */
 export function describeReminder(minutes: number): string {
+  const t = texts.common.reminder;
   if (minutes === 0) {
-    return "Zu Beginn";
+    return t.atStart;
   }
   if (minutes % 1440 === 0) {
-    const days = minutes / 1440;
-    return days === 1 ? "1 Tag vorher" : `${days} Tage vorher`;
+    return t.days(minutes / 1440);
   }
   if (minutes % 60 === 0) {
-    const hours = minutes / 60;
-    return hours === 1 ? "1 Stunde vorher" : `${hours} Stunden vorher`;
+    return t.hours(minutes / 60);
   }
-  return minutes === 1 ? "1 Minute vorher" : `${minutes} Minuten vorher`;
+  return t.minutes(minutes);
 }

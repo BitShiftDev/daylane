@@ -7,8 +7,8 @@
     type="text"
     autocomplete="off"
     spellcheck="false"
-    placeholder="Suchen oder Befehl"
-    aria-label="Mails, Ordner, Personen und Befehle suchen"
+    [placeholder]="t.placeholder"
+    [attr.aria-label]="t.label"
     [title]="title"
     [attr.aria-keyshortcuts]="keys"
     [(value)]="text"
@@ -17,7 +17,7 @@
     (blur)="left()"
     (keydown.escape)="escape($event)"
   />
-  <kbd aria-hidden="true">Strg K</kbd>
+  <kbd aria-hidden="true">{{ keyHint }}</kbd>
 </div>
 
 <ng-template ngComboboxPopup [combobox]="combobox">
@@ -29,7 +29,7 @@
     class="popup"
     focusMode="activedescendant"
     selectionMode="explicit"
-    aria-label="Treffer"
+    [attr.aria-label]="t.results"
     [activeDescendant]="listbox.activeDescendant()"
     [value]="selection()"
     (valueChange)="pick($event)"

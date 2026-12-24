@@ -1,6 +1,7 @@
 import { Component, ElementRef, computed, input, linkedSignal, output, viewChild } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 import { ColorRole, readColor } from "./color-roles";
 
 /**
@@ -15,22 +16,22 @@ import { ColorRole, readColor } from "./color-roles";
       <label [for]="id()">{{ role().label }}</label>
       @if (invalid()) {
         <p class="invalid" role="alert" [id]="id() + '-hint'">
-          Das ist keine Farbe. Schreib sie als # mit sechs Stellen, etwa #35245c.
+          {{ t.invalid }}
         </p>
       } @else if (role().hint) {
         <p class="hint" [id]="id() + '-hint'">{{ role().hint }}</p>
       }
     </div>
     @if (changed()) {
-      <button type="button" class="quiet" title="Vorgabe wiederherstellen" (click)="reset()">
-        <dl-icon name="undo" [size]="16" [label]="role().label + ': Vorgabe wiederherstellen'" />
+      <button type="button" class="quiet" [title]="t.restore" (click)="reset()">
+        <dl-icon name="undo" [size]="16" [label]="t.restoreRole(role().label)" />
       </button>
     }
     <input
       type="color"
       #picker
       [value]="color()"
-      [attr.aria-label]="role().label + ', Farbwähler'"
+      [attr.aria-label]="t.picker(role().label)"
       (input)="tried.emit(picker.value)"
       (change)="picked.emit(picker.value)"
     />
@@ -114,6 +115,8 @@ import { ColorRole, readColor } from "./color-roles";
   `,
 })
 export class ColorField {
+  protected readonly t = texts.settings.colors;
+
   readonly role = input.required<ColorRole>();
   /** Geltende Farbe als `#rrggbb`. */
   readonly color = input.required<string>();

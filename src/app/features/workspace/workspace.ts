@@ -6,6 +6,7 @@ import { ShortcutGroup, ariaShortcuts, withShortcut } from "../../shared/shortcu
 import { ShortcutHelp } from "../../shared/shortcuts/shortcut-help";
 import { ShortcutService, registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { UnsavedQuestionDialog } from "../../shared/unsaved-question";
+import { texts } from "../../texts/texts";
 import { AccountSwitcher } from "../account/account-switcher";
 import { SessionStore } from "../account/session-store";
 import { CalendarShell } from "../calendar/calendar-shell";
@@ -22,7 +23,7 @@ import { RuleDialog } from "../rules/rule-dialog";
 import { SettingsPage } from "../settings/settings-page";
 import { SettingsStore } from "../settings/settings-store";
 import { NotificationRouter } from "./notification-router";
-import { AREAS } from "./areas";
+import { areaItems } from "./areas";
 import { WorkspaceStore } from "./workspace-store";
 
 /**
@@ -62,7 +63,7 @@ import { WorkspaceStore } from "./workspace-store";
         (helpOpened)="shortcuts.setHelpOpen(true)"
       />
     } @else {
-      <nav class="rail" aria-label="Bereiche">
+      <nav class="rail" [attr.aria-label]="t.nav">
         @if (area() !== "settings") {
           <h1 class="visually-hidden">Daylane</h1>
         }
@@ -77,7 +78,7 @@ import { WorkspaceStore } from "./workspace-store";
           [disabled]="area() === 'settings'"
           (click)="panes.toggleSide()"
         >
-          <dl-icon name="sidebar" [size]="22" label="Seitenleiste" />
+          <dl-icon name="sidebar" [size]="22" [label]="t.sidebar" />
         </button>
         <button
           type="button"
@@ -86,7 +87,7 @@ import { WorkspaceStore } from "./workspace-store";
           [attr.aria-keyshortcuts]="findKeys"
           (click)="quickFind.open()"
         >
-          <dl-icon name="search" [size]="22" label="Suchen" />
+          <dl-icon name="search" [size]="22" [label]="t.search" />
         </button>
         @for (item of areas; track item.area) {
           <button
@@ -109,7 +110,7 @@ import { WorkspaceStore } from "./workspace-store";
           aria-keyshortcuts="?"
           (click)="shortcuts.setHelpOpen(true)"
         >
-          <dl-icon name="keyboard" [size]="22" label="Tastenkürzel" />
+          <dl-icon name="keyboard" [size]="22" [label]="t.shortcuts" />
         </button>
       </nav>
       <app-quick-find #quickFind />
@@ -140,13 +141,13 @@ import { WorkspaceStore } from "./workspace-store";
               @defer {
                 <app-lane-calendar />
               } @loading (minimum 0ms) {
-                <p class="loading">Kalender wird geladen …</p>
+                <p class="loading">{{ t.calendarLoading }}</p>
               }
             } @else {
               @defer {
                 <app-calendar-shell />
               } @loading (minimum 0ms) {
-                <p class="loading">Kalender wird geladen …</p>
+                <p class="loading">{{ t.calendarLoading }}</p>
               }
             }
           }
@@ -210,6 +211,7 @@ import { WorkspaceStore } from "./workspace-store";
   `,
 })
 export class Workspace {
+  protected readonly t = texts.workspace;
   protected readonly workspace = inject(WorkspaceStore);
   /** Hört ab jetzt auf Klicks auf Meldungen. */
   private readonly notifications = inject(NotificationRouter);
@@ -219,16 +221,16 @@ export class Workspace {
   protected readonly panes = inject(PaneStore);
   private readonly document = inject(DOCUMENT);
   private readonly sideToggle = viewChild<ElementRef<HTMLElement>>("sideToggle");
-  protected readonly areas = AREAS;
+  protected readonly areas = areaItems();
   protected readonly area = this.workspace.area;
   protected readonly shownView = computed(() => {
     const view = this.session.view();
     return view === undefined ? [] : [view];
   });
   protected readonly lane = computed(() => this.settings.settings().general.layout === "lane");
-  protected readonly helpTitle = withShortcut("Tastenkürzel", "help");
-  protected readonly sideTitle = withShortcut("Seitenleiste ein- oder ausblenden", "toggleSide");
-  protected readonly findTitle = withShortcut("Alles durchsuchen", "find");
+  protected readonly helpTitle = withShortcut(this.t.shortcuts, "help");
+  protected readonly sideTitle = withShortcut(this.t.toggleSidebar, "toggleSide");
+  protected readonly findTitle = withShortcut(this.t.searchEverything, "find");
   protected readonly findKeys = ariaShortcuts("find");
   protected readonly sideKeys = ariaShortcuts("toggleSide");
 

@@ -1,8 +1,10 @@
 import { Component, ElementRef, Service, effect, inject, signal, viewChild } from "@angular/core";
 
+import { texts } from "../texts/texts";
+
 /** Offene Rückfrage, bevor Eingaben verloren gehen. */
 interface Question {
-  /** Was noch nicht gespeichert ist, etwa „Der Termin“. */
+  /** Was noch nicht gespeichert ist, etwa „Der Termin“ (`texts.common.unsaved`). */
   what: string;
   proceed: () => void;
 }
@@ -45,11 +47,11 @@ export class UnsavedQuestion {
         (cancel)="keep($event)"
         (keydown)="$event.stopPropagation()"
       >
-        <h2 id="unsaved-title">Eingaben verwerfen?</h2>
-        <p id="unsaved-note">{{ question.what }} ist noch nicht gespeichert.</p>
+        <h2 id="unsaved-title">{{ t.title }}</h2>
+        <p id="unsaved-note">{{ t.note(question.what) }}</p>
         <div class="buttons">
-          <button type="button" class="primary" (click)="keep($event)">Weiter bearbeiten</button>
-          <button type="button" (click)="discard()">Verwerfen</button>
+          <button type="button" class="primary" (click)="keep($event)">{{ t.keep }}</button>
+          <button type="button" (click)="discard()">{{ discardLabel }}</button>
         </div>
       </dialog>
     }
@@ -89,6 +91,8 @@ export class UnsavedQuestion {
   `,
 })
 export class UnsavedQuestionDialog {
+  protected readonly t = texts.common.unsaved;
+  protected readonly discardLabel = texts.common.discard;
   protected readonly unsaved = inject(UnsavedQuestion);
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>("dialog");
 

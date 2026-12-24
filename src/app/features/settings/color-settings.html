@@ -1,6 +1,6 @@
 <div class="bar">
   <fieldset>
-    <legend class="visually-hidden">Farben bearbeiten für</legend>
+    <legend class="visually-hidden">{{ t.editFor }}</legend>
     @for (option of schemes; track option.value) {
       <label>
         <input
@@ -17,32 +17,32 @@
     }
   </fieldset>
   @if (backup()) {
-    <button type="button" (click)="restore()">Rückgängig</button>
+    <button type="button" (click)="restore()">{{ undo }}</button>
   } @else {
     <button type="button" [attr.aria-disabled]="!anyChanged()" (click)="resetAll()">
-      {{ scheme() === "dark" ? "Dunkle" : "Helle" }} Farben zurücksetzen
+      {{ scheme() === "dark" ? t.resetDark : t.resetLight }}
     </button>
   }
 </div>
 <p class="hint">
-  Eigene Farben gelten in der Zeitspur und in der klassischen Oberfläche.
+  {{ t.hint }}
   @if (scheme() === "dark" && !appearance.dark()) {
-    Daylane ist gerade hell; diese Farben siehst du jetzt nur im Beispiel.
+    {{ t.nowLight }}
   } @else if (scheme() === "light" && appearance.dark()) {
-    Daylane ist gerade dunkel; diese Farben siehst du jetzt nur im Beispiel.
+    {{ t.nowDark }}
   }
 </p>
 
 <div class="sample" aria-hidden="true" [style.color-scheme]="scheme()">
-  <div class="side"><b>Posteingang</b><span>Entwürfe</span></div>
+  <div class="side"><b>{{ t.sample.inbox }}</b><span>{{ t.sample.drafts }}</span></div>
   <div class="sheet">
-    <p class="line"><strong>Anna Berger</strong><span class="muted">9:41</span></p>
-    <p>Der Entwurf ist fertig, siehe <span class="link">Projektplan</span>.</p>
-    <p class="line"><span class="button">Antworten</span><span class="button plain">Archivieren</span></p>
+    <p class="line"><strong>{{ t.sample.sender }}</strong><span class="muted">9:41</span></p>
+    <p>{{ t.sample.text.before }}<span class="link">{{ t.sample.text.link }}</span>{{ t.sample.text.after }}</p>
+    <p class="line"><span class="button">{{ t.sample.reply }}</span><span class="button plain">{{ t.sample.archive }}</span></p>
   </div>
 </div>
 
-<h3 id="settings-main-colors-title">Hauptfarben</h3>
+<h3 id="settings-main-colors-title">{{ t.main }}</h3>
 <div class="card" role="group" aria-labelledby="settings-main-colors-title">
   <ng-container [ngTemplateOutlet]="fields" [ngTemplateOutletContext]="{ $implicit: mainRoles }" />
 </div>
@@ -51,7 +51,7 @@
   <details>
     <summary>
       <dl-icon name="chevron-right" [size]="16" />
-      Weitere Farben
+      {{ t.more }}
     </summary>
     @for (group of moreRoles; track group.label) {
       <div role="group" [attr.aria-label]="group.label">
@@ -67,13 +67,13 @@
   @if (problems().length > 0) {
     <!-- In den Vorgaben, damit der Weg zurück auch bei unlesbaren Farben zu sehen ist. -->
     <div class="warning" [style]="defaults">
-      <p>Schlecht lesbar (gut ist ein Kontrast ab 4,5 : 1):</p>
+      <p>{{ lowContrast }}</p>
       <ul>
         @for (problem of problems(); track problem.text) {
           <li>
             <span>{{ problem.message }}</span>
-            <button type="button" [attr.aria-label]="'Vorgabe für ' + problem.names" (click)="resetProblem(problem)">
-              Vorgabe
+            <button type="button" [attr.aria-label]="problem.reset" (click)="resetProblem(problem)">
+              {{ t.useDefault }}
             </button>
           </li>
         }

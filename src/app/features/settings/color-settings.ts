@@ -1,7 +1,10 @@
 import { NgTemplateOutlet } from "@angular/common";
 import { Component, DestroyRef, computed, inject, linkedSignal } from "@angular/core";
 
+import { MIN_CONTRAST } from "../../shared/contrast";
 import { Icon } from "../../shared/icons/icon";
+import { formatNumber } from "../../texts/format";
+import { texts } from "../../texts/texts";
 import { AppColors } from "./app-colors";
 import { ColorField } from "./color-field";
 import {
@@ -17,12 +20,10 @@ import {
 import { ColorScheme } from "./color-scheme";
 import type { CustomColors } from "./settings-api";
 
-const SCHEMES = [
-  { value: "light", label: "Hell", icon: "sun" },
-  { value: "dark", label: "Dunkel", icon: "moon" },
-] as const;
-
-const RATIO = new Intl.NumberFormat("de", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+/** Kontrastverhältnis mit einer Stelle hinter dem Komma. */
+function formatRatio(ratio: number): string {
+  return formatNumber(ratio, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
 
 /** Vorgaben aller Rollen als Variablen, für Teile, die eigenen Farben nicht folgen sollen. */
 const DEFAULT_VARIABLES: Record<string, string> = Object.fromEntries(
@@ -40,10 +41,16 @@ const DEFAULT_VARIABLES: Record<string, string> = Object.fromEntries(
   styleUrl: "./color-settings.css",
 })
 export class ColorSettings {
+  protected readonly t = texts.settings.colors;
+  protected readonly undo = texts.common.undo;
+  protected readonly lowContrast = this.t.lowContrast(formatRatio(MIN_CONTRAST));
   protected readonly colors = inject(AppColors);
   protected readonly appearance = inject(ColorScheme);
 
-  protected readonly schemes = SCHEMES;
+  protected readonly schemes = [
+    { value: "light", label: this.t.light, icon: "sun" },
+    { value: "dark", label: this.t.dark, icon: "moon" },
+  ] as const;
   protected readonly mainRoles = MAIN_ROLES;
   protected readonly moreRoles = MORE_ROLES;
   protected readonly defaults = DEFAULT_VARIABLES;
@@ -57,8 +64,12 @@ export class ColorSettings {
 
   protected readonly problems = computed(() =>
     contrastProblems(this.scheme(), this.palette()).map((problem) => {
-      const names = `„${labelOf(problem.text)}“ auf „${labelOf(problem.on)}“`;
-      return { ...problem, names, message: `${names}: ${RATIO.format(problem.ratio)} : 1` };
+      const [text, on] = [labelOf(problem.text), labelOf(problem.on)];
+      return {
+        ...problem,
+        message: this.t.contrast(text, on, formatRatio(problem.ratio)),
+        reset: this.t.useDefaultFor(text, on),
+      };
     }),
   );
 
@@ -105,5 +116,5 @@ export class ColorSettings {
 }
 
 function labelOf(role: RoleId | null): string {
-  return COLOR_ROLES.find(({ id }) => id === role)?.label ?? "Himmel der Zeitspur";
+  return COLOR_ROLES.find(({ id }) => id === role)?.label ?? texts.settings.colors.sky;
 }

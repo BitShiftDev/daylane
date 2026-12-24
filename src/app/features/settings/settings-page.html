@@ -1,6 +1,6 @@
 <aside class="sidebar">
-  <h1 #title class="brand" tabindex="-1">Einstellungen</h1>
-  <nav aria-label="Abschnitte der Einstellungen">
+  <h1 #title class="brand" tabindex="-1">{{ t.title }}</h1>
+  <nav [attr.aria-label]="t.nav">
     <ul>
       @for (section of sections; track section.id) {
         <li>
@@ -10,7 +10,7 @@
             [attr.aria-current]="current() === section.id ? 'page' : null"
             (click)="open(section.id)"
           >
-            {{ section.label }}
+            {{ t.sections[section.name] }}
           </button>
         </li>
       }
@@ -26,37 +26,36 @@
     <div class="notice error" role="alert">
       <p>{{ describeError(error) }}</p>
       <button type="button" class="quiet" (click)="store.dismissError()">
-        <dl-icon name="close" [size]="16" label="Meldung schließen" />
+        <dl-icon name="close" [size]="16" [label]="dismiss" />
       </button>
     </div>
   }
 
   <section id="settings-account" [hidden]="current() !== 'settings-account'" aria-labelledby="settings-account-title">
-    <h2 id="settings-account-title" tabindex="-1">Konten</h2>
+    <h2 id="settings-account-title" tabindex="-1">{{ t.sections.accounts }}</h2>
     <app-account-list />
     @if (store.setup(); as setup) {
       <div class="card">
         <details>
           <summary>
             <dl-icon name="chevron-right" [size]="16" />
-            Technische Angaben
+            {{ t.technical.title }}
           </summary>
           <dl class="facts">
-            <dt>Client-ID</dt>
-            <dd><code>{{ setup.clientId ?? "nicht eingerichtet" }}</code></dd>
-            <dt>Tenant</dt>
+            <dt>{{ t.technical.clientId }}</dt>
+            <dd><code>{{ setup.clientId ?? t.technical.notSetUp }}</code></dd>
+            <dt>{{ t.technical.tenant }}</dt>
             <dd><code>{{ setup.tenant ?? "–" }}</code></dd>
-            <dt>Vorschläge vom Anbieter</dt>
-            <dd>{{ setup.people ? "Ein (People.Read)" : "Aus" }}</dd>
-            <dt>Datei für die Anmeldung</dt>
+            <dt>{{ t.technical.people }}</dt>
+            <dd>{{ setup.people ? t.technical.peopleOn : t.technical.peopleOff }}</dd>
+            <dt>{{ t.technical.configFile }}</dt>
             <dd><code class="path">{{ setup.configPath }}</code></dd>
-            <dt>Datei für die Einstellungen</dt>
+            <dt>{{ t.technical.settingsFile }}</dt>
             <dd><code class="path">{{ setup.settingsPath }}</code></dd>
           </dl>
           <p class="hint">
-            Client-ID, Tenant und die Vorschläge vom Anbieter (<code>"people": true</code>)
-            stehen in der Datei für die Anmeldung und gelten nach einem Neustart.
-            Die Vorschläge brauchen danach eine neue Anmeldung.
+            {{ t.technical.hint.before }}<code>"people": true</code
+            >{{ t.technical.hint.after }}
           </p>
         </details>
       </div>
@@ -64,18 +63,18 @@
   </section>
 
   <section id="settings-general" [hidden]="current() !== 'settings-general'" aria-labelledby="settings-general-title">
-    <h2 id="settings-general-title" tabindex="-1">Allgemein</h2>
-    <h3 id="settings-look-title">Aussehen</h3>
+    <h2 id="settings-general-title" tabindex="-1">{{ t.sections.general }}</h2>
+    <h3 id="settings-look-title">{{ t.general.look }}</h3>
     <div class="card" role="group" aria-labelledby="settings-look-title">
       <div class="row stacked">
         <app-layout-choice [layout]="settings().general.layout" (picked)="setLayout($event)" />
         <p class="hint">
-          Beide zeigen dieselben Mails, Termine und Kontakte. Der Wechsel gilt sofort.
+          {{ t.general.layoutHint }}
         </p>
       </div>
       <div class="row">
         <div class="text">
-          <label for="settings-theme">Design</label>
+          <label for="settings-theme">{{ t.general.theme }}</label>
         </div>
         <select
           id="settings-theme"
@@ -90,11 +89,11 @@
         </select>
       </div>
     </div>
-    <h3 id="settings-start-title">Start</h3>
+    <h3 id="settings-start-title">{{ t.general.start }}</h3>
     <div class="card" role="group" aria-labelledby="settings-start-title">
       <div class="row">
         <div class="text">
-          <label for="settings-start-area">Beim Start öffnen</label>
+          <label for="settings-start-area">{{ t.general.startArea }}</label>
         </div>
         <select
           id="settings-start-area"
@@ -112,17 +111,17 @@
   </section>
 
   <section id="settings-colors" [hidden]="current() !== 'settings-colors'" aria-labelledby="settings-colors-title">
-    <h2 id="settings-colors-title" tabindex="-1">Farben</h2>
+    <h2 id="settings-colors-title" tabindex="-1">{{ t.sections.colors }}</h2>
     <app-color-settings />
   </section>
 
   <section id="settings-mail" [hidden]="current() !== 'settings-mail'" aria-labelledby="settings-mail-title">
-    <h2 id="settings-mail-title" tabindex="-1">Mail</h2>
-    <h3 id="settings-reading-title">Lesen</h3>
+    <h2 id="settings-mail-title" tabindex="-1">{{ t.sections.mail }}</h2>
+    <h3 id="settings-reading-title">{{ t.mail.reading }}</h3>
     <div class="card" role="group" aria-labelledby="settings-reading-title">
       <div class="row">
         <div class="text">
-          <label for="settings-threaded">Mailliste nach Konversationen gruppieren</label>
+          <label for="settings-threaded">{{ t.mail.threaded }}</label>
         </div>
         <input
           id="settings-threaded"
@@ -135,8 +134,8 @@
       </div>
       <div class="row">
         <div class="text">
-          <label for="settings-mark-read">Ungelesene Mails beim Öffnen als gelesen markieren</label>
-          <p class="hint" id="settings-mark-read-hint">Sonst bleibt eine Mail ungelesen, bis du sie über „Gelesen“ markierst.{{ mailboxHint() }}</p>
+          <label for="settings-mark-read">{{ t.mail.markRead }}</label>
+          <p class="hint" id="settings-mark-read-hint">{{ t.mail.markReadHint }}{{ mailboxHint() }}</p>
         </div>
         <input
           id="settings-mark-read"
@@ -149,12 +148,12 @@
         />
       </div>
     </div>
-    <h3 id="settings-sending-title">Senden</h3>
+    <h3 id="settings-sending-title">{{ t.mail.sending }}</h3>
     <div class="card" role="group" aria-labelledby="settings-sending-title">
       <div class="row">
         <div class="text">
-          <label for="settings-send-delay">Bedenkzeit nach „Senden“</label>
-          <p class="hint" id="settings-send-delay-hint">So lange holt „Rückgängig“ die Mail zurück ins Formular.</p>
+          <label for="settings-send-delay">{{ t.mail.sendDelay }}</label>
+          <p class="hint" id="settings-send-delay-hint">{{ t.mail.sendDelayHint }}</p>
         </div>
         <select
           id="settings-send-delay"
@@ -170,20 +169,17 @@
         </select>
       </div>
     </div>
-    <h3 id="settings-signature-title">Signatur</h3>
+    <h3 id="settings-signature-title">{{ t.mail.signature }}</h3>
     <div class="card" role="group" aria-labelledby="settings-signature-title">
       <div class="row stacked">
         @if (session.account(); as account) {
           <app-signature-editor [accountId]="account.id" />
         }
-        <p class="hint">
-          Sie steht unter jeder neuen Mail{{ from() }} und lässt sich dort noch ändern. Umschalt+Enter beginnt
-          eine neue Zeile ohne Abstand.
-        </p>
+        <p class="hint">{{ t.mail.signatureHint(shownAddress()) }}</p>
       </div>
       <div class="row">
         <div class="text">
-          <label for="settings-signature-replies">Auch unter Antworten und Weiterleitungen</label>
+          <label for="settings-signature-replies">{{ t.mail.signatureOnReplies }}</label>
         </div>
         <input
           id="settings-signature-replies"
@@ -198,24 +194,28 @@
   </section>
 
   <section id="settings-absence" [hidden]="current() !== 'settings-absence'" aria-labelledby="settings-absence-title">
-    <h2 id="settings-absence-title" tabindex="-1">Abwesenheit</h2>
-    <ng-container [ngTemplateOutlet]="ownedBy" [ngTemplateOutletContext]="{ $implicit: 'Die Notiz gilt für', address: ownAddress() }" />
+    <h2 id="settings-absence-title" tabindex="-1">{{ t.sections.absence }}</h2>
+    @if (ownAddress(); as address) {
+      <p class="hint">{{ t.absenceOwner(address) }}</p>
+    }
     <app-auto-reply-section [open]="current() === 'settings-absence'" />
   </section>
 
   <section id="settings-rules" [hidden]="current() !== 'settings-rules'" aria-labelledby="settings-rules-title">
-    <h2 id="settings-rules-title" tabindex="-1">Regeln</h2>
-    <ng-container [ngTemplateOutlet]="ownedBy" [ngTemplateOutletContext]="{ $implicit: 'Die Regeln gelten für', address: shownAddress() }" />
+    <h2 id="settings-rules-title" tabindex="-1">{{ t.sections.rules }}</h2>
+    @if (shownAddress(); as address) {
+      <p class="hint">{{ t.rulesOwner(address) }}</p>
+    }
     <app-rules-section />
   </section>
 
   <section id="settings-calendar" [hidden]="current() !== 'settings-calendar'" aria-labelledby="settings-calendar-title">
-    <h2 id="settings-calendar-title" tabindex="-1">Kalender</h2>
-    <h3 id="settings-view-title">Ansicht</h3>
+    <h2 id="settings-calendar-title" tabindex="-1">{{ t.sections.calendar }}</h2>
+    <h3 id="settings-view-title">{{ t.calendar.view }}</h3>
     <div class="card" role="group" aria-labelledby="settings-view-title">
       <div class="row">
         <div class="text">
-          <label for="settings-first-day">Woche beginnt am</label>
+          <label for="settings-first-day">{{ t.calendar.firstDay }}</label>
         </div>
         <select
           id="settings-first-day"
@@ -231,7 +231,7 @@
       </div>
       <div class="row">
         <div class="text">
-          <label for="settings-day-start">Tag und Woche zeigen ab</label>
+          <label for="settings-day-start">{{ t.calendar.dayStart }}</label>
         </div>
         <select
           id="settings-day-start"
@@ -246,11 +246,11 @@
         </select>
       </div>
     </div>
-    <h3 id="settings-event-reminders-title">Erinnerungen</h3>
+    <h3 id="settings-event-reminders-title">{{ t.calendar.reminders }}</h3>
     <div class="card" role="group" aria-labelledby="settings-event-reminders-title">
       <div class="row">
         <div class="text">
-          <label for="settings-reminder">Erinnerung für neue Termine</label>
+          <label for="settings-reminder">{{ t.calendar.reminder }}</label>
         </div>
         <select
           id="settings-reminder"
@@ -266,7 +266,7 @@
       </div>
       <div class="row">
         <div class="text">
-          <label for="settings-all-day-reminder">Erinnerung für neue ganztägige Termine</label>
+          <label for="settings-all-day-reminder">{{ t.calendar.allDayReminder }}</label>
         </div>
         <select
           id="settings-all-day-reminder"
@@ -284,12 +284,12 @@
   </section>
 
   <section id="settings-notifications" [hidden]="current() !== 'settings-notifications'" aria-labelledby="settings-notifications-title">
-    <h2 id="settings-notifications-title" tabindex="-1">Benachrichtigungen</h2>
+    <h2 id="settings-notifications-title" tabindex="-1">{{ t.sections.notifications }}</h2>
     <div class="card">
       <div class="row">
         <div class="text">
-          <label for="settings-new-mail">Neue Mails im Posteingang melden</label>
-          <p class="hint" id="settings-new-mail-hint">Nur solange das Fenster nicht im Vordergrund ist, ab vier Mails in einer Meldung.{{ mailboxHint() }}</p>
+          <label for="settings-new-mail">{{ t.notifications.newMail }}</label>
+          <p class="hint" id="settings-new-mail-hint">{{ t.notifications.newMailHint }}{{ mailboxHint() }}</p>
         </div>
         <input
           id="settings-new-mail"
@@ -303,7 +303,7 @@
       </div>
       <div class="row">
         <div class="text">
-          <label for="settings-reminders">An Termine erinnern</label>
+          <label for="settings-reminders">{{ t.notifications.reminders }}</label>
         </div>
         <input
           id="settings-reminders"
@@ -318,14 +318,13 @@
   </section>
 
   <section id="settings-background" [hidden]="current() !== 'settings-background'" aria-labelledby="settings-background-title">
-    <h2 id="settings-background-title" tabindex="-1">Hintergrund</h2>
-    <h3 id="settings-sync-title">Abruf</h3>
+    <h2 id="settings-background-title" tabindex="-1">{{ t.sections.background }}</h2>
+    <h3 id="settings-sync-title">{{ t.background.sync }}</h3>
     <div class="card" role="group" aria-labelledby="settings-sync-title">
       <div class="row">
         <div class="text">
-          <label for="settings-sync-interval">Neue Mails abrufen</label>
-            <p class="hint" id="settings-sync-interval-hint">Dabei gehen auch wartende Mails und Änderungen hinaus. Weitere Kalender und die
-              Kontakte gleicht Daylane seltener ab.</p>
+          <label for="settings-sync-interval">{{ t.background.syncInterval }}</label>
+          <p class="hint" id="settings-sync-interval-hint">{{ t.background.syncIntervalHint }}</p>
         </div>
         <select
           id="settings-sync-interval"
@@ -341,13 +340,12 @@
         </select>
       </div>
     </div>
-    <h3 id="settings-closing-title">Schließen und beenden</h3>
+    <h3 id="settings-closing-title">{{ t.background.closing }}</h3>
     <div class="card" role="group" aria-labelledby="settings-closing-title">
       <div class="row">
         <div class="text">
-          <label for="settings-keep-running">Bei geschlossenem Fenster weiterlaufen</label>
-          <p class="hint" id="settings-keep-running-hint">Daylane ruft dann weiter Mails ab und erinnert an Termine. Ein erneuter Start oder ein
-            Klick auf eine Meldung holt das Fenster zurück.</p>
+          <label for="settings-keep-running">{{ t.background.keepRunning }}</label>
+          <p class="hint" id="settings-keep-running-hint">{{ t.background.keepRunningHint }}</p>
         </div>
         <input
           id="settings-keep-running"
@@ -360,17 +358,11 @@
         />
       </div>
       <div class="row">
-        <p class="text" id="settings-quit-hint">Ganz beenden, auch im Hintergrund</p>
+        <p class="text" id="settings-quit-hint">{{ t.background.quitHint }}</p>
         <button type="button" aria-describedby="settings-quit-hint" (click)="quit()">
-          Daylane beenden
+          {{ t.background.quit }}
         </button>
       </div>
     </div>
   </section>
 </main>
-
-<ng-template #ownedBy let-text let-address="address">
-  @if (address) {
-    <p class="hint">{{ text }} {{ address }}. Ein anderes Konto wählst du oben im Fenster.</p>
-  }
-</ng-template>

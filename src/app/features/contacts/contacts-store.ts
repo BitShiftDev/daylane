@@ -2,6 +2,7 @@ import { Service, computed, inject, linkedSignal, resource, signal } from "@angu
 
 import { FormDraft } from "../../shared/form-draft";
 import { UnsavedQuestion } from "../../shared/unsaved-question";
+import { texts } from "../../texts/texts";
 import { onAnyAccountEvent } from "../account/account-events";
 import { OwnAccount } from "../account/own-account";
 import { Owned, loadOwned, ownedKey } from "../account/owned";
@@ -229,7 +230,7 @@ export class ContactsStore {
   /** Schließt das Formular und führt danach `then` aus; mit Eingaben beides erst nach Rückfrage. */
   leaveEditor(then: () => void): void {
     const view = this.session.view();
-    this.unsaved.ask(this.formDraft.unsaved(), "Der Kontakt", () => {
+    this.unsaved.ask(this.formDraft.unsaved(), texts.common.unsaved.contact, () => {
       this.editors.set(view, null);
       then();
     });

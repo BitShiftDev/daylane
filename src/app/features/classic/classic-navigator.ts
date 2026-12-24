@@ -1,6 +1,7 @@
 import { DOCUMENT, Service, afterRenderEffect, inject, signal, untracked } from "@angular/core";
 
 import { focusLost } from "../../shared/focus-rescue";
+import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import { ContactsStore } from "../contacts/contacts-store";
 import type { FinderTargets } from "../finder/finder-targets";
@@ -32,8 +33,7 @@ export class ClassicNavigator implements FinderTargets {
   readonly arrival = this.arrivalState.asReadonly();
 
   readonly home = {
-    title: "Zur Mail",
-    also: "Posteingang Ordner",
+    ...texts.finder.classic.home,
     run: () => {
       this.arrive("list");
       this.workspace.select("mail");
@@ -41,8 +41,7 @@ export class ClassicNavigator implements FinderTargets {
   };
 
   readonly everyone = {
-    title: "Alle Kontakte",
-    also: "Personen Verzeichnis Adressbuch",
+    ...texts.finder.classic.everyone,
     run: () => {
       this.arrive("list");
       this.showContacts();
@@ -50,8 +49,7 @@ export class ClassicNavigator implements FinderTargets {
   };
 
   readonly otherLayout = {
-    title: "Zur Zeitspur wechseln",
-    also: "neue Oberfläche Layout Ansicht umschalten",
+    ...texts.finder.classic.otherLayout,
     run: () => this.settings.update("general", { layout: "lane" }),
   };
 
@@ -113,7 +111,8 @@ export class ClassicNavigator implements FinderTargets {
 
   personDetail({ address, name, source }: RecipientSuggestion): string | undefined {
     if (source !== "contact") {
-      return name ? `Mails mit ${address}` : "Mails anzeigen";
+      const { mailsWith, showMails } = texts.finder.classic;
+      return name ? mailsWith(address) : showMails;
     }
     return name ? address : undefined;
   }

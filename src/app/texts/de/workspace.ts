@@ -1,0 +1,22 @@
+import type { TextsLike } from "../texts-like";
+
+/** Rahmen des Fensters: Bereiche, Leiste links und Kopfzeile der Zeitspur. */
+export const workspace = {
+  nav: "Bereiche",
+  areas: {
+    mail: "Mail",
+    calendar: "Kalender",
+    contacts: "Kontakte",
+    /** So heißen die Kontakte in der Zeitspur. */
+    people: "Personen",
+    settings: "Einstellungen",
+  },
+  sidebar: "Seitenleiste",
+  toggleSidebar: "Seitenleiste ein- oder ausblenden",
+  search: "Suchen",
+  searchEverything: "Alles durchsuchen",
+  shortcuts: "Tastenkürzel",
+  calendarLoading: "Kalender wird geladen …",
+};
+
+export type WorkspaceTexts = TextsLike<typeof workspace>;

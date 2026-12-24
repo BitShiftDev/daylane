@@ -1,6 +1,7 @@
 import { Component, inject, viewChild } from "@angular/core";
 
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { texts } from "../../texts/texts";
 import { Finder } from "../finder/finder";
 import type { FinderTargets } from "../finder/finder-targets";
 import { SettingsStore } from "../settings/settings-store";
@@ -32,24 +33,21 @@ export class LaneFinder {
 
   protected readonly targets: FinderTargets = {
     home: {
-      title: "Zu „Angekommen“",
-      also: "Mail Posteingang",
+      ...texts.finder.lane.home,
       run: () => {
         this.folders.hide();
         this.workspace.select("mail");
       },
     },
     everyone: {
-      title: "Alle Personen",
-      also: "Kontakte Verzeichnis",
+      ...texts.finder.lane.everyone,
       run: () => {
         this.people.close();
         this.workspace.select("contacts");
       },
     },
     otherLayout: {
-      title: "Zur klassischen Oberfläche wechseln",
-      also: "alte Layout Ansicht umschalten",
+      ...texts.finder.lane.otherLayout,
       run: () => this.settings.update("general", { layout: "classic" }),
     },
     openFolder: (id, accountId) => this.navigator.openFolder(id, accountId),

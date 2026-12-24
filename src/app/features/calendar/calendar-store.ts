@@ -3,6 +3,7 @@ import { Service, computed, inject, linkedSignal, resource, signal } from "@angu
 import { toCommandError } from "../../shared/command-error";
 import { FormDraft } from "../../shared/form-draft";
 import { UnsavedQuestion } from "../../shared/unsaved-question";
+import { texts } from "../../texts/texts";
 import { onAccountEvent, onAnyAccountEvent } from "../account/account-events";
 import { OwnAccount } from "../account/own-account";
 import { Owned, loadOwned } from "../account/owned";
@@ -404,7 +405,7 @@ export class CalendarStore {
 
   private leaveEditor(then: () => void): void {
     const view = this.session.view();
-    this.unsaved.ask(this.formDraft.unsaved(), "Der Termin", () => {
+    this.unsaved.ask(this.formDraft.unsaved(), texts.common.unsaved.event, () => {
       this.editors.set(view, null);
       then();
     });

@@ -1,5 +1,6 @@
 import { Component, DestroyRef, computed, effect, inject, input, linkedSignal, untracked } from "@angular/core";
 
+import { texts } from "../../texts/texts";
 import { MailEditor } from "../mail/mail-editor";
 import { SignatureStore } from "./signature-store";
 
@@ -10,7 +11,7 @@ export const SIGNATURE_SAVE_DELAY_MS = 600;
 @Component({
   selector: "app-signature-editor",
   imports: [MailEditor],
-  template: `<app-mail-editor label="Signatur" [(value)]="text" (focusout)="save()" />`,
+  template: `<app-mail-editor [label]="label" [(value)]="text" (focusout)="save()" />`,
   styles: `
     app-mail-editor {
       --editor-min-height: 7rem;
@@ -19,6 +20,7 @@ export const SIGNATURE_SAVE_DELAY_MS = 600;
   `,
 })
 export class SignatureEditor {
+  protected readonly label = texts.settings.mail.signature;
   private readonly store = inject(SignatureStore);
 
   readonly accountId = input.required<string>();
