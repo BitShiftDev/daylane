@@ -12,7 +12,6 @@ import { describeError } from "../../shared/command-error";
 import { EmptyState, EmptyView } from "../../shared/empty-state";
 import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
-import { Mascot } from "../../shared/mascot";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { StepFocus } from "../../shared/step-focus";
@@ -52,11 +51,10 @@ const HINTS = {
 
 const ALL_DONE: EmptyView = {
   icon: "check",
-  pose: "freude",
   title: "Alles erledigt",
   hint: "Neue Mails erscheinen hier von selbst. Ältere liegen weiter im Posteingang unter „Ordner“.",
 };
-const LOADING: EmptyView = { icon: "refresh", pose: "denkt", title: "Mails werden abgerufen …" };
+const LOADING: EmptyView = { icon: "refresh", title: "Mails werden abgerufen …" };
 
 /**
  * „Angekommen“: oben der heutige Tag als Zeitspur, darunter die Mails, um die
@@ -77,7 +75,6 @@ const LOADING: EmptyView = { icon: "refresh", pose: "denkt", title: "Mails werde
     LaneNotices,
     LaneReader,
     LaneToday,
-    Mascot,
     PlanPanel,
     StepFocus,
     UndoToast,

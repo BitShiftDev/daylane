@@ -1,9 +1,5 @@
 # Daylane
 
-<p>
-  <img src="src/assets/mascot/dayli-gross-winkt.svg" alt="Dayli, ein kleiner Postvogel in Pixelgrafik, hält einen Brief hoch." width="96" height="102">
-</p>
-
 Desktop-Client für Linux mit Mail, Kalender und Kontakten aus einem oder
 mehreren Microsoft-365-Konten. Gebaut mit Tauri 2 (Rust) und Angular 22, lizenziert
 unter GPL-3.0-or-later.

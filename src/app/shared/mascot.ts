@@ -26,12 +26,12 @@ const ANIMATED: ReadonlySet<MascotPose> = new Set(["ruhig", "freude", "denkt", "
 /**
  * Dayli, das Maskottchen: `<img dlMascot="staunt" />`. Sie ist Schmuck; was sie
  * zeigt, sagt der Text daneben. Jede Stelle muss deshalb ohne sie verständlich
- * sein, denn in den Einstellungen lässt sie sich ausblenden (`styles.css`).
+ * sein. Noch ist sie nirgends in der Oberfläche eingebaut.
  */
 @Directive({
   selector: "img[dlMascot]",
   host: {
-    class: "dl-mascot",
+    style: "flex: none; image-rendering: pixelated",
     alt: "",
     draggable: "false",
     "[attr.src]": "src()",

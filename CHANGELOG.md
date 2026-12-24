@@ -5,13 +5,6 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
-### Hinzugefügt
-
-- Dayli, ein kleiner Postvogel in Pixelkunst, ist das Maskottchen: Sie begrüßt auf
-  der Anmeldeseite, freut sich, wenn alles erledigt ist, staunt bei einer Suche ohne
-  Treffer und steht traurig neben Fehlern. In den Einstellungen unter „Allgemein“
-  lässt sie sich ausblenden
-
 ## [0.3.1] – 2026-12-24
 
 Eigene Farben, ein Farbmuster für beide Oberflächen und Auswahlfelder, die auch

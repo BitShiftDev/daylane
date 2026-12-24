@@ -31,24 +31,17 @@ Jede Pose gibt es zweimal: klein mit 30 × 23 Pixeln und groß mit 48 × 51 (`da
 in ganzen Vielfachen zeigen, die große ab Faktor 2. Seitlich hat die kleine je drei leere Spalten, damit
 beim Winken der Brief Platz hat und die Figur beim Wechsel der Pose nicht springt.
 
-## In der App
+## Im Code
 
-| Stelle | Pose, Größe | Wann |
-| --- | --- | --- |
-| Anmeldeseite | große Fassung, 96 px: `winkt`, `denkt`, `traurig` | Begrüßung, Warten auf Microsoft, Anmeldung nicht möglich |
-| „Angekommen“ ohne Mails | `freude`, `denkt`, 60 px | alles erledigt oder eingeplant; solange der Abruf läuft |
-| Leere Ordner | `freude`, `schaut`, `schlaeft`, 60 px | je nach Ordner (`mail-empty.ts`) |
-| Suche ohne Treffer | `staunt`, 60 px | Mails und Kontakte |
-| Kontakte ohne Einträge | `denkt`, `schaut`, `schlaeft`, 60 px | erster Abgleich, leeres Adressbuch, leerer Ordner |
-| Fehler über einem Bereich | `traurig`, 30 px, steht still | Abruf, Abgleich und Aktionen an Mails |
+Dayli liegt bereit, ist aber noch nirgends in der Oberfläche eingebaut. In Vorlagen zeigt sie die
+Direktive `img[dlMascot]` aus `src/app/shared/mascot.ts`:
 
-In Vorlagen zeigt sie die Direktive `img[dlMascot]` (`src/app/shared/mascot.ts`), in leeren Bereichen
-das Feld `pose` von `EmptyView`. Sie ist Schmuck und hat `alt=""`: Was sie zeigt, sagt der Text
-daneben, und jede Stelle muss ohne sie verständlich sein. Bei reduzierter Bewegung kommt das
-stehende Bild.
+```html
+<img dlMascot="staunt" />
+<img dlMascot="winkt" variant="large" />
+<img dlMascot="traurig" [scale]="1" [animate]="false" />
+```
 
-Ausblenden: Einstellungen → Allgemein → „Dayli anzeigen“ (`general.mascotHidden` in
-`settings.json`). In leeren Bereichen steht dann wieder das Symbol.
-
-Bewusst ohne Dayli: „Keine Mail ausgewählt“ und „Kein Kontakt ausgewählt“ (sie stünde sonst zweimal
-neben einer leeren Liste), der Lesebereich, Formulare und der Kalender.
+`MascotPose` nennt die Posen, die allein stehen können. Dayli ist Schmuck und hat `alt=""`: Was sie
+zeigt, sagt der Text daneben, und jede Stelle muss ohne sie verständlich sein. Bei reduzierter
+Bewegung kommt das stehende Bild.

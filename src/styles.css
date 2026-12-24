@@ -153,13 +153,3 @@ select:disabled {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-/* Dayli, das Maskottchen (shared/mascot.ts). */
-.dl-mascot {
-  flex: none;
-  image-rendering: pixelated;
-}
-
-:root[data-mascot="hidden"] .dl-mascot {
-  display: none;
-}

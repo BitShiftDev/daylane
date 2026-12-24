@@ -685,7 +685,7 @@ damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
 | Abschnitt | Was sich einstellen lässt |
 | --- | --- |
 | Konten | [Angemeldete Konten](#mehrere-konten), jedes einzeln abmelden (mit Rückfrage) oder erneut anmelden, weitere hinzufügen, auch mit eigener App-Registrierung; [geteilte Postfächer](#geteilte-postfächer) hinzufügen, entfernen und einstellen, was Daylane darin von selbst tut; eingeklappt unter „Technische Angaben“: Client-ID, Tenant, Vorschläge vom Anbieter und die Pfade der beiden Dateien |
-| Allgemein | Oberfläche (Zeitspur oder klassisch), Design (wie im System, hell, dunkel), [Dayli](maskottchen/README.md) ein- oder ausblenden, Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte) |
+| Allgemein | Oberfläche (Zeitspur oder klassisch), Design (wie im System, hell, dunkel), Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte) |
 | Farben | [Eigene Farben](#eigene-farben) je Farbrolle, getrennt für hell und dunkel |
 | Mail | Nach Konversationen gruppieren, ungelesene Mails beim Öffnen als gelesen markieren (geteilte Postfächer haben dafür einen eigenen Schalter), Bedenkzeit nach „Senden“, Signatur des gezeigten Kontos |
 | Abwesenheit | [Abwesenheitsnotiz](#abwesenheitsnotiz); liegt bei Microsoft, nicht in `settings.json` |

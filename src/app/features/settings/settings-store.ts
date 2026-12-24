@@ -34,7 +34,6 @@ export class SettingsStore {
   constructor() {
     effect(() => applyTheme(this.state().general.theme));
     effect(() => applyLayout(this.state().general.layout));
-    effect(() => applyMascot(this.state().general.mascotHidden));
   }
 
   /**
@@ -120,13 +119,5 @@ function applyLayout(layout: Settings["general"]["layout"]): void {
   const root = globalThis.document?.documentElement;
   if (root) {
     root.dataset["layout"] = layout;
-  }
-}
-
-/** Merkt an der Seite vor, ob Dayli ausgeblendet ist; `styles.css` und `EmptyState` richten sich danach. */
-function applyMascot(hidden: boolean): void {
-  const root = globalThis.document?.documentElement;
-  if (root) {
-    root.dataset["mascot"] = hidden ? "hidden" : "shown";
   }
 }

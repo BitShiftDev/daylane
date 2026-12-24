@@ -23,12 +23,6 @@
   margin: auto 0;
 }
 
-/* Dayli steht rechts neben der Überschrift. */
-.greeting {
-  float: right;
-  margin: -2.75rem 0 0.5rem 1rem;
-}
-
 .setup {
   max-width: 32rem;
 }
@@ -106,10 +100,6 @@ h2 {
 
 .set-aside .path {
   color: var(--text);
-}
-
-.waiting {
-  clear: right;
 }
 
 .warning,

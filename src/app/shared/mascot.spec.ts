@@ -1,12 +1,8 @@
-import { inputBinding } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
-import { render, screen } from "@testing-library/angular";
+import { render } from "@testing-library/angular";
 
-import { EmptyState, EmptyView } from "./empty-state";
 import { Mascot } from "./mascot";
 import { ReducedMotion } from "./reduced-motion";
-
-const VIEW: EmptyView = { icon: "search", title: "Keine Treffer" };
 
 describe("Mascot", () => {
   function image(container: Element): HTMLImageElement {
@@ -33,20 +29,5 @@ describe("Mascot", () => {
     });
     expect(image(calm.container).getAttribute("src")).toBe("assets/mascot/dayli-gross-winkt.svg");
     expect(image(calm.container).width).toBe(96);
-  });
-});
-
-describe("EmptyState", () => {
-  it("zeigt Dayli nur, wo die Ansicht eine Pose nennt; das Symbol bleibt als Ersatz", async () => {
-    const { container } = await render(EmptyState, { bindings: [inputBinding("view", () => VIEW)] });
-    expect(screen.getByText("Keine Treffer")).toBeTruthy();
-    expect(container.querySelector("img")).toBeNull();
-
-    TestBed.resetTestingModule();
-    const posed = await render(EmptyState, {
-      bindings: [inputBinding("view", () => ({ ...VIEW, pose: "staunt" as const }))],
-    });
-    expect(posed.container.querySelector("img")?.getAttribute("src")).toContain("dayli-staunt");
-    expect(posed.container.querySelector("dl-icon")).not.toBeNull();
   });
 });

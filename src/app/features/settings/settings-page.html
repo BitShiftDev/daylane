@@ -89,21 +89,6 @@
           }
         </select>
       </div>
-      <div class="row">
-        <div class="text">
-          <label for="settings-mascot">Dayli anzeigen</label>
-          <p class="hint" id="settings-mascot-hint">Der Postvogel in leeren Bereichen, auf der Anmeldeseite und neben Fehlern.</p>
-        </div>
-        <input
-          id="settings-mascot"
-          type="checkbox"
-          role="switch"
-          #mascot
-          aria-describedby="settings-mascot-hint"
-          [checked]="!settings().general.mascotHidden"
-          (change)="setMascot(mascot.checked)"
-        />
-      </div>
     </div>
     <h3 id="settings-start-title">Start</h3>
     <div class="card" role="group" aria-labelledby="settings-start-title">
