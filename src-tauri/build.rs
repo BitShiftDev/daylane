@@ -109,6 +109,7 @@ fn main() {
             "person_history",
             "suggest_recipients",
             "suggest_people",
+            "language",
             "settings",
             "update_settings",
             "quit",

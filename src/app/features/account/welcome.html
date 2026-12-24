@@ -4,93 +4,76 @@
   @let s = status();
   @if (s.setAside; as path) {
     <section class="set-aside" aria-labelledby="set-aside-title">
-      <h2 id="set-aside-title">Daylane beginnt mit leeren Daten</h2>
-      <p>
-        Die bisherige lokale Datenbank ließ sich nicht öffnen: Sie passt nicht zum
-        Schlüssel im Schlüsselbund oder ist beschädigt. Mails, Termine und Kontakte
-        lädt Daylane nach dem Anmelden neu. Nicht gesendete Mails und deine
-        Mail-Regeln stehen nur in der alten Datei. Sie ist nicht gelöscht, sondern
-        liegt hier:
-      </p>
+      <h2 id="set-aside-title">{{ t.setAside.title }}</h2>
+      <p>{{ t.setAside.text }}</p>
       <code class="path">{{ path }}</code>
     </section>
   }
   @if (!s.configured) {
     <section class="card setup" aria-labelledby="setup-title">
-      <p class="eyebrow">Einrichtung</p>
-      <h2 id="setup-title">Client-ID fehlt</h2>
-      <p class="lead">
-        Daylane braucht die Client-ID einer App-Registrierung in Microsoft
-        Entra. So richtest du sie ein:
-      </p>
+      <p class="eyebrow">{{ t.setup.eyebrow }}</p>
+      <h2 id="setup-title">{{ t.setup.title }}</h2>
+      <p class="lead">{{ t.setup.lead }}</p>
       <ol class="steps">
         <li>
           <span class="step-mark">1</span>
-          <div>Client-ID aus der App-Registrierung in Microsoft Entra kopieren.</div>
+          <div>{{ t.setup.copyId }}</div>
         </li>
         <li>
           <span class="step-mark">2</span>
           <div>
-            In diese Datei eintragen:
+            {{ t.setup.enterId }}
             <code class="path">{{ s.configPath }}</code>
             <pre>{{ configExample }}</pre>
           </div>
         </li>
         <li>
           <span class="step-mark">3</span>
-          <div>Daylane neu starten.</div>
+          <div>{{ t.setup.restart }}</div>
         </li>
       </ol>
       <p class="note">
-        Alternativ über die Umgebungsvariablen <code>DAYLANE_CLIENT_ID</code>
-        und <code>DAYLANE_TENANT</code>.
+        {{ t.setup.variables.before }}<code>DAYLANE_CLIENT_ID</code
+        >{{ t.setup.variables.between }}<code>DAYLANE_TENANT</code
+        >{{ t.setup.variables.after }}
       </p>
       @if (s.problem) {
-        <p class="note">Grund: {{ s.problem }}</p>
+        <p class="note">{{ t.setup.reason(s.problem) }}</p>
       }
     </section>
   } @else {
     <section class="card" aria-labelledby="sign-in-title">
-      <p class="eyebrow">Willkommen</p>
-      <h2 id="sign-in-title">Anmelden</h2>
+      <p class="eyebrow">{{ t.eyebrow }}</p>
+      <h2 id="sign-in-title">{{ t.title }}</h2>
 
       @if (store.busy() === "signingIn") {
         <div class="waiting" role="status">
           <span class="spinner" aria-hidden="true"></span>
           <div>
-            <strong>Warte auf Microsoft …</strong>
-            <p>
-              Im Browser hat sich die Anmeldeseite von Microsoft geöffnet. Nach
-              der Anmeldung geht es hier automatisch weiter.
-            </p>
-            <p>
-              Verlangt sie dort die Genehmigung eines Administrators, geh zurück
-              zur App oder brich hier ab; Daylane zeigt dann, was deine IT tun muss.
-            </p>
+            <strong>{{ t.waiting.title }}</strong>
+            <p>{{ t.waiting.text }}</p>
+            <p>{{ t.waiting.adminHint }}</p>
           </div>
         </div>
         <ol class="steps">
           <li class="done">
             <span class="step-mark"><dl-icon name="check" [size]="14" /></span>
-            Anmeldeseite im Browser geöffnet
+            {{ t.waiting.stepOpened }}
           </li>
           <li class="current" aria-current="step">
             <span class="step-mark">2</span>
-            Bei Microsoft anmelden und Zugriff erlauben
+            {{ t.waiting.stepSignIn }}
           </li>
           <li>
             <span class="step-mark">3</span>
-            Zurück zu Daylane – das geht von selbst
+            {{ t.waiting.stepReturn }}
           </li>
         </ol>
         <button type="button" class="cancel" (click)="store.cancelSignIn()">
-          Abbrechen
+          {{ cancel }}
         </button>
       } @else {
-        <p class="lead">
-          Melde dich mit deinem Microsoft-Konto an, um Mail, Kalender und
-          Kontakte zu laden.
-        </p>
+        <p class="lead">{{ t.lead }}</p>
         <button
           type="button"
           class="ms-button"
@@ -103,7 +86,7 @@
             <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
             <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
           </svg>
-          Mit Microsoft anmelden
+          {{ t.button }}
         </button>
         @if (s.problem) {
           <p class="warning">
@@ -117,17 +100,16 @@
         <ul class="assurances">
           <li>
             <dl-icon name="globe" [size]="18" />
-            Die Anmeldung läuft in deinem Browser, direkt bei Microsoft.
+            {{ t.inBrowser }}
           </li>
           <li>
             <dl-icon name="lock" [size]="18" />
-            Daylane sieht dein Passwort nie. Zugangsschlüssel liegen im
-            Schlüsselbund deines Systems.
+            {{ t.passwordSafe }}
           </li>
         </ul>
       }
     </section>
   }
 
-  <p class="footnote">Daylane ist Open Source unter der GPL-3.0.</p>
+  <p class="footnote">{{ t.footnote }}</p>
 </main>

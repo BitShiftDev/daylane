@@ -5,11 +5,8 @@
 </div>
 
 <div class="pitch">
-  <p class="claim">Mail, Kalender und Kontakte. <span>Auf einer Spur.</span></p>
-  <p class="sub">
-    Ein schneller Desktop-Client für dein Microsoft-Konto – lokal
-    zwischengespeichert und auch offline nutzbar.
-  </p>
+  <p class="claim">{{ t.claim }} <span>{{ t.claimAccent }}</span></p>
+  <p class="sub">{{ t.sub }}</p>
 </div>
 
 @if (lane()) {
@@ -19,18 +16,18 @@
 <ul class="features">
   <li>
     <span class="feature-icon"><dl-icon name="mail" /></span>
-    <div><strong>Mail</strong>Unterhaltungen, Entwürfe und Suche</div>
+    <div><strong>{{ t.mail }}</strong>{{ t.mailText }}</div>
   </li>
   <li>
     <span class="feature-icon"><dl-icon name="calendar" /></span>
-    <div><strong>Kalender</strong>Termine, Serien und Erinnerungen</div>
+    <div><strong>{{ t.calendar }}</strong>{{ t.calendarText }}</div>
   </li>
   <li>
     <span class="feature-icon"><dl-icon name="contacts" /></span>
     @if (lane()) {
-      <div><strong>Personen</strong>Was offen ist, was kommt, was war</div>
+      <div><strong>{{ t.people }}</strong>{{ t.peopleText }}</div>
     } @else {
-      <div><strong>Kontakte</strong>Adressbuch und Geburtstage</div>
+      <div><strong>{{ t.contacts }}</strong>{{ t.contactsText }}</div>
     }
   </li>
 </ul>

@@ -2,6 +2,7 @@ import { Component, inject } from "@angular/core";
 
 import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 import { AdminConsentHelp } from "./admin-consent-help";
 import { SessionStore } from "./session-store";
 
@@ -16,17 +17,13 @@ import { SessionStore } from "./session-store";
     <!-- Ohne Konto wartet die Startseite selbst. -->
     @if (session.busy() === "signingIn" && session.account()) {
       <div class="notice waiting">
-        <p role="status">
-          Warte auf Microsoft … Melde dich im Browser an, danach geht es hier von selbst weiter.
-        </p>
-        <button type="button" (click)="session.cancelSignIn()">Abbrechen</button>
+        <p role="status">{{ t.signingIn }}</p>
+        <button type="button" (click)="session.cancelSignIn()">{{ common.cancel }}</button>
       </div>
     } @else if (session.busy() === "allowing") {
       <div class="notice waiting">
-        <p role="status">
-          Warte auf Microsoft … Stimme im Browser zu, danach geht es hier von selbst weiter.
-        </p>
-        <button type="button" (click)="session.cancelSignIn()">Abbrechen</button>
+        <p role="status">{{ t.allowing }}</p>
+        <button type="button" (click)="session.cancelSignIn()">{{ common.cancel }}</button>
       </div>
     }
     @if (session.error(); as error) {
@@ -34,18 +31,18 @@ import { SessionStore } from "./session-store";
         <div class="text">
           @switch (error.kind) {
             @case ("adminConsentRequired") {
-              <h2>Deine Organisation muss Daylane erst freigeben</h2>
+              <h2>{{ t.adminConsentTitle }}</h2>
               <app-admin-consent-help [request]="session.request()" />
             }
             @case ("denied") {
               <p>{{ describeError(error) }}</p>
               <details>
-                <summary>Verlangt Microsoft die Genehmigung eines Administrators?</summary>
+                <summary>{{ t.adminConsentQuestion }}</summary>
                 <app-admin-consent-help [request]="session.request()" />
               </details>
             }
             @case ("otherAccount") {
-              <p>{{ describeError(error) }}. Geändert hat sich nichts.</p>
+              <p>{{ t.otherAccount(describeError(error)) }}</p>
             }
             @default {
               <p>{{ describeError(error) }}</p>
@@ -54,19 +51,19 @@ import { SessionStore } from "./session-store";
         </div>
         @switch (error.kind) {
           @case ("otherAccount") {
-            <button type="button" (click)="session.retry()">Noch einmal</button>
+            <button type="button" (click)="session.retry()">{{ t.again }}</button>
             @if (!session.request().sharing) {
-              <button type="button" (click)="session.signIn()">Als weiteres Konto hinzufügen</button>
+              <button type="button" (click)="session.signIn()">{{ t.addAccount }}</button>
             }
           }
           @case ("adminConsentRequired") {
             <button type="button" (click)="session.retry()">
-              {{ session.request().sharing ? "Noch einmal versuchen" : "Noch einmal anmelden" }}
+              {{ session.request().sharing ? t.tryAgain : t.signInAgain }}
             </button>
           }
         }
         <button type="button" class="quiet" (click)="session.dismissError()">
-          <dl-icon name="close" [size]="16" label="Meldung schließen" />
+          <dl-icon name="close" [size]="16" [label]="common.dismiss" />
         </button>
       </div>
     }
@@ -114,6 +111,8 @@ import { SessionStore } from "./session-store";
   `,
 })
 export class SessionNotice {
+  protected readonly t = texts.signIn.notice;
+  protected readonly common = texts.common;
   protected readonly session = inject(SessionStore);
   protected readonly describeError = describeError;
 }

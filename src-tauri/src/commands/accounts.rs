@@ -29,6 +29,7 @@ use crate::auth::{Extra, KeyringStore, Registration, Session, SessionTokens};
 use crate::db::{self, Db, StoredAccount};
 use crate::graph::http::GraphClient;
 use crate::model::Account;
+use crate::texts;
 
 pub(super) type KeyringSession = Session<KeyringStore>;
 /// Wechselt, wenn sich dasselbe Konto neu anmeldet, und gilt dann auch für
@@ -179,7 +180,7 @@ impl AccountState {
 pub(super) type KeyringGraph = GraphClient<SessionTokens<KeyringStore>>;
 
 pub(super) fn signed_out() -> CommandError {
-    CommandError::new(ErrorKind::SignedOut, "Nicht angemeldet")
+    CommandError::new(ErrorKind::SignedOut, texts::auth::signed_out())
 }
 
 /// Die angemeldeten Konten in der Reihenfolge ihrer Anmeldung.

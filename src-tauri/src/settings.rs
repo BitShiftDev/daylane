@@ -18,6 +18,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::language::LanguageChoice;
+
 pub const SETTINGS_FILE: &str = "settings.json";
 const BACKUP_SUFFIX: &str = ".bak";
 
@@ -99,6 +101,9 @@ pub struct GeneralSettings {
     pub start_area: StartArea,
     /// Zuletzt geöffneter Bereich, für `StartArea::Last`.
     pub last_area: Area,
+    /// Gewählte Sprache; `None` in Dateien aus der Zeit davor. Was gilt,
+    /// entscheidet `language.rs`.
+    pub language: Option<LanguageChoice>,
     pub theme: Theme,
     pub layout: Layout,
     /// Die Einführung in „Angekommen“ ist weggeklickt.
@@ -458,6 +463,7 @@ mod tests {
         assert!(loaded.settings.mail.signature_on_replies);
         assert_eq!(loaded.settings.calendar.view, CalendarView::Month);
         assert_eq!(loaded.settings.general.layout, Layout::Lane);
+        assert_eq!(loaded.settings.general.language, None);
         assert!(!loaded.settings.general.intro_seen);
         assert_eq!(loaded.settings.calendar.default_reminder, Some(15));
         assert_eq!(loaded.settings.classic, ClassicSettings::default());
@@ -504,6 +510,7 @@ mod tests {
         let mut settings = Settings::default();
         settings.general.start_area = StartArea::Calendar;
         settings.general.last_area = Area::Contacts;
+        settings.general.language = Some(LanguageChoice::System);
         settings.general.theme = Theme::Dark;
         settings.general.layout = Layout::Classic;
         settings.general.intro_seen = true;
@@ -525,6 +532,7 @@ mod tests {
 
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains(r#""startArea": "calendar""#), "{text}");
+        assert!(text.contains(r#""language": "system""#), "{text}");
         assert!(text.contains(r#""layout": "classic""#), "{text}");
         assert!(text.contains(r#""introSeen": true"#), "{text}");
         assert!(text.contains(r#""sideHidden": true"#), "{text}");

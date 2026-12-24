@@ -1,3 +1,5 @@
+import { texts } from "../texts/texts";
+
 /** Fehlerarten der Rust-Kommandos, Spiegel von `ErrorKind` in `src-tauri/src/commands`. */
 export type ErrorKind =
   | "notConfigured"
@@ -40,9 +42,9 @@ export function toCommandError(error: unknown): CommandError {
 export function describeError(error: CommandError): string {
   switch (error.kind) {
     case "reauthRequired":
-      return "Die Anmeldung ist abgelaufen. Bitte melde dich erneut an.";
+      return texts.common.errors.reauthRequired;
     case "network":
-      return `Keine Verbindung zu Microsoft: ${error.message}`;
+      return texts.common.errors.network(error.message);
     default:
       return error.message;
   }

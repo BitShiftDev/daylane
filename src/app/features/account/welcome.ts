@@ -1,6 +1,7 @@
 import { Component, inject, input } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 import { AuthStatus } from "./account-api";
 import { OwnRegistrationForm } from "./own-registration";
 import { SessionStore } from "./session-store";
@@ -14,6 +15,8 @@ import { WelcomeHero } from "./welcome-hero";
   styleUrl: "./welcome.css",
 })
 export class Welcome {
+  protected readonly t = texts.signIn;
+  protected readonly cancel = texts.common.cancel;
   protected readonly store = inject(SessionStore);
 
   readonly status = input.required<AuthStatus>();

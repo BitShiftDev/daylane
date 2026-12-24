@@ -7,6 +7,8 @@ export type StartArea = "last" | WorkArea;
 export type Theme = "system" | "light" | "dark";
 /** `lane` ist die Oberfläche rund um die Zeitspur, `classic` die mit der Leiste links. */
 export type Layout = "lane" | "classic";
+/** Gewählte Sprache; `system` folgt dem System. */
+export type LanguageChoice = "system" | "de" | "en";
 /** Ansichten, Namen wie in FullCalendar. */
 export type CalendarView = "timeGridDay" | "timeGridWeek" | "dayGridMonth";
 
@@ -22,6 +24,11 @@ export interface Settings {
     lastAccount: string | null;
     /** Statt eines Kontos zeigt die Oberfläche alle zusammen. */
     allAccounts: boolean;
+    /**
+     * `null` ohne Angabe. Was das heißt, entscheidet der Kern; bis die Sprachwahl
+     * freigeschaltet ist, bleibt es immer dabei.
+     */
+    language: LanguageChoice | null;
     theme: Theme;
     layout: Layout;
     /** Die Einführung in „Angekommen“ ist weggeklickt. */
@@ -100,6 +107,7 @@ export const DEFAULT_SETTINGS: Settings = {
     lastArea: "mail",
     lastAccount: null,
     allAccounts: false,
+    language: null,
     theme: "system",
     layout: "lane",
     introSeen: false,

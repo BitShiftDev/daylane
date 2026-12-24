@@ -34,7 +34,7 @@ impl KeyringStore {
             not(any(target_os = "macos", target_os = "ios", target_os = "android"))
         )))]
         Err(AuthError::Keyring(
-            "Nur der Secret Service unter Linux wird unterstützt".into(),
+            crate::texts::auth::only_secret_service().into(),
         ))
     }
 

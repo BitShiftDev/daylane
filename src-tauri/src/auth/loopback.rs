@@ -15,6 +15,7 @@ use tokio::sync::mpsc;
 use url::Url;
 
 use super::AuthError;
+use crate::texts::{self, auth as t};
 
 const MAX_REQUEST: usize = 8 * 1024;
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
@@ -162,23 +163,16 @@ fn evaluate(target: &str, expected_state: &str) -> (Response, Option<Outcome>) {
 
 impl Response {
     fn render(&self) -> String {
-        let (status, title, text) = match self {
-            Response::Success => (
-                "200 OK",
-                "Anmeldung abgeschlossen",
-                "Du kannst dieses Fenster schließen und zu Daylane zurückkehren.",
-            ),
-            Response::Denied => (
-                "200 OK",
-                "Anmeldung abgebrochen",
-                "Die Anmeldung wurde nicht abgeschlossen. Details zeigt Daylane an.",
-            ),
-            Response::NotFound => ("404 Not Found", "Nicht gefunden", ""),
-            Response::BadRequest => ("400 Bad Request", "Ungültige Anfrage", ""),
+        let (status, (title, text)) = match self {
+            Response::Success => ("200 OK", t::page_success()),
+            Response::Denied => ("200 OK", t::page_denied()),
+            Response::NotFound => ("404 Not Found", t::page_not_found()),
+            Response::BadRequest => ("400 Bad Request", t::page_bad_request()),
         };
+        let lang = texts::language().tag();
         // Bewusst keine Werte aus der Anfrage im HTML, damit nichts zurückgespiegelt wird.
         let body = format!(
-            "<!doctype html><html lang=\"de\"><meta charset=\"utf-8\"><title>Daylane</title>\
+            "<!doctype html><html lang=\"{lang}\"><meta charset=\"utf-8\"><title>Daylane</title>\
              <body style=\"font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto\">\
              <h1>{title}</h1><p>{text}</p></body></html>"
         );
@@ -238,6 +232,20 @@ mod tests {
             }
             other => panic!("erwartet Denied, war {other:?}"),
         }
+    }
+
+    #[test]
+    fn page_speaks_the_language_of_the_app() {
+        let page = Response::Success.render();
+        assert!(page.contains("<html lang=\"de\">"), "{page}");
+        assert!(page.contains("<h1>Anmeldung abgeschlossen</h1>"), "{page}");
+
+        let _english = texts::tests_support::in_english();
+        let page = Response::Success.render();
+        assert!(page.contains("<html lang=\"en\">"), "{page}");
+        assert!(page.contains("<h1>Sign-in complete</h1>"), "{page}");
+        let (head, body) = page.split_once("\r\n\r\n").unwrap();
+        assert!(head.contains(&format!("Content-Length: {}\r\n", body.len())));
     }
 
     #[tokio::test]

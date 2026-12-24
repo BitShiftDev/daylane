@@ -9,6 +9,7 @@ use serde::Deserialize;
 
 use super::AuthError;
 use super::config::AuthConfig;
+use crate::texts;
 
 /// Access-Token gilt etwas kürzer als angegeben, damit es nicht unterwegs abläuft.
 const EXPIRY_MARGIN: Duration = Duration::from_secs(5 * 60);
@@ -113,7 +114,7 @@ async fn post(
 
     if status.is_success() {
         let token: TokenResponse = serde_json::from_str(&body)
-            .map_err(|e| AuthError::InvalidResponse(format!("Token-Antwort: {e}")))?;
+            .map_err(|e| AuthError::InvalidResponse(texts::auth::token_response(&e.to_string())))?;
         let lifetime = Duration::from_secs(token.expires_in).saturating_sub(EXPIRY_MARGIN);
         return Ok(Tokens {
             access_token: token.access_token,

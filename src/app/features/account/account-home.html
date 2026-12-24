@@ -8,5 +8,5 @@
     <app-welcome [status]="status" />
   }
 } @else if (store.status.error()) {
-  <p class="error" role="alert">Status konnte nicht gelesen werden.</p>
+  <p class="error" role="alert">{{ t.statusUnreadable }}</p>
 }

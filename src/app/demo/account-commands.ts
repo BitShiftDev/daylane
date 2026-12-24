@@ -11,6 +11,7 @@ const WITHOUT_ACCOUNT: ReadonlySet<string> = new Set([
   "open_saved_file",
   "print_mail",
   "save_mail_pdf",
+  "language",
   "settings",
   "update_settings",
   "quit",
