@@ -12,6 +12,7 @@ import { DomSanitizer } from "@angular/platform-browser";
 
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutService } from "../../shared/shortcuts/shortcut-service";
+import { texts } from "../../texts/texts";
 import { AppColors } from "../settings/app-colors";
 import { ColorScheme } from "../settings/color-scheme";
 import { MessageBody } from "./mail-api";
@@ -41,13 +42,13 @@ const OPENABLE = /^(?:https?|mailto):/i;
       <div class="remote" role="status">
         <dl-icon name="image" [size]="18" />
         <p>{{ blockedNotice() }}</p>
-        <button type="button" (click)="allowRemote.set(true)">Bilder laden</button>
+        <button type="button" (click)="allowRemote.set(true)">{{ t.loadImages }}</button>
       </div>
     }
     <div class="frame">
       <iframe
         #frame
-        title="Mailtext"
+        [title]="t.text"
         sandbox="allow-same-origin"
         referrerpolicy="no-referrer"
         [class.themed]="doc().themed"
@@ -59,11 +60,11 @@ const OPENABLE = /^(?:https?|mailto):/i;
         <button
           type="button"
           class="quiet scheme"
-          title="Mailtext hell anzeigen"
+          [title]="t.showLight"
           [attr.aria-pressed]="!doc().dark"
           (click)="light.set(doc().dark)"
         >
-          <dl-icon [name]="doc().dark ? 'sun' : 'moon'" [size]="16" label="Mailtext hell anzeigen" />
+          <dl-icon [name]="doc().dark ? 'sun' : 'moon'" [size]="16" [label]="t.showLight" />
         </button>
       }
     </div>
@@ -71,13 +72,13 @@ const OPENABLE = /^(?:https?|mailto):/i;
   styleUrl: "./mail-body.css",
 })
 export class MailBody {
+  protected readonly t = texts.mail.reading;
+
   readonly body = input.required<MessageBody>();
   /** Bilder, die an der Mail hängen und im Text stehen. */
   readonly images = input<InlineImages>(new Map());
   /** Hinweis, wenn externe Bilder blockiert sind. */
-  readonly blockedNotice = input(
-    "Externe Bilder wurden blockiert, damit der Absender nicht erfährt, dass du die Mail geöffnet hast.",
-  );
+  readonly blockedNotice = input(texts.mail.reading.imagesBlocked);
   /** Ein Link in der Mail wurde angeklickt; die Adresse ist vollständig aufgelöst. */
   readonly linkOpened = output<string>();
   /** Ziel des Links unter dem Mauszeiger, `null` beim Verlassen. */

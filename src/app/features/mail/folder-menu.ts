@@ -12,6 +12,7 @@ import {
 import { Icon } from "../../shared/icons/icon";
 import { IconName } from "../../shared/icons/icons";
 import { hideMenu, showMenu } from "../../shared/menu-popover";
+import { texts } from "../../texts/texts";
 import { FolderChanges } from "./folder-changes";
 import { FolderRole, FolderSummary } from "./mail-api";
 
@@ -23,16 +24,15 @@ interface FolderEntry {
   icon: IconName;
 }
 
-const CREATE: FolderEntry = { id: "create", label: "Unterordner anlegen …", icon: "plus" };
-const OWN: readonly FolderEntry[] = [
-  CREATE,
-  { id: "rename", label: "Umbenennen …", icon: "draft" },
-  { id: "delete", label: "Löschen …", icon: "trash" },
-];
-const TRASHED: readonly FolderEntry[] = [
-  { id: "restore", label: "Wiederherstellen", icon: "undo" },
-  { id: "deleteForever", label: "Endgültig löschen …", icon: "trash" },
-];
+const ICONS: Record<FolderChoice, IconName> = {
+  create: "plus",
+  rename: "draft",
+  delete: "trash",
+  restore: "undo",
+  deleteForever: "trash",
+};
+const OWN: readonly FolderChoice[] = ["create", "rename", "delete"];
+const TRASHED: readonly FolderChoice[] = ["restore", "deleteForever"];
 
 /** Standardordner, unter denen niemand eigene Ordner anlegt. */
 const WITHOUT_SUBFOLDERS = new Set<FolderRole>(["drafts", "outbox", "junkemail", "deleteditems"]);
@@ -44,7 +44,7 @@ const WITHOUT_SUBFOLDERS = new Set<FolderRole>(["drafts", "outbox", "junkemail",
   template: `
     @if (entries().length > 0) {
       <button #button type="button" ngMenuTrigger [menu]="menu">
-        <dl-icon name="more" [size]="16" [label]="'Aktionen für ' + folder().name" />
+        <dl-icon name="more" [size]="16" [label]="t.actionsFor(folder().name)" />
       </button>
     }
     <!-- Als Popover, sonst schnitte die gescrollte Ordnerliste es ab. -->
@@ -54,7 +54,7 @@ const WITHOUT_SUBFOLDERS = new Set<FolderRole>(["drafts", "outbox", "junkemail",
       popover="manual"
       class="menu"
       [class.open]="menu.visible()"
-      [attr.aria-label]="'Aktionen für ' + folder().name"
+      [attr.aria-label]="t.actionsFor(folder().name)"
       (itemSelected)="choose($event)"
     >
       @for (entry of entries(); track entry.id) {
@@ -120,6 +120,15 @@ const WITHOUT_SUBFOLDERS = new Set<FolderRole>(["drafts", "outbox", "junkemail",
   `,
 })
 export class FolderMenu {
+  protected readonly t = texts.mail.folders;
+  private readonly labels: Record<FolderChoice, string> = {
+    create: this.t.newSubfolder,
+    rename: this.t.renameEntry,
+    delete: this.t.deleteEntry,
+    restore: this.t.restore,
+    deleteForever: this.t.deleteForeverEntry,
+  };
+
   private readonly changes = inject(FolderChanges);
 
   readonly folder = input.required<FolderSummary>();
@@ -130,13 +139,9 @@ export class FolderMenu {
   private readonly button = viewChild<ElementRef<HTMLElement>>("button");
   private readonly menu = viewChild.required(Menu);
 
-  protected readonly entries = computed<readonly FolderEntry[]>(() => {
-    const { role } = this.folder();
-    if (role !== null) {
-      return WITHOUT_SUBFOLDERS.has(role) ? [] : [CREATE];
-    }
-    return this.trashed() ? TRASHED : OWN;
-  });
+  protected readonly entries = computed<readonly FolderEntry[]>(() =>
+    this.choices().map((id) => ({ id, label: this.labels[id], icon: ICONS[id] })),
+  );
 
   constructor() {
     // Erst nach dem Zeichnen hat das Menü seine Größe.
@@ -153,6 +158,14 @@ export class FolderMenu {
 
   open(): void {
     this.trigger()?.open();
+  }
+
+  private choices(): readonly FolderChoice[] {
+    const { role } = this.folder();
+    if (role !== null) {
+      return WITHOUT_SUBFOLDERS.has(role) ? [] : ["create"];
+    }
+    return this.trashed() ? TRASHED : OWN;
   }
 
   protected choose(value: string | undefined): void {

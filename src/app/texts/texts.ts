@@ -40,6 +40,11 @@ export function activate(info: LanguageInfo, pack: LanguagePack): void {
   calendar = pack.calendarLocale;
 }
 
+/** Sprache ohne Region, etwa für `lang` in einem eigenen Dokument. */
+export function language(): Language {
+  return active.language;
+}
+
 /** Sprache samt Region für `Intl`; Zahlen und Daten gehen über `format.ts`. */
 export function locale(): string {
   return active.locale;

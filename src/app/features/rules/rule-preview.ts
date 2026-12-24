@@ -2,6 +2,7 @@ import { Component, computed, inject, input, linkedSignal, resource } from "@ang
 
 import { describeError } from "../../shared/command-error";
 import { Clock } from "../../shared/clock";
+import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import { MailStore, resourceError } from "../mail/mail-store";
 import { receivedFull, receivedLabel } from "../mail/received-label";
@@ -33,7 +34,7 @@ export const PREVIEW_DELAY_MS = 250;
           @for (hit of preview.hits; track hit.message.id) {
             <li>
               <span class="from">{{ hit.message.fromName || hit.message.fromAddress || "Unbekannt" }}</span>
-              <span class="subject">{{ hit.message.subject || "(kein Betreff)" }}</span>
+              <span class="subject">{{ hit.message.subject || noSubject }}</span>
               <time [attr.datetime]="hit.message.receivedAt" [title]="full(hit.message.receivedAt)">
                 {{ received(hit.message.receivedAt) }}
               </time>
@@ -179,6 +180,7 @@ export class RulePreview {
   });
 
   protected readonly missingText = missingText;
+  protected readonly noSubject = texts.common.noSubject;
   protected readonly full = receivedFull;
 
   protected received(iso: string | null): string {

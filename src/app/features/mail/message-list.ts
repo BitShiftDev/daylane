@@ -26,6 +26,7 @@ import { RowScrollStrategy } from "../../shared/row-scroll-strategy";
 import { withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { focusRow, focusedRowKey, revealSpan } from "../../shared/virtual-rows";
+import { texts } from "../../texts/texts";
 import { AccountTag } from "../account/account-tag";
 import { avatarHue, initials } from "../contacts/contact-format";
 import { startMailDrag } from "../lane/mail-drag";
@@ -33,25 +34,12 @@ import { MailAction, MessageSummary } from "./mail-api";
 import { EMPTY_FOLDER } from "./mail-empty";
 import { MailCategories } from "./mail-categories";
 import { MailListEntry } from "./mail-store";
-import { DayGroup, dayGroup, receivedFull, receivedLabel, timeLabel } from "./received-label";
+import { dayGroup, receivedFull, receivedLabel, timeLabel } from "./received-label";
 import { conversationSubject } from "./subject";
 
 /** Höhen in Pixeln; Virtual Scroll braucht sie vorab. */
 const ROW_HEIGHT = 76;
 const SECTION_HEIGHT = 34;
-
-const SECTION_TITLES: Record<DayGroup, string> = {
-  today: "Heute",
-  yesterday: "Gestern",
-  older: "Älter",
-};
-
-const HINTS = {
-  archive: withShortcut("Archivieren", "mailArchive"),
-  delete: withShortcut("Löschen", "mailDelete"),
-  flag: withShortcut("Kennzeichnen", "mailFlag"),
-  unflag: withShortcut("Kennzeichnung entfernen", "mailFlag"),
-};
 
 /** So viele Zeilen vor dem Ende meldet die Liste, dass sie mehr braucht. */
 const END_MARGIN = 30;
@@ -96,6 +84,8 @@ export interface QuickAction {
   ],
 })
 export class MessageList {
+  protected readonly t = texts.mail.list;
+
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly clock = inject(Clock);
   private readonly scrolling = inject(RowScrollStrategy);
@@ -160,7 +150,12 @@ export class MessageList {
     return active !== null && rendered.includes(active) ? active : (rendered[0] ?? null);
   });
 
-  protected readonly hints = HINTS;
+  protected readonly hints = {
+    archive: withShortcut(texts.mail.actions.archive, "mailArchive"),
+    delete: withShortcut(texts.mail.actions.delete, "mailDelete"),
+    flag: withShortcut(texts.mail.actions.flag, "mailFlag"),
+    unflag: withShortcut(texts.mail.actions.unflag, "mailFlag"),
+  };
   protected readonly trackByKey = (_: number, row: { key: string }) => row.key;
 
   /** Beginn des heutigen Tages; die Zeilen ändern sich nur mit ihm, nicht jede Minute. */
@@ -180,12 +175,12 @@ export class MessageList {
     return this.entries().map((e, index) => {
       const m = e.latest;
       const subject = e.messageCount > 1 ? conversationSubject(m.subject) : m.subject;
-      const from = m.fromName || m.fromAddress || "Unbekannter Absender";
+      const from = m.fromName || m.fromAddress || texts.mail.unknownSender;
       const group = sectioned ? groups[index] : null;
       return {
         key: e.key,
         position: index + 1,
-        startsSection: group && group !== groups[index - 1] ? SECTION_TITLES[group] : null,
+        startsSection: group && group !== groups[index - 1] ? this.t[group] : null,
         accountId: m.accountId,
         canArchive: canArchive(m),
         canDelete: canTrash(m),
@@ -196,7 +191,7 @@ export class MessageList {
         from,
         initials: initials(from),
         hue: avatarHue(m.fromAddress?.toLowerCase() ?? from),
-        subject: subject || "(kein Betreff)",
+        subject: subject || texts.common.noSubject,
         preview: m.preview ?? "",
         categories: m.categories,
         folder: folderName?.(m) ?? null,
@@ -287,7 +282,7 @@ export class MessageList {
     const checked = this.checkedKeys();
     const label = this.host.ownerDocument.createElement("div");
     label.className = "mail-drag-label";
-    label.textContent = checked.has(key) ? `${checked.size} Einträge` : subject;
+    label.textContent = checked.has(key) ? this.t.dragged(checked.size) : subject;
     this.host.ownerDocument.body.append(label);
     startMailDrag(event, key, label);
     // Der Browser zeichnet das Bild erst nach dem Ereignis ab.

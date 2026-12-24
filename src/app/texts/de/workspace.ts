@@ -13,6 +13,8 @@ export const workspace = {
   },
   sidebar: "Seitenleiste",
   toggleSidebar: "Seitenleiste ein- oder ausblenden",
+  /** Tooltip am Griff zwischen zwei Spalten. */
+  resize: "Ziehen ändert die Breite, Doppelklick setzt sie zurück",
   search: "Suchen",
   searchEverything: "Alles durchsuchen",
   shortcuts: "Tastenkürzel",

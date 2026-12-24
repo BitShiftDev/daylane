@@ -9,6 +9,7 @@ import {
 } from "@angular/core";
 
 import { CommandError, describeError, toCommandError } from "../../shared/command-error";
+import { texts } from "../../texts/texts";
 import { FolderChanges, FolderLoss } from "./folder-changes";
 
 /** Längster Name, den der Rust-Kern annimmt. */
@@ -42,7 +43,7 @@ const MAX_NAME_LENGTH = 255;
               }
             }
           } @else {
-            <label for="folder-name">Name</label>
+            <label for="folder-name">{{ t.name }}</label>
             <input
               #name
               id="folder-name"
@@ -64,14 +65,14 @@ const MAX_NAME_LENGTH = 255;
                 class="danger"
                 [disabled]="busy() || changes.loss() === null"
               >
-                {{ task.forever ? "Endgültig löschen" : "Löschen" }}
+                {{ task.forever ? actions.deleteForever : actions.delete }}
               </button>
             } @else {
               <button type="submit" class="primary" [disabled]="busy()">
-                {{ task.kind === "create" ? "Anlegen" : "Umbenennen" }}
+                {{ task.kind === "create" ? t.create : t.rename }}
               </button>
             }
-            <button #cancelButton type="button" (click)="cancel($event)">Abbrechen</button>
+            <button #cancelButton type="button" (click)="cancel($event)">{{ cancelLabel }}</button>
           </div>
         </form>
       </dialog>
@@ -167,6 +168,10 @@ const MAX_NAME_LENGTH = 255;
   `,
 })
 export class FolderDialog {
+  protected readonly t = texts.mail.folders.dialog;
+  protected readonly actions = texts.mail.actions;
+  protected readonly cancelLabel = texts.common.cancel;
+
   protected readonly changes = inject(FolderChanges);
 
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>("dialog");
@@ -189,13 +194,13 @@ export class FolderDialog {
     const task = this.changes.task();
     switch (task?.kind) {
       case "create":
-        return task.parent ? `Neuer Ordner in „${task.parent.name}“` : "Neuer Ordner";
+        return task.parent ? this.t.createInTitle(task.parent.name) : this.t.createTitle;
       case "rename":
-        return `„${task.folder.name}“ umbenennen`;
+        return this.t.renameTitle(task.folder.name);
       case "delete":
         return task.forever
-          ? `„${task.folder.name}“ endgültig löschen?`
-          : `„${task.folder.name}“ löschen?`;
+          ? this.t.deleteForeverTitle(task.folder.name)
+          : this.t.deleteTitle(task.folder.name);
       default:
         return "";
     }
@@ -210,12 +215,11 @@ export class FolderDialog {
     const task = this.changes.task();
     const loss = this.changes.loss();
     if (task?.kind !== "delete" || !loss) {
-      return "Regeln werden geprüft …";
+      return this.t.checkingRules;
     }
-    const what = `Der Ordner ${contents(loss)}`;
     return task.forever
-      ? `${what} verschwindet auch aus Outlook. Das lässt sich in Daylane nicht rückgängig machen.`
-      : `${what} kommt in „Gelöschte Elemente“. Von dort lässt er sich zurückholen.`;
+      ? this.t.goesForever(loss.mails, loss.subfolders)
+      : this.t.movesToTrash(loss.mails, loss.subfolders, this.changes.trash());
   });
 
   constructor() {
@@ -237,13 +241,7 @@ export class FolderDialog {
   }
 
   protected rulesText({ rules }: FolderLoss, forever: boolean): string {
-    const which =
-      rules.length === 1
-        ? "Diese Regel verschiebt Mails hierher und hält danach an"
-        : "Diese Regeln verschieben Mails hierher und halten danach an";
-    return forever
-      ? `${which}, bis du einen anderen Ordner wählst. Die Mails bleiben so lange im Posteingang:`
-      : `${which}, bis du einen anderen Ordner wählst oder diesen zurückholst. Die Mails bleiben so lange im Posteingang:`;
+    return forever ? this.t.rulesPauseForever(rules.length) : this.t.rulesPause(rules.length);
   }
 
   protected async submit(event: Event): Promise<void> {
@@ -278,15 +276,4 @@ export class FolderDialog {
     this.dialog()?.nativeElement.close?.();
     this.changes.close();
   }
-}
-
-/** Etwa „mit 12 Mails und 2 Unterordnern“. */
-function contents({ mails, subfolders }: FolderLoss): string {
-  const parts = [
-    mails === 0 ? "ohne Mails" : `mit ${mails === 1 ? "1 Mail" : `${mails} Mails`}`,
-    ...(subfolders === 0
-      ? []
-      : [`${mails === 0 ? "mit " : ""}${subfolders === 1 ? "1 Unterordner" : `${subfolders} Unterordnern`}`]),
-  ];
-  return parts.join(" und ");
 }

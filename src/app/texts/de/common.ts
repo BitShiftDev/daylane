@@ -7,17 +7,38 @@ export const common = {
   close: "Schließen",
   discard: "Verwerfen",
   dismiss: "Meldung schließen",
+  loading: "Wird geladen …",
   retry: "Erneut versuchen",
+  save: "Speichern",
+  saving: "Wird gespeichert …",
   signInAgain: "Erneut anmelden",
   undo: "Rückgängig",
 
   allAccounts: "Alle Konten",
   account: (address: string) => `Konto ${address}`,
 
+  /** Name im Satz, samt Anführungszeichen. */
+  quoted: (name: string) => `„${name}“`,
+
   /** So heißt etwas ohne Betreff, Titel oder Namen. */
   noSubject: "(kein Betreff)",
   untitled: "(Ohne Titel)",
   unnamed: "(Ohne Namen)",
+
+  /** Datei bis 1023 Byte; darüber sind es KB, MB und GB (`file-size.ts`). */
+  bytes: (n: number) => `${n} Byte`,
+
+  /** Namen der Felder für Datum und Uhrzeit. */
+  dateField: "Tag",
+  timeField: "Uhrzeit",
+  today: "Heute",
+  tomorrow: "Morgen",
+  /** Zeitpunkt mitten im Satz (`planLabel`); `day` ist „Montag“ oder „4. Januar“. */
+  moments: {
+    today: (time: string) => `heute um ${time}`,
+    tomorrow: (time: string) => `morgen um ${time}`,
+    day: (day: string, time: string) => `am ${day} um ${time}`,
+  },
 
   /** Erinnerung an einen Termin, im Formular und in den Einstellungen. */
   reminder: {

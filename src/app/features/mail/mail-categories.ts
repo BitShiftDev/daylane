@@ -1,5 +1,6 @@
 import { Component, computed, input } from "@angular/core";
 
+import { texts } from "../../texts/texts";
 import { avatarHue } from "../contacts/contact-format";
 
 /**
@@ -10,7 +11,7 @@ import { avatarHue } from "../contacts/contact-format";
   selector: "app-mail-categories",
   template: `
     @if (shown().length > 0) {
-      <span class="visually-hidden">Kategorien: </span>
+      <span class="visually-hidden">{{ label }} </span>
       @for (category of shown(); track category.name) {
         <span class="category dl-hue" [style.--hue]="category.hue" [title]="category.name">{{
           category.name
@@ -49,6 +50,8 @@ import { avatarHue } from "../contacts/contact-format";
   `,
 })
 export class MailCategories {
+  protected readonly label = texts.mail.list.categories;
+
   readonly categories = input.required<readonly string[]>();
   /** In Listen zeigen wir nur die ersten; der Rest steht im Hinweistext. */
   readonly limit = input(Infinity);

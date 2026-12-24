@@ -46,22 +46,22 @@
                 <span class="folder">{{ row.folder }}</span>
               }
               @if (row.isDraft) {
-                <span class="visually-hidden">Entwurf</span>
+                <span class="visually-hidden">{{ t.draft }}</span>
               }
               @if (row.count) {
-                <span class="count">{{ row.count }}<span class="visually-hidden"> Mails</span></span>
+                <span class="count">{{ row.count }}<span class="visually-hidden">{{ t.mailsAfter }}</span></span>
               }
               @if (row.hasAttachments) {
-                <dl-icon name="attachment" [size]="14" label="Mit Anhang" />
+                <dl-icon name="attachment" [size]="14" [label]="t.attachment" />
               }
               @if (row.isFlagged) {
-                <dl-icon class="flag" name="flag" [size]="14" label="Markiert" />
+                <dl-icon class="flag" name="flag" [size]="14" [label]="t.flagged" />
               }
               <time [attr.datetime]="row.receivedAt" [title]="row.receivedFull">{{ row.received }}</time>
             </span>
             <span class="subject">
               @if (!row.isRead) {
-                <span class="visually-hidden">Ungelesen: </span>
+                <span class="visually-hidden">{{ t.unreadBefore }} </span>
               }
               {{ row.subject }}
             </span>

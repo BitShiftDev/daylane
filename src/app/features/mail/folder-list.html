@@ -12,7 +12,7 @@
           <dl-icon
             [name]="row.expanded ? 'chevron-down' : 'chevron-right'"
             [size]="14"
-            [label]="(row.expanded ? 'Zuklappen: ' : 'Aufklappen: ') + folder.name"
+            [label]="row.expanded ? t.collapse(folder.name) : t.expand(folder.name)"
           />
         </button>
       }
@@ -33,7 +33,7 @@
         @if (folder.unreadCount > 0) {
           <span class="unread">
             {{ folder.unreadCount }}
-            <span class="visually-hidden">ungelesen</span>
+            <span class="visually-hidden">{{ t.unreadAfter }}</span>
           </span>
         }
       </button>
@@ -43,5 +43,5 @@
 </ul>
 <button type="button" class="new-folder" (click)="changes.start({ kind: 'create', parent: null })">
   <dl-icon name="plus" [size]="18" />
-  Neuer Ordner …
+  {{ t.newFolder }}
 </button>

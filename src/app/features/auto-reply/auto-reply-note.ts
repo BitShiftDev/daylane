@@ -4,6 +4,7 @@ import { Clock } from "../../shared/clock";
 import { describeError } from "../../shared/command-error";
 import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import { WorkspaceStore } from "../workspace/workspace-store";
 import { describeReply } from "./auto-reply-form";
@@ -22,7 +23,7 @@ const PLACE = "main :is(app-lane-reader, h2[tabindex='-1'])";
   imports: [Icon],
   template: `
     @for (note of notes(); track note.accountId) {
-      <div class="note" role="group" aria-label="Abwesenheitsnotiz">
+      <div class="note" role="group" [attr.aria-label]="t.title">
         <dl-icon name="reply" [size]="18" />
         <div class="text">
           @if (note.account) {
@@ -35,10 +36,10 @@ const PLACE = "main :is(app-lane-reader, h2[tabindex='-1'])";
         </div>
         <div class="buttons">
           <button type="button" [disabled]="store.savingIn(note.accountId)" (click)="turnOff(note.accountId)">
-            Ausschalten
+            {{ t.turnOff }}
           </button>
           <button type="button" class="quiet" (click)="change(note.accountId)">
-            Ändern …
+            {{ t.change }}
           </button>
         </div>
       </div>
@@ -88,6 +89,8 @@ const PLACE = "main :is(app-lane-reader, h2[tabindex='-1'])";
   `,
 })
 export class AutoReplyNote {
+  protected readonly t = texts.autoReply;
+
   protected readonly store = inject(AutoReplyStore);
   protected readonly workspace = inject(WorkspaceStore);
   protected readonly session = inject(SessionStore);

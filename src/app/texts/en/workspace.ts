@@ -11,6 +11,7 @@ export const workspace: WorkspaceTexts = {
   },
   sidebar: "Sidebar",
   toggleSidebar: "Show or hide the sidebar",
+  resize: "Drag to change the width, double-click to reset it",
   search: "Search",
   searchEverything: "Search everything",
   shortcuts: "Keyboard shortcuts",

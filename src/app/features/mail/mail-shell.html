@@ -8,10 +8,10 @@
     (click)="compose.openNew()"
   >
     <dl-icon name="compose" [size]="18" />
-    Neue Mail
+    {{ t.newMail }}
   </button>
 
-  <nav aria-label="Ordner">
+  <nav [attr.aria-label]="t.folders.title">
     @if (session.joint()) {
       <app-joint-folders
         (inboxPicked)="openFolder(store.selectedFolderId()!)"
@@ -40,7 +40,7 @@
           <span class="muted">{{ account.email }}</span>
         }
         @if (account.mailbox) {
-          <span class="muted">Geteiltes Postfach</span>
+          <span class="muted">{{ accounts.sharedMailbox }}</span>
         }
       </span>
       @if (!account.mailbox) {
@@ -50,14 +50,14 @@
           (click)="session.signOut(account.id)"
           [disabled]="session.busy() !== 'idle'"
         >
-          <dl-icon name="sign-out" [size]="18" label="Abmelden" />
+          <dl-icon name="sign-out" [size]="18" [label]="accounts.signOut.button" />
         </button>
       }
     </footer>
   }
 </aside>
 
-<app-pane-divider pane="side" label="Breite der Ordnerspalte" />
+<app-pane-divider pane="side" [label]="t.folders.width" />
 
 <section class="list sheet" aria-labelledby="folder-title">
   <div class="search" role="search">
@@ -65,8 +65,8 @@
     <input
       #searchField
       type="search"
-      placeholder="Mails durchsuchen"
-      aria-label="Mails durchsuchen"
+      [placeholder]="list.search"
+      [attr.aria-label]="list.search"
       [title]="hints.search.title"
       [attr.aria-keyshortcuts]="hints.search.keys"
       [value]="store.searchText()"
@@ -75,33 +75,33 @@
     />
     @if (store.searchText()) {
       <button type="button" class="quiet" (click)="store.clearSearch()">
-        <dl-icon name="close" [size]="16" label="Suche beenden" />
+        <dl-icon name="close" [size]="16" [label]="list.clearSearch" />
       </button>
     }
   </div>
   <header>
     @if (store.searching()) {
-      <h2 id="folder-title" #folderTitle tabindex="-1">Suche: „{{ store.query() }}“</h2>
+      <h2 id="folder-title" #folderTitle tabindex="-1">{{ list.searchTitle(store.query()) }}</h2>
       @if (store.searchStatus(); as search) {
         <span class="muted count-line" role="status">
           @if (!search.done) {
-            Lokale Treffer; suche auch beim Anbieter …
+            {{ t.results.searching }}
           } @else {
             {{ describeSearch(search, store.listEntries()?.length ?? 0) }}
           }
         </span>
       }
     } @else {
-      <h2 id="folder-title" #folderTitle tabindex="-1">{{ store.selectedFolder()?.name ?? "Mail" }}</h2>
+      <h2 id="folder-title" #folderTitle tabindex="-1">{{ store.selectedFolder()?.name ?? t.title }}</h2>
       @if (!store.inDrafts()) {
         <button
           type="button"
           class="quiet tool group-toggle"
-          title="Nach Konversation gruppieren"
+          [title]="list.groupByConversation"
           [attr.aria-pressed]="store.threaded()"
           (click)="store.setThreaded(!store.threaded())"
         >
-          <dl-icon name="conversation" [size]="18" label="Nach Konversation gruppieren" />
+          <dl-icon name="conversation" [size]="18" [label]="list.groupByConversation" />
         </button>
       }
       <button
@@ -116,7 +116,7 @@
         <dl-icon
           name="refresh"
           [size]="18"
-          [label]="store.syncing() ? 'Wird abgerufen …' : 'Abrufen'"
+          [label]="store.syncing() ? list.syncing : list.sync"
         />
       </button>
       @if (panes.sideHidden()) {
@@ -127,13 +127,12 @@
           [attr.aria-keyshortcuts]="hints.new.keys"
           (click)="compose.openNew()"
         >
-          <dl-icon name="compose" [size]="18" label="Neue Mail" />
+          <dl-icon name="compose" [size]="18" [label]="t.newMail" />
         </button>
       }
       @if (store.lastSync(); as sync) {
         <span class="visually-hidden" role="status">
-          {{ sync.messagesChanged }} Änderungen an Mails,
-          {{ sync.foldersChanged }} an Ordnern
+          {{ list.synced(sync.messagesChanged, sync.foldersChanged) }}
         </span>
       }
     }
@@ -146,7 +145,7 @@
   @if (frame.narrow() && compose.open().length > 0) {
     <button type="button" class="resume" (click)="view.showDetail()">
       <dl-icon name="draft" [size]="16" />
-      Weiter an der offenen Mail schreiben
+      {{ list.resume }}
     </button>
   }
 
@@ -173,18 +172,18 @@
         (endReached)="store.loadMore()"
       />
     } @else if (!store.searching() && store.entries.error()) {
-      <p class="muted pad">Mails konnten nicht gelesen werden.</p>
+      <p class="muted pad">{{ list.unreadable }}</p>
     }
   </div>
 </section>
 
-<app-pane-divider pane="list" label="Breite der Mailliste" />
+<app-pane-divider pane="list" [label]="t.folders.listWidth" />
 
-<section class="reader detail sheet" aria-label="Lesebereich">
+<section class="reader detail sheet" [attr.aria-label]="t.reading.pane">
   @if (view.detailShown()) {
     <button #back type="button" class="quiet back" (click)="view.showList()">
       <dl-icon name="chevron-left" [size]="18" />
-      {{ store.searching() ? "Suchtreffer" : (store.selectedFolder()?.name ?? "Mail") }}
+      {{ store.searching() ? t.results.title : (store.selectedFolder()?.name ?? t.title) }}
     </button>
   }
   @for (draft of compose.open(); track draft.id) {
@@ -201,12 +200,12 @@
     }
     <div class="multi">
       <p role="status">{{ selectionText() }}</p>
-      <button type="button" (click)="store.clearSelection()">Auswahl aufheben</button>
+      <button type="button" (click)="store.clearSelection()">{{ list.clearSelection }}</button>
     </div>
   } @else if (store.threadProblem(); as problem) {
     <div class="body-missing">
       <p role="alert">{{ problem }}</p>
-      <button type="button" (click)="store.thread.reload()">Erneut versuchen</button>
+      <button type="button" (click)="store.thread.reload()">{{ retry }}</button>
     </div>
   } @else if (store.threadMessages(); as messages) {
     @if (store.selectedEntry(); as entry) {

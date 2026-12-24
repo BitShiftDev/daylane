@@ -311,6 +311,17 @@ protected readonly t = texts.mail;   // in der Vorlage {{ t.title }}, {{ t.selec
   nie über `"de-DE"` im Code. Auf Englisch gilt die Region des Systems, wenn es
   selbst auf Englisch steht, sonst die britische Form mit 24 Stunden. Uhrzeiten
   können also „AM“ und „PM“ tragen.
+- **Zeitpunkte im Satz** („morgen um 08:00“, „on Monday at 08:00“) liefert
+  `planLabel` samt Präposition; Texte nehmen sie als Parameter `when`.
+- **Was aus dem Postfach kommt,** wird nicht übersetzt. Sätze, die einen Ordner
+  nennen, bekommen seinen Namen als Parameter. Für Gelöschtes liefert ihn
+  `trashName(folders)` aus `features/mail/folder-names.ts` samt
+  Anführungszeichen: bei mehreren Konten jeden Namen einmal, vor dem ersten
+  Abgleich den Namen, den Microsoft in der Sprache der Oberfläche benutzt.
+  Ordner eines Kontos kennt `MailStore.foldersOf(accountId)`.
+- **Antworten** beginnen mit `texts.compose.replyPrefix` bzw. `forwardPrefix`;
+  ein Kürzel der anderen Sprache bleibt stehen und wird nicht verdoppelt. Das
+  Zitat samt Kopfzeilen setzt der Anbieter, nicht Daylane.
 - **FullCalendar** bekommt `locale: calendarLocale()` aus `texts/texts.ts` statt
   einer fest importierten Sprachdatei. Sie kommt mit den Texten der Sprache.
 - **Auswahllisten und feste Listen** halten im Modul nur die Werte und holen die

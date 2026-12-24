@@ -1,5 +1,6 @@
 import { Service, computed, inject, linkedSignal, signal } from "@angular/core";
 
+import { texts } from "../../texts/texts";
 import type { OwnedId } from "../account/owned";
 import { SessionStore } from "../account/session-store";
 import { planLabel } from "../lane/plan-format";
@@ -58,11 +59,12 @@ export class SendUndo {
     // Eine vorher verworfene Mail ist damit endgültig verworfen, wie nach jeder Aktion.
     this.compose.finishDiscard();
     const subject = item.subject.trim();
-    const when = scheduled ? planLabel(at, new Date()) : "gleich";
     this.state.set({
       accountId,
       id: item.id,
-      text: `${subject ? `„${subject}“` : "Die Mail"} wird ${when} gesendet`,
+      text: scheduled
+        ? texts.compose.sendsAt(subject, planLabel(at, new Date()))
+        : texts.compose.sendsSoon(subject),
     });
     this.timer = setTimeout(() => this.dismiss(), scheduled ? Math.min(wait, SCHEDULED_NOTE_MS) : wait);
   }

@@ -2,6 +2,7 @@ import { Component, ElementRef, computed, effect, inject, input, signal, untrack
 
 import { Clock } from "../../shared/clock";
 import { CommandError, describeError } from "../../shared/command-error";
+import { texts } from "../../texts/texts";
 import { AdminConsentHelp } from "../account/admin-consent-help";
 import { SessionStore } from "../account/session-store";
 import { MailEditor } from "../mail/mail-editor";
@@ -9,11 +10,7 @@ import type { AutoReplyAudience } from "./auto-reply-api";
 import { describeReply, formProblem } from "./auto-reply-form";
 import { AutoReplyStore } from "./auto-reply-store";
 
-const AUDIENCES: { value: AutoReplyAudience; label: string }[] = [
-  { value: "all", label: "Alle" },
-  { value: "contacts", label: "Nur meine Kontakte" },
-  { value: "none", label: "Niemand" },
-];
+const AUDIENCES: readonly AutoReplyAudience[] = ["all", "contacts", "none"];
 
 /**
  * Abwesenheitsnotiz in den Einstellungen. Anders als dort üblich gilt eine
@@ -26,6 +23,9 @@ const AUDIENCES: { value: AutoReplyAudience; label: string }[] = [
   styleUrl: "./auto-reply-section.css",
 })
 export class AutoReplySection {
+  protected readonly t = texts.autoReply;
+  protected readonly common = texts.common;
+
   protected readonly store = inject(AutoReplyStore);
   protected readonly session = inject(SessionStore);
   private readonly clock = inject(Clock);
@@ -59,7 +59,7 @@ export class AutoReplySection {
   }
 
   protected setAudience(value: string): void {
-    const audience = AUDIENCES.find((o) => o.value === value)?.value;
+    const audience = AUDIENCES.find((o) => o === value);
     if (audience) {
       this.store.edit({ audience });
     }
@@ -87,9 +87,9 @@ export class AutoReplySection {
   protected describe(error: CommandError): string {
     switch (error.kind) {
       case "adminConsentRequired":
-        return "Die Abwesenheitsnotiz muss deine IT erst freigeben.";
+        return this.t.consent.adminRequired;
       case "denied":
-        return `Microsoft hat die Zustimmung nicht erteilt: ${error.message}`;
+        return this.t.consent.denied(error.message);
       default:
         return describeError(error);
     }

@@ -1,6 +1,7 @@
 import { Component, inject, output } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 import { AccountMark } from "../account/account-mark";
 import { AccountOverview } from "../account/account-overview";
 import { SessionStore } from "../account/session-store";
@@ -26,12 +27,12 @@ import { MailStore } from "./mail-store";
         <span class="name">{{ inbox.name }}</span>
         @if (inbox.unreadCount > 0) {
           <span class="unread">
-            {{ inbox.unreadCount }}<span class="visually-hidden"> ungelesen</span>
+            {{ inbox.unreadCount }}<span class="visually-hidden"> {{ t.unreadAfter }}</span>
           </span>
         }
       </button>
     }
-    <h3 id="joint-folders">Ordner je Konto</h3>
+    <h3 id="joint-folders">{{ t.perAccount }}</h3>
     <ul aria-labelledby="joint-folders">
       @for (account of session.jointAccounts(); track account.id) {
         @let unread = overview.unread(account.id);
@@ -39,13 +40,13 @@ import { MailStore } from "./mail-store";
           <button
             type="button"
             class="row"
-            [title]="'Nur ' + account.email + ' zeigen'"
+            [title]="t.showOnly(account.email)"
             (click)="accountPicked.emit(account.id)"
           >
             <app-account-mark [account]="account" />
             <span class="name">{{ account.email }}</span>
             @if (unread > 0) {
-              <span class="unread">{{ unread }}<span class="visually-hidden"> ungelesen</span></span>
+              <span class="unread">{{ unread }}<span class="visually-hidden"> {{ t.unreadAfter }}</span></span>
             }
           </button>
         </li>
@@ -55,6 +56,8 @@ import { MailStore } from "./mail-store";
   styleUrl: "./joint-folders.css",
 })
 export class JointFolders {
+  protected readonly t = texts.mail.folders;
+
   protected readonly mail = inject(MailStore);
   protected readonly session = inject(SessionStore);
   protected readonly overview = inject(AccountOverview);

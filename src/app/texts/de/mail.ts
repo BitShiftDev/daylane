@@ -1,0 +1,280 @@
+import { plural } from "../format";
+import type { TextsLike } from "../texts-like";
+
+/** Was mit Mails geschah: `one` nennt den Betreff einer Zeile, `many` zählt mehrere. */
+function outcome(verb: string) {
+  return {
+    one: (subject: string) => `„${subject}“ ${verb}`,
+    many: (n: number) => `${n} Mails ${verb}`,
+  };
+}
+
+/** Etwa „Der Ordner mit 12 Mails und 2 Unterordnern“. */
+function folderWith(mails: number, subfolders: number): string {
+  const counted = plural(mails, { one: "1 Mail", other: `${mails} Mails` });
+  const below = plural(subfolders, { one: "1 Unterordner", other: `${subfolders} Unterordnern` });
+  if (subfolders === 0) {
+    return mails === 0 ? "Der Ordner ohne Mails" : `Der Ordner mit ${counted}`;
+  }
+  return mails === 0
+    ? `Der Ordner ohne Mails und mit ${below}`
+    : `Der Ordner mit ${counted} und ${below}`;
+}
+
+/** Mailliste, Lesebereich, Ordner, Postausgang und Druck. Das Formular steht in `compose.ts`. */
+export const mail = {
+  title: "Mail",
+  /** Ordner der App selbst; die anderen heißen wie im Postfach. */
+  allInboxes: "Alle Posteingänge",
+  unknownSender: "Unbekannter Absender",
+  newMail: "Neue Mail",
+  noLongerThere: "Diese Mail gibt es nicht mehr.",
+
+  actions: {
+    reply: "Antworten",
+    replyAll: "Allen antworten",
+    forward: "Weiterleiten",
+    archive: "Archivieren",
+    delete: "Löschen",
+    deleteForever: "Endgültig löschen",
+    flag: "Kennzeichnen",
+    unflag: "Kennzeichnung entfernen",
+    markRead: "Als gelesen markieren",
+    markUnread: "Als ungelesen markieren",
+    /** Kurz, auf Knöpfen; so nennt sie auch `settings.mail.markReadHint`. */
+    read: "Gelesen",
+    unread: "Ungelesen",
+    move: "Verschieben …",
+    moveTo: "Verschieben nach",
+    rule: "Regel aus dieser Mail …",
+    print: "Drucken",
+    printDialog: "Drucken …",
+    savePdf: "Als PDF sichern",
+    /** Kurz auf dem Knopf; `pdfLabel` ist sein Name für Screenreader. */
+    pdf: "PDF",
+    pdfLabel: "PDF sichern",
+    more: "Mehr",
+    moreActions: "Weitere Aktionen",
+    /** Name der Leiste für Screenreader. */
+    forSelection: (n: number) =>
+      plural(n, {
+        one: "Aktionen zur gewählten Mail",
+        other: `Aktionen zu ${n} gewählten Einträgen`,
+      }),
+    forMail: "Aktionen zu dieser Mail",
+  },
+
+  /** Rückfrage vor dem endgültigen Löschen; `trash` ist der Name des Ordners samt Anführungszeichen (`folder-names.ts`). */
+  deleteForever: {
+    label: "Endgültig löschen bestätigen",
+    message: "Diese Mail endgültig löschen?",
+    conversation: (trash: string) =>
+      `Die Mails dieser Konversation in ${trash} endgültig löschen?`,
+    entries: (n: number) => `Die ${n} gewählten Einträge endgültig löschen?`,
+    /** Nur ein Teil der Auswahl liegt schon dort. */
+    mixed: (n: number, trash: string) =>
+      `Von den ${n} gewählten Einträgen werden die in ${trash} endgültig gelöscht, die übrigen dorthin verschoben.`,
+    irreversible: "Das lässt sich in Daylane nicht rückgängig machen.",
+  },
+
+  /** Neben „Rückgängig“ (`lane/mail-undo.ts`). */
+  outcomes: {
+    archived: outcome("archiviert"),
+    deleted: outcome("gelöscht"),
+    done: outcome("erledigt"),
+    markedRead: outcome("als gelesen markiert"),
+    markedUnread: outcome("als ungelesen markiert"),
+    flagged: outcome("gekennzeichnet"),
+    unflagged: outcome("nicht mehr gekennzeichnet"),
+    moved: outcome("verschoben"),
+    movedTo: (folder: string) => outcome(`nach „${folder}“ verschoben`),
+  },
+
+  list: {
+    search: "Mails durchsuchen",
+    clearSearch: "Suche beenden",
+    searchTitle: (query: string) => `Suche: „${query}“`,
+    groupByConversation: "Nach Konversation gruppieren",
+    sync: "Abrufen",
+    syncing: "Wird abgerufen …",
+    synced: (mails: number, folders: number) =>
+      `${mails} Änderungen an Mails, ${folders} an Ordnern`,
+    resume: "Weiter an der offenen Mail schreiben",
+    unreadable: "Mails konnten nicht gelesen werden.",
+    selected: (n: number) =>
+      plural(n, { one: "1 Eintrag ausgewählt", other: `${n} Einträge ausgewählt` }),
+    clearSelection: "Auswahl aufheben",
+    dragged: (n: number) => `${n} Einträge`,
+
+    today: "Heute",
+    yesterday: "Gestern",
+    older: "Älter",
+    /** Vor Abschnitt bzw. Betreff, nur für Screenreader. */
+    unreadBefore: "Ungelesen:",
+    /** Hinter der Zahl der Mails einer Konversation, nur für Screenreader, samt Leerzeichen. */
+    mailsAfter: " Mails",
+    draft: "Entwurf",
+    attachment: "Mit Anhang",
+    flagged: "Markiert",
+    categories: "Kategorien:",
+  },
+
+  /** Stand der Suche über den Treffern. */
+  results: {
+    title: "Suchtreffer",
+    searching: "Lokale Treffer; suche auch beim Anbieter …",
+    found: (n: number) => `${n} Treffer in allen Ordnern`,
+    partlyLocal: (n: number, account: string, reason: string) =>
+      `${n} Treffer; ${account} nur lokal durchsucht: ${reason}`,
+    onlyLocal: (reason: string) => `Nur lokal gesucht: ${reason}`,
+  },
+
+  /** Zeile eines Entwurfs, der noch nicht beim Anbieter liegt. */
+  drafts: {
+    to: (recipients: string) => `An: ${recipients}`,
+    noRecipients: "Noch ohne Empfänger",
+    notUploaded: (reason: string) => `Nicht beim Anbieter gespeichert: ${reason}`,
+  },
+
+  /** Leere Bereiche (`mail-empty.ts`). */
+  empty: {
+    selection: "Keine Mail ausgewählt",
+    selectionHint: "Wähle links eine Mail aus oder schreibe mit N eine neue.",
+    search: "Keine Treffer",
+    searchHint: "Versuche es mit anderen oder weniger Wörtern. Esc beendet die Suche.",
+    folder: "Keine Mails in diesem Ordner",
+    inbox: "Keine Mails im Posteingang",
+    inboxHint: "Neue Mails erscheinen hier von selbst.",
+    drafts: "Keine Entwürfe",
+    draftsHint: "Angefangene Mails werden hier gespeichert, auch die aus Outlook.",
+    sent: "Keine gesendeten Mails",
+    outbox: "Der Postausgang ist leer",
+    archive: "Das Archiv ist leer",
+    archiveHint: "Mit E legst du die gewählte Mail hier ab.",
+    junk: "Keine Junk-E-Mails",
+    deleted: "Keine gelöschten Mails",
+  },
+
+  reading: {
+    pane: "Lesebereich",
+    count: (n: number) => `${n} Mails in dieser Konversation`,
+    inAccount: (account: string) => `In ${account}`,
+    from: (sender: string, date: string) => `Mail von ${sender}, ${date}`,
+    to: "An",
+    cc: "Cc",
+    /** Tooltip an einem Namen, der zur Seite der Person führt. */
+    person: "Was war, was offen ist und was kommt",
+    offline: "Der Text dieser Mail ist offline noch nicht verfügbar.",
+    text: "Mailtext",
+    showLight: "Mailtext hell anzeigen",
+    imagesBlocked:
+      "Externe Bilder wurden blockiert, damit der Absender nicht erfährt, dass du die Mail geöffnet hast.",
+    loadImages: "Bilder laden",
+  },
+
+  attachments: {
+    title: "Anhänge",
+    cloudLink: "Link in die Cloud",
+    offline: "Anhänge sind offline nicht verfügbar.",
+    failed: (reason: string) => `Anhänge konnten nicht geladen werden: ${reason}`,
+    open: "Öffnen",
+    showInFolder: "Im Ordner zeigen",
+  },
+
+  print: {
+    creatingPdf: "PDF wird erstellt …",
+    preparing: "Druck wird vorbereitet …",
+    saved: (file: string) => `„${file}“ liegt im Download-Ordner.`,
+    /** Kopf auf dem Papier. */
+    from: "Von",
+    to: "An",
+    cc: "Cc",
+    date: "Datum",
+    attachments: "Anhänge",
+    attachmentsUnknown: "vorhanden, Namen nicht geladen",
+    /** Dateiname des PDFs bei einer Mail ohne Betreff. */
+    fileName: "Mail",
+  },
+
+  folders: {
+    title: "Ordner",
+    perAccount: "Ordner je Konto",
+    showOnly: (address: string) => `Nur ${address} zeigen`,
+    /** Hinter der Zahl, nur für Screenreader. */
+    unreadAfter: "ungelesen",
+    collapse: (folder: string) => `Zuklappen: ${folder}`,
+    expand: (folder: string) => `Aufklappen: ${folder}`,
+    width: "Breite der Ordnerspalte",
+    listWidth: "Breite der Mailliste",
+    /**
+     * Name des Ordners für Gelöschtes, solange er nicht abgeglichen ist, wie
+     * Microsoft ihn in dieser Sprache nennt. Sonst gilt der Name aus dem Postfach.
+     */
+    deletedItems: "Gelöschte Elemente",
+
+    actionsFor: (folder: string) => `Aktionen für ${folder}`,
+    newFolder: "Neuer Ordner …",
+    newSubfolder: "Unterordner anlegen …",
+    renameEntry: "Umbenennen …",
+    deleteEntry: "Löschen …",
+    restore: "Wiederherstellen",
+    deleteForeverEntry: "Endgültig löschen …",
+    deleted: (folder: string) => `Ordner „${folder}“ gelöscht`,
+
+    /** Fenster zu Ordnern (`folder-dialog.ts`). */
+    dialog: {
+      createTitle: "Neuer Ordner",
+      createInTitle: (parent: string) => `Neuer Ordner in „${parent}“`,
+      renameTitle: (folder: string) => `„${folder}“ umbenennen`,
+      deleteTitle: (folder: string) => `„${folder}“ löschen?`,
+      deleteForeverTitle: (folder: string) => `„${folder}“ endgültig löschen?`,
+      name: "Name",
+      create: "Anlegen",
+      rename: "Umbenennen",
+      checkingRules: "Regeln werden geprüft …",
+      /** `trash` wie bei `deleteForever`. */
+      movesToTrash: (mails: number, subfolders: number, trash: string) =>
+        `${folderWith(mails, subfolders)} kommt in ${trash}. Von dort lässt er sich zurückholen.`,
+      goesForever: (mails: number, subfolders: number) =>
+        `${folderWith(mails, subfolders)} verschwindet auch aus Outlook. Das lässt sich in Daylane nicht rückgängig machen.`,
+      /** Über der Liste der `n` Regeln, die in den Ordner verschieben. */
+      rulesPause: (n: number) =>
+        plural(n, {
+          one: "Diese Regel verschiebt Mails hierher und hält danach an, bis du einen anderen Ordner wählst oder diesen zurückholst. Die Mails bleiben so lange im Posteingang:",
+          other:
+            "Diese Regeln verschieben Mails hierher und halten danach an, bis du einen anderen Ordner wählst oder diesen zurückholst. Die Mails bleiben so lange im Posteingang:",
+        }),
+      rulesPauseForever: (n: number) =>
+        plural(n, {
+          one: "Diese Regel verschiebt Mails hierher und hält danach an, bis du einen anderen Ordner wählst. Die Mails bleiben so lange im Posteingang:",
+          other:
+            "Diese Regeln verschieben Mails hierher und halten danach an, bis du einen anderen Ordner wählst. Die Mails bleiben so lange im Posteingang:",
+        }),
+    },
+  },
+
+  outbox: {
+    title: (n: number) => `Postausgang (${n})`,
+    to: (recipients: string) => `An: ${recipients}`,
+    from: (address: string) => `Von: ${address}`,
+    rejected: (reason: string) => `Abgelehnt: ${reason}`,
+    /** `when` wie aus `planLabel`, etwa „morgen um 08:00“. */
+    scheduled: (when: string) => `Wird ${when} gesendet`,
+    sending: "Wird gesendet …",
+    waiting: "Wartet auf Verbindung",
+    sendNow: "Jetzt senden",
+    edit: "Bearbeiten",
+  },
+
+  notices: {
+    allow: "Zustimmen",
+    /** Eine Mail, deren Formular weg ist; `subject` kann leer sein. */
+    stranded: (subject: string) =>
+      `Deine Mail „${subject || "Ohne Betreff"}“ ließ sich nicht als Entwurf speichern.`,
+    reopen: "Wieder öffnen",
+    draftOffline: "Der Entwurf liegt nur beim Anbieter und lässt sich offline nicht öffnen.",
+    draftGone: "Diesen Entwurf gibt es nicht mehr.",
+  },
+};
+
+export type MailTexts = TextsLike<typeof mail>;

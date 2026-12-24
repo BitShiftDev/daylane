@@ -8,7 +8,7 @@
       (click)="replied.emit('reply')"
     >
       <dl-icon name="reply" [size]="18" />
-      Antworten
+      {{ t.reply }}
     </button>
   }
   @if (archive()) {
@@ -20,7 +20,7 @@
       (click)="archiveSelected()"
     >
       <dl-icon name="archive" [size]="18" />
-      Archivieren
+      {{ t.archive }}
     </button>
   }
   <button
@@ -32,19 +32,19 @@
     (click)="deleteSelected()"
   >
     <dl-icon name="trash" [size]="18" />
-    {{ inTrash() ? "Endgültig löschen" : "Löschen" }}
+    {{ inTrash() ? t.deleteForever : t.delete }}
   </button>
   <div class="more">
     <button type="button" class="quiet" ngMenuTrigger [menu]="menu">
       <dl-icon name="more" [size]="18" />
-      Mehr
+      {{ t.more }}
     </button>
     <div
       ngMenu
       #menu="ngMenu"
       class="menu"
       [class.open]="menu.visible()"
-      [attr.aria-label]="choosingFolder() ? 'Verschieben nach' : 'Weitere Aktionen'"
+      [attr.aria-label]="choosingFolder() ? t.moveTo : t.moreActions"
       (itemSelected)="choose($event)"
     >
       @if (choosingFolder()) {
@@ -68,9 +68,9 @@
   </div>
 </div>
 @if (confirming()) {
-  <div class="confirm" role="group" aria-label="Endgültig löschen bestätigen" dlStep>
-    <p>{{ confirmText() }} Das lässt sich in Daylane nicht rückgängig machen.</p>
-    <button type="button" class="danger" (click)="confirmDelete()">Endgültig löschen</button>
-    <button type="button" class="quiet" (click)="confirming.set(false)">Abbrechen</button>
+  <div class="confirm" role="group" [attr.aria-label]="question.label" dlStep>
+    <p>{{ confirmText() }} {{ question.irreversible }}</p>
+    <button type="button" class="danger" (click)="confirmDelete()">{{ t.deleteForever }}</button>
+    <button type="button" class="quiet" (click)="confirming.set(false)">{{ cancel }}</button>
   </div>
 }

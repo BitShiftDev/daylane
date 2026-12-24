@@ -2,6 +2,7 @@ import { Component, computed, inject, input, output } from "@angular/core";
 
 import { Clock } from "../../shared/clock";
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 import type { MessageSummary } from "../mail/mail-api";
 import { receivedFull, receivedLabel } from "../mail/received-label";
 import { describeBecause, describeEffects } from "./rule-text";
@@ -22,7 +23,7 @@ import type { RuleEntry } from "./rules-api";
         (click)="opened.emit(mail)"
       >
         <b>{{ mail.fromName || mail.fromAddress || "Unbekannt" }}</b>
-        <span>{{ mail.subject || "(kein Betreff)" }}</span>
+        <span>{{ mail.subject || noSubject }}</span>
       </button>
       @for (step of steps(); track step.ruleId) {
         <p>
@@ -144,5 +145,6 @@ export class RuleHistoryEntry {
   });
 
   protected readonly when = computed(() => receivedLabel(this.entry().at, this.clock.now()));
+  protected readonly noSubject = texts.common.noSubject;
   protected readonly full = receivedFull;
 }

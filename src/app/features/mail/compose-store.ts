@@ -1,6 +1,7 @@
 import { Service, computed, effect, inject, linkedSignal, signal, untracked } from "@angular/core";
 
 import { CommandError, toCommandError } from "../../shared/command-error";
+import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import type { UndoStep } from "../lane/mail-undo";
 import { SettingsStore } from "../settings/settings-store";
@@ -96,7 +97,7 @@ export class ComposeStore {
     }
     const subject = draft.subject.trim();
     return {
-      text: subject ? `„${subject}“ verworfen` : "Mail verworfen",
+      text: texts.compose.discarded(subject),
       key: "",
       run: async () => {
         this.restoreDiscarded();

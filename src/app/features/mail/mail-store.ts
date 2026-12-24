@@ -1,6 +1,7 @@
 import { Service, computed, inject, linkedSignal, resource, signal } from "@angular/core";
 
 import { CommandError, describeError, toCommandError } from "../../shared/command-error";
+import { texts } from "../../texts/texts";
 import { onAccountEvent, onAnyAccountEvent } from "../account/account-events";
 import { Owned, OwnedId, groupBy, loadOwned } from "../account/owned";
 import { AccountErrors, PerAccount } from "../account/per-account";
@@ -94,6 +95,7 @@ type DraftPlace = Pick<MessageSummary, "accountId" | "folderId">;
 
 /** Zeile für einen lokalen Entwurf; der Absender steht für die Empfänger. */
 function localDraftEntry(d: DraftItem, { accountId, folderId }: DraftPlace): MailListEntry {
+  const t = texts.mail.drafts;
   const to = d.to.map((r) => r.name || r.address).filter(Boolean).join(", ");
   return {
     key: `draft:${d.id}`,
@@ -103,13 +105,13 @@ function localDraftEntry(d: DraftItem, { accountId, folderId }: DraftPlace): Mai
       folderId,
       conversationId: null,
       subject: d.subject || null,
-      fromName: to ? `An: ${to}` : "Noch ohne Empfänger",
+      fromName: to ? t.to(to) : t.noRecipients,
       fromAddress: null,
       receivedAt: d.updatedAt,
       isRead: true,
       hasAttachments: d.hasAttachments,
       isFlagged: false,
-      preview: d.lastError ? `Nicht beim Anbieter gespeichert: ${d.lastError}` : d.preview,
+      preview: d.lastError ? t.notUploaded(d.lastError) : d.preview,
       categories: [],
       fromPerson: true,
     },
@@ -226,7 +228,7 @@ export class MailStore {
       {
         id: JOINT_INBOX,
         parentId: null,
-        name: "Alle Posteingänge",
+        name: texts.mail.allInboxes,
         role: "inbox",
         unreadCount: inboxes.reduce((sum, f) => sum + f.unreadCount, 0),
         totalCount: inboxes.reduce((sum, f) => sum + f.totalCount, 0),
@@ -507,7 +509,7 @@ export class MailStore {
     if (!error) {
       return null;
     }
-    return error.kind === "notFound" ? "Diese Mail gibt es nicht mehr." : describeError(error);
+    return error.kind === "notFound" ? texts.mail.noLongerThere : describeError(error);
   });
 
   private readonly revisionState = signal(0);
@@ -895,12 +897,13 @@ export function describeSearch(
   { serverError, failedIn }: { serverError: CommandError | null; failedIn: string | null },
   count: number,
 ): string {
+  const t = texts.mail.results;
   if (!serverError) {
-    return `${count} Treffer in allen Ordnern`;
+    return t.found(count);
   }
   return failedIn
-    ? `${count} Treffer; ${failedIn} nur lokal durchsucht: ${describeError(serverError)}`
-    : `Nur lokal gesucht: ${describeError(serverError)}`;
+    ? t.partlyLocal(count, failedIn, describeError(serverError))
+    : t.onlyLocal(describeError(serverError));
 }
 
 /** Führt Treffer mehrerer Konten zusammen, jedes schon nach Zeit sortiert und begrenzt. */

@@ -1,9 +1,11 @@
 import { Service, computed, inject, linkedSignal, signal } from "@angular/core";
 
+import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import type { UndoStep } from "../lane/mail-undo";
 import { RulesStore } from "../rules/rules-store";
 import { ComposeStore } from "./compose-store";
+import { trashName } from "./folder-names";
 import { foldersBelow } from "./folder-tree";
 import { FolderOrigin, FolderSummary, MailApi } from "./mail-api";
 import { MailActionsStore } from "./mail-actions-store";
@@ -80,6 +82,9 @@ export class FolderChanges {
     };
   });
 
+  /** Wohin ein gelöschter Ordner kommt, für einen Satz. */
+  readonly trash = computed(() => trashName(this.mail.folderList()));
+
   /** Öffnet das Fenster für `task`. */
   start(task: FolderTask): void {
     this.taskState.set(task);
@@ -143,7 +148,7 @@ export class FolderChanges {
     this.compose.finishDiscard();
     this.sending.yieldShortcut();
     this.undoState.set({
-      text: `Ordner „${origin.name}“ gelöscht`,
+      text: texts.mail.folders.deleted(origin.name),
       key: folderId,
       run: () => this.moveBack(accountId, folderId, origin),
     });

@@ -9,6 +9,7 @@ import {
   untracked,
 } from "@angular/core";
 
+import { texts } from "../../texts/texts";
 import { groupBy } from "../account/owned";
 import { AccountErrors } from "../account/per-account";
 import { SessionStore } from "../account/session-store";
@@ -271,7 +272,8 @@ export class ArrivedStore {
         homeless.push(own);
       }
     }
-    await this.run(steps, text ?? describe(steps.flatMap((s) => s.entries), "erledigt"));
+    const filed = steps.flatMap((s) => s.entries);
+    await this.run(steps, text ?? describe(filed, texts.mail.outcomes.done));
     if (homeless.length > 0) {
       const [first, ...later] = homeless;
       this.pendingState.set({ accountId: first[0].latest.accountId, entries: first, later, text });
@@ -305,7 +307,7 @@ export class ArrivedStore {
       this.patchState(accountId, { doneFolderId: folderId });
       await this.run(
         [{ entries, action: { action: "move", folderId } }],
-        text ?? describe(entries, "erledigt"),
+        text ?? describe(entries, texts.mail.outcomes.done),
       );
       if (later.length > 0) {
         await this.done(later.flat(), text);

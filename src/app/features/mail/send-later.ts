@@ -10,6 +10,7 @@ import {
 } from "@angular/core";
 
 import { Clock } from "../../shared/clock";
+import { texts } from "../../texts/texts";
 import { clockLabel, dayKey, minuteOfDay } from "../lane/lane-layout";
 import { sendTimes } from "./send-times";
 
@@ -20,7 +21,7 @@ import { sendTimes } from "./send-times";
 @Component({
   selector: "app-send-later",
   template: `
-    <p id="send-later-title">Wann soll die Mail hinausgehen?</p>
+    <p id="send-later-title">{{ t.title }}</p>
     <div class="times">
       @for (time of times(); track time.label) {
         <button type="button" [disabled]="busy()" (click)="picked.emit(time.at)">{{ time.label }}</button>
@@ -30,7 +31,7 @@ import { sendTimes } from "./send-times";
       <input
         #date
         type="date"
-        aria-label="Tag"
+        [attr.aria-label]="common.dateField"
         [value]="other().date"
         [min]="today()"
         (keydown.enter)="choose($event, date.value, time.value)"
@@ -38,26 +39,27 @@ import { sendTimes } from "./send-times";
       <input
         #time
         type="time"
-        aria-label="Uhrzeit"
+        [attr.aria-label]="common.timeField"
         [value]="other().time"
         (keydown.enter)="choose($event, date.value, time.value)"
       />
       <button type="button" [disabled]="busy()" (click)="choose($event, date.value, time.value)">
-        Zu dieser Zeit senden
+        {{ t.choose }}
       </button>
-      <button type="button" class="quiet" (click)="cancelled.emit()">Abbrechen</button>
+      <button type="button" class="quiet" (click)="cancelled.emit()">{{ common.cancel }}</button>
     </div>
     @if (problem(); as problem) {
       <p class="problem" role="alert">{{ problem }}</p>
     }
-    <p class="hint">
-      Dafür muss Daylane dann laufen. Sonst geht die Mail beim nächsten Start hinaus.
-    </p>
+    <p class="hint">{{ t.hint }}</p>
   `,
   styleUrl: "./send-later.css",
   host: { role: "group", "aria-labelledby": "send-later-title" },
 })
 export class SendLater {
+  protected readonly t = texts.compose.later;
+  protected readonly common = texts.common;
+
   private readonly clock = inject(Clock);
 
   /** Die Mail wird gerade abgelegt. */
@@ -84,9 +86,9 @@ export class SendLater {
     event.preventDefault();
     const at = new Date(`${date}T${time}`);
     if (Number.isNaN(at.getTime())) {
-      this.problem.set("Bitte Tag und Uhrzeit angeben.");
+      this.problem.set(this.t.missing);
     } else if (at <= new Date()) {
-      this.problem.set("Dieser Zeitpunkt ist schon vorbei.");
+      this.problem.set(this.t.past);
     } else {
       this.problem.set(null);
       this.picked.emit(at);

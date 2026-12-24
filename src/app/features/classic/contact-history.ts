@@ -3,6 +3,7 @@ import { Component, computed, inject, input, linkedSignal, resource } from "@ang
 import { Clock } from "../../shared/clock";
 import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 import { AccountTag } from "../account/account-tag";
 import { SessionStore } from "../account/session-store";
 import { describeWhen, eventTitle } from "../calendar/calendar-format";
@@ -255,7 +256,7 @@ export class ContactHistory {
         key,
         message,
         count,
-        title: conversationSubject(message.subject) || "(kein Betreff)",
+        title: conversationSubject(message.subject) || texts.common.noSubject,
         detail: (this.session.isOwn(message) ? "Du: " : "") + (message.preview ?? ""),
         when: receivedLabel(at, now),
         whenFull: receivedFull(at),

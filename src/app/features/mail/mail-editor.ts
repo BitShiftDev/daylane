@@ -18,6 +18,7 @@ import { StarterKit } from "@tiptap/starter-kit";
 
 import { Icon } from "../../shared/icons/icon";
 import { IconName } from "../../shared/icons/icons";
+import { texts } from "../../texts/texts";
 import {
   INLINE_IMAGE_TYPES,
   InlineImageNode,
@@ -32,19 +33,14 @@ import type { InlineImages } from "./mail-html";
 /** Formatierungen der Werkzeugleiste. */
 type Format = "bold" | "italic" | "underline" | "bulletList" | "orderedList" | "blockquote";
 
-interface ToolbarButton {
-  format: Format;
-  icon: IconName;
-  label: string;
-}
-
-const TOOLBAR: readonly ToolbarButton[] = [
-  { format: "bold", icon: "bold", label: "Fett (Strg+B)" },
-  { format: "italic", icon: "italic", label: "Kursiv (Strg+I)" },
-  { format: "underline", icon: "underline", label: "Unterstrichen (Strg+U)" },
-  { format: "bulletList", icon: "list-bullet", label: "Aufzählung" },
-  { format: "orderedList", icon: "list-numbered", label: "Nummerierung" },
-  { format: "blockquote", icon: "quote", label: "Zitat" },
+/** Knöpfe der Werkzeugleiste; `format` ist zugleich der Schlüssel ihres Texts. */
+const TOOLBAR: readonly { format: Format; icon: IconName }[] = [
+  { format: "bold", icon: "bold" },
+  { format: "italic", icon: "italic" },
+  { format: "underline", icon: "underline" },
+  { format: "bulletList", icon: "list-bullet" },
+  { format: "orderedList", icon: "list-numbered" },
+  { format: "blockquote", icon: "quote" },
 ];
 
 /** Links im eigenen Text; andere Schemata entfernt der Editor. */
@@ -61,16 +57,16 @@ const LINK_SCHEMES = ["http:", "https:", "mailto:"];
   selector: "app-mail-editor",
   imports: [Icon],
   template: `
-    <div class="toolbar" role="toolbar" [attr.aria-label]="'Formatierung: ' + label()">
+    <div class="toolbar" role="toolbar" [attr.aria-label]="t.toolbar(label())">
       @for (button of toolbar; track button.format) {
         <button
           type="button"
           class="quiet"
-          [title]="button.label"
+          [title]="t[button.format]"
           [attr.aria-pressed]="active()[button.format]"
           (click)="toggle(button.format)"
         >
-          <dl-icon [name]="button.icon" [size]="16" [label]="button.label" />
+          <dl-icon [name]="button.icon" [size]="16" [label]="t[button.format]" />
         </button>
       }
       @if (images()) {
@@ -82,16 +78,16 @@ const LINK_SCHEMES = ["http:", "https:", "mailto:"];
           [accept]="imageTypes"
           (change)="imagesChosen(imageInput)"
         />
-        <button type="button" class="quiet" title="Bild einfügen" (click)="imageInput.click()">
-          <dl-icon name="image" [size]="16" label="Bild einfügen" />
+        <button type="button" class="quiet" [title]="t.image" (click)="imageInput.click()">
+          <dl-icon name="image" [size]="16" [label]="t.image" />
         </button>
       }
       <span class="divider" aria-hidden="true"></span>
-      <button type="button" class="quiet" title="Rückgängig (Strg+Z)" (click)="undo()">
-        <dl-icon name="undo" [size]="16" label="Rückgängig" />
+      <button type="button" class="quiet" [title]="t.undoHint" (click)="undo()">
+        <dl-icon name="undo" [size]="16" [label]="t.undo" />
       </button>
-      <button type="button" class="quiet" title="Wiederholen (Strg+Umschalt+Z)" (click)="redo()">
-        <dl-icon name="redo" [size]="16" label="Wiederholen" />
+      <button type="button" class="quiet" [title]="t.redoHint" (click)="redo()">
+        <dl-icon name="redo" [size]="16" [label]="t.redo" />
       </button>
     </div>
     <div #surface class="surface"></div>
@@ -99,10 +95,12 @@ const LINK_SCHEMES = ["http:", "https:", "mailto:"];
   styleUrl: "./mail-editor.css",
 })
 export class MailEditor implements FormValueControl<string> {
+  protected readonly t = texts.compose.editor;
+
   /** HTML des Texts; `""`, solange er leer ist. */
   readonly value = model("");
   /** Name des Eingabefelds für Screenreader. */
-  readonly label = input("Text der Mail");
+  readonly label = input(texts.compose.body);
   /** Bilder zu den Verweisen im Text; `null`, wenn der Text keine Bilder haben kann. */
   readonly images = input<InlineImages | null>(null);
   /** Bilder zum Einfügen: gewählt, eingefügt oder auf den Text gezogen. */
