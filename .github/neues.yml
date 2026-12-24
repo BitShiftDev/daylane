@@ -1,0 +1,14 @@
+# Ein Satz je Release für die Website, das neueste zuerst. bitshiftdev.de liest die Datei am Tag des
+# Releases, der Eintrag gehört also vor den Tag. Texte in Anführungszeichen, auf Deutsch und Englisch.
+
+- version: "0.3.1"
+  de: "Eigene Farben, getrennt für hell und dunkel, mit Warnung vor schlecht lesbarer Schrift."
+  en: "Your own colors, separate for light and dark, with a warning about text that is hard to read."
+
+- version: "0.3.0"
+  de: "Mehrere Konten und geteilte Postfächer in einem Posteingang, Abwesenheitsnotiz und „Rückgängig“ nach dem Senden."
+  en: "Several accounts and shared mailboxes in one inbox, out-of-office replies and “Undo” after sending."
+
+- version: "0.2.0"
+  de: "Die Zeitspur wird zur Startansicht, dazu kommen Mail-Regeln."
+  en: "The time lane becomes the start view, and mail rules are added."

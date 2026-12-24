@@ -406,23 +406,31 @@ Ersatz („unmaintained“) stehen dort mit Begründung als Ausnahme.
 
 ### Release
 
-Vor dem Tag die Version in `package.json`, `src-tauri/Cargo.toml` und
-`src-tauri/tauri.conf.json` erhöhen, `CHANGELOG.md` abschließen und in
-`src-tauri/linux/io.github.BitShiftDev.daylane.metainfo.xml` oben unter
-`<releases>` einen Eintrag mit Version, Datum und kurzer Beschreibung
-(englisch und deutsch) ergänzen; die CI bricht sonst ab. Die Bilder dort
-zeigen auf den Tag der neuen Version, also auch deren Adressen und Bildtexte
-anpassen. Die Version steht außerdem in `package-lock.json`,
-`src-tauri/Cargo.lock`, `README.md`, `betrieb.md` und im „Stand“ von
-`datenschutz.md` und `sicherheitskonzept.md`.
+1. In `CHANGELOG.md` stehen die Änderungen unter „Unveröffentlicht“, in
+   `.github/neues.yml` oben ein Satz zur neuen Version auf Deutsch und Englisch.
+2. Die Version setzen:
 
-```bash
-git tag v0.3.1 && git push origin v0.3.1
-```
+   ```bash
+   npm run version:set -- 0.4.0
+   ```
+
+   Der Befehl ändert `package.json`, `Cargo.toml`, `tauri.conf.json` und beide
+   Lockfiles, schließt den Abschnitt im CHANGELOG ab, legt den Release-Eintrag in
+   der AppStream-Metainfo an und richtet deren Bilder auf den neuen Tag. Dazu
+   aktualisiert er den „Stand“ von `datenschutz.md` und `sicherheitskonzept.md`,
+   beide also vorher durchsehen.
+3. Wer mag, ergänzt in der Metainfo eine Liste der Neuerungen. Haben sich die
+   Bilder in `docs/screenshots` geändert, dort die Bildtexte prüfen.
+4. Nach dem Merge den Commit taggen:
+
+   ```bash
+   git tag v0.4.0 && git push origin v0.4.0
+   ```
 
 `release.yml` prüft, dass der Tag zur Version in `package.json`,
-`src-tauri/Cargo.toml` und `src-tauri/tauri.conf.json` passt, lässt die CI
-laufen und legt einen Release-Entwurf an mit:
+`src-tauri/Cargo.toml` und `src-tauri/tauri.conf.json` passt und in
+`.github/neues.yml` steht, lässt die CI laufen und legt einen Release-Entwurf an
+mit:
 
 - `.deb`, `.rpm` und AppImage (x86-64), jeweils mit Desktop-Datei aus
   `src-tauri/linux/daylane.desktop.hbs` und AppStream-Metainfo; der Workflow
@@ -432,9 +440,12 @@ laufen und legt einen Release-Entwurf an mit:
 - einem Herkunftsnachweis (GitHub Artifact Attestation, SLSA Build Provenance)
   für jedes Paket, prüfbar mit `gh attestation verify <Datei> --repo BitShiftDev/daylane`
 
-Der Entwurf wird erst nach Durchsicht von Hand veröffentlicht. Tags mit
-Bindestrich (`v0.3.1-beta.1`) werden Vorabversionen. Die Client-ID kommt aus
-der Repository-Variable `DAYLANE_CLIENT_ID`; sie ist kein Geheimnis (siehe
+Der Entwurf wird erst nach Durchsicht von Hand veröffentlicht. Danach öffnet das
+Repository der Website von selbst einen Pull Request mit Version, Neuigkeit und
+neu gebauter Demo, spätestens am nächsten Morgen.
+
+Tags mit Bindestrich (`v0.4.0-beta.1`) werden Vorabversionen. Die Client-ID kommt
+aus der Repository-Variable `DAYLANE_CLIENT_ID`; sie ist kein Geheimnis (siehe
 [sicherheitskonzept.md](sicherheitskonzept.md)).
 
 ### Abhängigkeiten

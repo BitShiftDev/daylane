@@ -29,13 +29,13 @@ Installation Prüfsumme und Herkunft prüfen:
 
 ```bash
 sha256sum -c SHA256SUMS.txt --ignore-missing
-gh attestation verify Daylane_0.3.1_amd64.deb --repo BitShiftDev/daylane
+gh attestation verify Daylane_*_amd64.deb --repo BitShiftDev/daylane
 ```
 
 ```bash
-sudo apt install ./Daylane_0.3.1_amd64.deb      # Debian, Ubuntu
-sudo dnf install ./Daylane-0.3.1-1.x86_64.rpm   # Fedora, RHEL
-chmod +x Daylane_0.3.1_amd64.AppImage && ./Daylane_0.3.1_amd64.AppImage
+sudo apt install ./Daylane_*_amd64.deb      # Debian, Ubuntu
+sudo dnf install ./Daylane-*.x86_64.rpm   # Fedora, RHEL
+chmod +x Daylane_*_amd64.AppImage && ./Daylane_*_amd64.AppImage
 ```
 
 Die Pakete brauchen keine Root-Rechte zur Laufzeit, öffnen keine Ports nach

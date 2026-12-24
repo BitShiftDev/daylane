@@ -37,6 +37,11 @@ jobs:
               exit 1
             fi
           done
+          # Den Satz zur Version liest die Website am Tag, nachtragen lässt er sich dort nicht mehr.
+          if ! grep -qxF -- "- version: \"$want\"" .github/neues.yml; then
+            echo "::error::In .github/neues.yml fehlt ein Eintrag für $want"
+            exit 1
+          fi
 
   ci:
     name: CI
