@@ -390,7 +390,10 @@ npm run check:texts -- --update
 
 Alle Workflows liegen in `.github/workflows/`, laufen auf Ubuntu 24.04 mit
 nur lesendem `GITHUB_TOKEN` (Schreibrechte bekommen einzelne Jobs ausdrücklich)
-und nutzen Actions, die auf einen Commit-SHA gepinnt sind.
+und nutzen Actions, die auf einen Commit-SHA gepinnt sind. CodeQL, `npm audit`,
+gitleaks und Dependency Review kommen als wiederverwendbare Workflows aus
+[BitShiftDev/.github](https://github.com/BitShiftDev/.github), ihre Versionen
+stehen nur dort.
 
 | Workflow | Auslöser | Prüft |
 | --- | --- | --- |
