@@ -5,8 +5,9 @@ use serde::Serialize;
 use tauri::State;
 
 use super::{AppState, CommandError, CommandResult, ErrorKind};
-use crate::db;
+use crate::language::{self, LanguageInfo};
 use crate::settings::{self, Loaded, Settings};
+use crate::{db, texts};
 
 /// Einstellungen im Speicher, samt dem, was beim Start beim Lesen auffiel.
 pub(super) struct SettingsSlot {
@@ -18,11 +19,22 @@ pub(super) struct SettingsSlot {
 
 impl From<Loaded> for SettingsSlot {
     fn from(loaded: Loaded) -> Self {
+        let mut settings = loaded.settings;
+        if loaded.fresh {
+            settings.general.language = language::for_new_installation();
+        }
         Self {
-            settings: loaded.settings,
+            settings,
             fresh: loaded.fresh,
             problem: loaded.problem,
         }
+    }
+}
+
+impl SettingsSlot {
+    /// Neue Texte des Kerns entstehen ab jetzt in der eingestellten Sprache.
+    pub(super) fn apply_language(&self) {
+        texts::set_language(language::effective(self.settings.general.language));
     }
 }
 
@@ -69,6 +81,12 @@ pub fn settings(state: State<'_, AppState>) -> SettingsState {
     }
 }
 
+/// Sprache für die Oberfläche; sie fragt danach, bevor sie sonst etwas lädt.
+#[tauri::command]
+pub fn language() -> LanguageInfo {
+    LanguageInfo::new(texts::language())
+}
+
 /// Speichert alle Einstellungen auf einmal und liefert sie so zurück, wie sie
 /// gelten: Werte außerhalb ihres Bereichs werden zurechtgerückt. Wer die
 /// Vorschläge für Regeln abschaltet, löscht damit, worauf sie beruhen.
@@ -96,6 +114,7 @@ fn store(state: &AppState, settings: Settings) -> CommandResult<Settings> {
     slot.settings = settings.clone();
     slot.fresh = false;
     slot.problem = None;
+    slot.apply_language();
     drop(slot);
     if interval_changed {
         state.settings_changed.send_replace(());

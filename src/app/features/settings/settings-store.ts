@@ -77,6 +77,11 @@ export class SettingsStore {
     void this.save(next);
   }
 
+  /** Fertig, sobald alles bisher Geänderte gespeichert ist; ob es klappte, sagt `error`. */
+  saved(): Promise<void> {
+    return this.saving;
+  }
+
   dismissError(): void {
     this.errorState.set(null);
   }

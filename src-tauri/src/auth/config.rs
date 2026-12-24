@@ -28,6 +28,8 @@ use std::path::Path;
 use serde::Deserialize;
 use url::Url;
 
+use crate::texts;
+
 pub const CONFIG_FILE: &str = "config.json";
 const DEFAULT_TENANT: &str = "common";
 const LOGIN_HOST: &str = "https://login.microsoftonline.com";
@@ -100,15 +102,15 @@ pub struct Registration {
 
 #[derive(Debug, Clone, thiserror::Error, PartialEq, Eq)]
 pub enum ConfigError {
-    #[error("Keine Client-ID eingerichtet")]
+    #[error("{}", texts::auth::client_id_missing())]
     Missing,
-    #[error("Konfigurationsdatei nicht lesbar: {0}")]
+    #[error("{}", texts::auth::config_unreadable(.0))]
     Unreadable(String),
-    #[error("Client-ID ist keine GUID: {0}")]
+    #[error("{}", texts::auth::client_id_invalid(.0))]
     InvalidClientId(String),
-    #[error("Tenant ungültig: {0}")]
+    #[error("{}", texts::auth::tenant_invalid(.0))]
     InvalidTenant(String),
-    #[error("Die Client-ID ist für alle Konten vorgegeben")]
+    #[error("{}", texts::auth::client_id_fixed())]
     FixedClientId,
 }
 

@@ -30,6 +30,7 @@ pub use store::{KeyringStore, SecretStore};
 
 use crate::graph;
 use crate::model::Account;
+use crate::texts;
 use loopback::Loopback;
 use pkce::{Pkce, random_token};
 
@@ -40,30 +41,30 @@ pub const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 pub enum AuthError {
     #[error(transparent)]
     Config(#[from] ConfigError),
-    #[error("Anmeldung abgelehnt: {description} ({error})")]
+    #[error("{}", texts::auth::denied(.description, .error))]
     Denied { error: String, description: String },
-    #[error("Keine Rückmeldung aus dem Browser innerhalb von {0} Minuten")]
+    #[error("{}", texts::auth::timed_out(*.0))]
     TimedOut(u64),
-    #[error("Anmeldung abgelaufen, bitte neu anmelden")]
+    #[error("{}", texts::auth::reauth_required())]
     ReauthRequired,
     /// Die Anmeldung gilt, aber einer Berechtigung hat noch niemand zugestimmt.
-    #[error("Dafür fehlt noch deine Zustimmung bei Microsoft")]
+    #[error("{}", texts::auth::consent_required())]
     ConsentRequired,
     /// Zustimmen dürfen in dieser Organisation nur Admins. Enthält, was
     /// Microsoft dazu sagt.
-    #[error("Deine Organisation muss Daylane erst freigeben: {0}")]
+    #[error("{}", texts::auth::admin_consent_required(.0))]
     AdminConsentRequired(String),
-    #[error("Im Browser war {found} angemeldet, erwartet war {expected}")]
+    #[error("{}", texts::auth::other_account(.expected, .found))]
     OtherAccount { expected: String, found: String },
-    #[error("Netzwerkfehler: {0}")]
+    #[error("{}", texts::auth::network(.0))]
     Network(String),
-    #[error("Unerwartete Antwort: {0}")]
+    #[error("{}", texts::auth::invalid_response(.0))]
     InvalidResponse(String),
-    #[error("Schlüsselbund nicht verfügbar: {0}")]
+    #[error("{}", texts::auth::keyring_unavailable(.0))]
     Keyring(String),
-    #[error("Lokaler Port für die Rückleitung: {0}")]
+    #[error("{}", texts::auth::local_port(.0))]
     Io(String),
-    #[error("Browser konnte nicht geöffnet werden: {0}")]
+    #[error("{}", texts::auth::browser_failed(.0))]
     Browser(String),
 }
 
@@ -345,14 +346,16 @@ async fn authorize(
     let tokens = token::exchange_code(http, config, &code, &pkce.verifier, &redirect_uri, scopes)
         .await
         .map_err(explain_denial)?;
-    let refresh_token = tokens.refresh_token.ok_or_else(|| {
-        AuthError::InvalidResponse("kein Refresh-Token erhalten (fehlt offline_access?)".into())
-    })?;
+    let refresh_token = tokens
+        .refresh_token
+        .ok_or_else(|| AuthError::InvalidResponse(texts::auth::no_refresh_token().into()))?;
     let account = graph::http::me(http, &config.graph_base, &tokens.access_token)
         .await
         .map_err(|e| match e {
             graph::ProviderError::Auth(auth) => auth,
-            other => AuthError::InvalidResponse(format!("Profil nicht abrufbar: {other}")),
+            other => {
+                AuthError::InvalidResponse(texts::auth::profile_unavailable(&other.to_string()))
+            }
         })?;
     if let Some(expected) = expected
         && expected.id != account.id

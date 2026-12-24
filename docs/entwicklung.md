@@ -127,6 +127,11 @@ Weitere Zustände über den Parameter `demo`:
 | `http://localhost:1420/?demo=voller-tag` | Überladener heutiger Tag: viele gleichzeitige, sehr kurze, frühe, späte und über Mitternacht laufende Termine |
 | `http://localhost:1420/?demo=offline` | Abruf ohne Verbindung; gesendete Mails warten im Postausgang |
 
+Mit `?lang=en` startet die Demo auf Englisch, mit `?lang=en-US` samt den
+Formaten dieser Region; beides geht zusammen mit `demo`, etwa
+`http://localhost:1420/?demo=abgemeldet&lang=en`. Was noch nicht übersetzt ist,
+bleibt deutsch.
+
 Der Demo-Modus steckt nur in diesem Build (`demo` in `angular.json` ersetzt
 `src/app/demo/demo-mode.ts` durch `demo-mode.enabled.ts`); `npm run tauri dev`
 und Release-Builds enthalten ihn nicht. Die Beispieldaten liegen in
@@ -177,7 +182,8 @@ ein; fehlt irgendwo ein Eintrag oder ist einer übrig, nennt ihn
 Dass sich zwei Konten nicht in die Quere kommen, prüfen
 `commands/accounts_tests.rs` im Kern und `accounts.spec.ts` in der Oberfläche.
 `mail-html.spec.ts` enthält die Sammlung bösartiger und kaputter Mails.
-`npm run typecheck` prüft die Typen der Testdateien.
+`npm run typecheck` prüft die Typen der Testdateien, `npm run test:scripts` die
+Prüfskripte unter `scripts/`.
 
 ### Gebautes Paket prüfen
 
@@ -192,6 +198,9 @@ Bildschirm und steuert es über WebDriver:
 - Beide Kalender zeigen einen Testtermin, der klassische dazu sieben Tage.
 - Ein Auswahlfeld klappt mit der Liste von Daylane auf, in den Farben der App.
 - Der Kern sichert ein Dokument als PDF.
+- Mit `DAYLANE_LANGUAGE=en` ist die Anmeldeseite englisch, auch nach einem Neuladen.
+- Ein Sprachwechsel wirkt durch Speichern und Neuladen der Oberfläche; der Kern
+  läuft dabei weiter.
 
 ```bash
 sudo apt install webkit2gtk-driver xvfb gnome-keyring
@@ -243,6 +252,110 @@ nutzen dieselben Werte; sie unterscheiden sich in Aufbau, Schrift und Formen.
 `npm run check:colors` bricht ab, wenn anderswo eine feste Farbe steht oder eine
 Variable fehlt. Ausnahmen stehen mit Begründung in `scripts/check-colors.mjs`.
 
+## Texte und Sprachen
+
+Daylane spricht Deutsch und bekommt Englisch dazu, Bereich für Bereich. Texte
+stehen nicht im Code, sondern je Sprache in Textdateien, ohne eine Bibliothek
+dafür. Welches englische Wort gilt, steht in der [Wortliste](wortliste.md).
+
+Bis die Sprachwahl freigeschaltet ist, bleibt Daylane deutsch. Zum Testen
+schaltet eine Umgebungsvariable um:
+
+| `DAYLANE_LANGUAGE` | Wirkung |
+| --- | --- |
+| nicht gesetzt oder `de` | Deutsch |
+| `en` | Englisch |
+| `settings` | Wie es später gilt: `general.language` aus `settings.json` (`system`, `de`, `en`); eine vorhandene Datei ohne Angabe bleibt deutsch, eine neue Installation folgt dem System, sonst Englisch |
+
+```bash
+DAYLANE_LANGUAGE=en npm run tauri dev
+```
+
+### Oberfläche
+
+`src/app/texts/de/` ist die Vorlage, `en/` muss dieselbe Form haben; fehlt dort
+ein Text oder ist einer übrig, scheitern Build und Typprüfung. Je Bereich gibt es eine Datei:
+
+```ts
+// de/mail.ts
+export const mail = {
+  title: "Mail",
+  selected: (n: number) => plural(n, { one: "1 Mail ausgewählt", other: `${n} Mails ausgewählt` }),
+};
+export type MailTexts = TextsLike<typeof mail>;
+
+// en/mail.ts
+export const mail: MailTexts = {
+  title: "Mail",
+  selected: (n) => plural(n, { one: "1 message selected", other: `${n} messages selected` }),
+};
+```
+
+Ein neuer Bereich kommt in `de/index.ts` und `en/index.ts` dazu. Was mehrere
+Bereiche gleich sagen, steht in `common.ts`. Benutzt werden die Texte überall gleich:
+
+```ts
+protected readonly t = texts.mail;   // in der Vorlage {{ t.title }}, {{ t.selected(count()) }}
+```
+
+- **Ganze Sätze:** Jeder Satz ist ein Text, Zahlen und Namen sind Parameter.
+  Nie Satzteile im Code zusammensetzen, die Wortstellung ist je Sprache anders.
+- **Elemente mitten im Satz**, etwa `<code>`: den Satz als `{ before, after }`
+  darum herum ablegen, samt Leerzeichen (`ownRegistration.fixedTenant` in
+  `sign-in.ts`), und in der Vorlage ohne Leerraum aneinanderreihen.
+- **Konstanten eines Moduls** dürfen Texte lesen: `main.ts` fragt den Kern nach
+  der Sprache, lädt nur deren Texte und erst danach die App. `main.ts` und
+  `demo-mode.enabled.ts` importieren deshalb nichts aus der App fest.
+- **Zahlen, Daten, Sortierung, Mehrzahl** gehen über `texts/format.ts`
+  (`dateFormat`, `formatNumber`, `collator`, `formatList`, `plural`, `countOf`),
+  nie über `"de-DE"` im Code. Auf Englisch gilt die Region des Systems, wenn es
+  selbst auf Englisch steht, sonst die britische Form mit 24 Stunden. Uhrzeiten
+  können also „AM“ und „PM“ tragen.
+- **FullCalendar** bekommt `locale: calendarLocale()` aus `texts/texts.ts` statt
+  einer fest importierten Sprachdatei. Sie kommt mit den Texten der Sprache.
+- **Tests** laufen auf Deutsch. `inEnglish()` aus `src/app/testing/language.ts`
+  stellt ein `describe` auf Englisch um. Alle Tests teilen sich die geladenen
+  Module; was ein Modul in einer Konstanten festhält, bleibt dort deutsch.
+- **Sprache wechseln:** `LanguageSwitch` speichert die Wahl und lädt die
+  Oberfläche neu, der Kern läuft weiter. Noch ruft es niemand auf.
+
+### Kern
+
+`src-tauri/src/texts/` hat je Bereich ein Modul und je Text eine Funktion mit
+allen Sprachen. Kommt eine Sprache dazu, nennt der Compiler jede Lücke.
+
+```rust
+pub fn timed_out(minutes: u64) -> String {
+    match language() {
+        De => format!("Keine Rückmeldung aus dem Browser innerhalb von {minutes} Minuten"),
+        En => format!("No response from the browser within {minutes} minutes"),
+    }
+}
+```
+
+- Feste Texte liefern `&'static str`. Fehlertypen holen ihren Text mit
+  `#[error("{}", texts::auth::timed_out(*.0))]`.
+- Die Sprache gilt für das ganze Programm, nach dem Speichern der Einstellungen
+  sofort für neue Texte. Regeln und Region stehen in `src-tauri/src/language.rs`.
+- Im Test schaltet `let _english = texts::tests_support::in_english();` nur den
+  eigenen Test um.
+- Meldungen von Microsoft bleiben, wie sie ankommen. Meldungen für die Konsole
+  bleiben deutsch und stehen direkt im Code.
+
+### Prüfung
+
+`npm run check:texts` zählt feste Texte im Code, auch `"de-DE"`, und vergleicht
+mit `scripts/texts-baseline.json`. Die Zahl je Datei darf nur sinken, neue
+Dateien beginnen bei null. Tests, Demo-Daten, Kommentare und Meldungen für die
+Konsole zählen nicht. Nach dem Umstellen einer Datei die gesunkenen Zahlen
+übernehmen und mit einchecken:
+
+```bash
+npm run check:texts -- --update
+```
+
+`npm run check:texts -- --list src/app/features/mail` zeigt, was dort noch gezählt wird.
+
 ## CI und Releases
 
 Alle Workflows liegen in `.github/workflows/`, laufen auf Ubuntu 24.04 mit
@@ -251,7 +364,7 @@ und nutzen Actions, die auf einen Commit-SHA gepinnt sind.
 
 | Workflow | Auslöser | Prüft |
 | --- | --- | --- |
-| `ci.yml` | Push auf `main`, Pull Request | Angular: Build (production und Demo), `npm run check:colors`, `npm run typecheck`, `npm test`. Rust: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (mit `--locked`, `Cargo.lock` muss also aktuell sein). Linux-Metadaten: `appstreamcli validate` und `desktop-file-validate`, neuester Release-Eintrag der Metainfo passt zur Version. Gebautes Paket: siehe [oben](#gebautes-paket-prüfen) |
+| `ci.yml` | Push auf `main`, Pull Request | Angular: Build (production und Demo), `npm run check:colors`, `npm run check:texts`, `npm run test:scripts`, `npm run typecheck`, `npm test`. Rust: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (mit `--locked`, `Cargo.lock` muss also aktuell sein). Linux-Metadaten: `appstreamcli validate` und `desktop-file-validate`, neuester Release-Eintrag der Metainfo passt zur Version. Gebautes Paket: siehe [oben](#gebautes-paket-prüfen) |
 | `security.yml` | Push auf `main`, Pull Request, montags 05:17 UTC, manuell | `npm audit`, `cargo audit` und `cargo deny` (Schwachstellen, Lizenzen, Herkunft), gitleaks über die ganze Historie, in Pull Requests zusätzlich Dependency Review; SBOM im CycloneDX-Format als Artefakt |
 | `codeql.yml` | Push auf `main`, Pull Request, wöchentlich | Statische Codeanalyse für JavaScript/TypeScript, Rust und die Workflows selbst |
 | `release.yml` | Tag `v*` | Version, CI, Pakete samt Prüfung ihres Inhalts, Prüfsummen, SBOM, Herkunftsnachweis |

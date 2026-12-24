@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from "@angular/core";
 import { FormField, FormRoot, disabled, form, pattern, required } from "@angular/forms/signals";
 
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 import { SessionStore } from "./session-store";
 
 const CLIENT_ID = /^\s*[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\s*$/i;
@@ -20,13 +21,11 @@ const TENANT = /^\s*[a-z0-9][a-z0-9.-]*\s*$/i;
       <details>
         <summary>
           <dl-icon name="chevron-right" [size]="16" />
-          Mit eigener App-Registrierung anmelden
+          {{ t.summary }}
         </summary>
         <form [formRoot]="f">
-          <p class="hint">
-            Nur nötig, wenn deine IT Daylane selbst registriert hat. Beide Angaben bekommst du von ihr.
-          </p>
-          <label for="own-client-id">Client-ID</label>
+          <p class="hint">{{ t.hint }}</p>
+          <label for="own-client-id">{{ t.clientId }}</label>
           <input
             id="own-client-id"
             type="text"
@@ -40,25 +39,25 @@ const TENANT = /^\s*[a-z0-9][a-z0-9.-]*\s*$/i;
           </p>
           @if (fixedTenant(); as tenant) {
             <p class="hint">
-              Diese Installation lässt nur Konten aus <code>{{ tenant }}</code> zu.
+              {{ t.fixedTenant.before }}<code>{{ tenant }}</code>{{ t.fixedTenant.after }}
             </p>
           } @else {
-            <label for="own-tenant">Tenant</label>
+            <label for="own-tenant">{{ t.tenant }}</label>
             <input
               id="own-tenant"
               type="text"
               autocomplete="off"
               spellcheck="false"
-              placeholder="firma.example"
+              [placeholder]="t.tenantExample"
               aria-describedby="own-tenant-hint own-tenant-error"
               [formField]="f.tenant"
             />
-            <p id="own-tenant-hint" class="hint">Tenant-ID oder Domain deiner Organisation.</p>
+            <p id="own-tenant-hint" class="hint">{{ t.tenantHint }}</p>
             <p id="own-tenant-error" class="problem" [hidden]="!shows(f.tenant())">
               {{ f.tenant().errors()[0]?.message }}
             </p>
           }
-          <button type="submit" [disabled]="session.busy() !== 'idle'">Anmelden</button>
+          <button type="submit" [disabled]="session.busy() !== 'idle'">{{ t.submit }}</button>
         </form>
       </details>
     }
@@ -122,6 +121,7 @@ const TENANT = /^\s*[a-z0-9][a-z0-9.-]*\s*$/i;
   `,
 })
 export class OwnRegistrationForm {
+  protected readonly t = texts.signIn.ownRegistration;
   protected readonly session = inject(SessionStore);
 
   private readonly status = computed(() =>
@@ -135,13 +135,11 @@ export class OwnRegistrationForm {
   protected readonly f = form(
     this.model,
     (p) => {
-      required(p.clientId, { message: "Bitte die Client-ID eintragen." });
-      pattern(p.clientId, CLIENT_ID, {
-        message: "Eine Client-ID sieht aus wie 00000000-0000-0000-0000-000000000000.",
-      });
+      required(p.clientId, { message: this.t.clientIdMissing });
+      pattern(p.clientId, CLIENT_ID, { message: this.t.clientIdInvalid });
       disabled(p.tenant, { when: () => this.fixedTenant() !== null });
-      required(p.tenant, { message: "Bitte Tenant-ID oder Domain eintragen." });
-      pattern(p.tenant, TENANT, { message: "Das ist keine Tenant-ID und keine Domain." });
+      required(p.tenant, { message: this.t.tenantMissing });
+      pattern(p.tenant, TENANT, { message: this.t.tenantInvalid });
     },
     { submission: { action: async () => this.signIn() } },
   );

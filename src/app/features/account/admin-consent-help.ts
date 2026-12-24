@@ -1,6 +1,7 @@
 import { Component, computed, inject, input, signal } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 import { SettingsStore } from "../settings/settings-store";
 import { adminConsentUrl } from "./admin-consent";
 import { BrowserRequest, SessionStore } from "./session-store";
@@ -12,30 +13,22 @@ import { BrowserRequest, SessionStore } from "./session-store";
   template: `
     <ol>
       <li>
-        Schick deiner IT diesen Link:
+        {{ t.sendLink }}
         @if (link(); as url) {
           <span class="link">
             <code>{{ url }}</code>
             <button type="button" (click)="copy(url)">
               <dl-icon [name]="copied() ? 'check' : 'draft'" [size]="16" />
-              {{ copied() ? "Kopiert" : "Link kopieren" }}
+              {{ copied() ? t.copied : t.copyLink }}
             </button>
           </span>
         }
-        <span class="visually-hidden" role="status">{{ copied() ? "Link kopiert" : "" }}</span>
+        <span class="visually-hidden" role="status">{{ copied() ? t.linkCopied : "" }}</span>
       </li>
-      <li>
-        Dort meldet sich jemand an, der Anwendungen für alle freigeben darf, etwa ein
-        Cloudanwendungsadministrator, und stimmt zu. Dass der Browser danach eine Seite nicht
-        findet, ist normal.
-      </li>
-      <li>Versuch es hier noch einmal.</li>
+      <li>{{ t.approve }}</li>
+      <li>{{ t.retry }}</li>
     </ol>
-    <p>
-      Daylane sieht damit weiter nur, was dein Konto auch in Outlook öffnen darf. Manche
-      Organisationen verlangen statt der Freigabe eine eigene App-Registrierung; deren Client-ID
-      trägst du beim Anmelden ein.
-    </p>
+    <p>{{ t.note }}</p>
   `,
   styles: `
     ol,
@@ -77,6 +70,7 @@ import { BrowserRequest, SessionStore } from "./session-store";
   `,
 })
 export class AdminConsentHelp {
+  protected readonly t = texts.signIn.adminConsent;
   private readonly session = inject(SessionStore);
   private readonly settings = inject(SettingsStore);
 

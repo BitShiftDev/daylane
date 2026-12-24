@@ -6,6 +6,7 @@ pub mod commands;
 pub mod db;
 pub mod graph;
 pub mod inline;
+pub mod language;
 pub mod meeting;
 pub mod model;
 pub mod notify;
@@ -17,6 +18,7 @@ pub mod senders;
 pub mod settings;
 pub mod sync;
 pub mod text;
+pub mod texts;
 
 use tauri::Manager;
 
@@ -164,6 +166,7 @@ pub fn run() {
             commands::person_history,
             commands::suggest_recipients,
             commands::suggest_people,
+            commands::language,
             commands::settings,
             commands::update_settings,
             commands::quit,

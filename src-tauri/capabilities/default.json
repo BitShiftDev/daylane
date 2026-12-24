@@ -102,6 +102,7 @@
     "allow-person-history",
     "allow-suggest-recipients",
     "allow-suggest-people",
+    "allow-language",
     "allow-settings",
     "allow-update-settings",
     "allow-quit"

@@ -1,5 +1,6 @@
 import { Component, inject } from "@angular/core";
 
+import { texts } from "../../texts/texts";
 import { Workspace } from "../workspace/workspace";
 import { SessionNotice } from "./session-notice";
 import { SessionStore } from "./session-store";
@@ -13,5 +14,6 @@ import { Welcome } from "./welcome";
   styleUrl: "./account-home.css",
 })
 export class AccountHome {
+  protected readonly t = texts.signIn;
   protected readonly store = inject(SessionStore);
 }

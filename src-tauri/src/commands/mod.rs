@@ -20,6 +20,7 @@ use crate::senders::looks_like_person;
 use crate::settings::Settings;
 use crate::sync::outbox::is_plausible_address;
 use crate::sync::{self, SyncError};
+use crate::texts;
 
 const INBOX: &str = "inbox";
 const SENT_ITEMS: &str = "sentitems";
@@ -51,6 +52,7 @@ impl AppState {
         let config = AuthConfig::load(&config_dir);
         let settings_path = config_dir.join(crate::settings::SETTINGS_FILE);
         let settings = SettingsSlot::from(crate::settings::load(&settings_path));
+        settings.apply_language();
         let store = KeyringStore::init()
             .map(Arc::new)
             .map_err(|e| e.to_string());
@@ -243,7 +245,7 @@ pub async fn auth_status(state: State<'_, AppState>) -> CommandResult<AuthStatus
     let config = state.config.as_ref().ok();
     let problem = match (&state.config, &state.store) {
         (Err(e), _) => Some(e.to_string()),
-        (_, Err(e)) => Some(format!("Schlüsselbund nicht verfügbar: {e}")),
+        (_, Err(e)) => Some(texts::auth::keyring_unavailable(e)),
         _ => None,
     };
     Ok(AuthStatus {
@@ -297,7 +299,7 @@ impl AppState {
             Ok(result) => Ok(result?),
             Err(e) if e.is_cancelled() => Err(CommandError::new(
                 ErrorKind::Cancelled,
-                "Anmeldung abgebrochen",
+                texts::auth::cancelled(),
             )),
             Err(e) => Err(CommandError::new(ErrorKind::Other, e.to_string())),
         }
@@ -363,7 +365,7 @@ pub async fn sign_in(
     let store = state
         .store
         .clone()
-        .map_err(|e| CommandError::new(ErrorKind::Other, format!("Schlüsselbund: {e}")))?;
+        .map_err(|e| CommandError::new(ErrorKind::Other, texts::auth::keyring(&e)))?;
     let http = state.http.clone();
 
     let open = browser(app.clone());
