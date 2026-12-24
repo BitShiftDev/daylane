@@ -2,6 +2,7 @@ import { Component, Signal, computed, inject, input } from "@angular/core";
 
 import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { Mascot } from "../../shared/mascot";
 import { SessionStore } from "../account/session-store";
 import type { AreaSync } from "./area-sync";
 import { describeChange } from "./change-text";
@@ -23,10 +24,11 @@ export interface NoticeArea {
  */
 @Component({
   selector: "app-area-notices",
-  imports: [Icon],
+  imports: [Icon, Mascot],
   template: `
     @if (area().sync?.errors?.shownFrom(); as problem) {
       <div class="notice error" role="alert">
+        <img dlMascot="traurig" [scale]="1" [animate]="false" />
         <p>{{ nameOf(problem.accountId) }}{{ describeError(problem.error) }}</p>
         @if (problem.error.kind === "reauthRequired") {
           <button type="button" (click)="session.renew(problem.accountId)">Erneut anmelden</button>
@@ -56,6 +58,7 @@ export interface NoticeArea {
     }
     @if (area().changes.errors.shownFrom(); as problem) {
       <div class="notice error" role="alert">
+        <img dlMascot="traurig" [scale]="1" [animate]="false" />
         <p>{{ nameOf(problem.accountId) }}{{ describeError(problem.error) }}</p>
         <button type="button" class="quiet" (click)="area().changes.errors.setShown()">
           <dl-icon name="close" [size]="16" label="Meldung schließen" />
@@ -110,6 +113,9 @@ export interface NoticeArea {
       }
       div.notice p {
         flex-basis: 100%;
+      }
+      .notice img {
+        display: none;
       }
       .notice button {
         padding: 0.15rem 0.4rem;

@@ -103,6 +103,8 @@ pub struct GeneralSettings {
     pub layout: Layout,
     /// Die Einführung in „Angekommen“ ist weggeklickt.
     pub intro_seen: bool,
+    /// Dayli, das Maskottchen, ist ausgeblendet.
+    pub mascot_hidden: bool,
     /// Zuletzt gezeigtes Konto (ID beim Anbieter); mit ihm beginnt der nächste Start.
     pub last_account: Option<String>,
     /// Statt eines Kontos zeigt die Oberfläche alle zusammen.
@@ -459,6 +461,7 @@ mod tests {
         assert_eq!(loaded.settings.calendar.view, CalendarView::Month);
         assert_eq!(loaded.settings.general.layout, Layout::Lane);
         assert!(!loaded.settings.general.intro_seen);
+        assert!(!loaded.settings.general.mascot_hidden);
         assert_eq!(loaded.settings.calendar.default_reminder, Some(15));
         assert_eq!(loaded.settings.classic, ClassicSettings::default());
         assert_eq!(loaded.settings.colors, ColorSettings::default());
@@ -507,6 +510,7 @@ mod tests {
         settings.general.theme = Theme::Dark;
         settings.general.layout = Layout::Classic;
         settings.general.intro_seen = true;
+        settings.general.mascot_hidden = true;
         settings.mail.signature = "<p>Viele Grüße<br>Alex</p>".into();
         settings.mail.signature_on_replies = false;
         settings.mail.send_delay_secs = 0;
@@ -527,6 +531,7 @@ mod tests {
         assert!(text.contains(r#""startArea": "calendar""#), "{text}");
         assert!(text.contains(r#""layout": "classic""#), "{text}");
         assert!(text.contains(r#""introSeen": true"#), "{text}");
+        assert!(text.contains(r#""mascotHidden": true"#), "{text}");
         assert!(text.contains(r#""sideHidden": true"#), "{text}");
         assert!(text.contains(r#""listWidth": 420"#), "{text}");
         assert!(text.contains(r#""syncIntervalSecs": 300"#), "{text}");

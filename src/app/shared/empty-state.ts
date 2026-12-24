@@ -2,24 +2,30 @@ import { Component, input } from "@angular/core";
 
 import { Icon } from "./icons/icon";
 import { IconName } from "./icons/icons";
+import { Mascot, MascotPose } from "./mascot";
 
 /** Was ein leerer Bereich zeigt. */
 export interface EmptyView {
   icon: IconName;
+  /** Dayli statt des Symbols; ist sie ausgeblendet, steht dort das Symbol. */
+  pose?: MascotPose;
   title: string;
   /** Ein Satz dazu, was man tun kann oder was hier erscheinen wird. */
   hint?: string;
 }
 
 /**
- * Leerer Bereich: großes Symbol, kurzer Satz und auf Wunsch ein Hinweis
+ * Leerer Bereich: Dayli oder ein großes Symbol, kurzer Satz und auf Wunsch ein Hinweis
  * darunter. Knöpfe kommen als Inhalt dazu. Steht mittig in seinem Bereich;
- * das Symbol ist Schmuck und für Screenreader unsichtbar.
+ * das Bild ist Schmuck und für Screenreader unsichtbar.
  */
 @Component({
   selector: "dl-empty-state",
-  imports: [Icon],
+  imports: [Icon, Mascot],
   template: `
+    @if (view().pose; as pose) {
+      <img [dlMascot]="pose" />
+    }
     <dl-icon [name]="view().icon" [size]="40" />
     <p class="title">{{ view().title }}</p>
     @if (view().hint; as hint) {
@@ -39,8 +45,14 @@ export interface EmptyView {
       color: var(--muted);
       text-align: center;
     }
+    img,
     dl-icon {
       margin-bottom: 0.25rem;
+    }
+    :host-context(:root:not([data-mascot="hidden"])) img + dl-icon {
+      display: none;
+    }
+    dl-icon {
       opacity: 0.8;
     }
     p {

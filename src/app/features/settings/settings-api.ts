@@ -26,6 +26,8 @@ export interface Settings {
     layout: Layout;
     /** Die Einführung in „Angekommen“ ist weggeklickt. */
     introSeen: boolean;
+    /** Dayli, das Maskottchen, ist ausgeblendet. */
+    mascotHidden: boolean;
   };
   mail: {
     threaded: boolean;
@@ -103,6 +105,7 @@ export const DEFAULT_SETTINGS: Settings = {
     theme: "system",
     layout: "lane",
     introSeen: false,
+    mascotHidden: false,
   },
   mail: {
     threaded: true,

@@ -52,6 +52,7 @@
   <app-lane-notices />
   @if (store.error(); as error) {
     <div class="notice error" role="alert">
+      <img dlMascot="traurig" [scale]="1" [animate]="false" />
       <p>{{ describeError(error) }}</p>
       <button type="button" class="quiet" (click)="store.dismissError()">
         <dl-icon name="close" [size]="16" label="Meldung schließen" />

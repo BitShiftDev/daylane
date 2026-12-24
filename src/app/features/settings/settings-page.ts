@@ -241,6 +241,10 @@ export class SettingsPage {
     this.store.update("general", { layout });
   }
 
+  protected setMascot(shown: boolean): void {
+    this.store.update("general", { mascotHidden: !shown });
+  }
+
   protected setMail(
     key: "threaded" | "markReadOnOpen" | "signatureOnReplies",
     value: boolean,

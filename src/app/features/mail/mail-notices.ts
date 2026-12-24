@@ -2,6 +2,7 @@ import { Component, inject } from "@angular/core";
 
 import { CommandError, describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { Mascot } from "../../shared/mascot";
 import type { AccountError } from "../account/per-account";
 import { SessionStore } from "../account/session-store";
 import { AutoReplyNote } from "../auto-reply/auto-reply-note";
@@ -13,11 +14,12 @@ import { MailStore } from "./mail-store";
 /** Meldungen über den Mails: Fehler beim Abruf, bei Aktionen und beim Öffnen eines Entwurfs, dazu die Abwesenheitsnotiz und Vorschläge für Regeln. */
 @Component({
   selector: "app-mail-notices",
-  imports: [AutoReplyNote, Icon, RuleSuggestionNote],
+  imports: [AutoReplyNote, Icon, Mascot, RuleSuggestionNote],
   template: `
     @if (store.problem(); as problem) {
       @let error = problem.error;
       <div class="notice error" role="alert">
+        <img dlMascot="traurig" [scale]="1" [animate]="false" />
         <p>{{ describeProblem(problem) }}</p>
         @if (error.kind === "reauthRequired") {
           <button type="button" (click)="session.renew(problem.accountId)">Erneut anmelden</button>
@@ -35,6 +37,7 @@ import { MailStore } from "./mail-store";
     }
     @if (actions.error(); as error) {
       <div class="notice error" role="alert">
+        <img dlMascot="traurig" [scale]="1" [animate]="false" />
         <p>{{ describeError(error) }}</p>
         <button type="button" class="quiet" (click)="actions.dismissError()">
           <dl-icon name="close" [size]="16" label="Meldung schließen" />

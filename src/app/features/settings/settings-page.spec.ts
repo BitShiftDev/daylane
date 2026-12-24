@@ -110,6 +110,18 @@ describe("SettingsPage", () => {
     expect(saved.notifications.reminders).toBe(false);
   });
 
+  it("blendet Dayli aus und merkt es sich", async () => {
+    await renderPage();
+    await open("Allgemein");
+    const shown = screen.getByLabelText("Dayli anzeigen") as HTMLInputElement;
+    expect(shown.checked).toBe(true);
+    expect(document.documentElement.dataset["mascot"]).toBe("shown");
+
+    shown.click();
+    await vi.waitFor(() => expect(commands.savedSettings()?.general.mascotHidden).toBe(true));
+    expect(document.documentElement.dataset["mascot"]).toBe("hidden");
+  });
+
   it("läuft auf Wunsch bei geschlossenem Fenster weiter und lässt sich beenden", async () => {
     commands.returns("quit", null);
     await renderPage();
