@@ -313,9 +313,13 @@ protected readonly t = texts.mail;   // in der Vorlage {{ t.title }}, {{ t.selec
   können also „AM“ und „PM“ tragen.
 - **FullCalendar** bekommt `locale: calendarLocale()` aus `texts/texts.ts` statt
   einer fest importierten Sprachdatei. Sie kommt mit den Texten der Sprache.
+- **Auswahllisten und feste Listen** halten im Modul nur die Werte und holen die
+  Texte erst in der Klasse oder in einer Funktion (`settings-page.ts`,
+  `areaItems` in `areas.ts`); dann lassen sie sich auch auf Englisch testen.
 - **Tests** laufen auf Deutsch. `inEnglish()` aus `src/app/testing/language.ts`
   stellt ein `describe` auf Englisch um. Alle Tests teilen sich die geladenen
   Module; was ein Modul in einer Konstanten festhält, bleibt dort deutsch.
+  `germanIn(element)` nennt deutsche Reste in Text, `aria-label`, `title` und Platzhaltern.
 - **Sprache wechseln:** `LanguageSwitch` speichert die Wahl und lädt die
   Oberfläche neu, der Kern läuft weiter. Noch ruft es niemand auf.
 

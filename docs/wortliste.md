@@ -18,7 +18,8 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
   – mit Leerzeichen. Drei Punkte stehen ohne Leerzeichen davor: „Loading…“,
   auf Deutsch „Lädt …“.
 - **Kurzformen** wie „can’t“ und „you’re“ sind erwünscht.
-- **Tasten:** Strg heißt Ctrl, Umschalt Shift, Entf Delete, Pos1 Home.
+- **Tasten:** Strg heißt Ctrl, Umschalt Shift, Entf Delete, Einfg Insert, Pos1 Home,
+  Ende End, Leertaste Space. Die Namen liefert `chordLabel`.
 
 ## Bereiche und eigene Begriffe
 
@@ -26,6 +27,9 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | --- | --- | --- |
 | Zeitspur | Timeline | Oberfläche und Ansicht; im Claim „All in one lane“ |
 | klassische Oberfläche | classic layout | |
+| Oberfläche (Zeitspur oder klassisch) | layout | |
+| Bereich | area | Mail, Kalender, Kontakte, Einstellungen |
+| Seitenleiste | sidebar | |
 | Angekommen | Arrived | Startansicht der Zeitspur |
 | Erledigt | Done | Knopf und Zustand |
 | Zettel | note | eine eingeplante Mail auf der Zeitspur |
@@ -38,6 +42,11 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | Kontakte | Contacts | in der klassischen Oberfläche |
 | Einstellungen | Settings | |
 | Tastenkürzel | keyboard shortcut | |
+| Befehl, Treffer | command, result | im Suchfeld |
+| Aussehen | appearance | Überschrift in den Einstellungen |
+| Design (hell, dunkel) | theme (light, dark) | |
+| Akzent, Rahmen, Nebentext | accent, frame, secondary text | Farbrollen |
+| Himmel der Zeitspur | timeline sky | |
 
 ## Konto und Anmeldung
 
@@ -60,6 +69,7 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | --- | --- | --- |
 | Mail (eine) | message | „3 messages“ |
 | Mail (der Bereich) | Mail | |
+| Mailliste, Lesebereich | message list, reading pane | |
 | Konversation, Unterhaltung | conversation | |
 | Posteingang | inbox | Ordnernamen aus dem Postfach werden nie übersetzt |
 | Postausgang | Outbox | |
@@ -73,7 +83,7 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | kennzeichnen, Kennzeichnung | flag | wie in Outlook |
 | archivieren, verschieben, löschen | archive, move, delete | |
 | endgültig löschen | delete permanently | |
-| Abwesenheitsnotiz | automatic reply | wie in Outlook |
+| Abwesenheitsnotiz | automatic reply | wie in Outlook; der Abschnitt „Abwesenheit“ heißt „Automatic replies“ |
 | Signatur | signature | |
 | Kategorie | category | |
 
@@ -92,6 +102,7 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | Organisator | organiser | |
 | Erinnerung | reminder | |
 | belegt, frei, vielleicht belegt | busy, free, tentative | |
+| Tagesansicht, Wochenansicht, Monatsansicht | day view, week view, month view | |
 
 ## Regeln
 
@@ -113,7 +124,15 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | --- | --- | --- |
 | Abgleich, abgleichen | sync | |
 | Abrufen | Refresh | Knopf über der Mailliste |
+| Mails abrufen (im Hintergrund) | check for mail | |
 | wartende Änderung | pending change | |
+| abgelehnt | rejected | Änderung, die der Anbieter nicht annimmt |
+| Anbieter | provider | |
+| Benachrichtigung, Meldung (des Systems) | notification | in der Oberfläche selbst „message“ |
+| Auswahl | selection | |
+| Vorgabe | default | |
+| dieser Rechner | this computer | |
+| beenden | quit | |
 | Rückgängig | Undo | |
 | Verwerfen | Discard | |
 | Abbrechen | Cancel | |
