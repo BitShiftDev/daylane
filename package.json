@@ -11,7 +11,9 @@
     "tauri": "tauri",
     "test": "ng test",
     "check:colors": "node scripts/check-colors.mjs",
+    "check:texts": "node scripts/check-texts.mjs",
     "check:package": "node scripts/check-package.mjs",
+    "test:scripts": "node --test scripts/*.test.mjs",
     "typecheck": "tsc -p tsconfig.spec.json --noEmit --composite false"
   },
   "private": true,

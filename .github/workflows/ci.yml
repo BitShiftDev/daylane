@@ -37,6 +37,10 @@ jobs:
         run: npx ng build --configuration production,demo --output-path "$RUNNER_TEMP/demo"
       - name: Farbrollen
         run: npm run check:colors
+      - name: Feste Texte
+        run: npm run check:texts
+      - name: Tests der Prüfskripte
+        run: npm run test:scripts
       - name: Typprüfung der Tests
         run: npm run typecheck
       - name: Tests

@@ -11,7 +11,17 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -32,7 +42,10 @@ const shots = resolve(process.argv[3] ?? "dist/package-check");
 
 // ---------- Profil ----------
 
-/** Leeres Profil in `home`; mit `layout` angemeldet und mit einem Termin heute. */
+/**
+ * Leeres Profil in `home`; mit `layout` angemeldet und mit einem Termin heute.
+ * Seine `settings.json` nennt wie die von früheren Versionen keine Sprache.
+ */
 function writeProfile(home, layout) {
   const config = join(home, "config", APP_ID);
   const data = join(home, "data", APP_ID);
@@ -88,6 +101,8 @@ function writeDatabase(path) {
 async function call(method, path, body) {
   const response = await fetch(DRIVER_URL + path, {
     method,
+    // Neuere Versionen von WebKitWebDriver lehnen `text/plain` ab.
+    headers: body && { "content-type": "application/json" },
     body: body && JSON.stringify(body),
     signal: AbortSignal.timeout(START_MS),
   });
@@ -163,6 +178,17 @@ class Page {
     return value;
   }
 
+  /** Lädt die Oberfläche neu und wartet, bis die alte Seite weg ist. */
+  async reload() {
+    await this.run(() => {
+      window.alteSeite = true;
+      location.reload();
+    });
+    await this.expect("Neuladen", () =>
+      window.alteSeite || document.readyState !== "complete" ? "alte Seite ist noch da" : null,
+    );
+  }
+
   async open(area) {
     await this.run((label) => {
       const button = [...document.querySelectorAll("button")].find(
@@ -217,6 +243,12 @@ function weekGrid(event) {
   return width > 20 && height > 20 ? null : `Termin nur ${width} × ${height} groß`;
 }
 
+/** Sprache der Seite, wie `load-language.ts` sie beim Start setzt. */
+function speaks(language) {
+  const { lang } = document.documentElement;
+  return lang === language ? null : `Seite ist auf „${lang}“ statt „${language}“`;
+}
+
 function showsText(selector, text) {
   return document.querySelector(selector)?.textContent.includes(text)
     ? null
@@ -258,6 +290,32 @@ async function savesPdf(page) {
     throw new Error(`${temp} ist liegen geblieben`);
   }
   console.log("  ✓ Mail als PDF");
+}
+
+/** Text, den der Kern selbst baut: Fehler zu einem Konto, das es nicht gibt. */
+async function coreMessage(page) {
+  const failed = await page.invoke("mail_folders", { accountId: "unbekannt" }).catch((e) => e.message);
+  return String(failed).replace("mail_folders: ", "");
+}
+
+function expectEqual(what, have, want) {
+  if (have !== want) {
+    throw new Error(`${what}: ${have} statt ${want}`);
+  }
+  console.log(`  ✓ ${what}`);
+}
+
+/** Prozess der App; er muss ein Neuladen der Oberfläche überstehen. */
+function appProcess() {
+  const running = readdirSync("/proc").filter((pid) => {
+    try {
+      return /^\d+$/.test(pid) && readlinkSync(`/proc/${pid}/exe`) === realpathSync(app) &&
+        readFileSync(`/proc/${pid}/environ`, "utf8").includes(`HOME=${process.env.HOME}\0`);
+    } catch {
+      return false;
+    }
+  });
+  return running.join(", ") || "keiner";
 }
 
 // ---------- Durchläufe ----------
@@ -308,9 +366,59 @@ const RUNS = {
       await savesPdf(page);
     },
   },
+  englisch: {
+    layout: null,
+    env: { DAYLANE_LANGUAGE: "en" },
+    async check(page) {
+      const signIn = [
+        ["Sprache", speaks, "en"],
+        ["Knopf", showsText, "app-welcome .ms-button", "Sign in with Microsoft"],
+      ];
+      await page.view("Anmeldeseite", "app-welcome", ...signIn);
+      await page.reload();
+      await page.view("Anmeldeseite nach dem Neuladen", "app-welcome", ...signIn);
+      expectEqual("Meldung des Kerns", await coreMessage(page), "Not signed in");
+    },
+  },
+  // Schon mit den Regeln für die spätere Sprachwahl: Der Wechsel wirkt durch
+  // Speichern und Neuladen, der Kern läuft dabei weiter.
+  sprachwechsel: {
+    layout: "lane",
+    env: { DAYLANE_LANGUAGE: "settings", LANG: "en_US.UTF-8" },
+    async check(page) {
+      await page.view("Kalender vorher", "app-lane-calendar", ["Sprache", speaks, "de"]);
+      expectEqual("Meldung des Kerns vorher", await coreMessage(page), "Nicht angemeldet");
+      const before = appProcess();
+
+      const { settings } = await page.invoke("settings");
+      settings.general.language = "en";
+      await page.invoke("update_settings", { settings });
+      expectEqual("Meldung des Kerns gleich danach", await coreMessage(page), "Not signed in");
+
+      await page.reload();
+      await page.view(
+        "Kalender nachher",
+        "app-lane-calendar",
+        ["Sprache", speaks, "en"],
+        ["Termin", showsText, "app-lane-calendar", EVENT.subject],
+      );
+      expectEqual("Prozess der App", appProcess(), before);
+      // Ereignisse gehen über den Kern; die neue Seite muss wieder darauf hören.
+      const failed = { accountId: "konto", kind: "noAccess", message: "Probe nach dem Neuladen" };
+      await page.invoke("plugin:event|emit", { event: "calendar-sync-failed", payload: failed });
+      await page.view("Meldung aus einem Ereignis", "app-lane-calendar", [
+        "Text",
+        showsText,
+        "app-lane-calendar",
+        failed.message,
+      ]);
+      const info = await page.invoke("language");
+      expectEqual("Region", info.locale, "en-US");
+    },
+  },
 };
 
-/** Ein Durchlauf in eigener D-Bus-Sitzung, siehe `main`. */
+/** Ein Durchlauf in eigener D-Bus-Sitzung mit den Variablen aus `env`, siehe `main`. */
 async function runOne(name) {
   const { layout, check } = RUNS[name];
   const home = process.env.HOME;
@@ -352,6 +460,12 @@ async function runOne(name) {
   }
 }
 
+/** Sprache und Region des eigenen Rechners sollen das Ergebnis nicht verändern. */
+function withoutLocale(env) {
+  const own = ([name]) => !/^(?:LC_\w+|LANGUAGE|DAYLANE_\w+)$/.test(name);
+  return Object.fromEntries(Object.entries(env).filter(own));
+}
+
 async function main() {
   if (!existsSync(app)) {
     throw new Error(`${app} fehlt. Zuerst das Paket bauen und installieren.`);
@@ -369,7 +483,7 @@ async function main() {
       {
         stdio: "inherit",
         env: {
-          ...process.env,
+          ...withoutLocale(process.env),
           CHECK_RUN: name,
           HOME: home,
           XDG_CONFIG_HOME: join(home, "config"),
@@ -378,6 +492,7 @@ async function main() {
           XDG_RUNTIME_DIR: join(home, "runtime"),
           TZ: "Europe/Berlin",
           LANG: "C.UTF-8",
+          ...RUNS[name].env,
         },
       },
     );
