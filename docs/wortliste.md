@@ -1,0 +1,124 @@
+# Wortliste Deutsch/Englisch
+
+Oberfläche (`src/app/texts`) und Kern (`src-tauri/src/texts`) haben eigene
+Textdateien. Damit beide für dieselbe Sache dasselbe Wort nehmen, gilt diese
+Liste. Fehlt ein Begriff, kommt er hier dazu, bevor er das erste Mal übersetzt wird.
+
+Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprachen).
+
+## Schreibweise
+
+- **Britisches Englisch** („organisation“, „colour“), passend zu den
+  britischen Datumsangaben. Namen von Microsoft bleiben, wie Microsoft sie schreibt.
+- **Anrede** wie auf Deutsch: locker und direkt, „you“ und „your“, ohne
+  Ausrufezeichen. „Please“ nur, wo auch auf Deutsch „Bitte“ steht.
+- **Großschreibung** wie im Satz: „New event“, nicht „New Event“. Auch Knöpfe
+  und Überschriften.
+- **Zeichen:** typografische Anführungszeichen “…” und Apostroph ’, Gedankenstrich
+  – mit Leerzeichen. Drei Punkte stehen ohne Leerzeichen davor: „Loading…“,
+  auf Deutsch „Lädt …“.
+- **Kurzformen** wie „can’t“ und „you’re“ sind erwünscht.
+- **Tasten:** Strg heißt Ctrl, Umschalt Shift, Entf Delete, Pos1 Home.
+
+## Bereiche und eigene Begriffe
+
+| Deutsch | Englisch | Anmerkung |
+| --- | --- | --- |
+| Zeitspur | Timeline | Oberfläche und Ansicht; im Claim „All in one lane“ |
+| klassische Oberfläche | classic layout | |
+| Angekommen | Arrived | Startansicht der Zeitspur |
+| Erledigt | Done | Knopf und Zustand |
+| Zettel | note | eine eingeplante Mail auf der Zeitspur |
+| einplanen | schedule | eine Mail in eine Lücke legen |
+| Lücke, freie Zeit | free slot | |
+| Umschalter | account switcher | |
+| Alle Konten | All accounts | |
+| Von Menschen / Automatisch | From people / Automated | Gruppen in „Angekommen“ |
+| Personen | People | in der Zeitspur |
+| Kontakte | Contacts | in der klassischen Oberfläche |
+| Einstellungen | Settings | |
+| Tastenkürzel | keyboard shortcut | |
+
+## Konto und Anmeldung
+
+| Deutsch | Englisch | Anmerkung |
+| --- | --- | --- |
+| anmelden, Anmeldung | sign in, sign-in | nie „log in“; Verb getrennt, Nomen mit Strich |
+| abmelden | sign out | |
+| erneut anmelden | sign in again | |
+| Konto | account | |
+| geteiltes Postfach | shared mailbox | |
+| Zustimmung | consent | bei Microsoft, für das eigene Konto |
+| Freigabe durch die IT | approval | durch Admins, für die ganze Organisation |
+| deine IT | your IT department | |
+| App-Registrierung, Client-ID, Tenant | app registration, client ID, tenant | wie in Microsoft Entra |
+| Schlüsselbund | keyring | |
+
+## Mail
+
+| Deutsch | Englisch | Anmerkung |
+| --- | --- | --- |
+| Mail (eine) | message | „3 messages“ |
+| Mail (der Bereich) | Mail | |
+| Konversation, Unterhaltung | conversation | |
+| Posteingang | inbox | Ordnernamen aus dem Postfach werden nie übersetzt |
+| Postausgang | Outbox | |
+| Entwurf | draft | |
+| Anhang | attachment | |
+| Betreff | subject | |
+| Antworten, Allen antworten, Weiterleiten | Reply, Reply all, Forward | |
+| AW:, WG: | RE:, FW: | |
+| Später senden | Send later | |
+| Bedenkzeit | undo period | Zeit bis zum Senden |
+| kennzeichnen, Kennzeichnung | flag | wie in Outlook |
+| archivieren, verschieben, löschen | archive, move, delete | |
+| endgültig löschen | delete permanently | |
+| Abwesenheitsnotiz | automatic reply | wie in Outlook |
+| Signatur | signature | |
+| Kategorie | category | |
+
+## Kalender
+
+| Deutsch | Englisch | Anmerkung |
+| --- | --- | --- |
+| Termin | event | |
+| Besprechung (Teams) | meeting | nur mit Teams |
+| ganztägig | all day | |
+| Serie | series | |
+| einzelner Termin einer Serie | occurrence | |
+| Einladung | invitation | |
+| Zusagen, Mit Vorbehalt, Absagen | Accept, Tentative, Decline | |
+| Teilnehmende | attendees | |
+| Organisator | organiser | |
+| Erinnerung | reminder | |
+| belegt, frei, vielleicht belegt | busy, free, tentative | |
+
+## Regeln
+
+| Deutsch | Englisch | Anmerkung |
+| --- | --- | --- |
+| Regel, Mail-Regeln | rule, mail rules | |
+| Bedingung, Gruppe, Ausnahme | condition, group, exception | |
+| Aktion | action | |
+| Wartezeit | delay | |
+| Verlauf | history | |
+| Durchgang | run | Regeln auf vorhandene Mails anwenden |
+| Aufräumen | tidy up | |
+| Vorschlag | suggestion | |
+| angehalten | paused | |
+
+## Allgemein
+
+| Deutsch | Englisch | Anmerkung |
+| --- | --- | --- |
+| Abgleich, abgleichen | sync | |
+| Abrufen | Refresh | Knopf über der Mailliste |
+| wartende Änderung | pending change | |
+| Rückgängig | Undo | |
+| Verwerfen | Discard | |
+| Abbrechen | Cancel | |
+| Schließen | Close | bei Meldungen „Dismiss“ |
+| Erneut versuchen, Noch einmal | Try again | |
+| Verbindung | connection | „No connection to Microsoft“ |
+| (Ohne Titel), (Ohne Namen) | (No title), (No name) | |
+| (kein Betreff) | (no subject) | |

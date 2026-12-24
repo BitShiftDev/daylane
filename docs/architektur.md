@@ -53,6 +53,7 @@ flowchart LR
 | Datenbank | `src-tauri/src/db/`, `src-tauri/migrations/` | SQLCipher (verschlüsseltes SQLite) mit WAL, Volltextindex (FTS5), Migrationen beim Start |
 | Benachrichtigungen | `src-tauri/src/notify/` | Neue Mails und Terminerinnerungen über D-Bus |
 | Drucken | `src/app/features/mail/mail-print.ts`, `src-tauri/src/print.rs` | Baut das Dokument zu einer Mail und druckt es mit WebKitGTK auf Papier oder als PDF |
+| Texte und Sprache | `src/app/texts/`, `src-tauri/src/texts/`, `src-tauri/src/language.rs` | Alle Texte je Sprache; der Kern bestimmt die Sprache, die Oberfläche fragt ihn vor dem Laden der App |
 | Einstellungen | `src-tauri/src/settings.rs`, `src-tauri/src/auth/config.rs` | `settings.json` und `config.json` |
 
 ## Datenflüsse

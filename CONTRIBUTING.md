@@ -11,7 +11,7 @@ Issue willkommen, Änderungen als Pull Request.
 
    ```bash
    npm ci
-   npm run build && npm run check:colors && npm run typecheck && npm test -- --watch=false
+   npm run build && npm run check:colors && npm run check:texts && npm run test:scripts && npm run typecheck && npm test -- --watch=false
    cargo fmt --manifest-path src-tauri/Cargo.toml --check
    cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
    cargo test --manifest-path src-tauri/Cargo.toml --locked
@@ -27,6 +27,8 @@ Issue willkommen, Änderungen als Pull Request.
   Screenshots; nur erfundene Daten und `example`-Domains.
 - Farben nur über die Farbrollen in `src/colors.css`, siehe
   [docs/entwicklung.md](docs/entwicklung.md#farben).
+- Texte der Oberfläche und des Kerns nur in den Textdateien, auf Deutsch und
+  Englisch, siehe [docs/entwicklung.md](docs/entwicklung.md#texte-und-sprachen).
 - Keine Secrets, Tokens oder echten Client-IDs ins Repository.
 - Neue Abhängigkeiten nur mit Begründung im Pull Request und mit einer
   Lizenz, die `src-tauri/deny.toml` bzw. die Dependency Review erlaubt.
