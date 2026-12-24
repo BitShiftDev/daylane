@@ -47,7 +47,7 @@ mod linux {
 
     use futures_lite::StreamExt;
     use tokio::sync::OnceCell;
-    use zbus::zvariant::Value;
+    use zbus::Variant;
 
     use super::{Note, NotifyError, OnActivate, Target};
     use crate::notify::{Kind, escape_markup};
@@ -75,7 +75,7 @@ mod linux {
             summary: &str,
             body: &str,
             actions: &[&str],
-            hints: HashMap<&str, Value<'_>>,
+            hints: HashMap<&str, Variant<'_>>,
             expire_timeout: i32,
         ) -> zbus::Result<u32>;
 
@@ -140,10 +140,10 @@ mod linux {
                 Kind::Mail => (MAIL_ICON, "email.arrived", 1u8),
                 Kind::Reminder => (REMINDER_ICON, "x-daylane.reminder", 1u8),
             };
-            let mut hints: HashMap<&str, Value<'_>> = HashMap::new();
-            hints.insert("desktop-entry", Value::from(DESKTOP_ENTRY));
-            hints.insert("category", Value::from(category));
-            hints.insert("urgency", Value::from(urgency));
+            let mut hints: HashMap<&str, Variant<'_>> = HashMap::new();
+            hints.insert("desktop-entry", Variant::from(DESKTOP_ENTRY));
+            hints.insert("category", Variant::from(category));
+            hints.insert("urgency", Variant::from(urgency));
             let actions: &[&str] = if connected.actions {
                 &["default", "Öffnen"]
             } else {
