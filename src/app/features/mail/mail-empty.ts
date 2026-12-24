@@ -1,43 +1,46 @@
 import { EmptyView } from "../../shared/empty-state";
+import { texts } from "../../texts/texts";
 import { FolderRole, FolderSummary } from "./mail-api";
+
+const t = texts.mail.empty;
 
 /** Lesebereich ohne gewählte Mail. */
 export const NO_MAIL_SELECTED: EmptyView = {
   icon: "mail",
-  title: "Keine Mail ausgewählt",
-  hint: "Wähle links eine Mail aus oder schreibe mit N eine neue.",
+  title: t.selection,
+  hint: t.selectionHint,
 };
 
 /** Suche ohne Treffer. */
 export const NO_SEARCH_HITS: EmptyView = {
   icon: "search",
-  title: "Keine Treffer",
-  hint: "Versuche es mit anderen oder weniger Wörtern. Esc beendet die Suche.",
+  title: t.search,
+  hint: t.searchHint,
 };
 
 /** Ordner ohne eigene Rolle. */
-export const EMPTY_FOLDER: EmptyView = { icon: "folder", title: "Keine Mails in diesem Ordner" };
+export const EMPTY_FOLDER: EmptyView = { icon: "folder", title: t.folder };
 
 const EMPTY_BY_ROLE: Record<FolderRole, EmptyView> = {
   inbox: {
     icon: "inbox",
-    title: "Keine Mails im Posteingang",
-    hint: "Neue Mails erscheinen hier von selbst.",
+    title: t.inbox,
+    hint: t.inboxHint,
   },
   drafts: {
     icon: "draft",
-    title: "Keine Entwürfe",
-    hint: "Angefangene Mails werden hier gespeichert, auch die aus Outlook.",
+    title: t.drafts,
+    hint: t.draftsHint,
   },
-  sentitems: { icon: "send", title: "Keine gesendeten Mails" },
-  outbox: { icon: "outbox", title: "Der Postausgang ist leer" },
+  sentitems: { icon: "send", title: t.sent },
+  outbox: { icon: "outbox", title: t.outbox },
   archive: {
     icon: "archive",
-    title: "Das Archiv ist leer",
-    hint: "Mit E legst du die gewählte Mail hier ab.",
+    title: t.archive,
+    hint: t.archiveHint,
   },
-  junkemail: { icon: "junk", title: "Keine Junk-E-Mails" },
-  deleteditems: { icon: "trash", title: "Keine gelöschten Mails" },
+  junkemail: { icon: "junk", title: t.junk },
+  deleteditems: { icon: "trash", title: t.deleted },
 };
 
 /** Was die Mailliste zeigt, wenn sie leer ist. */

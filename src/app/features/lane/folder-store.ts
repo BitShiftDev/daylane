@@ -4,6 +4,7 @@ import { SessionStore } from "../account/session-store";
 import { ComposeStore } from "../mail/compose-store";
 import { MailAction } from "../mail/mail-api";
 import { FolderChanges } from "../mail/folder-changes";
+import { trashName } from "../mail/folder-names";
 import { MailActionsStore, removes } from "../mail/mail-actions-store";
 import { MailListEntry, MailStore } from "../mail/mail-store";
 import { deleteQuestion } from "../mail/mail-toolbar";
@@ -83,7 +84,14 @@ export class FolderStore {
   /** Frage vor dem endgültigen Löschen; `null`, solange keins ansteht. */
   readonly deleteQuestion = computed(() => {
     const entries = this.deletingState();
-    return entries && deleteQuestion(entries, entries.some((e) => this.roleOf(e) !== "deleteditems"));
+    return (
+      entries &&
+      deleteQuestion(
+        entries,
+        entries.some((e) => this.roleOf(e) !== "deleteditems"),
+        trashName(this.mail.foldersFor(entries)),
+      )
+    );
   });
 
   /** Zeigt die Ordner, auf Wunsch gleich einen bestimmten. */

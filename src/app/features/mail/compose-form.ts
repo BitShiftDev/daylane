@@ -17,7 +17,9 @@ import { FormField, FormRoot, form, required, submit, validate } from "@angular/
 
 import { CommandError, describeError, toCommandError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { chordLabel } from "../../shared/shortcuts/key-chord";
 import { StepFocus } from "../../shared/step-focus";
+import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import { toCoreUtc } from "../calendar/calendar-time";
 import { ComposeDraft } from "./compose-draft";
@@ -63,7 +65,7 @@ function recipientError(line: string) {
     ? undefined
     : {
         kind: "recipients",
-        message: `Keine gültige Mailadresse: ${invalid.join(", ")}`,
+        message: texts.compose.invalidRecipients(invalid.join(", ")),
       };
 }
 
@@ -87,6 +89,10 @@ function recipientError(line: string) {
   },
 })
 export class ComposeForm {
+  protected readonly t = texts.compose;
+  protected readonly discardLabel = texts.common.discard;
+  protected readonly sendKeys = chordLabel("Ctrl+Enter").join("+");
+
   private readonly outbox = inject(OutboxStore);
   protected readonly session = inject(SessionStore);
   private readonly compose = inject(ComposeStore);
@@ -137,11 +143,11 @@ export class ComposeForm {
       case "unsaved":
         return "";
       case "saving":
-        return "Wird gespeichert …";
+        return texts.common.saving;
       case "saved":
-        return this.outboxId() ? "Entwurf gespeichert" : "";
+        return this.outboxId() ? this.t.saved : "";
       case "failed":
-        return "Entwurf nicht gespeichert";
+        return this.t.notSaved;
     }
   });
 
@@ -163,7 +169,7 @@ export class ComposeForm {
     this.model,
     (p) => {
       required(p.to, {
-        message: "Bitte mindestens einen Empfänger angeben.",
+        message: this.t.recipientMissing,
         when: ({ valueOf }) => !valueOf(p.cc).trim() && !valueOf(p.bcc).trim(),
       });
       validate(p.to, ({ value }) => recipientError(value()));
@@ -177,16 +183,17 @@ export class ComposeForm {
   protected readonly showBcc = linkedSignal(() => this.draft().bcc.length > 0);
 
   protected readonly heading = computed(() => {
+    const { titles } = this.t;
     const kind = this.draft().kind;
     switch (kind) {
       case "new":
-        return this.draft().outboxId ? "Entwurf" : "Neue Mail";
+        return this.draft().outboxId ? titles.draft : titles.new;
       case "reply":
-        return "Antworten";
+        return titles.reply;
       case "replyAll":
-        return "Allen antworten";
+        return titles.replyAll;
       case "forward":
-        return "Weiterleiten";
+        return titles.forward;
       default:
         return kind satisfies never;
     }
@@ -196,15 +203,11 @@ export class ComposeForm {
   protected readonly quoteNote = computed(() => {
     const draft = this.draft();
     if (draft.kind === "new") {
-      return draft.hasRemoteAttachments
-        ? "Die Anhänge, die schon am Entwurf hängen, werden mitgesendet."
-        : null;
+      return draft.hasRemoteAttachments ? this.t.remoteAttachments : null;
     }
     const source = draft.source;
-    const from = source?.fromName || source?.fromAddress || "dem Absender";
-    return draft.kind === "forward"
-      ? `Die Mail von ${from} wird samt Anhängen unter deinem Text angehängt.`
-      : `Die Mail von ${from} wird unter deinem Text zitiert.`;
+    const from = source?.fromName || source?.fromAddress || null;
+    return draft.kind === "forward" ? this.t.willForward(from) : this.t.willQuote(from);
   });
 
   /**
@@ -397,7 +400,7 @@ export class ComposeForm {
           true,
         );
         if (!contentId) {
-          throw new Error("Das Bild hat keine Kennung bekommen.");
+          throw new Error(this.t.imageWithoutId);
         }
         const [url, width] = await Promise.all([dataUrl(file), shownWidth(file)]);
         this.attachments.update((list) => [...list, { ...item, contentId }]);
@@ -405,7 +408,7 @@ export class ComposeForm {
         this.editor()?.insertImage({ contentId, alt: file.name.replace(/\.\w+$/, ""), width });
       } catch (error) {
         this.attachmentError.set(
-          `„${file.name}“ konnte nicht eingefügt werden: ${describeError(toCommandError(error))}`,
+          this.t.insertFailed(file.name, describeError(toCommandError(error))),
         );
       } finally {
         this.attaching.update((names) => names.filter((n, i) => i !== names.indexOf(file.name)));
@@ -439,8 +442,7 @@ export class ComposeForm {
     const tooLarge = files.filter((f) => f.size > MAX_ATTACHMENT_SIZE);
     if (tooLarge.length > 0) {
       this.attachmentError.set(
-        `Zu groß zum Anhängen (höchstens ${formatSize(MAX_ATTACHMENT_SIZE)}): ` +
-          tooLarge.map((f) => f.name).join(", "),
+        this.t.tooLarge(formatSize(MAX_ATTACHMENT_SIZE), tooLarge.map((f) => f.name).join(", ")),
       );
     }
     for (const file of files.filter((f) => f.size <= MAX_ATTACHMENT_SIZE)) {
@@ -451,7 +453,7 @@ export class ComposeForm {
         this.attachments.update((list) => [...list, item]);
       } catch (error) {
         this.attachmentError.set(
-          `„${file.name}“ konnte nicht angehängt werden: ${describeError(toCommandError(error))}`,
+          this.t.attachFailed(file.name, describeError(toCommandError(error))),
         );
       } finally {
         this.attaching.update((names) => names.filter((n, i) => i !== names.indexOf(file.name)));
@@ -528,7 +530,7 @@ export class ComposeForm {
     await this.persist(false, true);
     const id = this.outboxId();
     if (!id) {
-      throw { kind: "other", message: "Der Entwurf ließ sich nicht speichern." } satisfies CommandError;
+      throw { kind: "other", message: this.t.saveFailed } satisfies CommandError;
     }
     return id;
   }

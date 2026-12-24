@@ -1,0 +1,250 @@
+import type { MailTexts } from "../de/mail";
+import { plural } from "../format";
+
+function outcome(verb: string) {
+  return {
+    one: (subject: string) => `“${subject}” ${verb}`,
+    many: (n: number) => `${n} messages ${verb}`,
+  };
+}
+
+function folderWith(mails: number, subfolders: number): string {
+  const counted = plural(mails, { one: "1 message", other: `${mails} messages` });
+  const below = plural(subfolders, { one: "1 subfolder", other: `${subfolders} subfolders` });
+  if (subfolders === 0) {
+    return mails === 0 ? "The empty folder" : `The folder with ${counted}`;
+  }
+  return mails === 0
+    ? `The folder with ${below} and no messages`
+    : `The folder with ${counted} and ${below}`;
+}
+
+const RULES_STAY = "Until then, the messages stay in the inbox:";
+
+export const mail: MailTexts = {
+  title: "Mail",
+  allInboxes: "All inboxes",
+  unknownSender: "Unknown sender",
+  newMail: "New message",
+  noLongerThere: "This message no longer exists.",
+
+  actions: {
+    reply: "Reply",
+    replyAll: "Reply all",
+    forward: "Forward",
+    archive: "Archive",
+    delete: "Delete",
+    deleteForever: "Delete permanently",
+    flag: "Flag",
+    unflag: "Remove flag",
+    markRead: "Mark as read",
+    markUnread: "Mark as unread",
+    read: "Read",
+    unread: "Unread",
+    move: "Move…",
+    moveTo: "Move to",
+    rule: "Rule from this message…",
+    print: "Print",
+    printDialog: "Print…",
+    savePdf: "Save as PDF",
+    pdf: "PDF",
+    pdfLabel: "Save PDF",
+    more: "More",
+    moreActions: "More actions",
+    forSelection: (n) =>
+      plural(n, {
+        one: "Actions for the selected message",
+        other: `Actions for ${n} selected items`,
+      }),
+    forMail: "Actions for this message",
+  },
+
+  deleteForever: {
+    label: "Confirm permanent deletion",
+    message: "Delete this message permanently?",
+    conversation: (trash) => `Permanently delete this conversation’s messages in ${trash}?`,
+    entries: (n) => `Permanently delete the ${n} selected items?`,
+    mixed: (n, trash) =>
+      `Of the ${n} selected items, those in ${trash} will be deleted permanently and the others moved there.`,
+    irreversible: "This can’t be undone in Daylane.",
+  },
+
+  outcomes: {
+    archived: outcome("archived"),
+    deleted: outcome("deleted"),
+    done: outcome("done"),
+    markedRead: outcome("marked as read"),
+    markedUnread: outcome("marked as unread"),
+    flagged: outcome("flagged"),
+    unflagged: outcome("no longer flagged"),
+    moved: outcome("moved"),
+    movedTo: (folder) => outcome(`moved to “${folder}”`),
+  },
+
+  list: {
+    search: "Search messages",
+    clearSearch: "End search",
+    searchTitle: (query) => `Search: “${query}”`,
+    groupByConversation: "Group by conversation",
+    sync: "Refresh",
+    syncing: "Refreshing…",
+    synced: (mails, folders) =>
+      `${plural(mails, { one: "1 change", other: `${mails} changes` })} to messages, ${folders} to folders`,
+    resume: "Continue writing the open message",
+    unreadable: "The messages could not be read.",
+    selected: (n) => plural(n, { one: "1 item selected", other: `${n} items selected` }),
+    clearSelection: "Clear selection",
+    dragged: (n) => plural(n, { one: "1 item", other: `${n} items` }),
+
+    today: "Today",
+    yesterday: "Yesterday",
+    older: "Older",
+    unreadBefore: "Unread:",
+    mailsAfter: " messages",
+    draft: "Draft",
+    attachment: "Has attachment",
+    flagged: "Flagged",
+    categories: "Categories:",
+  },
+
+  results: {
+    title: "Search results",
+    searching: "Local results; also searching with the provider…",
+    found: (n) => plural(n, { one: "1 result in all folders", other: `${n} results in all folders` }),
+    partlyLocal: (n, account, reason) =>
+      `${plural(n, { one: "1 result", other: `${n} results` })}; ${account} was only searched locally: ${reason}`,
+    onlyLocal: (reason) => `Only searched locally: ${reason}`,
+  },
+
+  drafts: {
+    to: (recipients) => `To: ${recipients}`,
+    noRecipients: "No recipients yet",
+    notUploaded: (reason) => `Not saved with the provider: ${reason}`,
+  },
+
+  empty: {
+    selection: "No message selected",
+    selectionHint: "Choose a message on the left or press N to write a new one.",
+    search: "No results",
+    searchHint: "Try different words or fewer of them. Esc ends the search.",
+    folder: "No messages in this folder",
+    inbox: "No messages in the inbox",
+    inboxHint: "New messages appear here automatically.",
+    drafts: "No drafts",
+    draftsHint: "Messages you’ve started are saved here, including those from Outlook.",
+    sent: "No sent messages",
+    outbox: "The outbox is empty",
+    archive: "The archive is empty",
+    archiveHint: "Press E to put the selected message here.",
+    junk: "No junk email",
+    deleted: "No deleted messages",
+  },
+
+  reading: {
+    pane: "Reading pane",
+    count: (n) => plural(n, { one: "1 message in this conversation", other: `${n} messages in this conversation` }),
+    inAccount: (account) => `In ${account}`,
+    from: (sender, date) => `Message from ${sender}, ${date}`,
+    to: "To",
+    cc: "Cc",
+    person: "What’s been, what’s open and what’s next",
+    offline: "The text of this message isn’t available offline yet.",
+    text: "Message text",
+    showLight: "Show message text on a light background",
+    imagesBlocked:
+      "External images were blocked so that the sender doesn’t find out you’ve opened the message.",
+    loadImages: "Load images",
+  },
+
+  attachments: {
+    title: "Attachments",
+    cloudLink: "Link to the cloud",
+    offline: "Attachments aren’t available offline.",
+    failed: (reason) => `The attachments could not be loaded: ${reason}`,
+    open: "Open",
+    showInFolder: "Show in folder",
+  },
+
+  print: {
+    creatingPdf: "Creating PDF…",
+    preparing: "Preparing to print…",
+    saved: (file) => `“${file}” is in your Downloads folder.`,
+    from: "From",
+    to: "To",
+    cc: "Cc",
+    date: "Date",
+    attachments: "Attachments",
+    attachmentsUnknown: "included, names not loaded",
+    fileName: "Message",
+  },
+
+  folders: {
+    title: "Folders",
+    perAccount: "Folders by account",
+    showOnly: (address) => `Show only ${address}`,
+    unreadAfter: "unread",
+    collapse: (folder) => `Collapse: ${folder}`,
+    expand: (folder) => `Expand: ${folder}`,
+    width: "Width of the folder column",
+    listWidth: "Width of the message list",
+    deletedItems: "Deleted Items",
+
+    actionsFor: (folder) => `Actions for ${folder}`,
+    newFolder: "New folder…",
+    newSubfolder: "New subfolder…",
+    renameEntry: "Rename…",
+    deleteEntry: "Delete…",
+    restore: "Restore",
+    deleteForeverEntry: "Delete permanently…",
+    deleted: (folder) => `Folder “${folder}” deleted`,
+
+    dialog: {
+      createTitle: "New folder",
+      createInTitle: (parent) => `New folder in “${parent}”`,
+      renameTitle: (folder) => `Rename “${folder}”`,
+      deleteTitle: (folder) => `Delete “${folder}”?`,
+      deleteForeverTitle: (folder) => `Delete “${folder}” permanently?`,
+      name: "Name",
+      create: "Create",
+      rename: "Rename",
+      checkingRules: "Checking rules…",
+      movesToTrash: (mails, subfolders, trash) =>
+        `${folderWith(mails, subfolders)} will be moved to ${trash}. You can restore it from there.`,
+      goesForever: (mails, subfolders) =>
+        `${folderWith(mails, subfolders)} will disappear from Outlook as well. This can’t be undone in Daylane.`,
+      rulesPause: (n) =>
+        plural(n, {
+          one: `This rule moves messages here and will pause until you choose another folder or restore this one. ${RULES_STAY}`,
+          other: `These rules move messages here and will pause until you choose another folder or restore this one. ${RULES_STAY}`,
+        }),
+      rulesPauseForever: (n) =>
+        plural(n, {
+          one: `This rule moves messages here and will pause until you choose another folder. ${RULES_STAY}`,
+          other: `These rules move messages here and will pause until you choose another folder. ${RULES_STAY}`,
+        }),
+    },
+  },
+
+  outbox: {
+    title: (n) => `Outbox (${n})`,
+    to: (recipients) => `To: ${recipients}`,
+    from: (address) => `From: ${address}`,
+    rejected: (reason) => `Rejected: ${reason}`,
+    scheduled: (when) => `Will be sent ${when}`,
+    sending: "Sending…",
+    waiting: "Waiting for a connection",
+    sendNow: "Send now",
+    edit: "Edit",
+  },
+
+  notices: {
+    allow: "Give consent",
+    stranded: (subject) =>
+      subject
+        ? `Your message “${subject}” could not be saved as a draft.`
+        : "Your message without a subject could not be saved as a draft.",
+    reopen: "Open again",
+    draftOffline: "This draft is only stored with the provider and can’t be opened offline.",
+    draftGone: "This draft no longer exists.",
+  },
+};

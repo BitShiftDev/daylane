@@ -8,7 +8,7 @@
           type="button"
           class="cover"
           [attr.aria-expanded]="expanded()"
-          [attr.aria-label]="'Mail von ' + mail.fromName + ', ' + mail.receivedFull"
+          [attr.aria-label]="t.reading.from(mail.fromName, mail.receivedFull)"
           (click)="toggled.emit()"
         ></button>
       }
@@ -57,13 +57,13 @@
 <ng-template #head>
   <span class="from">
     @if (!message().isRead) {
-      <span class="visually-hidden">Ungelesen: </span>
+      <span class="visually-hidden">{{ t.list.unreadBefore }} </span>
     }
     @if (linksPeople() && mail.sender; as sender) {
       <button
         type="button"
         class="person"
-        title="Was war, was offen ist und was kommt"
+        [title]="t.reading.person"
         (click)="personOpened.emit(sender)"
       >
         <strong>{{ mail.fromName }}</strong>
@@ -80,7 +80,7 @@
       <span class="folder">{{ folder }}</span>
     }
     @if (message().hasAttachments) {
-      <dl-icon name="attachment" [size]="14" label="Mit Anhang" />
+      <dl-icon name="attachment" [size]="14" [label]="t.list.attachment" />
     }
     <time [attr.datetime]="mail.receivedAt" [attr.title]="mail.receivedFull">
       {{ expanded() ? mail.receivedFull : mail.receivedShort }}
@@ -94,27 +94,26 @@
 @if (expanded()) {
   <app-rule-note [message]="message()" />
   @if (replies()) {
-    <div class="actions" role="group" aria-label="Aktionen zu dieser Mail">
+    <div class="actions" role="group" [attr.aria-label]="t.actions.forMail">
       <button type="button" class="quiet" (click)="compose('reply')">
         <dl-icon name="reply" [size]="16" />
-        Antworten
+        {{ t.actions.reply }}
       </button>
       <button type="button" class="quiet" (click)="compose('replyAll')" [disabled]="!detail.hasValue()">
         <dl-icon name="reply-all" [size]="16" />
-        Allen antworten
+        {{ t.actions.replyAll }}
       </button>
       <button type="button" class="quiet" (click)="compose('forward')">
         <dl-icon name="forward" [size]="16" />
-        Weiterleiten
+        {{ t.actions.forward }}
       </button>
       <button type="button" class="quiet" (click)="print('paper')">
         <dl-icon name="print" [size]="16" />
-        Drucken
+        {{ t.actions.print }}
       </button>
-      <button type="button" class="quiet" title="Als PDF sichern" (click)="print('pdf')">
+      <button type="button" class="quiet" [title]="t.actions.savePdf" [attr.aria-label]="t.actions.pdfLabel" (click)="print('pdf')">
         <dl-icon name="pdf" [size]="16" />
-        PDF
-        <span class="visually-hidden">sichern</span>
+        {{ t.actions.pdf }}
       </button>
     </div>
   }
@@ -142,7 +141,7 @@
     <div class="body-missing">
       <p role="alert">{{ problem }}</p>
       <p class="preview">{{ mail.preview }}</p>
-      <button type="button" (click)="retry()">Erneut versuchen</button>
+      <button type="button" (click)="retry()">{{ retryLabel }}</button>
     </div>
   } @else {
     <p class="preview muted body-loading" aria-busy="true">{{ mail.preview }}</p>

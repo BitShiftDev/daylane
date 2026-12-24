@@ -9,6 +9,7 @@ import {
 } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 import { FolderChanges } from "./folder-changes";
 import { FolderMenu } from "./folder-menu";
 import { folderRows, trashedFolders } from "./folder-tree";
@@ -26,6 +27,8 @@ import { FolderSummary } from "./mail-api";
   styleUrl: "./folder-list.css",
 })
 export class FolderList {
+  protected readonly t = texts.mail.folders;
+
   readonly folders = input.required<FolderSummary[]>();
   readonly selectedId = input<string | null>(null);
   /** Ordner, auf denen sich die gerade gezogenen Mails ablegen lassen; `null`, solange nichts gezogen wird. */

@@ -1,3 +1,4 @@
+import { texts } from "../../texts/texts";
 import { splitWall, toCoreUtc, wallToUtc } from "../calendar/calendar-time";
 import { nextFullHour } from "../calendar/event-form-model";
 import { planLabel } from "../lane/plan-format";
@@ -58,6 +59,7 @@ export function toReply(form: AutoReplyForm): AutoReply {
 
 /** Was dem Einschalten im Weg steht; `null`, wenn alles passt. */
 export function formProblem(form: AutoReplyForm, now: Date): string | null {
+  const t = texts.autoReply.problems;
   if (!form.on) {
     return null;
   }
@@ -65,20 +67,20 @@ export function formProblem(form: AutoReplyForm, now: Date): string | null {
     const start = startOf(form);
     const end = endOf(form);
     if (!start || !end) {
-      return "Bitte Tag und Uhrzeit für Beginn und Ende angeben.";
+      return t.timesMissing;
     }
     if (end <= start) {
-      return "Das Ende muss nach dem Beginn liegen.";
+      return t.endBeforeStart;
     }
     if (end <= now) {
-      return "Das Ende ist schon vorbei.";
+      return t.endPast;
     }
   }
   if (!hasText(form.message)) {
-    return "Bitte einen Text für die Antwort schreiben.";
+    return t.messageMissing;
   }
   if (form.audience !== "none" && form.ownExternal && !hasText(form.externalMessage)) {
-    return "Bitte einen Text für alle anderen schreiben.";
+    return t.externalMissing;
   }
   return null;
 }
@@ -97,15 +99,19 @@ export function isActive(reply: AutoReply, now: Date): boolean {
 
 /** Stand in einem Satz, etwa „Die Abwesenheitsnotiz ist an, bis 4. Januar um 08:00.“ */
 export function describeReply(reply: AutoReply, now: Date): string {
-  const until = reply.end ? planLabel(new Date(reply.end), now) : null;
-  if (isActive(reply, now)) {
-    return reply.mode === "always"
-      ? "Deine Abwesenheitsnotiz ist an, bis du sie ausschaltest."
-      : `Deine Abwesenheitsnotiz ist an. Sie endet ${until}.`;
+  const t = texts.autoReply.status;
+  const { mode, start, end } = reply;
+  const active = isActive(reply, now);
+  if (mode === "scheduled" && start && end) {
+    const until = planLabel(new Date(end), now);
+    if (active) {
+      return t.onUntil(until);
+    }
+    if (new Date(start) > now) {
+      return t.planned(planLabel(new Date(start), now), until);
+    }
   }
-  return reply.mode === "scheduled" && reply.start && new Date(reply.start) > now
-    ? `Deine Abwesenheitsnotiz beginnt ${planLabel(new Date(reply.start), now)} und endet ${until}.`
-    : "Deine Abwesenheitsnotiz ist aus.";
+  return active ? t.on : t.off;
 }
 
 /** Outlook speichert auch einen leeren Text als ganzes HTML-Dokument. */

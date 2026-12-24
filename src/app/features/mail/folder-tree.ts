@@ -1,4 +1,5 @@
 import { IconName } from "../../shared/icons/icons";
+import { collator } from "../../texts/format";
 import { FolderRole, FolderSummary } from "./mail-api";
 
 /** Reihenfolge der Standardordner oben in der Liste. */
@@ -31,7 +32,7 @@ export interface FolderRow {
   icon: IconName;
 }
 
-const byName = new Intl.Collator("de", { sensitivity: "base", numeric: true });
+const byName = collator({ sensitivity: "base", numeric: true });
 
 function rank(folder: FolderSummary): number {
   const index = folder.role ? ROLE_ORDER.indexOf(folder.role) : -1;

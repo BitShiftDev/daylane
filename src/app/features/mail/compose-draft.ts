@@ -1,3 +1,4 @@
+import { texts } from "../../texts/texts";
 import type { Account } from "../account/account-api";
 import {
   AttachmentItem,
@@ -36,20 +37,18 @@ export interface ComposeDraft {
   unsaved?: boolean;
 }
 
-/** Vorsilben, wie sie Outlook auf Deutsch setzt. */
-const REPLY_PREFIX = "AW: ";
-const FORWARD_PREFIX = "WG: ";
+/** Vorsilben beider Sprachen; steht schon eine da, kommt keine zweite davor. */
 const HAS_REPLY_PREFIX = /^\s*(?:re|aw|antw)\s*:/i;
 const HAS_FORWARD_PREFIX = /^\s*(?:wg|fw|fwd)\s*:/i;
 
 export function replySubject(subject: string | null): string {
   const s = subject?.trim() ?? "";
-  return HAS_REPLY_PREFIX.test(s) ? s : REPLY_PREFIX + s;
+  return HAS_REPLY_PREFIX.test(s) ? s : texts.compose.replyPrefix + s;
 }
 
 export function forwardSubject(subject: string | null): string {
   const s = subject?.trim() ?? "";
-  return HAS_FORWARD_PREFIX.test(s) ? s : FORWARD_PREFIX + s;
+  return HAS_FORWARD_PREFIX.test(s) ? s : texts.compose.forwardPrefix + s;
 }
 
 /**

@@ -1,5 +1,7 @@
 import { Service, inject } from "@angular/core";
 
+import type { Texts } from "../../texts/de";
+import { texts } from "../../texts/texts";
 import { MailAction, MailApi, MessageSummary } from "../mail/mail-api";
 import { Place, byPlace, removes } from "../mail/mail-actions-store";
 import { MailListEntry, MailStore } from "../mail/mail-store";
@@ -79,7 +81,7 @@ export class MailUndo {
 
   /** Etwa „Rechnung Dezember“ gelöscht oder „3 Mails archiviert“. */
   describe(entries: readonly MailListEntry[], action: MailAction): string {
-    return describe(entries, this.verb(action, entries[0]?.latest.accountId));
+    return describe(entries, this.outcome(action, entries[0]?.latest.accountId));
   }
 
   /**
@@ -140,23 +142,24 @@ export class MailUndo {
     return threads.flat();
   }
 
-  private verb(action: MailAction, accountId: string | undefined): string {
+  private outcome(action: MailAction, accountId: string | undefined): Outcome {
+    const { outcomes } = texts.mail;
     switch (action.action) {
       case "archive":
-        return "archiviert";
+        return outcomes.archived;
       case "delete":
-        return "gelöscht";
+        return outcomes.deleted;
       case "markRead":
-        return "als gelesen markiert";
+        return outcomes.markedRead;
       case "markUnread":
-        return "als ungelesen markiert";
+        return outcomes.markedUnread;
       case "flag":
-        return "gekennzeichnet";
+        return outcomes.flagged;
       case "unflag":
-        return "nicht mehr gekennzeichnet";
+        return outcomes.unflagged;
       case "move": {
         const name = this.folder(accountId, action.folderId)?.name;
-        return name ? `nach „${name}“ verschoben` : "verschoben";
+        return name ? outcomes.movedTo(name) : outcomes.moved;
       }
     }
   }
@@ -166,16 +169,18 @@ export class MailUndo {
   }
 }
 
+/** Was mit einer oder mehreren Mails geschah; siehe `texts.mail.outcomes`. */
+type Outcome = Texts["mail"]["outcomes"]["done"];
+
 /** Etwa „Rechnung Dezember“ erledigt oder „3 Mails gelöscht“. */
-export function describe(entries: readonly MailListEntry[], verb: string): string {
-  if (entries.length !== 1) {
-    return `${entries.length} Mails ${verb}`;
-  }
-  return `„${entrySubject(entries[0])}“ ${verb}`;
+export function describe(entries: readonly MailListEntry[], outcome: Outcome): string {
+  return entries.length === 1
+    ? outcome.one(entrySubject(entries[0]))
+    : outcome.many(entries.length);
 }
 
 /** Betreff einer Zeile; bei Konversationen ohne „AW:“ usw. */
 export function entrySubject(entry: MailListEntry): string {
   const { subject } = entry.latest;
-  return (entry.messageCount > 1 ? conversationSubject(subject) : subject) || "(kein Betreff)";
+  return (entry.messageCount > 1 ? conversationSubject(subject) : subject) || texts.common.noSubject;
 }

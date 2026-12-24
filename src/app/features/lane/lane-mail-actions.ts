@@ -3,6 +3,7 @@ import { Component, ElementRef, computed, inject, input, output, viewChild } fro
 import { Icon } from "../../shared/icons/icon";
 import { SelectMenus } from "../../shared/select-menu";
 import { ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
+import { texts } from "../../texts/texts";
 import { moveTargets } from "../mail/folder-tree";
 import { FolderSummary, MailAction } from "../mail/mail-api";
 import { MailListEntry } from "../mail/mail-store";
@@ -41,12 +42,12 @@ import { RuleStarter } from "../rules/rule-starter";
     </button>
     <button
       type="button"
-      [title]="unread() ? title('Als gelesen markieren', 'mailRead') : title('Als ungelesen markieren', 'mailUnread')"
+      [title]="unread() ? title(t.markRead, 'mailRead') : title(t.markUnread, 'mailUnread')"
       [attr.aria-keyshortcuts]="keys(unread() ? 'mailRead' : 'mailUnread')"
       (click)="acted.emit({ action: unread() ? 'markRead' : 'markUnread' })"
     >
       <dl-icon [name]="unread() ? 'mail-open' : 'mail'" [size]="18" />
-      {{ unread() ? "Gelesen" : "Ungelesen" }}
+      {{ unread() ? t.read : t.unread }}
     </button>
     <button
       type="button"
@@ -110,6 +111,7 @@ export class LaneMailActions {
   protected readonly rules = inject(RuleStarter);
   private readonly selectMenus = inject(SelectMenus);
 
+  protected readonly t = texts.mail.actions;
   protected readonly title = withShortcut;
   protected readonly keys = ariaShortcuts;
 

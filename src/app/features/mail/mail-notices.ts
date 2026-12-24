@@ -2,6 +2,7 @@ import { Component, inject } from "@angular/core";
 
 import { CommandError, describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 import type { AccountError } from "../account/per-account";
 import { SessionStore } from "../account/session-store";
 import { AutoReplyNote } from "../auto-reply/auto-reply-note";
@@ -20,16 +21,16 @@ import { MailStore } from "./mail-store";
       <div class="notice error" role="alert">
         <p>{{ describeProblem(problem) }}</p>
         @if (error.kind === "reauthRequired") {
-          <button type="button" (click)="session.renew(problem.accountId)">Erneut anmelden</button>
+          <button type="button" (click)="session.renew(problem.accountId)">{{ common.signInAgain }}</button>
         } @else if (error.kind === "consentRequired") {
           <button type="button" [disabled]="session.busy() !== 'idle'" (click)="allow(problem.accountId)">
-            Zustimmen
+            {{ t.allow }}
           </button>
         } @else if (error.kind === "noAccess") {
-          <button type="button" (click)="store.syncAll()">Erneut versuchen</button>
+          <button type="button" (click)="store.syncAll()">{{ common.retry }}</button>
         }
         <button type="button" class="quiet" (click)="store.dismissError()">
-          <dl-icon name="close" [size]="16" label="Meldung schließen" />
+          <dl-icon name="close" [size]="16" [label]="common.dismiss" />
         </button>
       </div>
     }
@@ -37,7 +38,7 @@ import { MailStore } from "./mail-store";
       <div class="notice error" role="alert">
         <p>{{ describeError(error) }}</p>
         <button type="button" class="quiet" (click)="actions.dismissError()">
-          <dl-icon name="close" [size]="16" label="Meldung schließen" />
+          <dl-icon name="close" [size]="16" [label]="common.dismiss" />
         </button>
       </div>
     }
@@ -45,16 +46,14 @@ import { MailStore } from "./mail-store";
       <div class="notice error" role="alert">
         <p>{{ draftProblem(error) }}</p>
         <button type="button" class="quiet" (click)="compose.dismissOpenError()">
-          <dl-icon name="close" [size]="16" label="Meldung schließen" />
+          <dl-icon name="close" [size]="16" [label]="common.dismiss" />
         </button>
       </div>
     }
     @for (draft of compose.stranded(); track draft.id) {
       <div class="notice error" role="alert">
-        <p>
-          Deine Mail „{{ draft.subject || "Ohne Betreff" }}“ ließ sich nicht als Entwurf speichern.
-        </p>
-        <button type="button" (click)="compose.reopen(draft)">Wieder öffnen</button>
+        <p>{{ t.stranded(draft.subject) }}</p>
+        <button type="button" (click)="compose.reopen(draft)">{{ t.reopen }}</button>
       </div>
     }
     <app-auto-reply-note />
@@ -80,6 +79,9 @@ import { MailStore } from "./mail-store";
   `,
 })
 export class MailNotices {
+  protected readonly t = texts.mail.notices;
+  protected readonly common = texts.common;
+
   protected readonly store = inject(MailStore);
   protected readonly session = inject(SessionStore);
   protected readonly actions = inject(MailActionsStore);
@@ -102,9 +104,9 @@ export class MailNotices {
   protected draftProblem(error: CommandError): string {
     switch (error.kind) {
       case "network":
-        return "Der Entwurf liegt nur beim Anbieter und lässt sich offline nicht öffnen.";
+        return this.t.draftOffline;
       case "notFound":
-        return "Diesen Entwurf gibt es nicht mehr.";
+        return this.t.draftGone;
       default:
         return describeError(error);
     }

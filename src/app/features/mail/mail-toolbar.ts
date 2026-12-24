@@ -15,7 +15,9 @@ import { Icon } from "../../shared/icons/icon";
 import { IconName } from "../../shared/icons/icons";
 import { StepFocus } from "../../shared/step-focus";
 import { ShortcutId, ariaShortcuts, shortcutLabel, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
+import { texts } from "../../texts/texts";
 import { RuleStarter } from "../rules/rule-starter";
+import { trashName } from "./folder-names";
 import { moveTargets } from "./folder-tree";
 import { byPlace } from "./mail-actions-store";
 import { ComposeKind, MailAction } from "./mail-api";
@@ -26,12 +28,6 @@ import { MailListEntry, OwnedFolder } from "./mail-store";
 function hint(label: string, id: ShortcutId) {
   return { title: withShortcut(label, id), keys: ariaShortcuts(id) };
 }
-
-const HINTS = {
-  reply: hint("Antworten", "mailReply"),
-  archive: hint("Archivieren", "mailArchive"),
-  delete: hint("Löschen", "mailDelete"),
-};
 
 export type ReplyKind = Exclude<ComposeKind, "new">;
 
@@ -62,6 +58,15 @@ interface MenuEntry {
   styleUrl: "./mail-toolbar.css",
 })
 export class MailToolbar {
+  protected readonly t = texts.mail.actions;
+  protected readonly question = texts.mail.deleteForever;
+  protected readonly cancel = texts.common.cancel;
+  protected readonly hints = {
+    reply: hint(this.t.reply, "mailReply"),
+    archive: hint(this.t.archive, "mailArchive"),
+    delete: hint(this.t.delete, "mailDelete"),
+  };
+
   private readonly injector = inject(Injector);
   private readonly rules = inject(RuleStarter);
 
@@ -78,18 +83,13 @@ export class MailToolbar {
   private readonly trigger = viewChild(MenuTrigger);
   private readonly menu = viewChild(Menu);
 
-  protected readonly hints = HINTS;
-
   /** Rückfrage vor dem endgültigen Löschen; eine andere Auswahl hebt sie auf. */
   protected readonly confirming = linkedSignal({
     source: () => this.entries().map((e) => e.key).join("\n"),
     computation: () => false,
   });
 
-  protected readonly label = computed(() => {
-    const count = this.entries().length;
-    return count > 1 ? `Aktionen zu ${count} gewählten Einträgen` : "Aktionen zur gewählten Mail";
-  });
+  protected readonly label = computed(() => this.t.forSelection(this.entries().length));
 
   /** Je Ordner eine Zeile; Suchtreffer können in verschiedenen Ordnern und Konten liegen. */
   private readonly places = computed(() => byPlace(this.entries()));
@@ -129,7 +129,11 @@ export class MailToolbar {
   });
 
   protected readonly confirmText = computed(() =>
-    deleteQuestion(this.entries(), this.roles().some((r) => r !== "deleteditems")),
+    deleteQuestion(
+      this.entries(),
+      this.roles().some((r) => r !== "deleteditems"),
+      trashName(this.folders()),
+    ),
   );
 
   /** Statt „Mehr“ stehen im Menü die Zielordner; nach dem Schließen gilt wieder „Mehr“. */
@@ -141,31 +145,31 @@ export class MailToolbar {
   protected readonly menuEntries = computed<MenuEntry[]>(() => [
     ...(this.replyable()
       ? ([
-          { id: "replyAll", label: "Allen antworten", icon: "reply-all", key: "mailReplyAll" },
-          { id: "forward", label: "Weiterleiten", icon: "forward", key: "mailForward" },
+          { id: "replyAll", label: this.t.replyAll, icon: "reply-all", key: "mailReplyAll" },
+          { id: "forward", label: this.t.forward, icon: "forward", key: "mailForward" },
         ] as const)
       : []),
     ...(this.movable()
       ? ([
-          { id: "move", label: "Verschieben …", icon: "folder-move", key: "mailMove" },
+          { id: "move", label: this.t.move, icon: "folder-move", key: "mailMove" },
         ] as const)
       : []),
     this.unread()
-      ? { id: "read", label: "Als gelesen markieren", icon: "mail-open", key: "mailRead" }
-      : { id: "read", label: "Als ungelesen markieren", icon: "mail", key: "mailUnread" },
+      ? { id: "read", label: this.t.markRead, icon: "mail-open", key: "mailRead" }
+      : { id: "read", label: this.t.markUnread, icon: "mail", key: "mailUnread" },
     {
       id: "flag",
-      label: this.flagged() ? "Kennzeichnung entfernen" : "Kennzeichnen",
+      label: this.flagged() ? this.t.unflag : this.t.flag,
       icon: "flag",
       key: "mailFlag",
     },
     ...(this.ruleSource()
-      ? ([{ id: "rule", label: "Regel aus dieser Mail …", icon: "settings" }] as const)
+      ? ([{ id: "rule", label: this.t.rule, icon: "settings" }] as const)
       : []),
     ...(this.replyable()
       ? ([
-          { id: "print", label: "Drucken …", icon: "print", key: "mailPrint" },
-          { id: "pdf", label: "Als PDF sichern", icon: "pdf" },
+          { id: "print", label: this.t.printDialog, icon: "print", key: "mailPrint" },
+          { id: "pdf", label: this.t.savePdf, icon: "pdf" },
         ] as const)
       : []),
   ]);
@@ -291,14 +295,18 @@ export class MailToolbar {
   }
 }
 
-/** Rückfrage vor dem endgültigen Löschen; `mixed`, wenn nicht alle Zeilen in „Gelöschte Elemente“ stehen. */
-export function deleteQuestion(entries: readonly MailListEntry[], mixed: boolean): string {
+/**
+ * Rückfrage vor dem endgültigen Löschen; `mixed`, wenn nicht alle Zeilen in
+ * „Gelöschte Elemente“ stehen, und `trash`, wie der Ordner dort heißt (`trashName`).
+ */
+export function deleteQuestion(
+  entries: readonly MailListEntry[],
+  mixed: boolean,
+  trash: string,
+): string {
+  const t = texts.mail.deleteForever;
   if (entries.length > 1) {
-    return mixed
-      ? `Von den ${entries.length} gewählten Einträgen werden die in „Gelöschte Elemente“ endgültig gelöscht, die übrigen dorthin verschoben.`
-      : `Die ${entries.length} gewählten Einträge endgültig löschen?`;
+    return mixed ? t.mixed(entries.length, trash) : t.entries(entries.length);
   }
-  return entries[0]?.messageCount > 1
-    ? "Die Mails dieser Konversation in „Gelöschte Elemente“ endgültig löschen?"
-    : "Diese Mail endgültig löschen?";
+  return entries[0]?.messageCount > 1 ? t.conversation(trash) : t.message;
 }

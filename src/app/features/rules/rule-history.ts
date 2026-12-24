@@ -17,6 +17,7 @@ import {
 import { Clock } from "../../shared/clock";
 import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import { ClassicNavigator } from "../classic/classic-navigator";
 import { LaneNavigator } from "../lane/lane-navigator";
@@ -255,7 +256,7 @@ export class RuleHistory {
     if (
       await this.actions.change(() => this.api.undoEntry(this.session.requireAccountId(), entry.id))
     ) {
-      this.announcement.set(`„${entry.message.subject || "(kein Betreff)"}“ zurückgesetzt.`);
+      this.announcement.set(`„${entry.message.subject || texts.common.noSubject}“ zurückgesetzt.`);
     }
     this.undoing.set(null);
     // Der Knopf verschwindet mit dem neuen Stand; der Fokus bleibt in der Zeile.

@@ -2,6 +2,7 @@ import { Component, computed, inject, input, resource, signal } from "@angular/c
 
 import { CommandError, describeError, toCommandError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 import { formatSize } from "./file-size";
 import { MailApi, RemoteAttachment, SavedFile } from "./mail-api";
 import { resourceError } from "./mail-store";
@@ -23,37 +24,37 @@ type SaveResult =
   template: `
     @if (list.hasValue()) {
       @if (list.value().length > 0) {
-        <ul aria-label="Anhänge">
+        <ul [attr.aria-label]="t.title">
           @for (a of list.value(); track a.id) {
             @let result = results()[a.id];
             <li>
               <dl-icon name="attachment" [size]="14" />
               <span class="name" [title]="a.name">{{ a.name }}</span>
               @if (a.kind === "reference") {
-                <span class="muted">Link in die Cloud</span>
+                <span class="muted">{{ t.cloudLink }}</span>
               } @else {
                 <span class="muted">{{ formatSize(a.size) }}</span>
                 @switch (result?.state) {
                   @case ("saving") {
-                    <span class="muted" aria-busy="true">Wird gespeichert …</span>
+                    <span class="muted" aria-busy="true">{{ common.saving }}</span>
                   }
                   @case ("saved") {
                     @if (savedFile(a.id); as file) {
                       @if (file.canOpen) {
                         <button type="button" class="quiet" (click)="open(file, false)">
-                          Öffnen
+                          {{ t.open }}
                         </button>
                       }
                       <button type="button" class="quiet" (click)="open(file, true)">
                         <dl-icon name="folder" [size]="14" />
-                        Im Ordner zeigen
+                        {{ t.showInFolder }}
                       </button>
                     }
                   }
                   @default {
                     <button type="button" class="quiet" (click)="save(a)">
                       <dl-icon name="download" [size]="14" />
-                      Speichern
+                      {{ common.save }}
                       <span class="visually-hidden">{{ a.name }}</span>
                     </button>
                   }
@@ -73,6 +74,9 @@ type SaveResult =
   styleUrl: "./message-attachments.css",
 })
 export class MessageAttachments {
+  protected readonly t = texts.mail.attachments;
+  protected readonly common = texts.common;
+
   readonly accountId = input.required<string>();
   readonly messageId = input.required<string>();
   /**
@@ -98,8 +102,8 @@ export class MessageAttachments {
       return null;
     }
     return error.kind === "network"
-      ? "Anhänge sind offline nicht verfügbar."
-      : `Anhänge konnten nicht geladen werden: ${describeError(error)}`;
+      ? this.t.offline
+      : this.t.failed(describeError(error));
   });
 
   /** Letzte Meldung zu Speichern oder Öffnen. */

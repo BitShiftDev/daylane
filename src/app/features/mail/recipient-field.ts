@@ -22,6 +22,7 @@ import { FormValueControl } from "@angular/forms/signals";
 import { Icon } from "../../shared/icons/icon";
 import { IconName } from "../../shared/icons/icons";
 import { pause } from "../../shared/pause";
+import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import { insertRecipient, otherAddresses, recipientSegment } from "./recipients";
 import {
@@ -46,12 +47,6 @@ const SOURCE_ICONS: Record<SuggestionSource, IconName> = {
   directory: "building",
 };
 
-const SOURCE_LABELS: Record<SuggestionSource, string> = {
-  contact: "Kontakt",
-  recent: "aus deinen Mails",
-  directory: "vom Anbieter",
-};
-
 /**
  * Empfängerzeile (An, Cc, Bcc) mit Adressvorschlägen. Der Wert bleibt die
  * Zeile, wie man sie tippt (`Anna Berger <anna@example.org>, ben@…`); zum
@@ -66,6 +61,8 @@ const SOURCE_LABELS: Record<SuggestionSource, string> = {
   styleUrl: "./recipient-field.css",
 })
 export class RecipientField implements FormValueControl<string> {
+  protected readonly suggestionsLabel = texts.compose.suggestions;
+
   private readonly api = inject(SuggestionsApi);
   private readonly session = inject(SessionStore);
   private readonly injector = inject(Injector);
@@ -187,7 +184,7 @@ export class RecipientField implements FormValueControl<string> {
 
   /** Name der Option für Screenreader: Name, Adresse und Herkunft. */
   protected optionLabel(s: RecipientSuggestion): string {
-    return [s.name, s.address, SOURCE_LABELS[s.source]].filter(Boolean).join(", ");
+    return [s.name, s.address, texts.compose.sources[s.source]].filter(Boolean).join(", ");
   }
 
   /** Setzt den Fokus in das Feld, etwa beim Öffnen einer neuen Mail. */

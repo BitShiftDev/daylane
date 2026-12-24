@@ -15,6 +15,7 @@ import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import { syncOnOpen } from "../account/sync-on-open";
 import { AreaNotices } from "../areas/area-notices";
@@ -45,12 +46,6 @@ import { ComposeRequest } from "./thread-message";
 function hint(label: string, id: ShortcutId) {
   return { title: withShortcut(label, id), keys: ariaShortcuts(id) };
 }
-
-const HINTS = {
-  new: hint("Neue Mail", "mailNew"),
-  sync: hint("Abrufen", "mailSync"),
-  search: hint("Mails durchsuchen", "mailSearch"),
-};
 
 /**
  * Mailansicht: Ordnerleiste, Mailliste und Lesebereich mit dem Verlauf, bei
@@ -85,6 +80,11 @@ const HINTS = {
   styleUrls: ["../classic/panes.css", "./mail-shell.css"],
 })
 export class MailShell {
+  protected readonly t = texts.mail;
+  protected readonly list = texts.mail.list;
+  protected readonly accounts = texts.accounts;
+  protected readonly retry = texts.common.retry;
+
   protected readonly store = inject(MailStore);
   protected readonly session = inject(SessionStore);
   protected readonly compose = inject(ComposeStore);
@@ -118,7 +118,11 @@ export class MailShell {
 
   protected readonly describeError = describeError;
   protected readonly describeSearch = describeSearch;
-  protected readonly hints = HINTS;
+  protected readonly hints = {
+    new: hint(this.t.newMail, "mailNew"),
+    sync: hint(this.list.sync, "mailSync"),
+    search: hint(this.list.search, "mailSearch"),
+  };
   protected readonly noSelection = NO_MAIL_SELECTED;
 
   /** Was die leere Liste zeigt: nach Ordner oder „keine Treffer“. */
@@ -127,10 +131,9 @@ export class MailShell {
   );
 
   /** Zeile im Lesebereich bei Mehrfachauswahl. */
-  protected readonly selectionText = computed(() => {
-    const count = this.store.selectedEntries().length;
-    return count === 1 ? "1 Eintrag ausgewählt" : `${count} Einträge ausgewählt`;
-  });
+  protected readonly selectionText = computed(() =>
+    this.list.selected(this.store.selectedEntries().length),
+  );
 
   protected openFolder(folderId: string): void {
     void this.store.selectFolder(folderId);

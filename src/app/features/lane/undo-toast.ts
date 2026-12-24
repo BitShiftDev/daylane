@@ -2,6 +2,7 @@ import { Component, input, output } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
 import { ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
+import { texts } from "../../texts/texts";
 import type { UndoStep } from "./mail-undo";
 
 /** Was zuletzt geschah, mit „Rückgängig“; ohne `step` leer. */
@@ -14,10 +15,10 @@ import type { UndoStep } from "./mail-undo";
         <p>{{ step.text }}</p>
         <button type="button" [title]="title" [attr.aria-keyshortcuts]="keys" (click)="undone.emit()">
           <dl-icon name="undo" [size]="18" />
-          Rückgängig
+          {{ t.undo }}
         </button>
         <button type="button" class="symbol" (click)="dismissed.emit()">
-          <dl-icon name="close" [size]="18" label="Meldung schließen" />
+          <dl-icon name="close" [size]="18" [label]="t.dismiss" />
         </button>
       </div>
     }
@@ -26,11 +27,13 @@ import type { UndoStep } from "./mail-undo";
   host: { role: "status" },
 })
 export class UndoToast {
+  protected readonly t = texts.common;
+
   readonly step = input<Pick<UndoStep, "text"> | null>(null);
 
   readonly undone = output<void>();
   readonly dismissed = output<void>();
 
-  protected readonly title = withShortcut("Rückgängig", "mailUndo");
+  protected readonly title = withShortcut(this.t.undo, "mailUndo");
   protected readonly keys = ariaShortcuts("mailUndo");
 }

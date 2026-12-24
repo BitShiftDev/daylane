@@ -1,5 +1,6 @@
 import { Node, mergeAttributes } from "@tiptap/core";
 
+import { texts } from "../../texts/texts";
 import { MAX_INLINE_IMAGE_SIZE } from "./mail-api";
 import type { InlineImages } from "./mail-html";
 
@@ -160,7 +161,7 @@ export async function pastedImageFile(url: string): Promise<File | null> {
 }
 
 function imageFile(content: BlobPart, type: string): File {
-  return new File([content], `Bild.${type.slice("image/".length)}`, { type });
+  return new File([content], `${texts.compose.pastedImage}.${type.slice("image/".length)}`, { type });
 }
 
 /** Breite, in der ein Bild in der Mail steht; `null`, wenn sie sich nicht ermitteln lässt. */

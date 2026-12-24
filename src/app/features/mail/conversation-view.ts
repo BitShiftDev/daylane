@@ -1,5 +1,6 @@
 import { Component, computed, inject, input, linkedSignal, output, signal, viewChildren } from "@angular/core";
 
+import { texts } from "../../texts/texts";
 import { AccountTag } from "../account/account-tag";
 import { SessionStore } from "../account/session-store";
 import { FolderSummary, MessageSummary } from "./mail-api";
@@ -18,12 +19,12 @@ import { ComposeRequest, PersonLink, ThreadMessage } from "./thread-message";
     <header class="thread-head">
       <h2>{{ subject() }}</h2>
       @if (messages().length > 1) {
-        <p class="muted">{{ messages().length }} Mails in dieser Konversation</p>
+        <p class="muted">{{ t.count(messages().length) }}</p>
       }
       @if (account(); as account) {
         <p class="muted account">
           <app-account-tag aria-hidden="true" [accountId]="account.id" />
-          <span>In {{ account.name }}</span>
+          <span>{{ t.inAccount(account.name) }}</span>
         </p>
       }
     </header>
@@ -53,6 +54,8 @@ import { ComposeRequest, PersonLink, ThreadMessage } from "./thread-message";
   styleUrl: "./conversation-view.css",
 })
 export class ConversationView {
+  protected readonly t = texts.mail.reading;
+
   private readonly session = inject(SessionStore);
 
   /** Mails der Konversation, älteste zuerst. */
@@ -80,7 +83,7 @@ export class ConversationView {
     const messages = this.messages();
     const newest = messages.at(-1)?.subject ?? null;
     const subject = messages.length > 1 ? conversationSubject(newest) : newest;
-    return subject || "(kein Betreff)";
+    return subject || texts.common.noSubject;
   });
 
   /**

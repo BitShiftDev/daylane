@@ -1,5 +1,6 @@
 import { Component, computed, inject, input, signal } from "@angular/core";
 
+import { texts } from "../../texts/texts";
 import { PaneFrame } from "./pane-frame";
 import { Pane, PaneStore } from "./pane-store";
 
@@ -17,7 +18,7 @@ const KEY_STEP = 16;
     role: "separator",
     tabindex: "0",
     "aria-orientation": "vertical",
-    title: "Ziehen ändert die Breite, Doppelklick setzt sie zurück",
+    "[attr.title]": "hint",
     "[class]": "pane()",
     "[class.dragging]": "start() !== null",
     "[attr.aria-label]": "label()",
@@ -81,6 +82,7 @@ export class PaneDivider {
   /** Name für Screenreader, etwa „Breite der Mailliste“. */
   readonly label = input.required<string>();
 
+  protected readonly hint = texts.workspace.resize;
   protected readonly width = computed(() => this.frame.layout()[this.pane()]);
   protected readonly range = computed(() => this.frame.layout().ranges[this.pane()]);
 

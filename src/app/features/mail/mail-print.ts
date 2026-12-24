@@ -1,3 +1,4 @@
+import { language, texts } from "../../texts/texts";
 import type { MessageBody, MessageDetail, MessageSummary, Recipient } from "./mail-api";
 import {
   CONTENT_STYLE,
@@ -20,18 +21,21 @@ export interface PrintableMail {
   attachments: readonly string[] | null;
 }
 
+/**
+ * Gestaltung des Blatts. Sonderformen der Schrift für „:“ und „-“ zwischen
+ * Ziffern fehlten beim Kopieren aus dem PDF, daher `no-contextual`. Der Kopf
+ * liegt über der Mail und ist deckend: Was sie nach oben schiebt, verdeckt ihn nicht.
+ */
 const PAGE_STYLE = `
 :root { color-scheme: light; }
 html { background: #ffffff; color: #1c1d21; }
 body { margin: 0; font: 10.5pt/1.45 system-ui, sans-serif; overflow-wrap: anywhere; }
-/* Sonderformen der Schrift für „:“ und „-“ zwischen Ziffern fehlten beim Kopieren aus dem PDF. */
 body { font-variant-ligatures: no-contextual; }
 h1 { margin: 0 0 8pt; font-size: 15pt; line-height: 1.25; }
 header { margin: 0 0 14pt; }
 table.head { border-bottom: 1px solid #b9bdc8; padding-bottom: 8pt; width: 100%; }
 .head th { width: 1%; padding: 1pt 12pt 1pt 0; color: #5b5f6b; font-weight: 500; text-align: left; vertical-align: top; white-space: nowrap; }
 .head td { padding: 1pt 0; }
-/* Über der Mail und deckend: Was sie nach oben schiebt, verdeckt den Kopf nicht. */
 header { position: relative; z-index: 1; background: #ffffff; }
 .mail { position: relative; z-index: 0; }
 `;
@@ -47,19 +51,20 @@ const PAGE_WIDTH = 680;
  */
 export function printDocument(mail: PrintableMail): string {
   const { message, detail, allowRemote } = mail;
-  const title = escapeHtml(message.subject || "(kein Betreff)");
+  const t = texts.mail.print;
+  const title = escapeHtml(message.subject || texts.common.noSubject);
   const rows = [
-    ["Von", personText({ name: message.fromName, address: message.fromAddress })],
-    ["An", detail.toRecipients.map(personText).join(", ")],
-    ["Cc", detail.ccRecipients.map(personText).join(", ")],
-    ["Datum", receivedFull(message.receivedAt)],
-    ["Anhänge", mail.attachments === null ? "vorhanden, Namen nicht geladen" : mail.attachments.join(", ")],
+    [t.from, personText({ name: message.fromName, address: message.fromAddress })],
+    [t.to, detail.toRecipients.map(personText).join(", ")],
+    [t.cc, detail.ccRecipients.map(personText).join(", ")],
+    [t.date, receivedFull(message.receivedAt)],
+    [t.attachments, mail.attachments === null ? t.attachmentsUnknown : mail.attachments.join(", ")],
   ]
     .filter(([, text]) => text)
     .map(([label, text]) => `<tr><th scope="row">${label}</th><td>${escapeHtml(text)}</td></tr>`)
     .join("");
   return (
-    '<!doctype html><html lang="de"><head>' +
+    `<!doctype html><html lang="${language()}"><head>` +
     '<meta charset="utf-8">' +
     '<meta name="referrer" content="no-referrer">' +
     `<meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicy(allowRemote)}">` +
@@ -73,7 +78,7 @@ export function printDocument(mail: PrintableMail): string {
 
 /** Dateiname für das PDF ohne Endung, etwa „2026-12-08 Rechnung Dezember“; so sortieren sich Belege nach Datum. */
 export function printName({ subject, receivedAt }: MessageSummary): string {
-  const name = subject?.trim() || "Mail";
+  const name = subject?.trim() || texts.mail.print.fileName;
   return receivedAt ? `${isoDay(new Date(receivedAt))} ${name}` : name;
 }
 

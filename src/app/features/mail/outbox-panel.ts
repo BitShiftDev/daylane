@@ -2,6 +2,7 @@ import { Component, computed, inject, input, output } from "@angular/core";
 
 import { Clock } from "../../shared/clock";
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 import type { Owned, OwnedId } from "../account/owned";
 import { SessionStore } from "../account/session-store";
 import { planLabel } from "../lane/plan-format";
@@ -33,17 +34,18 @@ export function isScheduled(item: OutboxItem): boolean {
 function row(item: OutboxItem & Owned, account: string | null, now: Date): OutboxRow {
   const failed = item.status === "failed";
   const scheduled = isScheduled(item);
+  const t = texts.mail.outbox;
   const status = failed
-    ? `Abgelehnt: ${item.lastError ?? "unbekannter Fehler"}`
+    ? t.rejected(item.lastError ?? texts.changes.unknownError)
     : scheduled
-      ? `Wird ${planLabel(new Date(item.nextAttemptAt), now)} gesendet`
+      ? t.scheduled(planLabel(new Date(item.nextAttemptAt), now))
       : item.attempts === 0
-        ? "Wird gesendet …"
-        : "Wartet auf Verbindung";
+        ? t.sending
+        : t.waiting;
   return {
     item,
     account,
-    subject: item.subject || "(kein Betreff)",
+    subject: item.subject || texts.common.noSubject,
     to: item.to.map((r) => r.name || r.address).join(", "),
     status,
     failed,
@@ -59,25 +61,25 @@ function row(item: OutboxItem & Owned, account: string | null, now: Date): Outbo
   template: `
     <h3 id="outbox-title">
       <dl-icon name="outbox" [size]="16" />
-      Postausgang ({{ rows().length }})
+      {{ t.title(rows().length) }}
     </h3>
     <ul aria-labelledby="outbox-title">
       @for (r of rows(); track r.item) {
         <li [class.failed]="r.failed">
           <span class="subject">{{ r.subject }}</span>
-          <span class="muted to">An: {{ r.to }}</span>
+          <span class="muted to">{{ t.to(r.to) }}</span>
           @if (r.account) {
-            <span class="muted to">Von: {{ r.account }}</span>
+            <span class="muted to">{{ t.from(r.account) }}</span>
           }
           <span class="status" [attr.title]="r.detail">{{ r.status }}</span>
           <span class="actions">
             <button type="button" class="quiet" (click)="retried.emit(r.item)">
-              {{ r.scheduled ? "Jetzt senden" : "Erneut versuchen" }}
+              {{ r.scheduled ? t.sendNow : common.retry }}
             </button>
             @if (r.scheduled) {
-              <button type="button" class="quiet" (click)="recalled.emit(r.item)">Bearbeiten</button>
+              <button type="button" class="quiet" (click)="recalled.emit(r.item)">{{ t.edit }}</button>
             } @else {
-              <button type="button" class="quiet" (click)="discarded.emit(r.item)">Verwerfen</button>
+              <button type="button" class="quiet" (click)="discarded.emit(r.item)">{{ common.discard }}</button>
             }
           </span>
         </li>
@@ -87,6 +89,9 @@ function row(item: OutboxItem & Owned, account: string | null, now: Date): Outbo
   styleUrl: "./outbox-panel.css",
 })
 export class OutboxPanel {
+  protected readonly t = texts.mail.outbox;
+  protected readonly common = texts.common;
+
   readonly items = input.required<(OutboxItem & Owned)[]>();
   readonly retried = output<OwnedId>();
   readonly discarded = output<OwnedId>();

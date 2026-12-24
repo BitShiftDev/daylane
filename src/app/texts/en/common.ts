@@ -6,16 +6,33 @@ export const common: CommonTexts = {
   close: "Close",
   discard: "Discard",
   dismiss: "Dismiss message",
+  loading: "Loading…",
   retry: "Try again",
+  save: "Save",
+  saving: "Saving…",
   signInAgain: "Sign in again",
   undo: "Undo",
 
   allAccounts: "All accounts",
   account: (address) => `Account ${address}`,
 
+  quoted: (name) => `“${name}”`,
+
   noSubject: "(no subject)",
   untitled: "(No title)",
   unnamed: "(No name)",
+
+  bytes: (n) => plural(n, { one: "1 byte", other: `${n} bytes` }),
+
+  dateField: "Date",
+  timeField: "Time",
+  today: "Today",
+  tomorrow: "Tomorrow",
+  moments: {
+    today: (time) => `today at ${time}`,
+    tomorrow: (time) => `tomorrow at ${time}`,
+    day: (day, time) => `on ${day} at ${time}`,
+  },
 
   reminder: {
     none: "None",

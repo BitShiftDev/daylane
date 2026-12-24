@@ -40,7 +40,7 @@ const GERMAN_WORD = new RegExp(
 const LABEL = /^[A-ZÄÖÜ][a-zäöüß]+(?:-[A-ZÄÖÜa-zäöüß]+)*(?:\s.*)?[.:…?!]?$/s;
 /** Tasten und Schnittstellen, die wie ein Wort aussehen. */
 const NOT_A_LABEL =
-  /^(?:Alt|Arrow\w+|Backspace|Control|Ctrl|Date|Delete|End|Enter|Escape|Home|Insert|Meta|Page(?:Up|Down)|Shift|Space|Tab)$/;
+  /^(?:Alt|Arrow\w+|Backspace|Control|Ctrl|Date|Delete|End|Enter|Escape|Files|Home|Insert|Meta|Page(?:Up|Down)|Shift|Space|Tab)$/;
 
 /** Attribute, deren Wert jemand sieht oder vorgelesen bekommt. */
 const VISIBLE_ATTRIBUTE =

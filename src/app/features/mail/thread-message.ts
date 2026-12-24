@@ -3,6 +3,7 @@ import { Component, computed, inject, input, output, resource, viewChild } from 
 
 import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 import type { OwnedId } from "../account/owned";
 import { RuleNote } from "../rules/rule-note";
 import { ComposeKind, MailApi, MessageDetail, MessageSummary, Recipient } from "./mail-api";
@@ -29,6 +30,9 @@ import { receivedFull, receivedLabel } from "./received-label";
   },
 })
 export class ThreadMessage {
+  protected readonly t = texts.mail;
+  protected readonly retryLabel = texts.common.retry;
+
   readonly message = input.required<MessageSummary>();
   readonly expanded = input(true);
   /** Allein im Verlauf lässt sich eine Mail nicht zuklappen. */
@@ -82,7 +86,7 @@ export class ThreadMessage {
   protected readonly view = computed(() => {
     const m = this.message();
     return {
-      fromName: m.fromName || m.fromAddress || "Unbekannter Absender",
+      fromName: m.fromName || m.fromAddress || this.t.unknownSender,
       fromAddress: m.fromName ? m.fromAddress : null,
       sender: personLinks([{ name: m.fromName, address: m.fromAddress }])[0] ?? null,
       receivedAt: m.receivedAt,
@@ -98,8 +102,8 @@ export class ThreadMessage {
     }
     const detail = this.detail.value();
     return [
-      { label: "An", text: recipientList(detail.toRecipients), people: personLinks(detail.toRecipients) },
-      { label: "Cc", text: recipientList(detail.ccRecipients), people: personLinks(detail.ccRecipients) },
+      { label: this.t.reading.to, text: recipientList(detail.toRecipients), people: personLinks(detail.toRecipients) },
+      { label: this.t.reading.cc, text: recipientList(detail.ccRecipients), people: personLinks(detail.ccRecipients) },
     ].filter((line) => line.text);
   });
 
@@ -111,9 +115,9 @@ export class ThreadMessage {
     }
     switch (error.kind) {
       case "network":
-        return "Der Text dieser Mail ist offline noch nicht verfügbar.";
+        return this.t.reading.offline;
       case "notFound":
-        return "Diese Mail gibt es nicht mehr.";
+        return this.t.noLongerThere;
       default:
         return describeError(error);
     }

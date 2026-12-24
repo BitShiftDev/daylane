@@ -14,6 +14,7 @@ import {
 
 import { Clock } from "../../shared/clock";
 import { describeError } from "../../shared/command-error";
+import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import { moveTargets } from "../mail/folder-tree";
 import { FolderRole, FolderSummary, MailApi } from "../mail/mail-api";
@@ -97,7 +98,7 @@ const UNSORTED = new Set<FolderRole>(["drafts", "outbox", "sentitems", "junkemai
             @for (hit of preview.hits; track hit.message.id) {
               <li>
                 <span class="from">{{ hit.message.fromName || hit.message.fromAddress || "Unbekannt" }}</span>
-                <span class="subject">{{ hit.message.subject || "(kein Betreff)" }}</span>
+                <span class="subject">{{ hit.message.subject || noSubject }}</span>
                 <time [attr.datetime]="hit.message.receivedAt" [title]="full(hit.message.receivedAt)">
                   {{ received(hit.message.receivedAt) }}
                 </time>
@@ -231,6 +232,7 @@ export class RuleTidy {
 
   protected readonly count = mailCount;
   protected readonly missingText = missingText;
+  protected readonly noSubject = texts.common.noSubject;
   protected readonly full = receivedFull;
 
   constructor() {

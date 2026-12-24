@@ -5,30 +5,24 @@
       <app-admin-consent-help [request]="{ accountId: store.accountId() ?? undefined }" />
     }
     @if (error.kind === "reauthRequired") {
-      <button type="button" (click)="session.renew()">Erneut anmelden</button>
+      <button type="button" (click)="session.renew()">{{ common.signInAgain }}</button>
     } @else if (!store.form() && !store.consentMissing()) {
-      <button type="button" (click)="store.load()">Erneut versuchen</button>
+      <button type="button" (click)="store.load()">{{ common.retry }}</button>
     }
   </div>
 }
 
 @if (store.consentMissing()) {
   <div class="card padded" role="group" aria-labelledby="absence-consent-title">
-    <h3 id="absence-consent-title">Einmal bei Microsoft zustimmen</h3>
-    <p>
-      Die Notiz gehört zu den Einstellungen deines Postfachs. Damit Daylane sie lesen und ändern
-      darf, fragt Microsoft dich im Browser einmal nach der Zustimmung.
-    </p>
-    <p class="hint">
-      In Firmen und Schulen muss das manchmal die IT freigeben. Alles andere in Daylane läuft auch
-      ohne diese Zustimmung weiter.
-    </p>
+    <h3 id="absence-consent-title">{{ t.consent.title }}</h3>
+    <p>{{ t.consent.text }}</p>
+    <p class="hint">{{ t.consent.hint }}</p>
     <div class="buttons">
       @if (store.busy() === "allowing") {
-        <p role="status">Warte auf deine Zustimmung im Browser …</p>
-        <button type="button" (click)="store.cancelAllow()">Abbrechen</button>
+        <p role="status">{{ t.consent.waiting }}</p>
+        <button type="button" (click)="store.cancelAllow()">{{ common.cancel }}</button>
       } @else {
-        <button type="button" class="primary" (click)="store.allow()">Im Browser zustimmen</button>
+        <button type="button" class="primary" (click)="store.allow()">{{ t.consent.allow }}</button>
       }
     </div>
   </div>
@@ -38,9 +32,9 @@
     <div class="card">
       <div class="row">
         <div class="text">
-          <label for="absence-on">Automatisch antworten</label>
+          <label for="absence-on">{{ t.on }}</label>
           <p class="hint" id="absence-on-hint">
-            Microsoft verschickt die Antworten, auch wenn Daylane nicht läuft.
+            {{ t.onHint }}
           </p>
         </div>
         <input
@@ -56,7 +50,7 @@
       @if (form.on) {
         <div class="row">
           <div class="text">
-            <label for="absence-scheduled">Nur in einem Zeitraum</label>
+            <label for="absence-scheduled">{{ t.scheduled }}</label>
           </div>
           <input
             id="absence-scheduled"
@@ -70,35 +64,35 @@
         @if (form.scheduled) {
           <div class="row times">
             <div role="group" aria-labelledby="absence-start">
-              <span id="absence-start">Beginn</span>
+              <span id="absence-start">{{ t.start }}</span>
               <input
                 #startDate
                 type="date"
-                aria-label="Tag"
+                [attr.aria-label]="common.dateField"
                 [value]="form.startDate"
                 (change)="store.edit({ startDate: startDate.value })"
               />
               <input
                 #startTime
                 type="time"
-                aria-label="Uhrzeit"
+                [attr.aria-label]="common.timeField"
                 [value]="form.startTime"
                 (change)="store.edit({ startTime: startTime.value })"
               />
             </div>
             <div role="group" aria-labelledby="absence-end">
-              <span id="absence-end">Ende</span>
+              <span id="absence-end">{{ t.end }}</span>
               <input
                 #endDate
                 type="date"
-                aria-label="Tag"
+                [attr.aria-label]="common.dateField"
                 [value]="form.endDate"
                 (change)="store.edit({ endDate: endDate.value })"
               />
               <input
                 #endTime
                 type="time"
-                aria-label="Uhrzeit"
+                [attr.aria-label]="common.timeField"
                 [value]="form.endTime"
                 (change)="store.edit({ endTime: endTime.value })"
               />
@@ -109,12 +103,12 @@
     </div>
 
     @if (form.on) {
-      <h3>Antwort</h3>
+      <h3>{{ t.reply }}</h3>
       <div class="card">
         <div class="row stacked">
           @for (text of [{ version: store.version() }]; track text.version) {
             <app-mail-editor
-              label="Text der Antwort"
+              [label]="t.message"
               [value]="form.message"
               (valueChange)="store.edit({ message: $event })"
             />
@@ -122,12 +116,12 @@
         </div>
         <div class="row">
           <div class="text">
-            <label for="absence-audience">Wer außerhalb deiner Organisation eine Antwort bekommt</label>
+            <label for="absence-audience">{{ t.audience }}</label>
           </div>
           <select id="absence-audience" #audience (change)="setAudience(audience.value)">
-            @for (option of audiences; track option.value) {
-              <option [value]="option.value" [selected]="option.value === form.audience">
-                {{ option.label }}
+            @for (option of audiences; track option) {
+              <option [value]="option" [selected]="option === form.audience">
+                {{ t.audiences[option] }}
               </option>
             }
           </select>
@@ -135,7 +129,7 @@
         @if (form.audience !== "none") {
           <div class="row">
             <div class="text">
-              <label for="absence-own-external">Anderer Text für Absender von außerhalb</label>
+              <label for="absence-own-external">{{ t.ownExternal }}</label>
             </div>
             <input
               id="absence-own-external"
@@ -150,7 +144,7 @@
             <div class="row stacked">
               @for (text of [{ version: store.version() }]; track text.version) {
                 <app-mail-editor
-                  label="Text für Absender von außerhalb"
+                  [label]="t.externalMessage"
                   [value]="form.externalMessage"
                   (valueChange)="store.edit({ externalMessage: $event })"
                 />
@@ -168,13 +162,13 @@
   @if (store.unsaved()) {
     <div class="buttons">
       <button type="button" class="primary" [disabled]="store.busy() === 'saving'" (click)="save()">
-        {{ store.busy() === "saving" ? "Wird gespeichert …" : "Speichern" }}
+        {{ store.busy() === "saving" ? common.saving : common.save }}
       </button>
       <button type="button" class="quiet" [disabled]="store.busy() === 'saving'" (click)="discard()">
-        Verwerfen
+        {{ common.discard }}
       </button>
     </div>
   }
 } @else if (!store.error()) {
-  <p class="hint" role="status">Wird geladen …</p>
+  <p class="hint" role="status">{{ common.loading }}</p>
 }

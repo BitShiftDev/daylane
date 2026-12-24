@@ -6,6 +6,7 @@ import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { texts } from "../../texts/texts";
 import { AccountTag } from "../account/account-tag";
 import { SessionStore } from "../account/session-store";
 import { AreaNotices } from "../areas/area-notices";
@@ -91,7 +92,7 @@ export class PersonPage {
       key: item.key,
       icon: "mail" as const,
       color: null,
-      title: conversationSubject(message.subject) || "(kein Betreff)",
+      title: conversationSubject(message.subject) || texts.common.noSubject,
       detail: (own ? "Du: " : "") + (message.preview ?? ""),
       note: item.plan ? `Liegt ${planLabel(new Date(item.plan.start), now)}` : "Noch ohne Platz",
       when: receivedLabel(item.at, now),

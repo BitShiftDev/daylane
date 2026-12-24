@@ -31,7 +31,7 @@
     class="suggestions"
     focusMode="activedescendant"
     selectionMode="explicit"
-    aria-label="Adressvorschläge"
+    [attr.aria-label]="suggestionsLabel"
     [activeDescendant]="listbox.activeDescendant()"
     [value]="selection()"
     (valueChange)="pick($event)"

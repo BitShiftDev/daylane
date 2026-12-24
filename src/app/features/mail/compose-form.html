@@ -1,15 +1,15 @@
 <form [formRoot]="f" (keydown.control.enter)="sendNow($event)" aria-labelledby="compose-title">
   <header>
     <h2 id="compose-title">{{ heading() }}</h2>
-    <button type="button" class="quiet" title="Schließen und als Entwurf behalten" (click)="closeAsDraft()">
-      <dl-icon name="close" [size]="18" label="Schließen und als Entwurf behalten" />
+    <button type="button" class="quiet" [title]="t.closeAsDraft" (click)="closeAsDraft()">
+      <dl-icon name="close" [size]="18" [label]="t.closeAsDraft" />
     </button>
   </header>
 
   <div class="fields">
     @if (sender(); as address) {
       @if (draft().kind === "new") {
-        <label for="compose-from">Von</label>
+        <label for="compose-from">{{ t.from }}</label>
         <select
           id="compose-from"
           #from
@@ -19,7 +19,7 @@
         >
           @for (account of session.accounts(); track account.id) {
             <option [value]="account.id" [selected]="account.id === draft().accountId">
-              {{ account.email }}{{ account.mailbox ? " (geteiltes Postfach)" : "" }}
+              {{ account.mailbox ? t.sharedMailbox(account.email) : account.email }}
             </option>
           }
         </select>
@@ -29,12 +29,12 @@
           }
         </p>
       } @else {
-        <span class="from-label">Von</span>
+        <span class="from-label">{{ t.from }}</span>
         <span class="from">{{ address }}</span>
       }
     }
 
-    <label for="compose-to">An</label>
+    <label for="compose-to">{{ t.to }}</label>
     <div class="field">
       <app-recipient-field
         #toField
@@ -44,7 +44,7 @@
         [formField]="f.to"
       />
       @if (!showBcc()) {
-        <button type="button" class="quiet small" (click)="showBcc.set(true)">Bcc</button>
+        <button type="button" class="quiet small" (click)="showBcc.set(true)">{{ t.bcc }}</button>
       }
     </div>
     <p id="compose-to-error" class="field-error" [hidden]="!(f.to().touched() && f.to().invalid())">
@@ -53,7 +53,7 @@
       }
     </p>
 
-    <label for="compose-cc">Cc</label>
+    <label for="compose-cc">{{ t.cc }}</label>
     <app-recipient-field
       inputId="compose-cc"
       describedBy="compose-cc-error"
@@ -67,7 +67,7 @@
     </p>
 
     @if (showBcc()) {
-      <label for="compose-bcc">Bcc</label>
+      <label for="compose-bcc">{{ t.bcc }}</label>
       <app-recipient-field
         inputId="compose-bcc"
         describedBy="compose-bcc-error"
@@ -85,26 +85,26 @@
       </p>
     }
 
-    <label for="compose-subject">Betreff</label>
+    <label for="compose-subject">{{ t.subject }}</label>
     <input id="compose-subject" type="text" [formField]="f.subject" />
   </div>
 
   <app-mail-editor
     [formField]="f.body"
-    label="Text der Mail"
+    [label]="t.body"
     [images]="images()"
     (imagesAdded)="addImages($event)"
   />
 
   @if (listedAttachments().length > 0 || attaching().length > 0) {
-    <ul class="attachments" aria-label="Anhänge">
+    <ul class="attachments" [attr.aria-label]="t.attachments">
       @for (a of listedAttachments(); track a.id) {
         <li>
           <dl-icon name="attachment" [size]="14" />
           <span class="name">{{ a.name }}</span>
           <span class="muted size">{{ formatSize(a.size) }}</span>
           <button type="button" class="quiet remove" (click)="removeAttachment(a)">
-            <dl-icon name="close" [size]="14" [label]="'Anhang ' + a.name + ' entfernen'" />
+            <dl-icon name="close" [size]="14" [label]="t.removeAttachment(a.name)" />
           </button>
         </li>
       }
@@ -112,7 +112,7 @@
         <li class="pending" aria-busy="true">
           <dl-icon name="attachment" [size]="14" />
           <span class="name">{{ name }}</span>
-          <span class="muted size">wird angehängt …</span>
+          <span class="muted size">{{ t.attaching }}</span>
         </li>
       }
     </ul>
@@ -126,10 +126,7 @@
   }
 
   @if (closeFailed() && saveError(); as error) {
-    <p class="notice error" role="alert">
-      Der Entwurf ließ sich nicht speichern: {{ describeError(error) }} Die Mail bleibt offen,
-      damit dein Text nicht verloren geht.
-    </p>
+    <p class="notice error" role="alert">{{ t.closeFailed(describeError(error)) }}</p>
   }
   @if (sendError(); as error) {
     <p class="notice error" role="alert">{{ describeError(error) }}</p>
@@ -147,11 +144,11 @@
   <footer>
     <button type="submit" class="primary send" [disabled]="f().submitting()">
       <dl-icon name="send" [size]="16" />
-      {{ offerDone() ? "Senden und erledigen" : "Senden" }}
+      {{ offerDone() ? t.sendAndDone : t.send }}
     </button>
-    <span class="muted hint">Strg+Enter</span>
+    <span class="muted hint">{{ sendKeys }}</span>
     @if (offerDone()) {
-      <button type="button" [disabled]="f().submitting()" (click)="sendOnly()">Nur senden</button>
+      <button type="button" [disabled]="f().submitting()" (click)="sendOnly()">{{ t.onlySend }}</button>
     }
     <button
       type="button"
@@ -160,27 +157,27 @@
       (click)="choosingTime.set(!choosingTime())"
     >
       <dl-icon name="clock" [size]="16" />
-      Später senden
+      {{ t.sendLater }}
     </button>
     <input #fileInput type="file" multiple hidden (change)="filesChosen($event)" />
     <button type="button" class="quiet" (click)="chooseFiles()">
       <dl-icon name="attachment" [size]="16" />
-      Datei anhängen
+      {{ t.attach }}
     </button>
     @if (freeTimes(); as text) {
       <button type="button" class="quiet" [title]="text" (click)="insertFreeTimes(text)">
         <dl-icon name="calendar" [size]="16" />
-        Freie Zeiten einfügen
+        {{ t.insertFreeTimes }}
       </button>
     }
     <span class="muted save-state" role="status">{{ saveLabel() }}</span>
     <button type="button" class="quiet discard" (click)="discard()">
       <dl-icon name="trash" [size]="16" />
-      Verwerfen
+      {{ discardLabel }}
     </button>
   </footer>
 </form>
 
 @if (dragging()) {
-  <div class="drop-hint" aria-hidden="true">Dateien hier ablegen, um sie anzuhängen, Bilder im Text, um sie einzufügen</div>
+  <div class="drop-hint" aria-hidden="true">{{ t.dropHint }}</div>
 }

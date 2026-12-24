@@ -1,6 +1,7 @@
 import { Service, computed, inject, linkedSignal, resource } from "@angular/core";
 
 import { Clock } from "../../shared/clock";
+import { texts } from "../../texts/texts";
 import { Owned, OwnedId, loadOwned } from "../account/owned";
 import { SessionStore } from "../account/session-store";
 import { MailActionsStore } from "../mail/mail-actions-store";
@@ -81,7 +82,7 @@ export class PlanStore {
         id: this.keyOfPlan(plan),
         minute: minuteOfDay(start),
         from: plan.fromName || plan.fromAddress || "Unbekannter Absender",
-        subject: conversationSubject(plan.subject) || "(kein Betreff)",
+        subject: conversationSubject(plan.subject) || texts.common.noSubject,
       };
       days.set(key, [...(days.get(key) ?? []), slip]);
     }

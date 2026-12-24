@@ -2,6 +2,7 @@ import { Component, inject, input, signal } from "@angular/core";
 
 import { CommandError, describeError, toCommandError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 import { MailApi, MessageDetail, MessageSummary, SavedFile } from "./mail-api";
 import { InlineImages, hasInlineImages, inlineImageMap } from "./mail-html";
 import { printDocument, printName } from "./mail-print";
@@ -26,16 +27,16 @@ type PrintState =
       @case ("saved") {
         @if (file(); as file) {
           <p role="status">
-            <span class="name">„{{ file.name }}“ liegt im Download-Ordner.</span>
+            <span class="name">{{ t.saved(file.name) }}</span>
             @if (file.canOpen) {
-              <button type="button" class="quiet" (click)="open(file, false)">Öffnen</button>
+              <button type="button" class="quiet" (click)="open(file, false)">{{ files.open }}</button>
             }
             <button type="button" class="quiet" (click)="open(file, true)">
               <dl-icon name="folder" [size]="14" />
-              Im Ordner zeigen
+              {{ files.showInFolder }}
             </button>
             <button type="button" class="quiet" (click)="state.set(null)">
-              <dl-icon name="close" [size]="14" label="Meldung schließen" />
+              <dl-icon name="close" [size]="14" [label]="dismiss" />
             </button>
           </p>
         }
@@ -77,6 +78,10 @@ type PrintState =
   `,
 })
 export class MailPrinter {
+  protected readonly t = texts.mail.print;
+  protected readonly files = texts.mail.attachments;
+  protected readonly dismiss = texts.common.dismiss;
+
   readonly message = input.required<MessageSummary>();
   /** Empfänger und Text, falls die Mail offen ist; sonst lädt sie das Drucken. */
   readonly detail = input<MessageDetail | null>(null);
@@ -111,8 +116,8 @@ export class MailPrinter {
   protected working(): string {
     const state = this.state();
     return state?.step === "working" && state.mode === "pdf"
-      ? "PDF wird erstellt …"
-      : "Druck wird vorbereitet …";
+      ? this.t.creatingPdf
+      : this.t.preparing;
   }
 
   protected file(): SavedFile | null {
