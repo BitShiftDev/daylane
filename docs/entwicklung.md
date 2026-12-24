@@ -139,6 +139,21 @@ und Release-Builds enthalten ihn nicht. Die Beispieldaten liegen in
 daraus die Konten zusammen. Was der echte Rust-Kern tut (Sync, Outbox,
 Graph), prüft die Demo nicht, dafür gibt es die Tests (siehe „Tests“).
 
+### GIF für README und Website aufnehmen
+
+`scripts/record-demo.mjs` zieht im Demo-Modus eine Mail in eine freie Lücke und
+schreibt `docs/screenshots/einplanen.gif`. Datum und Uhrzeit stehen fest, jeder Lauf
+zeigt dieselben Mails und Termine. Es braucht ffmpeg und Playwright; Playwright
+gehört nicht zu den Abhängigkeiten und kommt nur bei Bedarf dazu:
+
+```bash
+npm install --no-save playwright && npx playwright install chromium
+npm run start:demo        # in einem zweiten Terminal
+npm run record:demo
+```
+
+Nach sichtbaren Änderungen an „Angekommen“ oder der Zeitspur neu aufnehmen.
+
 ## Tests
 
 ```bash

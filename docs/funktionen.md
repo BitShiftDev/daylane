@@ -383,6 +383,8 @@ Postfachs (`features/auto-reply/`, im Kern `commands/auto_reply.rs`). Das Suchfe
 
 ## Mail-Regeln
 
+![Liste der Mail-Regeln in den Einstellungen](screenshots/rules.png)
+
 Regeln sortieren neue Mails im Posteingang von selbst. Man legt sie in den
 Einstellungen unter „Regeln“ an, für beide Oberflächen gemeinsam
 (`src/app/features/rules/`). Sie laufen in Daylane, nicht bei Microsoft:
@@ -498,6 +500,8 @@ Teilnehmende mit ihren Antworten, Räume, Erinnerung, Besprechungslink und
 Beschreibung (abgesichert wie Mail-HTML).
 
 ### Termine schreiben
+
+![Terminformular mit den Zeiten der Teilnehmenden und Vorschlägen](screenshots/attendees.png)
 
 „Neuer Termin“ oder ein im Raster aufgezogener Zeitraum öffnet rechts das
 Formular: Titel, Kalender, Beginn und Ende (ganztägig oder mit Uhrzeit),
@@ -712,6 +716,8 @@ Einführung weggeklickt ist, welche Konten der Abwesenheitsnotiz zugestimmt habe
 - Ein geänderter Abrufabstand gilt sofort: Die Wartezeit beginnt mit dem
   neuen Abstand von vorn.
 
+![Zeitspur und offene Mails im dunklen Design](screenshots/mail-dark.png)
+
 ### Eigene Farben
 
 Unter „Farben“ bekommt jede Farbrolle ein Feld mit Farbwähler und Hex-Eingabe
@@ -739,6 +745,8 @@ alles, was nicht `#rrggbb` ist.
 
 ### Klassische Oberfläche
 
+![Kalenderwoche in der klassischen Oberfläche mit Seitenleiste und Monatsübersicht](screenshots/classic-calendar.png)
+
 Leiste, Seitenleiste, Liste und Lesebereich stehen nebeneinander; den
 gemeinsamen Aufbau von Mail, Kalender und Kontakten bestimmt
 `src/app/features/classic/`.
@@ -763,6 +771,8 @@ gemeinsamen Aufbau von Mail, Kalender und Kontakten bestimmt
   passende Spalte nach vorn (`onArrival` in `classic-navigator.ts`).
 
 ### Oberfläche „Zeitspur“
+
+![Der Tag als Zeitspur, darunter die offenen Mails](screenshots/mail.png)
 
 Daylane hat zwei Oberflächen: die Zeitspur und die klassische. Beide bleiben,
 zeigen dieselben Daten und lassen sich unter „Allgemein“ jederzeit umschalten.
@@ -865,6 +875,8 @@ und Woche (dort als Symbol). Ein Klick auf den Zettel öffnet sie.
 - **Freie Zeiten einfügen** schreibt in eine Antwort bis zu zwei freie Zeiten mit
   Datum, je mindestens 30 Minuten lang und frühestens in einer Stunde.
 
+![Mails und Termine mit einer Person](screenshots/people.png)
+
 **Personen** ersetzt den Bereich Kontakte: ein Verzeichnis zum Filtern und je
 Person eine Seite. Auch ein Klick auf einen Namen in einer Mail öffnet sie;
 „Zurück“ oder Esc führt dorthin zurück, wo man war.
@@ -935,6 +947,8 @@ bleibt es bei den lokalen Treffern, und die Liste sagt das. Jeder Treffer
 zeigt seinen Ordner; Escape oder ein Ordnerwechsel beendet die Suche.
 
 ### Suchfeld für alles
+
+![Suchfeld über der klassischen Oberfläche mit Ordnern, Personen und Mails](screenshots/classic-search.png)
 
 Strg+K öffnet in beiden Oberflächen dasselbe Suchfeld
 (`src/app/features/finder/`). Es findet Ordner, Befehle, Personen und Mails; ohne

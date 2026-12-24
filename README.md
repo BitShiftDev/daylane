@@ -1,24 +1,43 @@
-# Daylane
+<p align="center">
+  <img src="src-tauri/icons/icon.svg" width="112" alt="">
+</p>
 
-Desktop-Client für Linux mit Mail, Kalender und Kontakten aus einem oder
-mehreren Microsoft-365-Konten. Gebaut mit Tauri 2 (Rust) und Angular 22, lizenziert
-unter GPL-3.0-or-later.
+<h1 align="center">Daylane</h1>
 
-![Der Tag als Zeitspur, darunter die offenen Mails](docs/screenshots/mail.png)
+<p align="center">
+  <strong>Mails und Termine in einer gemeinsamen Spur.</strong><br>
+  Desktop-Client für Microsoft 365 unter Linux: offline lesbar, lokal verschlüsselt, ohne Telemetrie.
+</p>
 
-| Mail lesen und einplanen | Woche mit Einladung |
+<p align="center">
+  <a href="https://github.com/BitShiftDev/daylane/releases/latest"><strong>Herunterladen</strong></a>
+  · <a href="https://bitshiftdev.de/daylane">Website</a>
+  · <a href="ROADMAP.md">Roadmap</a>
+  · <a href="#dokumentation">Dokumentation</a>
+</p>
+
+![Eine Mail wird aus „Angekommen“ in die freie Lücke um 10:30 Uhr gezogen und hängt dann als Zettel unter den Terminen des Tages](docs/screenshots/einplanen.gif)
+
+Eine Mail ist oft eine Aufgabe, die Zeit braucht. Der Kalender, in dem diese Zeit
+steht, liegt meist in einer anderen Ansicht. In Daylane läuft der Tag oben über
+die ganze Breite, darunter liegen die Mails, um die sich noch niemand gekümmert
+hat. Zieh eine Mail in eine freie Lücke, und sie hat ihren Platz im Tag.
+
+**Passt zu dir,** wenn du unter Linux arbeitest, ein oder mehrere Konten bei
+Microsoft 365 hast und deine Mails als Teil des Tages planen willst.
+
+**Passt noch nicht,** wenn dein Postfach bei einem anderen Anbieter liegt oder du
+Windows oder macOS nutzt. Die Oberfläche ist bisher deutsch, Englisch ist
+[in Arbeit](ROADMAP.md).
+
+| Freie Lücken neben jeder Mail | Die Woche als sieben Spuren |
 | --- | --- |
-| ![Geöffnete Mail, daneben freie Lücken im Kalender](docs/screenshots/reading.png) | ![Sieben gestapelte Tagesspuren mit geöffneter Einladung](docs/screenshots/calendar.png) |
-| **Person: offen, kommt, bisher** | **Dunkles Design** |
-| ![Mails und Termine mit einer Person](docs/screenshots/people.png) | ![Zeitspur und offene Mails im dunklen Design](docs/screenshots/mail-dark.png) |
-| **Klassische Oberfläche, in den Einstellungen wählbar** | **Ein Suchfeld für alles (Strg+K)** |
-| ![Ordner, Mailliste und Lesebereich nebeneinander](docs/screenshots/classic.png) | ![Suchfeld über der klassischen Oberfläche mit Ordnern, Personen und Mails](docs/screenshots/classic-search.png) |
-| **Kalender in der klassischen Oberfläche** | **Mail-Regeln** |
-| ![Woche mit Seitenleiste und Monatsübersicht](docs/screenshots/classic-calendar.png) | ![Liste der Mail-Regeln in den Einstellungen](docs/screenshots/rules.png) |
-| **Alle Konten in einem Posteingang** | **Wann haben die anderen Zeit?** |
-| ![Gemeinsamer Posteingang mit geöffnetem Umschalter für Konten und geteilte Postfächer](docs/screenshots/accounts.png) | ![Terminformular mit den Zeiten der Teilnehmenden und Vorschlägen](docs/screenshots/attendees.png) |
+| ![Geöffnete Mail, daneben Vorschläge für freie Zeiten im Kalender](docs/screenshots/reading.png) | ![Sieben gestapelte Tagesspuren mit geöffneter Einladung](docs/screenshots/calendar.png) |
+| **Alle Konten in einem Posteingang** | **Auf Wunsch klassisch mit Ordnern und Liste** |
+| ![Gemeinsamer Posteingang mit geöffnetem Umschalter für Konten und geteilte Postfächer](docs/screenshots/accounts.png) | ![Ordner, Mailliste und Lesebereich nebeneinander](docs/screenshots/classic.png) |
 
-<sub>Alle Bilder stammen aus dem Demo-Modus mit erfundenen Daten.</sub>
+<sub>Alle Bilder stammen aus dem Demo-Modus mit erfundenen Daten. Weitere stehen in
+[docs/funktionen.md](docs/funktionen.md).</sub>
 
 ## Was Daylane kann
 
@@ -58,17 +77,32 @@ unter GPL-3.0-or-later.
 
 ## Installation
 
-Release-Pakete (`.deb`, `.rpm`, AppImage für x86-64) stehen unter
+Pakete für x86-64 stehen unter
 [Releases](https://github.com/BitShiftDev/daylane/releases), jeweils mit
-SHA256-Prüfsummen, SBOM und Herkunftsnachweis. Prüfen vor der Installation:
+SHA256-Prüfsummen, SBOM und Herkunftsnachweis. Daylane braucht ein Linux ab
+Ubuntu 24.04, Debian 13, Fedora 40 oder vergleichbar und einen Schlüsselbund,
+etwa GNOME Keyring oder KWallet.
 
 ```bash
+# Prüfen
 sha256sum -c SHA256SUMS.txt --ignore-missing
 gh attestation verify Daylane_0.3.1_amd64.deb --repo BitShiftDev/daylane
+
+# Installieren
+sudo apt install ./Daylane_0.3.1_amd64.deb      # Debian, Ubuntu
+sudo dnf install ./Daylane-0.3.1-1.x86_64.rpm   # Fedora
+chmod +x Daylane_0.3.1_amd64.AppImage && ./Daylane_0.3.1_amd64.AppImage
 ```
 
-Voraussetzungen, Entra-App-Registrierung, Konfiguration und Speicherorte
-beschreibt [docs/betrieb.md](docs/betrieb.md).
+Daylane aktualisiert sich nicht selbst, neue Versionen kommen als Paket. Viele
+Firmen und Hochschulen lassen neue Programme erst nach einer Freigabe durch die
+IT zu; Daylane zeigt dann den Link dafür. Das und die Entra-App-Registrierung,
+Konfiguration und Speicherorte beschreibt [docs/betrieb.md](docs/betrieb.md).
+
+## Roadmap
+
+Zuerst kommt die englische Oberfläche, danach Postfächer über IMAP, später Gmail
+und CalDAV. Mehr dazu in [ROADMAP.md](ROADMAP.md).
 
 ## Schnellstart für Entwickler
 
@@ -78,7 +112,8 @@ npm run tauri dev       # App mit Rust-Kern, braucht eine Client-ID
 npm run start:demo      # nur Oberfläche mit erfundenen Daten, http://localhost:1420
 ```
 
-Build, Tests, Demo-Modus und Release-Ablauf stehen in
+Daylane besteht aus einem Kern in Rust (Tauri 2) und einer Oberfläche in
+Angular 22. Build, Tests, Demo-Modus und Release-Ablauf stehen in
 [docs/entwicklung.md](docs/entwicklung.md).
 
 ## Dokumentation
@@ -91,6 +126,7 @@ Build, Tests, Demo-Modus und Release-Ablauf stehen in
 | [docs/datenschutz.md](docs/datenschutz.md) | Verarbeitete Daten, Speicherung, Löschung, technische und organisatorische Maßnahmen |
 | [docs/funktionen.md](docs/funktionen.md) | Abruf, Outbox, Kalender, Kontakte, Suche im Detail |
 | [docs/entwicklung.md](docs/entwicklung.md) | Entwickeln, Tests, CI, Releases |
+| [ROADMAP.md](ROADMAP.md) | Was als Nächstes kommt |
 | [SECURITY.md](SECURITY.md) | Sicherheitslücken melden |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Mitarbeiten |
 | [CHANGELOG.md](CHANGELOG.md) | Änderungen je Version |
