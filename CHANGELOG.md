@@ -5,6 +5,12 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
+### Behoben
+
+- Ein Klick auf eine Benachrichtigung öffnet jetzt zuverlässig die Mail oder den
+  Termin. Bisher ging er manchmal verloren, wenn der Desktop die Meldung im selben
+  Moment schloss
+
 ## [0.3.1] – 2026-12-24
 
 Eigene Farben, ein Farbmuster für beide Oberflächen und Auswahlfelder, die auch

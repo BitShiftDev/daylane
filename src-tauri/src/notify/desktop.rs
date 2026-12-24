@@ -47,7 +47,7 @@ mod linux {
 
     use futures_lite::StreamExt;
     use tokio::sync::OnceCell;
-    use zbus::zvariant::Value;
+    use zbus::Variant;
 
     use super::{Note, NotifyError, OnActivate, Target};
     use crate::notify::{Kind, escape_markup};
@@ -75,7 +75,7 @@ mod linux {
             summary: &str,
             body: &str,
             actions: &[&str],
-            hints: HashMap<&str, Value<'_>>,
+            hints: HashMap<&str, Variant<'_>>,
             expire_timeout: i32,
         ) -> zbus::Result<u32>;
 
@@ -140,10 +140,10 @@ mod linux {
                 Kind::Mail => (MAIL_ICON, "email.arrived", 1u8),
                 Kind::Reminder => (REMINDER_ICON, "x-daylane.reminder", 1u8),
             };
-            let mut hints: HashMap<&str, Value<'_>> = HashMap::new();
-            hints.insert("desktop-entry", Value::from(DESKTOP_ENTRY));
-            hints.insert("category", Value::from(category));
-            hints.insert("urgency", Value::from(urgency));
+            let mut hints: HashMap<&str, Variant<'_>> = HashMap::new();
+            hints.insert("desktop-entry", Variant::from(DESKTOP_ENTRY));
+            hints.insert("category", Variant::from(category));
+            hints.insert("urgency", Variant::from(urgency));
             let actions: &[&str] = if connected.actions {
                 &["default", "Öffnen"]
             } else {
@@ -197,39 +197,32 @@ mod linux {
         open: Arc<Mutex<Open>>,
         on_activate: Arc<OnActivate>,
     ) -> zbus::Result<()> {
-        let mut invoked = proxy.receive_action_invoked().await?;
-        let mut closed = proxy.receive_notification_closed().await?;
-        let mut tokens = proxy.receive_activation_token().await?;
+        // Ein gemeinsamer Strom hält die Reihenfolge des Servers ein: Token, Klick, geschlossen.
+        // Mit einem Strom je Signal gingen Klicks und Tokens verloren, die zugleich ankamen.
+        let mut signals = proxy.inner().receive_all_signals().await?;
         tauri::async_runtime::spawn(async move {
-            loop {
-                tokio::select! {
-                    Some(signal) = tokens.next() => {
-                        if let Ok(args) = signal.args() {
-                            let mut open = open.lock().expect("Sperre nicht vergiftet");
-                            if open.targets.contains_key(&args.id) {
-                                open.tokens.insert(args.id, args.activation_token);
-                            }
-                        }
+            while let Some(message) = signals.next().await {
+                if let Some(signal) = ActivationToken::from_message(message.clone()) {
+                    let Ok(args) = signal.args() else { continue };
+                    let mut open = open.lock().expect("Sperre nicht vergiftet");
+                    if open.targets.contains_key(&args.id) {
+                        open.tokens.insert(args.id, args.activation_token);
                     }
-                    Some(signal) = invoked.next() => {
-                        let Ok(args) = signal.args() else { continue };
-                        let found = {
-                            let mut open = open.lock().expect("Sperre nicht vergiftet");
-                            let token = open.tokens.remove(&args.id);
-                            open.targets.remove(&args.id).map(|target| (target, token))
-                        };
-                        if let (Some((target, token)), "default") = (found, args.action_key.as_str()) {
-                            on_activate(target, token);
-                        }
+                } else if let Some(signal) = ActionInvoked::from_message(message.clone()) {
+                    let Ok(args) = signal.args() else { continue };
+                    let found = {
+                        let mut open = open.lock().expect("Sperre nicht vergiftet");
+                        let token = open.tokens.remove(&args.id);
+                        open.targets.remove(&args.id).map(|target| (target, token))
+                    };
+                    if let (Some((target, token)), "default") = (found, args.action_key.as_str()) {
+                        on_activate(target, token);
                     }
-                    Some(signal) = closed.next() => {
-                        if let Ok(args) = signal.args() {
-                            let mut open = open.lock().expect("Sperre nicht vergiftet");
-                            open.targets.remove(&args.id);
-                            open.tokens.remove(&args.id);
-                        }
-                    }
-                    else => break,
+                } else if let Some(signal) = NotificationClosed::from_message(message) {
+                    let Ok(args) = signal.args() else { continue };
+                    let mut open = open.lock().expect("Sperre nicht vergiftet");
+                    open.targets.remove(&args.id);
+                    open.tokens.remove(&args.id);
                 }
             }
         });
