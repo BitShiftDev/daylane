@@ -86,12 +86,12 @@ etwa GNOME Keyring oder KWallet.
 ```bash
 # Prüfen
 sha256sum -c SHA256SUMS.txt --ignore-missing
-gh attestation verify Daylane_0.3.1_amd64.deb --repo BitShiftDev/daylane
+gh attestation verify Daylane_*_amd64.deb --repo BitShiftDev/daylane
 
 # Installieren
-sudo apt install ./Daylane_0.3.1_amd64.deb      # Debian, Ubuntu
-sudo dnf install ./Daylane-0.3.1-1.x86_64.rpm   # Fedora
-chmod +x Daylane_0.3.1_amd64.AppImage && ./Daylane_0.3.1_amd64.AppImage
+sudo apt install ./Daylane_*_amd64.deb      # Debian, Ubuntu
+sudo dnf install ./Daylane-*.x86_64.rpm   # Fedora
+chmod +x Daylane_*_amd64.AppImage && ./Daylane_*_amd64.AppImage
 ```
 
 Daylane aktualisiert sich nicht selbst, neue Versionen kommen als Paket. Viele
