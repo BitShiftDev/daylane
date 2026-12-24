@@ -5,6 +5,13 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
+## [0.3.1] – 2026-12-24
+
+Eigene Farben, ein Farbmuster für beide Oberflächen und Auswahlfelder, die auch
+im installierten Paket zum Rest von Daylane passen.
+
+Die lokale Datenbank bleibt, wie sie ist; Anmeldung und Daten bleiben erhalten.
+
 ### Hinzugefügt
 
 - Eigene Farben: In den Einstellungen unter „Farben“ bekommt jede Farbrolle ein
@@ -281,7 +288,8 @@ Offline-Kopie, Outbox, Suche, Benachrichtigungen und Einstellungen.
   `docs/funktionen.md`, Projektplan und Mockup nach `docs/planung/`
 - Alle GitHub Actions auf Commit-SHA gepinnt
 
-[Unveröffentlicht]: https://github.com/BitShiftDev/daylane/compare/v0.3.0...HEAD
+[Unveröffentlicht]: https://github.com/BitShiftDev/daylane/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/BitShiftDev/daylane/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/BitShiftDev/daylane/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/BitShiftDev/daylane/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/BitShiftDev/daylane/releases/tag/v0.1.0
