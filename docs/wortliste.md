@@ -72,17 +72,30 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | Mailliste, Lesebereich | message list, reading pane | |
 | Konversation, Unterhaltung | conversation | |
 | Posteingang | inbox | Ordnernamen aus dem Postfach werden nie übersetzt |
-| Postausgang | Outbox | |
+| Postausgang | outbox | |
+| Ordner, Unterordner | folder, subfolder | |
+| Gelöschte Elemente | Deleted Items | nur, solange der Ordner nicht abgeglichen ist; sonst sein Name aus dem Postfach (`trashName`) |
+| Eintrag (Zeile der Liste) | item | eine Mail oder Konversation, „3 items selected“ |
+| Absender, Empfänger | sender, recipient | |
+| Von, An, Datum | From, To, Date | Cc und Bcc bleiben |
 | Entwurf | draft | |
 | Anhang | attachment | |
 | Betreff | subject | |
 | Antworten, Allen antworten, Weiterleiten | Reply, Reply all, Forward | |
 | AW:, WG: | RE:, FW: | |
+| zitieren | quote | das Zitat samt Kopfzeilen setzt der Anbieter |
 | Später senden | Send later | |
 | Bedenkzeit | undo period | Zeit bis zum Senden |
+| Senden und erledigen, Nur senden | Send and mark as done, Just send | |
+| freie Zeiten einfügen | insert free times | als Satz in die Mail |
+| Gelesen, Ungelesen (Knopf) | Read, Unread | lang: „Mark as read“ |
+| gelesen, ungelesen | read, unread | |
 | kennzeichnen, Kennzeichnung | flag | wie in Outlook |
 | archivieren, verschieben, löschen | archive, move, delete | |
 | endgültig löschen | delete permanently | |
+| anhängen, einfügen (Bild) | attach, insert | |
+| drucken, als PDF sichern | print, save as PDF | |
+| Download-Ordner | Downloads folder | |
 | Abwesenheitsnotiz | automatic reply | wie in Outlook; der Abschnitt „Abwesenheit“ heißt „Automatic replies“ |
 | Signatur | signature | |
 | Kategorie | category | |
@@ -133,7 +146,10 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | Vorgabe | default | |
 | dieser Rechner | this computer | |
 | beenden | quit | |
-| Rückgängig | Undo | |
+| Rückgängig, Wiederholen | Undo, Redo | |
+| Speichern | Save | |
+| Tag, Uhrzeit (Felder) | Date, Time | |
+| heute um 18:00, am Montag um 08:00 | today at 18:00, on Monday at 08:00 | aus `planLabel` |
 | Verwerfen | Discard | |
 | Abbrechen | Cancel | |
 | Schließen | Close | bei Meldungen „Dismiss“ |
