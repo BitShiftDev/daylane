@@ -274,7 +274,7 @@ anpassen. Die Version steht außerdem in `package-lock.json`,
 `datenschutz.md` und `sicherheitskonzept.md`.
 
 ```bash
-git tag v0.3.0 && git push origin v0.3.0
+git tag v0.3.1 && git push origin v0.3.1
 ```
 
 `release.yml` prüft, dass der Tag zur Version in `package.json`,
@@ -290,7 +290,7 @@ laufen und legt einen Release-Entwurf an mit:
   für jedes Paket, prüfbar mit `gh attestation verify <Datei> --repo BitShiftDev/daylane`
 
 Der Entwurf wird erst nach Durchsicht von Hand veröffentlicht. Tags mit
-Bindestrich (`v0.3.0-beta.1`) werden Vorabversionen. Die Client-ID kommt aus
+Bindestrich (`v0.3.1-beta.1`) werden Vorabversionen. Die Client-ID kommt aus
 der Repository-Variable `DAYLANE_CLIENT_ID`; sie ist kein Geheimnis (siehe
 [sicherheitskonzept.md](sicherheitskonzept.md)).
 

@@ -47,6 +47,8 @@ unter GPL-3.0-or-later.
   Teilnehmenden, Erinnerungen
 - **Kontakte:** Ordner, Suche, Anlegen, Bearbeiten, Löschen,
   Adressvorschläge beim Schreiben
+- **Eigene Farben:** Die Farben der Oberfläche lassen sich in den Einstellungen
+  ändern, getrennt für hell und dunkel
 - **Offline:** Abgeglichene Daten bleiben lesbar; Änderungen warten in einer
   Outbox und gehen nach, sobald die Verbindung zurück ist
 - **Verschlüsselt:** Die lokale Kopie liegt in einer mit SQLCipher
@@ -62,7 +64,7 @@ SHA256-Prüfsummen, SBOM und Herkunftsnachweis. Prüfen vor der Installation:
 
 ```bash
 sha256sum -c SHA256SUMS.txt --ignore-missing
-gh attestation verify Daylane_0.3.0_amd64.deb --repo BitShiftDev/daylane
+gh attestation verify Daylane_0.3.1_amd64.deb --repo BitShiftDev/daylane
 ```
 
 Voraussetzungen, Entra-App-Registrierung, Konfiguration und Speicherorte

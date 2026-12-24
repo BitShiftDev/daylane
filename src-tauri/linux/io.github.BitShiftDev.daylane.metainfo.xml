@@ -113,46 +113,61 @@
     <screenshot type="default">
       <caption>The day as a timeline with open mail below</caption>
       <caption xml:lang="de">Der Tag als Zeitspur, darunter die offenen Mails</caption>
-      <image>https://raw.githubusercontent.com/BitShiftDev/daylane/v0.3.0/docs/screenshots/mail.png</image>
+      <image>https://raw.githubusercontent.com/BitShiftDev/daylane/v0.3.1/docs/screenshots/mail.png</image>
     </screenshot>
     <screenshot>
       <caption>All accounts in one inbox, with the account switcher open</caption>
       <caption xml:lang="de">Alle Konten in einem Posteingang, mit geöffnetem Umschalter</caption>
-      <image>https://raw.githubusercontent.com/BitShiftDev/daylane/v0.3.0/docs/screenshots/accounts.png</image>
+      <image>https://raw.githubusercontent.com/BitShiftDev/daylane/v0.3.1/docs/screenshots/accounts.png</image>
     </screenshot>
     <screenshot>
       <caption>Reading a mail and giving it a free slot in the day</caption>
       <caption xml:lang="de">Mail lesen und in eine freie Lücke im Tag legen</caption>
-      <image>https://raw.githubusercontent.com/BitShiftDev/daylane/v0.3.0/docs/screenshots/reading.png</image>
+      <image>https://raw.githubusercontent.com/BitShiftDev/daylane/v0.3.1/docs/screenshots/reading.png</image>
     </screenshot>
     <screenshot>
       <caption>Week view with an invitation</caption>
       <caption xml:lang="de">Wochenansicht mit geöffneter Einladung</caption>
-      <image>https://raw.githubusercontent.com/BitShiftDev/daylane/v0.3.0/docs/screenshots/calendar.png</image>
+      <image>https://raw.githubusercontent.com/BitShiftDev/daylane/v0.3.1/docs/screenshots/calendar.png</image>
     </screenshot>
     <screenshot>
       <caption>A person with open mail and shared events</caption>
       <caption xml:lang="de">Eine Person mit offenen Mails und gemeinsamen Terminen</caption>
-      <image>https://raw.githubusercontent.com/BitShiftDev/daylane/v0.3.0/docs/screenshots/people.png</image>
+      <image>https://raw.githubusercontent.com/BitShiftDev/daylane/v0.3.1/docs/screenshots/people.png</image>
     </screenshot>
     <screenshot>
       <caption>Mail rules in the settings</caption>
       <caption xml:lang="de">Mail-Regeln in den Einstellungen</caption>
-      <image>https://raw.githubusercontent.com/BitShiftDev/daylane/v0.3.0/docs/screenshots/rules.png</image>
+      <image>https://raw.githubusercontent.com/BitShiftDev/daylane/v0.3.1/docs/screenshots/rules.png</image>
     </screenshot>
     <screenshot>
       <caption>Classic layout with folders, list and reading pane</caption>
       <caption xml:lang="de">Klassische Oberfläche mit Ordnern, Liste und Lesebereich</caption>
-      <image>https://raw.githubusercontent.com/BitShiftDev/daylane/v0.3.0/docs/screenshots/classic.png</image>
+      <image>https://raw.githubusercontent.com/BitShiftDev/daylane/v0.3.1/docs/screenshots/classic.png</image>
     </screenshot>
     <screenshot>
       <caption>Dark style</caption>
       <caption xml:lang="de">Dunkles Design</caption>
-      <image>https://raw.githubusercontent.com/BitShiftDev/daylane/v0.3.0/docs/screenshots/mail-dark.png</image>
+      <image>https://raw.githubusercontent.com/BitShiftDev/daylane/v0.3.1/docs/screenshots/mail-dark.png</image>
     </screenshot>
   </screenshots>
 
   <releases>
+    <release version="0.3.1" date="2026-12-24">
+      <url type="details">https://github.com/BitShiftDev/daylane/releases/tag/v0.3.1</url>
+      <description>
+        <p>Your own colours, one palette for both layouts, and drop-down lists that match the rest of Daylane.</p>
+        <p xml:lang="de">Eigene Farben, ein Farbmuster für beide Oberflächen und Auswahlfelder, die zum Rest von Daylane passen.</p>
+        <ul>
+          <li>Choose your own colours in the settings, separately for the light and dark style</li>
+          <li xml:lang="de">Eigene Farben in den Einstellungen, getrennt für hell und dunkel</li>
+          <li>The classic layout uses the same colours as the timeline</li>
+          <li xml:lang="de">Die klassische Oberfläche nutzt dieselben Farben wie die Zeitspur</li>
+          <li>Open drop-down lists follow the style of Daylane instead of the desktop</li>
+          <li xml:lang="de">Aufgeklappte Auswahlfelder folgen dem Design von Daylane statt dem des Desktops</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-23">
       <url type="details">https://github.com/BitShiftDev/daylane/releases/tag/v0.3.0</url>
       <description>
