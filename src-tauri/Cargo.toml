@@ -1,6 +1,6 @@
 [package]
 name = "daylane"
-version = "0.3.1"
+version = "0.4.0"
 description = "Mail- und Kalender-Client für Microsoft 365"
 authors = ["Timo"]
 license = "GPL-3.0-or-later"

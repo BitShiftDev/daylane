@@ -5,8 +5,12 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
-Daylane gibt es jetzt auch auf Englisch. Wer es schon nutzt, bleibt bei Deutsch,
-bis er eine andere Sprache wählt.
+## [0.4.0] – 2026-12-25
+
+Daylane gibt es jetzt auch auf Englisch, und mit Dayli zieht ein Maskottchen ein.
+Wer Daylane schon nutzt, bleibt bei Deutsch, bis er eine andere Sprache wählt.
+
+Die lokale Datenbank bleibt, wie sie ist; Anmeldung und Daten bleiben erhalten.
 
 ### Hinzugefügt
 
@@ -346,7 +350,8 @@ Offline-Kopie, Outbox, Suche, Benachrichtigungen und Einstellungen.
   `docs/funktionen.md`, Projektplan und Mockup nach `docs/planung/`
 - Alle GitHub Actions auf Commit-SHA gepinnt
 
-[Unveröffentlicht]: https://github.com/BitShiftDev/daylane/compare/v0.3.1...HEAD
+[Unveröffentlicht]: https://github.com/BitShiftDev/daylane/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/BitShiftDev/daylane/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/BitShiftDev/daylane/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/BitShiftDev/daylane/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/BitShiftDev/daylane/compare/v0.1.0...v0.2.0

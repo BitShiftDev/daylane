@@ -1,6 +1,6 @@
 # Sicherheitskonzept
 
-Stand: Version 0.3.1, Dezember 2026. Dieses Dokument beschreibt Schutzbedarf,
+Stand: Version 0.4.0, Dezember 2026. Dieses Dokument beschreibt Schutzbedarf,
 Bedrohungen, die umgesetzten Maßnahmen mit Verweis auf den Code, die
 verbleibenden Risiken und wie die Sicherheit laufend geprüft wird. Die
 Architektur steht in [architektur.md](architektur.md), der Datenschutz in

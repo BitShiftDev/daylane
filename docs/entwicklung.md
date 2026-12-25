@@ -548,7 +548,7 @@ Ersatz („unmaintained“) stehen dort mit Begründung als Ausnahme.
 2. Die Version setzen:
 
    ```bash
-   npm run version:set -- 0.4.0
+   npm run version:set -- 0.5.0
    ```
 
    Der Befehl ändert `package.json`, `Cargo.toml`, `tauri.conf.json` und beide
@@ -557,14 +557,13 @@ Ersatz („unmaintained“) stehen dort mit Begründung als Ausnahme.
    aktualisiert er den „Stand“ von `datenschutz.md` und `sicherheitskonzept.md`,
    beide also vorher durchsehen.
 3. Wer mag, ergänzt in der Metainfo eine Liste der Neuerungen. Haben sich die
-   Bilder in `docs/screenshots` geändert, dort die Bildtexte prüfen. Beim ersten
-   Release nach 0.3.1 außerdem die Bilder umstellen: Erst ab diesem Tag gibt es
-   `docs/screenshots/en`. Ohne `xml:lang` steht dann das englische Bild, das
-   deutsche daneben als `<image xml:lang="de">`.
+   Bilder in `docs/screenshots` geändert, dort die Bildtexte prüfen. Ohne `xml:lang`
+   steht das englische Bild aus `docs/screenshots/en`, das deutsche daneben als
+   `<image xml:lang="de">`.
 4. Nach dem Merge den Commit taggen:
 
    ```bash
-   git tag v0.4.0 && git push origin v0.4.0
+   git tag v0.5.0 && git push origin v0.5.0
    ```
 
 `release.yml` prüft, dass der Tag zur Version in `package.json`,
@@ -584,7 +583,7 @@ Der Entwurf wird erst nach Durchsicht von Hand veröffentlicht. Danach öffnet d
 Repository der Website von selbst einen Pull Request mit Version, Neuigkeit und
 neu gebauter Demo, spätestens am nächsten Morgen.
 
-Tags mit Bindestrich (`v0.4.0-beta.1`) werden Vorabversionen. Die Client-ID kommt
+Tags mit Bindestrich (`v0.5.0-beta.1`) werden Vorabversionen. Die Client-ID kommt
 aus der Repository-Variable `DAYLANE_CLIENT_ID`; sie ist kein Geheimnis (siehe
 [sicherheitskonzept.md](sicherheitskonzept.md)).
 
