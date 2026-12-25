@@ -45,6 +45,8 @@ keyring-core = "1"
 tauri-plugin-single-instance = "2"
 # IMAP: nur der Parser für Antworten; Verbindung und Befehle liegen in src/imap.
 imap-proto = "0.17"
+# Kopfzeilen, Kodierungen und Aufbau von Mails, auch mit alten Zeichensätzen.
+mail-parser = { version = "1.1", features = ["full_encoding"] }
 # TLS dafür wie bei reqwest: rustls mit den Zertifikaten des Systems.
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 rustls-platform-verifier = "0.7"

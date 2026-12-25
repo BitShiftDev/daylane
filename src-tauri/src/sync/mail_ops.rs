@@ -61,7 +61,7 @@ pub async fn affected_messages(
         let expand =
             whole_conversations && !matches!(action, MailAction::MarkUnread | MailAction::Flag);
         let messages = if expand {
-            db::conversation_messages(db, account_id, folder_id, id).await?
+            db::conversation_messages_with_copies(db, account_id, folder_id, id).await?
         } else {
             db::get_message(db, account_id, id)
                 .await?
@@ -180,11 +180,8 @@ pub(super) async fn queue_one(
             }
             db::set_message_folder(conn, account_id, message, destination_id).await?;
         }
-        MailOp::Delete => {
-            db::remove_message_locally(conn, account_id, message).await?;
-            // Was noch wartet, erübrigt sich mit dem Löschen.
-            db::drop_unstarted_mail_ops(conn, account_id, &message.id).await?;
-        }
+        // Was noch wartet, erübrigt sich mit dem Löschen.
+        MailOp::Delete => db::drop_unstarted_mail_ops(conn, account_id, &message.id).await?,
     }
     let label = message.subject.as_deref().unwrap_or_default();
     if !matches!(op, MailOp::Delete | MailOp::Categorize { .. })
@@ -204,6 +201,10 @@ pub(super) async fn queue_one(
         },
     )
     .await?;
+    if op == MailOp::Delete {
+        // Erst jetzt, sonst vergisst die Datenbank, wo die Mail bei IMAP liegt.
+        db::remove_message_locally(conn, account_id, message).await?;
+    }
     Ok(true)
 }
 

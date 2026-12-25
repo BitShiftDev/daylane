@@ -13,6 +13,14 @@ pub fn deleted_items() -> &'static str {
     }
 }
 
+/// Name des Posteingangs, wo der Anbieter keinen eigenen nennt.
+pub fn inbox() -> &'static str {
+    match language() {
+        De => "Posteingang",
+        En => "Inbox",
+    }
+}
+
 pub fn not_there() -> &'static str {
     match language() {
         De => "Den Ordner gibt es nicht.",

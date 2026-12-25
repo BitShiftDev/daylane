@@ -10,6 +10,7 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 - Hinweise und Fehlermeldungen sprechen vom „Anbieter“ statt von Microsoft oder Outlook,
   wo es nicht um die Anmeldung, die Zustimmung oder Teams geht. Das bereitet weitere
   Anbieter vor; bestehende Konten laufen ohne neue Anmeldung weiter
+- In großen Postfächern erscheinen die Mailliste und geöffnete Unterhaltungen schneller
 
 ## [0.4.0] – 2026-12-25
 

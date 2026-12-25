@@ -14,15 +14,42 @@
 mod connection;
 #[cfg(test)]
 mod connection_tests;
+mod content;
 mod error;
+mod fetch;
+mod folders;
+mod header;
+mod line;
+mod mailbox;
+#[cfg(test)]
+mod mailbox_tests;
+mod messages;
+#[cfg(test)]
+mod speed_tests;
+mod structure;
+#[cfg(test)]
+mod test_proxy;
 #[cfg(test)]
 mod test_server;
+mod utf7;
 mod wire;
 #[cfg(test)]
 mod wire_tests;
+
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
 pub use connection::{Capabilities, Connection, Connector, Server, SignIn};
 pub use error::ImapError;
 /// Was in den Antworten steht.
 pub use imap_proto as proto;
+pub use line::Access;
+pub use mailbox::ImapMailbox;
 pub use wire::{Command, Reply, Unreadable};
+
+/// Eine neue ID für einen Ordner oder eine Mail; der Server vergibt keine, die bleibt.
+fn new_id() -> String {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).expect("Zufall vom System");
+    URL_SAFE_NO_PAD.encode(bytes)
+}

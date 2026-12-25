@@ -676,7 +676,7 @@ fn text_part(structure: &BodyStructure<'_>, path: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_server::{PASSWORD, TestServer, USER};
+    use crate::test_server::{TestServer, USER};
 
     const PLAIN: &str = "From: Geheimer Absender <bernd@example.org>\n\
         Subject: =?utf-8?q?Geheimer_Betreff_f=C3=BCr_Anna?=\nMessage-ID: <1@example.org>\n\n\
@@ -694,7 +694,7 @@ mod tests {
             connector: Connector::trusting(server.roots()).unwrap(),
             server: Server::new("localhost", server.port).unwrap(),
             user: USER.to_owned(),
-            password: PASSWORD.to_owned(),
+            password: server.password().to_owned(),
         })
         .await
         .unwrap()
@@ -723,7 +723,7 @@ mod tests {
         ] {
             assert!(report.contains(expected), "{expected} fehlt:\n{report}");
         }
-        for secret in ["Geheim", "example.org", "anna", PASSWORD] {
+        for secret in ["Geheim", "example.org", "anna", server.password()] {
             assert!(
                 !report.contains(secret),
                 "{secret} steht im Bericht:\n{report}"
