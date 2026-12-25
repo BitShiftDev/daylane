@@ -187,6 +187,15 @@ app-mini-month {
   width: 15rem;
 }
 
+/* Enges Fenster: Monat und Kalender untereinander, die Breite bekommen Details und Formular. */
+@media (max-width: 1240px) {
+  :host(.open:not(.wide)) .more {
+    flex-direction: column;
+    gap: 1.25rem;
+    width: 17.5rem;
+  }
+}
+
 .hint {
   max-width: 24rem;
   margin: 0.8rem 0.5rem 0;
