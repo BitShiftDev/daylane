@@ -10,8 +10,11 @@ import type {
 } from "../features/contacts/contacts-api";
 import { CONTACT_CHANGES_EVENT } from "../features/contacts/contacts-store";
 import type { CommandError } from "../shared/command-error";
+import { language } from "../texts/texts";
 import type { DemoAccount } from "./demo-accounts";
 import { emitForAccount } from "./demo-events";
+import { ANNA, JONAS } from "./demo-people";
+import { isRejected, say } from "./demo-text";
 
 /** So lange „übermittelt“ die Demo eine Änderung an einem Kontakt. */
 const APPLY_DELAY_MS = 1200;
@@ -19,7 +22,7 @@ const APPLY_DELAY_MS = 1200;
 /** Erfundene Kontaktordner; den Standardordner liefert Graph ohne Namen. */
 const FOLDERS: Omit<ContactFolderSummary, "contactCount">[] = [
   { id: "demo-cf-default", name: null, isDefault: true },
-  { id: "demo-cf-family", name: "Familie", isDefault: false },
+  { id: "demo-cf-family", name: say({ de: "Familie", en: "Family" }), isDefault: false },
 ];
 
 export function contact(overrides: Partial<ContactDetail> & Pick<ContactDetail, "id">): ContactDetail {
@@ -63,71 +66,77 @@ export function contact(overrides: Partial<ContactDetail> & Pick<ContactDetail, 
 export const DEMO_CONTACTS: ContactDetail[] = [
   contact({
     id: "demo-ct-anna",
-    name: "Anna Berger",
+    name: ANNA.name,
     givenName: "Anna",
-    surname: "Berger",
-    emailAddresses: [{ name: "Anna Berger", address: "anna.berger@example.org" }],
-    businessPhones: ["+49 30 1234567-12"],
-    mobilePhone: "+49 171 5550123",
-    companyName: "Nordlicht Planung GmbH",
-    department: "Projektleitung",
-    jobTitle: "Projektleiterin",
-    officeLocation: "Berlin, 3. OG",
-    manager: "Jonas Wagner",
-    businessHomePage: "www.nordlicht-planung.example",
+    surname: say({ de: "Berger", en: "Baker" }),
+    emailAddresses: [ANNA],
+    businessPhones: [say({ de: "+49 30 1234567-12", en: "020 7946 0112" })],
+    mobilePhone: say({ de: "+49 171 5550123", en: "07700 900123" }),
+    companyName: say({ de: "Nordlicht Planung GmbH", en: "Northlight Planning Ltd" }),
+    department: say({ de: "Projektleitung", en: "Project management" }),
+    jobTitle: say({ de: "Projektleiterin", en: "Project manager" }),
+    officeLocation: say({ de: "Berlin, 3. OG", en: "Westhaven, 3rd floor" }),
+    manager: JONAS.name,
+    businessHomePage: say({ de: "www.nordlicht-planung.example", en: "www.northlight-planning.example" }),
     businessAddress: {
-      street: "Friedrichstraße 112",
-      postalCode: "10117",
-      city: "Berlin",
-      countryOrRegion: "Deutschland",
+      street: say({ de: "Friedrichstraße 112", en: "112 Lantern Street" }),
+      postalCode: say({ de: "10117", en: "WH1 4QT" }),
+      city: say({ de: "Berlin", en: "Westhaven" }),
+      countryOrRegion: say({ de: "Deutschland", en: "United Kingdom" }),
     },
-    categories: ["Projekt Q1", "Kundin"],
-    personalNotes: "Bevorzugt Abstimmungen am Dienstagvormittag.\nVertretung im Januar: Jonas Wagner.",
+    categories: [say({ de: "Projekt Q1", en: "Q1 project" }), say({ de: "Kundin", en: "Client" })],
+    personalNotes: say({
+      de: "Bevorzugt Abstimmungen am Dienstagvormittag.\nVertretung im Januar: Jonas Wagner.",
+      en: "Prefers meetings on Tuesday mornings.\nStand-in in January: Joel Walker.",
+    }),
   }),
   contact({
     id: "demo-ct-jonas",
-    name: "Jonas Wagner",
-    givenName: "Jonas",
-    surname: "Wagner",
-    emailAddresses: [{ name: "Jonas Wagner", address: "jonas.wagner@example.org" }],
-    businessPhones: ["+49 30 1234567-10"],
-    companyName: "Nordlicht Planung GmbH",
-    jobTitle: "Geschäftsführer",
-    assistantName: "Lea Hofmann",
+    name: JONAS.name,
+    givenName: say({ de: "Jonas", en: "Joel" }),
+    surname: say({ de: "Wagner", en: "Walker" }),
+    emailAddresses: [JONAS],
+    businessPhones: [say({ de: "+49 30 1234567-10", en: "020 7946 0110" })],
+    companyName: say({ de: "Nordlicht Planung GmbH", en: "Northlight Planning Ltd" }),
+    jobTitle: say({ de: "Geschäftsführer", en: "Managing director" }),
+    assistantName: say({ de: "Lea Hofmann", en: "Leah Hoffman" }),
   }),
   contact({
     id: "demo-ct-renee",
-    name: "Dr. Renée Müller",
-    title: "Dr.",
+    name: say({ de: "Dr. Renée Müller", en: "Dr Renée Miller" }),
+    title: say({ de: "Dr.", en: "Dr" }),
     givenName: "Renée",
-    surname: "Müller",
-    emailAddresses: [{ name: "Renée Müller", address: "r.mueller@praxis.example.de" }],
-    businessPhones: ["0221 998877"],
-    companyName: "Praxis am Ring",
-    profession: "Ärztin",
-    businessAddress: { street: "Hohenzollernring 48", postalCode: "50672", city: "Köln" },
+    surname: say({ de: "Müller", en: "Miller" }),
+    emailAddresses: [{ name: say({ de: "Renée Müller", en: "Renée Miller" }), address: say({ de: "r.mueller@praxis.example.de", en: "r.miller@surgery.example" }) }],
+    businessPhones: [say({ de: "0221 998877", en: "01632 960877" })],
+    companyName: say({ de: "Praxis am Ring", en: "Ringway Surgery" }),
+    profession: say({ de: "Ärztin", en: "Doctor" }),
+    businessAddress: { street: say({ de: "Hohenzollernring 48", en: "48 Ringway" }), postalCode: say({ de: "50672", en: "WH3 7RS" }), city: say({ de: "Köln", en: "Westhaven" }) },
   }),
   contact({
     id: "demo-ct-joerg",
-    name: "Jörg Krämer",
-    givenName: "Jörg",
-    surname: "Krämer",
+    name: say({ de: "Jörg Krämer", en: "George Cramer" }),
+    givenName: say({ de: "Jörg", en: "George" }),
+    surname: say({ de: "Krämer", en: "Cramer" }),
     emailAddresses: [
-      { name: "Jörg Krämer", address: "joerg@moebel.example" },
-      { name: "Jörg Krämer (privat)", address: "joerg.kraemer@mail.example" },
+      { name: say({ de: "Jörg Krämer", en: "George Cramer" }), address: say({ de: "joerg@moebel.example", en: "george@furniture.example" }) },
+      { name: say({ de: "Jörg Krämer (privat)", en: "George Cramer (personal)" }), address: say({ de: "joerg.kraemer@mail.example", en: "george.cramer@mail.example" }) },
     ],
-    mobilePhone: "+49 160 4448899",
-    companyName: "Krämer Büromöbel",
-    jobTitle: "Vertrieb",
+    mobilePhone: say({ de: "+49 160 4448899", en: "07700 900899" }),
+    companyName: say({ de: "Krämer Büromöbel", en: "Cramer Office Furniture" }),
+    jobTitle: say({ de: "Vertrieb", en: "Sales" }),
   }),
   contact({
     id: "demo-ct-it",
-    name: "IT-Service",
-    companyName: "Nordlicht Planung GmbH",
+    name: say({ de: "IT-Service", en: "IT service desk" }),
+    companyName: say({ de: "Nordlicht Planung GmbH", en: "Northlight Planning Ltd" }),
     department: "IT",
-    emailAddresses: [{ name: "IT-Service", address: "it-service@example.org" }],
-    businessPhones: ["+49 30 1234567-99"],
-    categories: ["Intern"],
+    emailAddresses: [{ name: say({
+      de: "IT-Service",
+      en: "IT service desk",
+    }), address: "it-service@example.org" }],
+    businessPhones: [say({ de: "+49 30 1234567-99", en: "020 7946 0199" })],
+    categories: [say({ de: "Intern", en: "Internal" })],
   }),
   contact({
     id: "demo-ct-sofia",
@@ -141,47 +150,50 @@ export const DEMO_CONTACTS: ContactDetail[] = [
       street: "Kungsgatan 8",
       postalCode: "111 43",
       city: "Stockholm",
-      countryOrRegion: "Schweden",
+      countryOrRegion: say({ de: "Schweden", en: "Sweden" }),
     },
   }),
   contact({
     id: "demo-ct-praxis",
-    companyName: "Zahnarztpraxis Sonnenweg",
-    businessPhones: ["030 555 1020"],
-    businessAddress: { street: "Sonnenweg 3", postalCode: "10827", city: "Berlin" },
+    companyName: say({ de: "Zahnarztpraxis Sonnenweg", en: "Sunny Lane Dental Practice" }),
+    businessPhones: [say({ de: "030 555 1020", en: "01632 960020" })],
+    businessAddress: { street: say({ de: "Sonnenweg 3", en: "3 Sunny Lane" }), postalCode: say({ de: "10827", en: "WH2 9LB" }), city: say({ de: "Berlin", en: "Westhaven" }) },
   }),
   contact({
     id: "demo-ct-mama",
     folderId: "demo-cf-family",
-    name: "Mama",
-    givenName: "Birgit",
-    surname: "Neumann",
-    emailAddresses: [{ name: "Birgit Neumann", address: "birgit.neumann@mail.example" }],
-    homePhones: ["040 7654321"],
-    mobilePhone: "+49 151 2223344",
-    homeAddress: { street: "Am Deich 17", postalCode: "21129", city: "Hamburg" },
+    name: say({ de: "Mama", en: "Mum" }),
+    givenName: say({ de: "Birgit", en: "Bridget" }),
+    surname: say({ de: "Neumann", en: "Newman" }),
+    emailAddresses: [{ name: say({ de: "Birgit Neumann", en: "Bridget Newman" }), address: say({ de: "birgit.neumann@mail.example", en: "bridget.newman@mail.example" }) }],
+    homePhones: [say({ de: "040 7654321", en: "01632 960321" })],
+    mobilePhone: say({ de: "+49 151 2223344", en: "07700 900344" }),
+    homeAddress: { street: say({ de: "Am Deich 17", en: "17 Harbour View" }), postalCode: say({ de: "21129", en: "SH4 2DN" }), city: say({ de: "Hamburg", en: "Seaholm" }) },
     birthday: "1961-03-08",
-    spouseName: "Peter Neumann",
+    spouseName: say({ de: "Peter Neumann", en: "Peter Newman" }),
   }),
   contact({
     id: "demo-ct-max",
     folderId: "demo-cf-family",
-    name: "Max Neumann",
+    name: say({ de: "Max Neumann", en: "Max Newman" }),
     givenName: "Max",
-    surname: "Neumann",
+    surname: say({ de: "Neumann", en: "Newman" }),
     nickName: "Maxi",
-    mobilePhone: "+49 152 9876543",
+    mobilePhone: say({ de: "+49 152 9876543", en: "07700 900543" }),
     birthday: "1604-07-21",
-    personalNotes: "Geburtstag ohne Jahr, wie Outlook ihn speichert.",
+    personalNotes: say({
+      de: "Geburtstag ohne Jahr, wie Outlook ihn speichert.",
+      en: "Birthday without a year, the way Outlook stores it.",
+    }),
   }),
   contact({
     id: "demo-ct-oma",
     folderId: "demo-cf-family",
-    givenName: "Ilse",
-    surname: "Hartmann",
-    name: "Ilse Hartmann",
-    homePhones: ["04131 22334"],
-    homeAddress: { street: "Lindenstraße 5\nHinterhaus", postalCode: "21335", city: "Lüneburg" },
+    givenName: say({ de: "Ilse", en: "Elsie" }),
+    surname: say({ de: "Hartmann", en: "Hartman" }),
+    name: say({ de: "Ilse Hartmann", en: "Elsie Hartman" }),
+    homePhones: [say({ de: "04131 22334", en: "01632 960334" })],
+    homeAddress: { street: say({ de: "Lindenstraße 5\nHinterhaus", en: "5 Orchard Row\nGarden flat" }), postalCode: say({ de: "21335", en: "SH2 6EP" }), city: say({ de: "Lüneburg", en: "Seaholm" }) },
     birthday: "1938-11-30",
   }),
 ];
@@ -253,7 +265,10 @@ export class DemoContacts {
   retry(id: string): void {
     const change = this.changes.find((c) => c.id === id);
     if (!change) {
-      throw { kind: "notFound", message: "Die Änderung wartet nicht mehr." } satisfies CommandError;
+      throw { kind: "notFound", message: say({
+        de: "Die Änderung wartet nicht mehr.",
+        en: "The change is no longer pending.",
+      }) } satisfies CommandError;
     }
     change.status = "queued";
     change.lastError = null;
@@ -308,10 +323,13 @@ export class DemoContacts {
       }
       change.attempts += 1;
       const summaryOut: ContactChangesSummary = { created: [] };
-      if (change.subject.includes("abgelehnt") && change.attempts === 1) {
+      if (isRejected(change.subject) && change.attempts === 1) {
         change.status = "failed";
         change.lastError =
-          "HTTP 400 (ErrorInvalidRequest): Die Demo lehnt Kontakte mit „abgelehnt“ im Namen ab.";
+          say({
+            de: "HTTP 400 (ErrorInvalidRequest): Die Demo lehnt Kontakte mit „abgelehnt“ im Namen ab.",
+            en: "HTTP 400 (ErrorInvalidRequest): The demo rejects contacts with “rejected” in their name.",
+          });
       } else {
         this.changes.splice(this.changes.indexOf(change), 1);
         const stored = this.entries.find((c) => c.id === change.contactId);
@@ -333,7 +351,10 @@ export class DemoContacts {
 
   sync(): ContactsSyncSummary | Promise<never> {
     return this.offline
-      ? Promise.reject<never>({ kind: "network", message: "Demo im Offline-Modus" } satisfies CommandError)
+      ? Promise.reject<never>({ kind: "network", message: say({
+        de: "Demo im Offline-Modus",
+        en: "Demo in offline mode",
+      }) } satisfies CommandError)
       : { foldersChanged: 0, contactsChanged: 0 };
   }
 
@@ -349,7 +370,7 @@ export class DemoContacts {
     return this.entries.filter((c) => !folderId || c.folderId === folderId)
       .filter((c) => words.every((w) => searchWords(c).some((t) => t.startsWith(w))))
       .map(summary)
-      .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "", "de", { sensitivity: "base" }));
+      .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "", language(), { sensitivity: "base" }));
   }
 
   detail(contactId: string): ContactDetail | Promise<never> {
@@ -359,7 +380,10 @@ export class DemoContacts {
 }
 
 function notFound(): CommandError {
-  return { kind: "notFound", message: "Den Kontakt gibt es nicht mehr." };
+  return { kind: "notFound", message: say({
+    de: "Den Kontakt gibt es nicht mehr.",
+    en: "This contact no longer exists.",
+  }) };
 }
 
 /** Werte des Formulars auf einen Kontakt übertragen, wie der Kern es lokal tut. */

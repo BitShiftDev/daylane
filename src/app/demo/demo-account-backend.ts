@@ -49,6 +49,7 @@ import { exportRules, readRules } from "./demo-rule-file";
 import { DemoRuleHabits } from "./demo-rule-habits";
 import { DemoRules, coversSender } from "./demo-rules";
 import { demoPeople, demoSuggestions } from "./demo-suggestions";
+import { isRejected, say } from "./demo-text";
 
 /** So lange „sendet“ die Demo eine Mail, sobald sie an der Reihe ist. */
 const SEND_DELAY_MS = 2500;
@@ -374,7 +375,10 @@ export class DemoAccountBackend {
   private withChange(id: string): DemoChanges {
     const found = Object.values(this.changes).find((c) => c.list().some((change) => change.id === id));
     if (!found) {
-      throw { kind: "notFound", message: "Die Änderung wartet nicht mehr." } satisfies CommandError;
+      throw { kind: "notFound", message: say({
+        de: "Die Änderung wartet nicht mehr.",
+        en: "The change is no longer pending.",
+      }) } satisfies CommandError;
     }
     return found;
   }
@@ -383,7 +387,7 @@ export class DemoAccountBackend {
     return this.offline
       ? Promise.reject<never>({
           kind: "network",
-          message: "Demo im Offline-Modus",
+          message: say({ de: "Demo im Offline-Modus", en: "Demo in offline mode" }),
         } satisfies CommandError)
       : value;
   }
@@ -461,7 +465,7 @@ export class DemoAccountBackend {
     if (!message) {
       return Promise.reject<never>({
         kind: "notFound",
-        message: "Die Mail gibt es nicht mehr.",
+        message: say({ de: "Die Mail gibt es nicht mehr.", en: "This message no longer exists." }),
       } satisfies CommandError);
     }
     return {
@@ -476,7 +480,10 @@ export class DemoAccountBackend {
     if (recipients.length === 0) {
       return Promise.reject<never>({
         kind: "invalid",
-        message: "Die Mail braucht mindestens einen Empfänger.",
+        message: say({
+          de: "Die Mail braucht mindestens einen Empfänger.",
+          en: "The message needs at least one recipient.",
+        }),
       } satisfies CommandError);
     }
     const { sendDelaySecs } = this.settings();
@@ -507,7 +514,10 @@ export class DemoAccountBackend {
     if (!waiting || waiting.item.attempts > 0 || Date.parse(waiting.item.nextAttemptAt) <= Date.now()) {
       return Promise.reject<never>({
         kind: "invalid",
-        message: "Die Mail ist schon unterwegs und lässt sich nicht mehr zurückholen.",
+        message: say({
+          de: "Die Mail ist schon unterwegs und lässt sich nicht mehr zurückholen.",
+          en: "The message is already on its way and can’t be brought back.",
+        }),
       } satisfies CommandError);
     }
     this.removeFromOutbox(id);
@@ -549,7 +559,7 @@ export class DemoAccountBackend {
     if (!draft) {
       return Promise.reject<never>({
         kind: "notFound",
-        message: "Den Entwurf gibt es nicht mehr.",
+        message: say({ de: "Den Entwurf gibt es nicht mehr.", en: "This draft no longer exists." }),
       } satisfies CommandError);
     }
     const { input } = draft;
@@ -579,7 +589,7 @@ export class DemoAccountBackend {
     if (!message || !remote) {
       return Promise.reject<never>({
         kind: "notFound",
-        message: "Den Entwurf gibt es nicht mehr.",
+        message: say({ de: "Den Entwurf gibt es nicht mehr.", en: "This draft no longer exists." }),
       } satisfies CommandError);
     }
     if (this.offline) {
@@ -625,7 +635,7 @@ export class DemoAccountBackend {
     if (!draft) {
       return Promise.reject<never>({
         kind: "notFound",
-        message: "Den Entwurf gibt es nicht mehr.",
+        message: say({ de: "Den Entwurf gibt es nicht mehr.", en: "This draft no longer exists." }),
       } satisfies CommandError);
     }
     const id = `demo-att-${this.nextId++}`;
@@ -682,7 +692,10 @@ export class DemoAccountBackend {
       return this.online(null as never);
     }
     const name = attachment.kind === "item" ? `${attachment.name}.eml` : attachment.name;
-    const blob = new Blob([`Daylane-Demo: Inhalt von ${attachment.name}\n`], {
+    const blob = new Blob([`${say({
+      de: "Daylane-Demo: Inhalt von",
+      en: "Daylane demo: contents of",
+    })} ${attachment.name}\n`], {
       type: "text/plain",
     });
     const link = document.createElement("a");
@@ -761,11 +774,17 @@ export class DemoAccountBackend {
       const { draft } = waiting;
       if (this.offline) {
         item.attempts += 1;
-        item.lastError = "Netzwerkfehler: Demo im Offline-Modus";
+        item.lastError = say({
+          de: "Netzwerkfehler: Demo im Offline-Modus",
+          en: "Network error: Demo in offline mode",
+        });
       } else if ([...draft.input.to, ...draft.input.cc].some((r) => isRejected(r.address))) {
         item.status = "failed";
         item.attempts += 1;
-        item.lastError = "Ungültiger Empfänger (Demo: Adresse enthält „abgelehnt“)";
+        item.lastError = say({
+          de: "Ungültiger Empfänger (Demo: Adresse enthält „abgelehnt“)",
+          en: "Invalid recipient (demo: the address contains “rejected”)",
+        });
       } else {
         this.removeFromOutbox(item.id);
         this.messages.push(this.sentCopy(draft));
@@ -836,10 +855,6 @@ export class DemoAccountBackend {
 /** Anhänge, die nicht nur Bilder im Text sind. */
 function hasFiles(draft: DemoDraft): boolean {
   return draft.attachments.some((a) => a.contentId === null);
-}
-
-function isRejected(address: string | null): boolean {
-  return address?.includes("abgelehnt") ?? false;
 }
 
 function plainText(html: string): string {

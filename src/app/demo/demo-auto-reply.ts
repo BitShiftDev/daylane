@@ -1,5 +1,6 @@
 import type { AutoReply } from "../features/auto-reply/auto-reply-api";
 import type { CommandError } from "../shared/command-error";
+import { say } from "./demo-text";
 
 /** So lange „wartet“ die Demo auf die Zustimmung im Browser. */
 const CONSENT_DELAY_MS = 2000;
@@ -43,7 +44,7 @@ export class DemoAutoReply {
       }, CONSENT_DELAY_MS);
       this.cancelAllow = () => {
         clearTimeout(timer);
-        reject(problem("cancelled", "Anmeldung abgebrochen"));
+        reject(problem("cancelled", say({ de: "Anmeldung abgebrochen", en: "Sign-in cancelled" })));
       };
     });
   }
@@ -58,7 +59,10 @@ export class DemoAutoReply {
       throw problem("network", "Demo ohne Verbindung");
     }
     if (!this.allowed) {
-      throw problem("consentRequired", "Dafür fehlt noch deine Zustimmung bei Microsoft");
+      throw problem("consentRequired", say({
+        de: "Dafür fehlt noch deine Zustimmung bei Microsoft",
+        en: "This still needs your consent at Microsoft",
+      }));
     }
   }
 }

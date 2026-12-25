@@ -2,12 +2,13 @@ import type { MessageDetail, Recipient } from "../features/mail/mail-api";
 import type { RecipientSuggestion } from "../features/mail/suggestions-api";
 import type { DemoAccount } from "./demo-accounts";
 import { normalize } from "./demo-contacts";
+import { say } from "./demo-text";
 
 /** Erfundene Personen „vom Anbieter“, damit die Demo alle Herkünfte zeigt. */
 const DEMO_PEOPLE: Recipient[] = [
-  { name: "Lea Brandt", address: "lea.brandt@example.com" },
+  { name: say({ de: "Lea Brandt", en: "Leah Brand" }), address: say({ de: "lea.brandt@example.com", en: "leah.brand@example.com" }) },
   { name: "Leon Albers", address: "leon.albers@example.com" },
-  { name: "Besprechungsraum Elbe", address: "raum.elbe@example.com" },
+  { name: say({ de: "Besprechungsraum Elbe", en: "Lake meeting room" }), address: say({ de: "raum.elbe@example.com", en: "lake.room@example.com" }) },
 ];
 
 /** Jedes getippte Wort beginnt ein Wort aus Name oder Adresse, wie im Rust-Kern. */

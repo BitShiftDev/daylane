@@ -1,11 +1,12 @@
 import type { MailRule } from "../features/rules/rules-api";
 import type { DemoLogEntry } from "./demo-rules";
+import { say } from "./demo-text";
 
 /** Beispielregeln des Kontos der Arbeit; die erste hat schon eine Mail sortiert. */
 export const WORK_RULES: readonly MailRule[] = [
   {
     id: "demo-rule-1",
-    name: "Tickets nach Projekte",
+    name: say({ de: "Tickets nach Projekte", en: "Tickets to Projects" }),
     enabled: true,
     definition: {
       version: 1,
@@ -16,7 +17,10 @@ export const WORK_RULES: readonly MailRule[] = [
           {
             type: "group",
             mode: "all",
-            items: [{ type: "from", matching: "contains", values: ["ticketsystem", "noreply@"] }],
+            items: [{ type: "from", matching: "contains", values: [say({
+              de: "ticketsystem",
+              en: "ticket system",
+            }), "noreply@"] }],
           },
           {
             type: "group",
@@ -32,7 +36,7 @@ export const WORK_RULES: readonly MailRule[] = [
   },
   {
     id: "demo-rule-2",
-    name: "Gelesene Newsletter archivieren",
+    name: say({ de: "Gelesene Newsletter archivieren", en: "Archive read newsletters" }),
     enabled: true,
     definition: {
       version: 1,
@@ -50,7 +54,7 @@ export const WORK_RULES: readonly MailRule[] = [
                 mode: "any",
                 items: [
                   { type: "from", matching: "contains", values: ["newsletter"] },
-                  { type: "body", matching: "contains", values: ["abbestellen", "abmelden"] },
+                  { type: "body", matching: "contains", values: [say({ de: "abbestellen", en: "unsubscribe" }), say({ de: "abmelden", en: "opt out" })] },
                 ],
               },
             ],
@@ -74,9 +78,12 @@ export const WORK_RULE_LOG: readonly DemoLogEntry[] = [
     steps: [
       {
         ruleId: "demo-rule-1",
-        ruleName: "Tickets nach Projekte",
+        ruleName: say({ de: "Tickets nach Projekte", en: "Tickets to Projects" }),
         effects: ["move", "read"],
-        because: [{ type: "from", matching: "contains", values: ["ticketsystem", "noreply@"] }],
+        because: [{ type: "from", matching: "contains", values: [say({
+          de: "ticketsystem",
+          en: "ticket system",
+        }), "noreply@"] }],
       },
     ],
     from: "inbox-id",

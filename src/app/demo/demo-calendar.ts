@@ -4,6 +4,8 @@ import type {
   EventDetail,
   EventSummary,
 } from "../features/calendar/calendar-api";
+import { ALEX, ANNA, JANA, MAREK, SOPHIE } from "./demo-people";
+import { say } from "./demo-text";
 
 /**
  * Erfundene Kalender und Termine für den Demo-Modus, rund um die laufende
@@ -13,7 +15,7 @@ import type {
 export const DEMO_CALENDARS: CalendarSummary[] = [
   {
     id: "cal-default",
-    name: "Kalender",
+    name: say({ de: "Kalender", en: "Calendar" }),
     color: "auto",
     hexColor: null,
     isDefault: true,
@@ -22,7 +24,7 @@ export const DEMO_CALENDARS: CalendarSummary[] = [
   },
   {
     id: "cal-birthdays",
-    name: "Geburtstage",
+    name: say({ de: "Geburtstage", en: "Birthdays" }),
     color: "lightOrange",
     hexColor: "#e07a1f",
     isDefault: false,
@@ -31,7 +33,7 @@ export const DEMO_CALENDARS: CalendarSummary[] = [
   },
   {
     id: "cal-holidays",
-    name: "Feiertage Deutschland",
+    name: say({ de: "Feiertage Deutschland", en: "Public holidays" }),
     color: "lightGreen",
     hexColor: null,
     isDefault: false,
@@ -98,7 +100,7 @@ export function demoEvents(now = new Date()): EventSummary[] {
     events.push(
       event({
         id: `jana-${week}`,
-        subject: "1:1 mit Jana",
+        subject: say({ de: "1:1 mit Jana", en: "1:1 with Jenna" }),
         start: at(base, week * 7 + 3, 16),
         end: at(base, week * 7 + 3, 16, 30),
         isRecurring: true,
@@ -110,26 +112,26 @@ export function demoEvents(now = new Date()): EventSummary[] {
   events.push(
     event({
       id: "sprint",
-      subject: "Sprint-Planung",
+      subject: say({ de: "Sprint-Planung", en: "Sprint planning" }),
       start: at(base, 0, 13),
       end: at(base, 0, 14, 30),
-      location: "Raum Rhein",
+      location: say({ de: "Raum Rhein", en: "River room" }),
     }),
     event({
       id: "kunde",
-      subject: "Kundentermin",
+      subject: say({ de: "Kundentermin", en: "Client meeting" }),
       start: at(base, 1, 11),
       end: at(base, 1, 12),
-      location: "Musterstraße 12, Köln",
+      location: say({ de: "Musterstraße 12, Köln", en: "12 Example Street" }),
       responseStatus: "accepted",
       isOrganizer: false,
     }),
     event({
       id: "projektplan",
-      subject: "Abstimmung Projektplan",
+      subject: say({ de: "Abstimmung Projektplan", en: "Project plan review" }),
       start: at(base, 2, 14),
       end: at(base, 2, 15),
-      location: "Online-Besprechung",
+      location: say({ de: "Online-Besprechung", en: "Online meeting" }),
       showAs: "tentative",
       responseStatus: "notResponded",
       isOrganizer: false,
@@ -137,7 +139,7 @@ export function demoEvents(now = new Date()): EventSummary[] {
     }),
     event({
       id: "review",
-      subject: "Architektur-Review",
+      subject: say({ de: "Architektur-Review", en: "Architecture review" }),
       start: at(base, 3, 10),
       end: at(base, 3, 12),
       responseStatus: "tentativelyAccepted",
@@ -154,30 +156,30 @@ export function demoEvents(now = new Date()): EventSummary[] {
     }),
     event({
       id: "rueckblick",
-      subject: "Wochenrückblick",
+      subject: say({ de: "Wochenrückblick", en: "Weekly review" }),
       start: at(base, 4, 15),
       end: at(base, 4, 16),
     }),
     event({
       id: "arzt",
-      subject: "Arzttermin",
+      subject: say({ de: "Arzttermin", en: "Doctor’s appointment" }),
       start: at(base, 1, 17, 30),
       end: at(base, 1, 18, 15),
       isPrivate: true,
     }),
     event({
       id: "offsite",
-      subject: "Team-Offsite",
+      subject: say({ de: "Team-Offsite", en: "Team offsite" }),
       start: allDay(base, 9),
       end: allDay(base, 11),
       isAllDay: true,
       showAs: "oof",
-      location: "Bonn",
+      location: say({ de: "Bonn", en: "Westhaven" }),
     }),
     event({
       id: "geburtstag-jana",
       calendarId: "cal-birthdays",
-      subject: "Geburtstag Jana Köhler",
+      subject: say({ de: "Geburtstag Jana Köhler", en: "Jenna Cole’s birthday" }),
       start: allDay(base, 5),
       end: allDay(base, 6),
       isAllDay: true,
@@ -187,7 +189,7 @@ export function demoEvents(now = new Date()): EventSummary[] {
     event({
       id: "feiertag",
       calendarId: "cal-holidays",
-      subject: "Tag der Demo",
+      subject: say({ de: "Tag der Demo", en: "Demo Day" }),
       start: allDay(base, 16),
       end: allDay(base, 17),
       isAllDay: true,
@@ -205,25 +207,31 @@ export function demoBusyDay(now = new Date()): EventSummary[] {
   const day = (now.getDay() + 6) % 7;
   const base = monday(now);
   const busy: [string, number, number, number, number][] = [
-    ["Frühschicht übergeben", 5, 45, 6, 15],
-    ["Workshop Migration", 9, 0, 12, 30],
-    ["Kurze Rückfrage", 9, 30, 9, 40],
-    ["Bewerbungsgespräch", 9, 30, 10, 30],
-    ["Budgetrunde", 10, 0, 11, 30],
-    ["Lieferantengespräch mit sehr langem Titel zum Rahmenvertrag", 10, 15, 11, 0],
-    ["Presseanfrage", 10, 30, 10, 45],
-    ["Sicherheitsfreigabe", 10, 30, 12, 0],
-    ["Mittagessen", 12, 30, 13, 15],
-    ["Anruf Steuerbüro", 13, 15, 13, 30],
-    ["Anruf Vermieter", 13, 30, 13, 45],
-    ["Elternabend", 19, 30, 21, 0],
-    ["Wartungsfenster", 22, 30, 26, 0],
+    [say({ de: "Frühschicht übergeben", en: "Early shift handover" }), 5, 45, 6, 15],
+    [say({ de: "Workshop Migration", en: "Migration workshop" }), 9, 0, 12, 30],
+    [say({ de: "Kurze Rückfrage", en: "Quick question" }), 9, 30, 9, 40],
+    [say({ de: "Bewerbungsgespräch", en: "Job interview" }), 9, 30, 10, 30],
+    [say({ de: "Budgetrunde", en: "Budget round" }), 10, 0, 11, 30],
+    [say({
+      de: "Lieferantengespräch mit sehr langem Titel zum Rahmenvertrag",
+      en: "Supplier meeting with a very long title about the framework agreement",
+    }), 10, 15, 11, 0],
+    [say({ de: "Presseanfrage", en: "Press enquiry" }), 10, 30, 10, 45],
+    [say({ de: "Sicherheitsfreigabe", en: "Security sign-off" }), 10, 30, 12, 0],
+    [say({ de: "Mittagessen", en: "Lunch" }), 12, 30, 13, 15],
+    [say({ de: "Anruf Steuerbüro", en: "Call the tax office" }), 13, 15, 13, 30],
+    [say({ de: "Anruf Vermieter", en: "Call the landlord" }), 13, 30, 13, 45],
+    [say({ de: "Elternabend", en: "Parents’ evening" }), 19, 30, 21, 0],
+    [say({ de: "Wartungsfenster", en: "Maintenance window" }), 22, 30, 26, 0],
   ];
   return [
     ...busy.map(([subject, h1, m1, h2, m2], i) =>
       event({ id: `voll-${i}`, subject, start: at(base, day, h1, m1), end: at(base, day, h2, m2) }),
     ),
-    ...["Messe Köln", "Urlaub Sophie", "Rufbereitschaft"].map((subject, i) =>
+    ...say({
+      de: ["Messe Köln", "Urlaub Sophie", "Rufbereitschaft"],
+      en: ["Trade fair", "Sophie on holiday", "On call"],
+    }).map((subject, i) =>
       event({
         id: `voll-ganztags-${i}`,
         subject,
@@ -235,23 +243,30 @@ export function demoBusyDay(now = new Date()): EventSummary[] {
   ];
 }
 
-const PROJEKTPLAN_BODY = `<p>Hallo zusammen,</p>
+const PROJEKTPLAN_BODY = `${say({
+  de: `<p>Hallo zusammen,</p>
 <p>lasst uns den Entwurf für den Projektplan Q1 durchgehen:</p>
 <ul><li>Meilensteine</li><li>Budget</li><li>Risiken</li></ul>
 <p><a href="https://teams.example.org/l/meetup/demo">Besprechung beitreten</a></p>
-<p>Viele Grüße<br>Jana</p>
+<p>Viele Grüße<br>Jana</p>`,
+  en: `<p>Hello everyone,</p>
+<p>let’s go through the draft of the Q1 project plan:</p>
+<ul><li>Milestones</li><li>Budget</li><li>Risks</li></ul>
+<p><a href="https://teams.example.org/l/meetup/demo">Join the meeting</a></p>
+<p>Best wishes<br>Jenna</p>`,
+})}
 <img src="https://tracker.example.org/pixel.gif" width="1" height="1">`;
 
 /** Details je Termin; fehlt ein Eintrag, gibt es nur den Organisator. */
 export const DEMO_EVENT_DETAILS: Record<string, EventDetail> = {
   projektplan: {
-    organizer: { name: "Jana Köhler", address: "jana.koehler@example.org" },
+    organizer: JANA,
     attendees: [
-      { name: "Jana Köhler", address: "jana.koehler@example.org", kind: "required", response: "organizer" },
-      { name: "Marek Nowak", address: "marek.nowak@example.org", kind: "required", response: "accepted" },
-      { name: "Sophie Wagner", address: "sophie.wagner@example.org", kind: "optional", response: "tentativelyAccepted" },
-      { name: "Alex Neumann", address: "alex.neumann@example.org", kind: "required", response: "none" },
-      { name: "Raum Rhein", address: "raum.rhein@example.org", kind: "resource", response: "accepted" },
+      { ...JANA, kind: "required", response: "organizer" },
+      { ...MAREK, kind: "required", response: "accepted" },
+      { ...SOPHIE, kind: "optional", response: "tentativelyAccepted" },
+      { ...ALEX, kind: "required", response: "none" },
+      { name: say({ de: "Raum Rhein", en: "River room" }), address: say({ de: "raum.rhein@example.org", en: "river.room@example.org" }), kind: "resource", response: "accepted" },
     ],
     body: { contentType: "html", content: PROJEKTPLAN_BODY },
     ownHtml: null,
@@ -261,11 +276,11 @@ export const DEMO_EVENT_DETAILS: Record<string, EventDetail> = {
     reminderMinutes: 15,
   },
   sprint: {
-    organizer: { name: "Alex Neumann", address: "alex.neumann@example.org" },
+    organizer: ALEX,
     attendees: [
-      { name: "Marek Nowak", address: "marek.nowak@example.org", kind: "required", response: "accepted" },
-      { name: "Sophie Wagner", address: "sophie.wagner@example.org", kind: "required", response: "accepted" },
-      { name: "Anna Berger", address: "anna.berger@example.org", kind: "optional", response: "none" },
+      { ...MAREK, kind: "required", response: "accepted" },
+      { ...SOPHIE, kind: "required", response: "accepted" },
+      { ...ANNA, kind: "optional", response: "none" },
     ],
     body: null,
     ownHtml: null,
@@ -275,12 +290,15 @@ export const DEMO_EVENT_DETAILS: Record<string, EventDetail> = {
     reminderMinutes: 15,
   },
   review: {
-    organizer: { name: "Marek Nowak", address: "marek.nowak@example.org" },
+    organizer: MAREK,
     attendees: [
-      { name: "Alex Neumann", address: "alex.neumann@example.org", kind: "required", response: "tentativelyAccepted" },
-      { name: "Sophie Wagner", address: "sophie.wagner@example.org", kind: "required", response: "accepted" },
+      { ...ALEX, kind: "required", response: "tentativelyAccepted" },
+      { ...SOPHIE, kind: "required", response: "accepted" },
     ],
-    body: { contentType: "text", content: "Bitte die Diagramme aus dem Wiki vorher ansehen." },
+    body: { contentType: "text", content: say({
+      de: "Bitte die Diagramme aus dem Wiki vorher ansehen.",
+      en: "Please look at the diagrams in the wiki beforehand.",
+    }) },
     ownHtml: null,
     joinUrl: null,
     categories: [],
@@ -288,8 +306,6 @@ export const DEMO_EVENT_DETAILS: Record<string, EventDetail> = {
     reminderMinutes: 60,
   },
 };
-
-const JANA = { name: "Jana Köhler", address: "jana.koehler@example.org" };
 
 /** `account` hat die Termine angelegt, zu denen es keinen Eintrag gibt. */
 export function demoEventDetail(id: string, account: Account): EventDetail {

@@ -18,6 +18,7 @@ import type { CommandError } from "../shared/command-error";
 import type { DemoAccount } from "./demo-accounts";
 import { demoEventDetail } from "./demo-calendar";
 import { emitForAccount } from "./demo-events";
+import { isRejected, say } from "./demo-text";
 
 /** So lange „übermittelt“ die Demo eine Änderung an den Anbieter. */
 const APPLY_DELAY_MS = 1500;
@@ -240,7 +241,10 @@ export class DemoCalendarBackend {
   retry(id: string): void {
     const change = this.changes.find((c) => c.id === id);
     if (!change) {
-      throw { kind: "notFound", message: "Die Änderung wartet nicht mehr." } satisfies CommandError;
+      throw { kind: "notFound", message: say({
+        de: "Die Änderung wartet nicht mehr.",
+        en: "The change is no longer pending.",
+      }) } satisfies CommandError;
     }
     change.status = "queued";
     change.lastError = null;
@@ -260,7 +264,10 @@ export class DemoCalendarBackend {
   private find(id: string): EventSummary {
     const event = this.events.find((e) => e.id === id);
     if (!event) {
-      throw { kind: "notFound", message: "Diesen Termin gibt es nicht mehr." } satisfies CommandError;
+      throw { kind: "notFound", message: say({
+        de: "Diesen Termin gibt es nicht mehr.",
+        en: "This event no longer exists.",
+      }) } satisfies CommandError;
     }
     return event;
   }
@@ -338,10 +345,13 @@ export class DemoCalendarBackend {
       }
       change.attempts += 1;
       // Abgelehnt wird nur der erste Versuch; „Erneut versuchen“ gelingt.
-      if (change.subject.includes("abgelehnt") && change.attempts === 1) {
+      if (isRejected(change.subject) && change.attempts === 1) {
         change.status = "failed";
         change.lastError =
-          "HTTP 400 (ErrorInvalidRequest): Die Demo lehnt Termine mit „abgelehnt“ im Titel ab.";
+          say({
+            de: "HTTP 400 (ErrorInvalidRequest): Die Demo lehnt Termine mit „abgelehnt“ im Titel ab.",
+            en: "HTTP 400 (ErrorInvalidRequest): The demo rejects events with “rejected” in their title.",
+          });
       } else {
         this.changes.splice(this.changes.indexOf(change), 1);
         const waiting = new Set(this.changes.flatMap((c) => c.eventIds));

@@ -1,6 +1,7 @@
 import { foldersBelow, trashedFolders } from "../features/mail/folder-tree";
 import type { FolderOrigin, FolderSummary, MessageSummary } from "../features/mail/mail-api";
 import type { CommandError } from "../shared/command-error";
+import { say } from "./demo-text";
 
 const ROOT = "root";
 
@@ -77,7 +78,10 @@ export class DemoFolders {
   private find(folderId: string): FolderSummary {
     const folder = this.folders.find((f) => f.id === folderId);
     if (!folder) {
-      throw { kind: "notFound", message: "Den Ordner gibt es nicht mehr." } satisfies CommandError;
+      throw { kind: "notFound", message: say({
+        de: "Den Ordner gibt es nicht mehr.",
+        en: "This folder no longer exists.",
+      }) } satisfies CommandError;
     }
     return folder;
   }
@@ -94,10 +98,13 @@ export class DemoFolders {
   private freeName(input: string, parentId: string | null, except: string | null): string {
     const name = input.trim();
     if (!name) {
-      throw invalid("Der Ordner braucht einen Namen.");
+      throw invalid(say({ de: "Der Ordner braucht einen Namen.", en: "The folder needs a name." }));
     }
     if (this.isTaken(name, parentId, except)) {
-      throw invalid("An dieser Stelle gibt es schon einen Ordner mit diesem Namen.");
+      throw invalid(say({
+        de: "An dieser Stelle gibt es schon einen Ordner mit diesem Namen.",
+        en: "There’s already a folder with this name here.",
+      }));
     }
     return name;
   }
