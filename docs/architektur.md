@@ -49,7 +49,7 @@ flowchart LR
 | Anbieter | `src-tauri/src/provider/` | Schnittstelle für Mail, Kalender, Kontakte und Abwesenheitsnotiz; Fehlerarten und Fähigkeiten, ohne HTTP |
 | Anmeldung | `src-tauri/src/auth/` | OAuth 2.0 mit PKCE, Loopback-Empfänger, Token-Erneuerung, Schlüsselbund |
 | Graph-Client | `src-tauri/src/graph/` | Anbieter Microsoft: HTTP-Aufrufe an Graph, Parser, Wiederholung bei `429`/Offline; übersetzt Statuscodes in die Fehlerarten von `provider` |
-| IMAP-Verbindung | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern, Anmeldung mit Passwort, Befehle und Antworten. Noch ohne Konto dahinter: Die App benutzt sie bisher nicht |
+| IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest Ordner, Mails, Texte und Anhänge. Noch ohne Konto dahinter: Die App benutzt es bisher nicht |
 | Abgleich | `src-tauri/src/sync/` | Delta-Abgleich von Mails, Kalendern, Kontakten; Outbox für eigene Änderungen; wendet Mail-Regeln auf neue Mails an |
 | Mail-Regeln | `src-tauri/src/rules.rs` | Bedingungen und Aktionen, reine Auswertung ohne Datenbank und Netz |
 | Regeln als Datei | `src-tauri/src/rule_file.rs` | Format zum Sichern und Laden, Ordner als Pfad |
@@ -114,6 +114,31 @@ Befehle und verliert die Verbindung an der ersten Antwort, die sie nicht versteh
 Abgleich hielte das für ein leeres Postfach oder bliebe an derselben Mail hängen. Hier
 ist jede Ablehnung ein Fehler, und Unlesbares steht einzeln in `Reply::unreadable`.
 Unverschlüsselt oder mit ungültigem Zertifikat verbindet sich Daylane nicht.
+
+Ein Mailserver kennt weder dauerhafte IDs noch Änderungen seit einem Stand. Beides
+ergänzt `imap`, der Abgleich in `sync` merkt davon nichts:
+
+- *IDs* vergibt Daylane selbst. Welche Nummer in welchem Ordner dahintersteht, steht in
+  `imap_folder` und `imap_message`. Nummeriert der Server einen Ordner neu, erkennt
+  Daylane die Mails an ihrer Message-ID wieder; Text, Planung und Regeln bleiben. Verschiebt
+  ein anderes Programm eine Mail, ist sie für Daylane dagegen eine neue.
+- *Änderungen* verraten Zahlen, die der Server beim Öffnen eines Ordners nennt: nächste
+  freie Nummer, Zahl der Mails und mit CONDSTORE ein Zähler für Markierungen. Stimmen sie
+  mit dem Stand vom letzten Mal überein, bleibt es bei diesem einen Befehl. Ohne CONDSTORE
+  fragt Daylane zusätzlich, welche Mails ungelesen, gekennzeichnet und gelöscht sind.
+- *Der erste Abgleich* holt je Seite 200 Mails, die neuesten zuerst, ohne ihren Text.
+  Vorschauen älterer Mails kommen in den nächsten Läufen nach. Bricht er ab, geht es
+  dort weiter.
+- *Unterhaltungen* bildet Daylane aus den Kopfzeilen `References` und `In-Reply-To`.
+  Liegt dieselbe Mail in mehreren Ordnern, wie bei Gmail je Label, zählt sie dort einmal.
+- *Ordner* mit fester Rolle stehen immer oben, egal wo der Server sie führt. Welche das
+  sind, nennt er selbst (SPECIAL-USE), sonst entscheidet der Name. „Alle Nachrichten“ bei
+  Gmail ist ausgeblendet und dient als Archiv.
+
+Geöffnet werden Ordner nur mit `EXAMINE`, geholt wird mit `BODY.PEEK`: Lesen ändert auf
+dem Server nichts, auch nicht, was als gelesen gilt. Den Aufbau einer Mail nennt der
+Server; lässt er sich nicht lesen, holt Daylane die ganze Mail und zerlegt sie mit
+`mail-parser`. Der liest auch Kopfzeilen und alte Zeichensätze.
 
 **Fähigkeiten.** Jedes Konto meldet, was es kann (`provider::Capabilities`):
 Kalender, Kontakte, Kategorien, geteilte Postfächer, Abwesenheitsnotiz. Mail

@@ -242,6 +242,34 @@ die, die noch kein Programm gesehen hat. Fehlt Dovecot 2.3, meldet der Test
 „Übersprungen“; ist `CI` gesetzt, scheitert er. Antworten, die Dovecot nie schickt,
 stehen fest in `imap/wire_tests.rs`.
 
+Andere Server verhalten sich anders. `imap/test_proxy.rs` steht dafür zwischen Daylane und
+Dovecot, lässt Antworten weg, ändert sie oder lehnt Befehle ab. Es schreibt auch mit,
+welche Befehle Daylane schickt.
+
+### Tempo mit einem großen Postfach
+
+`imap/speed_tests.rs` gleicht ein Postfach mit 50.000 Mails ab, über eine Leitung mit
+40 ms Verzögerung und mit verschlüsselter Datenbank. Mit `MAILS=5000` davor geht es schneller:
+
+```bash
+cd src-tauri
+cargo test --release --lib -- --ignored --nocapture imap::speed_tests
+```
+
+Ergebnis vom 25.12.2026 in einem Container mit vier Kernen, Dovecot auf demselben Rechner:
+
+| 50.000 Mails | Dauer | Befehle |
+| --- | --- | --- |
+| Die ersten 200 Mails sind zu sehen | 0,6 s | 5 |
+| Alle Mails in der Liste | 46 s | 206 |
+| 500 ältere Vorschauen nachholen | 0,6 s | 4 |
+| Eine neue Mail | 0,5 s | 5 |
+| Text einer Mail | 0,3 s | 3 |
+| Liste mit 100 Unterhaltungen (nur Datenbank) | 0,7 s | – |
+| Vollabgleich, alles schon bekannt | 16 s | 53 |
+
+Echte Server sind langsamer und bremsen teils bei vielen Abrufen.
+
 ### Mailserver prüfen
 
 `imap-probe` meldet sich bei einem IMAP-Server an und berichtet, was er kann und ob
@@ -643,7 +671,7 @@ Dependency Review.
   `src/app/features/finder` das Suchfeld für alles
 - `src/app/shared/icons`: eigenes Icon-Set (`icons.ts`) und `<dl-icon name="…" />`;
   im Entwicklungsmodus zeigt `/dev/icons` alle Icons in allen Größen
-- `src-tauri/src/{auth,graph,imap,sync,db,commands}`: Rust-Kern (Anmeldung, Graph-Client, IMAP-Verbindung, Sync, SQLite, Tauri-Kommandos)
+- `src-tauri/src/{auth,graph,imap,sync,db,commands}`: Rust-Kern (Anmeldung, Graph-Client, IMAP, Sync, SQLite, Tauri-Kommandos)
 - `src-tauri/examples/imap-probe`: Prüfprogramm für Mailserver, siehe [oben](#mailserver-prüfen)
 - `src-tauri/icons`: App-Symbol; Vorlage ist `icon.svg`. Nach einer Änderung als
   PNG mit 1024 × 1024 Pixeln ausgeben und mit `npm run tauri icon <PNG>` die
