@@ -421,6 +421,19 @@ pub fn load(path: &Path) -> Loaded {
     }
 }
 
+/// Wie [`load`], für den Start der App: Lag eine beschädigte Datei da, entsteht
+/// gleich eine neue. Sonst sähe der nächste Start wie eine neue Installation
+/// aus, und die gerettete Sprache wäre weg.
+pub fn load_at_start(path: &Path) -> Loaded {
+    let loaded = load(path);
+    if let Some(Problem::Reset { kept: Some(_), .. }) = &loaded.problem
+        && let Err(e) = save(path, &loaded.settings)
+    {
+        eprintln!("Einstellungen nach dem Zurücksetzen nicht gespeichert: {e}");
+    }
+    loaded
+}
+
 /// Vorgaben statt der beschädigten Datei mit diesem Text, in deren Sprache.
 fn defaults_after(damaged: &str) -> Settings {
     let mut settings = Settings::default();

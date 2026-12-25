@@ -404,6 +404,19 @@ const RUNS = {
       await choose("en");
       await page.until(speaks, "en", "der Sprachwahl");
       await page.view("Sprachwahl");
+
+      // Ein angefangener Termin ginge verloren: erst die Rückfrage, dann der Wechsel.
+      await page.click("Calendar", "New event");
+      await page.type("#event-subject", "Budget");
+      await page.click("Settings", "General");
+      await choose("de");
+      await page.until(visible, "app-unsaved-question dialog");
+      await page.view("Rückfrage");
+      await page.click("Keep editing");
+      await page.until(speaks, "en", "der Sprachwahl");
+      await choose("de");
+      await page.click("Discard");
+      await page.until(speaks, "de", "der Sprachwahl");
     },
   },
   ...Object.fromEntries(

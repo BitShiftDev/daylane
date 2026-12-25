@@ -156,7 +156,8 @@ mod tests {
     use super::*;
     use crate::language::{Language, tests::effective_on};
 
-    /// Sprache nach einem Start mit `file` als `settings.json`, je `LANG` des Systems.
+    /// Sprache nach einem Start mit `file` als `settings.json`, je `LANG` des
+    /// Systems; der nächste Start darf daran nichts ändern.
     fn started(name: &str, file: Option<&str>) -> [Language; 3] {
         let dir = std::env::temp_dir().join(format!("daylane-start-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -164,7 +165,12 @@ mod tests {
         if let Some(text) = file {
             std::fs::write(&path, text).unwrap();
         }
-        let slot = SettingsSlot::from(settings::load(&path));
+        let slot = SettingsSlot::from(settings::load_at_start(&path));
+        let next = SettingsSlot::from(settings::load_at_start(&path));
+        assert_eq!(
+            next.settings.general.language, slot.settings.general.language,
+            "{name}"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
         ["de_DE.UTF-8", "en_US.UTF-8", "fr_FR.UTF-8"]
             .map(|lang| effective_on(lang, slot.settings.general.language))
