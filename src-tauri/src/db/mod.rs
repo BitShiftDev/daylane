@@ -963,18 +963,13 @@ macro_rules! visible_from_folder {
     };
 }
 
-/// Bei IMAP liegt dieselbe Mail oft in mehreren Ordnern, bei Gmail in einem je Label.
-/// In einer Konversation zählt sie einmal, und zwar die Kopie aus dem Ordner `?2`, wenn
-/// es dort eine gibt.
-macro_rules! copy_rank {
-    ($first:literal) => {
-        concat!(
-            "ROW_NUMBER() OVER (
-                 PARTITION BY COALESCE(m.internet_message_id, '#' || m.id)
-                 ORDER BY ",
-            $first,
-            "m.folder_id = ?2 DESC, m.received_at, m.id)"
-        )
+/// Was eine Mail von anderen in der Konversation unterscheidet. Bei IMAP liegt dieselbe
+/// oft in mehreren Ordnern, bei Gmail in einem je Label; dort ist es die Message-ID, und
+/// die Kopien zählen zusammen einmal. Erwartet die Mail als `m` und das Konto als `?1`.
+macro_rules! same_mail {
+    () => {
+        "CASE WHEN EXISTS (SELECT 1 FROM imap_folder WHERE account_id = ?1)
+              THEN COALESCE(m.internet_message_id, m.id) ELSE m.id END"
     };
 }
 
@@ -998,60 +993,50 @@ pub async fn list_conversations(
     folder_id: &str,
     limit: i64,
 ) -> sqlx::Result<Vec<ConversationEntry>> {
-    macro_rules! conversations {
-        ($counted:expr) => {
-            concat!(
-                "WITH visible AS (
-                     SELECT m.*, COALESCE(m.conversation_id, '#' || m.id) AS conv
-                     FROM message m
-                     WHERE m.account_id = ?1 AND ",
-                visible_from_folder!(),
-                "),
-                 latest AS (
-                     SELECT id, conv,
-                            ROW_NUMBER() OVER (PARTITION BY conv ORDER BY received_at DESC, id DESC) AS rank
-                     FROM visible WHERE folder_id = ?2
-                 ),
-                 stats AS (
-                     SELECT conv,
-                            COUNT(*) AS message_count,
-                            COALESCE(SUM(is_read = 0), 0) AS unread_count,
-                            MAX(COALESCE(has_attachments, 0)) AS any_attachments,
-                            MAX(COALESCE(flag_status = 'flagged', 0)) AS any_flagged
-                     FROM ",
-                $counted,
-                " GROUP BY conv
-                 )
-                 SELECT ",
-                message_columns!(),
-                ", message_count, unread_count, any_attachments, any_flagged
-                 FROM (SELECT v.*, s.message_count, s.unread_count, s.any_attachments, s.any_flagged
-                       FROM latest l
-                       JOIN visible v ON v.id = l.id
-                       JOIN stats s ON s.conv = l.conv
-                       WHERE l.rank = 1)
-                 ORDER BY received_at DESC, id DESC
-                 LIMIT ?3"
-            )
-        };
-    }
-    let query = if is_imap_account(db, account_id).await? {
-        sqlx::query(conversations!(concat!(
-            "(SELECT m.*, ",
-            copy_rank!(""),
-            " AS copy FROM visible m WHERE m.conv IN (SELECT conv FROM latest)) WHERE copy = 1"
-        )))
-    } else {
-        sqlx::query(conversations!(
-            "visible WHERE conv IN (SELECT conv FROM latest)"
-        ))
-    };
-    let rows = query
-        .bind(account_id)
-        .bind(folder_id)
-        .bind(limit)
-        .fetch_all(db)
-        .await?;
+    let rows = sqlx::query(concat!(
+        "WITH visible AS (
+             SELECT m.id, m.folder_id, m.received_at, m.is_read, m.has_attachments, m.flag_status,
+                    COALESCE(m.conversation_id, '#' || m.id) AS conv, ",
+        same_mail!(),
+        " AS mail
+             FROM message m
+             WHERE m.account_id = ?1 AND ",
+        visible_from_folder!(),
+        "),
+         latest AS (
+             SELECT id, conv, received_at,
+                    ROW_NUMBER() OVER (PARTITION BY conv ORDER BY received_at DESC, id DESC) AS rank
+             FROM visible WHERE folder_id = ?2
+         ),
+         shown AS MATERIALIZED (
+             SELECT id, conv FROM latest WHERE rank = 1
+             ORDER BY received_at DESC, id DESC
+             LIMIT ?3
+         ),
+         stats AS (
+             SELECT conv,
+                    COUNT(DISTINCT mail) AS message_count,
+                    COUNT(DISTINCT CASE WHEN is_read = 0 THEN mail END) AS unread_count,
+                    MAX(COALESCE(has_attachments, 0)) AS any_attachments,
+                    MAX(COALESCE(flag_status = 'flagged', 0)) AS any_flagged
+             FROM visible
+             WHERE conv IN (SELECT conv FROM shown)
+             GROUP BY conv
+         )
+         SELECT ",
+        message_columns!(),
+        ", message_count, unread_count, any_attachments, any_flagged
+         FROM (SELECT m.*, message_count, unread_count, any_attachments, any_flagged
+               FROM shown
+               JOIN message m ON m.account_id = ?1 AND m.id = shown.id
+               JOIN stats USING (conv))
+         ORDER BY received_at DESC, id DESC"
+    ))
+    .bind(account_id)
+    .bind(folder_id)
+    .bind(limit)
+    .fetch_all(db)
+    .await?;
     rows.iter()
         .map(|r| {
             Ok(ConversationEntry {
@@ -1068,15 +1053,14 @@ pub async fn list_conversations(
 /// Alle Mails der Konversation, zu der `message_id` gehört, älteste zuerst und
 /// aus Sicht des Ordners `folder_id` (siehe `visible_from_folder`). Die Mail
 /// selbst ist immer dabei, auch ohne Konversations-ID. Leer, wenn es sie nicht gibt.
-/// Dieselbe Mail aus mehreren Ordnern erscheint nur einmal, siehe `copy_rank`.
+/// Von Kopien derselben Mail (siehe `same_mail`) nur eine, wenn möglich die aus `folder_id`.
 pub async fn conversation_messages(
     db: &Db,
     account_id: &str,
     folder_id: &str,
     message_id: &str,
 ) -> sqlx::Result<Vec<Message>> {
-    let once = is_imap_account(db, account_id).await?;
-    conversation(db, account_id, folder_id, message_id, once).await
+    conversation(db, account_id, folder_id, message_id, false).await
 }
 
 /// Wie [`conversation_messages`], aber mit allen Kopien: Eine Aktion soll jede treffen.
@@ -1086,7 +1070,7 @@ pub async fn conversation_messages_with_copies(
     folder_id: &str,
     message_id: &str,
 ) -> sqlx::Result<Vec<Message>> {
-    conversation(db, account_id, folder_id, message_id, false).await
+    conversation(db, account_id, folder_id, message_id, true).await
 }
 
 async fn conversation(
@@ -1094,27 +1078,35 @@ async fn conversation(
     account_id: &str,
     folder_id: &str,
     message_id: &str,
-    once: bool,
+    with_copies: bool,
 ) -> sqlx::Result<Vec<Message>> {
+    // `UNION ALL`: Mit `UNION` oder einem `OR` geht SQLite alle Mails des Kontos durch.
     let rows = sqlx::query(concat!(
         "SELECT ",
         message_columns!(),
-        " FROM (SELECT m.*, ",
-        copy_rank!("m.id = ?3 DESC, "),
-        " AS copy FROM message m
-               WHERE m.account_id = ?1
-                 AND (m.id = ?3 OR (m.conversation_id = (
-                          SELECT conversation_id FROM message WHERE account_id = ?1 AND id = ?3)
-                      AND ",
+        " FROM (SELECT m.*,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY ",
+        same_mail!(),
+        "                  ORDER BY m.id = ?3 DESC, m.folder_id = ?2 DESC, m.received_at, m.id
+                       ) AS copy
+                FROM message m
+                WHERE m.account_id = ?1
+                  AND m.id IN (
+                      SELECT ?3
+                      UNION ALL
+                      SELECT id FROM message WHERE account_id = ?1 AND conversation_id = (
+                          SELECT conversation_id FROM message WHERE account_id = ?1 AND id = ?3))
+                  AND (m.id = ?3 OR ",
         visible_from_folder!(),
-        ")))
-         WHERE copy = 1 OR NOT ?4
+        "))
+         WHERE copy = 1 OR ?4
          ORDER BY received_at, id"
     ))
     .bind(account_id)
     .bind(folder_id)
     .bind(message_id)
-    .bind(once)
+    .bind(with_copies)
     .fetch_all(db)
     .await?;
     rows.iter().map(message_from_row).collect()

@@ -29,14 +29,6 @@ fn folder_from_row(r: &sqlx::sqlite::SqliteRow) -> sqlx::Result<ImapFolder> {
     })
 }
 
-/// Ob das Konto über IMAP läuft; dann kennt der Abgleich seine Ordner hier.
-pub(super) async fn is_imap_account(db: &Db, account_id: &str) -> sqlx::Result<bool> {
-    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM imap_folder WHERE account_id = ?)")
-        .bind(account_id)
-        .fetch_one(db)
-        .await
-}
-
 pub async fn imap_folders(db: &Db, account_id: &str) -> sqlx::Result<Vec<ImapFolder>> {
     let rows =
         sqlx::query("SELECT id, name, role, uid_validity FROM imap_folder WHERE account_id = ?")
@@ -758,6 +750,7 @@ mod tests {
             (list.len(), first.message_count, first.unread_count)
         };
         assert_eq!(list("inbox").await, (1, 2, 2));
-        assert_eq!(list("other").await, (1, 2, 1));
+        // Ungelesen ist sie, solange es eine der Kopien ist.
+        assert_eq!(list("other").await, (1, 2, 2));
     }
 }
