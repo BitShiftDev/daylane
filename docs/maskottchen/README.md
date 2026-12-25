@@ -20,7 +20,7 @@ schreibt sie bei jedem Lauf neu.
 | blinzelt | `dayli-blinzelt.svg` | nur als Bild der Animation |
 | freude | `dayli-freude.svg`, animiert mit Hüpfen | etwas ist geschafft: alles erledigt, Posteingang leer |
 | hüpft | `dayli-huepft.svg` | nur als Bild der Animation |
-| schaut | `dayli-schaut.svg` | Hinweis daneben: was hier erscheinen wird |
+| schaut | `dayli-schaut.svg` | Hinweis daneben: was hier erscheinen wird; auch, wenn nach einem gescheiterten Abruf offen ist, ob etwas fehlt |
 | denkt | `dayli-denkt.svg`, animiert mit steigenden Punkten | Abruf oder Anmeldung läuft |
 | staunt | `dayli-staunt.svg` | „Keine Treffer“ |
 | traurig | `dayli-traurig.svg` | Fehler in Klartext |
@@ -33,8 +33,9 @@ beim Winken der Brief Platz hat und die Figur beim Wechsel der Pose nicht spring
 
 ## Im Code
 
-Dayli liegt bereit, ist aber noch nirgends in der Oberfläche eingebaut. In Vorlagen zeigt sie die
-Direktive `img[dlMascot]` aus `src/app/shared/mascot.ts`:
+Leere Bereiche in Mail und Kontakten zeigen Dayli über `EmptyState`: Steht in der `EmptyView` eine
+`pose`, ersetzt sie das Symbol. Welche Lage welche Pose bekommt, steht in `mail-empty.ts` und
+`contacts-empty.ts`. Anderswo zeigt sie die Direktive `img[dlMascot]` aus `src/app/shared/mascot.ts`:
 
 ```html
 <img dlMascot="staunt" />
@@ -42,6 +43,12 @@ Direktive `img[dlMascot]` aus `src/app/shared/mascot.ts`:
 <img dlMascot="traurig" [scale]="1" [animate]="false" />
 ```
 
-`MascotPose` nennt die Posen, die allein stehen können. Dayli ist Schmuck und hat `alt=""`: Was sie
-zeigt, sagt der Text daneben, und jede Stelle muss ohne sie verständlich sein. Bei reduzierter
-Bewegung kommt das stehende Bild.
+`MascotPose` nennt die Posen, die allein stehen können. Für jede Stelle gilt:
+
+- Dayli ist Schmuck und hat `alt=""`: Was sie zeigt, sagt der Text daneben, und jede Stelle muss ohne
+  sie verständlich sein.
+- Je Ansicht nur eine Dayli. Steht sie in der leeren Liste, behält der Lesebereich daneben sein Symbol.
+- Bewegung endet nach vier Sekunden (`MASCOT_MOTION_MS`), denn leere Bereiche bleiben oft lange offen.
+  Nur „denkt“ läuft weiter, solange etwas läuft. Bei reduzierter Bewegung kommt das stehende Bild.
+- Sie freut sich nur, wenn der letzte Abruf geklappt hat (`MailStore.listState`).
+- Beim Lesen, Schreiben und Planen, in Rückfragen und in Fehlerleisten bleibt sie weg.
