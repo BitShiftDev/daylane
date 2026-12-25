@@ -1,6 +1,10 @@
 # Ein Satz je Release für die Website, das neueste zuerst. bitshiftdev.de liest die Datei am Tag des
 # Releases, der Eintrag gehört also vor den Tag. Texte in Anführungszeichen, auf Deutsch und Englisch.
 
+- version: "0.4.0"
+  de: "Daylane gibt es jetzt auch auf Englisch, und das Maskottchen Dayli zeigt, ob etwas leer ist, noch lädt oder alles erledigt ist."
+  en: "Daylane now speaks English, and Dayli the mascot shows whether something is empty, still loading or all done."
+
 - version: "0.3.1"
   de: "Eigene Farben, getrennt für hell und dunkel, mit Warnung vor schlecht lesbarer Schrift."
   en: "Your own colors, separate for light and dark, with a warning about text that is hard to read."
