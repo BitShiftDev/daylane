@@ -17,6 +17,7 @@ pub mod reminders;
 use serde::Serialize;
 
 use crate::model::Message;
+use crate::texts;
 
 /// Wohin ein Klick auf eine Meldung führt, und in welchem Konto; geht als
 /// Ereignis an die Oberfläche.
@@ -87,7 +88,7 @@ pub fn new_mail_notes(account_id: &str, folder_id: &str, mails: &[Message]) -> V
     if mails.len() >= SUMMARY_FROM {
         return vec![Note {
             kind: Kind::Mail,
-            title: format!("{} neue Mails", mails.len()),
+            title: texts::notify::new_messages(mails.len()),
             body: summary_body(mails),
             target: Target::Folder {
                 account_id: account_id.to_owned(),
@@ -115,12 +116,12 @@ fn sender(m: &Message) -> String {
     m.from
         .as_ref()
         .and_then(|f| non_empty(f.name.as_deref()).or(non_empty(f.address.as_deref())))
-        .unwrap_or("Unbekannter Absender")
+        .unwrap_or_else(|| texts::notify::unknown_sender())
         .to_owned()
 }
 
 fn mail_body(m: &Message) -> String {
-    let subject = non_empty(m.subject.as_deref()).unwrap_or("(Kein Betreff)");
+    let subject = non_empty(m.subject.as_deref()).unwrap_or_else(|| texts::notify::no_subject());
     match non_empty(m.body_preview.as_deref()) {
         Some(preview) => format!("{subject}\n{}", shorten(preview, PREVIEW_CHARS)),
         None => subject.to_owned(),
@@ -137,13 +138,9 @@ fn summary_body(mails: &[Message]) -> String {
         }
     }
     const SHOWN: usize = 3;
-    let rest = names.len().saturating_sub(SHOWN);
-    let shown = names[..names.len().min(SHOWN)].join(", ");
-    match rest {
-        0 => format!("Von {shown}"),
-        1 => format!("Von {shown} und einem weiteren Absender"),
-        n => format!("Von {shown} und {n} weiteren"),
-    }
+    let more = names.len().saturating_sub(SHOWN);
+    names.truncate(SHOWN);
+    texts::notify::from_senders(&names, more)
 }
 
 fn non_empty(value: Option<&str>) -> Option<&str> {
@@ -183,6 +180,7 @@ pub fn escape_markup(text: &str) -> String {
 mod tests {
     use super::*;
     use crate::model::Recipient;
+    use crate::texts::tests_support::{in_english, in_english_of};
 
     fn mail(id: &str, name: Option<&str>, subject: Option<&str>) -> Message {
         Message {
@@ -261,6 +259,49 @@ mod tests {
             new_mail_notes("user-1", "inbox", &many)[0].body,
             "Von A, B, C und einem weiteren Absender"
         );
+    }
+
+    #[test]
+    fn notes_speak_english() {
+        let _english = in_english();
+        let mut unknown = mail("m1", None, Some(" "));
+        unknown.from = None;
+        let note = new_mail_notes("user-1", "inbox", &[unknown]).remove(0);
+        assert_eq!(note.title, "Unknown sender");
+        assert!(note.body.starts_with("(no subject)\n"), "{}", note.body);
+
+        let summary = |names: &[&str]| {
+            let mails: Vec<Message> = names
+                .iter()
+                .enumerate()
+                .map(|(i, n)| mail(&format!("m{i}"), Some(n), None))
+                .collect();
+            new_mail_notes("user-1", "inbox", &mails).remove(0)
+        };
+        assert_eq!(summary(&["A", "A", "A", "A"]).title, "4 new messages");
+        assert_eq!(summary(&["A", "A", "A", "A"]).body, "From A");
+        assert_eq!(summary(&["A", "B", "A", "A"]).body, "From A and B");
+        assert_eq!(summary(&["A", "B", "C", "A"]).body, "From A, B and C");
+        assert_eq!(
+            summary(&["A", "B", "C", "D"]).body,
+            "From A, B, C and 1 other"
+        );
+        assert_eq!(
+            summary(&["A", "B", "C", "D", "E"]).body,
+            "From A, B, C and 2 others"
+        );
+        let _american = in_english_of("US");
+        assert_eq!(
+            summary(&["A", "B", "C", "D"]).body,
+            "From A, B, C, and 1 other"
+        );
+    }
+
+    #[test]
+    fn the_button_speaks_the_language_of_the_app() {
+        assert_eq!(texts::notify::open(), "Öffnen");
+        let _english = in_english();
+        assert_eq!(texts::notify::open(), "Open");
     }
 
     #[test]

@@ -11,6 +11,7 @@ use crate::auth;
 use crate::civil::parse_utc;
 use crate::db;
 use crate::sync::mail_plan;
+use crate::texts;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -59,7 +60,7 @@ pub async fn plan_mail(
     if parse_utc(&start).is_none() {
         return Err(CommandError::new(
             ErrorKind::Invalid,
-            "Der Zeitpunkt ist ungültig.",
+            texts::mail::plan_time_invalid(),
         ));
     }
     let account = state.account(&account_id)?;

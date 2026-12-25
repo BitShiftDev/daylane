@@ -11,13 +11,12 @@ use crate::db;
 use crate::rules::{Definition, Missing, Moment, Rule, evaluate, validate_name};
 use crate::sync::rule_habits;
 use crate::sync::rules::{load_known, rule_targets, with_local_body};
+use crate::texts;
 
 /// So viele Treffer zeigt die Vorschau einzeln; gezählt werden alle.
 const PREVIEW_LIMIT: usize = 50;
 /// So viele Kategorien schlägt der Editor höchstens vor.
 const CATEGORY_LIMIT: i64 = 200;
-/// Warum eine Regel ruht, die nach Kontakten fragt.
-pub(super) const NO_CONTACTS: &str = "Daylane hat deine Kontakte noch nicht geladen.";
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,7 +56,7 @@ fn invalid(message: String) -> CommandError {
 }
 
 fn gone() -> CommandError {
-    CommandError::new(ErrorKind::NotFound, "Die Regel gibt es nicht mehr.")
+    CommandError::new(ErrorKind::NotFound, texts::rules::gone())
 }
 
 /// Alle Regeln in ihrer Reihenfolge.
@@ -78,12 +77,13 @@ pub async fn mail_rules(
         .map(|rule| {
             let problem = match &rule.definition {
                 Some(definition) => definition.problem(&targets).or_else(|| {
-                    (!contacts_ready && definition.asks_for_contacts()).then_some(NO_CONTACTS)
+                    (!contacts_ready && definition.asks_for_contacts())
+                        .then(|| texts::rules::no_contacts().to_owned())
                 }),
-                None => Some("Diese Regel stammt aus einer neueren Version von Daylane."),
+                None => Some(texts::rules::newer_version().to_owned()),
             };
             MailRule {
-                problem: problem.map(str::to_owned),
+                problem,
                 id: rule.id,
                 name: rule.name,
                 enabled: rule.enabled,
@@ -188,7 +188,7 @@ pub async fn preview_mail_rule(
 
     let known = load_known(&state.db, account_id, &own_address).await?;
     if known.contacts.is_none() && definition.asks_for_contacts() {
-        return Err(invalid(NO_CONTACTS.into()));
+        return Err(invalid(texts::rules::no_contacts().into()));
     }
 
     let checked = messages.len();

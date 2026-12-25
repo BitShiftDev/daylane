@@ -14,6 +14,7 @@ use crate::civil::parse_utc;
 use crate::graph::{Provider, ProviderError};
 use crate::model::{BusyTime, Schedule, TimeWindow};
 use crate::sync::outbox::is_plausible_address;
+use crate::texts;
 
 /// So viele Adressen beantwortet ein Aufruf höchstens.
 const MAX_ADDRESSES: usize = 100;
@@ -58,13 +59,13 @@ fn checked_addresses(addresses: Vec<String>) -> CommandResult<Vec<String>> {
     if addresses.len() > MAX_ADDRESSES {
         return Err(CommandError::new(
             ErrorKind::Invalid,
-            format!("Zeiten gibt es für höchstens {MAX_ADDRESSES} Personen auf einmal."),
+            texts::calendar::too_many_attendees(MAX_ADDRESSES),
         ));
     }
     if let Some(bad) = addresses.iter().find(|a| !is_plausible_address(Some(a))) {
         return Err(CommandError::new(
             ErrorKind::Invalid,
-            format!("Keine gültige Mailadresse: {bad}"),
+            texts::calendar::invalid_attendee(bad),
         ));
     }
     let mut seen = HashSet::new();
@@ -84,12 +85,7 @@ fn checked_window(start: &str, end: &str) -> CommandResult<TimeWindow> {
                 .zip(parse_utc(&w.end))
                 .is_some_and(|(s, e)| s < e && e - s <= MAX_SECONDS)
         })
-        .ok_or_else(|| {
-            CommandError::new(
-                ErrorKind::Invalid,
-                "Zeitraum muss in UTC angegeben und kürzer als 62 Tage sein",
-            )
-        })
+        .ok_or_else(|| CommandError::new(ErrorKind::Invalid, texts::calendar::range_too_long()))
 }
 
 /// Lehnt Graph die ganze Abfrage ab, liegt das am Konto: Private
@@ -99,11 +95,7 @@ fn refusal(e: ProviderError) -> CommandError {
         ProviderError::Http {
             status: 400 | 403 | 404 | 405,
             ..
-        } => CommandError::new(
-            ErrorKind::Denied,
-            "Microsoft gibt für dieses Konto keine Zeiten anderer heraus. \
-             Mit privaten Microsoft-Konten geht das nicht.",
-        ),
+        } => CommandError::new(ErrorKind::Denied, texts::calendar::availability_refused()),
         other => other.into(),
     }
 }

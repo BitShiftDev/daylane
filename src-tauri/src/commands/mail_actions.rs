@@ -12,6 +12,7 @@ use crate::db;
 use crate::model::{MailAction, Message};
 use crate::sync::mail_ops::{self, ActionError};
 use crate::sync::rule_habits;
+use crate::texts;
 
 /// Ereignis, wenn sich eigene Änderungen an Mails verändert haben
 /// (angenommen, verschoben, abgelehnt).
@@ -51,10 +52,7 @@ pub async fn apply_mail_action(
     )
     .await?;
     if messages.is_empty() && !message_ids.is_empty() {
-        return Err(CommandError::new(
-            ErrorKind::NotFound,
-            "Die Mail gibt es nicht mehr.",
-        ));
+        return Err(CommandError::new(ErrorKind::NotFound, texts::mail::gone()));
     }
     let changed = mail_ops::queue_action(
         &state.db,

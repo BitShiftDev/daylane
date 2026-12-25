@@ -11,6 +11,7 @@ use crate::auth;
 use crate::civil::parse_utc;
 use crate::db;
 use crate::model::{AutoReply, AutoReplyMode};
+use crate::texts;
 
 /// Die Notiz, wie sie gerade beim Anbieter steht. Hat noch niemand
 /// zugestimmt, schlägt das mit `ConsentRequired` fehl.
@@ -75,11 +76,11 @@ fn validate(reply: &AutoReply) -> CommandResult<()> {
         (Some(start), Some(end)) if start < end => Ok(()),
         (Some(_), Some(_)) => Err(CommandError::new(
             ErrorKind::Invalid,
-            "Das Ende muss nach dem Beginn liegen",
+            texts::mail::reply_end_before_start(),
         )),
         _ => Err(CommandError::new(
             ErrorKind::Invalid,
-            "Beginn und Ende fehlen",
+            texts::mail::reply_times_missing(),
         )),
     }
 }

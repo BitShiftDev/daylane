@@ -27,6 +27,7 @@ use crate::civil;
 use crate::model::{Message, Recipient, has_category, same_category};
 use crate::senders::looks_like_person;
 use crate::text::collapse_whitespace;
+use crate::texts;
 
 /// Version des gespeicherten Formats.
 const VERSION: u32 = 1;
@@ -234,35 +235,45 @@ pub struct Targets {
     pub trashed: HashSet<String>,
     pub archive: Option<String>,
     pub trash: Option<String>,
+    /// Name von `trash` im Postfach.
+    pub trash_name: Option<String>,
     /// Ordner, in die keine empfangenen Mails gehören: Posteingang, Entwürfe, Postausgang.
     pub forbidden: HashSet<String>,
 }
 
 impl Targets {
     /// Wohin die Aktion verschiebt; `Err` nennt, was fehlt, `Ok(None)`: bleibt liegen.
-    fn destination(&self, action: &RuleAction) -> Result<Option<&str>, &'static str> {
+    fn destination(&self, action: &RuleAction) -> Result<Option<&str>, String> {
         match action {
             RuleAction::MarkRead | RuleAction::Flag | RuleAction::Categorize { .. } => Ok(None),
             RuleAction::Archive => self
                 .archive
                 .as_deref()
                 .map(Some)
-                .ok_or("Das Postfach hat keinen Archivordner."),
+                .ok_or_else(|| texts::mail::no_archive().into()),
             RuleAction::Trash => self
                 .trash
                 .as_deref()
                 .map(Some)
-                .ok_or("Der Ordner „Gelöschte Elemente“ fehlt."),
+                .ok_or_else(|| texts::folders::trash_missing(self.trash_name())),
             RuleAction::Move { folder_id } => self
                 .folders
                 .get(folder_id)
                 .map(|id| Some(id.as_str()))
-                .ok_or(if self.trashed.contains(folder_id) {
-                    "Der Zielordner liegt in „Gelöschte Elemente“."
-                } else {
-                    "Den Zielordner gibt es nicht mehr."
+                .ok_or_else(|| {
+                    if self.trashed.contains(folder_id) {
+                        texts::rules::target_in_trash(self.trash_name())
+                    } else {
+                        texts::mail::target_gone().into()
+                    }
                 }),
         }
+    }
+
+    fn trash_name(&self) -> &str {
+        self.trash_name
+            .as_deref()
+            .unwrap_or_else(|| texts::folders::deleted_items())
     }
 }
 
@@ -278,20 +289,18 @@ impl Definition {
     pub fn validate(&self, targets: &Targets) -> Result<(), String> {
         self.validate_conditions()?;
         if self.actions.is_empty() && !self.stop {
-            return Err("Die Regel braucht mindestens eine Aktion.".into());
+            return Err(texts::rules::no_action().into());
         }
         if self.actions.iter().filter(|a| a.moves()).count() > 1 {
-            return Err("Eine Regel kann eine Mail nur an einen Ort verschieben.".into());
+            return Err(texts::rules::one_place().into());
         }
         if let Some(problem) = self.problem(targets) {
-            return Err(problem.into());
+            return Err(problem);
         }
         for action in &self.actions {
             match action {
                 RuleAction::Move { folder_id } if targets.forbidden.contains(folder_id) => {
-                    return Err(
-                        "In diesen Ordner lassen sich keine neuen Mails verschieben.".into(),
-                    );
+                    return Err(texts::rules::target_not_allowed().into());
                 }
                 RuleAction::Categorize { categories } => validate_categories(categories)?,
                 _ => {}
@@ -299,13 +308,11 @@ impl Definition {
         }
         if let Some(wait) = self.wait {
             if !(1..=MAX_WAIT_DAYS).contains(&wait.days) {
-                return Err(format!(
-                    "Warten kann eine Regel zwischen 1 und {MAX_WAIT_DAYS} Tagen."
-                ));
+                return Err(texts::rules::wait_range(MAX_WAIT_DAYS));
             }
             if self.stop {
                 // Die folgenden Regeln waren da längst an der Reihe.
-                return Err("Eine Regel, die wartet, kann keine anderen aufhalten.".into());
+                return Err(texts::rules::wait_cannot_stop().into());
             }
         }
         Ok(())
@@ -314,22 +321,22 @@ impl Definition {
     /// Wie `validate`, aber nur die Bedingungen; das genügt für die Vorschau.
     pub fn validate_conditions(&self) -> Result<(), String> {
         if self.version != VERSION {
-            return Err("Dieses Format der Regel ist unbekannt.".into());
+            return Err(texts::rules::unknown_format().into());
         }
         let mut tests = 0;
         check(&self.when, 1, &mut tests)?;
         if tests > MAX_TESTS {
-            return Err("Die Regel hat zu viele Bedingungen.".into());
+            return Err(texts::rules::too_many_conditions().into());
         }
         if !has_positive(&self.when) {
             // Nur Ausnahmen träfen fast jede Mail.
-            return Err("Die Regel braucht mindestens eine Bedingung, die zutreffen muss.".into());
+            return Err(texts::rules::only_exceptions().into());
         }
         Ok(())
     }
 
     /// Warum die Regel gerade nicht arbeiten kann, etwa ohne ihren Zielordner.
-    pub fn problem(&self, targets: &Targets) -> Option<&'static str> {
+    pub fn problem(&self, targets: &Targets) -> Option<String> {
         self.actions
             .iter()
             .find_map(|a| targets.destination(a).err())
@@ -377,33 +384,27 @@ impl Definition {
 
 pub fn validate_name(name: &str) -> Result<(), String> {
     if name.trim().is_empty() {
-        return Err("Die Regel braucht einen Namen.".into());
+        return Err(texts::rules::no_name().into());
     }
     if name.trim().chars().count() > MAX_NAME {
-        return Err(format!(
-            "Der Name darf höchstens {MAX_NAME} Zeichen lang sein."
-        ));
+        return Err(texts::rules::name_too_long(MAX_NAME));
     }
     Ok(())
 }
 
 fn validate_categories(categories: &[String]) -> Result<(), String> {
     if categories.is_empty() || categories.iter().any(|c| c.trim().is_empty()) {
-        return Err("Bitte einen Namen für die Kategorie angeben.".into());
+        return Err(texts::rules::no_category_name().into());
     }
     if categories.len() > MAX_CATEGORIES {
-        return Err(format!(
-            "Eine Regel kann höchstens {MAX_CATEGORIES} Kategorien vergeben."
-        ));
+        return Err(texts::rules::too_many_categories(MAX_CATEGORIES));
     }
     if categories.iter().any(|c| c.chars().count() > MAX_CATEGORY) {
-        return Err(format!(
-            "Eine Kategorie darf höchstens {MAX_CATEGORY} Zeichen lang sein."
-        ));
+        return Err(texts::rules::category_too_long(MAX_CATEGORY));
     }
     // Outlook trennt Kategorien damit.
     if categories.iter().any(|c| c.contains([',', ';'])) {
-        return Err("Eine Kategorie darf kein Komma und kein Semikolon enthalten.".into());
+        return Err(texts::rules::category_separators().into());
     }
     Ok(())
 }
@@ -412,10 +413,10 @@ fn check(condition: &Condition, depth: usize, tests: &mut usize) -> Result<(), S
     let (matching, values, address) = match condition {
         Condition::Group { items, .. } => {
             if depth > MAX_DEPTH {
-                return Err("Die Bedingungen sind zu tief verschachtelt.".into());
+                return Err(texts::rules::nested_too_deeply().into());
             }
             if items.is_empty() {
-                return Err("Eine Gruppe von Bedingungen ist leer.".into());
+                return Err(texts::rules::empty_group().into());
             }
             return items.iter().try_for_each(|c| check(c, depth + 1, tests));
         }
@@ -425,7 +426,7 @@ fn check(condition: &Condition, depth: usize, tests: &mut usize) -> Result<(), S
         Condition::Subject { matching, values } => (*matching, values, false),
         Condition::Body { matching, values } => {
             if *matching != TextMatch::Contains {
-                return Err("Im Mailtext lässt sich nur nach „enthält“ suchen.".into());
+                return Err(texts::rules::body_only_contains().into());
             }
             (*matching, values, false)
         }
@@ -441,15 +442,13 @@ fn check(condition: &Condition, depth: usize, tests: &mut usize) -> Result<(), S
     *tests += values.len();
     if values.is_empty() || values.iter().any(|v| needle(v, matching).is_empty()) {
         // Ein leerer Text steckt in jeder Mail.
-        return Err("Bei einer Bedingung fehlt der Text.".into());
+        return Err(texts::rules::no_text().into());
     }
     if values.iter().any(|v| v.chars().count() > MAX_VALUE) {
-        return Err(format!(
-            "Ein Text darf höchstens {MAX_VALUE} Zeichen lang sein."
-        ));
+        return Err(texts::rules::text_too_long(MAX_VALUE));
     }
     if matching == TextMatch::Domain && !address {
-        return Err("Eine Domain gibt es nur bei Absendern und Empfängern.".into());
+        return Err(texts::rules::domain_only_for_people().into());
     }
     Ok(())
 }
@@ -864,6 +863,7 @@ pub fn evaluate<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::texts::tests_support::in_english;
 
     const ME: &str = "alex@example.org";
 
@@ -970,6 +970,7 @@ mod tests {
             trashed: ["old"].map(String::from).into(),
             archive: None,
             trash: Some("trash".into()),
+            trash_name: Some("Papierkorb".into()),
             forbidden: ["inbox", "drafts"].map(String::from).into(),
         }
     }
@@ -1495,5 +1496,59 @@ mod tests {
             None
         );
         assert_eq!(Definition::parse(&json.replace("copy", "neu")), None);
+    }
+
+    #[test]
+    fn problems_speak_the_language_of_the_app() {
+        let rule = |actions| Definition {
+            version: VERSION,
+            when: from(TextMatch::Contains, &["a"]),
+            actions,
+            stop: false,
+            wait: None,
+        };
+        let halted = |actions, targets: &Targets| rule(actions).problem(targets).unwrap();
+        assert_eq!(
+            halted(vec![to_folder("old")], &targets()),
+            "Der Zielordner liegt in „Papierkorb“."
+        );
+        assert_eq!(
+            halted(vec![RuleAction::Trash], &Targets::default()),
+            "Der Ordner „Gelöschte Elemente“ fehlt."
+        );
+
+        let _english = in_english();
+        assert_eq!(
+            halted(vec![to_folder("old")], &targets()),
+            "The target folder is in “Papierkorb”."
+        );
+        assert_eq!(
+            halted(vec![RuleAction::Trash], &Targets::default()),
+            "The folder “Deleted Items” is missing."
+        );
+        assert_eq!(
+            halted(vec![to_folder("gone")], &targets()),
+            "The target folder no longer exists."
+        );
+        assert_eq!(
+            halted(vec![RuleAction::Archive], &targets()),
+            "The mailbox has no archive folder."
+        );
+        let mut waiting = rule(vec![RuleAction::Flag]);
+        waiting.wait = Some(Wait {
+            days: 0,
+            only_read: false,
+        });
+        assert_eq!(
+            waiting.validate(&targets()).unwrap_err(),
+            "A rule can wait between 1 and 365 days."
+        );
+        let mut empty = rule(vec![RuleAction::Flag]);
+        empty.when = from(TextMatch::Contains, &[""]);
+        assert_eq!(
+            empty.validate(&targets()).unwrap_err(),
+            "One condition still needs its text."
+        );
+        assert_eq!(validate_name(" ").unwrap_err(), "The rule needs a name.");
     }
 }

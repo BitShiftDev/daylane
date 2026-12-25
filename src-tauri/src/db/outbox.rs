@@ -5,6 +5,7 @@ use sqlx::Row;
 
 use super::{Db, begin_write, from_json, to_json};
 use crate::model::{ComposeKind, DraftContent, FileInfo, Recipient};
+use crate::texts;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutboxStatus {
@@ -820,9 +821,8 @@ fn entry_from_row(r: &sqlx::sqlite::SqliteRow) -> sqlx::Result<OutboxEntry> {
     };
     Ok(OutboxEntry {
         id: r.try_get("id")?,
-        kind: ComposeKind::parse(&kind).ok_or_else(|| {
-            sqlx::Error::Decode(format!("Unbekannte Art in der Outbox: {kind}").into())
-        })?,
+        kind: ComposeKind::parse(&kind)
+            .ok_or_else(|| sqlx::Error::Decode(texts::mail::unknown_outbox_kind(&kind).into()))?,
         source_message_id: r.try_get("source_message_id")?,
         content: DraftContent {
             subject: r.try_get("subject")?,

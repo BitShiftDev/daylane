@@ -22,6 +22,7 @@ use crate::model::{
 use crate::sync::outbox::is_plausible_address;
 use crate::sync::pending::{self as pending, LocalChange};
 use crate::sync::{self, SyncError};
+use crate::texts;
 
 /// Weitere Kalender (ohne Delta) und die Kalenderliste werden im Hintergrund
 /// höchstens so oft abgefragt; der Standardkalender bei jedem Abruf.
@@ -234,7 +235,7 @@ pub async fn calendar_events(
     let (Some(start), Some(end)) = (utc_seconds(&start), utc_seconds(&end)) else {
         return Err(CommandError::new(
             ErrorKind::Invalid,
-            "Zeitraum muss in UTC angegeben sein",
+            texts::calendar::range_not_utc(),
         ));
     };
     let events = db::events_between(&state.db, account.id(), &start, &end).await?;
@@ -308,7 +309,7 @@ pub async fn event_detail(
     let account = state.person(&account_id)?;
     let event = db::get_event(&state.db, account.id(), &event_id)
         .await?
-        .ok_or_else(|| CommandError::new(ErrorKind::NotFound, "Termin nicht gefunden"))?;
+        .ok_or_else(|| CommandError::new(ErrorKind::NotFound, texts::calendar::not_found()))?;
     let own_html = own_html(&event);
     Ok(EventDetail {
         organizer: event.organizer,
@@ -410,19 +411,14 @@ fn invalid(message: impl Into<String>) -> CommandError {
 impl EventInput {
     fn times(&self) -> CommandResult<Times> {
         if !is_time_zone_name(&self.time_zone) {
-            return Err(invalid(format!(
-                "Unbekannte Zeitzone „{}“.",
-                self.time_zone
-            )));
+            return Err(invalid(texts::calendar::unknown_time_zone(&self.time_zone)));
         }
         let (Some(start), Some(end)) = (parse_wall(&self.start), parse_wall(&self.end)) else {
-            return Err(invalid("Beginn und Ende brauchen Datum und Uhrzeit."));
+            return Err(invalid(texts::calendar::times_incomplete()));
         };
         let (start_utc, end_utc) = if self.is_all_day {
             if start % 86_400 != 0 || end % 86_400 != 0 || end <= start {
-                return Err(invalid(
-                    "Ein ganztägiger Termin braucht ganze Tage und endet nach seinem Beginn.",
-                ));
+                return Err(invalid(texts::calendar::all_day_range()));
             }
             (
                 format!("{}T00:00:00Z", &self.start[..10]),
@@ -430,10 +426,10 @@ impl EventInput {
             )
         } else {
             let (Some(a), Some(b)) = (parse_utc(&self.start_utc), parse_utc(&self.end_utc)) else {
-                return Err(invalid("Beginn und Ende fehlen in UTC."));
+                return Err(invalid(texts::calendar::utc_missing()));
             };
             if end < start || b < a {
-                return Err(invalid("Das Ende liegt vor dem Beginn."));
+                return Err(invalid(texts::calendar::end_before_start()));
             }
             (self.start_utc.clone(), self.end_utc.clone())
         };
@@ -456,50 +452,41 @@ impl EventInput {
             .iter()
             .find(|a| !is_plausible_address(Some(&a.address)))
         {
-            return Err(invalid(format!(
-                "„{}“ ist keine gültige Mailadresse.",
-                bad.address
-            )));
+            return Err(invalid(texts::common::invalid_address(&bad.address)));
         }
         if !SHOW_AS.contains(&self.show_as.as_str()) {
-            return Err(invalid(format!("Unbekannte Anzeige „{}“.", self.show_as)));
+            return Err(invalid(texts::calendar::unknown_show_as(&self.show_as)));
         }
         if let Some(minutes) = self.reminder_minutes
             && !(0..=MAX_REMINDER_MINUTES).contains(&minutes)
         {
-            return Err(invalid("Erinnerungen gehen bis zu zwei Wochen vorher."));
+            return Err(invalid(texts::calendar::reminder_too_early()));
         }
         if let Some(recurrence) = &self.recurrence {
             if !(1..=99).contains(&recurrence.interval) {
-                return Err(invalid(
-                    "Der Abstand der Wiederholung liegt zwischen 1 und 99.",
-                ));
+                return Err(invalid(texts::calendar::interval_range()));
             }
             if let Some(until) = &recurrence.until
                 && (parse_date(until).is_none() || until.as_str() < &self.start[..10])
             {
-                return Err(invalid("Die Serie endet vor ihrem ersten Termin."));
+                return Err(invalid(texts::calendar::series_too_short()));
             }
             if let Some(count) = recurrence.count {
                 if recurrence.until.is_some() {
-                    return Err(invalid(
-                        "Eine Serie endet an einem Tag oder nach einer Anzahl, nicht beides.",
-                    ));
+                    return Err(invalid(texts::calendar::series_two_ends()));
                 }
                 if !(1..=MAX_SERIES_COUNT).contains(&count) {
-                    return Err(invalid("Eine Serie hat zwischen 1 und 999 Terminen."));
+                    return Err(invalid(texts::calendar::series_count_range()));
                 }
             }
             if !recurrence.weekdays.is_empty() {
                 if recurrence.kind != RecurrenceKind::Weekly {
-                    return Err(invalid("Wochentage gibt es nur bei wöchentlichen Serien."));
+                    return Err(invalid(texts::calendar::weekdays_only_weekly()));
                 }
                 // Graph verlangt den ersten Termin am Beginn der Serie.
                 let first = parse_date(&self.start[..10]).map(|(y, m, d)| weekday(y, m, d));
                 if !first.is_some_and(|day| recurrence.weekdays.contains(&day)) {
-                    return Err(invalid(
-                        "Der Wochentag des ersten Termins gehört zur Serie.",
-                    ));
+                    return Err(invalid(texts::calendar::first_weekday()));
                 }
             }
         }
@@ -531,34 +518,28 @@ async fn editable_event(
 ) -> CommandResult<(Event, Calendar)> {
     let event = db::get_event(&state.db, account_id, event_id)
         .await?
-        .ok_or_else(|| {
-            CommandError::new(ErrorKind::NotFound, "Diesen Termin gibt es nicht mehr.")
-        })?;
+        .ok_or_else(|| CommandError::new(ErrorKind::NotFound, texts::calendar::gone()))?;
     let calendar = db::list_calendars(&state.db, account_id)
         .await?
         .into_iter()
         .find(|c| c.id == event.calendar_id)
-        .ok_or_else(|| CommandError::new(ErrorKind::NotFound, "Der Kalender fehlt."))?;
+        .ok_or_else(|| CommandError::new(ErrorKind::NotFound, texts::calendar::no_calendar()))?;
     if calendar.can_edit == Some(false) {
-        return Err(invalid(
-            "In diesem Kalender lassen sich keine Termine ändern.",
-        ));
+        return Err(invalid(texts::calendar::events_fixed()));
     }
     Ok((event, calendar))
 }
 
 fn check_teams(calendar: &Calendar) -> CommandResult<()> {
     if calendar.teams_meetings == Some(false) {
-        return Err(invalid(
-            "In diesem Kalender lassen sich keine Teams-Besprechungen anlegen.",
-        ));
+        return Err(invalid(texts::calendar::no_teams_meetings()));
     }
     Ok(())
 }
 
 fn check_scope(event: &Event, scope: EditScope) -> CommandResult<()> {
     if scope == EditScope::Series && event.series_master_id.is_none() {
-        return Err(invalid("Der Termin gehört zu keiner Serie."));
+        return Err(invalid(texts::calendar::not_a_series()));
     }
     Ok(())
 }
@@ -581,11 +562,9 @@ pub async fn create_event(
         Some(id) => calendars.iter().find(|c| &c.id == id),
         None => calendars.iter().find(|c| c.is_default),
     }
-    .ok_or_else(|| CommandError::new(ErrorKind::NotFound, "Der Kalender fehlt."))?;
+    .ok_or_else(|| CommandError::new(ErrorKind::NotFound, texts::calendar::no_calendar()))?;
     if calendar.can_edit == Some(false) {
-        return Err(invalid(
-            "In diesem Kalender lassen sich keine Termine anlegen.",
-        ));
+        return Err(invalid(texts::calendar::no_new_events()));
     }
     if event.is_online_meeting {
         check_teams(calendar)?;
@@ -708,9 +687,7 @@ fn changes(
 
     if input.is_online_meeting && !is_online(stored) {
         if scope == EditScope::Occurrence && stored.series_master_id.is_some() {
-            return Err(invalid(
-                "Eine Teams-Besprechung wird nur die ganze Serie, nicht ein einzelner Termin daraus.",
-            ));
+            return Err(invalid(texts::calendar::teams_whole_series()));
         }
         fields.is_online_meeting = Some(true);
         local.is_online_meeting = Some(true);
@@ -780,15 +757,13 @@ fn changes(
                     parse_utc(&times.start_utc),
                     parse_utc(&times.end_utc),
                 ) else {
-                    return Err(invalid("Die Zeiten der Serie sind unlesbar."));
+                    return Err(invalid(texts::calendar::series_times_unreadable()));
                 };
                 if Some(input.is_all_day) != stored.is_all_day
                     || input.is_all_day
                     || (new_start - old_start).abs() >= 86_400
                 {
-                    return Err(invalid(
-                        "Bei einer ganzen Serie lassen sich nur Uhrzeit und Dauer ändern, nicht der Tag.",
-                    ));
+                    return Err(invalid(texts::calendar::series_keeps_day()));
                 }
                 let delta = (new_start - old_start) / 60;
                 let duration = (new_end - new_start) / 60;
@@ -829,9 +804,7 @@ pub async fn update_event(
     let (stored, calendar) = editable_event(&state, account_id, &event_id).await?;
     check_scope(&stored, scope)?;
     if stored.is_organizer == Some(false) {
-        return Err(invalid(
-            "Nur wer eingeladen hat, kann den Termin ändern. Antworte stattdessen auf die Einladung.",
-        ));
+        return Err(invalid(texts::calendar::only_organizer()));
     }
     let (fields, local, series_time) = changes(&stored, &event, times, scope)?;
     if fields.is_online_meeting == Some(true) {
@@ -900,7 +873,7 @@ pub async fn respond_to_event(
     let (stored, _) = editable_event(&state, account_id, &event_id).await?;
     check_scope(&stored, scope)?;
     if stored.is_organizer != Some(false) {
-        return Err(invalid("Auf eigene Termine gibt es nichts zu antworten."));
+        return Err(invalid(texts::calendar::own_event()));
     }
     let comment = comment
         .map(|c| c.trim().to_owned())

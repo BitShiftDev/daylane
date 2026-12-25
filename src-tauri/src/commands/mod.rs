@@ -166,7 +166,7 @@ impl From<SyncError> for CommandError {
 
 impl From<sqlx::Error> for CommandError {
     fn from(e: sqlx::Error) -> Self {
-        Self::new(ErrorKind::Other, format!("Datenbank: {e}"))
+        Self::new(ErrorKind::Other, texts::common::database(&e.to_string()))
     }
 }
 
@@ -641,7 +641,10 @@ impl AccountState {
         let account_id = self.id();
         let graph = self.graph()?;
         if !db::folder_exists(&self.db, account_id, folder_id).await? {
-            return Err(CommandError::new(ErrorKind::Other, "Ordner nicht gefunden"));
+            return Err(CommandError::new(
+                ErrorKind::Other,
+                texts::folders::not_found(),
+            ));
         }
         let report = sync::sync_messages(&self.db, &graph, account_id, folder_id).await?;
         let inbox_id = db::well_known_folder(&self.db, account_id, INBOX).await?;
@@ -814,10 +817,7 @@ pub async fn conversation_messages(
     let messages =
         db::conversation_messages(&state.db, account.id(), &folder_id, &message_id).await?;
     if messages.is_empty() {
-        return Err(CommandError::new(
-            ErrorKind::NotFound,
-            "Die Mail gibt es nicht mehr.",
-        ));
+        return Err(CommandError::new(ErrorKind::NotFound, texts::mail::gone()));
     }
     Ok(messages
         .into_iter()
@@ -844,7 +844,7 @@ pub async fn message_detail(
 ) -> CommandResult<MessageDetail> {
     let account = state.account(&account_id)?;
     let account_id = account.id();
-    let not_found = || CommandError::new(ErrorKind::NotFound, "Die Mail gibt es nicht mehr.");
+    let not_found = || CommandError::new(ErrorKind::NotFound, texts::mail::gone());
     let message = db::get_message(&state.db, account_id, &message_id)
         .await?
         .ok_or_else(not_found)?;
@@ -956,17 +956,16 @@ impl OutgoingMail {
         let invalid = |message: &str| Err(CommandError::new(ErrorKind::Invalid, message));
         let all = || self.to.iter().chain(&self.cc).chain(&self.bcc);
         if all().next().is_none() {
-            return invalid("Die Mail braucht mindestens einen Empfänger.");
+            return invalid(texts::mail::no_recipient());
         }
         if let Some(bad) = all().find(|r| !is_plausible_address(r.address.as_deref())) {
-            return invalid(&format!(
-                "„{}“ ist keine gültige Mailadresse.",
-                bad.address.as_deref().unwrap_or_default()
+            return invalid(&texts::common::invalid_address(
+                bad.address.as_deref().unwrap_or_default(),
             ));
         }
         match (self.kind, &self.source_message_id) {
             (ComposeKind::New, _) | (_, Some(_)) => Ok(()),
-            _ => invalid("Antworten und Weiterleitungen brauchen eine Bezugsmail."),
+            _ => invalid(texts::mail::no_source()),
         }
     }
 }
@@ -1090,7 +1089,7 @@ pub async fn queue_mail(
     };
     let entry = db::get_outbox(&state.db, account_id, &id)
         .await?
-        .ok_or_else(|| CommandError::new(ErrorKind::Other, "Outbox-Eintrag fehlt"))?;
+        .ok_or_else(|| CommandError::new(ErrorKind::Other, texts::mail::outbox_entry_missing()))?;
     if send_at.is_some() {
         account.outbox_scheduled.notify_one();
     } else {
@@ -1122,7 +1121,7 @@ pub async fn retry_outbox_item(
     if !db::requeue_outbox(&state.db, account.id(), &id).await? {
         return Err(CommandError::new(
             ErrorKind::NotFound,
-            "Die Mail ist nicht mehr in der Outbox.",
+            texts::mail::not_in_outbox(),
         ));
     }
     spawn_outbox(app, account);
@@ -1174,12 +1173,12 @@ pub fn open_link(app: AppHandle, url: String) -> CommandResult<()> {
 }
 
 fn openable(url: &str) -> CommandResult<url::Url> {
-    let parsed =
-        url::Url::parse(url).map_err(|_| CommandError::new(ErrorKind::Other, "Ungültiger Link"))?;
+    let parsed = url::Url::parse(url)
+        .map_err(|_| CommandError::new(ErrorKind::Other, texts::common::invalid_link()))?;
     if !OPENABLE_SCHEMES.contains(&parsed.scheme()) {
         return Err(CommandError::new(
             ErrorKind::Other,
-            format!("Links mit „{}:“ werden nicht geöffnet", parsed.scheme()),
+            texts::common::blocked_link(parsed.scheme()),
         ));
     }
     Ok(parsed)
@@ -1188,6 +1187,7 @@ fn openable(url: &str) -> CommandResult<url::Url> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::texts::tests_support::in_english;
 
     fn mail(kind: ComposeKind, to: &[&str]) -> OutgoingMail {
         OutgoingMail {
@@ -1256,5 +1256,23 @@ mod tests {
         ] {
             assert!(openable(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn errors_speak_english() {
+        let _english = in_english();
+        let message = |to: &[&str]| mail(ComposeKind::New, to).validate().unwrap_err().message;
+        assert_eq!(message(&[]), "The message needs at least one recipient.");
+        assert_eq!(message(&["anna"]), "“anna” is not a valid email address.");
+        assert_eq!(
+            openable("file:///etc/passwd").unwrap_err().message,
+            "Links starting with “file:” are not opened"
+        );
+        assert_eq!(
+            CommandError::from(sqlx::Error::PoolClosed).message,
+            format!("Database: {}", sqlx::Error::PoolClosed)
+        );
+        let gone = CommandError::from(crate::sync::folder_ops::FolderError::Missing);
+        assert_eq!(gone.message, "This folder no longer exists.");
     }
 }

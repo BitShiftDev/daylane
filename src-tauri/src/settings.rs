@@ -19,6 +19,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::language::LanguageChoice;
+use crate::texts;
 
 pub const SETTINGS_FILE: &str = "settings.json";
 const BACKUP_SUFFIX: &str = ".bak";
@@ -352,7 +353,28 @@ pub struct Loaded {
     /// ihre Werte aus dem `localStorage`.
     pub fresh: bool,
     /// Warum die vorhandene Datei nicht gelesen werden konnte.
-    pub problem: Option<String>,
+    pub problem: Option<Problem>,
+}
+
+/// Warum eine `settings.json` beim Start nicht galt. Den Text dazu gibt es erst
+/// beim Anzeigen: Beim Lesen steht die Sprache noch nicht fest.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum Problem {
+    #[error("{}", texts::common::settings_unreadable(.0))]
+    Unreadable(String),
+    /// Die Datei war fehlerhaft und liegt jetzt unter `kept`, falls das ging.
+    #[error("{}", reset(.reason, .kept.as_deref()))]
+    Reset {
+        reason: String,
+        kept: Option<PathBuf>,
+    },
+}
+
+fn reset(reason: &str, kept: Option<&Path>) -> String {
+    match kept {
+        Some(path) => texts::common::settings_reset_and_kept(reason, &path.display().to_string()),
+        None => texts::common::settings_reset(reason),
+    }
 }
 
 /// Liest `settings.json`. Eine unlesbare Datei wird beiseitegelegt, damit das
@@ -371,7 +393,7 @@ pub fn load(path: &Path) -> Loaded {
             return Loaded {
                 settings: Settings::default(),
                 fresh: false,
-                problem: Some(format!("Einstellungen nicht lesbar: {e}")),
+                problem: Some(Problem::Unreadable(e.to_string())),
             };
         }
     };
@@ -384,18 +406,13 @@ pub fn load(path: &Path) -> Loaded {
         Err(e) => {
             let backup = backup_path(path);
             let kept = std::fs::rename(path, &backup).is_ok();
-            let mut problem =
-                format!("Einstellungen waren fehlerhaft ({e}) und wurden zurückgesetzt");
-            if kept {
-                problem.push_str(&format!(
-                    "; die alte Datei liegt unter {}",
-                    backup.display()
-                ));
-            }
             Loaded {
                 settings: Settings::default(),
                 fresh: false,
-                problem: Some(problem),
+                problem: Some(Problem::Reset {
+                    reason: e.to_string(),
+                    kept: kept.then_some(backup),
+                }),
             }
         }
     }
@@ -497,10 +514,39 @@ mod tests {
         let loaded = load(&path);
         assert!(!loaded.fresh);
         assert_eq!(loaded.settings, Settings::default());
-        assert!(loaded.problem.unwrap().contains("settings.json.bak"));
+        assert!(
+            loaded
+                .problem
+                .unwrap()
+                .to_string()
+                .contains("settings.json.bak")
+        );
         assert!(!path.exists());
         assert!(dir.join("settings.json.bak").exists());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_problem_follows_the_language_that_only_the_file_decides() {
+        let problem = Problem::Reset {
+            reason: "x".into(),
+            kept: Some("/a/settings.json.bak".into()),
+        };
+        assert_eq!(
+            problem.to_string(),
+            "Einstellungen waren fehlerhaft (x) und wurden zurückgesetzt; \
+             die alte Datei liegt unter /a/settings.json.bak"
+        );
+        let _english = crate::texts::tests_support::in_english();
+        assert_eq!(
+            problem.to_string(),
+            "The settings contained an error (x) and have been reset; \
+             the old file is at /a/settings.json.bak"
+        );
+        assert_eq!(
+            Problem::Unreadable("x".into()).to_string(),
+            "Could not read the settings: x"
+        );
     }
 
     #[test]

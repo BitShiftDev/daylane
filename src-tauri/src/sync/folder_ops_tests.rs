@@ -7,6 +7,7 @@ use super::*;
 use crate::graph::scripted::{Fault, ScriptedProvider};
 use crate::model::{MailAction, Recipient};
 use crate::rules::{Condition, Definition, RuleAction, TextMatch};
+use crate::texts::tests_support::in_english;
 
 const ACCOUNT: &str = "acc-1";
 
@@ -95,7 +96,7 @@ fn check_invalid<T: std::fmt::Debug>(result: Result<T, FolderError>, part: &str)
 }
 
 /// Was eine Regel sagt, die nach `folder_id` verschiebt.
-async fn rule_problem(db: &Db, folder_id: &str) -> Option<&'static str> {
+async fn rule_problem(db: &Db, folder_id: &str) -> Option<String> {
     let definition = Definition {
         version: 1,
         when: Condition::From {
@@ -218,6 +219,44 @@ async fn standard_folders_stay_as_they_are() {
         "liegt ein Ordner",
     );
     assert_eq!(provider.count("move_mail_folder"), 0);
+}
+
+#[tokio::test]
+async fn messages_name_the_trash_as_the_mailbox_does() {
+    let (db, provider) = setup().await;
+    let german = trash(&db, &provider, ACCOUNT, "projects").await;
+    german.unwrap();
+    let _english = in_english();
+
+    // Das Postfach ist deutsch, die Oberfläche englisch.
+    check_invalid(
+        trash(&db, &provider, ACCOUNT, "projects").await,
+        "The folder is already in “Gelöschte Elemente”.",
+    );
+    check_invalid(
+        create(&db, &provider, ACCOUNT, Some("trash"), "Neu").await,
+        "A folder can’t be created in “Gelöschte Elemente”.",
+    );
+    assert_eq!(
+        rule_problem(&db, "projects").await.unwrap(),
+        "The target folder is in “Gelöschte Elemente”."
+    );
+}
+
+#[tokio::test]
+async fn an_unsynced_trash_has_the_name_microsoft_gives_it() {
+    let (db, provider) = setup().await;
+    let mut conn = db.acquire().await.unwrap();
+    db::delete_folder(&mut conn, ACCOUNT, "trash")
+        .await
+        .unwrap();
+    drop(conn);
+
+    let problem = "Der Ordner „Gelöschte Elemente“ ist noch nicht abgeglichen.";
+    check_invalid(trash(&db, &provider, ACCOUNT, "projects").await, problem);
+    let _english = in_english();
+    let problem = "The folder “Deleted Items” hasn’t been synced yet.";
+    check_invalid(trash(&db, &provider, ACCOUNT, "projects").await, problem);
 }
 
 #[tokio::test]

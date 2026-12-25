@@ -7,6 +7,7 @@ use super::calendar::{GraphDateTime, utc_time};
 use super::invalid;
 use crate::graph::ProviderError;
 use crate::model::{AutoReply, AutoReplyAudience, AutoReplyMode};
+use crate::texts;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,9 +43,9 @@ fn auto_reply(reply: GraphAutoReply) -> Result<AutoReply, ProviderError> {
         "alwaysenabled" => AutoReplyMode::Always,
         "scheduled" => AutoReplyMode::Scheduled,
         other => {
-            return Err(ProviderError::InvalidResponse(format!(
-                "Unbekannter Stand der Abwesenheitsnotiz: {other}"
-            )));
+            return Err(ProviderError::InvalidResponse(
+                texts::provider::unknown_auto_reply(other),
+            ));
         }
     };
     let audience = reply.external_audience.unwrap_or_default();

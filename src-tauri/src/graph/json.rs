@@ -16,6 +16,7 @@ use crate::model::{
     MessageFlags, Next, Page, Recipient, RemoteAttachment, RemoteDraft, RemoteDraftContent,
     UploadProgress,
 };
+use crate::texts;
 
 #[derive(Deserialize)]
 struct RawPage {
@@ -166,10 +167,9 @@ pub fn parse_search_results(body: &str) -> Result<Vec<Message>, ProviderError> {
 /// Verschieben. Ohne `parentFolderId` ist die Antwort unbrauchbar.
 pub fn parse_message(body: &str) -> Result<Message, ProviderError> {
     let m: GraphMessage = serde_json::from_str(body).map_err(invalid)?;
-    let folder_id = m
-        .parent_folder_id
-        .clone()
-        .ok_or_else(|| ProviderError::InvalidResponse("Mail ohne Ordner".into()))?;
+    let folder_id = m.parent_folder_id.clone().ok_or_else(|| {
+        ProviderError::InvalidResponse(texts::provider::message_without_folder().into())
+    })?;
     Ok(message(m, folder_id))
 }
 
@@ -219,7 +219,7 @@ pub fn parse_message_body(body: &str) -> Result<MessageBody, ProviderError> {
 
 fn message_body(body: GraphBody) -> Result<MessageBody, ProviderError> {
     let content_type = BodyType::parse(&body.content_type).ok_or_else(|| {
-        ProviderError::InvalidResponse(format!("Unbekanntes Textformat: {}", body.content_type))
+        ProviderError::InvalidResponse(texts::provider::unknown_text_format(&body.content_type))
     })?;
     Ok(MessageBody {
         content_type,
@@ -294,7 +294,7 @@ pub fn parse_attachments(
             name: a
                 .name
                 .filter(|n| !n.trim().is_empty())
-                .unwrap_or_else(|| "Anhang".into()),
+                .unwrap_or_else(|| texts::attachments::unnamed().into()),
             content_type: a.content_type.filter(|t| !t.is_empty()),
             size: a.size,
             is_inline: a.is_inline,
@@ -365,7 +365,9 @@ pub fn parse_next_offset(body: &str) -> Result<u64, ProviderError> {
         .first()
         .and_then(|range| range.split('-').next())
         .and_then(|start| start.trim().parse().ok())
-        .ok_or_else(|| ProviderError::InvalidResponse("Upload ohne nächsten Bereich".into()))
+        .ok_or_else(|| {
+            ProviderError::InvalidResponse(texts::provider::upload_without_range().into())
+        })
 }
 
 /// ID des Anhangs aus dem `Location`-Header am Ende eines Uploads,
@@ -482,10 +484,9 @@ fn parse_any_page<G: DeserializeOwned, T>(
         .into_iter()
         .map(|item| {
             if item.get("@removed").is_some() {
-                let id = item
-                    .get("id")
-                    .and_then(|v| v.as_str())
-                    .ok_or_else(|| ProviderError::InvalidResponse("@removed ohne id".into()))?;
+                let id = item.get("id").and_then(|v| v.as_str()).ok_or_else(|| {
+                    ProviderError::InvalidResponse(texts::provider::removed_without_id().into())
+                })?;
                 Ok(Change::Removed { id: id.to_owned() })
             } else {
                 let item = serde_json::from_value::<G>(item).map_err(invalid)?;
@@ -500,7 +501,7 @@ fn parse_any_page<G: DeserializeOwned, T>(
         (None, None) if list => Next::Done(String::new()),
         (None, None) => {
             return Err(ProviderError::InvalidResponse(
-                "Seite ohne @odata.nextLink und @odata.deltaLink".into(),
+                texts::provider::page_without_link().into(),
             ));
         }
     };

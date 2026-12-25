@@ -19,6 +19,8 @@ use webkit2gtk::{
     WebViewExt,
 };
 
+use crate::texts;
+
 /// So lange dürfen Bilder laden; danach druckt Daylane, was da ist.
 const LOAD_TIMEOUT: Duration = Duration::from_secs(20);
 const MARGIN_MM: f64 = 15.0;
@@ -99,7 +101,7 @@ pub fn start(html: &str, target: Target, reply: oneshot::Sender<Outcome>) {
     let weak = Rc::downgrade(&job);
     view.connect_web_process_terminated(move |_, _| {
         if let Some(job) = weak.upgrade() {
-            job.finish(Err("Die Darstellung der Mail ist abgestürzt.".into()));
+            job.finish(Err(texts::common::print_view_crashed().into()));
         }
     });
     let weak = Rc::downgrade(&job);
@@ -192,7 +194,7 @@ impl Job {
 
 fn describe(error: &glib::Error) -> String {
     if error.matches(PrintError::PrinterNotFound) {
-        "Der Drucker wurde nicht gefunden.".into()
+        texts::common::no_printer().into()
     } else {
         error.message().to_owned()
     }

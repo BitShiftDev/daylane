@@ -17,7 +17,7 @@ use tokio::sync::watch;
 
 use super::accounts::{AccountState, emit_for};
 use super::pending_changes::{send_pending_changes, spawn_pending_changes};
-use super::rules::NO_CONTACTS;
+
 use super::{AppState, CommandError, CommandResult, ErrorKind, MessageSummary, now_seconds};
 use crate::auth::{self, AuthError};
 use crate::db::{self, Db};
@@ -25,6 +25,7 @@ use crate::graph::{Provider, ProviderError};
 use crate::rules::Step;
 use crate::sync::rules::{self, Sorter};
 use crate::sync::{self, SyncError};
+use crate::texts;
 
 /// Ereignis bei jedem Fortschritt eines Laufs, mit `RuleJob`.
 pub const RULE_JOB_EVENT: &str = "rule-job";
@@ -215,10 +216,7 @@ async fn load_texts<P: Provider>(db: &Db, provider: &P, account_id: &str, ids: &
 }
 
 fn busy() -> CommandError {
-    CommandError::new(
-        ErrorKind::Invalid,
-        "Daylane räumt gerade schon Mails auf. Warte, bis das fertig ist, oder brich es ab.",
-    )
+    CommandError::new(ErrorKind::Invalid, texts::rules::busy())
 }
 
 /// Belegt den Platz für einen Lauf und startet ihn im Hintergrund.
@@ -425,17 +423,14 @@ impl AccountState {
         if !rules::is_sortable(&self.db, account_id, folder_id).await? {
             return Err(CommandError::new(
                 ErrorKind::Invalid,
-                "Dieser Ordner lässt sich nicht mit Regeln aufräumen.",
+                texts::rules::folder_not_sortable(),
             ));
         }
         let own_address = db::own_address(&self.db, account_id).await?;
         let mut sorter = Sorter::load(&self.db, account_id, &own_address).await?;
         if let Some(rule_id) = rule_id {
             if !sorter.restrict_to(rule_id) {
-                return Err(CommandError::new(
-                    ErrorKind::NotFound,
-                    "Die Regel gibt es nicht mehr.",
-                ));
+                return Err(CommandError::new(ErrorKind::NotFound, texts::rules::gone()));
             }
             let problem = sorter.rules[0]
                 .definition
@@ -446,7 +441,10 @@ impl AccountState {
             }
         }
         if sorter.lacks_contacts() {
-            return Err(CommandError::new(ErrorKind::Invalid, NO_CONTACTS));
+            return Err(CommandError::new(
+                ErrorKind::Invalid,
+                texts::rules::no_contacts(),
+            ));
         }
         Ok(sorter)
     }

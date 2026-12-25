@@ -9,6 +9,7 @@ use crate::auth;
 use crate::db::{self, RuleLogEntry, RuleRunSummary};
 use crate::rules::Step;
 use crate::sync::rules;
+use crate::texts;
 
 /// Höchstzahl der Einträge, die der Verlauf auf einmal bekommt.
 const MAX_ENTRIES: u32 = 1000;
@@ -183,7 +184,7 @@ pub async fn undo_rule_entry(
     if undone == 0 {
         return Err(CommandError::new(
             ErrorKind::Invalid,
-            "Die Mail wurde inzwischen verändert und bleibt, wie sie ist.",
+            texts::rules::changed_since(),
         ));
     }
     spawn_pending_changes(app, account);

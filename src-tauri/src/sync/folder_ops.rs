@@ -15,6 +15,7 @@ use serde::Serialize;
 use crate::db::{self, Db, FolderEntry};
 use crate::graph::{Provider, ProviderError};
 use crate::model::{MailFolder, MailOp, PendingChange};
+use crate::texts;
 
 const TRASH: &str = "deleteditems";
 /// Oberste Ebene des Postfachs, als Ziel beim Verschieben.
@@ -27,7 +28,7 @@ const MAX_NAME_SUFFIX: u32 = 9;
 pub enum FolderError {
     #[error("{0}")]
     Invalid(String),
-    #[error("Den Ordner gibt es nicht mehr.")]
+    #[error("{}", texts::folders::gone())]
     Missing,
     #[error(transparent)]
     Provider(ProviderError),
@@ -39,20 +40,18 @@ impl From<ProviderError> for FolderError {
     fn from(e: ProviderError) -> Self {
         match &e {
             ProviderError::Http { status: 409, .. } => name_taken(),
-            ProviderError::Http { status: 403, .. } => {
-                invalid("Outlook lässt diese Änderung an dem Ordner nicht zu.")
-            }
+            ProviderError::Http { status: 403, .. } => invalid(texts::folders::not_allowed()),
             _ => Self::Provider(e),
         }
     }
 }
 
-fn invalid(message: &str) -> FolderError {
+fn invalid(message: impl Into<String>) -> FolderError {
     FolderError::Invalid(message.into())
 }
 
 fn name_taken() -> FolderError {
-    invalid("An dieser Stelle gibt es schon einen Ordner mit diesem Namen.")
+    invalid(texts::folders::name_taken())
 }
 
 fn is_conflict(e: &ProviderError) -> bool {
@@ -96,12 +95,24 @@ impl Folders {
         self.find(parent).ok().map(|e| e.folder.id.as_str())
     }
 
-    fn trash_id(&self) -> Result<&str, FolderError> {
+    fn trash(&self) -> Option<&MailFolder> {
         self.entries
             .iter()
             .find(|e| e.well_known_name.as_deref() == Some(TRASH))
-            .map(|e| e.folder.id.as_str())
-            .ok_or_else(|| invalid("Der Ordner „Gelöschte Elemente“ ist noch nicht abgeglichen."))
+            .map(|e| &e.folder)
+    }
+
+    fn trash_id(&self) -> Result<&str, FolderError> {
+        self.trash()
+            .map(|folder| folder.id.as_str())
+            .ok_or_else(|| invalid(texts::folders::trash_not_synced(self.trash_name())))
+    }
+
+    /// Wie der Ordner für Gelöschtes im Postfach heißt; so steht er auch in der Ordnerliste.
+    fn trash_name(&self) -> &str {
+        self.trash()
+            .and_then(|folder| folder.display_name.as_deref())
+            .unwrap_or_else(|| texts::folders::deleted_items())
     }
 
     fn name_is_taken(&self, parent_id: Option<&str>, name: &str, except: Option<&str>) -> bool {
@@ -121,7 +132,7 @@ impl Folders {
     fn own(&self, id: &str) -> Result<&FolderEntry, FolderError> {
         let entry = self.find(id)?;
         if entry.well_known_name.is_some() {
-            return Err(invalid("Dieser Ordner gehört fest zu deinem Postfach."));
+            return Err(invalid(texts::folders::standard()));
         }
         Ok(entry)
     }
@@ -134,9 +145,7 @@ impl Folders {
             .iter()
             .any(|e| e.well_known_name.is_some() && below.contains(&e.folder.id));
         if holds_standard_folder {
-            return Err(invalid(
-                "In diesem Ordner liegt ein Ordner, der fest zu deinem Postfach gehört.",
-            ));
+            return Err(invalid(texts::folders::holds_standard()));
         }
         Ok(below)
     }
@@ -146,13 +155,13 @@ impl Folders {
 fn clean_name(name: &str) -> Result<&str, FolderError> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(invalid("Der Ordner braucht einen Namen."));
+        return Err(invalid(texts::folders::no_name()));
     }
     if name.chars().count() > MAX_NAME_LENGTH {
-        return Err(invalid("Der Name ist zu lang."));
+        return Err(invalid(texts::folders::name_too_long()));
     }
     if name.chars().any(char::is_control) {
-        return Err(invalid("Der Name enthält Zeichen, die nicht erlaubt sind."));
+        return Err(invalid(texts::folders::name_invalid()));
     }
     Ok(name)
 }
@@ -175,9 +184,9 @@ pub async fn create<P: Provider>(
     if let Some(parent_id) = parent_id {
         let parent = folders.find(parent_id)?;
         if parent.well_known_name.as_deref() == Some(TRASH) || folders.trashed.contains(parent_id) {
-            return Err(invalid(
-                "In „Gelöschte Elemente“ lässt sich kein Ordner anlegen.",
-            ));
+            return Err(invalid(texts::folders::no_folders_in_trash(
+                folders.trash_name(),
+            )));
         }
     }
     if folders.name_is_taken(parent_id, name, None) {
@@ -227,7 +236,9 @@ pub async fn trash<P: Provider>(
     let folders = Folders::load(db, account_id).await?;
     folders.check_removable(folder_id)?;
     if folders.trashed.contains(folder_id) {
-        return Err(invalid("Der Ordner liegt schon in „Gelöschte Elemente“."));
+        return Err(invalid(texts::folders::already_in_trash(
+            folders.trash_name(),
+        )));
     }
     let trash_id = folders.trash_id()?;
     let folder = &folders.find(folder_id)?.folder;
@@ -281,7 +292,7 @@ pub async fn restore<P: Provider>(
     let folders = Folders::load(db, account_id).await?;
     folders.own(folder_id)?;
     if !folders.trashed.contains(folder_id) {
-        return Err(invalid("Der Ordner liegt nicht in „Gelöschte Elemente“."));
+        return Err(invalid(texts::folders::not_in_trash(folders.trash_name())));
     }
     let parent = parent_id.filter(|id| folders.find(id).is_ok() && !folders.trashed.contains(*id));
     let mut moved = provider
@@ -314,19 +325,16 @@ pub async fn delete_forever<P: Provider>(
     let folders = Folders::load(db, account_id).await?;
     let mut doomed = folders.check_removable(folder_id)?;
     if !folders.trashed.contains(folder_id) {
-        return Err(invalid(
-            "Endgültig löschen lässt sich ein Ordner nur aus „Gelöschte Elemente“.",
-        ));
+        return Err(invalid(texts::folders::deleted_only_from_trash(
+            folders.trash_name(),
+        )));
     }
     let moves_waiting = db::list_pending_ops(db, account_id)
         .await?
         .iter()
         .any(|op| matches!(op.op, PendingChange::Mail(MailOp::Move { .. })));
     if moves_waiting {
-        return Err(invalid(
-            "Verschobene Mails sind noch nicht bei Outlook angekommen. Versuch es danach erneut, \
-             damit keine davon verloren geht.",
-        ));
+        return Err(invalid(texts::folders::moves_waiting()));
     }
     provider.delete_mail_folder(folder_id).await?;
     doomed.insert(folder_id.to_owned());

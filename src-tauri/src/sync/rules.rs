@@ -36,16 +36,17 @@ const UNSORTED_ROLES: &[&str] = &["drafts", "outbox", "sentitems", "junkemail", 
 /// Die Ordner des Kontos als Ziele für Regeln.
 pub async fn rule_targets(db: &Db, account_id: &str) -> sqlx::Result<Targets> {
     let entries = db::list_folder_entries(db, account_id).await?;
-    let role = |name: &str| {
+    let entry = |name: &str| {
         entries
             .iter()
             .find(|e| e.well_known_name.as_deref() == Some(name))
-            .map(|e| e.folder.id.clone())
     };
+    let role = |name: &str| entry(name).map(|e| e.folder.id.clone());
     let trashed = db::trashed_folders(&entries);
     Ok(Targets {
         archive: role("archive"),
         trash: role("deleteditems"),
+        trash_name: entry("deleteditems").and_then(|e| e.folder.display_name.clone()),
         forbidden: FORBIDDEN_ROLES.iter().filter_map(|r| role(r)).collect(),
         folders: entries
             .iter()
