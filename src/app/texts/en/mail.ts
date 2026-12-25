@@ -127,6 +127,8 @@ export const mail: MailTexts = {
     selectionHint: "Choose a message on the left or press N to write a new one.",
     search: "No results",
     searchHint: "Try different words or fewer of them. Esc ends the search.",
+    searching: "No results yet",
+    loading: "Refreshing messages…",
     folder: "No messages in this folder",
     inbox: "No messages in the inbox",
     inboxHint: "New messages appear here automatically.",

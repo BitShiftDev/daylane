@@ -20,7 +20,7 @@ import { ComposeStore } from "../mail/compose-store";
 import { FolderList } from "../mail/folder-list";
 import { JointFolders } from "../mail/joint-folders";
 import { ComposeKind, MailAction } from "../mail/mail-api";
-import { emptyListView } from "../mail/mail-empty";
+import { UNREADABLE_LIST, emptyListOf } from "../mail/mail-empty";
 import { MailListEntry, MailStore, describeSearch } from "../mail/mail-store";
 import { SendUndo } from "../mail/send-undo";
 import { ArrivedGroup } from "./arrived-group";
@@ -89,9 +89,8 @@ export class LaneFolder {
     }
     return describeSearch(search, this.store.entries()?.length ?? 0);
   });
-  protected readonly empty = computed(() =>
-    emptyListView(this.mail.selectedFolder(), this.mail.searching()),
-  );
+  protected readonly empty = computed(() => emptyListOf(this.mail));
+  protected readonly unreadable = UNREADABLE_LIST;
 
   private readonly inline = inlineDrafts();
   /** Neue Mail oder ein Entwurf; das Formular nimmt die ganze Fläche. */

@@ -21,6 +21,7 @@ import { ComposeForm } from "../mail/compose-form";
 import { ComposeStore } from "../mail/compose-store";
 import { moveTargets } from "../mail/folder-tree";
 import { ComposeKind, MailAction } from "../mail/mail-api";
+import { UNREADABLE_LIST } from "../mail/mail-empty";
 import { MailListEntry, MailStore } from "../mail/mail-store";
 import { SendUndo } from "../mail/send-undo";
 import { SettingsStore } from "../settings/settings-store";
@@ -105,13 +106,14 @@ export class Arrived {
     const pending = this.store.pendingDone();
     return pending && this.session.shownName(pending.accountId);
   });
+  protected readonly unreadable = UNREADABLE_LIST;
   protected readonly emptyView = computed<EmptyView>(() => {
     const planned = this.plans.active().size;
     if (planned > 0) {
       return { icon: "check", title: this.t.allPlanned, hint: this.t.allPlannedHint(planned) };
     }
-    return this.mail.syncing()
-      ? { icon: "refresh", title: this.t.loading }
+    return this.mail.firstSync()
+      ? { icon: "refresh", pose: "denkt", title: this.t.loading }
       : { icon: "check", title: this.t.empty, hint: this.t.emptyHint };
   });
 

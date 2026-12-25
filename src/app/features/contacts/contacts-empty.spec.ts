@@ -1,4 +1,4 @@
-import { emptyContactsView } from "./contacts-empty";
+import { emptyContactsView, noContactSelected } from "./contacts-empty";
 
 const IDLE = { searching: false, firstSync: false, inFolder: false };
 
@@ -14,5 +14,12 @@ describe("emptyContactsView", () => {
   it("unterscheidet leeren Ordner und leeres Adressbuch", () => {
     expect(emptyContactsView({ ...IDLE, inFolder: true }).title).toBe("Keine Kontakte in diesem Ordner");
     expect(emptyContactsView(IDLE)).toMatchObject({ title: "Noch keine Kontakte", icon: "contacts" });
+  });
+});
+
+describe("noContactSelected", () => {
+  it("überlässt Dayli der leeren Liste", () => {
+    expect(noContactSelected(false).pose).toBe("schaut");
+    expect(noContactSelected(true).pose).toBeUndefined();
   });
 });

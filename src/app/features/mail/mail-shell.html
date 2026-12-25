@@ -171,8 +171,8 @@
         (dragEnded)="desk.endDrag()"
         (endReached)="store.loadMore()"
       />
-    } @else if (!store.searching() && store.entries.error()) {
-      <p class="muted pad">{{ list.unreadable }}</p>
+    } @else if (listFailed()) {
+      <dl-empty-state [view]="unreadable" />
     }
   </div>
 </section>
@@ -227,7 +227,7 @@
       (composed)="composeFor($event)"
     />
   } @else if (!store.selectedEntry()) {
-    <dl-empty-state [view]="noSelection" />
+    <dl-empty-state [view]="noSelection()" />
   }
   }
 </section>

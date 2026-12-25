@@ -121,7 +121,9 @@ export class ContactsShell {
     return this.store.searching() ? this.t.found(list.length) : this.t.count(list.length);
   });
 
-  protected readonly noSelection = noContactSelected();
+  protected readonly noSelection = computed(() =>
+    noContactSelected(this.store.list()?.length === 0),
+  );
 
   protected readonly emptyList = computed(() =>
     emptyContactsView({
