@@ -10,6 +10,9 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 - Ein Klick auf eine Benachrichtigung öffnet jetzt zuverlässig die Mail oder den
   Termin. Bisher ging er manchmal verloren, wenn der Desktop die Meldung im selben
   Moment schloss
+- In der Tagesansicht der Zeitspur sind Terminformular und Details auch im
+  kleinsten Fenster ganz lesbar. Bisher blieb ihnen dort nur ein schmaler Streifen
+  neben Monatsübersicht und Kalenderliste
 
 ## [0.3.1] – 2026-12-24
 
