@@ -11,6 +11,14 @@ pub fn unnamed() -> &'static str {
     }
 }
 
+/// Name einer Einladung, die keinen mitbringt; auch als Dateiname.
+pub fn invitation() -> &'static str {
+    match language() {
+        De => "Einladung.ics",
+        En => "Invitation.ics",
+    }
+}
+
 pub fn incomplete() -> &'static str {
     match language() {
         De => "Anhang unvollständig übertragen",

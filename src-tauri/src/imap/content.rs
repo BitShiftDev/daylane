@@ -1,0 +1,101 @@
+//! Text und Anhänge einer einzelnen Mail. Geholt wird nur, was gebraucht wird: Der
+//! Text einer Mail mit großen Anhängen ist so schnell da wie jeder andere.
+
+use super::ImapError;
+use super::fetch;
+use super::line::Talk;
+use super::structure::Part;
+use crate::model::{MessageBody, RemoteAttachment};
+use crate::texts;
+
+/// Eine Mail im geöffneten Ordner.
+pub(super) struct Mail {
+    uid: u32,
+    root: Part,
+    /// Die ganze Mail, wenn Daylane ihren Aufbau selbst lesen musste.
+    whole: Option<Vec<u8>>,
+}
+
+impl Mail {
+    /// `None`, wenn es die Mail nicht gibt.
+    pub async fn find(talk: &mut Talk<'_>, uid: u32) -> Result<Option<Self>, ImapError> {
+        let exists = match fetch::fetch(talk, &[uid], "(UID BODYSTRUCTURE)").await {
+            Ok(mut batch) => {
+                let mail = batch.mails.remove(&uid);
+                let exists = mail.is_some() || batch.has_unreadable;
+                if let Some(root) = mail.and_then(|mail| mail.structure) {
+                    return Ok(Some(Self {
+                        uid,
+                        root,
+                        whole: None,
+                    }));
+                }
+                exists
+            }
+            // An mancher Mail scheitert der Server selbst.
+            Err(e) if e.is_about_a_mail() => true,
+            Err(e) => return Err(e),
+        };
+        if !exists {
+            return Ok(None);
+        }
+        let mut batch = fetch::fetch(talk, &[uid], "(UID BODY.PEEK[])").await?;
+        let content = batch.mails.remove(&uid);
+        let Some(whole) = content.and_then(|mut mail| mail.contents.remove("")) else {
+            return Ok(None);
+        };
+        let root = Part::of_mail(&whole)
+            .ok_or_else(|| ImapError::Unexpected(texts::imap::unreadable_mail().to_owned()))?;
+        Ok(Some(Self {
+            uid,
+            root,
+            whole: Some(whole),
+        }))
+    }
+
+    pub async fn body(&self, talk: &mut Talk<'_>) -> Result<MessageBody, ImapError> {
+        let layout = self.root.layout();
+        let mut contents = Vec::with_capacity(layout.text.len());
+        for part in &layout.text {
+            contents.push(self.content(talk, part).await?);
+        }
+        let mut contents = contents.iter();
+        Ok(layout.body(|_| contents.next().map(Vec::as_slice).unwrap_or_default()))
+    }
+
+    pub fn attachments(&self) -> Vec<RemoteAttachment> {
+        let layout = self.root.layout();
+        layout
+            .attachments
+            .iter()
+            .map(|part| part.attachment())
+            .collect()
+    }
+
+    /// Inhalt eines Anhangs; `None`, wenn die Mail ihn nicht hat.
+    pub async fn attachment(
+        &self,
+        talk: &mut Talk<'_>,
+        section: &str,
+    ) -> Result<Option<Vec<u8>>, ImapError> {
+        let Some(part) = self.root.find(section) else {
+            return Ok(None);
+        };
+        let content = self.content(talk, part).await?;
+        Ok(Some(part.decode(&content).into_owned()))
+    }
+
+    /// Der noch kodierte Inhalt eines Teils.
+    async fn content(&self, talk: &mut Talk<'_>, part: &Part) -> Result<Vec<u8>, ImapError> {
+        if let Some(whole) = &self.whole {
+            return Ok(part.cut(whole).to_vec());
+        }
+        let section = &part.section;
+        let items = format!("(UID BODY.PEEK[{section}])");
+        let mut batch = fetch::fetch(talk, &[self.uid], &items).await?;
+        let content = batch.mails.remove(&self.uid);
+        content
+            .and_then(|mut mail| mail.contents.remove(section))
+            .ok_or_else(|| ImapError::Unexpected(texts::imap::unreadable_mail().to_owned()))
+    }
+}

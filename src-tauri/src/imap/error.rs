@@ -36,6 +36,19 @@ pub enum ImapError {
     Unexpected(String),
 }
 
+impl ImapError {
+    /// Ob der Server an einer einzelnen Mail gescheitert sein kann und nicht gerade an allem.
+    pub(super) fn is_about_a_mail(&self) -> bool {
+        match self {
+            Self::Refused { code, .. } => {
+                !matches!(code.as_str(), "UNAVAILABLE" | "INUSE" | "LIMIT")
+            }
+            Self::NotUnderstood(_) => true,
+            _ => false,
+        }
+    }
+}
+
 impl From<ImapError> for ProviderError {
     fn from(e: ImapError) -> Self {
         let text = e.to_string();

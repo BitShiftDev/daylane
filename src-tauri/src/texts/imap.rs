@@ -116,3 +116,24 @@ pub fn unsendable_command() -> &'static str {
         En => "command with characters that aren’t allowed",
     }
 }
+
+pub fn no_inbox() -> &'static str {
+    match language() {
+        De => "der Posteingang fehlt in der Ordnerliste",
+        En => "the inbox is missing from the folder list",
+    }
+}
+
+pub fn unreadable_search() -> &'static str {
+    match language() {
+        De => "Suchergebnis nicht lesbar",
+        En => "unreadable search result",
+    }
+}
+
+pub fn unreadable_mail() -> &'static str {
+    match language() {
+        De => "Mail nicht lesbar",
+        En => "unreadable message",
+    }
+}

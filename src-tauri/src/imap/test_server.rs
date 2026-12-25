@@ -81,6 +81,12 @@ impl TestServer {
         roots
     }
 
+    /// Dateien mit Zertifikat und Schlüssel, für einen Stellvertreter vor diesem Server.
+    #[allow(dead_code, reason = "das Prüfprogramm braucht es nicht")]
+    pub fn certificate(&self) -> (PathBuf, PathBuf) {
+        (self.dir.join("cert.pem"), self.dir.join("key.pem"))
+    }
+
     /// Legt eine Mail in den Ordner (`""` ist der Posteingang), ungelesen und noch
     /// von keinem Programm gesehen.
     pub fn deliver(&self, folder: &str, mail: &str) {
@@ -111,6 +117,21 @@ impl TestServer {
             .count()
     }
 
+    /// Beendet alle Verbindungen, wie es Server nach einer Weile von sich aus tun.
+    #[allow(dead_code, reason = "das Prüfprogramm braucht es nicht")]
+    pub fn hang_up(&self) {
+        let master = self.process.id().to_string();
+        run(Command::new("pkill").args(["-P", &master, "-x", "imap"]));
+    }
+
+    pub fn stop(&mut self) {
+        // Mit SIGTERM nimmt Dovecot seine Hilfsprozesse mit, mit `kill()` blieben sie übrig.
+        let _ = Command::new("kill")
+            .arg(self.process.id().to_string())
+            .status();
+        let _ = self.process.wait();
+    }
+
     fn maildir(&self, folder: &str) -> PathBuf {
         let root = self.dir.join("mail").join(USER);
         if folder.is_empty() {
@@ -135,11 +156,9 @@ impl TestServer {
 
 impl Drop for TestServer {
     fn drop(&mut self) {
-        // Mit SIGTERM nimmt Dovecot seine Hilfsprozesse mit, mit `kill()` blieben sie übrig.
-        let _ = Command::new("kill")
-            .arg(self.process.id().to_string())
-            .status();
-        let _ = self.process.wait();
+        if matches!(self.process.try_wait(), Ok(None)) {
+            self.stop();
+        }
         let _ = fs::remove_dir_all(&self.dir);
     }
 }
