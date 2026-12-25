@@ -129,8 +129,11 @@ Weitere Zustände über den Parameter `demo`:
 
 Mit `?lang=en` startet die Demo auf Englisch, mit `?lang=en-US` samt den
 Formaten dieser Region; beides geht zusammen mit `demo`, etwa
-`http://localhost:1420/?demo=abgemeldet&lang=en`. Was noch nicht übersetzt ist,
-bleibt deutsch.
+`http://localhost:1420/?demo=abgemeldet&lang=en`. Auch die Sprachwahl in den
+Einstellungen wirkt; „Wie das System“ meint in der Demo den Browser. Beispieldaten
+und Meldungen der Demo stehen in beiden Sprachen nebeneinander (`say` in
+`src/app/demo/demo-text.ts`), Personen in `demo-people.ts`. Statt `abgelehnt` und
+`gesperrt` erkennt die Demo auch `rejected` und `locked`.
 
 Der Demo-Modus steckt nur in diesem Build (`demo` in `angular.json` ersetzt
 `src/app/demo/demo-mode.ts` durch `demo-mode.enabled.ts`); `npm run tauri dev`
@@ -150,7 +153,15 @@ gehört nicht zu den Abhängigkeiten und kommt nur bei Bedarf dazu:
 npm install --no-save playwright && npx playwright install chromium
 npm run start:demo        # in einem zweiten Terminal
 npm run record:demo
+npm run record:demo -- --en   # nach docs/screenshots/en, für README.md
 ```
+
+Ist Chromium schon installiert, genügt statt des zweiten Befehls oben die Angabe
+`CHROME=/usr/bin/chromium` vor `npm run record:demo`.
+
+Die Bilder in `docs/screenshots` kommen aus der deutschen Demo (`README.de.md`,
+`docs/funktionen.md`), gleichnamige in `docs/screenshots/en` aus der englischen
+(`README.md`): 1280 × 800 mit Faktor 1,5, am 22. Dezember 2026 um 10:20 Uhr.
 
 Nach sichtbaren Änderungen an „Angekommen“ oder der Zeitspur neu aufnehmen.
 
@@ -200,6 +211,18 @@ Dass sich zwei Konten nicht in die Quere kommen, prüfen
 `npm run typecheck` prüft die Typen der Testdateien, `npm run test:scripts` die
 Prüfskripte unter `scripts/`.
 
+### Demo auf Englisch prüfen
+
+`scripts/check-demo.mjs` geht in Chromium bei 900 × 600 durch die Hauptansichten
+der gebauten Demo, in beiden Oberflächen und auch mit amerikanischer Region. Es
+bricht ab, wenn irgendwo ein deutsches Wort steht oder ein Text nicht ganz zu lesen
+ist, und probiert die Sprachwahl in beide Richtungen:
+
+```bash
+npx ng build --configuration production,demo --output-path dist/demo
+npm run check:demo -- dist/demo dist/demo-bilder    # der zweite Ordner ist optional
+```
+
 ### Gebautes Paket prüfen
 
 Die CSP und die Startskripte von Tauri gelten so nur im gebauten Paket, nicht in
@@ -213,9 +236,11 @@ Bildschirm und steuert es über WebDriver:
 - Beide Kalender zeigen einen Testtermin, der klassische dazu sieben Tage.
 - Ein Auswahlfeld klappt mit der Liste von Daylane auf, in den Farben der App.
 - Der Kern sichert ein Dokument als PDF.
-- Mit `DAYLANE_LANGUAGE=en` ist die Anmeldeseite englisch, auch nach einem Neuladen.
-- Ein Sprachwechsel wirkt durch Speichern und Neuladen der Oberfläche; der Kern
-  läuft dabei weiter.
+- Mit Englisch in den Einstellungen ist die Anmeldeseite englisch, auch nach einem
+  Neuladen und auf einem deutschen System; `DAYLANE_LANGUAGE` geht dem vor.
+- Eine Installation ohne Angabe zur Sprache bleibt deutsch. Die Sprachwahl schaltet
+  sie auf Englisch und zurück, samt Uhrzeitfeldern, und der Kern läuft dabei weiter.
+  Lässt sich die Wahl nicht speichern, steht der Grund da und es bleibt bei Deutsch.
 
 ```bash
 sudo apt install webkit2gtk-driver xvfb gnome-keyring
@@ -269,18 +294,18 @@ Variable fehlt. Ausnahmen stehen mit Begründung in `scripts/check-colors.mjs`.
 
 ## Texte und Sprachen
 
-Daylane spricht Deutsch und bekommt Englisch dazu, Bereich für Bereich. Texte
+Daylane spricht Deutsch und Englisch. Texte
 stehen nicht im Code, sondern je Sprache in Textdateien, ohne eine Bibliothek
 dafür. Welches englische Wort gilt, steht in der [Wortliste](wortliste.md).
 
-Bis die Sprachwahl freigeschaltet ist, bleibt Daylane deutsch. Zum Testen
-schaltet eine Umgebungsvariable um:
+Welche Sprache gilt, steht in den Einstellungen ([Regeln](funktionen.md#sprache)).
+Zum Testen geht eine Umgebungsvariable vor:
 
 | `DAYLANE_LANGUAGE` | Wirkung |
 | --- | --- |
-| nicht gesetzt oder `de` | Deutsch |
+| `de` | Deutsch |
 | `en` | Englisch |
-| `settings` | Wie es später gilt: `general.language` aus `settings.json` (`system`, `de`, `en`); eine vorhandene Datei ohne Angabe bleibt deutsch, eine neue Installation folgt dem System, sonst Englisch |
+| nicht gesetzt oder etwas anderes | `general.language` aus `settings.json` |
 
 ```bash
 DAYLANE_LANGUAGE=en npm run tauri dev
@@ -368,7 +393,13 @@ protected readonly t = texts.mail;   // in der Vorlage {{ t.title }}, {{ t.selec
   Module; was ein Modul in einer Konstanten festhält, bleibt dort deutsch.
   `germanIn(element)` nennt deutsche Reste in Text, `aria-label`, `title` und Platzhaltern.
 - **Sprache wechseln:** `LanguageSwitch` speichert die Wahl und lädt die
-  Oberfläche neu, der Kern läuft weiter. Noch ruft es niemand auf.
+  Oberfläche neu, der Kern läuft weiter. Wer Eingaben hält, die das nicht
+  überstehen, meldet sie mit `noteUnsaved` aus `shared/unsaved-question.ts` an;
+  dann fragt Daylane vorher danach.
+- **Datums- und Uhrzeitfelder** zeichnet WebKit. Der Kern gibt ihm die Region vor
+  (`apply_locale_to_fields` in `commands/settings.rs`), beim Start und nach einem
+  Wechsel. Im Browser folgen die Felder dagegen dessen eigener Sprache, auch in der
+  Demo.
 
 ### Kern
 
@@ -411,6 +442,22 @@ pub fn timed_out(minutes: u64) -> String {
 - Meldungen von Microsoft bleiben, wie sie ankommen. Meldungen für die Konsole
   bleiben deutsch und stehen direkt im Code.
 
+### Eine weitere Sprache
+
+1. `Language` in `src-tauri/src/language.rs` samt Kürzel und Region, `LanguageChoice`
+   ebenso. Danach nennt der Compiler jeden Text im Kern, der fehlt.
+2. `Language` in `src/app/texts/texts.ts`. Danach nennt die Typprüfung die übrigen
+   Stellen: `PACKS` und `DEFAULT_LOCALE` in `load-language.ts`, der Name für die
+   Auswahl in `language-names.ts` und die Beispieldaten der Demo.
+3. `src/app/texts/<kürzel>/` mit derselben Form wie `de/` und der Sprachdatei von
+   FullCalendar. Sprachen mit mehreren Mehrzahlformen bekommen sie über `plural`.
+4. Die Vorsilben von Antworten in `compose-draft.ts` und die Wörter für automatische
+   Absender in `senders.rs` und `sender-kind.ts` durchsehen, dazu Wortliste,
+   Metainfo (`<languages>`) und `check-demo.mjs`.
+
+Die mitgelieferte Schrift deckt lateinische Schriften ab; für Griechisch oder
+Kyrillisch bräuchte es eine weitere.
+
 ### Prüfung
 
 `npm run check:texts` zählt feste Texte im Code, auch `"de-DE"`, und vergleicht
@@ -451,7 +498,7 @@ stehen nur dort.
 
 | Workflow | Auslöser | Prüft |
 | --- | --- | --- |
-| `ci.yml` | Push auf `main`, Pull Request | Angular: Build (production und Demo), `npm run check:colors`, `npm run check:texts`, `npm run test:scripts`, `npm run typecheck`, `npm test`. Rust: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (mit `--locked`, `Cargo.lock` muss also aktuell sein). Linux-Metadaten: `appstreamcli validate` und `desktop-file-validate`, neuester Release-Eintrag der Metainfo passt zur Version. Gebautes Paket: siehe [oben](#gebautes-paket-prüfen) |
+| `ci.yml` | Push auf `main`, Pull Request | Angular: Build (production und Demo), `npm run check:demo`, `npm run check:colors`, `npm run check:texts`, `npm run test:scripts`, `npm run typecheck`, `npm test`. Rust: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (mit `--locked`, `Cargo.lock` muss also aktuell sein). Linux-Metadaten: `appstreamcli validate` und `desktop-file-validate`, neuester Release-Eintrag der Metainfo passt zur Version. Gebautes Paket: siehe [oben](#gebautes-paket-prüfen) |
 | `security.yml` | Push auf `main`, Pull Request, montags 05:17 UTC, manuell | `npm audit`, `cargo audit` und `cargo deny` (Schwachstellen, Lizenzen, Herkunft), gitleaks über die ganze Historie, in Pull Requests zusätzlich Dependency Review; SBOM im CycloneDX-Format als Artefakt |
 | `codeql.yml` | Push auf `main`, Pull Request, wöchentlich | Statische Codeanalyse für JavaScript/TypeScript, Rust und die Workflows selbst |
 | `release.yml` | Tag `v*` | Version, CI, Pakete samt Prüfung ihres Inhalts, Prüfsummen, SBOM, Herkunftsnachweis |
@@ -477,7 +524,10 @@ Ersatz („unmaintained“) stehen dort mit Begründung als Ausnahme.
    aktualisiert er den „Stand“ von `datenschutz.md` und `sicherheitskonzept.md`,
    beide also vorher durchsehen.
 3. Wer mag, ergänzt in der Metainfo eine Liste der Neuerungen. Haben sich die
-   Bilder in `docs/screenshots` geändert, dort die Bildtexte prüfen.
+   Bilder in `docs/screenshots` geändert, dort die Bildtexte prüfen. Beim ersten
+   Release nach 0.3.1 außerdem die Bilder umstellen: Erst ab diesem Tag gibt es
+   `docs/screenshots/en`. Ohne `xml:lang` steht dann das englische Bild, das
+   deutsche daneben als `<image xml:lang="de">`.
 4. Nach dem Merge den Commit taggen:
 
    ```bash

@@ -22,7 +22,9 @@ Issue willkommen, Änderungen als Pull Request.
 
 ## Regeln
 
-- Code, Kommentare, Commit-Nachrichten und Dokumentation sind auf Deutsch.
+- Code, Kommentare, Commit-Nachrichten und Dokumentation sind auf Deutsch. Das
+  README gibt es zweimal, `README.md` auf Englisch und `README.de.md` auf Deutsch;
+  Änderungen gehören in beide.
 - Keine echten Postfachdaten, Namen oder Adressen in Tests, Fixtures oder
   Screenshots; nur erfundene Daten und `example`-Domains.
 - Farben nur über die Farbrollen in `src/colors.css`, siehe

@@ -162,7 +162,7 @@ export function demoEvents(now = new Date()): EventSummary[] {
     }),
     event({
       id: "arzt",
-      subject: say({ de: "Arzttermin", en: "Doctor’s appointment" }),
+      subject: say({ de: "Arzttermin", en: "Check-up" }),
       start: at(base, 1, 17, 30),
       end: at(base, 1, 18, 15),
       isPrivate: true,
