@@ -53,6 +53,8 @@ export const settings: SettingsTexts = {
     layoutHint: "Both show the same messages, events and contacts. The change applies immediately.",
     theme: "Theme",
     themes: { system: "Same as system", light: "Light", dark: "Dark" },
+    mascot: "Show Dayli",
+    mascotHint: "The mascot appears in empty areas, in the introduction and on the sign-in page.",
     start: "Startup",
     startArea: "Open at startup",
     lastArea: "Last used area",

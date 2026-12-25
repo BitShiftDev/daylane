@@ -1,6 +1,6 @@
 import { Component, inject } from "@angular/core";
 
-import { Mascot } from "../../shared/mascot";
+import { Mascot, MascotSwitch } from "../../shared/mascot";
 import { chordLabel } from "../../shared/shortcuts/key-chord";
 import { SHORTCUTS } from "../../shared/shortcuts/shortcut-catalog";
 import { texts } from "../../texts/texts";
@@ -17,7 +17,9 @@ import { SettingsStore } from "../settings/settings-store";
   template: `
     <section aria-labelledby="lane-intro-title">
       <header>
-        <img dlMascot="winkt" />
+        @if (mascot.shown()) {
+          <img dlMascot="winkt" />
+        }
         <h3 id="lane-intro-title">{{ t.title }}</h3>
       </header>
       <ul>
@@ -101,6 +103,7 @@ export class LaneIntro {
   protected readonly doneKey = chordLabel(SHORTCUTS.mailArchive.keys[0]).join("+");
   protected readonly findKeys = chordLabel(SHORTCUTS.find.keys[0]);
 
+  protected readonly mascot = inject(MascotSwitch);
   private readonly settings = inject(SettingsStore);
 
   protected dismiss(): void {

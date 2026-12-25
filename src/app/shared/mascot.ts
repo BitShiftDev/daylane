@@ -1,4 +1,4 @@
-import { Directive, computed, effect, inject, input, linkedSignal } from "@angular/core";
+import { Directive, Service, computed, effect, inject, input, linkedSignal, signal } from "@angular/core";
 
 import { ReducedMotion } from "./reduced-motion";
 
@@ -28,6 +28,15 @@ const WAITING: MascotPose = "denkt";
 
 /** Danach steht jede andere Pose still: Was stundenlang offen ist, soll nicht so lange zappeln. */
 export const MASCOT_MOTION_MS = 4000;
+
+/**
+ * Ob Dayli zu sehen ist, wie in den Einstellungen gewählt; `SettingsStore` trägt es ein.
+ * Jede Stelle fragt selbst danach und zeigt sonst ihr Symbol oder nichts.
+ */
+@Service()
+export class MascotSwitch {
+  readonly shown = signal(true);
+}
 
 /**
  * Dayli, das Maskottchen: `<img dlMascot="staunt" />`. Sie ist Schmuck; was sie

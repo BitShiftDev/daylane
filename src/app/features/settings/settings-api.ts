@@ -33,6 +33,8 @@ export interface Settings {
     language: LanguageChoice | null;
     theme: Theme;
     layout: Layout;
+    /** Dayli, das Maskottchen, zeigen; sonst stehen an ihren Stellen Symbole. */
+    showMascot: boolean;
     /** Die Einführung in „Angekommen“ ist weggeklickt. */
     introSeen: boolean;
   };
@@ -112,6 +114,7 @@ export const DEFAULT_SETTINGS: Settings = {
     language: null,
     theme: "system",
     layout: "lane",
+    showMascot: true,
     introSeen: false,
   },
   mail: {

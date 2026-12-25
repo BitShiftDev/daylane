@@ -97,7 +97,7 @@ pub enum Layout {
     Classic,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct GeneralSettings {
     pub start_area: StartArea,
@@ -109,12 +109,30 @@ pub struct GeneralSettings {
     pub language: Option<LanguageChoice>,
     pub theme: Theme,
     pub layout: Layout,
+    /// Dayli, das Maskottchen, zeigen; sonst stehen an ihren Stellen Symbole.
+    pub show_mascot: bool,
     /// Die Einführung in „Angekommen“ ist weggeklickt.
     pub intro_seen: bool,
     /// Zuletzt gezeigtes Konto (ID beim Anbieter); mit ihm beginnt der nächste Start.
     pub last_account: Option<String>,
     /// Statt eines Kontos zeigt die Oberfläche alle zusammen.
     pub all_accounts: bool,
+}
+
+impl Default for GeneralSettings {
+    fn default() -> Self {
+        Self {
+            start_area: StartArea::default(),
+            last_area: Area::default(),
+            language: None,
+            theme: Theme::default(),
+            layout: Layout::default(),
+            show_mascot: true,
+            intro_seen: false,
+            last_account: None,
+            all_accounts: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -506,6 +524,7 @@ mod tests {
         assert_eq!(loaded.settings.calendar.view, CalendarView::Month);
         assert_eq!(loaded.settings.general.layout, Layout::Lane);
         assert_eq!(loaded.settings.general.language, None);
+        assert!(loaded.settings.general.show_mascot);
         assert!(!loaded.settings.general.intro_seen);
         assert_eq!(loaded.settings.calendar.default_reminder, Some(15));
         assert_eq!(loaded.settings.classic, ClassicSettings::default());
@@ -584,6 +603,7 @@ mod tests {
         settings.general.language = Some(LanguageChoice::System);
         settings.general.theme = Theme::Dark;
         settings.general.layout = Layout::Classic;
+        settings.general.show_mascot = false;
         settings.general.intro_seen = true;
         settings.mail.signature = "<p>Viele Grüße<br>Alex</p>".into();
         settings.mail.signature_on_replies = false;
@@ -605,6 +625,7 @@ mod tests {
         assert!(text.contains(r#""startArea": "calendar""#), "{text}");
         assert!(text.contains(r#""language": "system""#), "{text}");
         assert!(text.contains(r#""layout": "classic""#), "{text}");
+        assert!(text.contains(r#""showMascot": false"#), "{text}");
         assert!(text.contains(r#""introSeen": true"#), "{text}");
         assert!(text.contains(r#""sideHidden": true"#), "{text}");
         assert!(text.contains(r#""listWidth": 420"#), "{text}");

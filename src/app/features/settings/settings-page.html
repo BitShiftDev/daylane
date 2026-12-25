@@ -105,6 +105,21 @@
           }
         </select>
       </div>
+      <div class="row">
+        <div class="text">
+          <label for="settings-mascot">{{ t.general.mascot }}</label>
+          <p class="hint" id="settings-mascot-hint">{{ t.general.mascotHint }}</p>
+        </div>
+        <input
+          id="settings-mascot"
+          type="checkbox"
+          role="switch"
+          #mascot
+          aria-describedby="settings-mascot-hint"
+          [checked]="settings().general.showMascot"
+          (change)="setMascot(mascot.checked)"
+        />
+      </div>
     </div>
     <h3 id="settings-start-title">{{ t.general.start }}</h3>
     <div class="card" role="group" aria-labelledby="settings-start-title">

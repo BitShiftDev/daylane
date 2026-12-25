@@ -1,7 +1,7 @@
 import { Component, inject, input } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
-import { Mascot } from "../../shared/mascot";
+import { Mascot, MascotSwitch } from "../../shared/mascot";
 import { texts } from "../../texts/texts";
 import { AuthStatus } from "./account-api";
 import { OwnRegistrationForm } from "./own-registration";
@@ -20,6 +20,7 @@ export class Welcome {
   protected readonly t = texts.signIn;
   protected readonly cancel = texts.common.cancel;
   protected readonly store = inject(SessionStore);
+  protected readonly mascot = inject(MascotSwitch);
 
   readonly status = input.required<AuthStatus>();
 

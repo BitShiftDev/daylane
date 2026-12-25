@@ -240,6 +240,10 @@ export class SettingsPage {
     this.store.update("general", { layout });
   }
 
+  protected setMascot(showMascot: boolean): void {
+    this.store.update("general", { showMascot });
+  }
+
   protected setMail(
     key: "threaded" | "markReadOnOpen" | "signatureOnReplies",
     value: boolean,
