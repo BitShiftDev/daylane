@@ -17,14 +17,14 @@
       (click)="store.close()"
     >
       <dl-icon name="chevron-left" [size]="18" />
-      Zurück
+      {{ common.back }}
     </button>
   } @else {
-    <h2 #title tabindex="-1">Angekommen</h2>
+    <h2 #title tabindex="-1">{{ t.title }}</h2>
   }
   <button type="button" class="quiet" (click)="folders.show()">
     <dl-icon name="folder" [size]="18" />
-    Ordner
+    {{ mailTexts.folders.title }}
   </button>
   <button
     type="button"
@@ -34,7 +34,7 @@
     [disabled]="mail.syncing()"
     (click)="mail.syncAll()"
   >
-    <dl-icon name="refresh" [size]="20" [label]="mail.syncing() ? 'Wird abgerufen …' : 'Abrufen'" />
+    <dl-icon name="refresh" [size]="20" [label]="mail.syncing() ? mailTexts.list.syncing : mailTexts.list.sync" />
   </button>
   <button
     type="button"
@@ -44,7 +44,7 @@
     [disabled]="compose.draft() !== null"
     (click)="compose.openNew()"
   >
-    Neue Mail
+    {{ mailTexts.newMail }}
   </button>
 </header>
 
@@ -54,7 +54,7 @@
     <div class="notice error" role="alert">
       <p>{{ describeError(error) }}</p>
       <button type="button" class="quiet" (click)="store.dismissError()">
-        <dl-icon name="close" [size]="16" label="Meldung schließen" />
+        <dl-icon name="close" [size]="16" [label]="common.dismiss" />
       </button>
     </div>
   }
@@ -70,11 +70,11 @@
       <app-lane-reader
         [offerDone]="true"
         [freeTimes]="slots.offer()"
-        place="im Posteingang"
+        [gone]="goneText"
         (sent)="replySent($event)"
       />
       @if (opened().length > 0) {
-        <aside aria-label="Aktionen zur geöffneten Mail">
+        <aside [attr.aria-label]="t.openedActions">
           @for (entry of opened(); track entry.key) {
             <app-plan-panel
               [mail]="planKey(entry)"
@@ -101,7 +101,7 @@
       @let groups = store.groups();
       <div class="wide groups">
         <section aria-labelledby="arrived-people">
-          <h3 id="arrived-people">Von Menschen <span>{{ groups.people.all.length }}</span></h3>
+          <h3 id="arrived-people">{{ t.people }} <span>{{ groups.people.all.length }}</span></h3>
           <app-arrived-group
             labelledBy="arrived-people"
             [entries]="groups.people.shown"
@@ -115,15 +115,15 @@
             (regrouped)="store.regroup(find($event), false)"
           />
           @if (groups.people.all.length === 0) {
-            <p class="none">Hier wartet niemand auf dich.</p>
+            <p class="none">{{ t.noPeople }}</p>
           } @else if (groups.people.all.length > groups.people.shown.length) {
             <button type="button" class="more" (click)="store.showMore('people')">
-              Weitere anzeigen
+              {{ common.showMore }}
             </button>
           }
         </section>
         <section aria-labelledby="arrived-automatic">
-          <h3 id="arrived-automatic">Automatisch <span>{{ groups.automatic.all.length }}</span></h3>
+          <h3 id="arrived-automatic">{{ t.automatic }} <span>{{ groups.automatic.all.length }}</span></h3>
           <app-arrived-group
             labelledBy="arrived-automatic"
             [small]="true"
@@ -138,16 +138,16 @@
             (regrouped)="store.regroup(find($event), true)"
           />
           @if (groups.automatic.all.length === 0) {
-            <p class="none">Keine automatischen Mails.</p>
+            <p class="none">{{ t.noAutomatic }}</p>
           } @else {
             @if (groups.automatic.all.length > groups.automatic.shown.length) {
               <button type="button" class="more" (click)="store.showMore('automatic')">
-                Weitere anzeigen
+                {{ common.showMore }}
               </button>
             }
             @if (groups.automatic.all.length > 1) {
               <button type="button" class="more" (click)="allDone(groups.automatic.all)">
-                Alle {{ groups.automatic.all.length }} erledigt
+                {{ t.allDone(groups.automatic.all.length) }}
               </button>
             }
           }
@@ -157,20 +157,17 @@
       <dl-empty-state [view]="emptyView()" />
     }
   } @else if (mail.entries.error()) {
-    <p class="none">Mails konnten nicht gelesen werden.</p>
+    <p class="none">{{ mailTexts.list.unreadable }}</p>
   }
 }
 
 <div class="dock">
   @if (store.pendingDone()) {
-    <div class="card" role="group" aria-label="Ordner für Erledigtes wählen" dlStep>
-      <p>
-        {{ pendingAccount() ?? "Dein Postfach" }} hat keinen Archivordner. Wohin sollen erledigte
-        Mails?
-      </p>
-      <select #doneFolder aria-label="Ordner für Erledigtes">
-        @for (t of doneTargets(); track t.id) {
-          <option [value]="t.id">{{ t.label }}</option>
+    <div class="card" role="group" [attr.aria-label]="t.chooseDoneFolder" dlStep>
+      <p>{{ t.noArchive(pendingAccount()) }}</p>
+      <select #doneFolder [attr.aria-label]="t.doneFolder">
+        @for (target of doneTargets(); track target.id) {
+          <option [value]="target.id">{{ target.label }}</option>
         }
       </select>
       <button
@@ -179,13 +176,13 @@
         [disabled]="doneTargets().length === 0"
         (click)="store.chooseDoneFolder(doneFolder.value)"
       >
-        Immer hierhin
+        {{ t.alwaysHere }}
       </button>
-      <button type="button" (click)="store.cancelDone()">Abbrechen</button>
+      <button type="button" (click)="store.cancelDone()">{{ common.cancel }}</button>
     </div>
   } @else if (selecting()) {
-    <div class="card" role="group" aria-label="Aktionen zur Auswahl">
-      <p role="status">{{ selectionText(store.selection.entries().length) }}</p>
+    <div class="card" role="group" [attr.aria-label]="t.selectionActions">
+      <p role="status">{{ t.selected(store.selection.entries().length) }}</p>
       <app-lane-mail-actions
         class="row"
         [entries]="store.selection.entries()"
@@ -195,8 +192,8 @@
         (acted)="store.apply(store.selection.entries(), $event)"
         (regrouped)="store.regroup(store.selection.entries(), $event)"
       />
-      <button type="button" class="quiet symbol" title="Auswahl aufheben (Esc)" (click)="store.selection.clear()">
-        <dl-icon name="close" [size]="18" label="Auswahl aufheben" />
+      <button type="button" class="quiet symbol" [title]="hints.clear.title" (click)="store.selection.clear()">
+        <dl-icon name="close" [size]="18" [label]="mailTexts.list.clearSelection" />
       </button>
     </div>
   }

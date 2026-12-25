@@ -1,5 +1,5 @@
 @if (allDay().length > 0) {
-  <div class="all-day" role="group" aria-label="Ganztägig">
+  <div class="all-day" role="group" [attr.aria-label]="allDayLabel">
     @for (item of allDay(); track item.id) {
       <button
         type="button"
@@ -37,7 +37,7 @@
     @for (item of hours(); track item.hour) {
       <span [style.--sky]="item.color">
         @if (!compact()) {
-          <b>{{ item.hour }}</b>
+          <b>{{ item.label }}</b>
         }
       </span>
     }
@@ -47,7 +47,8 @@
     @for (block of blocks(); track block.id) {
       <button
         type="button"
-        class="block {{ block.state }}"
+        class="block"
+        [class]="block.state"
         [class.beside]="block.beside"
         [class.under-now]="block.underNow"
         [class.stacked]="block.rows > 1"
@@ -93,7 +94,7 @@
   @if (nowAt(); as at) {
     <div class="now" [style.left.%]="at">
       @if (!compact()) {
-        <b>{{ clockLabel(now()!) }}</b>
+        <b>{{ nowLabel(now()!) }}</b>
       }
     </div>
   }

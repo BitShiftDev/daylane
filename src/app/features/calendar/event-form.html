@@ -7,40 +7,39 @@
   <header>
     <h2 id="event-form-title">{{ heading() }}</h2>
     <button type="button" class="quiet" (click)="close()">
-      <dl-icon name="close" [size]="18" label="Abbrechen" />
+      <dl-icon name="close" [size]="18" [label]="common.cancel" />
     </button>
   </header>
 
   @if (isSeries()) {
     <p class="muted note">
-      Die Änderung gilt für alle Termine der Serie. Bei der Zeit lassen sich nur
-      Uhrzeit und Dauer ändern, nicht der Tag.
+      {{ t.seriesNote }}
     </p>
   }
 
   <div class="fields">
-    <label for="event-subject">Titel</label>
+    <label for="event-subject">{{ t.title }}</label>
     <input
       id="event-subject"
       #subjectField
       type="text"
-      placeholder="(Ohne Titel)"
+      [placeholder]="common.untitled"
       [formField]="f.subject"
     />
 
     @if (isCreate() && calendars().length > 1) {
-      <label for="event-calendar">Kalender</label>
+      <label for="event-calendar">{{ t.calendar }}</label>
       <select id="event-calendar" [formField]="f.calendarId">
         @for (group of calendarGroups(); track group.account) {
           @if (group.account) {
             <optgroup [label]="group.account">
               @for (calendar of group.calendars; track calendar.id) {
-                <option [value]="calendar.id">{{ calendar.name || "(Ohne Namen)" }}</option>
+                <option [value]="calendar.id">{{ calendar.name || common.unnamed }}</option>
               }
             </optgroup>
           } @else {
             @for (calendar of group.calendars; track calendar.id) {
-              <option [value]="calendar.id">{{ calendar.name || "(Ohne Namen)" }}</option>
+              <option [value]="calendar.id">{{ calendar.name || common.unnamed }}</option>
             }
           }
         }
@@ -50,18 +49,18 @@
     <span></span>
     <label class="check">
       <input type="checkbox" [formField]="f.allDay" />
-      Ganztägig
+      {{ t.allDay }}
     </label>
 
-    <label for="event-start-date">Beginn</label>
+    <label for="event-start-date">{{ t.start }}</label>
     <div class="when">
       <input id="event-start-date" type="date" [formField]="f.startDate" />
       @if (!model().allDay) {
-        <input type="time" aria-label="Uhrzeit Beginn" [formField]="f.startTime" />
+        <input type="time" [attr.aria-label]="t.startTime" [formField]="f.startTime" />
       }
     </div>
 
-    <label for="event-end-date">Ende</label>
+    <label for="event-end-date">{{ t.end }}</label>
     <div class="when">
       <input
         id="event-end-date"
@@ -72,7 +71,7 @@
       @if (!model().allDay) {
         <input
           type="time"
-          aria-label="Uhrzeit Ende"
+          [attr.aria-label]="t.endTime"
           [formField]="f.endTime"
           [attr.aria-invalid]="f.endTime().invalid()"
           aria-describedby="event-time-error"
@@ -86,7 +85,7 @@
     </p>
 
     @if (isCreate()) {
-      <label for="event-repeat">Wiederholung</label>
+      <label for="event-repeat">{{ series.repeat }}</label>
       <div class="when">
         <select id="event-repeat" [formField]="f.repeat">
           @for (option of repeatOptions(); track option.value) {
@@ -96,9 +95,9 @@
       </div>
 
       @if (repeats()) {
-        <label for="event-repeat-interval">Abstand</label>
+        <label for="event-repeat-interval">{{ series.interval }}</label>
         <div class="when">
-          <span aria-hidden="true">alle</span>
+          <span aria-hidden="true">{{ series.every }}</span>
           <input
             id="event-repeat-interval"
             class="number"
@@ -116,10 +115,10 @@
         </p>
 
         @if (model().repeat === "weekly") {
-          <span id="event-days-label" class="field-label">Wochentage</span>
+          <span id="event-days-label" class="field-label">{{ series.weekdays }}</span>
           <div class="days" role="group" aria-labelledby="event-days-label">
             @for (day of weekdayOptions; track day.value) {
-              <label [title]="day.value === firstWeekday() ? 'Tag des ersten Termins' : day.label">
+              <label [title]="day.value === firstWeekday() ? series.firstDay : day.label">
                 <input
                   type="checkbox"
                   [attr.aria-label]="day.label"
@@ -133,7 +132,7 @@
           </div>
         }
 
-        <label for="event-repeat-end">Serie endet</label>
+        <label for="event-repeat-end">{{ series.end }}</label>
         <div class="when">
           <select id="event-repeat-end" [formField]="f.repeatEnd">
             @for (option of repeatEndOptions; track option.value) {
@@ -143,7 +142,7 @@
           @if (model().repeatEnd === "until") {
             <input
               type="date"
-              aria-label="Letzter Tag der Serie"
+              [attr.aria-label]="series.lastDay"
               [formField]="f.repeatUntil"
               [attr.aria-invalid]="untilWrong()"
               aria-describedby="event-end-error"
@@ -153,7 +152,7 @@
             <input
               class="number"
               type="number"
-              aria-label="Anzahl der Termine"
+              [attr.aria-label]="series.count"
               [formField]="f.repeatCount"
               [attr.aria-invalid]="f.repeatCount().invalid()"
               aria-describedby="event-end-error"
@@ -179,36 +178,36 @@
       }
     }
 
-    <label for="event-location">Ort</label>
+    <label for="event-location">{{ t.location }}</label>
     <input id="event-location" type="text" [formField]="f.location" />
 
     @if (teams(); as teams) {
       <span></span>
       <label class="check">
         <input type="checkbox" [formField]="f.online" aria-describedby="event-online-note" />
-        Teams-Besprechung
+        {{ t.teams }}
       </label>
       @if (teams === "on") {
         <p id="event-online-note" class="muted field-note">
-          Die Besprechung bleibt online. Abschalten geht nur in Outlook.
+          {{ t.teamsStays }}
         </p>
       } @else if (teams === "series") {
         <p id="event-online-note" class="muted field-note">
-          Das geht nur für die ganze Serie.
+          {{ t.teamsSeriesOnly }}
         </p>
       } @else if (model().online) {
         <p id="event-online-note" class="muted field-note">
-          Der Link zum Beitreten kommt nach dem Speichern von Microsoft.
+          {{ t.teamsLinkLater }}
         </p>
       }
     }
 
-    <label for="event-required">Teilnehmende</label>
+    <label for="event-required">{{ t.attendees }}</label>
     <app-recipient-field
       inputId="event-required"
       [accountId]="accountId()"
       describedBy="event-required-error"
-      placeholder="Name oder Adresse, durch Komma getrennt"
+      [placeholder]="t.attendeesHint"
       [formField]="f.required"
     />
     <p
@@ -221,7 +220,7 @@
       }
     </p>
 
-    <label for="event-optional">Optional</label>
+    <label for="event-optional">{{ t.optional }}</label>
     <app-recipient-field
       inputId="event-optional"
       [accountId]="accountId()"
@@ -250,14 +249,14 @@
       (picked)="moveTo($event.start)"
     />
 
-    <label for="event-show-as">Anzeigen als</label>
+    <label for="event-show-as">{{ t.showAs }}</label>
     <select id="event-show-as" [formField]="f.showAs">
       @for (option of showAsOptions; track option.value) {
         <option [value]="option.value">{{ option.label }}</option>
       }
     </select>
 
-    <label for="event-reminder">Erinnerung</label>
+    <label for="event-reminder">{{ t.reminder }}</label>
     <select id="event-reminder" [formField]="f.reminder">
       @for (option of reminderOptions(); track option.value) {
         <option [value]="option.value">{{ option.label }}</option>
@@ -267,11 +266,11 @@
     <span></span>
     <label class="check">
       <input type="checkbox" [formField]="f.isPrivate" />
-      Privat
+      {{ t.private }}
     </label>
   </div>
 
-  <app-mail-editor [formField]="f.body" label="Beschreibung" />
+  <app-mail-editor [formField]="f.body" [label]="t.description" />
 
   @if (inviteNote(); as note) {
     <p class="muted note">{{ note }}</p>
@@ -281,8 +280,8 @@
   }
 
   <footer>
-    <button type="submit" class="primary" [disabled]="f().submitting()">Speichern</button>
-    <span class="muted hint">Strg+Enter</span>
-    <button type="button" class="quiet" (click)="close()">Abbrechen</button>
+    <button type="submit" class="primary" [disabled]="f().submitting()">{{ common.save }}</button>
+    <span class="muted hint">{{ saveKeys }}</span>
+    <button type="button" class="quiet" (click)="close()">{{ common.cancel }}</button>
   </footer>
 </form>

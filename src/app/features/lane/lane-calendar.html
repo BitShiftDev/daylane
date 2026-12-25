@@ -8,7 +8,7 @@
       [attr.aria-keyshortcuts]="hints.previous.keys"
       (click)="step(-1)"
     >
-      <dl-icon name="chevron-left" [size]="20" label="Zurück" />
+      <dl-icon name="chevron-left" [size]="20" [label]="calendar.previous" />
     </button>
     <button
       type="button"
@@ -17,7 +17,7 @@
       [attr.aria-keyshortcuts]="hints.next.keys"
       (click)="step(1)"
     >
-      <dl-icon name="chevron-right" [size]="20" label="Weiter" />
+      <dl-icon name="chevron-right" [size]="20" [label]="calendar.next" />
     </button>
     @if (!showsToday()) {
       <button
@@ -27,11 +27,11 @@
         [attr.aria-keyshortcuts]="hints.today.keys"
         (click)="backToToday()"
       >
-        Heute
+        {{ calendar.today }}
       </button>
     }
   </div>
-  <div class="zoom" role="group" aria-label="Zeitraum">
+  <div class="zoom" role="group" [attr.aria-label]="t.range">
     @for (zoom of zooms; track zoom.view) {
       <button
         type="button"
@@ -55,7 +55,7 @@
     <dl-icon
       name="refresh"
       [size]="20"
-      [label]="store.sync.syncing() ? 'Wird abgeglichen …' : 'Abgleichen'"
+      [label]="store.sync.syncing() ? common.syncing : common.sync"
     />
   </button>
   @if (canCreate()) {
@@ -66,7 +66,7 @@
       [attr.aria-keyshortcuts]="hints.new.keys"
       (click)="newEvent()"
     >
-      Neuer Termin
+      {{ calendar.newEvent }}
     </button>
   }
 </header>
@@ -104,11 +104,11 @@
           <button
             type="button"
             class="quiet date"
-            title="Diesen Tag öffnen"
+            [title]="t.openDay"
             [attr.aria-label]="day.openLabel"
             (click)="openDay(day.layout.date)"
           >
-            <b>{{ day.weekday }}</b> {{ day.layout.date.getDate() }}.
+            <b>{{ day.weekday }}</b> {{ t.dayOfMonth(day.layout.date.getDate()) }}
           </button>
         }
         <app-lane-track
@@ -132,7 +132,7 @@
 
 <app-calendar-panel class="panel" (removing)="forgetOpener()" />
 
-<aside class="more" aria-label="Datum und Kalender">
+<aside class="more" [attr.aria-label]="t.aside">
   <app-mini-month
     [anchor]="range().anchor"
     [rangeStart]="month() ? null : range().start"
@@ -145,11 +145,11 @@
     <app-calendar-list />
     <p class="hint">
       @if (month()) {
-        Ein Klick auf einen Tag öffnet seine Zeitspur.
+        {{ t.monthHint }}
       } @else if (canCreate()) {
-        Zieh auf der Spur mit der Maus einen freien Zeitraum auf, um dort einen Termin anzulegen.
+        {{ t.createHint }}
       }
-      Zeiten in {{ timeZone }}.
+      {{ t.timeZone(timeZone) }}
     </p>
   </div>
 </aside>

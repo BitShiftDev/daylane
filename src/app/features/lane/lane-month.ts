@@ -1,14 +1,14 @@
 import { Component, computed, input, output } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
+import { dateFormat } from "../../texts/format";
+import { texts } from "../../texts/texts";
 import { SKY } from "./lane-colors";
 import { HourWindow, LaneDay, LaneSlip, clockLabel, percentAt } from "./lane-layout";
 import { describe } from "./lane-track";
 
 /** So viele Zeilen hat ein Tag; ist mehr los, sagt die letzte, wie viel fehlt. */
 const LINES = 3;
-
-const WEEKDAY = new Intl.DateTimeFormat("de-DE", { weekday: "long" });
 
 /** Ein Tag des Monats, wie `LaneCalendar` ihn aufbereitet. */
 export interface MonthDay {
@@ -47,8 +47,8 @@ export interface MonthDay {
           <button
             type="button"
             class="date"
-            title="Diesen Tag öffnen"
-            [attr.aria-label]="cell.label + ', ' + cell.summary + ', öffnen'"
+            [title]="t.openDay"
+            [attr.aria-label]="t.openMonthDay(cell.label, cell.summary)"
             (click)="dayPicked.emit(cell.date)"
           >
             <b>{{ cell.date.getDate() }}</b>
@@ -82,7 +82,8 @@ export interface MonthDay {
                 } @else {
                   <button
                     type="button"
-                    class="line {{ line.state }}"
+                    class="line"
+                    [class]="line.state"
                     [style.--fill]="line.fill"
                     [title]="line.label"
                     [attr.aria-label]="line.label"
@@ -101,10 +102,10 @@ export interface MonthDay {
             <button
               type="button"
               class="line rest"
-              [attr.aria-label]="cell.hidden + ' weitere am ' + cell.label"
+              [attr.aria-label]="t.moreOn(cell.hidden, cell.label)"
               (click)="dayPicked.emit(cell.date)"
             >
-              +{{ cell.hidden }} weitere
+              {{ t.more(cell.hidden) }}
             </button>
           }
         </div>
@@ -114,6 +115,8 @@ export interface MonthDay {
   styleUrl: "./lane-month.css",
 })
 export class LaneMonth {
+  protected readonly t = texts.lane.calendar;
+
   readonly days = input.required<readonly MonthDay[]>();
   /** Gezeigter Monat, 0 bis 11; Tage davor und danach treten zurück. */
   readonly month = input.required<number>();
@@ -127,7 +130,7 @@ export class LaneMonth {
   protected readonly weekdays = computed(() =>
     this.days()
       .slice(0, 7)
-      .map((day) => WEEKDAY.format(day.layout.date)),
+      .map((day) => dateFormat({ weekday: "long" }).format(day.layout.date)),
   );
 
   protected readonly sky = computed(() => {
@@ -149,7 +152,7 @@ export class LaneMonth {
         mail: true,
         minute: slip.minute,
         title: slip.subject,
-        label: `Mail von ${slip.from}: ${slip.subject}, eingeplant für ${clockLabel(slip.minute)} Uhr`,
+        label: texts.lane.slips.label(slip.from, slip.subject, clockLabel(slip.minute)),
         fill: "",
         state: "",
       }));
@@ -160,7 +163,7 @@ export class LaneMonth {
         key: layout.key,
         date: layout.date,
         isOutside: layout.date.getMonth() !== this.month(),
-        summary: summarize(events.length, mails.length),
+        summary: this.t.planned(events.length, mails.length),
         blocks: layout.timed.map((item) => {
           const left = percentAt(item.start, window);
           const { id, fill } = describe(item);
@@ -172,16 +175,4 @@ export class LaneMonth {
       };
     });
   });
-}
-
-/** „2 Termine, 1 eingeplante Mail“ oder „nichts geplant“. */
-function summarize(events: number, mails: number): string {
-  return (
-    [
-      events > 0 ? `${events} ${events === 1 ? "Termin" : "Termine"}` : "",
-      mails > 0 ? `${mails} eingeplante ${mails === 1 ? "Mail" : "Mails"}` : "",
-    ]
-      .filter(Boolean)
-      .join(", ") || "nichts geplant"
-  );
 }

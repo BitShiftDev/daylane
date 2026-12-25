@@ -2,9 +2,10 @@ import { Component, computed, input, linkedSignal, output } from "@angular/core"
 
 import { Icon } from "../../shared/icons/icon";
 import { StepFocus } from "../../shared/step-focus";
+import { texts } from "../../texts/texts";
+import { trashName } from "../mail/folder-names";
 import { Recipient } from "../mail/mail-api";
 import {
-  UNNAMED_CONTACT,
   addressLines,
   avatarHue,
   birthdayLabel,
@@ -36,9 +37,15 @@ interface LabeledValue {
   host: { "[class.embedded]": "embedded()" },
 })
 export class ContactDetailPanel {
+  protected readonly t = texts.contacts;
+  protected readonly fields = texts.contacts.fields;
+  protected readonly common = texts.common;
+
   readonly contact = input.required<ContactDetail>();
   /** Name des Ordners, in dem der Kontakt liegt. */
   readonly folderName = input<string | null>(null);
+  /** Wohin ein gelöschter Kontakt kommt, wie `trashName` es nennt. */
+  readonly trash = input(trashName([]));
   /** Ohne Kopf mit Name und Schließen, wenn beides schon darüber steht. */
   readonly embedded = input(false);
   readonly closed = output<void>();
@@ -57,7 +64,7 @@ export class ContactDetailPanel {
     computation: () => false,
   });
 
-  protected readonly name = computed(() => this.contact().name ?? UNNAMED_CONTACT);
+  protected readonly name = computed(() => this.contact().name ?? this.common.unnamed);
   protected readonly initials = computed(() => initials(this.contact().name));
   protected readonly hue = computed(() => avatarHue(this.contact().id));
   protected readonly role = computed(() => roleLine(this.contact()));
@@ -81,13 +88,13 @@ export class ContactDetailPanel {
   protected readonly work = computed<LabeledValue[]>(() => {
     const c = this.contact();
     return labeled([
-      ["Firma", c.companyName],
-      ["Abteilung", c.department],
-      ["Position", c.jobTitle],
-      ["Beruf", c.profession],
-      ["Büro", c.officeLocation],
-      ["Vorgesetzte/r", c.manager],
-      ["Assistenz", c.assistantName],
+      [this.fields.company, c.companyName],
+      [this.fields.department, c.department],
+      [this.fields.jobTitle, c.jobTitle],
+      [this.fields.profession, c.profession],
+      [this.fields.office, c.officeLocation],
+      [this.fields.manager, c.manager],
+      [this.fields.assistant, c.assistantName],
     ]);
   });
 
@@ -99,17 +106,17 @@ export class ContactDetailPanel {
   protected readonly addresses = computed(() => {
     const c = this.contact();
     return [
-      { label: "Geschäftlich", lines: addressLines(c.businessAddress) },
-      { label: "Privat", lines: addressLines(c.homeAddress) },
-      { label: "Weitere", lines: addressLines(c.otherAddress) },
+      { label: this.t.kinds.business, lines: addressLines(c.businessAddress) },
+      { label: this.t.kinds.home, lines: addressLines(c.homeAddress) },
+      { label: this.t.kinds.other, lines: addressLines(c.otherAddress) },
     ].filter((a) => a.lines.length > 0);
   });
 
   protected readonly personal = computed<LabeledValue[]>(() => {
     const c = this.contact();
     return labeled([
-      ["Spitzname", c.nickName],
-      ["Partner/in", c.spouseName],
+      [this.fields.nickname, c.nickName],
+      [this.fields.partner, c.spouseName],
     ]);
   });
 

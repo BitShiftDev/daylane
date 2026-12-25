@@ -15,7 +15,9 @@ import { FormField, FormRoot, form, submit, validate } from "@angular/forms/sign
 
 import { CommandError, describeError, toCommandError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
-import { folderName } from "./contact-format";
+import { chordLabel } from "../../shared/shortcuts/key-chord";
+import { texts } from "../../texts/texts";
+import { ownedFolderName } from "./contact-format";
 import {
   ContactEditor,
   ContactFormModel,
@@ -41,6 +43,12 @@ import { ContactsStore } from "./contacts-store";
   styleUrl: "./contact-form.css",
 })
 export class ContactForm {
+  protected readonly t = texts.contacts.form;
+  protected readonly fields = texts.contacts.fields;
+  protected readonly kinds = texts.contacts.kinds;
+  protected readonly common = texts.common;
+  protected readonly saveKeys = chordLabel("Ctrl+Enter").join("+");
+
   private readonly store = inject(ContactsStore);
   private readonly session = inject(SessionStore);
 
@@ -57,7 +65,7 @@ export class ContactForm {
   });
 
   protected readonly isCreate = computed(() => this.editor().mode === "create");
-  protected readonly heading = computed(() => (this.isCreate() ? "Neuer Kontakt" : "Kontakt bearbeiten"));
+  protected readonly heading = computed(() => (this.isCreate() ? texts.contacts.newContact : this.t.editTitle));
   protected readonly folders = computed(() =>
     (this.store.folders.hasValue() ? this.store.folders.value() : []).map((folder) => {
       const account = this.session.shownName(folder.accountId);
@@ -65,7 +73,7 @@ export class ContactForm {
         id: folder.id,
         // Unter „Alle Konten“ gibt es mehrere Standardordner; dort zählt, welcher.
         value: folder.isDefault && !account ? "" : folder.id,
-        label: account ? `${folderName(folder)} in ${account}` : folderName(folder),
+        label: ownedFolderName(folder, account),
       };
     }),
   );
@@ -81,10 +89,7 @@ export class ContactForm {
   );
   protected readonly showHome2 = computed(() => !!(this.model().homePhone1 || this.model().homePhone2));
 
-  protected readonly addressKinds = [
-    { key: "business", label: "geschäftlich" },
-    { key: "home", label: "privat" },
-  ] as const;
+  protected readonly addressKinds = ["business", "home"] as const;
 
   protected readonly saveError = signal<CommandError | null>(null);
 
@@ -100,7 +105,7 @@ export class ContactForm {
       validate(p.displayName, ({ value }) =>
         value().trim() || this.automaticName()
           ? undefined
-          : { kind: "name", message: "Bitte einen Namen, eine Firma oder eine Mailadresse angeben." },
+          : { kind: "name", message: this.t.nameMissing },
       );
     },
     { submission: { action: async () => this.save() } },

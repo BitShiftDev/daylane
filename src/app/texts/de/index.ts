@@ -4,10 +4,13 @@ import type { LanguagePack } from "../texts";
 import type { TextsLike } from "../texts-like";
 import { accounts } from "./accounts";
 import { autoReply } from "./auto-reply";
+import { calendar } from "./calendar";
 import { changes } from "./changes";
 import { common } from "./common";
 import { compose } from "./compose";
+import { contacts } from "./contacts";
 import { finder } from "./finder";
+import { lane } from "./lane";
 import { mail } from "./mail";
 import { settings } from "./settings";
 import { shortcuts } from "./shortcuts";
@@ -18,10 +21,13 @@ import { workspace } from "./workspace";
 const texts = {
   accounts,
   autoReply,
+  calendar,
   changes,
   common,
   compose,
+  contacts,
   finder,
+  lane,
   mail,
   settings,
   shortcuts,

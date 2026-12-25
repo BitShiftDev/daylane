@@ -1,9 +1,9 @@
 @if (scale(); as scale) {
   <section aria-labelledby="attendee-times-title">
-    <h3 id="attendee-times-title">Zeiten der Teilnehmenden</h3>
+    <h3 id="attendee-times-title">{{ t.title }}</h3>
     <p class="summary" role="status">
       @if (answers.isLoading()) {
-        Zeiten werden geladen …
+        {{ t.loading }}
       } @else {
         {{ summary() }}
       }
@@ -12,7 +12,7 @@
     @if (error(); as error) {
       <p class="problem">
         {{ error }}
-        <button type="button" (click)="retry()">Erneut versuchen</button>
+        <button type="button" (click)="retry()">{{ retryLabel }}</button>
       </p>
     } @else {
       <div class="scale" aria-hidden="true">
@@ -38,18 +38,18 @@
       </ul>
 
       @if (repeats()) {
-        <p class="muted">Geprüft ist nur dieser Termin, nicht die ganze Serie.</p>
+        <p class="muted">{{ t.onlyThisOne }}</p>
       }
       @if (alternatives(); as alternatives) {
         @if (alternatives.length > 0) {
           <div class="alternatives" role="group" aria-labelledby="attendee-times-other">
-            <span id="attendee-times-other" class="muted">Passt besser:</span>
+            <span id="attendee-times-other" class="muted">{{ t.better }}</span>
             @for (option of alternatives; track option.label) {
               <button type="button" (click)="picked.emit(option.span)">{{ option.label }}</button>
             }
           </div>
         } @else {
-          <p class="muted">In den nächsten Tagen gibt es keine Zeit, die allen passt.</p>
+          <p class="muted">{{ t.noneFits }}</p>
         }
       }
     }

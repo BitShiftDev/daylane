@@ -231,7 +231,7 @@ export class CalendarStore {
   /** Dasselbe als Satz für die Meldungsleiste. */
   readonly hint = computed(() =>
     this.outsideSyncWindow()
-      ? "Termine werden für drei Monate zurück und zwölf Monate voraus abgeglichen. Außerhalb davon fehlen sie hier."
+      ? texts.calendar.outsideSync
       : null,
   );
 

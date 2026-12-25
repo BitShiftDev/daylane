@@ -1,3 +1,4 @@
+import { texts } from "../../texts/texts";
 import type { ContactDetail, ContactInput, PostalAddress } from "./contacts-api";
 
 /** Offenes Kontaktformular: neuer Kontakt (in einem Ordner) oder Änderung. */
@@ -210,6 +211,6 @@ export function isPlausibleAddress(value: string): boolean {
 export function emailError(value: string): string | undefined {
   const trimmed = value.trim();
   return trimmed && !isPlausibleAddress(trimmed)
-    ? `„${trimmed}“ ist keine gültige Mailadresse.`
+    ? texts.contacts.form.emailInvalid(trimmed)
     : undefined;
 }

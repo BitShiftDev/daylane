@@ -1,3 +1,4 @@
+import { formatClock } from "../../texts/format";
 import type { EventSummary } from "../calendar/calendar-api";
 import type { VisibleEvent } from "../calendar/calendar-store";
 
@@ -244,8 +245,11 @@ export function snapRange(a: number, b: number): { start: number; end: number } 
   return { start, end: Math.max(end, start + STEP_MINUTES) };
 }
 
-/** Minute als Uhrzeit, etwa `09:15`; 1440 ist `24:00`. */
-export function clockLabel(minute: number): string {
+/** Minute als Uhrzeit zum Lesen, etwa `09:15` oder `9:15 AM`; 1440 ist `24:00`. */
+export const clockLabel = formatClock;
+
+/** Minute als Wert für `<input type="time">`, in jeder Sprache `09:15`. */
+export function clockValue(minute: number): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${pad(Math.floor(minute / 60))}:${pad(minute % 60)}`;
 }

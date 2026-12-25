@@ -8,8 +8,8 @@ import { ColorScheme } from "./color-scheme";
 import { SettingsPage } from "./settings-page";
 import { SettingsStore } from "./settings-store";
 
-/** Regeln folgen in einer späteren Phase; Farbrollen und Erinnerungen stehen in Konstanten. */
-const STILL_GERMAN = "app-rules-section, app-color-settings, #settings-reminder, #settings-all-day-reminder";
+/** Regeln folgen in einer späteren Phase; Farbrollen stehen in Konstanten. */
+const STILL_GERMAN = "app-rules-section, app-color-settings";
 
 describe("Einstellungen auf Englisch", () => {
   inEnglish();

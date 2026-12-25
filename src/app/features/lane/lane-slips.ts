@@ -1,6 +1,7 @@
 import { Component, computed, input, output } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 import type { LaneSlip } from "./lane-layout";
 import { startMailDrag } from "./mail-drag";
 
@@ -57,12 +58,14 @@ export interface SlipView extends LaneSlip {
   styleUrl: "./lane-slips.css",
   host: {
     role: "group",
-    "aria-label": "Eingeplante Mails",
+    "[attr.aria-label]": "t.title",
     "[class.compact]": "compact()",
     "[class.tight]": "tight()",
   },
 })
 export class LaneSlips {
+  protected readonly t = texts.lane.slips;
+
   readonly slips = input.required<readonly SlipView[]>();
   /** Nur ein Symbol je Mail, für die Woche. */
   readonly compact = input(false);
@@ -74,7 +77,7 @@ export class LaneSlips {
   protected readonly views = computed(() =>
     this.slips().map((slip) => ({
       ...slip,
-      label: `Mail von ${slip.from}: ${slip.subject}, eingeplant für ${slip.time} Uhr${slip.due ? ", fällig" : ""}`,
+      label: (slip.due ? this.t.dueLabel : this.t.label)(slip.from, slip.subject, slip.time),
     })),
   );
 

@@ -2,9 +2,10 @@ import { Component, computed, inject, input, output, signal } from "@angular/cor
 
 import { Clock } from "../../shared/clock";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { texts } from "../../texts/texts";
 import { ComposeStore } from "../mail/compose-store";
-import { FreeSlots, slotStart } from "./free-slots";
-import { clockLabel, dayKey, minuteOfDay, shiftDays, startOfDay } from "./lane-layout";
+import { FIRST_HOUR, FreeSlots, LAST_HOUR, slotStart } from "./free-slots";
+import { clockLabel, clockValue, dayKey, minuteOfDay, shiftDays, startOfDay } from "./lane-layout";
 import { dayName, durationLabel, planLabel } from "./plan-format";
 import { PlanStore } from "./plan-store";
 
@@ -16,11 +17,11 @@ import { PlanStore } from "./plan-store";
 @Component({
   selector: "app-plan-panel",
   template: `
-    <h3 id="plan-title">{{ planned() ? "Hat einen Platz" : "Wann kümmerst du dich darum?" }}</h3>
+    <h3 id="plan-title">{{ planned() ? t.planned : t.question }}</h3>
     @if (planned(); as planned) {
-      <p class="planned">Liegt {{ planned }}.</p>
-      <button type="button" class="back" (click)="unplanned.emit()">Zurück zu „Angekommen“</button>
-      <p class="sub">Verlegen auf</p>
+      <p class="planned">{{ t.plannedAt(planned) }}</p>
+      <button type="button" class="back" (click)="unplanned.emit()">{{ t.back }}</button>
+      <p class="sub">{{ t.moveTo }}</p>
     }
     @if (choices(); as choices) {
       <ul aria-labelledby="plan-title">
@@ -34,26 +35,26 @@ import { PlanStore } from "./plan-store";
             >
               <span>
                 <b>{{ c.when }}</b>
-                <small>{{ c.context }}, {{ c.length }} frei</small>
+                <small>{{ t.slot(c.context, c.length) }}</small>
               </span>
               <kbd aria-hidden="true">{{ c.key }}</kbd>
             </button>
           </li>
         } @empty {
-          <li class="none">In den nächsten Tagen ist zwischen 8 und 18 Uhr nichts frei.</li>
+          <li class="none">{{ noSlots }}</li>
         }
       </ul>
     } @else {
       <p class="none" role="status">
-        {{ slots.failed() ? "Der Kalender ließ sich nicht lesen." : "Kalender wird gelesen …" }}
+        {{ slots.failed() ? t.failed : t.loading }}
       </p>
     }
     <details>
-      <summary>Andere Zeit</summary>
+      <summary>{{ t.otherTime }}</summary>
       <form (submit)="choose($event, date.value, time.value)">
-        <input #date type="date" aria-label="Tag" required [value]="other().date" [min]="today()" />
-        <input #time type="time" aria-label="Uhrzeit" required [value]="other().time" />
-        <button type="submit">Einplanen</button>
+        <input #date type="date" [attr.aria-label]="common.dateField" required [value]="other().date" [min]="today()" />
+        <input #time type="time" [attr.aria-label]="common.timeField" required [value]="other().time" />
+        <button type="submit">{{ t.submit }}</button>
         @if (problem(); as problem) {
           <p role="alert">{{ problem }}</p>
         }
@@ -63,6 +64,10 @@ import { PlanStore } from "./plan-store";
   styleUrl: "./plan-panel.css",
 })
 export class PlanPanel {
+  protected readonly t = texts.lane.plan;
+  protected readonly common = texts.common;
+  protected readonly noSlots = texts.lane.plan.noSlots(FIRST_HOUR, LAST_HOUR);
+
   protected readonly slots = inject(FreeSlots);
   private readonly plans = inject(PlanStore);
   private readonly compose = inject(ComposeStore);
@@ -111,7 +116,7 @@ export class PlanPanel {
   protected readonly other = computed(
     () => {
       const at = this.plannedAt() ?? nextWorkday(this.today());
-      return { date: dayKey(at), time: clockLabel(minuteOfDay(at)) };
+      return { date: dayKey(at), time: clockValue(minuteOfDay(at)) };
     },
     { equal: (a, b) => a.date === b.date && a.time === b.time },
   );
@@ -136,9 +141,9 @@ export class PlanPanel {
     event.preventDefault();
     const start = new Date(`${date}T${time}`);
     if (Number.isNaN(start.getTime())) {
-      this.problem.set("Bitte Tag und Uhrzeit angeben.");
+      this.problem.set(texts.compose.later.missing);
     } else if (start < new Date()) {
-      this.problem.set("Dieser Zeitpunkt ist schon vorbei.");
+      this.problem.set(texts.compose.later.past);
     } else {
       this.problem.set(null);
       this.picked.emit(start);

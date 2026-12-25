@@ -11,9 +11,9 @@ import {
 import { EmptyState } from "../../shared/empty-state";
 import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
-import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { StepFocus } from "../../shared/step-focus";
+import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import { ComposeForm } from "../mail/compose-form";
 import { ComposeStore } from "../mail/compose-store";
@@ -28,18 +28,9 @@ import { FolderStore } from "./folder-store";
 import { LaneMailActions } from "./lane-mail-actions";
 import { LaneNotices } from "./lane-notices";
 import { LaneReader, inlineDrafts } from "./lane-reader";
+import { mailHints } from "./mail-hints";
 import { RowKeys } from "./row-keys";
 import { UndoToast } from "./undo-toast";
-
-function hint(label: string, id: ShortcutId) {
-  return { title: withShortcut(label, id), keys: ariaShortcuts(id) };
-}
-
-const HINTS = {
-  new: hint("Neue Mail", "mailNew"),
-  sync: hint("Abrufen", "mailSync"),
-  back: hint("Zurück", "mailClearSelection"),
-};
 
 /**
  * Ein Ordner oder die Treffer der Suche: links der Ordnerbaum, daneben die
@@ -65,6 +56,10 @@ const HINTS = {
   styleUrls: ["./lane-page.css", "./lane-folder.css"],
 })
 export class LaneFolder {
+  protected readonly t = texts.lane.arrived;
+  protected readonly mailTexts = texts.mail;
+  protected readonly common = texts.common;
+
   protected readonly store = inject(FolderStore);
   protected readonly mail = inject(MailStore);
   protected readonly session = inject(SessionStore);
@@ -77,10 +72,12 @@ export class LaneFolder {
   private readonly reader = viewChild(LaneReader);
   private readonly actionBar = viewChild(LaneMailActions);
 
-  protected readonly hints = HINTS;
+  protected readonly hints = mailHints();
 
   protected readonly heading = computed(() =>
-    this.mail.searching() ? `Suche: „${this.mail.query()}“` : (this.mail.selectedFolder()?.name ?? "Mail"),
+    this.mail.searching()
+      ? this.mailTexts.list.searchTitle(this.mail.query())
+      : (this.mail.selectedFolder()?.name ?? this.mailTexts.title),
   );
   protected readonly status = computed(() => {
     const search = this.mail.searchStatus();
@@ -88,7 +85,7 @@ export class LaneFolder {
       return null;
     }
     if (!search.done) {
-      return "Lokale Treffer; suche auch beim Anbieter …";
+      return this.mailTexts.results.searching;
     }
     return describeSearch(search, this.store.entries()?.length ?? 0);
   });
@@ -172,10 +169,6 @@ export class LaneFolder {
   protected showAccount(accountId: string): void {
     this.session.show(accountId);
     this.store.show();
-  }
-
-  protected selectionText(count: number): string {
-    return count === 1 ? "1 Mail ausgewählt" : `${count} Mails ausgewählt`;
   }
 
   /** Esc: erst die Rückfrage, dann die Mail, die Auswahl und zuletzt die Suche schließen. */

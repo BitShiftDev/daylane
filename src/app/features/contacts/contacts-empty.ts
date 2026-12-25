@@ -1,11 +1,11 @@
 import { EmptyView } from "../../shared/empty-state";
+import { texts } from "../../texts/texts";
 
 /** Details ohne gewählten Kontakt. */
-export const NO_CONTACT_SELECTED: EmptyView = {
-  icon: "contacts",
-  title: "Kein Kontakt ausgewählt",
-  hint: "Wähle links einen Kontakt aus oder lege mit N einen neuen an.",
-};
+export function noContactSelected(): EmptyView {
+  const t = texts.contacts.empty;
+  return { icon: "contacts", title: t.selection, hint: t.selectionHint };
+}
 
 /** Lage der Kontaktliste, wenn sie leer ist. */
 export interface EmptyContactsState {
@@ -18,21 +18,14 @@ export interface EmptyContactsState {
 
 /** Was die Kontaktliste zeigt, wenn sie leer ist. */
 export function emptyContactsView(state: EmptyContactsState): EmptyView {
+  const t = texts.contacts.empty;
   if (state.searching) {
-    return {
-      icon: "search",
-      title: "Keine Treffer",
-      hint: "Gesucht wird nach Wortanfängen in Name, Mailadresse, Firma und Telefonnummer.",
-    };
+    return { icon: "search", title: t.search, hint: t.searchHint };
   }
   if (state.firstSync) {
-    return { icon: "refresh", title: "Kontakte werden abgeglichen …" };
+    return { icon: "refresh", title: t.firstSync };
   }
   return state.inFolder
-    ? { icon: "folder", title: "Keine Kontakte in diesem Ordner" }
-    : {
-        icon: "contacts",
-        title: "Noch keine Kontakte",
-        hint: "Kontakte aus Outlook erscheinen hier nach dem Abgleich. Mit N legst du einen an.",
-      };
+    ? { icon: "folder", title: t.folder }
+    : { icon: "contacts", title: t.none, hint: t.noneHint };
 }

@@ -3,16 +3,27 @@ import type { TextsLike } from "../texts-like";
 
 /** Was mehrere Bereiche gleich sagen. */
 export const common = {
+  back: "Zurück",
   cancel: "Abbrechen",
   close: "Schließen",
+  closeDetails: "Details schließen",
+  confirmDelete: "Löschen bestätigen",
+  delete: "Löschen",
   discard: "Verwerfen",
   dismiss: "Meldung schließen",
+  edit: "Bearbeiten",
   loading: "Wird geladen …",
   retry: "Erneut versuchen",
   save: "Speichern",
   saving: "Wird gespeichert …",
   signInAgain: "Erneut anmelden",
+  showMore: "Weitere anzeigen",
   undo: "Rückgängig",
+
+  sync: "Abgleichen",
+  syncing: "Wird abgeglichen …",
+  /** Eigene Änderung an einem Termin oder Kontakt, die der Anbieter noch nicht hat. */
+  syncingChange: "Wird mit Microsoft abgeglichen …",
 
   allAccounts: "Alle Konten",
   account: (address: string) => `Konto ${address}`,

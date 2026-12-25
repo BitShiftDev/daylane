@@ -1,5 +1,7 @@
 import { Component, computed, input, output, signal } from "@angular/core";
 
+import { formatClockOnAxis, formatHour } from "../../texts/format";
+import { texts } from "../../texts/texts";
 import { describeWhen, eventStateClasses, eventTitle } from "../calendar/calendar-format";
 import type { VisibleEvent } from "../calendar/calendar-store";
 import { SKY, blockColors } from "./lane-colors";
@@ -71,10 +73,12 @@ export class LaneTrack {
   readonly rangePicked = output<{ start: Date; end: Date }>();
 
   protected readonly clockLabel = clockLabel;
+  protected readonly nowLabel = formatClockOnAxis;
+  protected readonly allDayLabel = texts.calendar.allDay;
 
   protected readonly hours = computed(() => {
     const { from, to } = this.window();
-    return SKY.slice(from, to).map((color, i) => ({ hour: from + i, color }));
+    return SKY.slice(from, to).map((color, i) => ({ hour: from + i, label: formatHour(from + i), color }));
   });
 
   protected readonly allDay = computed(() => this.day().allDay.map((item) => describe(item)));
@@ -246,7 +250,7 @@ export function describe({ event, color, account }: VisibleEvent, clock: string 
     title,
     label: [
       eventTitle(event),
-      ...(when.time === "Mehrtägig" ? [clock, when.date] : [when.time]),
+      ...(when.time === texts.calendar.severalDays ? [clock, when.date] : [when.time]),
       event.location,
       account,
     ]

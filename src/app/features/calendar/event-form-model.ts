@@ -1,3 +1,4 @@
+import { dateFormat, formatList } from "../../texts/format";
 import { texts } from "../../texts/texts";
 import type { MessageBody, Recipient } from "../mail/mail-api";
 import { formatRecipients, parseRecipients } from "../mail/recipients";
@@ -49,27 +50,31 @@ export interface EventFormModel {
   body: string;
 }
 
-export const SHOW_AS_OPTIONS: { value: EventFormModel["showAs"]; label: string }[] = [
-  { value: "busy", label: "Beschäftigt" },
-  { value: "tentative", label: "Mit Vorbehalt" },
-  { value: "free", label: "Frei" },
-  { value: "oof", label: "Abwesend" },
-  { value: "workingElsewhere", label: "An anderem Ort tätig" },
-];
+interface Option<T> {
+  value: T;
+  label: string;
+}
 
-const REMINDER = texts.common.reminder;
+const SHOW_AS: readonly EventFormModel["showAs"][] = ["busy", "tentative", "free", "oof", "workingElsewhere"];
 
-export const REMINDER_OPTIONS: { value: string; label: string }[] = [
-  { value: "none", label: REMINDER.none },
-  { value: "0", label: REMINDER.atStart },
-  { value: "5", label: REMINDER.minutes(5) },
-  { value: "15", label: REMINDER.minutes(15) },
-  { value: "30", label: REMINDER.minutes(30) },
-  { value: "60", label: REMINDER.hours(1) },
-  { value: "120", label: REMINDER.hours(2) },
-  { value: "1440", label: REMINDER.days(1) },
-  { value: "10080", label: REMINDER.weeks(1) },
-];
+export function showAsOptions(): Option<EventFormModel["showAs"]>[] {
+  return SHOW_AS.map((value) => ({ value, label: texts.calendar.showAs[value] }));
+}
+
+export function reminderOptions(): Option<string>[] {
+  const t = texts.common.reminder;
+  return [
+    { value: "none", label: t.none },
+    { value: "0", label: t.atStart },
+    { value: "5", label: t.minutes(5) },
+    { value: "15", label: t.minutes(15) },
+    { value: "30", label: t.minutes(30) },
+    { value: "60", label: t.hours(1) },
+    { value: "120", label: t.hours(2) },
+    { value: "1440", label: t.days(1) },
+    { value: "10080", label: t.weeks(1) },
+  ];
+}
 
 /** Erinnerungen neuer Termine in Minuten vorher; `null` ohne Erinnerung. */
 export interface ReminderDefaults {
@@ -85,38 +90,44 @@ export function reminderValue(minutes: number | null | undefined): string {
   return minutes === null || minutes === undefined ? "none" : String(minutes);
 }
 
-/** Wochentage zur Auswahl, Montag zuerst. */
-export const WEEKDAY_OPTIONS: { value: Weekday; short: string; label: string }[] = [
-  { value: "monday", short: "Mo", label: "Montag" },
-  { value: "tuesday", short: "Di", label: "Dienstag" },
-  { value: "wednesday", short: "Mi", label: "Mittwoch" },
-  { value: "thursday", short: "Do", label: "Donnerstag" },
-  { value: "friday", short: "Fr", label: "Freitag" },
-  { value: "saturday", short: "Sa", label: "Samstag" },
-  { value: "sunday", short: "So", label: "Sonntag" },
-];
+/** Wochentage zur Auswahl, Montag zuerst; `short` sind zwei Buchstaben. */
+export function weekdayOptions(): (Option<Weekday> & { short: string })[] {
+  const [short, long] = (["short", "long"] as const).map((weekday) => dateFormat({ weekday }));
+  return WEEKDAYS.map((value, i) => {
+    // Der 1. Januar 2024 war ein Montag.
+    const day = new Date(2024, 0, 1 + i);
+    return { value, label: long.format(day), short: short.format(day).slice(0, 2) };
+  });
+}
 
-export const REPEAT_END_OPTIONS: { value: RepeatEnd; label: string }[] = [
-  { value: "never", label: "Nie" },
-  { value: "until", label: "An einem Tag" },
-  { value: "count", label: "Nach einer Anzahl" },
-];
+const REPEAT_ENDS: readonly RepeatEnd[] = ["never", "until", "count"];
 
-const MONTHS = [
-  "Januar", "Februar", "März", "April", "Mai", "Juni",
-  "Juli", "August", "September", "Oktober", "November", "Dezember",
-];
+export function repeatEndOptions(): Option<RepeatEnd>[] {
+  return REPEAT_ENDS.map((value) => ({ value, label: texts.calendar.series.ends[value] }));
+}
+
+/** Datum `YYYY-MM-DD` in Worten; `null`, wenn es unvollständig ist. */
+function inWords(date: string, options: Intl.DateTimeFormatOptions): string | null {
+  const day = new Date(`${date}T00:00:00Z`);
+  return Number.isNaN(day.getTime()) ? null : dateFormat({ ...options, timeZone: "UTC" }).format(day);
+}
+
+/** Tag im Monat und im Jahr, an dem sich ein Termin ab `startDate` wiederholt. */
+function repeatDay(startDate: string): { dayOfMonth: number | null; date: string | null } {
+  const date = inWords(startDate, { day: "numeric", month: "long" });
+  return { dayOfMonth: date === null ? null : Number(startDate.slice(-2)), date };
+}
 
 /** Wahlmöglichkeiten der Wiederholung, beschrieben nach dem ersten Tag. */
-export function repeatOptions(startDate: string): { value: EventFormModel["repeat"]; label: string }[] {
-  const [y, m, d] = startDate.split("-").map(Number);
-  const valid = Boolean(y && m && d);
+export function repeatOptions(startDate: string): Option<EventFormModel["repeat"]>[] {
+  const t = texts.calendar.series;
+  const { dayOfMonth, date } = repeatDay(startDate);
   return [
-    { value: "none", label: "Keine" },
-    { value: "daily", label: "Täglich" },
-    { value: "weekly", label: "Wöchentlich" },
-    { value: "monthly", label: valid ? `Monatlich am ${d}.` : "Monatlich" },
-    { value: "yearly", label: valid ? `Jährlich am ${d}. ${MONTHS[m - 1]}` : "Jährlich" },
+    { value: "none", label: t.none },
+    { value: "daily", label: t.daily },
+    { value: "weekly", label: t.weekly },
+    { value: "monthly", label: t.monthly(dayOfMonth) },
+    { value: "yearly", label: t.yearly(date) },
   ];
 }
 
@@ -132,40 +143,27 @@ export function seriesDays(model: Pick<EventFormModel, "startDate" | "repeatDays
   return WEEKDAYS.filter((day) => day === first || model.repeatDays.includes(day));
 }
 
-/** Einheiten des Abstands: „jeden Tag“, „alle 2 Tage“. */
-export const REPEAT_UNITS: Record<Recurrence["kind"], { every: string; plural: string }> = {
-  daily: { every: "Jeden Tag", plural: "Tage" },
-  weekly: { every: "Jede Woche", plural: "Wochen" },
-  monthly: { every: "Jeden Monat", plural: "Monate" },
-  yearly: { every: "Jedes Jahr", plural: "Jahre" },
-};
-
 /** Die Serie in Worten, etwa „Alle 2 Wochen am Montag und Mittwoch, 10 Termine“. */
 export function describeSeries(model: EventFormModel): string | null {
-  if (model.repeat === "none" || !model.repeatInterval) {
+  const { repeat, repeatInterval, repeatEnd } = model;
+  if (repeat === "none" || !repeatInterval) {
     return null;
   }
-  const unit = REPEAT_UNITS[model.repeat];
-  let text = model.repeatInterval === 1 ? unit.every : `Alle ${model.repeatInterval} ${unit.plural}`;
-  const [, month, day] = model.startDate.split("-").map(Number);
-  if (model.repeat === "weekly") {
-    const names = seriesDays(model).map((d) => WEEKDAY_OPTIONS.find((o) => o.value === d)!.label);
-    if (names.length > 0) {
-      const last = names.pop()!;
-      text += ` am ${names.length > 0 ? `${names.join(", ")} und ` : ""}${last}`;
-    }
-  } else if (day && model.repeat === "monthly") {
-    text += ` am ${day}.`;
-  } else if (day && month && model.repeat === "yearly") {
-    text += ` am ${day}. ${MONTHS[month - 1]}`;
-  }
-  if (model.repeatEnd === "count" && model.repeatCount) {
-    text += `, ${model.repeatCount} ${model.repeatCount === 1 ? "Termin" : "Termine"}`;
-  } else if (model.repeatEnd === "until" && model.repeatUntil) {
-    const [y, m, d] = model.repeatUntil.split("-").map(Number);
-    text += `, bis ${d}. ${MONTHS[m - 1]} ${y}`;
-  }
-  return text;
+  const { dayOfMonth, date } = repeatDay(model.startDate);
+  const days = seriesDays(model);
+  const names = weekdayOptions().filter((o) => days.includes(o.value)).map((o) => o.label);
+  return texts.calendar.series.describe({
+    kind: repeat,
+    interval: repeatInterval,
+    weekdays: repeat === "weekly" && names.length > 0 ? formatList(names) : null,
+    dayOfMonth: repeat === "monthly" ? dayOfMonth : null,
+    date: repeat === "yearly" ? date : null,
+    count: (repeatEnd === "count" && model.repeatCount) || null,
+    until:
+      repeatEnd === "until"
+        ? inWords(model.repeatUntil, { day: "numeric", month: "long", year: "numeric" })
+        : null,
+  });
 }
 
 /** Text einer Beschreibung als HTML für den Editor. */
@@ -295,10 +293,10 @@ export function formTimes(
 export function timeError(model: EventFormModel, timeZone: string): string | undefined {
   const times = formTimes(model, timeZone);
   if (!times) {
-    return "Bitte Datum und Uhrzeit vollständig angeben.";
+    return texts.calendar.form.timeMissing;
   }
   if (model.allDay ? times.end <= times.start : times.end < times.start) {
-    return "Das Ende liegt vor dem Beginn.";
+    return texts.calendar.form.endBeforeStart;
   }
   return undefined;
 }

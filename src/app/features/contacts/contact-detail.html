@@ -1,7 +1,7 @@
 @if (!embedded()) {
   <header>
     <button type="button" class="quiet close" (click)="closed.emit()">
-      <dl-icon name="close" [size]="18" label="Details schließen" />
+      <dl-icon name="close" [size]="18" [label]="common.closeDetails" />
     </button>
   </header>
 
@@ -20,32 +20,32 @@
 }
 
 @if (contact().isPending) {
-  <p class="status pending" role="status">Wird mit Microsoft abgeglichen …</p>
+  <p class="status pending" role="status">{{ common.syncingChange }}</p>
 }
 
 <div class="actions">
   @if (primaryRecipient(); as recipient) {
     <button type="button" class="primary write" (click)="compose.emit(recipient)">
       <dl-icon name="compose" [size]="18" />
-      Mail schreiben
+      {{ t.write }}
     </button>
   }
   <button type="button" (click)="edit.emit()">
     <dl-icon name="draft" [size]="16" />
-    Bearbeiten
+    {{ common.edit }}
   </button>
   <button type="button" (click)="confirming.set(true)" [disabled]="confirming()">
     <dl-icon name="trash" [size]="16" />
-    Löschen
+    {{ common.delete }}
   </button>
 </div>
 
 @if (confirming()) {
-  <div class="step" role="group" aria-label="Löschen bestätigen" dlStep>
-    <p>„{{ name() }}“ löschen? Der Kontakt landet beim Anbieter in „Gelöschte Elemente“.</p>
+  <div class="step" role="group" [attr.aria-label]="common.confirmDelete" dlStep>
+    <p>{{ t.deleteQuestion(name(), trash()) }}</p>
     <div class="buttons">
-      <button type="button" class="danger" (click)="confirmRemove()">Löschen</button>
-      <button type="button" class="quiet" (click)="confirming.set(false)">Abbrechen</button>
+      <button type="button" class="danger" (click)="confirmRemove()">{{ common.delete }}</button>
+      <button type="button" class="quiet" (click)="confirming.set(false)">{{ common.cancel }}</button>
     </div>
   </div>
 }
@@ -55,12 +55,12 @@
     <dl class="facts">
       @for (address of contact().emailAddresses; track $index) {
         <div>
-          <dt><dl-icon name="mail" [size]="16" label="Mailadresse" /></dt>
+          <dt><dl-icon name="mail" [size]="16" [label]="fields.email" /></dt>
           <dd>
             <button
               type="button"
               class="link"
-              [title]="'Mail an ' + address.address"
+              [title]="t.writeTo(address.address ?? '')"
               (click)="writeTo(address)"
             >
               {{ address.address }}
@@ -73,7 +73,7 @@
       }
       @for (phone of phones(); track $index) {
         <div>
-          <dt><dl-icon name="phone" [size]="16" label="Telefon" /></dt>
+          <dt><dl-icon name="phone" [size]="16" [label]="fields.phone" /></dt>
           <dd>
             <span>{{ phone.number }}</span>
             <span class="muted">{{ phone.label }}</span>
@@ -82,13 +82,13 @@
       }
       @for (im of contact().imAddresses; track $index) {
         <div>
-          <dt><dl-icon name="conversation" [size]="16" label="Chat" /></dt>
+          <dt><dl-icon name="conversation" [size]="16" [label]="fields.chat" /></dt>
           <dd><span>{{ im }}</span></dd>
         </div>
       }
       @if (work().length > 0) {
         <div>
-          <dt><dl-icon name="building" [size]="16" label="Arbeit" /></dt>
+          <dt><dl-icon name="building" [size]="16" [label]="fields.work" /></dt>
           <dd>
             @for (entry of work(); track entry.label) {
               <span><span class="muted">{{ entry.label }}:</span> {{ entry.value }}</span>
@@ -98,7 +98,7 @@
       }
       @if (website(); as website) {
         <div>
-          <dt><dl-icon name="globe" [size]="16" label="Webseite" /></dt>
+          <dt><dl-icon name="globe" [size]="16" [label]="fields.website" /></dt>
           <dd>
             @if (website.url; as url) {
               <button type="button" class="link" (click)="linkOpened.emit(url)">{{ website.text }}</button>
@@ -110,7 +110,7 @@
       }
       @for (address of addresses(); track address.label) {
         <div>
-          <dt><dl-icon name="location" [size]="16" label="Anschrift" /></dt>
+          <dt><dl-icon name="location" [size]="16" [label]="fields.address" /></dt>
           <dd>
             <span class="muted">{{ address.label }}</span>
             <address>
@@ -123,13 +123,13 @@
       }
       @if (birthday(); as birthday) {
         <div>
-          <dt><dl-icon name="cake" [size]="16" label="Geburtstag" /></dt>
+          <dt><dl-icon name="cake" [size]="16" [label]="fields.birthday" /></dt>
           <dd>{{ birthday }}</dd>
         </div>
       }
       @if (personal().length > 0) {
         <div>
-          <dt><dl-icon name="contacts" [size]="16" label="Persönlich" /></dt>
+          <dt><dl-icon name="contacts" [size]="16" [label]="fields.personal" /></dt>
           <dd>
             @for (entry of personal(); track entry.label) {
               <span><span class="muted">{{ entry.label }}:</span> {{ entry.value }}</span>
@@ -139,7 +139,7 @@
       }
       @if (contact().categories.length > 0) {
         <div>
-          <dt><dl-icon name="tag" [size]="16" label="Kategorien" /></dt>
+          <dt><dl-icon name="tag" [size]="16" [label]="fields.categories" /></dt>
           <dd>
             <ul class="chips">
               @for (category of contact().categories; track category) {
@@ -151,7 +151,7 @@
       }
       @if (folderName(); as folderName) {
         <div>
-          <dt><dl-icon name="folder" [size]="16" label="Ordner" /></dt>
+          <dt><dl-icon name="folder" [size]="16" [label]="fields.folder" /></dt>
           <dd>{{ folderName }}</dd>
         </div>
       }
@@ -159,7 +159,7 @@
 
     @if (contact().personalNotes; as notes) {
       <section aria-labelledby="contact-notes">
-        <h3 id="contact-notes">Notizen</h3>
+        <h3 id="contact-notes">{{ fields.notes }}</h3>
         <p class="notes">{{ notes }}</p>
       </section>
     }

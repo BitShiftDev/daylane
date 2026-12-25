@@ -14,8 +14,9 @@ import {
 import { Clock } from "../../shared/clock";
 import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
-import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { dateFormat, formatHour } from "../../texts/format";
+import { texts } from "../../texts/texts";
 import { OwnAccount } from "../account/own-account";
 import { syncOnOpen } from "../account/sync-on-open";
 import { AreaNotices } from "../areas/area-notices";
@@ -23,6 +24,7 @@ import { CalendarList } from "../calendar/calendar-list";
 import { CalendarPanel } from "../calendar/calendar-panel";
 import { CalendarStore, CalendarView, VisibleRange } from "../calendar/calendar-store";
 import { timeZoneLabel } from "../calendar/calendar-format";
+import { calendarHints, viewButtons } from "../calendar/calendar-hints";
 import { nextFullHour } from "../calendar/event-form-model";
 import { MiniMonth } from "../calendar/mini-month";
 import { SettingsStore } from "../settings/settings-store";
@@ -44,32 +46,6 @@ import { dayTitle, monthTitle, weekTitle } from "./lane-title";
 import { LaneTrack } from "./lane-track";
 import { PlanStore } from "./plan-store";
 
-function hint(label: string, id: ShortcutId) {
-  return { title: withShortcut(label, id), keys: ariaShortcuts(id) };
-}
-
-const ZOOMS: { view: CalendarView; label: string; hint: ReturnType<typeof hint> }[] = [
-  { view: "timeGridDay", label: "Tag", hint: hint("Tagesansicht", "calendarDay") },
-  { view: "timeGridWeek", label: "Woche", hint: hint("Wochenansicht", "calendarWeek") },
-  { view: "dayGridMonth", label: "Monat", hint: hint("Monatsansicht", "calendarMonth") },
-];
-
-const HINTS = {
-  new: hint("Neuer Termin", "calendarNew"),
-  sync: hint("Abgleichen", "calendarSync"),
-  today: hint("Heute", "calendarToday"),
-  previous: hint("Zurück", "calendarPrevious"),
-  next: hint("Weiter", "calendarNext"),
-};
-
-const WEEKDAY = new Intl.DateTimeFormat("de-DE", { weekday: "short" });
-const DAY_MONTH_YEAR = new Intl.DateTimeFormat("de-DE", {
-  day: "numeric",
-  month: "long",
-  year: "numeric",
-});
-const FULL_DATE = new Intl.DateTimeFormat("de-DE", { dateStyle: "full" });
-
 /**
  * Kalender der Zeitspur: ein Tag über die ganze Breite, die Woche als
  * gestapelte Spuren und der Monat als Raster kleiner Spuren. Details und
@@ -83,6 +59,10 @@ const FULL_DATE = new Intl.DateTimeFormat("de-DE", { dateStyle: "full" });
   host: { "[class.week]": "week()", "[class.wide]": "!single()", "[class.open]": "panelOpen()" },
 })
 export class LaneCalendar {
+  protected readonly t = texts.lane.calendar;
+  protected readonly calendar = texts.calendar;
+  protected readonly common = texts.common;
+
   private readonly navigator = inject(LaneNavigator);
   protected readonly store = inject(CalendarStore);
   protected readonly plans = inject(PlanStore);
@@ -95,8 +75,8 @@ export class LaneCalendar {
   private readonly title = viewChild.required<ElementRef<HTMLElement>>("title");
   private readonly lane = viewChild.required<ElementRef<HTMLElement>>("lane");
 
-  protected readonly zooms = ZOOMS;
-  protected readonly hints = HINTS;
+  protected readonly zooms = viewButtons();
+  protected readonly hints = calendarHints();
   protected readonly timeZone = timeZoneLabel();
 
   /** Was vor dem Öffnen von Details oder Formular den Fokus hatte. */
@@ -150,16 +130,25 @@ export class LaneCalendar {
 
   protected readonly days = computed(() => {
     const today = this.todayKey();
+    const shortWeekday = dateFormat({ weekday: "short" });
+    const longDate = dateFormat({ day: "numeric", month: "long", year: "numeric" });
+    const fullDate = dateFormat({ dateStyle: "full" });
     return this.layouts().map((layout) => ({
       layout,
       isToday: layout.key === today,
       isPast: layout.key < today,
       now: layout.key === today ? this.now() : null,
-      weekday: WEEKDAY.format(layout.date),
+      weekday: shortWeekday.format(layout.date),
       slips: this.plans.onDay(layout.key),
-      // Beginnt wie der sichtbare Text, damit Sprachsteuerung den Knopf findet.
-      openLabel: `${WEEKDAY.format(layout.date)} ${DAY_MONTH_YEAR.format(layout.date)}, öffnen`,
-      label: `${FULL_DATE.format(layout.date)}${layout.key === today ? ", heute" : ""}`,
+      openLabel: this.t.openWeekday(
+        shortWeekday.format(layout.date),
+        layout.date.getDate(),
+        longDate.format(layout.date),
+      ),
+      label:
+        layout.key === today
+          ? this.t.todayLabel(fullDate.format(layout.date))
+          : fullDate.format(layout.date),
     }));
   });
 
@@ -175,7 +164,7 @@ export class LaneCalendar {
 
   protected readonly hours = computed(() => {
     const { from, to } = this.window();
-    return Array.from({ length: to - from }, (_, i) => from + i);
+    return Array.from({ length: to - from }, (_, i) => formatHour(from + i));
   });
 
   protected readonly showsToday = computed(() => this.days().some((day) => day.isToday));

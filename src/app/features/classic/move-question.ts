@@ -1,5 +1,7 @@
 import { Component, ElementRef, computed, effect, inject, viewChild } from "@angular/core";
 
+import { formatList } from "../../texts/format";
+import { texts } from "../../texts/texts";
 import type { Attendee } from "../calendar/calendar-api";
 import { describeWhen, eventTitle } from "../calendar/calendar-format";
 import { invited } from "../calendar/event-move";
@@ -24,9 +26,9 @@ const NAMED = 3;
         <h2 id="move-title">{{ view.heading }}</h2>
         <p class="subject">{{ view.title }}</p>
         <dl>
-          <dt>Bisher</dt>
+          <dt>{{ t.before }}</dt>
           <dd>{{ view.before }}</dd>
-          <dt>Neu</dt>
+          <dt>{{ t.after }}</dt>
           <dd class="new">{{ view.after }}</dd>
         </dl>
         <div id="move-note">
@@ -37,15 +39,15 @@ const NAMED = 3;
         <div class="buttons">
           @if (view.series) {
             <button type="button" class="primary" (click)="desk.confirm('occurrence')">
-              Nur diesen Termin
+              {{ scope.occurrenceOnly }}
             </button>
-            <button type="button" (click)="desk.confirm('series')">Ganze Serie</button>
+            <button type="button" (click)="desk.confirm('series')">{{ scope.series }}</button>
           } @else {
             <button type="button" class="primary" (click)="desk.confirm('occurrence')">
-              {{ view.verb }}
+              {{ view.confirm }}
             </button>
           }
-          <button type="button" class="quiet" (click)="desk.cancel()">Abbrechen</button>
+          <button type="button" class="quiet" (click)="desk.cancel()">{{ cancelLabel }}</button>
         </div>
       </dialog>
     }
@@ -108,6 +110,9 @@ const NAMED = 3;
   `,
 })
 export class MoveQuestion {
+  protected readonly t = texts.calendar.move;
+  protected readonly scope = texts.calendar.scope;
+  protected readonly cancelLabel = texts.common.cancel;
   protected readonly desk = inject(EventDesk);
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>("dialog");
 
@@ -118,28 +123,27 @@ export class MoveQuestion {
     }
     const { event, times, detail, series } = move;
     const { people, rooms } = invited(detail);
-    const verb =
+    const { title, confirm } =
       event.start !== times.start || event.isAllDay !== times.isAllDay
-        ? "Verschieben"
+        ? this.t.move
         : event.end < times.end
-          ? "Verlängern"
-          : "Kürzen";
+          ? this.t.extend
+          : this.t.shorten;
     const notes: string[] = [];
     if (people.length > 0) {
-      const them = people.length === 1 ? "Die Person bekommt" : "Sie bekommen";
-      notes.push(`Eingeladen: ${nameList(people)}. ${them} die neue Zeit mitgeteilt.`);
+      notes.push(this.t.invited(nameList(people), people.length));
     }
     if (rooms.length > 0) {
-      notes.push(`Gebucht: ${nameList(rooms)}. Dafür geht eine neue Anfrage raus.`);
+      notes.push(this.t.rooms(nameList(rooms)));
     }
     if (event.isRecurring && !series) {
-      notes.push("Das gilt nur für diesen Termin, nicht für die ganze Serie.");
+      notes.push(this.t.onlyThisOne);
     }
     const when = describeWhen(event);
     const target = describeWhen(times);
     return {
-      heading: `Termin ${verb.toLowerCase()}?`,
-      verb,
+      heading: title,
+      confirm,
       title: eventTitle(event),
       before: `${when.date}, ${when.time}`,
       after: `${target.date}, ${target.time}`,
@@ -171,9 +175,10 @@ export class MoveQuestion {
 
 /** „Anna, Ben, Clara und 2 weitere“. */
 function nameList(attendees: readonly Attendee[]): string {
-  const names = attendees.map((a) => a.name || a.address || "Unbekannt");
+  const t = texts.calendar.move;
+  const names = attendees.map((a) => a.name || a.address || t.unknownPerson);
   const rest = names.length - NAMED;
   // Ein einzelner Rest ist so kurz wie sein Name.
-  const shown = rest > 1 ? [...names.slice(0, NAMED), `${rest} weitere`] : names;
-  return new Intl.ListFormat("de-DE").format(shown);
+  const shown = rest > 1 ? [...names.slice(0, NAMED), t.others(rest)] : names;
+  return formatList(shown);
 }

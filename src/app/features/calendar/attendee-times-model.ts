@@ -1,3 +1,6 @@
+import type { Texts } from "../../texts/de";
+import { dateFormat, formatHour, formatTime } from "../../texts/format";
+import { texts } from "../../texts/texts";
 import type { AttendeeTimes, BusyTime } from "./calendar-api";
 import { addDays, splitWall, wallToUtc } from "./calendar-time";
 
@@ -194,7 +197,7 @@ export function dayScale(event: Span, timeZone: string): Span & { hours: { label
   const step = to - from > 12 ? 4 : 2;
   const hours = [];
   for (let hour = Math.ceil(from / step) * step; hour < to; hour += step) {
-    hours.push({ label: String(hour), at: position(at(hour), scale) });
+    hours.push({ label: formatHour(hour), at: position(at(hour), scale) });
   }
   return { ...scale, hours };
 }
@@ -211,18 +214,10 @@ export function barPlace(span: Span, scale: Span): { left: number; width: number
   return width > 0 ? { left, width } : null;
 }
 
-const AVAILABILITY: Record<Availability, string> = {
-  free: "frei",
-  tentative: "mit Vorbehalt",
-  busy: "beschäftigt",
-  oof: "abwesend",
-  unknown: "vielleicht belegt",
-  hidden: "Zeiten nicht sichtbar",
-};
-
 /** Zustand in Worten, etwa „beschäftigt 10:00–11:30“. */
 export function describeAvailability(person: InviteeTimes, event: Span, timeZone: string): string {
-  const text = AVAILABILITY[person.availability];
+  const t = texts.calendar.times;
+  const text = t.states[person.availability];
   if (!person.conflict) {
     return text;
   }
@@ -231,20 +226,20 @@ export function describeAvailability(person: InviteeTimes, event: Span, timeZone
   const to = splitWall(end, timeZone);
   if (from.date === to.date) {
     const sameDay = from.date === splitWall(event.start, timeZone).date;
-    return `${text} ${sameDay ? "" : `${shortDay(start, timeZone)}, `}${from.time}–${to.time}`;
+    return t.during(text, (sameDay ? clockRange : describeSpan)(person.conflict, timeZone));
   }
   // Endet es um Mitternacht, gehört der Tag danach nicht mehr dazu.
   const lastDay = new Date(end.getTime() - 1);
   if (from.time === "00:00" && to.time === "00:00") {
     const one = splitWall(lastDay, timeZone).date === from.date;
-    return `${text} ${one ? "ganztägig" : `bis ${shortDay(lastDay, timeZone)}`}`;
+    return one ? t.allDay(text) : t.until(text, shortDay(lastDay, timeZone));
   }
-  return `${text} bis ${shortDay(end, timeZone)}, ${to.time}`;
+  return t.until(text, `${shortDay(end, timeZone)}, ${formatTime(end, timeZone)}`);
 }
 
 /** „Mi., 30.12.“ */
 export function shortDay(at: Date, timeZone: string): string {
-  return new Intl.DateTimeFormat("de-DE", {
+  return dateFormat({
     weekday: "short",
     day: "numeric",
     month: "numeric",
@@ -253,38 +248,41 @@ export function shortDay(at: Date, timeZone: string): string {
 }
 
 /** „Mi., 30.12., 10:00–11:00“ */
-export function describeSpan({ start, end }: Span, timeZone: string): string {
-  return `${shortDay(start, timeZone)}, ${splitWall(start, timeZone).time}–${splitWall(end, timeZone).time}`;
+export function describeSpan(span: Span, timeZone: string): string {
+  return `${shortDay(span.start, timeZone)}, ${clockRange(span, timeZone)}`;
+}
+
+function clockRange({ start, end }: Span, timeZone: string): string {
+  return `${formatTime(start, timeZone)}–${formatTime(end, timeZone)}`;
 }
 
 /** Ein Satz über alle; ganz oben, weil er meist reicht. */
 export function summarize(people: readonly InviteeTimes[]): string {
+  const t = texts.calendar.times;
   const others = people.filter((p) => !p.self);
   if (others.every((p) => p.availability === "hidden")) {
-    return others.length === 1
-      ? "Microsoft zeigt von dieser Person keine Zeiten."
-      : "Microsoft zeigt von den Teilnehmenden keine Zeiten.";
+    return others.length === 1 ? t.hiddenOne : t.hiddenAll;
   }
   const cannot = people.filter((p) => p.availability === "busy" || p.availability === "oof");
   if (cannot.length > 0) {
-    return `${subject(cannot, ["hast", "hat", "haben"])} keine Zeit.`;
+    return sentenceAbout(cannot, t.cannot);
   }
   const maybe = people.filter((p) => p.availability === "tentative" || p.availability === "unknown");
   if (maybe.length > 0) {
-    return `${subject(maybe, ["kannst", "kann", "können"])} vielleicht nicht.`;
+    return sentenceAbout(maybe, t.maybeNot);
   }
   return people.some((p) => p.availability === "hidden")
-    ? "Alle, deren Zeiten sichtbar sind, haben Zeit."
-    : "Alle haben Zeit.";
+    ? t.everyoneVisible
+    : t.everyone;
 }
 
-/** Wer es ist, mit dem passenden Verb: `[du, eine Person, mehrere]`. */
-function subject(people: readonly Invitee[], verbs: [string, string, string]): string {
+/** Nennt eine oder zwei Personen beim Namen, mehr als Anzahl. */
+function sentenceAbout(people: readonly Invitee[], t: Texts["calendar"]["times"]["cannot"]): string {
   if (people.length === 1) {
-    return `${people[0].name} ${people[0].self ? verbs[0] : verbs[1]}`;
+    return people[0].self ? t.you : t.one(people[0].name);
   }
   // „Du und Jana habt“ klänge anders als „Anna und Jana haben“; gezählt stimmt es immer.
   return people.length === 2 && !people.some((p) => p.self)
-    ? `${people[0].name} und ${people[1].name} ${verbs[2]}`
-    : `${people.length} Personen ${verbs[2]}`;
+    ? t.two(people[0].name, people[1].name)
+    : t.many(people.length);
 }

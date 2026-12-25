@@ -1,5 +1,6 @@
 import { Service, inject, linkedSignal } from "@angular/core";
 
+import { texts } from "../../texts/texts";
 import { OwnAccount } from "../account/own-account";
 import type { EditScope, EventDetail, EventSummary } from "../calendar/calendar-api";
 import { describeWhen, eventTitle } from "../calendar/calendar-format";
@@ -107,9 +108,9 @@ export class EventDesk {
     // Eingeladene bekämen eine zweite Nachricht; eine Serie ließe sich nicht sicher zurückdrehen.
     if (scope === "occurrence" && people.length === 0 && rooms.length === 0) {
       const { date, time } = describeWhen(times);
-      const only = event.isRecurring ? " (nur dieser Termin)" : "";
+      const { moved, movedOccurrence } = texts.calendar.move;
       this.undoState.set({
-        text: `„${eventTitle(event)}“${only}: jetzt ${date}, ${time}`,
+        text: (event.isRecurring ? movedOccurrence : moved)(eventTitle(event), `${date}, ${time}`),
         key: event.id,
         run: () => this.moveBack(event),
       });

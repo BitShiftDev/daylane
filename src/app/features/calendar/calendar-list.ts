@@ -1,5 +1,6 @@
 import { Component, computed, inject } from "@angular/core";
 
+import { texts } from "../../texts/texts";
 import { OwnAccount } from "../account/own-account";
 import { SessionStore } from "../account/session-store";
 import { calendarColor } from "./calendar-format";
@@ -10,7 +11,7 @@ import { CalendarStore } from "./calendar-store";
   selector: "app-calendar-list",
   template: `
     <section aria-labelledby="calendars-title">
-      <h2 id="calendars-title">Meine Kalender</h2>
+      <h2 id="calendars-title">{{ t.calendars }}</h2>
       @if (store.calendars.hasValue()) {
         @for (group of groups(); track group.account) {
           @if (group.account) {
@@ -25,11 +26,11 @@ import { CalendarStore } from "./calendar-store";
                   [checked]="!store.hidden().has(calendar.id)"
                   (change)="store.toggleCalendar(calendar.id)"
                 />
-                <span>{{ calendar.name || "(Ohne Namen)" }}</span>
+                <span>{{ calendar.name || unnamed }}</span>
               </label>
             </li>
           } @empty {
-            <li class="muted">Noch keine Kalender abgeglichen.</li>
+            <li class="muted">{{ t.noCalendars }}</li>
           }
           </ul>
         }
@@ -39,6 +40,8 @@ import { CalendarStore } from "./calendar-store";
   styleUrl: "./calendar-list.css",
 })
 export class CalendarList {
+  protected readonly t = texts.calendar;
+  protected readonly unnamed = texts.common.unnamed;
   protected readonly store = inject(CalendarStore);
   protected readonly calendarColor = calendarColor;
   private readonly own = inject(OwnAccount);

@@ -3,6 +3,7 @@ import { Component, computed, input, linkedSignal, output, signal } from "@angul
 import { CommandError, describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
 import { StepFocus } from "../../shared/step-focus";
+import { texts } from "../../texts/texts";
 import { MailBody } from "../mail/mail-body";
 import {
   Attendee,
@@ -39,10 +40,16 @@ export interface ResponseRequest {
 /** Laufender Schritt einer Aktion im Detailbereich. */
 type Step = { kind: "edit" } | { kind: "delete" } | { kind: "respond"; response: EventResponse };
 
-const RESPONSES: { response: EventResponse; status: string; label: string; icon: "check" | "question" | "close" }[] = [
-  { response: "accept", status: "accepted", label: "Zusagen", icon: "check" },
-  { response: "tentativelyAccept", status: "tentativelyAccepted", label: "Mit Vorbehalt", icon: "question" },
-  { response: "decline", status: "declined", label: "Absagen", icon: "close" },
+/** Antworten auf eine Einladung; `label` nennt den Text in `calendar.detail`. */
+const RESPONSES: {
+  response: EventResponse;
+  status: string;
+  label: "accept" | "tentative" | "decline";
+  icon: "check" | "question" | "close";
+}[] = [
+  { response: "accept", status: "accepted", label: "accept", icon: "check" },
+  { response: "tentativelyAccept", status: "tentativelyAccepted", label: "tentative", icon: "question" },
+  { response: "decline", status: "declined", label: "decline", icon: "close" },
 ];
 
 /**
@@ -57,6 +64,10 @@ const RESPONSES: { response: EventResponse; status: string; label: string; icon:
   styleUrl: "./event-detail.css",
 })
 export class EventDetailPanel {
+  protected readonly t = texts.calendar.detail;
+  protected readonly scope = texts.calendar.scope;
+  protected readonly common = texts.common;
+
   readonly event = input.required<EventSummary>();
   readonly calendar = input<CalendarSummary | null>(null);
   /** Adresse des Kontos, dem der Kalender gehört; `null`, solange nur eines zu sehen ist. */
@@ -86,16 +97,16 @@ export class EventDetailPanel {
   protected readonly sendResponse = signal(true);
   protected readonly respondScope = signal<EditScope>("occurrence");
 
-  /** Organisator für „Antwort an … senden“. */
+  /** Organisator für „Antwort an … senden“; `null` ohne Namen. */
   protected readonly organizerName = computed(() => {
     const organizer = this.detail()?.organizer;
-    return organizer?.name || organizer?.address || "den Organisator";
+    return organizer?.name || organizer?.address || null;
   });
 
   /** Absage an Teilnehmende beim Löschen einer eigenen Besprechung. */
   protected readonly deleteNote = computed(() =>
     this.event().isOrganizer && this.people().length > 0
-      ? "Die Teilnehmenden bekommen eine Absage."
+      ? this.t.deleteNotifies
       : null,
   );
 
@@ -171,10 +182,10 @@ export class EventDetailPanel {
   protected readonly status = computed(() => {
     const event = this.event();
     if (event.isCancelled) {
-      return { text: "Abgesagt", tone: "cancelled" };
+      return { text: this.t.cancelled, tone: "cancelled" };
     }
     if (isPendingInvitation(event)) {
-      return { text: "Einladung · Antwort ausstehend", tone: "pending" };
+      return { text: this.t.pending, tone: "pending" };
     }
     if (!event.isOrganizer && event.responseStatus && event.responseStatus !== "none") {
       return { text: responseLabel(event.responseStatus), tone: "answered" };
@@ -195,11 +206,11 @@ export class EventDetailPanel {
     );
     const list: { name: string | null; address: string | null; label: string }[] = [];
     if (organizer && (organizer.name || organizer.address) && attendees.length > 0) {
-      list.push({ name: organizer.name, address: organizer.address, label: "Organisiert" });
+      list.push({ name: organizer.name, address: organizer.address, label: responseLabel("organizer") });
     }
     for (const a of attendees) {
       const response = responseLabel(a.response);
-      const label = a.kind === "optional" ? `${response} · optional` : response;
+      const label = a.kind === "optional" ? texts.calendar.optional(response) : response;
       list.push({ name: a.name, address: a.address, label });
     }
     return list;

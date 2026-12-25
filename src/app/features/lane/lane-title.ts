@@ -1,13 +1,16 @@
+import { dateFormat } from "../../texts/format";
+import { texts } from "../../texts/texts";
 import { dayKey, shiftDays } from "./lane-layout";
 
 const DAY: Intl.DateTimeFormatOptions = { weekday: "long", day: "numeric", month: "long" };
 const WEEK: Intl.DateTimeFormatOptions = { day: "numeric", month: "long" };
-const MONTH = new Intl.DateTimeFormat("de-DE", { month: "long", year: "numeric" });
 
 /** Überschrift eines Tags: „Heute“, „Morgen“, „Gestern“ oder das Datum. */
 export function dayTitle(day: Date, today: Date): string {
   const key = dayKey(day);
-  for (const [label, offset] of [["Heute", 0], ["Morgen", 1], ["Gestern", -1]] as const) {
+  const { today: now, tomorrow } = texts.common;
+  const near = [[now, 0], [tomorrow, 1], [texts.mail.list.yesterday, -1]] as const;
+  for (const [label, offset] of near) {
     if (key === dayKey(shiftDays(today, offset))) {
       return label;
     }
@@ -23,7 +26,7 @@ export function weekTitle(first: Date, last: Date, today: Date): string {
 
 /** Überschrift eines Monats, etwa „Dezember 2026“. */
 export function monthTitle(day: Date): string {
-  return MONTH.format(day);
+  return dateFormat({ month: "long", year: "numeric" }).format(day);
 }
 
 /** Das Jahr steht nur dabei, wenn es nicht das laufende ist. */
@@ -33,5 +36,5 @@ function format(
   today: Date,
 ): Intl.DateTimeFormat {
   const thisYear = day?.getFullYear() === today.getFullYear();
-  return new Intl.DateTimeFormat("de-DE", thisYear ? options : { ...options, year: "numeric" });
+  return dateFormat(thisYear ? options : { ...options, year: "numeric" });
 }

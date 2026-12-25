@@ -2,6 +2,8 @@ import { Component, computed, inject, input, output } from "@angular/core";
 
 import { Clock } from "../../shared/clock";
 import { Icon } from "../../shared/icons/icon";
+import { withShortcut } from "../../shared/shortcuts/shortcut-catalog";
+import { texts } from "../../texts/texts";
 import { AccountTag } from "../account/account-tag";
 import { avatarHue, initials } from "../contacts/contact-format";
 import { MailCategories } from "../mail/mail-categories";
@@ -39,7 +41,7 @@ import { PlanStore } from "./plan-store";
                 type="checkbox"
                 tabindex="-1"
                 [checked]="checked().has(row.key)"
-                [attr.aria-label]="'Auswählen: ' + row.subject"
+                [attr.aria-label]="t.pick(row.subject)"
                 (click)="pick($event, row.key)"
               />
             }
@@ -57,11 +59,11 @@ import { PlanStore } from "./plan-store";
           >
             <span class="subject">
               @if (row.unread) {
-                <span class="visually-hidden">Ungelesen: </span>
+                <span class="visually-hidden">{{ list.unreadBefore }} </span>
               }
               <span class="text">{{ row.subject }}</span>
               @if (row.count) {
-                <span class="count" [title]="row.count + ' Mails in dieser Konversation'">
+                <span class="count" [title]="count(row.count)">
                   {{ row.count }}
                 </span>
               }
@@ -74,13 +76,13 @@ import { PlanStore } from "./plan-store";
               }
               <app-mail-categories [categories]="row.categories" [limit]="2" />
               @if (row.isDraft) {
-                <dl-icon name="draft" [size]="14" label="Entwurf" />
+                <dl-icon name="draft" [size]="14" [label]="list.draft" />
               }
               @if (row.hasAttachments) {
-                <dl-icon name="attachment" [size]="14" label="Mit Anhang" />
+                <dl-icon name="attachment" [size]="14" [label]="list.attachment" />
               }
               @if (row.isFlagged) {
-                <dl-icon class="flag" name="flag" [size]="14" label="Gekennzeichnet" />
+                <dl-icon class="flag" name="flag" [size]="14" [label]="t.flagged" />
               }
             </span>
             @if (!small() && row.preview) {
@@ -96,23 +98,23 @@ import { PlanStore } from "./plan-store";
                 type="button"
                 class="quiet"
                 tabindex="-1"
-                [title]="small() ? 'Absender zu „Von Menschen“' : 'Absender zu „Automatisch“'"
+                [title]="small() ? t.senderToPeople : t.senderToAutomatic"
                 (click)="regrouped.emit(row.key)"
               >
                 <dl-icon
                   [name]="small() ? 'chevron-left' : 'chevron-right'"
                   [size]="18"
-                  [label]="(small() ? 'Zu „Von Menschen“: ' : 'Zu „Automatisch“: ') + row.from"
+                  [label]="small() ? t.toPeople(row.from) : t.toAutomatic(row.from)"
                 />
               </button>
               <button
                 type="button"
                 class="quiet"
                 tabindex="-1"
-                title="Erledigt (E)"
+                [title]="doneHint"
                 (click)="done.emit(row.key)"
               >
-                <dl-icon name="check" [size]="20" [label]="'Erledigt: ' + row.subject" />
+                <dl-icon name="check" [size]="20" [label]="t.done(row.subject)" />
               </button>
             </span>
           }
@@ -123,6 +125,11 @@ import { PlanStore } from "./plan-store";
   styleUrl: "./arrived-group.css",
 })
 export class ArrivedGroup {
+  protected readonly t = texts.lane.arrived;
+  protected readonly list = texts.mail.list;
+  protected readonly count = texts.mail.reading.count;
+  protected readonly doneHint = withShortcut(texts.lane.actions.done, "mailArchive");
+
   private readonly clock = inject(Clock);
   private readonly plans = inject(PlanStore);
 
@@ -148,7 +155,7 @@ export class ArrivedGroup {
     const now = this.clock.now();
     return this.entries().map((entry) => {
       const { latest } = entry;
-      const from = latest.fromName || latest.fromAddress || "Unbekannter Absender";
+      const from = latest.fromName || latest.fromAddress || texts.mail.unknownSender;
       return {
         key: entry.key,
         accountId: latest.accountId,

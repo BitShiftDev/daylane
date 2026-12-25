@@ -2,6 +2,7 @@ import { Service, computed, inject, linkedSignal, resource, signal } from "@angu
 
 import { FormDraft } from "../../shared/form-draft";
 import { UnsavedQuestion } from "../../shared/unsaved-question";
+import { collator } from "../../texts/format";
 import { texts } from "../../texts/texts";
 import { onAnyAccountEvent } from "../account/account-events";
 import { OwnAccount } from "../account/own-account";
@@ -32,7 +33,7 @@ export const CONTACT_CHANGES_EVENT = "contact-changes";
 export const CONTACT_SEARCH_DELAY_MS = 200;
 /** So viele Kontakte prüft die Suche nach einer Adresse höchstens genauer. */
 const CONTACT_CANDIDATES = 5;
-const BY_NAME = new Intl.Collator("de", { sensitivity: "base" });
+const BY_NAME = collator({ sensitivity: "base" });
 
 /** Ein Kontaktordner bzw. Kontakt und das Konto, dem er gehört. */
 export type OwnedContactFolder = ContactFolderSummary & Owned;

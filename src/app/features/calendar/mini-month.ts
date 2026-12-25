@@ -11,6 +11,8 @@ import {
 } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
+import { dateFormat } from "../../texts/format";
+import { texts } from "../../texts/texts";
 
 /** Ein Tag im Raster des Mini-Kalenders; `null` füllt die Woche auf. */
 interface Day {
@@ -20,12 +22,13 @@ interface Day {
   inRange: boolean;
 }
 
-/** Kurznamen ab Sonntag, wie `Date.getDay()` zählt. */
-const WEEKDAYS = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
-
-/** Kurznamen der Wochentage ab `firstDay` (0 = Sonntag). */
+/** Kurznamen der Wochentage ab `firstDay` (0 = Sonntag), je zwei Buchstaben. */
 export function weekdayLabels(firstDay: number): string[] {
-  return WEEKDAYS.map((_, i) => WEEKDAYS[(firstDay + i) % 7]);
+  const format = dateFormat({ weekday: "short" });
+  // Der 1. Januar 2023 war ein Sonntag.
+  return Array.from({ length: 7 }, (_, i) =>
+    format.format(new Date(2023, 0, 1 + firstDay + i)).slice(0, 2),
+  );
 }
 
 function startOfDay(d: Date): Date {
@@ -83,10 +86,10 @@ const STEPS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -
     <header>
       <h2 id="mini-month-title">{{ title() }}</h2>
       <button type="button" class="quiet" (click)="shift(-1)">
-        <dl-icon name="chevron-left" [size]="16" label="Voriger Monat" />
+        <dl-icon name="chevron-left" [size]="16" [label]="t.previousMonth" />
       </button>
       <button type="button" class="quiet" (click)="shift(1)">
-        <dl-icon name="chevron-right" [size]="16" label="Nächster Monat" />
+        <dl-icon name="chevron-right" [size]="16" [label]="t.nextMonth" />
       </button>
     </header>
     <table aria-labelledby="mini-month-title">
@@ -127,6 +130,8 @@ const STEPS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -
   styleUrl: "./mini-month.css",
 })
 export class MiniMonth {
+  protected readonly t = texts.calendar;
+
   /** Tag, dessen Monat gezeigt wird; folgt der Hauptansicht. */
   readonly anchor = input.required<Date>();
   readonly rangeStart = input<Date | null>(null);
@@ -145,7 +150,7 @@ export class MiniMonth {
   });
 
   protected readonly title = computed(() =>
-    new Intl.DateTimeFormat("de-DE", { month: "long", year: "numeric" }).format(this.month()),
+    dateFormat({ month: "long", year: "numeric" }).format(this.month()),
   );
 
   protected readonly weeks = computed(() =>
@@ -200,6 +205,6 @@ export class MiniMonth {
   }
 
   protected ariaLabel(date: Date): string {
-    return new Intl.DateTimeFormat("de-DE", { dateStyle: "full" }).format(date);
+    return dateFormat({ dateStyle: "full" }).format(date);
   }
 }

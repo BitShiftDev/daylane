@@ -81,7 +81,7 @@ export class PlanStore {
       const slip = {
         id: this.keyOfPlan(plan),
         minute: minuteOfDay(start),
-        from: plan.fromName || plan.fromAddress || "Unbekannter Absender",
+        from: plan.fromName || plan.fromAddress || texts.mail.unknownSender,
         subject: conversationSubject(plan.subject) || texts.common.noSubject,
       };
       days.set(key, [...(days.get(key) ?? []), slip]);

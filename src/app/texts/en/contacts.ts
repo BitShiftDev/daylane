@@ -1,0 +1,100 @@
+import type { ContactsTexts } from "../de/contacts";
+import { plural } from "../format";
+
+export const contacts: ContactsTexts = {
+  newContact: "New contact",
+  all: "All contacts",
+  defaultFolder: "Contacts",
+  folders: "Contact folders",
+  listWidth: "Width of the contact list",
+  folderIn: (folder, account) => `${folder} in ${account}`,
+  folderCount: (folder, n) => `${folder} (${n})`,
+  folderCountIn: (folder, n, account) => `${folder} (${n}) in ${account}`,
+
+  search: "Search contacts",
+  found: (n) => plural(n, { one: "1 result", other: `${n} results` }),
+  count: (n) => plural(n, { one: "1 contact", other: `${n} contacts` }),
+  details: "Contact details",
+
+  empty: {
+    selection: "No contact selected",
+    selectionHint: "Choose a contact on the left or press N to create a new one.",
+    search: "No results",
+    searchHint: "The search looks for the start of words in names, email addresses, companies and phone numbers.",
+    firstSync: "Syncing contacts…",
+    folder: "No contacts in this folder",
+    none: "No contacts yet",
+    noneHint: "Contacts from Outlook appear here once they’ve synced. Press N to create one.",
+  },
+
+  write: "Write message",
+  writeTo: (address) => `Write to ${address}`,
+  deleteQuestion: (name, trash) =>
+    `Delete “${name}”? The provider will move the contact to ${trash}.`,
+
+  fields: {
+    email: "Email address",
+    phone: "Phone",
+    chat: "Chat",
+    work: "Work",
+    website: "Website",
+    address: "Address",
+    birthday: "Birthday",
+    personal: "Personal",
+    categories: "Categories",
+    folder: "Folder",
+    notes: "Notes",
+
+    company: "Company",
+    department: "Department",
+    jobTitle: "Job title",
+    profession: "Profession",
+    office: "Office",
+    manager: "Manager",
+    assistant: "Assistant",
+    nickname: "Nickname",
+    partner: "Partner",
+  },
+  kinds: { mobile: "Mobile", business: "Work", home: "Home", other: "Other" },
+
+  form: {
+    editTitle: "Edit contact",
+    name: "Name",
+    givenName: "First name",
+    middleName: "Middle name",
+    surname: "Last name",
+    title: "Title",
+    titleExample: "e.g. Dr",
+    displayName: "Display name",
+    displayNameAutomatic: "(from the name)",
+    reach: "Email and phone",
+    email: "Email",
+    email2: "Email 2",
+    email3: "Email 3",
+    business2: "Work 2",
+    home2: "Home 2",
+    street: "Street",
+    postalCodeAndCity: "Postcode, city",
+    state: "State or county",
+    country: "Country",
+    addresses: {
+      business: { title: "Work address", postalCode: "Work postcode", city: "Work city" },
+      home: { title: "Home address", postalCode: "Home postcode", city: "Home city" },
+    },
+    nameMissing: "Please enter a name, a company or an email address.",
+    emailInvalid: (address) => `“${address}” is not a valid email address.`,
+  },
+
+  history: {
+    events: "Upcoming events",
+    noEvents: "No shared events coming up.",
+    moreEvents: "Show more events",
+    mails: "Latest messages",
+    noMails: "No messages yet.",
+    moreMails: "Show more messages",
+    mailCount: (n) => plural(n, { one: "1 message", other: `${n} messages` }),
+    own: (preview) => `You: ${preview}`,
+    noAddress:
+      "Without an email address, messages and events can’t be matched to this contact. Add one under “Edit”.",
+  },
+};

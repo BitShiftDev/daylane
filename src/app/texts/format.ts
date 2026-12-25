@@ -7,9 +7,58 @@ import { locale } from "./texts";
  * steht eine Sprache fest im Code.
  */
 
-/** Ersetzt `new Intl.DateTimeFormat("de-DE", …)`, auch in Konstanten eines Moduls. */
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * Ersetzt `new Intl.DateTimeFormat("de-DE", …)`, auch in Konstanten eines
+ * Moduls. Merkt sich jedes Format, ein Kalender braucht dieselben hundertfach.
+ */
 export function dateFormat(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  return new Intl.DateTimeFormat(locale(), options);
+  const tag = locale();
+  const key = `${tag} ${JSON.stringify(options)}`;
+  let format = dateFormats.get(key);
+  if (!format) {
+    format = new Intl.DateTimeFormat(tag, options);
+    dateFormats.set(key, format);
+  }
+  return format;
+}
+
+/** Uhrzeiten stehen in dieser Region mit AM und PM statt mit 24 Stunden. */
+function hasDayPeriod(): boolean {
+  return dateFormat({ hour: "numeric" }).resolvedOptions().hour12 === true;
+}
+
+/** Uhrzeit als Teil eines größeren Formats, auch für FullCalendar: `09:05` oder `9:05 AM`. */
+export function clockOptions(): { hour: "2-digit" | "numeric"; minute: "2-digit" } {
+  return { hour: hasDayPeriod() ? "numeric" : "2-digit", minute: "2-digit" };
+}
+
+/** Uhrzeit eines Zeitpunkts, ohne `timeZone` in der Zeitzone des Systems: `09:05` oder `9:05 AM`. */
+export function formatTime(at: Date, timeZone?: string): string {
+  return dateFormat({ ...clockOptions(), timeZone }).format(at);
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** Uhrzeit aus Minuten seit Mitternacht: `09:15` oder `9:15 AM`; 1440 ist `24:00` oder `12:00 AM`. */
+export function formatClock(minute: number): string {
+  return hasDayPeriod()
+    ? formatTime(new Date(2023, 0, 1, 0, minute))
+    : `${pad(Math.floor(minute / 60))}:${pad(minute % 60)}`;
+}
+
+/** Wie `formatClock`, aber ohne AM und PM, wenn eine Achse daneben sie schon nennt. */
+export function formatClockOnAxis(minute: number): string {
+  const hour = Math.floor(minute / 60);
+  return hasDayPeriod() ? `${hour % 12 || 12}:${pad(minute % 60)}` : formatClock(minute);
+}
+
+/** Volle Stunde an einer Achse: `9` oder `9 AM`. */
+export function formatHour(hour: number): string {
+  return hasDayPeriod()
+    ? dateFormat({ hour: "numeric" }).format(new Date(2023, 0, 1, hour))
+    : String(hour);
 }
 
 /** `1.234` auf Deutsch, `1,234` auf Englisch. */
@@ -32,13 +81,21 @@ export type PluralForms = { other: string } & Partial<Record<Intl.LDMLPluralRule
 
 const pluralRules = new Map<string, Intl.PluralRules>();
 
-/** Wählt den Text zur Anzahl: `plural(n, { one: "1 Mail", other: `${n} Mails` })`. */
-export function plural(count: number, forms: PluralForms): string {
+/**
+ * Wählt den Text zur Anzahl: `plural(n, { one: "1 Mail", other: `${n} Mails` })`.
+ * Mit `ordinal` zur Ordnungszahl, etwa für „1st“, „2nd“ und „3rd“.
+ */
+export function plural(
+  count: number,
+  forms: PluralForms,
+  type: Intl.PluralRuleType = "cardinal",
+): string {
   const tag = locale();
-  let rules = pluralRules.get(tag);
+  const key = `${tag} ${type}`;
+  let rules = pluralRules.get(key);
   if (!rules) {
-    rules = new Intl.PluralRules(tag);
-    pluralRules.set(tag, rules);
+    rules = new Intl.PluralRules(tag, { type });
+    pluralRules.set(key, rules);
   }
   return forms[rules.select(count)] ?? forms.other;
 }

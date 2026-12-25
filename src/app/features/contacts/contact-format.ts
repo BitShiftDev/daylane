@@ -1,3 +1,5 @@
+import { dateFormat } from "../../texts/format";
+import { locale, texts } from "../../texts/texts";
 import type {
   ContactDetail,
   ContactFolderSummary,
@@ -5,14 +7,15 @@ import type {
   PostalAddress,
 } from "./contacts-api";
 
-/** Name des Standardordners, den Graph ohne Namen liefert. */
-export const DEFAULT_FOLDER_NAME = "Kontakte";
-
-/** Ersatz, wenn ein Kontakt gar keinen Namen hat. */
-export const UNNAMED_CONTACT = "(Ohne Namen)";
-
+/** Name aus dem Postfach; den Standardordner liefert Graph ohne Namen. */
 export function folderName(folder: ContactFolderSummary): string {
-  return folder.name ?? (folder.isDefault ? DEFAULT_FOLDER_NAME : "(Ohne Namen)");
+  return folder.name ?? (folder.isDefault ? texts.contacts.defaultFolder : texts.common.unnamed);
+}
+
+/** Name des Ordners, mit `account` auch, wem er gehört (unter „Alle Konten“). */
+export function ownedFolderName(folder: ContactFolderSummary, account: string | null): string {
+  const name = folderName(folder);
+  return account ? texts.contacts.folderIn(name, account) : name;
 }
 
 /**
@@ -41,7 +44,7 @@ export function initials(name: string | null): string {
 }
 
 function firstLetter(word: string): string | undefined {
-  return word.match(/\p{L}|\p{N}/u)?.[0].toLocaleUpperCase("de");
+  return word.match(/\p{L}|\p{N}/u)?.[0].toLocaleUpperCase(locale());
 }
 
 /** Farbton 0–359 für das Namensbild, fest je Kontakt. */
@@ -65,18 +68,6 @@ export function addressLines(address: PostalAddress | null): string[] {
   return lines.map((l) => l.trim()).filter(Boolean);
 }
 
-const BIRTHDAY_WITH_YEAR = new Intl.DateTimeFormat("de-DE", {
-  day: "numeric",
-  month: "long",
-  year: "numeric",
-  timeZone: "UTC",
-});
-const BIRTHDAY_WITHOUT_YEAR = new Intl.DateTimeFormat("de-DE", {
-  day: "numeric",
-  month: "long",
-  timeZone: "UTC",
-});
-
 /**
  * Geburtstag wie „12. April 1985“. Outlook speichert Geburtstage ohne Jahr
  * mit einem Platzhalterjahr (etwa 1604); dann bleibt das Jahr weg.
@@ -92,7 +83,12 @@ export function birthdayLabel(birthday: string | null): string | null {
     return null;
   }
   date.setUTCFullYear(year);
-  return (year < 1800 ? BIRTHDAY_WITHOUT_YEAR : BIRTHDAY_WITH_YEAR).format(date);
+  return dateFormat({
+    day: "numeric",
+    month: "long",
+    year: year < 1800 ? undefined : "numeric",
+    timeZone: "UTC",
+  }).format(date);
 }
 
 export interface PhoneEntry {
@@ -102,10 +98,11 @@ export interface PhoneEntry {
 
 /** Telefonnummern mit Art, Mobil zuerst. */
 export function phoneEntries(contact: ContactDetail): PhoneEntry[] {
+  const t = texts.contacts.kinds;
   return [
-    ...(contact.mobilePhone ? [{ label: "Mobil", number: contact.mobilePhone }] : []),
-    ...contact.businessPhones.map((number) => ({ label: "Geschäftlich", number })),
-    ...contact.homePhones.map((number) => ({ label: "Privat", number })),
+    ...(contact.mobilePhone ? [{ label: t.mobile, number: contact.mobilePhone }] : []),
+    ...contact.businessPhones.map((number) => ({ label: t.business, number })),
+    ...contact.homePhones.map((number) => ({ label: t.home, number })),
   ].filter((p) => p.number.trim());
 }
 
