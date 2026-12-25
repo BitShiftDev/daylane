@@ -9,14 +9,16 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::future::{Future, ready};
 use std::sync::Mutex;
+use std::sync::atomic::Ordering;
 
-use super::{Provider, ProviderError, json};
+use super::json;
 use crate::model::{
     AttachmentKind, BodyType, Calendar, Change, ComposeKind, Contact, ContactFields, ContactFolder,
     DraftContent, Event, EventBody, EventFields, EventResponse, FileInfo, MailFolder, Message,
     MessageBody, MessageFlags, Page, Recipient, Recurrence, RemoteAttachment, RemoteDraft,
     RemoteDraftContent, Schedule, TimeWindow, UploadProgress, ZonedTime,
 };
+use crate::provider::{CalendarProvider, ContactsProvider, MailProvider, Provider, ProviderError};
 
 pub enum Step {
     /// Graph-JSON einer Delta-Seite.
@@ -185,6 +187,8 @@ pub struct ScriptedProvider {
     /// Verschieben vergibt eine neue ID (`<ID>-moved`) wie Graph ohne
     /// unveränderliche IDs.
     pub moves_change_id: std::sync::atomic::AtomicBool,
+    /// Ein Konto ohne Kalender und Kontakte.
+    pub mail_only: std::sync::atomic::AtomicBool,
     /// Antworten auf Abfragen der Kontaktordner (Graph-JSON), der Reihe nach.
     contact_folders: Mutex<VecDeque<Step>>,
     /// ID des Standardordners für Kontakte; ohne fehlt er in der Liste.
@@ -554,6 +558,23 @@ fn check_folder_name(
 }
 
 impl Provider for ScriptedProvider {
+    type Calendar = Self;
+    type Contacts = Self;
+
+    fn calendar(&self) -> Option<&Self> {
+        (!self.mail_only.load(Ordering::Relaxed)).then_some(self)
+    }
+
+    fn contacts(&self) -> Option<&Self> {
+        (!self.mail_only.load(Ordering::Relaxed)).then_some(self)
+    }
+}
+
+impl MailProvider for ScriptedProvider {
+    fn check_access(&self) -> impl Future<Output = Result<(), ProviderError>> + Send {
+        ready(Ok(()))
+    }
+
     fn mail_folders_delta(
         &self,
         cursor: Option<&str>,
@@ -744,10 +765,7 @@ impl Provider for ScriptedProvider {
         message_id: &str,
         destination_id: &str,
     ) -> impl Future<Output = Result<Option<Message>, ProviderError>> + Send {
-        let new_id = if self
-            .moves_change_id
-            .load(std::sync::atomic::Ordering::Relaxed)
-        {
+        let new_id = if self.moves_change_id.load(Ordering::Relaxed) {
             format!("{message_id}-moved")
         } else {
             message_id.to_owned()
@@ -1010,7 +1028,9 @@ impl Provider for ScriptedProvider {
                 .expect("keine Suchantwort vorgesehen"),
         )
     }
+}
 
+impl CalendarProvider for ScriptedProvider {
     fn calendars(&self) -> impl Future<Output = Result<Vec<Calendar>, ProviderError>> + Send {
         self.record("calendars".into(), None);
         let step = self
@@ -1191,6 +1211,17 @@ impl Provider for ScriptedProvider {
         }))
     }
 
+    fn schedules(
+        &self,
+        addresses: &[String],
+        _window: &TimeWindow,
+    ) -> impl Future<Output = Result<Vec<Schedule>, ProviderError>> + Send {
+        self.record(format!("schedules:{}", addresses.join(",")), None);
+        ready(Ok(Vec::new()))
+    }
+}
+
+impl ContactsProvider for ScriptedProvider {
     fn contact_folders(
         &self,
     ) -> impl Future<Output = Result<Vec<ContactFolder>, ProviderError>> + Send {
@@ -1328,24 +1359,12 @@ impl Provider for ScriptedProvider {
         self.record(format!("people:{query}"), None);
         ready(Ok(Vec::new()))
     }
-
-    fn schedules(
-        &self,
-        addresses: &[String],
-        _window: &TimeWindow,
-    ) -> impl Future<Output = Result<Vec<Schedule>, ProviderError>> + Send {
-        self.record(format!("schedules:{}", addresses.join(",")), None);
-        ready(Ok(Vec::new()))
-    }
 }
 
 /// Hängt `content` an und gibt die neue ID zurück.
 fn attach(mail: &mut RemoteMail, name: &str, content_id: Option<&str>, content: Vec<u8>) -> String {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
-    let id = format!(
-        "att-{}",
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    );
+    let id = format!("att-{}", NEXT.fetch_add(1, Ordering::Relaxed));
     if let Some(content_id) = content_id {
         mail.content_ids.insert(id.clone(), content_id.to_owned());
     }

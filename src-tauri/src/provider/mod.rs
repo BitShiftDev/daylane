@@ -1,0 +1,108 @@
+//! Schnittstelle zu den Anbietern.
+//!
+//! Abgleich und Kommandos kennen nur die Traits und Fehlerarten hier. Formate,
+//! Codes und Abgleichstände eines Anbieters bleiben in seinem Modul, bei
+//! Microsoft in [`crate::graph`].
+//!
+//! Jedes Konto bringt Mail mit ([`MailProvider`]). Kalender und Kontakte sind
+//! eigene Traits, denn nicht jeder Anbieter hat sie; ob ein Konto sie hat, sagt
+//! [`Provider`].
+
+mod calendar;
+mod contacts;
+mod mail;
+
+use std::future::Future;
+use std::time::Duration;
+
+pub use calendar::CalendarProvider;
+pub use contacts::ContactsProvider;
+pub use mail::MailProvider;
+
+use crate::model::AutoReply;
+use crate::texts;
+
+/// Warum ein Aufruf scheiterte. Der Anbieter übersetzt seine Codes selbst; der
+/// Text in den Arten ohne eigenen Wortlaut ist, was er dazu meldet.
+#[derive(Debug, thiserror::Error)]
+pub enum ProviderError {
+    /// Der gespeicherte Abgleichstand gilt nicht mehr; der Bestand muss neu geladen werden.
+    #[error("{}", texts::provider::sync_state_invalid())]
+    Reset,
+    /// Zu viele Anfragen; frühestens nach `retry_after` erneut versuchen.
+    #[error("{}", texts::provider::throttled(*retry_after))]
+    Throttled { retry_after: Duration },
+    /// Der Anbieter erkennt die Anmeldung auch mit frischen Zugangsdaten nicht an.
+    #[error("{0}")]
+    Unauthorized(String),
+    /// Dafür fehlt dem Konto die Berechtigung.
+    #[error("{0}")]
+    Forbidden(String),
+    /// Das gibt es beim Anbieter nicht (mehr).
+    #[error("{0}")]
+    NotFound(String),
+    /// Verträgt sich nicht mit dem, was schon da ist, etwa ein vergebener Name.
+    #[error("{0}")]
+    Conflict(String),
+    /// Aus einem anderen Grund abgelehnt; dasselbe noch einmal zu schicken hilft nicht.
+    #[error("{0}")]
+    Rejected(String),
+    /// Der Anbieter scheiterte an dieser einen Anfrage; andere können gelingen,
+    /// und sie selbst vielleicht später.
+    #[error("{0}")]
+    Broken(String),
+    /// Der Anbieter ist gerade für alles nicht zu erreichen.
+    #[error("{0}")]
+    Unavailable(String),
+    /// Das bietet der Anbieter diesem Konto nicht an.
+    #[error("{}", texts::provider::unsupported())]
+    Unsupported,
+    /// Das geteilte Postfach lässt sich nicht (mehr) öffnen, oder es gibt es nicht.
+    #[error("{}", texts::mailboxes::no_access())]
+    NoAccess,
+    /// Unter dem Absender der Mail darf das Konto nicht senden.
+    #[error("{}", texts::mailboxes::send_as_denied())]
+    SendAsDenied,
+    #[error("{}", texts::auth::invalid_response(.0))]
+    InvalidResponse(String),
+    /// Kein gültiges Token; meist ist eine neue Anmeldung nötig.
+    #[error(transparent)]
+    Auth(#[from] crate::auth::AuthError),
+    #[error("{}", texts::auth::network(.0))]
+    Network(String),
+}
+
+/// Alles, was ein Konto beim Anbieter hat: immer Mail, dazu vielleicht Kalender
+/// und Kontakte.
+pub trait Provider: MailProvider {
+    type Calendar: CalendarProvider;
+    type Contacts: ContactsProvider;
+
+    /// `None`, wenn das Konto keinen Kalender hat.
+    fn calendar(&self) -> Option<&Self::Calendar>;
+
+    /// `None`, wenn das Konto keine Kontakte hat.
+    fn contacts(&self) -> Option<&Self::Contacts>;
+}
+
+/// Abwesenheitsnotiz, die der Anbieter selbst verschickt.
+pub trait AutoReplyProvider: Sync {
+    /// Die Notiz, wie sie gerade beim Anbieter steht.
+    fn auto_reply(&self) -> impl Future<Output = Result<AutoReply, ProviderError>> + Send;
+
+    /// Stellt die Notiz ein und gibt zurück, was danach gilt.
+    fn set_auto_reply(
+        &self,
+        reply: &AutoReply,
+    ) -> impl Future<Output = Result<AutoReply, ProviderError>> + Send;
+}
+
+/// Dateien unter dieser Größe gehen in einem Aufruf an den Anbieter, größere
+/// in Teilen. Graph nennt 3 MB als Grenze.
+pub const SMALL_ATTACHMENT_LIMIT: u64 = 3_000_000;
+
+/// Größte Datei, die Graph als Anhang annimmt.
+pub const MAX_ATTACHMENT_SIZE: u64 = 150 * 1024 * 1024;
+
+/// Größe der Teile beim Upload; Graph verlangt ein Vielfaches von 320 KiB.
+pub const UPLOAD_CHUNK_SIZE: u64 = 12 * 320 * 1024;

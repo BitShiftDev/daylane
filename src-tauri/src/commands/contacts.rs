@@ -12,8 +12,8 @@ use super::pending_changes::spawn_pending_changes;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::auth;
 use crate::db;
-use crate::graph::ProviderError;
 use crate::model::{Contact, ContactFields, PostalAddress, Recipient};
+use crate::provider::{Provider, ProviderError};
 use crate::sync::outbox::is_plausible_address;
 use crate::sync::{self, SyncError, contact_ops};
 use crate::texts;
@@ -65,12 +65,13 @@ impl AccountState {
             return Ok(None);
         }
         let account_id = self.id();
-        let graph = self.graph()?;
+        let client = self.graph()?;
+        let provider = client.contacts().ok_or(ProviderError::Unsupported)?;
 
-        let folders_report = sync::sync_contact_folders(&self.db, &graph, account_id).await?;
+        let folders_report = sync::sync_contact_folders(&self.db, provider, account_id).await?;
         let mut contacts_changed = 0;
         for folder in db::list_contact_folders(&self.db, account_id).await? {
-            match sync::sync_contacts(&self.db, &graph, account_id, &folder).await {
+            match sync::sync_contacts(&self.db, provider, account_id, &folder).await {
                 Ok(report) => contacts_changed += report.upserted + report.removed,
                 // Ein Ordner, der gerade verschwunden ist, soll die übrigen
                 // nicht aufhalten; der nächste Ordnerabgleich räumt ihn weg.

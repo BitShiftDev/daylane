@@ -11,6 +11,7 @@ use crate::auth;
 use crate::civil::parse_utc;
 use crate::db;
 use crate::model::{AutoReply, AutoReplyMode};
+use crate::provider::AutoReplyProvider;
 use crate::texts;
 
 /// Die Notiz, wie sie gerade beim Anbieter steht. Hat noch niemand

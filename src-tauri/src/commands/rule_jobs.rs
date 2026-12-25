@@ -21,7 +21,7 @@ use super::pending_changes::{send_pending_changes, spawn_pending_changes};
 use super::{AppState, CommandError, CommandResult, ErrorKind, MessageSummary, now_seconds};
 use crate::auth::{self, AuthError};
 use crate::db::{self, Db};
-use crate::graph::{Provider, ProviderError};
+use crate::provider::{MailProvider, ProviderError};
 use crate::rules::Step;
 use crate::sync::rules::{self, Sorter};
 use crate::sync::{self, SyncError};
@@ -189,7 +189,12 @@ impl Work {
 
 /// Holt die Texte dieser Mails. Eine Mail, deren Text sich nicht laden lässt,
 /// hält die übrigen nicht auf; die Vorschau zählt sie weiter als ungeprüft.
-async fn load_texts<P: Provider>(db: &Db, provider: &P, account_id: &str, ids: &[String]) -> Batch {
+async fn load_texts<P: MailProvider>(
+    db: &Db,
+    provider: &P,
+    account_id: &str,
+    ids: &[String],
+) -> Batch {
     let mut loaded = 0;
     for id in ids {
         match sync::message_body(db, provider, account_id, id).await {

@@ -60,8 +60,8 @@ use std::future::Future;
 use sqlx::SqliteConnection;
 
 use crate::db::{self, Db};
-use crate::graph::{Provider, ProviderError};
 use crate::model::{Change, MailFolder, Message, MessageBody, Next, Page};
+use crate::provider::{MailProvider, ProviderError};
 
 /// Wie oft eine gedrosselte Anfrage höchstens wiederholt wird.
 const MAX_THROTTLE_RETRIES: u32 = 5;
@@ -85,7 +85,7 @@ pub struct SyncReport {
 }
 
 /// Gleicht die Ordnerliste ab.
-pub async fn sync_mail_folders<P: Provider>(
+pub async fn sync_mail_folders<P: MailProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -101,7 +101,7 @@ pub async fn sync_mail_folders<P: Provider>(
 }
 
 /// Gleicht die Mails eines Ordners ab.
-pub async fn sync_messages<P: Provider>(
+pub async fn sync_messages<P: MailProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -119,7 +119,7 @@ pub async fn sync_messages<P: Provider>(
 /// Lauf oder Neuabgleich) liefert keine: Dann ist alles „neu“, aber nichts
 /// davon eine neue Mail. Bricht der Lauf ab, gehen die IDs der schon
 /// gespeicherten Seiten verloren; der nächste Lauf kennt die Mails dann.
-pub async fn sync_messages_tracking_new<P: Provider>(
+pub async fn sync_messages_tracking_new<P: MailProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -157,7 +157,7 @@ pub const WELL_KNOWN_FOLDERS: &[&str] = &[
 /// Ordnet den Standardordnern ihre Rolle zu. Graph liefert sie nicht im
 /// Ordnerabgleich, deshalb wird jede Rolle einzeln erfragt. Gibt es einen
 /// Standardordner nicht (z. B. kein Archiv), verliert er seine Rolle.
-pub async fn sync_folder_roles<P: Provider>(
+pub async fn sync_folder_roles<P: MailProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -177,7 +177,7 @@ pub async fn sync_folder_roles<P: Provider>(
     Ok(())
 }
 
-async fn fetch_role_with_retry<P: Provider>(
+async fn fetch_role_with_retry<P: MailProvider>(
     provider: &P,
     name: &str,
 ) -> Result<Option<String>, ProviderError> {
@@ -187,7 +187,7 @@ async fn fetch_role_with_retry<P: Provider>(
 /// Text einer Mail: aus der Datenbank, sonst vom Anbieter geholt und
 /// gespeichert. `None`, wenn es die Mail nicht mehr gibt; dann wird sie auch
 /// lokal entfernt.
-pub async fn message_body<P: Provider>(
+pub async fn message_body<P: MailProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -211,7 +211,7 @@ pub async fn message_body<P: Provider>(
 /// Lädt die Texte der neuesten `limit` Mails eines Ordners vorab, damit sie
 /// auch offline lesbar sind. Bricht beim ersten Fehler ab; der nächste Lauf
 /// macht dort weiter. Gibt die Zahl der neu gespeicherten Texte zurück.
-pub async fn prefetch_bodies<P: Provider>(
+pub async fn prefetch_bodies<P: MailProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -249,7 +249,7 @@ struct Folders<'a, P> {
     account_id: &'a str,
 }
 
-impl<P: Provider> Target for Folders<'_, P> {
+impl<P: MailProvider> Target for Folders<'_, P> {
     type Item = MailFolder;
 
     fn account_id(&self) -> &str {
@@ -283,7 +283,7 @@ struct Messages<'a, P> {
     inserted: std::sync::Mutex<Vec<String>>,
 }
 
-impl<P: Provider> Target for Messages<'_, P> {
+impl<P: MailProvider> Target for Messages<'_, P> {
     type Item = Message;
 
     fn account_id(&self) -> &str {

@@ -13,8 +13,8 @@ use std::collections::HashSet;
 use serde::Serialize;
 
 use crate::db::{self, Db, FolderEntry};
-use crate::graph::{Provider, ProviderError};
 use crate::model::{MailFolder, MailOp, PendingChange};
+use crate::provider::{MailProvider, ProviderError};
 use crate::texts;
 
 const TRASH: &str = "deleteditems";
@@ -172,7 +172,7 @@ async fn save(db: &Db, account_id: &str, folder: &MailFolder) -> sqlx::Result<()
 }
 
 /// Legt einen Ordner an, unter `parent_id` oder auf oberster Ebene.
-pub async fn create<P: Provider>(
+pub async fn create<P: MailProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -201,7 +201,7 @@ pub async fn create<P: Provider>(
 }
 
 /// Benennt einen eigenen Ordner um. Regeln merken sich die ID und laufen weiter.
-pub async fn rename<P: Provider>(
+pub async fn rename<P: MailProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -227,7 +227,7 @@ pub async fn rename<P: Provider>(
 
 /// Verschiebt einen eigenen Ordner samt Inhalt nach „Gelöschte Elemente“.
 /// Ist der Name dort vergeben, bekommt er eine Zahl dahinter.
-pub async fn trash<P: Provider>(
+pub async fn trash<P: MailProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -280,7 +280,7 @@ pub async fn trash<P: Provider>(
 /// Holt einen Ordner aus „Gelöschte Elemente“ zurück, unter `parent_id` oder
 /// auf die oberste Ebene. Dorthin kommt er auch, wenn es den Ordner darüber
 /// nicht mehr gibt. Seinen alten Namen bekommt er wieder, solange der frei ist.
-pub async fn restore<P: Provider>(
+pub async fn restore<P: MailProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -316,7 +316,7 @@ pub async fn restore<P: Provider>(
 ///
 /// Wartet noch eine verschobene Mail auf den Anbieter, geschieht nichts: Sie
 /// könnte dort noch in diesem Ordner liegen und ginge mit ihm verloren.
-pub async fn delete_forever<P: Provider>(
+pub async fn delete_forever<P: MailProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,

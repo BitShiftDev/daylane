@@ -17,8 +17,8 @@ use sqlx::SqliteConnection;
 use super::{SyncError, SyncReport, Target, run, with_retry};
 use crate::civil::civil_from_days;
 use crate::db::{self, Db};
-use crate::graph::{Provider, ProviderError};
 use crate::model::{Calendar, Event, Page, TimeWindow};
+use crate::provider::{CalendarProvider, ProviderError};
 
 /// So viele Monate vor dem laufenden beginnt der Zeitraum.
 pub const MONTHS_BACK: i64 = 3;
@@ -46,7 +46,7 @@ pub fn window_around(unix_seconds: i64) -> TimeWindow {
 
 /// Gleicht die Kalenderliste ab. Kalender, die der Anbieter nicht mehr
 /// nennt, verschwinden samt ihren Terminen.
-pub async fn sync_calendar_list<P: Provider>(
+pub async fn sync_calendar_list<P: CalendarProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -77,7 +77,7 @@ pub async fn sync_calendar_list<P: Provider>(
 
 /// Gleicht die Termine eines Kalenders im Zeitraum `window` ab: den
 /// Standardkalender per Delta, andere vollständig.
-pub async fn sync_events<P: Provider>(
+pub async fn sync_events<P: CalendarProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -140,7 +140,7 @@ struct EventsDelta<'a, P> {
     window: &'a TimeWindow,
 }
 
-impl<P: Provider> Target for EventsDelta<'_, P> {
+impl<P: CalendarProvider> Target for EventsDelta<'_, P> {
     type Item = Event;
 
     fn account_id(&self) -> &str {
@@ -175,7 +175,7 @@ struct EventsList<'a, P> {
     window: &'a TimeWindow,
 }
 
-impl<P: Provider> Target for EventsList<'_, P> {
+impl<P: CalendarProvider> Target for EventsList<'_, P> {
     type Item = Event;
     const INCREMENTAL: bool = false;
 

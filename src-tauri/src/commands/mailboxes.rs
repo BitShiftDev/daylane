@@ -19,6 +19,7 @@ use super::accounts::{AccountState, FirstSync, run_in_background};
 use super::{AppState, CommandError, CommandResult, ErrorKind, browser};
 use crate::auth;
 use crate::db::{self, MailboxOptions};
+use crate::provider::MailProvider;
 use crate::sync::outbox::is_plausible_address;
 use crate::texts;
 

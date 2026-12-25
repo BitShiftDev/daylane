@@ -14,13 +14,17 @@ use serde::Deserialize;
 use serde_json::json;
 use url::Url;
 
-use super::{Provider, ProviderError, classify_error, json};
+use super::{classify_error, json};
 use crate::auth::AccessTokens;
+use crate::civil::is_time_zone_name;
 use crate::model::{
     Account, AutoReply, Calendar, ComposeKind, Contact, ContactFields, ContactFolder, DraftContent,
     Event, EventBody, EventFields, EventResponse, FileInfo, MailFolder, Message, MessageBody,
     MessageFlags, Next, Page, Recipient, Recurrence, RemoteAttachment, RemoteDraft,
     RemoteDraftContent, Schedule, TimeWindow, UploadProgress, ZonedTime,
+};
+use crate::provider::{
+    AutoReplyProvider, CalendarProvider, ContactsProvider, MailProvider, Provider, ProviderError,
 };
 use crate::texts;
 
@@ -95,11 +99,6 @@ impl<T: AccessTokens> GraphClient<T> {
         }
     }
 
-    /// Ob sich das Postfach lesen lässt; sonst `NoAccess`.
-    pub async fn check_access(&self) -> Result<(), ProviderError> {
-        self.get(self.access_url()).await.map(|_| ())
-    }
-
     /// Den Posteingang hat jedes Postfach; fehlt er, fehlt der Zugriff.
     fn access_url(&self) -> Url {
         let mut url = self.url(&["mailFolders", "inbox"]);
@@ -117,20 +116,6 @@ impl<T: AccessTokens> GraphClient<T> {
             .expect("Graph-Basis ist eine http(s)-Adresse")
             .extend(segments);
         url
-    }
-
-    /// Die Abwesenheitsnotiz des Postfachs. Dafür müssen die Tokens auch für
-    /// `MailboxSettings.ReadWrite` gelten (`auth::Extra::MailboxSettings`).
-    pub async fn auto_reply(&self) -> Result<AutoReply, ProviderError> {
-        let url = self.url(&["mailboxSettings", "automaticRepliesSetting"]);
-        json::parse_auto_reply(&self.get(url).await?)
-    }
-
-    /// Stellt die Abwesenheitsnotiz ein und gibt zurück, was danach gilt.
-    pub async fn set_auto_reply(&self, reply: &AutoReply) -> Result<AutoReply, ProviderError> {
-        let url = self.url(&["mailboxSettings"]);
-        let payload = json::auto_reply_payload(reply);
-        json::parse_mailbox_auto_reply(&self.request(Method::PATCH, url, Some(&payload)).await?)
     }
 
     /// Kontakte eines Ordners; ohne Ordner die des Standardordners (`/me/contacts`).
@@ -288,6 +273,23 @@ fn unless_missing<V>(result: Result<V, ProviderError>) -> Result<Option<V>, Prov
 }
 
 impl<T: AccessTokens> Provider for GraphClient<T> {
+    type Calendar = Self;
+    type Contacts = Self;
+
+    fn calendar(&self) -> Option<&Self> {
+        Some(self)
+    }
+
+    fn contacts(&self) -> Option<&Self> {
+        Some(self)
+    }
+}
+
+impl<T: AccessTokens> MailProvider for GraphClient<T> {
+    async fn check_access(&self) -> Result<(), ProviderError> {
+        self.get(self.access_url()).await.map(|_| ())
+    }
+
     async fn mail_folders_delta(
         &self,
         cursor: Option<&str>,
@@ -657,7 +659,9 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
             .append_pair("$top", SEARCH_LIMIT);
         json::parse_search_results(&self.get(url).await?)
     }
+}
 
+impl<T: AccessTokens> CalendarProvider for GraphClient<T> {
     async fn calendars(&self) -> Result<Vec<Calendar>, ProviderError> {
         let mut url = self.url(&["calendars"]);
         url.query_pairs_mut()
@@ -814,6 +818,30 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
             .transpose()
     }
 
+    async fn schedules(
+        &self,
+        addresses: &[String],
+        window: &TimeWindow,
+    ) -> Result<Vec<Schedule>, ProviderError> {
+        let mut schedules = Vec::new();
+        for some in addresses.chunks(SCHEDULE_LIMIT) {
+            let url = self.url(&["calendar", "getSchedule"]);
+            let payload = json::schedule_payload(some, window);
+            let response = self
+                .send_with(Method::POST, url, Some(&payload), &[PREFER_UTC])
+                .await?;
+            // Lehnt Graph die ganze Abfrage ab, liegt das am Konto: Private
+            // Microsoft-Konten kennen sie nicht.
+            if matches!(response.status().as_u16(), 400 | 403 | 404 | 405) {
+                return Err(ProviderError::Unsupported);
+            }
+            schedules.extend(json::parse_schedules(&read_body(response).await?, window)?);
+        }
+        Ok(schedules)
+    }
+}
+
+impl<T: AccessTokens> ContactsProvider for GraphClient<T> {
     /// Graph nennt unter `/me/contactFolders` nur die Ordner im
     /// Standardordner, ohne ihn selbst. Seine ID ergibt sich aus einem
     /// Kontakt darin (`/me/contacts` liest den Standardordner), sonst aus dem
@@ -945,38 +973,21 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
             .append_pair("$top", PEOPLE_LIMIT);
         json::parse_people(&self.get(url).await?)
     }
-
-    async fn schedules(
-        &self,
-        addresses: &[String],
-        window: &TimeWindow,
-    ) -> Result<Vec<Schedule>, ProviderError> {
-        let mut schedules = Vec::new();
-        for some in addresses.chunks(SCHEDULE_LIMIT) {
-            let url = self.url(&["calendar", "getSchedule"]);
-            let payload = json::schedule_payload(some, window);
-            let response = self
-                .send_with(Method::POST, url, Some(&payload), &[PREFER_UTC])
-                .await?;
-            // Lehnt Graph die ganze Abfrage ab, liegt das am Konto: Private
-            // Microsoft-Konten kennen sie nicht.
-            if matches!(response.status().as_u16(), 400 | 403 | 404 | 405) {
-                return Err(ProviderError::Unsupported);
-            }
-            schedules.extend(json::parse_schedules(&read_body(response).await?, window)?);
-        }
-        Ok(schedules)
-    }
 }
 
-/// Name einer Zeitzone wie `Europe/Berlin` oder `W. Europe Standard Time`;
-/// nichts, was aus der `Prefer`-Angabe ausbrechen könnte.
-pub fn is_time_zone_name(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 64
-        && value
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '+' | ' ' | '.'))
+/// Dafür müssen die Tokens auch für `MailboxSettings.ReadWrite` gelten
+/// (`auth::Extra::MailboxSettings`).
+impl<T: AccessTokens> AutoReplyProvider for GraphClient<T> {
+    async fn auto_reply(&self) -> Result<AutoReply, ProviderError> {
+        let url = self.url(&["mailboxSettings", "automaticRepliesSetting"]);
+        json::parse_auto_reply(&self.get(url).await?)
+    }
+
+    async fn set_auto_reply(&self, reply: &AutoReply) -> Result<AutoReply, ProviderError> {
+        let url = self.url(&["mailboxSettings"]);
+        let payload = json::auto_reply_payload(reply);
+        json::parse_mailbox_auto_reply(&self.request(Method::PATCH, url, Some(&payload)).await?)
+    }
 }
 
 /// Suchbegriff für `$search`: in Anführungszeichen, ohne eigene

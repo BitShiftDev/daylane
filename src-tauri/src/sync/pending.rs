@@ -25,12 +25,12 @@ use super::outbox::{Retry, backoff, classify};
 use super::{contact_ops, mail_ops};
 use crate::civil::{format_wall, parse_wall};
 use crate::db::{self, Db, LOCAL_PREFIX, NewPendingOp, PendingOp};
-use crate::graph::{Provider, ProviderError};
 use crate::meeting;
 use crate::model::{
     EditScope, Event, EventBody, EventFields, EventOp, EventResponse, PendingChange, Recurrence,
     SeriesTime, ZonedTime,
 };
+use crate::provider::{CalendarProvider, Provider, ProviderError};
 use crate::texts;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -115,13 +115,17 @@ pub async fn process_pending_ops<P: Provider>(
             PendingChange::Contact(_) => report.contacts_changed = true,
         }
         let result = match &op.op {
-            PendingChange::Event(event_op) => {
-                apply(db, provider, account_id, &op, event_op, &target).await
-            }
+            PendingChange::Event(event_op) => match provider.calendar() {
+                Some(calendar) => apply(db, calendar, account_id, &op, event_op, &target).await,
+                None => Err(ProviderError::Unsupported.into()),
+            },
             PendingChange::Mail(_) => mail_ops::apply(db, provider, account_id, &op, &target).await,
-            PendingChange::Contact(contact_op) => {
-                contact_ops::apply(db, provider, account_id, &op, contact_op, &target).await
-            }
+            PendingChange::Contact(contact_op) => match provider.contacts() {
+                Some(contacts) => {
+                    contact_ops::apply(db, contacts, account_id, &op, contact_op, &target).await
+                }
+                None => Err(ProviderError::Unsupported.into()),
+            },
         };
         match result {
             Ok(new_id) => {
@@ -164,7 +168,7 @@ pub async fn process_pending_ops<P: Provider>(
 
 /// Schickt eine Änderung an einem Termin an den Anbieter und übernimmt das
 /// Ergebnis. Gibt bei neuen Terminen deren ID beim Anbieter zurück.
-async fn apply<P: Provider>(
+async fn apply<P: CalendarProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -251,7 +255,7 @@ async fn finish(
 }
 
 /// Legt einen neuen Termin beim Anbieter an und ersetzt die lokale Kopie.
-async fn create<P: Provider>(
+async fn create<P: CalendarProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -295,7 +299,7 @@ async fn create<P: Provider>(
 
 /// Neue Zeiten der Serienvorlage `master_id`: Beginn verschoben, neue Dauer.
 /// `None`, wenn es die Serie nicht mehr gibt.
-async fn series_times<P: Provider>(
+async fn series_times<P: CalendarProvider>(
     provider: &P,
     master_id: &str,
     change: &SeriesTime,

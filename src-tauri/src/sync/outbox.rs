@@ -35,11 +35,11 @@ use std::time::Duration;
 
 use super::SyncError;
 use crate::db::{self, Db, OutboxAttachment, OutboxEntry, OutboxStatus};
-use crate::graph::{Provider, ProviderError, SMALL_ATTACHMENT_LIMIT, UPLOAD_CHUNK_SIZE};
 use crate::inline::referenced_ids;
 use crate::model::{
     BodyType, ComposeKind, DraftContent, MessageBody, RemoteAttachment, UploadProgress,
 };
+use crate::provider::{MailProvider, ProviderError, SMALL_ATTACHMENT_LIMIT, UPLOAD_CHUNK_SIZE};
 use crate::texts;
 
 /// Erste Wartezeit nach einem vorübergehenden Fehler; verdoppelt sich je Versuch.
@@ -68,7 +68,7 @@ impl OutboxReport {
 
 /// Sendet alle fälligen Mails der Outbox. Ist das Netz weg oder drosselt der
 /// Anbieter, warten auch die übrigen Mails auf den nächsten Lauf.
-pub async fn process_outbox<P: Provider>(
+pub async fn process_outbox<P: MailProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -174,7 +174,7 @@ impl From<sqlx::Error> for Step {
     }
 }
 
-async fn deliver<P: Provider>(
+async fn deliver<P: MailProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -196,7 +196,7 @@ async fn deliver<P: Provider>(
 
 /// Legt den Entwurf beim Anbieter an (falls nötig), setzt seinen Inhalt und
 /// gleicht die Anhänge ab. Gibt die ID des Entwurfs zurück.
-async fn prepare_draft<P: Provider>(
+async fn prepare_draft<P: MailProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -268,7 +268,7 @@ async fn lose_draft(db: &Db, account_id: &str, outbox_id: &str) -> sqlx::Result<
 /// entfernte löschen, neue hochladen. Anhänge, die der Anbieter selbst
 /// angelegt hat (etwa bei Weiterleitungen), bleiben unberührt. `shown` sind die
 /// Content-IDs der Bilder, die der Text zeigt.
-async fn sync_attachments<P: Provider>(
+async fn sync_attachments<P: MailProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -358,7 +358,7 @@ pub enum SenderChange {
 
 /// Legt den Entwurf `id` von einem Konto zu einem anderen. `provider` gehört
 /// zum bisherigen; dort verschwindet der Entwurf danach.
-pub async fn change_sender<P: Provider>(
+pub async fn change_sender<P: MailProvider>(
     db: &Db,
     provider: &P,
     from: &str,
@@ -401,7 +401,7 @@ fn is_known(local: &[OutboxAttachment], remote: &RemoteAttachment) -> bool {
 
 /// Ein Anhang am Entwurf mit dem Namen von `attachment`, bei Bildern im Text mit
 /// seiner Content-ID, der keinem lokalen Anhang gehört. Fehlt der Entwurf, ist er verschwunden.
-async fn unclaimed_match<P: Provider>(
+async fn unclaimed_match<P: MailProvider>(
     provider: &P,
     draft_id: &str,
     attachments: &[OutboxAttachment],
@@ -433,7 +433,7 @@ async fn unclaimed_match<P: Provider>(
 }
 
 /// Lädt einen Anhang hoch und gibt seine ID beim Anbieter zurück, falls bekannt.
-async fn upload<P: Provider>(
+async fn upload<P: MailProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -512,7 +512,7 @@ pub fn is_plausible_address(address: Option<&str>) -> bool {
 /// beim letzten Mal nur ohne Antwort geblieben, wird der Entwurf übernommen
 /// statt ein zweiter angelegt. Antworten bekommen die Markierung erst im
 /// nächsten Schritt; ein verwaister Entwurf bleibt dort im Entwurfsordner.
-async fn create_or_adopt_draft<P: Provider>(
+async fn create_or_adopt_draft<P: MailProvider>(
     provider: &P,
     entry: &OutboxEntry,
 ) -> Result<String, ProviderError> {
@@ -533,7 +533,7 @@ async fn create_or_adopt_draft<P: Provider>(
 /// Der letzte Sendeversuch blieb ohne Antwort. Liegt der markierte Entwurf
 /// noch da, wird er gesendet; gibt es eine verschickte Kopie oder gar nichts
 /// mehr, hat der Anbieter die Mail angenommen.
-async fn resolve_uncertain_send<P: Provider>(
+async fn resolve_uncertain_send<P: MailProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,

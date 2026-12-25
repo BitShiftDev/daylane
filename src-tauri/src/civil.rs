@@ -128,6 +128,16 @@ pub fn weekday(year: i64, month: i64, day: i64) -> Weekday {
     DAYS[days_from_civil(year, month, day).rem_euclid(7) as usize]
 }
 
+/// Name einer Zeitzone wie `Europe/Berlin` oder `W. Europe Standard Time`;
+/// nichts, was aus einer Angabe in der Anfrage ausbrechen könnte.
+pub fn is_time_zone_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '+' | ' ' | '.'))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

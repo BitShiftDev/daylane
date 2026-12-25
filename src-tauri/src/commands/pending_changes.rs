@@ -15,6 +15,7 @@ use super::mail_actions::MAIL_CHANGES_EVENT;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::db::{self, FolderEntry, PendingOp};
 use crate::model::{MailOp, PendingChange};
+use crate::provider::{Provider, ProviderError};
 use crate::sync::{self, PendingReport, SyncError, contact_ops, mail_ops, pending};
 use crate::texts;
 
@@ -206,7 +207,8 @@ impl AccountState {
             let discarded = if area == ChangeArea::Mail {
                 mail_ops::discard(&self.db, &graph, self.id(), id).await
             } else {
-                contact_ops::discard(&self.db, &graph, self.id(), id).await
+                let contacts = graph.contacts().ok_or(ProviderError::Unsupported)?;
+                contact_ops::discard(&self.db, contacts, self.id(), id).await
             };
             discarded.map_err(not_discarded)
         };

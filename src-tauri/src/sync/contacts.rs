@@ -14,12 +14,12 @@ use sqlx::SqliteConnection;
 
 use super::{SyncError, SyncReport, Target, run, with_retry};
 use crate::db::{self, Db};
-use crate::graph::{Provider, ProviderError};
 use crate::model::{Contact, ContactFolder, Page};
+use crate::provider::{ContactsProvider, ProviderError};
 
 /// Gleicht die Liste der Kontaktordner ab. Ordner, die der Anbieter nicht
 /// mehr nennt, verschwinden samt ihren Kontakten.
-pub async fn sync_contact_folders<P: Provider>(
+pub async fn sync_contact_folders<P: ContactsProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -47,7 +47,7 @@ pub async fn sync_contact_folders<P: Provider>(
 }
 
 /// Gleicht die Kontakte eines Ordners per Delta ab.
-pub async fn sync_contacts<P: Provider>(
+pub async fn sync_contacts<P: ContactsProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -70,7 +70,7 @@ struct Contacts<'a, P> {
     folder_id: &'a str,
 }
 
-impl<P: Provider> Target for Contacts<'_, P> {
+impl<P: ContactsProvider> Target for Contacts<'_, P> {
     type Item = Contact;
 
     fn account_id(&self) -> &str {

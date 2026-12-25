@@ -6,8 +6,8 @@ use tauri::{AppHandle, Manager, State};
 
 use super::{AppState, CommandResult, MessageSummary};
 use crate::db;
-use crate::graph::Provider;
 use crate::model::Message;
+use crate::provider::MailProvider;
 
 /// So viele Treffer liefert eine Suche höchstens.
 const SEARCH_LIMIT: i64 = 200;

@@ -15,9 +15,9 @@ use super::accounts::AccountState;
 use super::{AppState, AttachmentItem, CommandError, CommandResult, ErrorKind};
 use crate::auth;
 use crate::db;
-use crate::graph::{MAX_ATTACHMENT_SIZE, Provider};
 use crate::inline::{embedded_image_type, is_embeddable, referenced_ids};
 use crate::model::{AttachmentKind, BodyType, FileInfo, MessageBody, RemoteAttachment};
+use crate::provider::{MAX_ATTACHMENT_SIZE, MailProvider};
 use crate::sync;
 use crate::texts;
 

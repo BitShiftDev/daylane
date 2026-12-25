@@ -12,6 +12,7 @@ pub mod model;
 pub mod notify;
 #[cfg(target_os = "linux")]
 pub mod print;
+pub mod provider;
 pub mod rule_file;
 pub mod rules;
 pub mod senders;

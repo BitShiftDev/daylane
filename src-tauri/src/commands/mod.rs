@@ -14,8 +14,8 @@ use tokio::sync::watch;
 
 use crate::auth::{self, AuthConfig, AuthError, ConfigError, KeyringStore};
 use crate::db::{self, Db};
-use crate::graph::{Provider, ProviderError};
 use crate::model::{Account, ComposeKind, DraftContent, Message, MessageBody, Recipient};
+use crate::provider::{MailProvider, ProviderError};
 use crate::senders::looks_like_person;
 use crate::settings::Settings;
 use crate::sync::outbox::is_plausible_address;
@@ -486,7 +486,7 @@ impl AccountState {
     /// Gibt zurück, wie viele sie verändert haben.
     async fn sort_new_mail(
         &self,
-        provider: &impl Provider,
+        provider: &impl MailProvider,
         inbox_id: &str,
     ) -> CommandResult<usize> {
         if !self.applies_rules() {

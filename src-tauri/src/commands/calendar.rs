@@ -10,15 +10,14 @@ use super::accounts::{AccountState, emit_for};
 use super::pending_changes::spawn_pending_changes;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::auth;
-use crate::civil::{parse_date, parse_utc, parse_wall, weekday};
+use crate::civil::{is_time_zone_name, parse_date, parse_utc, parse_wall, weekday};
 use crate::db;
-use crate::graph::ProviderError;
-use crate::graph::http::is_time_zone_name;
 use crate::meeting;
 use crate::model::{
     Attendee, BodyType, Calendar, EditScope, Event, EventFields, EventResponse, MessageBody,
     Recipient, Recurrence, RecurrenceKind, SeriesTime, ZonedTime,
 };
+use crate::provider::{Provider, ProviderError};
 use crate::sync::outbox::is_plausible_address;
 use crate::sync::pending::{self as pending, LocalChange};
 use crate::sync::{self, SyncError};
@@ -64,13 +63,14 @@ impl AccountState {
     ) -> CommandResult<CalendarSyncSummary> {
         let _sync = self.calendar_lock.lock().await;
         let account_id = self.id();
-        let graph = self.graph()?;
+        let client = self.graph()?;
+        let provider = client.calendar().ok_or(ProviderError::Unsupported)?;
 
         let due = everything || self.other_calendars_interval.is_due();
         let mut calendars = db::list_calendars(&self.db, account_id).await?;
         let mut calendars_changed = 0;
         if due || calendars.is_empty() {
-            let report = sync::sync_calendar_list(&self.db, &graph, account_id).await?;
+            let report = sync::sync_calendar_list(&self.db, provider, account_id).await?;
             calendars_changed = report.upserted + report.removed;
             calendars = db::list_calendars(&self.db, account_id).await?;
         }
@@ -81,7 +81,7 @@ impl AccountState {
             .iter()
             .filter(|c| c.is_default || due || also.contains(&c.id))
         {
-            match sync::sync_events(&self.db, &graph, account_id, calendar, &window).await {
+            match sync::sync_events(&self.db, provider, account_id, calendar, &window).await {
                 Ok(report) => events_changed += report.upserted + report.removed,
                 // Ein freigegebener Kalender, auf den der Zugriff fehlt, soll
                 // die übrigen nicht aufhalten.

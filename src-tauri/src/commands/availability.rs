@@ -11,8 +11,8 @@ use tauri::State;
 use super::calendar::utc_seconds;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::civil::parse_utc;
-use crate::graph::{Provider, ProviderError};
 use crate::model::{BusyTime, Schedule, TimeWindow};
+use crate::provider::{CalendarProvider, Provider, ProviderError};
 use crate::sync::outbox::is_plausible_address;
 use crate::texts;
 
@@ -46,8 +46,10 @@ pub async fn attendee_times(
     if addresses.is_empty() {
         return Ok(Vec::new());
     }
-    let found = account
-        .graph()?
+    let client = account.graph()?;
+    let found = client
+        .calendar()
+        .ok_or(ProviderError::Unsupported)?
         .schedules(&addresses, &window)
         .await
         .map_err(refusal)?;

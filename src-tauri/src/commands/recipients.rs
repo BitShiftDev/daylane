@@ -18,8 +18,8 @@ use tauri::State;
 use super::contacts::contact_name;
 use super::{AppState, CommandResult};
 use crate::db::{self, AddressUse};
-use crate::graph::{Provider, ProviderError};
 use crate::model::{Contact, Recipient};
+use crate::provider::{ContactsProvider, Provider, ProviderError};
 use crate::sync::outbox::is_plausible_address;
 use crate::text::fold;
 
@@ -94,7 +94,11 @@ pub async fn suggest_people(
     if Matcher::new(&query).is_none() {
         return Ok(Vec::new());
     }
-    let found = match account.graph()?.search_people(&query).await {
+    let client = account.graph()?;
+    let Some(contacts) = client.contacts() else {
+        return Ok(Vec::new());
+    };
+    let found = match contacts.search_people(&query).await {
         Ok(found) => found,
         // Ohne `People.Read` (nicht zugestimmt, von der IT gesperrt) oder
         // ohne Postfach beim Anbieter: nicht bei jedem Tastendruck erneut fragen.
