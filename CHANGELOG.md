@@ -27,6 +27,9 @@ bis er eine andere Sprache wählt.
   hat, und winkt in der Einführung. Auf der Anmeldeseite winkt sie von der Tagesspur und
   wartet statt des Kreisels mit auf Microsoft. Ihre Bewegung endet nach ein paar Sekunden,
   außer beim Warten
+- Wer Dayli nicht sehen möchte, schaltet sie unter Einstellungen → Allgemein mit „Dayli
+  anzeigen“ aus. Dann stehen in leeren Bereichen Symbole und beim Warten auf Microsoft
+  der Kreisel
 
 ### Geändert
 

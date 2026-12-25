@@ -691,7 +691,7 @@ damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
 | Abschnitt | Was sich einstellen lässt |
 | --- | --- |
 | Konten | [Angemeldete Konten](#mehrere-konten), jedes einzeln abmelden (mit Rückfrage) oder erneut anmelden, weitere hinzufügen, auch mit eigener App-Registrierung; [geteilte Postfächer](#geteilte-postfächer) hinzufügen, entfernen und einstellen, was Daylane darin von selbst tut; eingeklappt unter „Technische Angaben“: Client-ID, Tenant, Vorschläge vom Anbieter und die Pfade der beiden Dateien |
-| Allgemein | [Sprache](#sprache), Oberfläche (Zeitspur oder klassisch), Design (wie im System, hell, dunkel), Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte) |
+| Allgemein | [Sprache](#sprache), Oberfläche (Zeitspur oder klassisch), Design (wie im System, hell, dunkel), [Dayli](#dayli) anzeigen, Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte) |
 | Farben | [Eigene Farben](#eigene-farben) je Farbrolle, getrennt für hell und dunkel |
 | Mail | Nach Konversationen gruppieren, ungelesene Mails beim Öffnen als gelesen markieren (geteilte Postfächer haben dafür einen eigenen Schalter), Bedenkzeit nach „Senden“, Signatur des gezeigten Kontos |
 | Abwesenheit | [Abwesenheitsnotiz](#abwesenheitsnotiz); liegt bei Microsoft, nicht in `settings.json` |
@@ -754,6 +754,22 @@ und Benachrichtigungen, und steht als `general.language` in `settings.json`
   eigene Namen von Regeln und Meldungen von Microsoft. Gespeicherte Fehler, etwa im
   Postausgang, behalten ihre Sprache bis zum nächsten Versuch. Druckdialog und
   Hinweise des Browsers an Pflichtfeldern folgen dem System.
+
+### Dayli
+
+![„Angekommen“ ohne offene Mails, darunter feiert Dayli](screenshots/arrived-empty.png)
+
+Dayli, das [Maskottchen](maskottchen/README.md), steht dort, wo Daylane gerade nichts
+anderes zu zeigen hat: in leeren Bereichen von Mail, Kontakten und Personen, in der
+Einführung und auf der Anmeldeseite. Beim Lesen, Schreiben und Planen bleibt sie weg.
+
+- **Schmuck:** Was sie zeigt, sagt der Text daneben; Screenreader übergehen sie.
+- **Bewegung** endet nach vier Sekunden, nur beim Warten läuft sie weiter. Bittet das
+  System um weniger Bewegung, steht sie still.
+- **Ausschalten:** „Dayli anzeigen“ unter Einstellungen → Allgemein (`showMascot`), ab
+  Werk an. Ausgeschaltet stehen in leeren Bereichen Symbole, und beim Warten auf
+  Microsoft dreht sich ein Kreisel. Einführung und Tagesspur kommen dann ohne Bild
+  aus. Die Wahl gilt sofort, für alle Konten und auch nach dem Abmelden.
 
 ### Eigene Farben
 
@@ -822,7 +838,8 @@ Personen. Die Farben sind in beiden dieselben.
 
 **Einstieg** (`lane-intro.ts`): Über „Angekommen“ steht beim ersten Mal in drei
 Sätzen, wie die Zeitspur funktioniert, mit einem Knopf zurück zur klassischen
-Oberfläche. „Verstanden“ blendet ihn dauerhaft aus (`introSeen`).
+Oberfläche. Dayli winkt daneben. „Verstanden“ blendet den Einstieg dauerhaft aus
+(`introSeen`).
 
 **Suchfeld** (`lane-finder.ts`): das [Suchfeld für alles](#suchfeld-für-alles)
 steht in der Kopfzeile. Auch `/` und Strg+E springen dorthin. Aktionen wirken auf
@@ -862,6 +879,9 @@ weder erledigt noch eingeplant sind. „Ordner“ öffnet die Ordneransicht.
 - **Beginn:** Beim ersten Öffnen reicht die Ansicht sieben Tage zurück. Dieser
   Zeitpunkt bleibt danach fest, damit nichts Unerledigtes von selbst
   verschwindet; Älteres steht im Posteingang (`account.arrived_since`).
+- **Alles erledigt:** Ist nichts mehr offen oder hat alles seinen Platz auf der
+  Zeitspur, feiert [Dayli](#dayli), aber erst, wenn der Abruf für alle gezeigten
+  Konten geklappt hat.
 - **Zwei Gruppen:** „Von Menschen“ groß links, „Automatisch“ klein rechts. Es
   entscheidet eine Regel anhand der Absenderadresse (`src-tauri/src/senders.rs`). Der
   Pfeil an der Zeile oder „Absender zu …“ sortiert einen Absender um, auch für
