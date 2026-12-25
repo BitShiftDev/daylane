@@ -4,7 +4,7 @@
     <div class="notice" role="alert">
       <p>{{ describeError(error) }}</p>
       <button type="button" class="quiet icon" (click)="dismissError()">
-        <dl-icon name="close" [size]="16" label="Meldung schließen" />
+        <dl-icon name="close" [size]="16" [label]="common.dismiss" />
       </button>
     </div>
   }
@@ -34,7 +34,7 @@
                       [attr.aria-disabled]="first"
                       (click)="move(rule, -1)"
                     >
-                      <dl-icon name="chevron-down" [size]="16" [label]="'„' + rule.name + '“ früher anwenden'" />
+                      <dl-icon name="chevron-down" [size]="16" [label]="t.earlier(rule.name)" />
                     </button>
                     <button
                       type="button"
@@ -42,7 +42,7 @@
                       [attr.aria-disabled]="last"
                       (click)="move(rule, 1)"
                     >
-                      <dl-icon name="chevron-down" [size]="16" [label]="'„' + rule.name + '“ später anwenden'" />
+                      <dl-icon name="chevron-down" [size]="16" [label]="t.later(rule.name)" />
                     </button>
                   </span>
                 }
@@ -53,10 +53,10 @@
                     @if (when !== rule.name) {
                       <span class="hint">{{ when }}</span>
                     }
-                    <span class="hint">Dann {{ describeThen(definition, folders()) }}</span>
+                    <span class="hint">{{ all.then(describeThen(definition, folders())) }}</span>
                   }
                   @if (rule.problem; as problem) {
-                    <span class="problem">Angehalten: {{ problem }}</span>
+                    <span class="problem">{{ t.halted(problem) }}</span>
                   }
                 </span>
                 <span class="actions">
@@ -68,7 +68,7 @@
                       [attr.aria-describedby]="'rule-' + rule.id"
                       (click)="edit(rule)"
                     >
-                      Bearbeiten
+                      {{ common.edit }}
                     </button>
                   }
                   <button
@@ -77,24 +77,24 @@
                     [attr.aria-disabled]="deleting() === rule.id"
                     (click)="deleting.set(rule.id)"
                   >
-                    <dl-icon name="trash" [size]="16" [label]="'„' + rule.name + '“ löschen'" />
+                    <dl-icon name="trash" [size]="16" [label]="t.delete(rule.name)" />
                   </button>
                   <input
                     #enabled
                     type="checkbox"
                     role="switch"
-                    [attr.aria-label]="'„' + rule.name + '“ anwenden'"
+                    [attr.aria-label]="t.apply(rule.name)"
                     [checked]="rule.enabled"
                     (change)="store.enable(rule.id, enabled.checked)"
                   />
                 </span>
               </div>
               @if (deleting() === rule.id) {
-                <div class="step" role="group" aria-label="Löschen bestätigen" dlStep>
-                  <p>Die Regel „{{ rule.name }}“ löschen? Schon sortierte Mails bleiben, wo sie sind, und stehen weiter im Verlauf.</p>
+                <div class="step" role="group" [attr.aria-label]="common.confirmDelete" dlStep>
+                  <p>{{ t.deleteQuestion(rule.name) }}</p>
                   <div class="buttons">
-                    <button type="button" class="danger" (click)="remove(rule)">Löschen</button>
-                    <button type="button" class="quiet" (click)="deleting.set(null)">Abbrechen</button>
+                    <button type="button" class="danger" (click)="remove(rule)">{{ common.delete }}</button>
+                    <button type="button" class="quiet" (click)="deleting.set(null)">{{ common.cancel }}</button>
                   </div>
                 </div>
               }
@@ -103,48 +103,44 @@
         </ol>
       }
       <div class="row">
-        <p class="text hint">{{ rules.length > 0 ? RUNNING_HINT : EMPTY_HINT }}</p>
+        <p class="text hint">{{ rules.length > 0 ? t.running : t.empty }}</p>
         <button #add type="button" class="new" (click)="create()">
           <dl-icon name="plus" [size]="16" />
-          Neue Regel
+          {{ all.newRule }}
         </button>
       </div>
     } @else if (!store.error()) {
-      <p class="row hint">Regeln werden geladen …</p>
+      <p class="row hint">{{ t.loading }}</p>
     }
   }
 </div>
 
 @if (overview(); as rules) {
-  <h3 id="rules-existing-title">Aufräumen und Verlauf</h3>
+  <h3 id="rules-existing-title">{{ t.existing }}</h3>
   <div class="card" role="group" aria-labelledby="rules-existing-title">
     @if (rules.length > 0) {
       <div class="row">
         <p class="text" id="rules-tidy-text">
-          Vorhandene Mails aufräumen
-          <span class="hint">Regeln auf Mails anwenden, die schon da sind. Du siehst vorher, was sich ändert.</span>
+          {{ all.tidy.title }}
+          <span class="hint">{{ t.tidyHint }}</span>
         </p>
-        <button type="button" class="new" id="rules-tidy" aria-describedby="rules-tidy-text" (click)="openPanel('tidy')">Aufräumen …</button>
+        <button type="button" class="new" id="rules-tidy" aria-describedby="rules-tidy-text" (click)="openPanel('tidy')">{{ t.openTidy }}</button>
       </div>
     }
     <div class="row">
       <p class="text" id="rules-history-text">
-        Verlauf
-        <span class="hint">Was die Regeln getan haben und warum, mit „Rückgängig“.</span>
+        {{ all.history.title }}
+        <span class="hint">{{ t.historyHint }}</span>
       </p>
-      <button type="button" class="new" id="rules-history" aria-describedby="rules-history-text" (click)="openPanel('history')">Anzeigen</button>
+      <button type="button" class="new" id="rules-history" aria-describedby="rules-history-text" (click)="openPanel('history')">{{ t.openHistory }}</button>
     </div>
   </div>
-  <h3 id="rules-more-title">Vorschläge und Sicherung</h3>
+  <h3 id="rules-more-title">{{ t.more }}</h3>
   <div class="card" role="group" aria-labelledby="rules-more-title">
     <div class="row">
       <div class="text">
-        <label for="rules-suggest">Regeln vorschlagen</label>
-        <p class="hint" id="rules-suggest-hint">
-          Räumst du Mails eines Absenders mehrmals gleich weg, bietet Daylane dafür eine Regel an.
-          Was du wegräumst, merkt es sich nur auf diesem Gerät und höchstens 90 Tage. Ausschalten
-          löscht es.
-        </p>
+        <label for="rules-suggest">{{ t.suggest }}</label>
+        <p class="hint" id="rules-suggest-hint">{{ t.suggestHint }}</p>
       </div>
       <input
         #suggest
@@ -158,18 +154,15 @@
     </div>
     <div class="row files">
       <p class="text">
-        Sichern und laden
-        <span class="hint">
-          Abmelden löscht deine Regeln, eine Datei bewahrt sie auf. Sie ist nicht verschlüsselt und
-          enthält Adressen und Ordnernamen aus deinen Regeln.
-        </span>
+        {{ t.files }}
+        <span class="hint">{{ t.filesHint }}</span>
       </p>
       <div class="file-buttons">
         @if (rules.length > 0) {
           <app-rule-backup />
         }
         <button type="button" class="new" id="rules-import" (click)="openPanel('import')">
-          Aus Datei laden …
+          {{ t.openImport }}
         </button>
       </div>
     </div>

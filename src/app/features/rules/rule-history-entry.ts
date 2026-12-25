@@ -19,17 +19,17 @@ import type { RuleEntry } from "./rules-api";
         type="button"
         class="mail"
         [id]="'rule-entry-' + entry().id"
-        title="Mail öffnen"
+        [title]="t.openMail"
         (click)="opened.emit(mail)"
       >
-        <b>{{ mail.fromName || mail.fromAddress || "Unbekannt" }}</b>
+        <b>{{ mail.fromName || mail.fromAddress || unknown }}</b>
         <span>{{ mail.subject || noSubject }}</span>
       </button>
       @for (step of steps(); track step.ruleId) {
         <p>
-          „{{ step.ruleName }}“: {{ step.effects }}
+          {{ t.step(step.ruleName, step.effects) }}
           @if (step.because) {
-            <span class="reason">Grund: {{ step.because }}</span>
+            <span class="reason">{{ reason(step.because) }}</span>
           }
         </p>
       }
@@ -39,7 +39,7 @@ import type { RuleEntry } from "./rules-api";
         <time [attr.datetime]="entry().at" [title]="full(entry().at)">{{ when() }}</time>
       }
       @if (entry().undone) {
-        <span class="state">Zurückgesetzt</span>
+        <span class="state">{{ t.reverted }}</span>
       } @else if (entry().undoable) {
         <button
           type="button"
@@ -49,11 +49,11 @@ import type { RuleEntry } from "./rules-api";
           (click)="undone.emit()"
         >
           <dl-icon name="undo" [size]="16" />
-          Rückgängig
+          {{ undo }}
         </button>
       } @else {
-        <span class="state" title="Deshalb lässt sich das hier nicht mehr zurücknehmen.">
-          Seitdem verändert
+        <span class="state" [title]="t.changedHint">
+          {{ t.changed }}
         </span>
       }
     </div>
@@ -124,6 +124,12 @@ import type { RuleEntry } from "./rules-api";
   `,
 })
 export class RuleHistoryEntry {
+  protected readonly t = texts.rules.history;
+  protected readonly reason = texts.rules.reason;
+  protected readonly unknown = texts.rules.unknownSender;
+  protected readonly noSubject = texts.common.noSubject;
+  protected readonly undo = texts.common.undo;
+
   private readonly clock = inject(Clock);
 
   readonly entry = input.required<RuleEntry>();
@@ -145,6 +151,5 @@ export class RuleHistoryEntry {
   });
 
   protected readonly when = computed(() => receivedLabel(this.entry().at, this.clock.now()));
-  protected readonly noSubject = texts.common.noSubject;
   protected readonly full = receivedFull;
 }

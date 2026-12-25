@@ -28,7 +28,6 @@ import { receivedFull, receivedLabel } from "../mail/received-label";
 import { SettingsStore } from "../settings/settings-store";
 import { RuleHistoryEntry } from "./rule-history-entry";
 import { RuleJobStore } from "./rule-job-store";
-import { mailCount } from "./rule-text";
 import { MailRule, RuleEntry, RuleHistory as History, RuleRun, RulesApi } from "./rules-api";
 
 /** So viele Einträge zeigt der Verlauf zuerst und mit jedem „Ältere anzeigen“ mehr. */
@@ -42,26 +41,23 @@ const RUN_LIMIT = 200;
   imports: [Icon, RuleHistoryEntry],
   template: `
     <div class="head">
-      <h3 #title tabindex="-1">Verlauf</h3>
+      <h3 #title tabindex="-1">{{ t.title }}</h3>
       @if (rules().length > 1) {
-        <select #rule aria-label="Welche Regel" (change)="ruleId.set(rule.value || null)">
-          <option value="" [selected]="!ruleId()">Alle Regeln</option>
+        <select #rule [attr.aria-label]="t.which" (change)="ruleId.set(rule.value || null)">
+          <option value="" [selected]="!ruleId()">{{ t.all }}</option>
           @for (option of rules(); track option.id) {
             <option [value]="option.id" [selected]="option.id === ruleId()">{{ option.name }}</option>
           }
         </select>
       }
-      <button type="button" class="quiet" (click)="closed.emit()">Schließen</button>
+      <button type="button" class="quiet" (click)="closed.emit()">{{ common.close }}</button>
     </div>
-    <p class="hint">
-      Einträge bleiben 90 Tage oder bis es die Mail nicht mehr gibt. Rückgängig machen lässt sich
-      alles, was seitdem niemand verändert hat.
-    </p>
+    <p class="hint">{{ t.hint }}</p>
     @if (actions.error(); as error) {
       <div class="notice" role="alert">
         <p>{{ describeError(error) }}</p>
         <button type="button" class="quiet symbol" (click)="dismissError()">
-          <dl-icon name="close" [size]="16" label="Meldung schließen" />
+          <dl-icon name="close" [size]="16" [label]="common.dismiss" />
         </button>
       </div>
     }
@@ -93,21 +89,21 @@ const RUN_LIMIT = 200;
                     name="chevron-right"
                     [class.open]="openRun() === run.id"
                     [size]="16"
-                    [label]="'Mails dieses Durchgangs zeigen'"
+                    [label]="t.runMails"
                   />
                 </button>
                 <div class="text" [id]="'rule-run-text-' + run.id">
                   <p>
-                    <b>{{ count(run.total) }} aufgeräumt</b>
+                    <b>{{ t.tidied(run.total) }}</b>
                     @if (run.folder) {
-                      in „{{ run.folder }}“
+                      {{ t.inFolder(run.folder) }}
                     }
                   </p>
                   <p class="hint">
-                    {{ run.ruleName ? "Regel „" + run.ruleName + "“" : "Alle aktiven Regeln" }},
+                    {{ run.ruleName ? t.rule(run.ruleName) : allActive }},
                     <time [attr.datetime]="run.at" [title]="full(run.at)">{{ when(run.at) }}</time>
                     @if (run.undone > 0) {
-                      · {{ count(run.undone) }} zurückgesetzt
+                      · {{ t.revertedCount(run.undone) }}
                     }
                   </p>
                 </div>
@@ -120,7 +116,7 @@ const RUN_LIMIT = 200;
                     (click)="undoRun(run)"
                   >
                     <dl-icon name="undo" [size]="16" />
-                    {{ run.undoable === run.total ? "Alle rückgängig" : count(run.undoable) + " rückgängig" }}
+                    {{ run.undoable === run.total ? t.undoAll : t.undoCount(run.undoable) }}
                   </button>
                 }
               </div>
@@ -139,28 +135,32 @@ const RUN_LIMIT = 200;
                   }
                 </ol>
                 @if (run.total > runEntries.value().length) {
-                  <p class="hint inner">Gezeigt sind die {{ runEntries.value().length }} neuesten Mails.</p>
+                  <p class="hint inner">{{ t.newest(runEntries.value().length) }}</p>
                 }
               }
             }
           </li>
         } @empty {
           <li class="empty">
-            {{ ruleId() ? "Diese Regel hat noch keine Mail sortiert." : "Noch hat keine Regel eine Mail sortiert." }}
+            {{ ruleId() ? t.emptyForRule : t.empty }}
           </li>
         }
       </ol>
       @if (history.more) {
-        <button type="button" class="more" (click)="more()">Ältere anzeigen</button>
+        <button type="button" class="more" (click)="more()">{{ t.older }}</button>
       }
     } @else {
-      <p class="hint">Der Verlauf wird geladen …</p>
+      <p class="hint">{{ t.loading }}</p>
     }
     <p class="visually-hidden" role="status">{{ announcement() }}</p>
   `,
   styleUrl: "./rule-history.css",
 })
 export class RuleHistory {
+  protected readonly t = texts.rules.history;
+  protected readonly allActive = texts.rules.allActive;
+  protected readonly common = texts.common;
+
   private readonly api = inject(RulesApi);
   private readonly session = inject(SessionStore);
   private readonly mail = inject(MailStore);
@@ -219,7 +219,6 @@ export class RuleHistory {
   });
 
   protected readonly describeError = describeError;
-  protected readonly count = mailCount;
   protected readonly full = receivedFull;
 
   constructor() {
@@ -256,7 +255,7 @@ export class RuleHistory {
     if (
       await this.actions.change(() => this.api.undoEntry(this.session.requireAccountId(), entry.id))
     ) {
-      this.announcement.set(`„${entry.message.subject || texts.common.noSubject}“ zurückgesetzt.`);
+      this.announcement.set(this.t.revertedMail(entry.message.subject || this.common.noSubject));
     }
     this.undoing.set(null);
     // Der Knopf verschwindet mit dem neuen Stand; der Fokus bleibt in der Zeile.

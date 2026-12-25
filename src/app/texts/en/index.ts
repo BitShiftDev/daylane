@@ -11,6 +11,8 @@ import { contacts } from "./contacts";
 import { finder } from "./finder";
 import { lane } from "./lane";
 import { mail } from "./mail";
+import { ruleSentences } from "./rule-sentences";
+import { rules } from "./rules";
 import { settings } from "./settings";
 import { shortcuts } from "./shortcuts";
 import { signIn } from "./sign-in";
@@ -27,6 +29,8 @@ const texts = {
   finder,
   lane,
   mail,
+  ruleSentences,
+  rules,
   settings,
   shortcuts,
   signIn,

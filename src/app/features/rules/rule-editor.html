@@ -1,8 +1,8 @@
 <form (submit)="$event.preventDefault(); save()" novalidate>
-  <h3>{{ draft().id ? "Regel bearbeiten" : "Neue Regel" }}</h3>
+  <h3>{{ draft().id ? t.edit : newRule }}</h3>
 
   <div class="part" role="group" aria-labelledby="rule-when">
-    <h4 id="rule-when">Wenn</h4>
+    <h4 id="rule-when">{{ t.when }}</h4>
     <div class="body">
       <app-rule-conditions
         [showMissing]="attempted()"
@@ -11,7 +11,7 @@
       />
       @if (openOffers().length > 0) {
         <div class="offers" role="group" aria-labelledby="rule-offers">
-          <span id="rule-offers" class="hint">Aus dieser Mail:</span>
+          <span id="rule-offers" class="hint">{{ t.fromThisMail }}</span>
           @for (offer of openOffers(); track offer.label) {
             <button type="button" class="quiet" (click)="take(offer)">
               <dl-icon name="plus" [size]="14" />
@@ -24,10 +24,10 @@
   </div>
 
   <div class="part" role="group" aria-labelledby="rule-except">
-    <h4 id="rule-except">Außer</h4>
+    <h4 id="rule-except">{{ t.except }}</h4>
     <div class="body">
       <app-rule-conditions
-        noun="Ausnahme"
+        kind="exception"
         [showMissing]="attempted()"
         [group]="draft().exceptions"
         (groupChange)="patch({ exceptions: $event })"
@@ -36,27 +36,27 @@
   </div>
 
   <div class="part" role="group" aria-labelledby="rule-timing">
-    <h4 id="rule-timing">Wann</h4>
+    <h4 id="rule-timing">{{ t.timing }}</h4>
     <div class="body">
       <div class="when">
-        <select #when aria-label="Wann die Regel greift" (change)="patch({ waits: when.value === 'later' })">
-          <option value="now" [selected]="!draft().waits">sofort beim Eintreffen</option>
-          <option value="later" [selected]="draft().waits">erst einige Tage später</option>
+        <select #when [attr.aria-label]="t.timingLabel" (change)="patch({ waits: when.value === 'later' })">
+          <option value="now" [selected]="!draft().waits">{{ t.now }}</option>
+          <option value="later" [selected]="draft().waits">{{ t.later }}</option>
         </select>
         @if (draft().waits) {
           <label class="days">
-            nach
+            {{ t.after }}
             <input
               #days
               type="number"
               min="1"
               [max]="MAX_WAIT_DAYS"
-              aria-label="Tage nach dem Eintreffen"
+              [attr.aria-label]="t.daysLabel"
               [attr.aria-invalid]="attempted() && !validDays() ? 'true' : null"
               [value]="initialDays()"
               (input)="patch({ days: days.valueAsNumber })"
             />
-            {{ draft().days === 1 ? "Tag" : "Tagen" }}
+            {{ t.days(draft().days) }}
           </label>
         }
       </div>
@@ -68,20 +68,18 @@
             [checked]="draft().onlyRead"
             (change)="patch({ onlyRead: onlyRead.checked })"
           />
-          Nur, wenn ich sie bis dahin gelesen habe
+          {{ t.onlyRead }}
         </label>
-        <p class="hint">
-          Gilt für Mails, die ab jetzt ankommen. Gekennzeichnete und eingeplante bleiben liegen.
-        </p>
+        <p class="hint">{{ t.laterHint }}</p>
       }
     </div>
   </div>
 
   <div class="part" role="group" aria-labelledby="rule-then">
-    <h4 id="rule-then">Dann</h4>
+    <h4 id="rule-then">{{ t.then }}</h4>
     <div class="body">
       <div class="place">
-        <select #place aria-label="Wohin mit der Mail" (change)="setPlace(place.value)">
+        <select #place [attr.aria-label]="t.place" (change)="setPlace(place.value)">
           @for (option of places(); track option.value) {
             <option [value]="option.value" [selected]="option.value === draft().place">
               {{ option.label }}
@@ -91,11 +89,11 @@
         @if (draft().place === "move") {
           <select
             #folder
-            aria-label="Zielordner"
+            [attr.aria-label]="t.target"
             [attr.aria-invalid]="attempted() && !folderId() ? 'true' : null"
             (change)="patch({ folderId: folder.value || null })"
           >
-            <option value="" [selected]="!folderId()">Ordner wählen …</option>
+            <option value="" [selected]="!folderId()">{{ t.chooseFolder }}</option>
             @for (target of targets(); track target.id) {
               <option [value]="target.id" [selected]="target.id === folderId()">
                 {{ target.label }}
@@ -111,7 +109,7 @@
           [checked]="draft().markRead"
           (change)="patch({ markRead: read.checked })"
         />
-        Als gelesen markieren
+        {{ actions.markRead }}
       </label>
       <label class="check">
         <input
@@ -120,14 +118,14 @@
           [checked]="draft().flag"
           (change)="patch({ flag: flag.checked })"
         />
-        Kennzeichnen
+        {{ actions.flag }}
       </label>
       <div class="categories" role="group" aria-labelledby="rule-categories">
-        <span id="rule-categories">Kategorien vergeben</span>
+        <span id="rule-categories">{{ t.categories }}</span>
         <app-text-values
-          label="Kategorie"
-          link="und"
-          placeholder="Name der Kategorie"
+          [label]="t.category"
+          [link]="t.and"
+          [placeholder]="t.categoryName"
           [maxLength]="100"
           [values]="draft().categories"
           (valuesChange)="patch({ categories: $event })"
@@ -135,7 +133,7 @@
           (pendingChange)="patch({ pendingCategory: $event })"
         />
         @if (suggestions().length > 0) {
-          <div class="suggestions" role="group" aria-label="Schon benutzte Kategorien">
+          <div class="suggestions" role="group" [attr.aria-label]="t.usedCategories">
             @for (name of suggestions(); track name) {
               <button type="button" class="quiet" (click)="addCategory(name)">
                 <span class="dot dl-hue" [style.--hue]="hue(name)" aria-hidden="true"></span>
@@ -153,14 +151,14 @@
             [checked]="draft().stop"
             (change)="patch({ stop: stop.checked })"
           />
-          Danach keine weiteren Regeln anwenden
+          {{ t.stop }}
         </label>
       }
     </div>
   </div>
 
   <div class="part">
-    <h4><label for="rule-name">Name</label></h4>
+    <h4><label for="rule-name">{{ t.name }}</label></h4>
     <div class="body">
       <input
         #name
@@ -168,7 +166,7 @@
         type="text"
         maxlength="100"
         autocomplete="off"
-        [placeholder]="automaticName() || 'Name der Regel'"
+        [placeholder]="automaticName() || t.namePlaceholder"
         [value]="draft().name"
         (input)="patch({ name: name.value })"
       />
@@ -181,7 +179,7 @@
     <p class="error" role="alert">{{ text }}</p>
   }
   <div class="buttons">
-    <button type="submit" class="primary" [attr.aria-disabled]="saving()">Speichern</button>
-    <button type="button" class="quiet" (click)="closed.emit(null)">Abbrechen</button>
+    <button type="submit" class="primary" [attr.aria-disabled]="saving()">{{ common.save }}</button>
+    <button type="button" class="quiet" (click)="closed.emit(null)">{{ common.cancel }}</button>
   </div>
 </form>

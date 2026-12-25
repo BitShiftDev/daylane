@@ -1,3 +1,4 @@
+import { texts } from "../../texts/texts";
 import type { MessageSummary } from "../mail/mail-api";
 import { conversationSubject } from "../mail/subject";
 import {
@@ -58,24 +59,25 @@ export function draftFromSuggestion({ address, place, folderId }: RuleSuggestion
 
 /** Was sich aus der Mail sonst noch übernehmen lässt. */
 export function offersFromMail(message: MessageSummary): RuleOffer[] {
+  const t = texts.rules.editor.offers;
   const address = message.fromAddress?.trim() ?? "";
   const domain = address.split("@")[1]?.toLowerCase() ?? "";
   const subject = lastingSubject(message.subject);
   return [
-    ...(address ? [{ label: `Nur ${address}`, test: fromAddress(address) }] : []),
+    ...(address ? [{ label: t.address(address), test: fromAddress(address) }] : []),
     ...(domain && !SHARED_DOMAINS.test(domain)
       ? [
           {
-            label: `Alle von ${domain}`,
+            label: t.domain(domain),
             test: test({ field: "from", matching: "domain", values: [domain] }),
           },
         ]
       : []),
     ...(subject
-      ? [{ label: `Betreff enthält „${subject}“`, test: test({ field: "subject", values: [subject] }) }]
+      ? [{ label: t.subject(subject), test: test({ field: "subject", values: [subject] }) }]
       : []),
     ...(message.hasAttachments
-      ? [{ label: "Mit Anhang", test: test({ field: "attachments", attachments: true }) }]
+      ? [{ label: t.attachment, test: test({ field: "attachments", attachments: true }) }]
       : []),
   ];
 }

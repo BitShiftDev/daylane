@@ -2,6 +2,7 @@ import { Component, inject, input, signal } from "@angular/core";
 
 import { type CommandError, describeError, toCommandError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import { MailApi, type SavedFile } from "../mail/mail-api";
 import { RulesApi } from "./rules-api";
@@ -17,11 +18,11 @@ import { RulesApi } from "./rules-api";
     </button>
     <span class="result" role="status">
       @if (file(); as saved) {
-        Gesichert als „{{ saved.name }}“ im Download-Ordner.
+        {{ t.saved(saved.name) }}
       }
     </span>
     @if (file(); as saved) {
-      <button type="button" class="quiet" (click)="reveal(saved)">Im Ordner zeigen</button>
+      <button type="button" class="quiet" (click)="reveal(saved)">{{ showInFolder }}</button>
     }
     @if (error(); as error) {
       <span class="error" role="alert">{{ describeError(error) }}</span>
@@ -57,11 +58,14 @@ import { RulesApi } from "./rules-api";
   `,
 })
 export class RuleBackup {
+  protected readonly t = texts.rules.backup;
+  protected readonly showInFolder = texts.mail.attachments.showInFolder;
+
   private readonly api = inject(RulesApi);
   private readonly session = inject(SessionStore);
   private readonly mailApi = inject(MailApi);
 
-  readonly label = input("Als Datei sichern");
+  readonly label = input(texts.rules.backup.save);
   /** Konto, dessen Regeln in die Datei kommen; ohne Angabe das gezeigte. */
   readonly accountId = input<string>();
 

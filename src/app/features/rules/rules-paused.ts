@@ -1,5 +1,6 @@
 import { Component, computed, inject } from "@angular/core";
 
+import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 
 /** Hinweis in einem geteilten Postfach, solange Daylane dort keine Regeln anwendet, mit dem Schalter dafür. */
@@ -7,12 +8,9 @@ import { SessionStore } from "../account/session-store";
   selector: "app-rules-paused",
   template: `
     @if (paused()) {
-      <div class="note" role="group" aria-label="Regeln ruhen">
-        <p>
-          In diesem geteilten Postfach ruhen die Regeln, denn alle sehen, was sie ändern.
-          Eingeschaltet gelten sie für Mails, die ab dann ankommen.
-        </p>
-        <button type="button" (click)="turnOn()">Regeln anwenden</button>
+      <div class="note" role="group" [attr.aria-label]="t.label">
+        <p>{{ t.text }}</p>
+        <button type="button" (click)="turnOn()">{{ t.turnOn }}</button>
       </div>
     }
   `,
@@ -40,6 +38,8 @@ import { SessionStore } from "../account/session-store";
   `,
 })
 export class RulesPaused {
+  protected readonly t = texts.rules.resting;
+
   private readonly session = inject(SessionStore);
 
   protected readonly paused = computed(() => this.session.account()?.mailbox?.rules === false);

@@ -1,3 +1,4 @@
+import { texts } from "../../texts/texts";
 import type {
   Addressing,
   Condition,
@@ -137,24 +138,25 @@ export function isComplete(test: RuleTest): boolean {
  * Speichern.
  */
 export function draftProblem(draft: RuleDraft): string | null {
+  const t = texts.rules.editor.problems;
   const { conditions, exceptions } = draft;
   if (conditions.items.length === 0) {
-    return "Bitte mindestens eine Bedingung angeben.";
+    return t.noCondition;
   }
   if (!allComplete(conditions) || !allComplete(exceptions)) {
-    return "Bei einer Bedingung fehlt noch der Text.";
+    return t.noText;
   }
   if (!demandsSomething(conditions)) {
-    return "„Nichts davon“ reicht allein nicht: Es braucht auch eine Bedingung, die zutreffen muss.";
+    return t.onlyNone;
   }
   if (draft.waits && !hasValidDays(draft)) {
-    return `Bitte zwischen 1 und ${MAX_WAIT_DAYS} Tagen warten.`;
+    return t.days(MAX_WAIT_DAYS);
   }
   if (draft.place === "move" && !draft.folderId) {
-    return "Bitte einen Zielordner wählen.";
+    return t.noFolder;
   }
   if (toActions(draft).length === 0 && !stops(draft)) {
-    return "Bitte wählen, was mit den Mails geschehen soll.";
+    return t.noAction;
   }
   return null;
 }

@@ -8,8 +8,8 @@ import { ColorScheme } from "./color-scheme";
 import { SettingsPage } from "./settings-page";
 import { SettingsStore } from "./settings-store";
 
-/** Regeln folgen in einer späteren Phase; Farbrollen stehen in Konstanten. */
-const STILL_GERMAN = "app-rules-section, app-color-settings";
+/** Farbrollen stehen in Konstanten. */
+const CONSTANT = "app-color-settings";
 
 describe("Einstellungen auf Englisch", () => {
   inEnglish();
@@ -53,7 +53,7 @@ describe("Einstellungen auf Englisch", () => {
       "Notifications",
       "Background",
     ]);
-    container.querySelectorAll(STILL_GERMAN).forEach((part) => part.remove());
+    container.querySelectorAll(CONSTANT).forEach((part) => part.remove());
     expect(germanIn(container)).toEqual([]);
   });
 

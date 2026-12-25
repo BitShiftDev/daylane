@@ -14,25 +14,22 @@ import {
 
 import { describeError, toCommandError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import { avatarHue } from "../contacts/contact-format";
+import { trashName } from "../mail/folder-names";
 import { moveTargets } from "../mail/folder-tree";
 import type { FolderSummary } from "../mail/mail-api";
 import { RuleConditions } from "./rule-conditions";
 import { MAX_WAIT_DAYS, Place, RuleDraft, draftProblem, hasValidDays, toDefinition } from "./rule-draft";
 import { type RuleOffer, hasOffer, takeOffer } from "./rule-from-mail";
 import { RulePreview } from "./rule-preview";
-import { Choice, automaticName } from "./rule-text";
+import { automaticName, labelled } from "./rule-text";
 import { RulesApi } from "./rules-api";
 import { RulesStore } from "./rules-store";
 import { TextValues } from "./text-values";
 
-const PLACES: readonly Choice<Place>[] = [
-  { value: "move", label: "in einen Ordner verschieben" },
-  { value: "archive", label: "archivieren" },
-  { value: "trash", label: "in den Papierkorb" },
-  { value: "stay", label: "im Posteingang lassen" },
-];
+const PLACES: readonly Place[] = ["move", "archive", "trash", "stay"];
 
 /** So viele schon benutzte Kategorien stehen zur Auswahl. */
 const MAX_SUGGESTIONS = 8;
@@ -48,6 +45,11 @@ const MAX_SUGGESTIONS = 8;
   styleUrl: "./rule-editor.css",
 })
 export class RuleEditor {
+  protected readonly t = texts.rules.editor;
+  protected readonly newRule = texts.rules.newRule;
+  protected readonly actions = texts.mail.actions;
+  protected readonly common = texts.common;
+
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly store = inject(RulesStore);
   private readonly api = inject(RulesApi);
@@ -84,11 +86,14 @@ export class RuleEditor {
   );
 
   /** Ohne Archivordner gibt es „archivieren“ nur, wenn die Regel es schon will. */
-  protected readonly places = computed(() =>
-    this.draft().place === "archive" || this.folders().some((f) => f.role === "archive")
-      ? PLACES
-      : PLACES.filter((p) => p.value !== "archive"),
-  );
+  protected readonly places = computed(() => {
+    const archives =
+      this.draft().place === "archive" || this.folders().some((f) => f.role === "archive");
+    return labelled(
+      PLACES.filter((p) => archives || p !== "archive"),
+      this.t.places(trashName(this.folders())),
+    );
+  });
 
   protected readonly targets = computed(() => {
     const inbox = this.folders().find((f) => f.role === "inbox");
@@ -151,7 +156,7 @@ export class RuleEditor {
   }
 
   protected setPlace(value: string): void {
-    const place = PLACES.find((p) => p.value === value)?.value;
+    const place = PLACES.find((p) => p === value);
     if (place) {
       this.patch({ place });
     }

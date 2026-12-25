@@ -11,6 +11,7 @@ import {
 } from "@angular/core";
 
 import { type CommandError, describeError, toCommandError } from "../../shared/command-error";
+import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import { moveTargets } from "../mail/folder-tree";
 import type { FolderSummary } from "../mail/mail-api";
@@ -33,19 +34,19 @@ interface Row {
 @Component({
   selector: "app-rule-import",
   template: `
-    <h3 #title tabindex="-1">Regeln aus einer Datei laden</h3>
+    <h3 #title tabindex="-1">{{ t.title }}</h3>
     <div class="file">
       <input
         #file
         type="file"
         class="visually-hidden"
         tabindex="-1"
-        aria-label="Gesicherte Datei"
+        [attr.aria-label]="t.file"
         accept=".json,application/json"
         (change)="read(file)"
       />
-      <button type="button" (click)="file.click()">Datei wählen …</button>
-      <span>{{ fileName() ?? "Eine Datei, die Daylane gesichert hat" }}</span>
+      <button type="button" (click)="file.click()">{{ t.choose }}</button>
+      <span>{{ fileName() ?? t.noFile }}</span>
     </div>
     @if (error(); as error) {
       <p class="error" role="alert">{{ describeError(error) }}</p>
@@ -54,7 +55,7 @@ interface Row {
     <p role="status" [class.visually-hidden]="!rows()">{{ summary() }}</p>
     @if (rows(); as rows) {
       @if (rows.length > 0) {
-        <ul aria-label="Regeln in der Datei">
+        <ul [attr.aria-label]="t.list">
           @for (row of rows; track $index; let i = $index) {
             <li>
               <label class="rule">
@@ -66,27 +67,27 @@ interface Row {
                   (change)="patch(i, { chosen: chosen.checked })"
                 />
                 <span class="text">
-                  <span class="name">{{ row.rule.name }}{{ row.rule.enabled ? "" : " (pausiert)" }}</span>
+                  <span class="name">{{ row.rule.name }}{{ row.rule.enabled ? "" : rules.pausedAfter }}</span>
                   @if (row.rule.definition; as definition) {
                     <span class="hint">{{ describeWhen(definition) }}</span>
-                    <span class="hint">Dann {{ describeThen(withFolder(definition, row.folderId), folders()) }}</span>
+                    <span class="hint">{{ rules.then(describeThen(withFolder(definition, row.folderId), folders())) }}</span>
                   }
                   @if (row.rule.problem; as problem) {
-                    <span class="problem">Lässt sich nicht laden: {{ problem }}</span>
+                    <span class="problem">{{ t.problem(problem) }}</span>
                   } @else if (row.rule.known) {
-                    <span class="hint">Gibt es hier schon.</span>
+                    <span class="hint">{{ t.known }}</span>
                   }
                 </span>
               </label>
               @if (row.rule.missingFolder !== null && !row.rule.problem) {
                 <label class="folder">
-                  <span>{{ missing(row.rule.missingFolder) }}</span>
+                  <span>{{ row.rule.missingFolder ? t.missingFolder(row.rule.missingFolder) : t.folderUnknown }}</span>
                   <select
                     #folder
                     [attr.aria-invalid]="row.chosen && !row.folderId ? 'true' : null"
                     (change)="patch(i, { folderId: folder.value || null })"
                   >
-                    <option value="" [selected]="!row.folderId">Anderen Ordner wählen …</option>
+                    <option value="" [selected]="!row.folderId">{{ t.otherFolder }}</option>
                     @for (target of targets(); track target.id) {
                       <option [value]="target.id" [selected]="target.id === row.folderId">
                         {{ target.label }}
@@ -99,22 +100,24 @@ interface Row {
           }
         </ul>
         @if (unassigned() > 0) {
-          <p class="hint">
-            Wähle für jede angehakte Regel einen Ordner oder nimm den Haken weg.
-          </p>
+          <p class="hint">{{ t.unassigned }}</p>
         }
       }
     }
     <div class="buttons">
       <button type="button" class="primary" [disabled]="!ready()" [attr.aria-disabled]="loading()" (click)="load()">
-        {{ chosen().length > 0 ? count(chosen().length) + " laden" : "Laden" }}
+        {{ chosen().length > 0 ? t.submitCount(chosen().length) : t.submit }}
       </button>
-      <button type="button" class="quiet" (click)="closed.emit(null)">Abbrechen</button>
+      <button type="button" class="quiet" (click)="closed.emit(null)">{{ cancel }}</button>
     </div>
   `,
   styleUrl: "./rule-import.css",
 })
 export class RuleImport {
+  protected readonly t = texts.rules.import;
+  protected readonly rules = texts.rules;
+  protected readonly cancel = texts.common.cancel;
+
   private readonly api = inject(RulesApi);
   private readonly session = inject(SessionStore);
   private readonly store = inject(RulesStore);
@@ -147,28 +150,19 @@ export class RuleImport {
     if (total === undefined) {
       return "";
     }
-    return total === 0
-      ? "In der Datei sind keine Regeln."
-      : `Die Datei enthält ${ruleCount(total)}. Geladene Regeln kommen ans Ende der Liste.`;
+    return total === 0 ? this.t.empty : this.t.summary(total);
   });
 
   protected readonly describeError = describeError;
   protected readonly describeWhen = describeWhen;
   protected readonly describeThen = describeThen;
   protected readonly withFolder = withFolder;
-  protected readonly count = ruleCount;
 
   constructor() {
     afterNextRender(() => {
       this.title().nativeElement.focus({ preventScroll: true });
       this.title().nativeElement.scrollIntoView?.({ block: "nearest" });
     });
-  }
-
-  protected missing(path: string): string {
-    return path
-      ? `Den Ordner „${path}“ gibt es hier nicht.`
-      : "Der Zielordner fehlte schon beim Sichern.";
   }
 
   protected patch(index: number, change: Partial<Row>): void {
@@ -184,10 +178,7 @@ export class RuleImport {
       return;
     }
     if (file.size > MAX_SIZE) {
-      this.error.set({
-        kind: "invalid",
-        message: "Die Datei ist zu groß für eine Sicherung von Regeln.",
-      });
+      this.error.set({ kind: "invalid", message: this.t.tooLarge });
       return;
     }
     try {
@@ -244,9 +235,4 @@ function withFolder(definition: RuleDefinition, folderId: string | null): RuleDe
       a.action === "move" && !a.folderId ? { ...a, folderId: folderId ?? "" } : a,
     ),
   };
-}
-
-/** „1 Regel“, „12 Regeln“. */
-export function ruleCount(count: number): string {
-  return `${count.toLocaleString("de-DE")} ${count === 1 ? "Regel" : "Regeln"}`;
 }

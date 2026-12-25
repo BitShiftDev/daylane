@@ -1,6 +1,7 @@
 import { Component, ElementRef, input, model, viewChild } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 
 /**
  * Eingabe für einen oder mehrere Texte, verbunden mit „oder“ bzw. `link`. Enter macht
@@ -15,7 +16,7 @@ import { Icon } from "../../shared/icons/icon";
       <span class="value">
         <span class="text">{{ value }}</span>
         <button type="button" class="quiet" (click)="remove(value)">
-          <dl-icon name="close" [size]="16" [label]="'„' + value + '“ entfernen'" />
+          <dl-icon name="close" [size]="16" [label]="t.removeValue(value)" />
         </button>
       </span>
       <span class="or">{{ link() }}</span>
@@ -38,7 +39,7 @@ import { Icon } from "../../shared/icons/icon";
       <button
         type="button"
         class="quiet add"
-        [attr.aria-label]="link() + ': weiteren Eintrag hinzufügen'"
+        [attr.aria-label]="t.addValue(link())"
         (click)="add()"
       >
         <dl-icon name="plus" [size]="16" />
@@ -108,12 +109,14 @@ import { Icon } from "../../shared/icons/icon";
   `,
 })
 export class TextValues {
+  protected readonly t = texts.rules.editor;
+
   readonly values = model.required<string[]>();
   /** Inhalt des Eingabefelds. */
   readonly pending = model.required<string>();
   readonly label = input.required<string>();
   /** Wort zwischen den Einträgen. */
-  readonly link = input("oder");
+  readonly link = input(texts.rules.editor.or);
   readonly maxLength = input(500);
   readonly placeholder = input("");
   readonly invalid = input(false);

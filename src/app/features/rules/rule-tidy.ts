@@ -14,6 +14,7 @@ import {
 
 import { Clock } from "../../shared/clock";
 import { describeError } from "../../shared/command-error";
+import { formatNumber } from "../../texts/format";
 import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import { moveTargets } from "../mail/folder-tree";
@@ -21,8 +22,8 @@ import { FolderRole, FolderSummary, MailApi } from "../mail/mail-api";
 import { MailStore, resourceError } from "../mail/mail-store";
 import { receivedFull, receivedLabel } from "../mail/received-label";
 import { RuleJobStore } from "./rule-job-store";
-import { describeEffects, mailCount, missingText } from "./rule-text";
-import { MailRule, RulesApi, TidyHit, TidyPreview } from "./rules-api";
+import { describePlanned } from "./rule-text";
+import { MailRule, RulesApi, TidyPreview } from "./rules-api";
 
 /** Diese Ordner räumt keine Regel auf; Spiegel von `UNSORTED_ROLES` in Rust. */
 const UNSORTED = new Set<FolderRole>(["drafts", "outbox", "sentitems", "junkemail", "deleteditems"]);
@@ -34,21 +35,21 @@ const UNSORTED = new Set<FolderRole>(["drafts", "outbox", "sentitems", "junkemai
 @Component({
   selector: "app-rule-tidy",
   template: `
-    <h3 #title tabindex="-1">Vorhandene Mails aufräumen</h3>
+    <h3 #title tabindex="-1">{{ t.title }}</h3>
     <div class="fields">
       <label>
-        <span>Regel</span>
+        <span>{{ t.rule }}</span>
         <select #rule (change)="ruleId.set(rule.value || null)">
-          <option value="" [selected]="!ruleId()">Alle aktiven Regeln</option>
+          <option value="" [selected]="!ruleId()">{{ common.allActive }}</option>
           @for (option of usable(); track option.id) {
             <option [value]="option.id" [selected]="option.id === ruleId()">
-              {{ option.name }}{{ option.enabled ? "" : " (pausiert)" }}
+              {{ option.name }}{{ option.enabled ? "" : common.pausedAfter }}
             </option>
           }
         </select>
       </label>
       <label>
-        <span>Ordner</span>
+        <span>{{ t.folder }}</span>
         <select #folder (change)="folderId.set(folder.value)">
           @for (option of sortable(); track option.id) {
             <option [value]="option.id" [selected]="option.id === folderId()">
@@ -66,48 +67,42 @@ const UNSORTED = new Set<FolderRole>(["drafts", "outbox", "sentitems", "junkemai
         <p role="status">{{ summary() }}</p>
       }
       @if (stale() && shown()) {
-        <p class="hint">
-          Der Ordner ließ sich gerade nicht abgleichen. Geprüft sind die Mails, die Daylane
-          schon kennt.
-        </p>
+        <p class="hint">{{ t.stale }}</p>
       }
       @if (shown(); as preview) {
         @if (preview.withoutText > 0) {
           <div class="missing">
-            <p class="hint">{{ missingText(preview.withoutText) }}</p>
+            <p class="hint">{{ common.missingText(preview.withoutText) }}</p>
             <button type="button" [disabled]="jobs.active()" (click)="loadTexts()">
-              Texte laden und prüfen
+              {{ t.loadTexts }}
             </button>
           </div>
         }
         @if (preview.planned > 0) {
-          <p class="hint">
-            {{ count(preview.planned) }} {{ preview.planned === 1 ? "bleibt" : "bleiben" }} liegen,
-            weil du sie eingeplant hast.
-          </p>
+          <p class="hint">{{ t.planned(preview.planned) }}</p>
         }
         @if (preview.byRule.length > 1) {
-          <ul class="rules" aria-label="Treffer je Regel">
+          <ul class="rules" [attr.aria-label]="t.byRule">
             @for (rule of preview.byRule; track $index) {
-              <li>{{ rule.name }}: {{ count(rule.count) }}</li>
+              <li>{{ t.ofRule(rule.name, rule.count) }}</li>
             }
           </ul>
         }
         @if (preview.hits.length > 0) {
-          <ul class="hits" tabindex="0" aria-label="Mails, die sich ändern würden">
+          <ul class="hits" tabindex="0" [attr.aria-label]="t.hits">
             @for (hit of preview.hits; track hit.message.id) {
               <li>
-                <span class="from">{{ hit.message.fromName || hit.message.fromAddress || "Unbekannt" }}</span>
+                <span class="from">{{ hit.message.fromName || hit.message.fromAddress || common.unknownSender }}</span>
                 <span class="subject">{{ hit.message.subject || noSubject }}</span>
                 <time [attr.datetime]="hit.message.receivedAt" [title]="full(hit.message.receivedAt)">
                   {{ received(hit.message.receivedAt) }}
                 </time>
-                <span class="effect">Wird {{ effects(hit) }}</span>
+                <span class="effect">{{ describePlanned(hit.steps, hit.toFolder) }}</span>
               </li>
             }
           </ul>
           @if (preview.matched > preview.hits.length) {
-            <p class="hint">Gezeigt sind die {{ preview.hits.length }} neuesten.</p>
+            <p class="hint">{{ newest(preview.hits.length) }}</p>
           }
         }
       }
@@ -115,17 +110,23 @@ const UNSORTED = new Set<FolderRole>(["drafts", "outbox", "sentitems", "junkemai
 
     <div class="buttons">
       <button type="button" class="primary" [disabled]="!ready()" [attr.aria-disabled]="starting()" (click)="start()">
-        {{ ready() ? count(shown()!.matched) + " aufräumen" : "Aufräumen" }}
+        {{ ready() ? t.submitCount(shown()!.matched) : t.submit }}
       </button>
-      <button type="button" class="quiet" (click)="closed.emit()">Abbrechen</button>
+      <button type="button" class="quiet" (click)="closed.emit()">{{ cancel }}</button>
     </div>
     @if (jobs.active()) {
-      <p class="hint">Es läuft schon ein Durchgang. Danach geht es hier weiter.</p>
+      <p class="hint">{{ t.busy }}</p>
     }
   `,
   styleUrl: "./rule-tidy.css",
 })
 export class RuleTidy {
+  protected readonly t = texts.rules.tidy;
+  protected readonly common = texts.rules;
+  protected readonly newest = texts.rules.preview.newest;
+  protected readonly noSubject = texts.common.noSubject;
+  protected readonly cancel = texts.common.cancel;
+
   private readonly api = inject(RulesApi);
   private readonly session = inject(SessionStore);
   private readonly mailApi = inject(MailApi);
@@ -215,14 +216,15 @@ export class RuleTidy {
   protected readonly summary = computed(() => {
     const preview = this.shown();
     if (!preview) {
-      return "Der Ordner wird durchsucht …";
+      return this.t.searching;
     }
     if (preview.checked === 0) {
-      return "Der Ordner ist leer.";
+      return this.t.empty;
     }
-    return preview.matched === 0
-      ? `Geprüft: ${mailCount(preview.checked)}. Hier gibt es nichts aufzuräumen.`
-      : `${preview.matched.toLocaleString("de-DE")} von ${mailCount(preview.checked)} ${preview.matched === 1 ? "würde" : "würden"} sich ändern.`;
+    const { matched, checked } = preview;
+    return matched === 0
+      ? this.t.none(checked)
+      : this.t.some(formatNumber(matched), matched, checked);
   });
 
   protected readonly ready = computed(
@@ -230,9 +232,7 @@ export class RuleTidy {
   );
   protected readonly starting = signal(false);
 
-  protected readonly count = mailCount;
-  protected readonly missingText = missingText;
-  protected readonly noSubject = texts.common.noSubject;
+  protected readonly describePlanned = describePlanned;
   protected readonly full = receivedFull;
 
   constructor() {
@@ -244,10 +244,6 @@ export class RuleTidy {
 
   protected received(iso: string | null): string {
     return receivedLabel(iso, this.clock.now());
-  }
-
-  protected effects(hit: TidyHit): string {
-    return hit.steps.map((step) => describeEffects(step, hit.toFolder)).join(", ");
   }
 
   protected async start(): Promise<void> {
