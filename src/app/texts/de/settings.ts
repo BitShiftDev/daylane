@@ -38,6 +38,14 @@ export const settings = {
   },
 
   general: {
+    language: "Sprache",
+    displayLanguage: "Anzeigesprache",
+    /** Neben den Namen der Sprachen aus `language-names.ts`. */
+    systemLanguage: "Wie das System",
+    languageHint:
+      "Gilt für alle Konten auf diesem Rechner. Beim Wechsel lädt Daylane die Oberfläche neu; eine angefangene Mail liegt danach bei den Entwürfen.",
+    languageBlocked:
+      "Im Browser wartet gerade eine Anmeldung oder Zustimmung. Schließ sie ab oder brich sie ab, dann lässt sich die Sprache wechseln.",
     look: "Aussehen",
     layout: "Oberfläche",
     layouts: {

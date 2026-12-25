@@ -4,8 +4,8 @@ export const autoReply: AutoReplyTexts = {
   title: "Automatic reply",
 
   consent: {
-    title: "Give your consent at Microsoft once",
-    text: "The automatic reply is part of your mailbox settings. So that Daylane may read and change it, Microsoft asks for your consent once in the browser.",
+    title: "Microsoft needs your consent once",
+    text: "The automatic reply is part of your mailbox settings. For Daylane to read and change it, you need to give your consent once in the browser.",
     hint: "In companies and schools, the IT department sometimes has to approve this. Everything else in Daylane keeps working without this consent.",
     waiting: "Waiting for your consent in the browser…",
     allow: "Give consent in the browser",

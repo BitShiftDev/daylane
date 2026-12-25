@@ -63,6 +63,7 @@ pub fn run() {
                 )
             })?;
             app.manage(state);
+            commands::apply_locale_to_fields(app.handle());
             app.manage(commands::notifier(app.handle()));
             tauri::async_runtime::spawn(commands::backfill_search(app.handle().clone()));
             commands::run_accounts(app.handle());

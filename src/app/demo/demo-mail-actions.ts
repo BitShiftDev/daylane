@@ -9,6 +9,7 @@ import { MAIL_CHANGES_EVENT } from "../features/mail/mail-store";
 import type { CommandError } from "../shared/command-error";
 import type { DemoAccount } from "./demo-accounts";
 import { emitForAccount } from "./demo-events";
+import { say } from "./demo-text";
 
 /** So lange braucht die Demo, bis der „Anbieter“ eine Änderung annimmt. */
 const APPLY_DELAY_MS = 1200;
@@ -54,7 +55,10 @@ export class DemoMailActions {
   ): number | Promise<never> {
     const affected = this.affected(folderId, messageIds, wholeConversations, action);
     if (affected.length === 0 && messageIds.length > 0) {
-      return reject("notFound", "Die Mail gibt es nicht mehr.");
+      return reject("notFound", say({
+        de: "Die Mail gibt es nicht mehr.",
+        en: "This message no longer exists.",
+      }));
     }
     const role = (r: FolderSummary["role"]) => this.folders.find((f) => f.role === r)?.id ?? null;
     let destination: string | null = null;
@@ -105,7 +109,10 @@ export class DemoMailActions {
   plan(messageId: string, start: string): null | Promise<never> {
     const message = this.messages.find((m) => m.id === messageId && m.folderId === INBOX);
     if (!message) {
-      return reject("invalid", "Einplanen lassen sich nur Mails im Posteingang.");
+      return reject("invalid", say({
+        de: "Einplanen lassen sich nur Mails im Posteingang.",
+        en: "Only messages in the inbox can be scheduled.",
+      }));
     }
     const flagged = this.applyOne(message, { action: "flag" }, null);
     this.planned.set(messageId, {
@@ -262,12 +269,18 @@ export class DemoMailActions {
       }
       if (this.offline) {
         change.attempts += 1;
-        change.lastError = "Netzwerkfehler: Demo im Offline-Modus";
+        change.lastError = say({
+          de: "Netzwerkfehler: Demo im Offline-Modus",
+          en: "Network error: Demo in offline mode",
+        });
       } else if (change.destination === DEMO_REJECTING_FOLDER && !retried) {
         change.status = "failed";
         change.attempts += 1;
         change.lastError =
-          "HTTP 403 (ErrorAccessDenied): In „Newsletter“ darf die Demo nichts verschieben.";
+          say({
+            de: "HTTP 403 (ErrorAccessDenied): In „Newsletter“ darf die Demo nichts verschieben.",
+            en: "HTTP 403 (ErrorAccessDenied): The demo can’t move anything to “Newsletters”.",
+          });
       } else {
         this.changes.splice(this.changes.indexOf(change), 1);
       }

@@ -1,0 +1,15 @@
+import { type Language, language } from "../texts/texts";
+
+/**
+ * Beispieldaten und Meldungen der Demo, je Sprache nebeneinander, damit beide
+ * gleich aufgebaut bleiben. Meldungen, die sonst der Kern schickt, stehen wie in
+ * `src-tauri/src/texts/`.
+ */
+export function say<T = string>(texts: Record<Language, T>): T {
+  return texts[language()];
+}
+
+/** An diesem Wort in Titel, Name oder Adresse erkennt die Demo, was sie ablehnen soll. */
+export function isRejected(text: string | null | undefined): boolean {
+  return /abgelehnt|rejected/.test(text ?? "");
+}

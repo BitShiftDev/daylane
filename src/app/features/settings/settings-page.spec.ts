@@ -3,7 +3,9 @@ import { TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
 import { render, screen } from "@testing-library/angular";
 
+import { UnsavedQuestion } from "../../shared/unsaved-question";
 import { ACCOUNT, MockCommands, settingsState, status } from "../../testing/mock-commands";
+import { SessionStore } from "../account/session-store";
 import { MailEditor } from "../mail/mail-editor";
 import { WorkspaceStore } from "../workspace/workspace-store";
 import { SettingsPage } from "./settings-page";
@@ -85,6 +87,55 @@ describe("SettingsPage", () => {
     (screen.getByRole("radio", { name: "Klassisch" }) as HTMLInputElement).click();
     await vi.waitFor(() => expect(labels()).toContain("Kontakte"));
     expect(labels()).not.toContain("Personen");
+  });
+
+  it("bietet die Sprachen in ihrer eigenen Sprache an und zeigt ohne Angabe Deutsch", async () => {
+    await renderPage();
+    await open("Allgemein");
+    const field = select("Anzeigesprache");
+    expect([...field.options].map((o) => o.textContent!.trim())).toEqual([
+      "Wie das System",
+      "Deutsch",
+      "English",
+    ]);
+    expect(field.value).toBe("de");
+    expect(field.disabled).toBe(false);
+  });
+
+  it("zeigt, warum sich die Sprache nicht speichern ließ, und bleibt bei der alten", async () => {
+    commands
+      .returns("settings", settingsState({ general: { language: "system" } }))
+      .fails("update_settings", { kind: "other", message: "Einstellungen nicht gespeichert: voll" });
+    await renderPage();
+    await open("Allgemein");
+    choose("Anzeigesprache", "en");
+    expect((await screen.findByRole("alert")).textContent).toContain("nicht gespeichert: voll");
+    await vi.waitFor(() => expect(select("Anzeigesprache").value).toBe("system"));
+  });
+
+  it("sperrt die Sprachwahl, solange eine Anmeldung im Browser wartet", async () => {
+    const { fixture } = await renderPage();
+    await open("Allgemein");
+    commands.waits("sign_in");
+    void TestBed.inject(SessionStore).signIn();
+    await fixture.whenStable();
+    expect(select("Anzeigesprache").disabled).toBe(true);
+    expect(screen.getByText(/Im Browser wartet gerade/)).toBeTruthy();
+  });
+
+  it("fragt vor dem Wechsel der Sprache nach einer halb fertigen Regel", async () => {
+    await renderPage();
+    await open("Regeln");
+    (await screen.findByRole("button", { name: "Neue Regel" })).click();
+    const name = (await screen.findByLabelText("Name")) as HTMLInputElement;
+    name.value = "Rechnungen";
+    name.dispatchEvent(new Event("input"));
+    await open("Allgemein");
+    choose("Anzeigesprache", "en");
+    const question = TestBed.inject(UnsavedQuestion);
+    await vi.waitFor(() => expect(question.question()?.what).toBe("Die Regel"));
+    expect(select("Anzeigesprache").value).toBe("de");
+    expect(commands.count("update_settings")).toBe(0);
   });
 
   it("speichert jede Änderung sofort", async () => {

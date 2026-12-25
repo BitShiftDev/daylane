@@ -19,7 +19,7 @@ export const signIn: SignInTexts = {
   },
 
   setAside: {
-    title: "Daylane is starting with empty data",
+    title: "Daylane is starting with an empty database",
     text: "The previous local database could not be opened: it doesn’t match the key in the keyring, or it is damaged. Daylane will download your messages, events and contacts again after you sign in. Unsent messages and your mail rules exist only in the old file. It has not been deleted; you can find it here:",
   },
 
@@ -87,7 +87,7 @@ export const signIn: SignInTexts = {
     copied: "Copied",
     linkCopied: "Link copied",
     approve:
-      "Someone who may approve applications for everyone, such as a Cloud Application Administrator, signs in there and gives consent. It is normal for the browser to say afterwards that it can’t find a page.",
+      "Someone who can approve applications for everyone, such as a Cloud Application Administrator, signs in there and gives consent. It’s normal for the browser to say afterwards that it can’t find a page.",
     retry: "Try again here.",
     note: "Daylane will still only see what your account can open in Outlook. Some organisations require their own app registration instead of this approval; enter its client ID when you sign in.",
   },

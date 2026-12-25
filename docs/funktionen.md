@@ -691,7 +691,7 @@ damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
 | Abschnitt | Was sich einstellen lässt |
 | --- | --- |
 | Konten | [Angemeldete Konten](#mehrere-konten), jedes einzeln abmelden (mit Rückfrage) oder erneut anmelden, weitere hinzufügen, auch mit eigener App-Registrierung; [geteilte Postfächer](#geteilte-postfächer) hinzufügen, entfernen und einstellen, was Daylane darin von selbst tut; eingeklappt unter „Technische Angaben“: Client-ID, Tenant, Vorschläge vom Anbieter und die Pfade der beiden Dateien |
-| Allgemein | Oberfläche (Zeitspur oder klassisch), Design (wie im System, hell, dunkel), Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte) |
+| Allgemein | [Sprache](#sprache), Oberfläche (Zeitspur oder klassisch), Design (wie im System, hell, dunkel), Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte) |
 | Farben | [Eigene Farben](#eigene-farben) je Farbrolle, getrennt für hell und dunkel |
 | Mail | Nach Konversationen gruppieren, ungelesene Mails beim Öffnen als gelesen markieren (geteilte Postfächer haben dafür einen eigenen Schalter), Bedenkzeit nach „Senden“, Signatur des gezeigten Kontos |
 | Abwesenheit | [Abwesenheitsnotiz](#abwesenheitsnotiz); liegt bei Microsoft, nicht in `settings.json` |
@@ -711,7 +711,7 @@ Einführung weggeklickt ist, welche Konten der Abwesenheitsnotiz zugestimmt habe
   außerhalb ihres Bereichs rückt der Kern zurecht (etwa Abrufe höchstens
   einmal pro Minute). Ist die Datei nicht lesbar, legt der Kern sie als
   `settings.json.bak` beiseite, beginnt mit Vorgaben und sagt das auf der
-  Seite.
+  Seite. Nur die Sprache übernimmt er, soweit sie sich noch erkennen lässt.
 - Gibt es noch keine Datei, übernimmt die Oberfläche einmalig, was sie sich
   bisher im `localStorage` gemerkt hat (Bereich, Gruppierung, Ansicht,
   ausgeblendete Kalender), speichert es und löscht die alten Schlüssel.
@@ -719,6 +719,31 @@ Einführung weggeklickt ist, welche Konten der Abwesenheitsnotiz zugestimmt habe
   neuen Abstand von vorn.
 
 ![Zeitspur und offene Mails im dunklen Design](screenshots/mail-dark.png)
+
+### Sprache
+
+Daylane spricht Deutsch und Englisch. Zur Wahl stehen „Wie das System“, „Deutsch“
+und „English“; sie gilt für alle Konten auf dem Rechner, auch für Fehlermeldungen
+und Benachrichtigungen, und steht als `general.language` in `settings.json`
+(`system`, `de` oder `en`).
+
+- **Neue Installationen** folgen dem System. Ist dessen Sprache nicht dabei, gilt
+  Englisch.
+- **Vorhandene Installationen** bleiben bei Deutsch, solange die Datei keine
+  Sprache nennt.
+- **Wechseln:** Daylane speichert die Wahl, lädt die Oberfläche neu und öffnet
+  wieder die Einstellungen. Abrufe und Anmeldungen laufen dabei weiter. Vorher fragt
+  es nach, wenn ein Termin, ein Kontakt, eine Regel, die Abwesenheitsnotiz oder eine
+  Mail noch nicht gespeichert ist, auch in einem anderen Bereich oder Konto. Eine
+  offene Mail, die gespeichert ist, liegt danach bei den Entwürfen. Wartet im Browser
+  gerade eine Anmeldung oder Zustimmung, lässt sich die Sprache erst danach wechseln.
+- **Datum und Uhrzeit** folgen auf Englisch der Region des Systems, wenn es selbst
+  auf Englisch steht, sonst der britischen Form mit 24 Stunden. Das gilt auch in den
+  Feldern für Datum und Uhrzeit.
+- **Nicht übersetzt** wird, was aus dem Postfach kommt: Ordnernamen, Kategorien,
+  eigene Namen von Regeln und Meldungen von Microsoft. Gespeicherte Fehler, etwa im
+  Postausgang, behalten ihre Sprache bis zum nächsten Versuch. Druckdialog und
+  Hinweise des Browsers an Pflichtfeldern folgen dem System.
 
 ### Eigene Farben
 

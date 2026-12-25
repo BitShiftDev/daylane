@@ -6,15 +6,20 @@ import type {
   MessageSummary,
   RemoteAttachment,
 } from "../features/mail/mail-api";
+import { ALEX, ANNA, BEN, CARLA, JANA, JOERG, from } from "./demo-people";
+import { say } from "./demo-text";
 import { looksLikePerson } from "./sender-kind";
 
 /** Erfundene Beispieldaten für den Demo-Modus; Adressen unter example.org. */
 
+/** Firma der Beispieldaten, etwa im Bild unter einer Mail. */
+const COMPANY = say({ de: "Nordlicht Planung", en: "Northlight Planning" });
+
 /** Das Konto der Arbeit; Mails und Termine der Demo gehören ihm, wenn nichts anderes dabeisteht. */
 export const WORK_ACCOUNT: Account = {
   id: "demo-user",
-  email: "alex.neumann@example.org",
-  displayName: "Alex Neumann",
+  email: ALEX.address,
+  displayName: ALEX.name,
 };
 
 /** Zeitpunkt vor `hours` Stunden, damit „heute“ und „gestern“ in der Liste stimmen. */
@@ -32,14 +37,14 @@ export function folder(
 }
 
 export const DEMO_FOLDERS: FolderSummary[] = [
-  folder("inbox-id", "Posteingang", "inbox"),
-  folder("drafts-id", "Entwürfe", "drafts"),
-  folder("sent-id", "Gesendete Elemente", "sentitems"),
-  folder("archive-id", "Archiv", "archive"),
-  folder("projects-id", "Projekte", null, "archive-id"),
-  folder("news-id", "Newsletter", null),
-  folder("junk-id", "Junk-E-Mail", "junkemail"),
-  folder("deleted-id", "Gelöschte Elemente", "deleteditems"),
+  folder("inbox-id", say({ de: "Posteingang", en: "Inbox" }), "inbox"),
+  folder("drafts-id", say({ de: "Entwürfe", en: "Drafts" }), "drafts"),
+  folder("sent-id", say({ de: "Gesendete Elemente", en: "Sent Items" }), "sentitems"),
+  folder("archive-id", say({ de: "Archiv", en: "Archive" }), "archive"),
+  folder("projects-id", say({ de: "Projekte", en: "Projects" }), null, "archive-id"),
+  folder("news-id", say({ de: "Newsletter", en: "Newsletters" }), null),
+  folder("junk-id", say({ de: "Junk-E-Mail", en: "Junk Email" }), "junkemail"),
+  folder("deleted-id", say({ de: "Gelöschte Elemente", en: "Deleted Items" }), "deleteditems"),
 ];
 
 export function message(overrides: Partial<MessageSummary> & { id: string }): MessageSummary {
@@ -66,154 +71,184 @@ export const DEMO_MESSAGES: MessageSummary[] = [
   message({
     id: "plan-1",
     conversationId: "conv-plan",
-    subject: "Abstimmung Projektplan Q1",
-    fromName: "Anna Berger",
-    fromAddress: "anna.berger@example.org",
+    subject: say({ de: "Abstimmung Projektplan Q1", en: "Q1 project plan review" }),
+    ...from(ANNA),
     receivedAt: ago(30),
-    preview: "Hallo zusammen, anbei der Entwurf für das erste Quartal. Wann passt es euch?",
+    preview: say({
+      de: "Hallo zusammen, anbei der Entwurf für das erste Quartal. Wann passt es euch?",
+      en: "Hello everyone, here’s the draft for the first quarter. When would suit you?",
+    }),
     hasAttachments: true,
   }),
   message({
     id: "plan-2",
     folderId: "sent-id",
     conversationId: "conv-plan",
-    subject: "AW: Abstimmung Projektplan Q1",
-    fromName: "Alex Neumann",
-    fromAddress: "alex.neumann@example.org",
+    subject: say({ de: "AW: Abstimmung Projektplan Q1", en: "RE: Q1 project plan review" }),
+    ...from(ALEX),
     receivedAt: ago(28),
-    preview: "Dienstag Vormittag geht bei mir.",
+    preview: say({ de: "Dienstag Vormittag geht bei mir.", en: "Tuesday morning works for me." }),
   }),
   message({
     id: "plan-3",
     conversationId: "conv-plan",
-    subject: "AW: AW: Abstimmung Projektplan Q1",
-    fromName: "Ben Hoff",
-    fromAddress: "ben.hoff@example.org",
+    subject: say({ de: "AW: AW: Abstimmung Projektplan Q1", en: "RE: RE: Q1 project plan review" }),
+    ...from(BEN),
     receivedAt: ago(2),
     isRead: false,
-    preview: "Dienstag passt mir auch, ich buche den Raum.",
+    preview: say({
+      de: "Dienstag passt mir auch, ich buche den Raum.",
+      en: "Tuesday suits me too, I’ll book the room.",
+    }),
   }),
   message({
     id: "invoice",
-    categories: ["Rechnung", "Dringend"],
+    categories: [say({ de: "Rechnung", en: "Invoice" }), say({ de: "Dringend", en: "Urgent" })],
     conversationId: "conv-invoice",
-    subject: "Rechnung Dezember",
-    fromName: "Buchhaltung",
-    fromAddress: "buchhaltung@example.org",
+    subject: say({ de: "Rechnung Dezember", en: "December invoice" }),
+    fromName: say({ de: "Buchhaltung", en: "Billing" }),
+    fromAddress: say({ de: "buchhaltung@example.org", en: "billing@example.org" }),
     receivedAt: ago(5),
     isRead: false,
     isFlagged: true,
     hasAttachments: true,
-    preview: "Im Anhang die Rechnung für Dezember. Bitte bis zum 20. prüfen.",
+    preview: say({
+      de: "Im Anhang die Rechnung für Dezember. Bitte bis zum 20. prüfen.",
+      en: "Attached is the invoice for December. Please check it by the 20th.",
+    }),
   }),
   message({
     id: "lunch",
     conversationId: "conv-lunch",
-    subject: "Mittagessen morgen?",
-    fromName: "Carla Weiß",
-    fromAddress: "carla.weiss@example.org",
+    subject: say({ de: "Mittagessen morgen?", en: "Lunch tomorrow?" }),
+    ...from(CARLA),
     receivedAt: ago(7),
-    preview: "Wollen wir morgen zusammen essen gehen? Die Kantine hat Linsensuppe.",
+    preview: say({
+      de: "Wollen wir morgen zusammen essen gehen? Die Kantine hat Linsensuppe.",
+      en: "Shall we have lunch together tomorrow? The canteen has lentil soup.",
+    }),
   }),
   message({
     id: "contract",
-    categories: ["Kunde Nordlicht"],
+    categories: [say({ de: "Kunde Nordlicht", en: "Northlight client" })],
     conversationId: "conv-contract",
-    subject: "Freigabe für den Nordlicht-Vertrag",
-    fromName: "Jana Köhler",
-    fromAddress: "jana.koehler@example.org",
+    subject: say({ de: "Freigabe für den Nordlicht-Vertrag", en: "Approval for the Northlight contract" }),
+    ...from(JANA),
     receivedAt: ago(3),
     isRead: false,
     preview:
-      "Der Vertrag ist von der Rechtsabteilung zurück, zwei Stellen sind geändert. Schaust du vor dem Kundentermin kurz drüber?",
+      say({
+        de: "Der Vertrag ist von der Rechtsabteilung zurück, zwei Stellen sind geändert. Schaust du vor dem Kundentermin kurz drüber?",
+        en: "The contract is back from legal with two changes. Could you take a quick look before the client meeting?",
+      }),
   }),
   message({
     id: "tickets",
     conversationId: "conv-tickets",
-    subject: "3 Tickets warten auf Rückmeldung",
-    fromName: "Ticketsystem",
+    subject: say({ de: "3 Tickets warten auf Rückmeldung", en: "3 tickets are waiting for a reply" }),
+    fromName: say({ de: "Ticketsystem", en: "Ticket system" }),
     fromAddress: "noreply@example.org",
     receivedAt: ago(9),
-    preview: "Dir sind drei offene Tickets zugewiesen, das älteste seit vier Tagen.",
+    preview: say({
+      de: "Dir sind drei offene Tickets zugewiesen, das älteste seit vier Tagen.",
+      en: "Three open tickets are assigned to you, the oldest for four days.",
+    }),
   }),
   message({
     id: "old-offer",
     conversationId: "conv-offer",
-    subject: "Angebot Teamausflug",
-    fromName: "Carla Weiß",
-    fromAddress: "carla.weiss@example.org",
+    subject: say({ de: "Angebot Teamausflug", en: "Quote for the team outing" }),
+    ...from(CARLA),
     receivedAt: ago(24 * 9),
-    preview: "Hier das Angebot vom Seminarhaus. Älter als „Angekommen“ zurückreicht.",
+    preview: say({
+      de: "Hier das Angebot vom Seminarhaus. Älter als „Angekommen“ zurückreicht.",
+      en: "Here’s the quote from the retreat centre. Older than “Arrived” goes back.",
+    }),
   }),
   message({
     id: "newsletter",
     folderId: "news-id",
     conversationId: "conv-news",
-    subject: "Neuigkeiten aus dem Team",
-    fromName: "Team-Newsletter",
+    subject: say({ de: "Neuigkeiten aus dem Team", en: "News from the team" }),
+    fromName: say({ de: "Team-Newsletter", en: "Team newsletter" }),
     fromAddress: "newsletter@example.org",
     receivedAt: ago(50),
     isRead: false,
-    preview: "Diese Woche: neue Kolleginnen, das Sommerfest und ein Rückblick.",
+    preview: say({
+      de: "Diese Woche: neue Kolleginnen, das Sommerfest und ein Rückblick.",
+      en: "This week: new colleagues, the summer party and a look back.",
+    }),
   }),
   message({
     id: "draft-outlook",
     folderId: "drafts-id",
     conversationId: "conv-moebel",
-    subject: "Angebot Büromöbel",
-    fromName: "Alex Neumann",
-    fromAddress: "alex.neumann@example.org",
+    subject: say({ de: "Angebot Büromöbel", en: "Quote for office furniture" }),
+    ...from(ALEX),
     receivedAt: ago(20),
-    preview: "Hallo Herr Krämer, vielen Dank für das Angebot. Bevor wir bestellen,",
+    preview: say({
+      de: "Hallo Herr Krämer, vielen Dank für das Angebot. Bevor wir bestellen,",
+      en: "Hello Mr Cramer, thank you for the quote. Before we order,",
+    }),
   }),
   // Von der Beispielregel sortiert, siehe demo-rules.ts.
   message({
     id: "tickets-sorted",
     folderId: "projects-id",
     conversationId: "conv-tickets-sorted",
-    subject: "Ticket 482 wurde gelöst",
-    fromName: "Ticketsystem",
+    subject: say({ de: "Ticket 482 wurde gelöst", en: "Ticket 482 has been resolved" }),
+    fromName: say({ de: "Ticketsystem", en: "Ticket system" }),
     fromAddress: "noreply@example.org",
     receivedAt: ago(4),
-    preview: "Das Ticket „Drucker im 2. Stock“ ist gelöst und geschlossen.",
+    preview: say({
+      de: "Das Ticket „Drucker im 2. Stock“ ist gelöst und geschlossen.",
+      en: "The ticket “Printer on the 2nd floor” has been resolved and closed.",
+    }),
   }),
   message({
     id: "archive-1",
-    categories: ["Kunde Nordlicht"],
+    categories: [say({ de: "Kunde Nordlicht", en: "Northlight client" })],
     folderId: "projects-id",
     conversationId: "conv-archive",
-    subject: "Abschlussbericht Projekt Nordlicht",
-    fromName: "Anna Berger",
-    fromAddress: "anna.berger@example.org",
+    subject: say({ de: "Abschlussbericht Projekt Nordlicht", en: "Final report on the Northlight project" }),
+    ...from(ANNA),
     receivedAt: ago(24 * 40),
-    preview: "Der Bericht ist fertig und liegt im Projektordner.",
+    preview: say({
+      de: "Der Bericht ist fertig und liegt im Projektordner.",
+      en: "The report is finished and in the project folder.",
+    }),
   }),
 ];
-
-const ALEX = { name: "Alex Neumann", address: "alex.neumann@example.org" };
-const BEN = { name: "Ben Hoff", address: "ben.hoff@example.org" };
 
 /** Texte je Mail-ID; fehlt einer, zeigt die Demo die Vorschau als Text. */
 export const DEMO_DETAILS: Record<string, MessageDetail> = {
   "plan-1": {
     toRecipients: [ALEX, BEN],
-    ccRecipients: [{ name: "Carla Weiß", address: "carla.weiss@example.org" }],
+    ccRecipients: [CARLA],
     body: {
       contentType: "html",
-      content: `<p>Hallo zusammen,</p>
+      content: `${say({
+        de: `<p>Hallo zusammen,</p>
 <p>anbei der <a href="https://example.org/plan">Entwurf für das erste Quartal</a>.
-Wann passt es euch für eine Abstimmung?</p>
+Wann passt es euch für eine Abstimmung?</p>`,
+        en: `<p>Hello everyone,</p>
+<p>here’s the <a href="https://example.org/plan">draft for the first quarter</a>.
+When would suit you to go through it?</p>`,
+      })}
 <p><img src="https://example.org/logo.png" alt="Logo" width="120"></p>
-<p>Viele Grüße<br>Anna</p>
-<p><img src="cid:signatur@example.org" alt="Nordlicht Planung" width="180" height="40"></p>`,
+<p>${say({ de: "Viele Grüße", en: "Best wishes" })}<br>Anna</p>
+<p><img src="cid:signatur@example.org" alt="${COMPANY}" width="180" height="40"></p>`,
     },
   },
   "plan-3": {
-    toRecipients: [{ name: "Anna Berger", address: "anna.berger@example.org" }],
+    toRecipients: [ANNA],
     ccRecipients: [ALEX],
     body: {
       contentType: "html",
-      content: "<p>Dienstag passt mir auch, ich buche den Raum.</p><p>Ben</p>",
+      content: say({
+        de: "<p>Dienstag passt mir auch, ich buche den Raum.</p><p>Ben</p>",
+        en: "<p>Tuesday suits me too, I’ll book the room.</p><p>Ben</p>",
+      }),
     },
   },
   invoice: {
@@ -221,8 +256,10 @@ Wann passt es euch für eine Abstimmung?</p>
     ccRecipients: [],
     body: {
       contentType: "text",
-      content:
-        "Hallo Alex,\n\nim Anhang die Rechnung für Dezember. Bitte bis zum 20. prüfen.\n\nBuchhaltung",
+      content: say({
+        de: "Hallo Alex,\n\nim Anhang die Rechnung für Dezember. Bitte bis zum 20. prüfen.\n\nBuchhaltung",
+        en: "Hello Alex,\n\nattached is the invoice for December. Please check it by the 20th.\n\nBilling",
+      }),
     },
   },
   // Mit eigenen Farben: bleibt auch im dunklen Design hell.
@@ -233,9 +270,18 @@ Wann passt es euch für eine Abstimmung?</p>
       contentType: "html",
       content: `<table width="100%" cellpadding="16" style="background-color: #f4efe6; color: #3b2f22">
 <tr><td>
-<h2 style="color: #8a4b12; margin-top: 0">Neuigkeiten aus dem Team</h2>
-<p>Diese Woche: neue Kolleginnen, das Sommerfest und ein Rückblick.</p>
-<p style="background: #8a4b12; color: #ffffff; padding: 8px 12px; display: inline-block">Zum Rückblick</p>
+<h2 style="color: #8a4b12; margin-top: 0">${say({
+  de: "Neuigkeiten aus dem Team",
+  en: "News from the team",
+})}</h2>
+<p>${say({
+        de: "Diese Woche: neue Kolleginnen, das Sommerfest und ein Rückblick.",
+        en: "This week: new colleagues, the summer party and a look back.",
+      })}</p>
+<p style="background: #8a4b12; color: #ffffff; padding: 8px 12px; display: inline-block">${say({
+  de: "Zum Rückblick",
+  en: "Look back with us",
+})}</p>
 </td></tr>
 </table>`,
     },
@@ -244,7 +290,7 @@ Wann passt es euch für eine Abstimmung?</p>
 
 const SIGNATURE = `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="40" viewBox="0 0 180 40">
 <circle cx="20" cy="20" r="14" fill="#2f6f8f"/><path d="M12 24 20 11l8 13z" fill="#fff"/>
-<text x="42" y="25" font-family="sans-serif" font-size="14" fill="#2f6f8f">Nordlicht Planung</text>
+<text x="42" y="25" font-family="sans-serif" font-size="14" fill="#2f6f8f">${COMPANY}</text>
 </svg>`;
 
 /** Bilder je Mail-ID, die der Text mit `cid:` einbindet. */
@@ -262,7 +308,7 @@ export const DEMO_ATTACHMENTS: Record<string, RemoteAttachment[]> = {
   "plan-1": [
     {
       id: "plan-1-a",
-      name: "Projektplan Q1.pdf",
+      name: say({ de: "Projektplan Q1.pdf", en: "Q1 project plan.pdf" }),
       contentType: "application/pdf",
       size: 245_760,
       isInline: false,
@@ -280,7 +326,7 @@ export const DEMO_ATTACHMENTS: Record<string, RemoteAttachment[]> = {
   invoice: [
     {
       id: "invoice-a",
-      name: "Rechnung-2026-12.pdf",
+      name: say({ de: "Rechnung-2026-12.pdf", en: "Invoice-2026-12.pdf" }),
       contentType: "application/pdf",
       size: 88_412,
       isInline: false,
@@ -288,7 +334,7 @@ export const DEMO_ATTACHMENTS: Record<string, RemoteAttachment[]> = {
     },
     {
       id: "invoice-b",
-      name: "Lieferschein (weitergeleitet)",
+      name: say({ de: "Lieferschein (weitergeleitet)", en: "Delivery note (forwarded)" }),
       contentType: null,
       size: 12_300,
       isInline: false,
@@ -303,9 +349,14 @@ export const DEMO_REMOTE_DRAFTS: Record<
   { to: { name: string | null; address: string | null }[]; bodyHtml: string }
 > = {
   "draft-outlook": {
-    to: [{ name: "Jörg Krämer", address: "joerg.kraemer@example.org" }],
-    bodyHtml:
-      "<p>Hallo Herr Krämer,</p><p>vielen Dank für das Angebot. Bevor wir bestellen, " +
-      "hätte ich noch eine Frage zur Lieferzeit der Schreibtische.</p>",
+    to: [JOERG],
+    bodyHtml: say({
+      de:
+        "<p>Hallo Herr Krämer,</p><p>vielen Dank für das Angebot. Bevor wir bestellen, " +
+        "hätte ich noch eine Frage zur Lieferzeit der Schreibtische.</p>",
+      en:
+        "<p>Hello Mr Cramer,</p><p>thank you for the quote. Before we order, " +
+        "I have one more question about the delivery time of the desks.</p>",
+    }),
   },
 };

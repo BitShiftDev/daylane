@@ -51,7 +51,7 @@ impl AppState {
         let db::Opened { db, set_aside } = opened;
         let config = AuthConfig::load(&config_dir);
         let settings_path = config_dir.join(crate::settings::SETTINGS_FILE);
-        let settings = SettingsSlot::from(crate::settings::load(&settings_path));
+        let settings = SettingsSlot::from(crate::settings::load_at_start(&settings_path));
         settings.apply_language();
         let store = KeyringStore::init()
             .map(Arc::new)

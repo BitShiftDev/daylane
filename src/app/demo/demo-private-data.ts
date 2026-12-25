@@ -5,29 +5,30 @@ import type { FolderSummary, MessageSummary } from "../features/mail/mail-api";
 import { at, event, monday } from "./demo-calendar";
 import { contact } from "./demo-contacts";
 import { ago, folder, message } from "./demo-data";
+import { say } from "./demo-text";
 
 /** Erfundene Beispieldaten der Konten neben dem der Arbeit. */
 
 export const PRIVATE_ACCOUNT: Account = {
   id: "demo-privat",
-  email: "alex@privat.example",
-  displayName: "Alex Neumann",
+  email: say({ de: "alex@privat.example", en: "alex@home.example" }),
+  displayName: say({ de: "Alex Neumann", en: "Alex Newman" }),
 };
 
 export const CLUB_ACCOUNT: Account = {
   id: "demo-verein",
-  email: "vorstand@ruderverein.example",
-  displayName: "Ruderverein Vorstand",
+  email: say({ de: "vorstand@ruderverein.example", en: "committee@rowingclub.example" }),
+  displayName: say({ de: "Ruderverein Vorstand", en: "Rowing Club Committee" }),
 };
 
 export const PRIVATE_FOLDERS: FolderSummary[] = [
-  folder("privat-inbox", "Posteingang", "inbox"),
-  folder("privat-drafts", "Entwürfe", "drafts"),
-  folder("privat-sent", "Gesendete Elemente", "sentitems"),
-  folder("privat-archive", "Archiv", "archive"),
-  folder("privat-reisen", "Reisen", null),
-  folder("privat-junk", "Junk-E-Mail", "junkemail"),
-  folder("privat-deleted", "Gelöschte Elemente", "deleteditems"),
+  folder("privat-inbox", say({ de: "Posteingang", en: "Inbox" }), "inbox"),
+  folder("privat-drafts", say({ de: "Entwürfe", en: "Drafts" }), "drafts"),
+  folder("privat-sent", say({ de: "Gesendete Elemente", en: "Sent Items" }), "sentitems"),
+  folder("privat-archive", say({ de: "Archiv", en: "Archive" }), "archive"),
+  folder("privat-reisen", say({ de: "Reisen", en: "Travel" }), null),
+  folder("privat-junk", say({ de: "Junk-E-Mail", en: "Junk Email" }), "junkemail"),
+  folder("privat-deleted", say({ de: "Gelöschte Elemente", en: "Deleted Items" }), "deleteditems"),
 ];
 
 export const PRIVATE_MESSAGES: MessageSummary[] = [
@@ -35,43 +36,55 @@ export const PRIVATE_MESSAGES: MessageSummary[] = [
     id: "privat-kino",
     folderId: "privat-inbox",
     conversationId: "conv-kino",
-    subject: "Kino am Samstag?",
-    fromName: "Nele Sommer",
-    fromAddress: "nele@sommer.example",
+    subject: say({ de: "Kino am Samstag?", en: "Cinema on Saturday?" }),
+    fromName: say({ de: "Nele Sommer", en: "Nell Summers" }),
+    fromAddress: say({ de: "nele@sommer.example", en: "nell@summers.example" }),
     receivedAt: ago(1.5),
     isRead: false,
-    preview: "Der neue Film läuft um 20 Uhr im Capitol. Soll ich drei Karten nehmen?",
+    preview: say({
+      de: "Der neue Film läuft um 20 Uhr im Capitol. Soll ich drei Karten nehmen?",
+      en: "The new film is on at 8 in the evening. Shall I get three tickets?",
+    }),
   }),
   message({
     id: "privat-schule",
     folderId: "privat-inbox",
     conversationId: "conv-schule",
-    subject: "Elternabend am 14. Januar",
-    fromName: "Tomasz Lindner",
-    fromAddress: "t.lindner@schule.example",
+    subject: say({ de: "Elternabend am 14. Januar", en: "Parents’ evening on 14 January" }),
+    fromName: say({ de: "Tomasz Lindner", en: "Thomas Lindley" }),
+    fromAddress: say({ de: "t.lindner@schule.example", en: "t.lindley@school.example" }),
     receivedAt: ago(8),
-    preview: "Liebe Eltern, der Elternabend beginnt um 19 Uhr in Raum 204.",
+    preview: say({
+      de: "Liebe Eltern, der Elternabend beginnt um 19 Uhr in Raum 204.",
+      en: "Dear parents, the parents’ evening starts at 7 in room 204.",
+    }),
   }),
   message({
     id: "privat-paket",
     folderId: "privat-inbox",
     conversationId: "conv-paket",
-    subject: "Dein Paket kommt morgen",
-    fromName: "Paketdienst",
-    fromAddress: "noreply@paket.example",
+    subject: say({ de: "Dein Paket kommt morgen", en: "Your parcel arrives tomorrow" }),
+    fromName: say({ de: "Paketdienst", en: "Parcel service" }),
+    fromAddress: say({ de: "noreply@paket.example", en: "noreply@parcel.example" }),
     receivedAt: ago(4),
     isRead: false,
-    preview: "Deine Sendung kommt voraussichtlich zwischen 10 und 14 Uhr.",
+    preview: say({
+      de: "Deine Sendung kommt voraussichtlich zwischen 10 und 14 Uhr.",
+      en: "Your delivery is expected between 10 in the morning and 2 in the afternoon.",
+    }),
   }),
   message({
     id: "privat-bahn",
     folderId: "privat-reisen",
     conversationId: "conv-bahn",
-    subject: "Buchungsbestätigung Hamburg",
-    fromName: "Bahnreisen",
-    fromAddress: "buchung@bahn.example",
+    subject: say({ de: "Buchungsbestätigung Hamburg", en: "Booking confirmation: weekend by the sea" }),
+    fromName: say({ de: "Bahnreisen", en: "Rail travel" }),
+    fromAddress: say({ de: "buchung@bahn.example", en: "bookings@rail.example" }),
     receivedAt: ago(24 * 6),
-    preview: "Hinfahrt Freitag 16:05 Uhr, Rückfahrt Sonntag 17:32 Uhr.",
+    preview: say({
+      de: "Hinfahrt Freitag 16:05 Uhr, Rückfahrt Sonntag 17:32 Uhr.",
+      en: "Outbound on Friday afternoon, return on Sunday evening.",
+    }),
   }),
 ];
 
@@ -80,37 +93,40 @@ export const CLUB_MESSAGES: MessageSummary[] = [
     id: "verein-halle",
     folderId: "privat-inbox",
     conversationId: "conv-halle",
-    subject: "Hallenzeiten ab Januar",
-    fromName: "Mira Vogt",
-    fromAddress: "mira.vogt@ruderverein.example",
+    subject: say({ de: "Hallenzeiten ab Januar", en: "Gym slots from January" }),
+    fromName: say({ de: "Mira Vogt", en: "Mira Vance" }),
+    fromAddress: say({ de: "mira.vogt@ruderverein.example", en: "mira.vance@rowingclub.example" }),
     receivedAt: ago(3),
     isRead: false,
-    preview: "Dienstag und Donnerstag ab 18 Uhr sind jetzt fest für uns gebucht.",
+    preview: say({
+      de: "Dienstag und Donnerstag ab 18 Uhr sind jetzt fest für uns gebucht.",
+      en: "Tuesday and Thursday evenings are now booked for us for good.",
+    }),
   }),
 ];
 
 export const PRIVATE_CONTACTS: ContactDetail[] = [
   contact({
     id: "privat-ct-nele",
-    name: "Nele Sommer",
-    givenName: "Nele",
-    surname: "Sommer",
-    emailAddresses: [{ name: "Nele Sommer", address: "nele@sommer.example" }],
-    mobilePhone: "+49 170 5550177",
+    name: say({ de: "Nele Sommer", en: "Nell Summers" }),
+    givenName: say({ de: "Nele", en: "Nell" }),
+    surname: say({ de: "Sommer", en: "Summers" }),
+    emailAddresses: [{ name: say({ de: "Nele Sommer", en: "Nell Summers" }), address: say({ de: "nele@sommer.example", en: "nell@summers.example" }) }],
+    mobilePhone: say({ de: "+49 170 5550177", en: "07700 900177" }),
   }),
   contact({
     id: "privat-ct-oma",
     folderId: "demo-cf-family",
-    name: "Oma Ilse",
-    givenName: "Ilse",
-    homePhones: ["+49 40 5550142"],
+    name: say({ de: "Oma Ilse", en: "Granny Elsie" }),
+    givenName: say({ de: "Ilse", en: "Elsie" }),
+    homePhones: [say({ de: "+49 40 5550142", en: "01632 960142" })],
   }),
 ];
 
 export const PRIVATE_CALENDARS: CalendarSummary[] = [
   {
     id: "privat-cal",
-    name: "Privat",
+    name: say({ de: "Privat", en: "Personal" }),
     color: "lightRed",
     hexColor: "#b4437a",
     isDefault: true,
@@ -130,8 +146,11 @@ export function privateEvents(now = new Date()): EventSummary[] {
       end: at(base, day, to),
     });
   return [
-    ...[-7, 0, 7].map((week) => own(`privat-chor-${week}`, "Chorprobe", week + 1, 19, 21)),
-    own("privat-zahnarzt", "Zahnarzt", 2, 8, 9),
-    own("privat-kino-abend", "Kino mit Nele", 5, 20, 22),
+    ...[-7, 0, 7].map((week) => own(`privat-chor-${week}`, say({
+      de: "Chorprobe",
+      en: "Choir practice",
+    }), week + 1, 19, 21)),
+    own("privat-zahnarzt", say({ de: "Zahnarzt", en: "Dentist" }), 2, 8, 9),
+    own("privat-kino-abend", say({ de: "Kino mit Nele", en: "Cinema with Nell" }), 5, 20, 22),
   ];
 }

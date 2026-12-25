@@ -207,7 +207,7 @@ describe("EventDesk", () => {
       const dialog = screen.getByRole("dialog", { name: "Extend event?" });
       expect([...dialog.querySelectorAll("#move-note p")].map((p) => p.textContent)).toEqual([
         "Invited: Marek, Jana, Ben and 2 others. They’ll all be told about the new time.",
-        "Booked: Room 4. A new request will be sent for this.",
+        "Booked: Room 4. A new request will be sent.",
       ]);
       expect(germanIn(dialog)).toEqual([]);
       screen.getByRole("button", { name: "Cancel" }).click();

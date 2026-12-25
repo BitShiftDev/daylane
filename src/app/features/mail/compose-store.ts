@@ -1,6 +1,7 @@
 import { Service, computed, effect, inject, linkedSignal, signal, untracked } from "@angular/core";
 
 import { CommandError, toCommandError } from "../../shared/command-error";
+import { noteUnsaved } from "../../shared/unsaved-question";
 import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import type { UndoStep } from "../lane/mail-undo";
@@ -107,7 +108,15 @@ export class ComposeStore {
   /** Gespeicherter Entwurf, der schon als gelöscht gilt; die Entwurfsliste lässt ihn weg. */
   readonly discardedId = computed(() => this.discardedState()?.outboxId ?? null);
 
+  /** Formulare, die schon weg sind und noch speichern. */
+  private settling: Promise<unknown> = Promise.resolve();
+
   constructor() {
+    noteUnsaved(
+      texts.common.unsaved.mail,
+      () => this.draft()?.unsaved === true || this.stranded().length > 0,
+      () => this.settling,
+    );
     // Beim letzten Mal beendet, solange „Rückgängig“ noch dastand.
     effect(() => {
       const account = this.session.account();
@@ -253,6 +262,11 @@ export class ComposeStore {
     } else if (draft.unsaved) {
       this.strandedState.update((list) => [...list.filter((d) => d.id !== draft.id), draft]);
     }
+  }
+
+  /** Das Formular ist weg, `saving` speichert noch, was darin stand. */
+  settle(saving: Promise<void>): void {
+    this.settling = Promise.all([this.settling, saving]);
   }
 
   /** Öffnet eine Mail aus `stranded` wieder. */

@@ -1,7 +1,7 @@
 import { Service, computed, inject, linkedSignal, resource, signal } from "@angular/core";
 
 import { FormDraft } from "../../shared/form-draft";
-import { UnsavedQuestion } from "../../shared/unsaved-question";
+import { UnsavedQuestion, noteUnsaved } from "../../shared/unsaved-question";
 import { collator } from "../../texts/format";
 import { texts } from "../../texts/texts";
 import { onAnyAccountEvent } from "../account/account-events";
@@ -171,6 +171,9 @@ export class ContactsStore {
   );
 
   constructor() {
+    noteUnsaved(texts.common.unsaved.contact, () =>
+      this.editors.all().some((editor) => this.formDraft.isUnsaved(editor)),
+    );
     onAnyAccountEvent<ContactChangesSummary>(CONTACT_CHANGES_EVENT, (summary, accountId) =>
       this.onChangesApplied(summary, accountId),
     );

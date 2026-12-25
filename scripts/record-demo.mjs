@@ -3,11 +3,13 @@
  * „Angekommen“ in eine freie Lücke auf der Zeitspur gezogen.
  *
  *   npm run start:demo                                  (in einem zweiten Terminal)
- *   npm run record:demo -- [Ausgabe] [Adresse der Demo]
+ *   npm run record:demo -- [--en] [Ausgabe] [Adresse der Demo]
  *
- * Ohne Angaben: docs/screenshots/einplanen.gif und http://localhost:1420.
+ * Ohne Angaben: docs/screenshots/einplanen.gif und http://localhost:1420. Mit
+ * `--en` auf Englisch, dann nach docs/screenshots/en/einplanen.gif.
  * Braucht ffmpeg und Playwright mit Chromium; Playwright ist keine Abhängigkeit
- * des Projekts, siehe docs/entwicklung.md.
+ * des Projekts, siehe docs/entwicklung.md. Einen vorhandenen Browser nennt die
+ * Umgebungsvariable CHROME.
  *
  * Uhrzeit und Datum stehen fest, jeder Lauf zeigt also dieselben Mails und
  * Termine. Mauszeiger und gezogener Betreff fehlen in den Einzelbildern des
@@ -22,11 +24,21 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const output = resolve(process.argv[2] ?? join(root, "docs/screenshots/einplanen.gif"));
-const address = process.argv[3] ?? "http://localhost:1420";
+/** Was auf dem Bildschirm steht und wonach das Skript sucht. */
+const TEXTS = {
+  de: { folder: "docs/screenshots", locale: "de-DE", understood: "Verstanden", subject: "Freigabe für den Nordlicht-Vertrag" },
+  en: { folder: "docs/screenshots/en", locale: "en-GB", understood: "Got it", subject: "Approval for the Northlight contract" },
+};
+
+const args = process.argv.slice(2).filter((arg) => arg !== "--en");
+const language = process.argv.includes("--en") ? "en" : "de";
+const texts = TEXTS[language];
+const output = resolve(args[0] ?? join(root, texts.folder, "einplanen.gif"));
+const address = new URL(args[1] ?? "http://localhost:1420");
+address.searchParams.set("lang", language);
 
 const NOW = "2026-12-22T10:20:00+01:00";
-const SUBJECT = "Freigabe für den Nordlicht-Vertrag";
+const SUBJECT = texts.subject;
 /** Hierhin fällt die Mail, zwischen „Stand-up“ und „Kundentermin“. */
 const TARGET = "10:30";
 /** Uhrzeit am linken Rand der Spur und Zahl der Stunden darauf. */
@@ -37,7 +49,7 @@ const FPS = 20;
 
 const { chromium } = loadPlaywright();
 const frames = mkdtempSync(join(tmpdir(), "daylane-demo-"));
-const browser = await chromium.launch();
+const browser = await chromium.launch({ executablePath: process.env.CHROME });
 try {
   const page = await openDemo();
   await record(page);
@@ -60,14 +72,14 @@ function loadPlaywright() {
 async function openDemo() {
   const context = await browser.newContext({
     viewport: SIZE,
-    locale: "de-DE",
+    locale: texts.locale,
     timezoneId: "Europe/Berlin",
     colorScheme: "light",
   });
   const page = await context.newPage();
   await page.clock.setFixedTime(new Date(NOW));
-  await page.goto(address);
-  await page.getByRole("button", { name: "Verstanden" }).click();
+  await page.goto(address.href);
+  await page.getByRole("button", { name: texts.understood }).click();
   await page.getByText(SUBJECT).first().waitFor();
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(drawPointer);

@@ -34,6 +34,11 @@ export function clockOptions(): { hour: "2-digit" | "numeric"; minute: "2-digit"
   return { hour: hasDayPeriod() ? "numeric" : "2-digit", minute: "2-digit" };
 }
 
+/** Stunden an der Achse von FullCalendar: `09:00`, mit AM und PM nur `9 AM`, damit es in die Spalte passt. */
+export function axisOptions(): Intl.DateTimeFormatOptions & { hour: "2-digit" | "numeric" } {
+  return hasDayPeriod() ? { hour: "numeric" } : clockOptions();
+}
+
 /** Uhrzeit eines Zeitpunkts, ohne `timeZone` in der Zeitzone des Systems: `09:05` oder `9:05 AM`. */
 export function formatTime(at: Date, timeZone?: string): string {
   return dateFormat({ ...clockOptions(), timeZone }).format(at);
@@ -86,6 +91,11 @@ export function formatList(
     listFormats.set(key, list);
   }
   return list.format(items);
+}
+
+/** Aufzählung am Anfang eines Satzes, ab dem zweiten Eintrag klein: „Der Termin und die Regel“. */
+export function formatOpeningList(items: readonly string[]): string {
+  return formatList(items.map((item, i) => (i === 0 ? item : item[0].toLowerCase() + item.slice(1))));
 }
 
 /** Formen eines Textes je nach Anzahl; Deutsch und Englisch brauchen nur `one` und `other`. */

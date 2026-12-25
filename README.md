@@ -5,151 +5,152 @@
 <h1 align="center">Daylane</h1>
 
 <p align="center">
-  <strong>Mails und Termine in einer gemeinsamen Spur.</strong><br>
-  Desktop-Client für Microsoft 365 unter Linux: offline lesbar, lokal verschlüsselt, ohne Telemetrie.
+  <strong>Your messages and events in one shared lane.</strong><br>
+  Desktop client for Microsoft 365 on Linux: readable offline, encrypted locally, no telemetry.
 </p>
 
 <p align="center">
-  <a href="https://github.com/BitShiftDev/daylane/releases/latest"><strong>Herunterladen</strong></a>
+  <a href="https://github.com/BitShiftDev/daylane/releases/latest"><strong>Download</strong></a>
   · <a href="https://bitshiftdev.de/daylane">Website</a>
   · <a href="ROADMAP.md">Roadmap</a>
-  · <a href="#dokumentation">Dokumentation</a>
+  · <a href="#documentation">Documentation</a>
+  · <a href="README.de.md">Deutsch</a>
 </p>
 
-![Eine Mail wird aus „Angekommen“ in die freie Lücke um 10:30 Uhr gezogen und hängt dann als Zettel unter den Terminen des Tages](docs/screenshots/einplanen.gif)
+![A message is dragged from “Arrived” into the free slot at 10:30 and then hangs as a note below the day’s events](docs/screenshots/en/einplanen.gif)
 
-Eine Mail ist oft eine Aufgabe, die Zeit braucht. Der Kalender, in dem diese Zeit
-steht, liegt meist in einer anderen Ansicht. In Daylane läuft der Tag oben über
-die ganze Breite, darunter liegen die Mails, um die sich noch niemand gekümmert
-hat. Zieh eine Mail in eine freie Lücke, und sie hat ihren Platz im Tag.
+A message is often a task that takes time. The calendar that holds this time
+usually lives in another view. In Daylane, your day runs along the top across the
+full width, with the messages no one has dealt with yet below it. Drag a message
+into a free slot, and it has its place in the day.
 
-**Passt zu dir,** wenn du unter Linux arbeitest, ein oder mehrere Konten bei
-Microsoft 365 hast und deine Mails als Teil des Tages planen willst.
+**A good fit** if you work on Linux, have one or more Microsoft 365 accounts and
+want to plan your messages as part of your day.
 
-**Passt noch nicht,** wenn dein Postfach bei einem anderen Anbieter liegt oder du
-Windows oder macOS nutzt. Die Oberfläche ist bisher deutsch, Englisch ist
-[in Arbeit](ROADMAP.md).
+**Not a fit yet** if your mailbox is with another provider or you use Windows or
+macOS.
 
-| Freie Lücken neben jeder Mail | Die Woche als sieben Spuren |
+The interface is available in English and German; you can switch in the settings.
+
+| Free slots next to every message | The week as seven lanes |
 | --- | --- |
-| ![Geöffnete Mail, daneben Vorschläge für freie Zeiten im Kalender](docs/screenshots/reading.png) | ![Sieben gestapelte Tagesspuren mit geöffneter Einladung](docs/screenshots/calendar.png) |
-| **Alle Konten in einem Posteingang** | **Auf Wunsch klassisch mit Ordnern und Liste** |
-| ![Gemeinsamer Posteingang mit geöffnetem Umschalter für Konten und geteilte Postfächer](docs/screenshots/accounts.png) | ![Ordner, Mailliste und Lesebereich nebeneinander](docs/screenshots/classic.png) |
+| ![An open message with suggested free times from the calendar next to it](docs/screenshots/en/reading.png) | ![Seven stacked day lanes with an invitation open](docs/screenshots/en/calendar.png) |
+| **All accounts in one inbox** | **Classic with folders and a list, if you prefer** |
+| ![Shared inbox with the switcher for accounts and shared mailboxes open](docs/screenshots/en/accounts.png) | ![Folders, message list and reading pane side by side](docs/screenshots/en/classic.png) |
 
-<sub>Alle Bilder stammen aus dem Demo-Modus mit erfundenen Daten. Weitere stehen in
-[docs/funktionen.md](docs/funktionen.md).</sub>
+<sub>All images come from the demo mode with made-up data. There are more in
+[docs/funktionen.md](docs/funktionen.md) (in German).</sub>
 
-## Was Daylane kann
+## What Daylane can do
 
-- **Zeitspur:** Der Tag läuft über die ganze Breite, darunter liegen die Mails,
-  um die sich noch niemand gekümmert hat. Eine Mail lässt sich in eine freie
-  Lücke im Kalender legen. Wer es gewohnter mag, wählt in den Einstellungen die
-  klassische Oberfläche
-- **Mail:** Ordner, Konversationen, Lesen mit abgesicherter HTML-Anzeige,
-  Schreiben, Antworten, Weiterleiten, Entwürfe, Anhänge, Bilder im Text,
-  Signatur, Senden rückgängig machen oder später senden, lokale Suche und
-  Suche beim Anbieter, Archivieren, Verschieben, Kennzeichnen,
-  Abwesenheitsnotiz
-- **Mehrere Konten:** Private und Konten beliebig vieler Organisationen
-  nebeneinander, mit eigener Signatur, oben im Fenster umschaltbar oder alle
-  zusammen in einem Posteingang, einem Kalender und einer Suche
-- **Geteilte Postfächer:** Lesen, ablegen und im Namen des Postfachs senden, im
-  selben Umschalter
-- **Ordner und Druck:** Ordner anlegen, umbenennen und löschen; Mails drucken
-  oder als PDF sichern
-- **Mail-Regeln:** Neue Mails verschieben, archivieren, kennzeichnen oder mit
-  Kategorien versehen, mit Vorschau vor dem Speichern, Verlauf und
-  „Rückgängig“; auch für vorhandene Mails. Vorschläge für Regeln sind
-  abschaltbar, die Regeln liegen nur auf dem Gerät
-- **Kalender:** Tag, Woche, Monat; Termine anlegen, ändern, löschen,
-  Einladungen beantworten, Serien, Teams-Besprechungen, freie Zeiten der
-  Teilnehmenden, Erinnerungen
-- **Kontakte:** Ordner, Suche, Anlegen, Bearbeiten, Löschen,
-  Adressvorschläge beim Schreiben
-- **Eigene Farben:** Die Farben der Oberfläche lassen sich in den Einstellungen
-  ändern, getrennt für hell und dunkel
-- **Offline:** Abgeglichene Daten bleiben lesbar; Änderungen warten in einer
-  Outbox und gehen nach, sobald die Verbindung zurück ist
-- **Verschlüsselt:** Die lokale Kopie liegt in einer mit SQLCipher
-  verschlüsselten Datenbank, Schlüssel und Tokens im Schlüsselbund
-- **Kein eigener Server, keine Telemetrie:** Daylane spricht nur mit
-  Microsoft Entra ID (Anmeldung) und Microsoft Graph
+- **Timeline:** Your day runs across the full width, with the messages no one has
+  dealt with yet below it. You can put a message into a free slot in the calendar.
+  If you prefer something more familiar, choose the classic layout in the settings
+- **Mail:** Folders, conversations, reading with safe HTML display, writing,
+  replying, forwarding, drafts, attachments, images in the text, signature, undo
+  send or send later, local search and search with the provider, archiving,
+  moving, flagging, automatic replies
+- **Several accounts:** Personal accounts and those of any number of
+  organisations side by side, each with its own signature. Switch between them at
+  the top of the window, or see them all together in one inbox, one calendar and
+  one search
+- **Shared mailboxes:** Read, file and send on behalf of the mailbox, in the same
+  switcher
+- **Folders and printing:** Create, rename and delete folders; print messages or
+  save them as PDF
+- **Mail rules:** Move, archive, flag or categorise new messages, with a preview
+  before saving, a history and “Undo”; for existing messages too. Suggestions for
+  rules can be turned off, and the rules stay on your device
+- **Calendar:** Day, week, month; create, change and delete events, respond to
+  invitations, series, Teams meetings, attendees’ availability, reminders
+- **Contacts:** Folders, search, creating, editing, deleting, address suggestions
+  while you write
+- **Your own colours:** Change the colours of the interface in the settings,
+  separately for light and dark
+- **Offline:** Synced data stays readable; changes wait in an outbox and go out as
+  soon as the connection is back
+- **Encrypted:** The local copy is stored in a database encrypted with SQLCipher,
+  with the key and tokens in the keyring
+- **No server of its own, no telemetry:** Daylane only talks to Microsoft Entra ID
+  (sign-in) and Microsoft Graph
 
 ## Installation
 
-Pakete für x86-64 stehen unter
-[Releases](https://github.com/BitShiftDev/daylane/releases), jeweils mit
-SHA256-Prüfsummen, SBOM und Herkunftsnachweis. Daylane braucht ein Linux ab
-Ubuntu 24.04, Debian 13, Fedora 40 oder vergleichbar und einen Schlüsselbund,
-etwa GNOME Keyring oder KWallet.
+Packages for x86-64 are available under
+[Releases](https://github.com/BitShiftDev/daylane/releases), each with SHA256
+checksums, an SBOM and a provenance attestation. Daylane needs Linux from
+Ubuntu 24.04, Debian 13, Fedora 40 or comparable, and a keyring such as GNOME
+Keyring or KWallet.
 
 ```bash
-# Prüfen
+# Verify
 sha256sum -c SHA256SUMS.txt --ignore-missing
 gh attestation verify Daylane_*_amd64.deb --repo BitShiftDev/daylane
 
-# Installieren
+# Install
 sudo apt install ./Daylane_*_amd64.deb      # Debian, Ubuntu
 sudo dnf install ./Daylane-*.x86_64.rpm   # Fedora
 chmod +x Daylane_*_amd64.AppImage && ./Daylane_*_amd64.AppImage
 ```
 
-Daylane aktualisiert sich nicht selbst, neue Versionen kommen als Paket. Viele
-Firmen und Hochschulen lassen neue Programme erst nach einer Freigabe durch die
-IT zu; Daylane zeigt dann den Link dafür. Das und die Entra-App-Registrierung,
-Konfiguration und Speicherorte beschreibt [docs/betrieb.md](docs/betrieb.md).
+Daylane doesn’t update itself; new versions come as packages. Many companies and
+universities only allow new applications once their IT department has approved
+them; Daylane then shows the link for that. This, the Entra app registration,
+configuration and storage locations are described in
+[docs/betrieb.md](docs/betrieb.md) (in German).
 
 ## Roadmap
 
-Zuerst kommt die englische Oberfläche, danach Postfächer über IMAP, später Gmail
-und CalDAV. Mehr dazu in [ROADMAP.md](ROADMAP.md).
+Mailboxes over IMAP come next, later Gmail and CalDAV. More on this in
+[ROADMAP.md](ROADMAP.md) (in German).
 
-## Schnellstart für Entwickler
+## Quick start for developers
 
 ```bash
 npm ci
-npm run tauri dev       # App mit Rust-Kern, braucht eine Client-ID
-npm run start:demo      # nur Oberfläche mit erfundenen Daten, http://localhost:1420
+npm run tauri dev       # app with the Rust core, needs a client ID
+npm run start:demo      # interface only, with made-up data, http://localhost:1420
 ```
 
-Daylane besteht aus einem Kern in Rust (Tauri 2) und einer Oberfläche in
-Angular 22. Build, Tests, Demo-Modus und Release-Ablauf stehen in
-[docs/entwicklung.md](docs/entwicklung.md).
+Daylane consists of a core in Rust (Tauri 2) and an interface in Angular 22. Build,
+tests, demo mode and the release process are described in
+[docs/entwicklung.md](docs/entwicklung.md) (in German).
 
-## Dokumentation
+## Documentation
 
-| Dokument | Inhalt |
+The documentation is in German.
+
+| Document | Contents |
 | --- | --- |
-| [docs/architektur.md](docs/architektur.md) | Komponenten, Datenflüsse, Vertrauensgrenzen |
-| [docs/betrieb.md](docs/betrieb.md) | Installation, Entra-Registrierung, Konfiguration, Speicherorte, Deinstallation |
-| [docs/sicherheitskonzept.md](docs/sicherheitskonzept.md) | Bedrohungsmodell, Schutzmaßnahmen, Restrisiken, Prüfwerkzeuge |
-| [docs/datenschutz.md](docs/datenschutz.md) | Verarbeitete Daten, Speicherung, Löschung, technische und organisatorische Maßnahmen |
-| [docs/funktionen.md](docs/funktionen.md) | Abruf, Outbox, Kalender, Kontakte, Suche im Detail |
-| [docs/entwicklung.md](docs/entwicklung.md) | Entwickeln, Tests, CI, Releases |
-| [ROADMAP.md](ROADMAP.md) | Was als Nächstes kommt |
-| [SECURITY.md](SECURITY.md) | Sicherheitslücken melden |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | Mitarbeiten |
-| [CHANGELOG.md](CHANGELOG.md) | Änderungen je Version |
+| [docs/architektur.md](docs/architektur.md) | Components, data flows, trust boundaries |
+| [docs/betrieb.md](docs/betrieb.md) | Installation, Entra registration, configuration, storage locations, uninstalling |
+| [docs/sicherheitskonzept.md](docs/sicherheitskonzept.md) | Threat model, safeguards, residual risks, audit tools |
+| [docs/datenschutz.md](docs/datenschutz.md) | Processed data, storage, deletion, technical and organisational measures |
+| [docs/funktionen.md](docs/funktionen.md) | Syncing, outbox, calendar, contacts and search in detail |
+| [docs/entwicklung.md](docs/entwicklung.md) | Development, tests, CI, releases |
+| [ROADMAP.md](ROADMAP.md) | What comes next |
+| [SECURITY.md](SECURITY.md) | Reporting security vulnerabilities |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Contributing |
+| [CHANGELOG.md](CHANGELOG.md) | Changes in each version |
 
-Projektplan und Mockup aus der Entstehung liegen in
+The project plan and mockup from the early days are in
 [docs/planung/](docs/planung/).
 
-## Sicherheit
+## Security
 
-Sicherheitslücken bitte nicht als öffentliches Issue melden, sondern wie in
-[SECURITY.md](SECURITY.md) beschrieben über die private Meldung bei GitHub.
+Please don’t report security vulnerabilities as a public issue. Use private
+reporting on GitHub instead, as described in [SECURITY.md](SECURITY.md).
 
-## Lizenz
+## Licence
 
-Daylane ist freie Software: Du kannst es unter den Bedingungen der GNU General
-Public License, wie von der Free Software Foundation veröffentlicht, weitergeben
-und/oder verändern, entweder gemäß Version 3 der Lizenz oder (nach deiner Wahl)
-jeder späteren Version (`GPL-3.0-or-later`).
+Daylane is free software: you can redistribute it and/or modify it under the terms
+of the GNU General Public License as published by the Free Software Foundation,
+either version 3 of the License, or (at your option) any later version
+(`GPL-3.0-or-later`).
 
-Daylane wird in der Hoffnung verbreitet, dass es nützlich ist, aber OHNE JEDE
-GEWÄHRLEISTUNG, sogar ohne die implizite Gewährleistung der MARKTREIFE oder der
-EIGNUNG FÜR EINEN BESTIMMTEN ZWECK. Den vollständigen Lizenztext enthält
-[`LICENSE`](LICENSE).
+Daylane is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. The full text is in [`LICENSE`](LICENSE).
 
-Daylane ist kein Produkt von Microsoft und steht in keiner Verbindung zu
-Microsoft. Microsoft 365, Outlook und Entra sind Marken von Microsoft.
+Daylane is not a Microsoft product and is not affiliated with Microsoft.
+Microsoft 365, Outlook and Entra are trademarks of Microsoft.

@@ -47,6 +47,7 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | Befehl, Treffer | command, result | im Suchfeld |
 | Aussehen | appearance | Überschrift in den Einstellungen |
 | Design (hell, dunkel) | theme (light, dark) | |
+| Anzeigesprache | display language | Sprachwahl; „Deutsch“ und „English“ bleiben, wie sie sind |
 | Akzent, Rahmen, Nebentext | accent, frame, secondary text | Farbrollen |
 | Himmel der Zeitspur | timeline sky | |
 
@@ -60,7 +61,7 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | Konto | account | |
 | geteiltes Postfach | shared mailbox | |
 | Vollzugriff, „Senden als“, „Senden im Auftrag“ | full access, “Send as”, “Send on behalf” | Rechte an einem geteilten Postfach, wie bei Microsoft |
-| Zustimmung | consent | bei Microsoft, für das eigene Konto |
+| Zustimmung | consent | bei Microsoft, für das eigene Konto; „Microsoft needs your consent“, nicht „consent at Microsoft“ |
 | Freigabe durch die IT | approval | durch Admins, für die ganze Organisation |
 | deine IT | your IT department | |
 | App-Registrierung, Client-ID, Tenant | app registration, client ID, tenant | wie in Microsoft Entra |

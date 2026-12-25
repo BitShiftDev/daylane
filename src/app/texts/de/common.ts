@@ -64,10 +64,14 @@ export const common = {
   /** Rückfrage, bevor ein Formular mit Eingaben verschwindet (`unsaved-question.ts`). */
   unsaved: {
     title: "Eingaben verwerfen?",
-    /** `what` ist einer der beiden Texte darunter. */
-    note: (what: string) => `${what} ist noch nicht gespeichert.`,
+    /** `what` ist einer der Texte darunter oder zählt mehrere auf. */
+    note: (what: string, several: boolean) =>
+      `${what} ${several ? "sind" : "ist"} noch nicht gespeichert.`,
     event: "Der Termin",
     contact: "Der Kontakt",
+    mail: "Die Mail",
+    rule: "Die Regel",
+    autoReply: "Die Abwesenheitsnotiz",
     keep: "Weiter bearbeiten",
   },
 

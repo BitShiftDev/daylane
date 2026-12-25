@@ -14,6 +14,7 @@ import {
 
 import { describeError, toCommandError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { noteUnsaved } from "../../shared/unsaved-question";
 import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import { avatarHue } from "../contacts/contact-format";
@@ -33,6 +34,10 @@ const PLACES: readonly Place[] = ["move", "archive", "trash", "stay"];
 
 /** So viele schon benutzte Kategorien stehen zur Auswahl. */
 const MAX_SUGGESTIONS = 8;
+
+function sameDraft(a: RuleDraft, b: RuleDraft): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
 
 /**
  * Formular für eine Regel, gelesen wie ein Satz: Wenn, Außer, Wann, Dann. Darunter
@@ -131,6 +136,7 @@ export class RuleEditor {
   });
 
   constructor() {
+    noteUnsaved(texts.common.unsaved.rule, () => !sameDraft(this.draft(), this.initial()));
     afterNextRender(() => {
       this.host.querySelector<HTMLElement>("select")?.focus({ preventScroll: true });
       this.host.scrollIntoView?.({ block: "nearest" });

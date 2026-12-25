@@ -35,6 +35,9 @@ jobs:
         run: npm run build
       - name: Build (Demo)
         run: npx ng build --configuration production,demo --output-path "$RUNNER_TEMP/demo"
+      # Chrome gehört zum Image des Runners.
+      - name: Demo auf Englisch
+        run: npm run check:demo -- "$RUNNER_TEMP/demo"
       - name: Farbrollen
         run: npm run check:colors
       - name: Feste Texte

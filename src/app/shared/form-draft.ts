@@ -14,10 +14,12 @@ export class FormDraft<Editor extends object, Model> {
 
   /** `open` ist das gerade offene Formular; Eingaben eines früheren zählen nicht. */
   constructor(open: Signal<Editor | null>) {
-    this.unsaved = computed(() => {
-      const editor = open();
-      return editor !== null && this.of(editor)() !== null;
-    });
+    this.unsaved = computed(() => this.isUnsaved(open()));
+  }
+
+  /** Ob es zu `editor` ungespeicherte Eingaben gibt; auch zu einem, das gerade nicht zu sehen ist. */
+  isUnsaved(editor: Editor | null): boolean {
+    return editor !== null && this.of(editor)() !== null;
   }
 
   /** Eingaben zu `editor`; `null`, wenn es keine gibt. */

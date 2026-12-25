@@ -1,7 +1,7 @@
 import type { FolderSummary, SavedFile } from "../features/mail/mail-api";
 import type { MailRule, ReadRule, RuleAction, RuleDefinition } from "../features/rules/rules-api";
 import type { CommandError } from "../shared/command-error";
-import { language } from "../texts/texts";
+import { say } from "./demo-text";
 
 const FORMAT = "daylane-mail-rules";
 
@@ -30,7 +30,7 @@ export function exportRules(
         : [],
     ),
   };
-  const name = FILE_NAMES[language()];
+  const name = say(FILE_NAMES);
   const link = document.createElement("a");
   link.href = URL.createObjectURL(
     new Blob([`${JSON.stringify(file, null, 2)}\n`], { type: "application/json" }),
@@ -50,7 +50,10 @@ export function readRules(
   if (file?.format !== FORMAT || !Array.isArray(file.rules)) {
     return Promise.reject<never>({
       kind: "invalid",
-      message: "Das ist keine Sicherung von Daylane-Regeln.",
+      message: say({
+        de: "Das ist keine Sicherung von Daylane-Regeln.",
+        en: "This is not a backup of Daylane rules.",
+      }),
     } satisfies CommandError);
   }
   return file.rules.map(({ name, enabled, definition: stored }): ReadRule => {

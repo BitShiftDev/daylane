@@ -1,11 +1,23 @@
-import { Component, ElementRef, Service, effect, inject, signal, viewChild } from "@angular/core";
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  Service,
+  effect,
+  inject,
+  signal,
+  viewChild,
+} from "@angular/core";
 
+import { formatOpeningList } from "../texts/format";
 import { texts } from "../texts/texts";
 
 /** Offene Rückfrage, bevor Eingaben verloren gehen. */
 interface Question {
   /** Was noch nicht gespeichert ist, etwa „Der Termin“ (`texts.common.unsaved`). */
   what: string;
+  /** `what` zählt mehreres auf. */
+  several: boolean;
   proceed: () => void;
 }
 
@@ -17,8 +29,13 @@ export class UnsavedQuestion {
 
   /** Führt `proceed` sofort aus oder, sind Eingaben `unsaved`, erst nach „Verwerfen“. */
   ask(unsaved: boolean, what: string, proceed: () => void): void {
-    if (unsaved) {
-      this.state.set({ what, proceed });
+    this.askAbout(unsaved ? [what] : [], proceed);
+  }
+
+  /** Wie `ask`, für alles auf einmal, was in `what` steht. */
+  askAbout(what: readonly string[], proceed: () => void): void {
+    if (what.length > 0) {
+      this.state.set({ what: formatOpeningList(what), several: what.length > 1, proceed });
     } else {
       proceed();
     }
@@ -35,6 +52,45 @@ export class UnsavedQuestion {
   }
 }
 
+/** Wo Eingaben stehen, die ein Neuladen der Oberfläche nicht überstehen. */
+interface UnsavedSource {
+  what: string;
+  unsaved: () => boolean;
+  /** Läuft noch ein Speichern, wartet es darauf. */
+  settled?: () => Promise<unknown>;
+}
+
+/**
+ * Alles Ungespeicherte, auch in Bereichen und Konten, die gerade nicht zu sehen
+ * sind. Wer Eingaben hält, meldet sich mit `noteUnsaved`.
+ */
+@Service()
+export class UnsavedInputs {
+  private readonly sources = new Set<UnsavedSource>();
+
+  /** Was gerade verloren ginge, jedes nur einmal. */
+  async list(): Promise<string[]> {
+    const sources = [...this.sources];
+    await Promise.all(sources.map((source) => source.settled?.()));
+    return [...new Set(sources.filter((s) => s.unsaved()).map((s) => s.what))];
+  }
+
+  /** Meldet `source` an; der Rückgabewert meldet sie wieder ab. */
+  add(source: UnsavedSource): () => void {
+    this.sources.add(source);
+    return () => this.sources.delete(source);
+  }
+}
+
+/** Meldet Eingaben im Store oder in der Komponente an, die das im Konstruktor aufruft. */
+export function noteUnsaved(
+  what: string,
+  unsaved: () => boolean,
+  settled?: () => Promise<unknown>,
+): void {
+  inject(DestroyRef).onDestroy(inject(UnsavedInputs).add({ what, unsaved, settled }));
+}
+
 /** Fenster zu `UnsavedQuestion`; Esc arbeitet weiter am Formular. */
 @Component({
   selector: "app-unsaved-question",
@@ -48,7 +104,7 @@ export class UnsavedQuestion {
         (keydown)="$event.stopPropagation()"
       >
         <h2 id="unsaved-title">{{ t.title }}</h2>
-        <p id="unsaved-note">{{ t.note(question.what) }}</p>
+        <p id="unsaved-note">{{ t.note(question.what, question.several) }}</p>
         <div class="buttons">
           <button type="button" class="primary" (click)="keep($event)">{{ t.keep }}</button>
           <button type="button" (click)="discard()">{{ discardLabel }}</button>

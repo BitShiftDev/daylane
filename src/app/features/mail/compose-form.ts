@@ -246,7 +246,7 @@ export class ComposeForm {
       clearTimeout(this.saveTimer);
       // Ein anderes Formular verdrängt dieses: Getipptes nicht verlieren.
       if (!this.finished) {
-        void this.saveAtEnd();
+        this.compose.settle(this.saveAtEnd());
       }
     });
   }

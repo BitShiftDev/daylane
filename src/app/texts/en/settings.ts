@@ -35,6 +35,13 @@ export const settings: SettingsTexts = {
   },
 
   general: {
+    language: "Language",
+    displayLanguage: "Display language",
+    systemLanguage: "Same as system",
+    languageHint:
+      "Applies to all accounts on this computer. When you change it, Daylane reloads its window; a message you have started will be in your drafts.",
+    languageBlocked:
+      "A sign-in or consent is still waiting in your browser. Complete or cancel it, then you can change the language.",
     look: "Appearance",
     layout: "Layout",
     layouts: {
@@ -58,13 +65,13 @@ export const settings: SettingsTexts = {
     resetLight: "Reset light colours",
     resetDark: "Reset dark colours",
     hint: "Your own colours apply to the timeline and the classic layout.",
-    nowLight: "Daylane is light at the moment; for now, you only see these colours in the example.",
-    nowDark: "Daylane is dark at the moment; for now, you only see these colours in the example.",
+    nowLight: "Daylane is using the light theme right now, so you only see these colours in the example.",
+    nowDark: "Daylane is using the dark theme right now, so you only see these colours in the example.",
 
     sample: {
       inbox: "Inbox",
       drafts: "Drafts",
-      sender: "Anna Berger",
+      sender: "Anna Baker",
       text: { before: "The draft is ready, see ", link: "project plan", after: "." },
       reply: "Reply",
       archive: "Archive",
@@ -94,7 +101,7 @@ export const settings: SettingsTexts = {
       "warning-fg": "Warning text",
       notice: "Dot for new items",
       now: "Now",
-      "now-fg": "Text on now",
+      "now-fg": "Text on “Now”",
       slip: "Notes",
       "slip-line": "Note border",
     },
@@ -104,7 +111,7 @@ export const settings: SettingsTexts = {
       accent: "Important buttons, links and events in the timeline",
       "selected-bg": "Selected rows, and events in the classic calendar",
       notice: "On the account switcher, when another account has new mail",
-      now: "Current time line and today’s date",
+      now: "Line for the current time and today’s date",
       slip: "Scheduled messages and free events in the timeline",
     },
     sky: "Timeline sky",
@@ -144,7 +151,7 @@ export const settings: SettingsTexts = {
   calendar: {
     view: "View",
     firstDay: "Week starts on",
-    dayStart: "Show day and week from",
+    dayStart: "Show day and week views from",
     clock: (time) => dateFormat({ timeStyle: "short" }).format(time),
     reminders: "Reminders",
     reminder: "Reminder for new events",
@@ -155,7 +162,7 @@ export const settings: SettingsTexts = {
     newMail: "Notify me of new messages in the inbox",
     newMailHint:
       "Only while the window is not in the foreground; four or more messages are combined into one notification.",
-    reminders: "Remind me of events",
+    reminders: "Remind me about events",
   },
 
   background: {
@@ -168,7 +175,7 @@ export const settings: SettingsTexts = {
     closing: "Closing and quitting",
     keepRunning: "Keep running when the window is closed",
     keepRunningHint:
-      "Daylane then keeps checking for mail and reminding you of events. Starting it again or clicking a notification brings the window back.",
+      "Daylane then keeps checking for mail and reminding you about events. Starting it again or clicking a notification brings the window back.",
     quitHint: "Quit completely, including in the background",
     quit: "Quit Daylane",
   },

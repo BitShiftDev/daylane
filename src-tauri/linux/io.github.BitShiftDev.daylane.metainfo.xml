@@ -33,30 +33,30 @@
       Outbox, bis die Verbindung zurück ist.
     </p>
     <ul>
-      <li>Timeline: the day runs across the window with open mail below, and a mail can be placed in a free slot; a classic layout is available in the settings</li>
+      <li>Timeline: the day runs across the window with open messages below, and a message can be placed in a free slot; a classic layout is available in the settings</li>
       <li xml:lang="de">Zeitspur: Der Tag läuft über die ganze Breite, darunter die offenen Mails, und eine Mail lässt sich in eine freie Lücke legen; eine klassische Oberfläche gibt es in den Einstellungen</li>
-      <li>Mail: folders, conversations, safe HTML display, writing, drafts, attachments, search, undo send, send later, printing and out-of-office replies</li>
+      <li>Mail: folders, conversations, safe HTML display, writing, drafts, attachments, search, undo send, send later, printing and automatic replies</li>
       <li xml:lang="de">Mail: Ordner, Konversationen, abgesicherte HTML-Anzeige, Schreiben, Entwürfe, Anhänge, Suche, Senden rückgängig machen, später senden, Drucken und Abwesenheitsnotiz</li>
       <li>Several accounts and shared mailboxes, one at a time or all accounts together in one inbox, calendar and search</li>
       <li xml:lang="de">Mehrere Konten und geteilte Postfächer, einzeln oder alle Konten zusammen in Posteingang, Kalender und Suche</li>
-      <li>Mail rules: sort new and existing mail, with preview, history and undo</li>
+      <li>Mail rules: sort new and existing messages, with preview, history and undo</li>
       <li xml:lang="de">Mail-Regeln: neue und vorhandene Mails sortieren, mit Vorschau, Verlauf und „Rückgängig“</li>
-      <li>Calendar: day, week and month views, invitations, recurring events, Teams meetings, free times of attendees and reminders</li>
+      <li>Calendar: day, week and month views, invitations, recurring events, Teams meetings, attendees’ availability and reminders</li>
       <li xml:lang="de">Kalender: Tag, Woche und Monat, Einladungen, Serientermine, Teams-Besprechungen, freie Zeiten der Teilnehmenden und Erinnerungen</li>
       <li>Contacts: folders, search, editing and address suggestions while writing</li>
       <li xml:lang="de">Kontakte: Ordner, Suche, Bearbeiten und Adressvorschläge beim Schreiben</li>
-      <li>Desktop notifications for new mail and reminders, keyboard shortcuts and a dark style</li>
+      <li>Desktop notifications for new mail and reminders, keyboard shortcuts and a dark theme</li>
       <li xml:lang="de">Benachrichtigungen für neue Mails und Erinnerungen, Tastenkürzel und ein dunkles Design</li>
       <li>No own server and no telemetry: Daylane only talks to Microsoft Entra ID and Microsoft Graph</li>
       <li xml:lang="de">Kein eigener Server und keine Telemetrie: Daylane spricht nur mit Microsoft Entra ID und Microsoft Graph</li>
     </ul>
     <p>
-      The user interface is in German. Daylane is not a Microsoft product and
-      is not affiliated with Microsoft.
+      The user interface is available in English and German. Daylane is not a
+      Microsoft product and is not affiliated with Microsoft.
     </p>
     <p xml:lang="de">
-      Die Oberfläche ist deutsch. Daylane ist kein Produkt von Microsoft und
-      steht in keiner Verbindung zu Microsoft.
+      Die Oberfläche gibt es auf Deutsch und Englisch. Daylane ist kein Produkt
+      von Microsoft und steht in keiner Verbindung zu Microsoft.
     </p>
   </description>
 
@@ -83,6 +83,11 @@
     <keyword xml:lang="de">Termine</keyword>
   </keywords>
 
+  <languages>
+    <lang>en</lang>
+    <lang>de</lang>
+  </languages>
+
   <url type="homepage">https://github.com/BitShiftDev/daylane</url>
   <url type="bugtracker">https://github.com/BitShiftDev/daylane/issues</url>
   <url type="vcs-browser">https://github.com/BitShiftDev/daylane</url>
@@ -108,10 +113,12 @@
     <content_attribute id="social-chat">intense</content_attribute>
   </content_rating>
 
-  <!-- Bilder aus dem Demo-Modus, an den Tag gebunden, damit sie sich nicht ändern. -->
+  <!-- Bilder aus dem Demo-Modus, an den Tag gebunden, damit sie sich nicht ändern.
+       In 0.3.1 gibt es sie nur auf Deutsch, die englischen in docs/screenshots/en ab dem
+       nächsten Release (siehe docs/entwicklung.md, „Release“). -->
   <screenshots>
     <screenshot type="default">
-      <caption>The day as a timeline with open mail below</caption>
+      <caption>The day as a timeline with open messages below</caption>
       <caption xml:lang="de">Der Tag als Zeitspur, darunter die offenen Mails</caption>
       <image>https://raw.githubusercontent.com/BitShiftDev/daylane/v0.3.1/docs/screenshots/mail.png</image>
     </screenshot>
@@ -121,7 +128,7 @@
       <image>https://raw.githubusercontent.com/BitShiftDev/daylane/v0.3.1/docs/screenshots/accounts.png</image>
     </screenshot>
     <screenshot>
-      <caption>Reading a mail and giving it a free slot in the day</caption>
+      <caption>Reading a message and giving it a free slot in the day</caption>
       <caption xml:lang="de">Mail lesen und in eine freie Lücke im Tag legen</caption>
       <image>https://raw.githubusercontent.com/BitShiftDev/daylane/v0.3.1/docs/screenshots/reading.png</image>
     </screenshot>

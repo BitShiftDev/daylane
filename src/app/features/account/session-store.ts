@@ -79,6 +79,9 @@ export class SessionStore {
   private readonly busyState = signal<Busy>("idle");
   readonly busy = this.busyState.asReadonly();
 
+  /** Im Browser wartet eine Anmeldung oder Zustimmung; ein Neuladen der Oberfläche verlöre sie aus den Augen. */
+  readonly inBrowser = computed(() => this.busy() === "signingIn" || this.busy() === "allowing");
+
   private readonly requestState = signal<BrowserRequest>({});
   /** Worum es bei der laufenden oder letzten Anmeldung oder Zustimmung ging; dazu gehört auch `error`. */
   readonly request = this.requestState.asReadonly();

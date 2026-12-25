@@ -4,20 +4,7 @@ Wohin sich Daylane entwickelt, in der geplanten Reihenfolge. Termine stehen hier
 bewusst keine, und die Reihenfolge kann sich ändern. Was schon fertig ist, steht
 im [CHANGELOG](CHANGELOG.md).
 
-## In Arbeit: Englische Oberfläche
-
-Daylane bekommt Englisch als zweite Sprache, Bereich für Bereich. Bis alles
-übersetzt ist, bleibt die Sprachwahl ausgeblendet.
-
-- [x] Anmeldung und technische Grundlage
-- [x] Navigation, Konten, Einstellungen und Suche
-- [x] Mail und Abwesenheitsnotiz
-- [ ] Kalender, Kontakte und Zeitspur
-- [ ] Mail-Regeln
-- [ ] Fehlermeldungen und Benachrichtigungen
-- [ ] Sprachwahl in den Einstellungen, README auf Englisch
-
-## Danach: Postfächer über IMAP
+## Als Nächstes: Postfächer über IMAP
 
 Bisher spricht Daylane nur mit Microsoft 365. Als zweiter Weg kommen IMAP und SMTP
 dazu, damit auch Postfächer anderer Anbieter in Zeitspur, Suche und „Alle Konten“

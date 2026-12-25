@@ -5,6 +5,27 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
+Daylane gibt es jetzt auch auf Englisch. Wer es schon nutzt, bleibt bei Deutsch,
+bis er in den Einstellungen eine andere Sprache wählt.
+
+### Hinzugefügt
+
+- Englische Oberfläche: Unter Einstellungen → Allgemein stehen „Wie das System“,
+  „Deutsch“ und „English“ zur Wahl. Sie gilt für alle Konten, auch für
+  Fehlermeldungen und Benachrichtigungen, und wirkt ohne Neustart. Neue
+  Installationen folgen der Sprache des Systems; ist sie nicht dabei, gilt Englisch
+- Auf Englisch richten sich Datum und Uhrzeit nach der Region des Systems, wenn es
+  selbst auf Englisch steht, sonst gilt die britische Form mit 24 Stunden.
+  Antworten und Weiterleitungen beginnen dort mit „RE:“ und „FW:“
+- Das README gibt es auf Englisch und Deutsch
+
+### Geändert
+
+- Felder für Datum und Uhrzeit zeigen die Schreibweise der gewählten Sprache statt
+  der des Systems
+- Ist die Datei mit den Einstellungen beschädigt, behält Daylane die Sprache daraus,
+  soweit sie sich noch lesen lässt
+
 ### Behoben
 
 - Ein Klick auf eine Benachrichtigung öffnet jetzt zuverlässig die Mail oder den
@@ -13,6 +34,10 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 - In der Tagesansicht der Zeitspur sind Terminformular und Details auch im
   kleinsten Fenster ganz lesbar. Bisher blieb ihnen dort nur ein schmaler Streifen
   neben Monatsübersicht und Kalenderliste
+- Die Seite zur Einrichtung ohne Client-ID ragt im kleinsten Fenster nicht mehr
+  rechts hinaus, und das Formular mit offenem „Später senden“ rollt, statt den Text
+  zu überdecken
+- Ein Apostroph in senkrecht stehenden Titeln der Zeitspur reißt keine Lücke mehr
 
 ## [0.3.1] – 2026-12-24
 

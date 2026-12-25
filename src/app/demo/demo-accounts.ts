@@ -19,6 +19,7 @@ import {
 import type { DemoFiling } from "./demo-rule-habits";
 import type { DemoLogEntry } from "./demo-rules";
 import { SHARED_FOLDERS, SHARED_MAILBOX, SHARED_MESSAGES } from "./demo-shared-data";
+import { say } from "./demo-text";
 import { WORK_RULES, WORK_RULE_LOG } from "./demo-work-rules";
 
 /** Womit ein Konto der Demo beginnt. Ordner, Mails und Kontakte ändert die Demo an Ort und Stelle. */
@@ -46,8 +47,8 @@ export function workAccount(busyDay = false): DemoAccount {
     rules: WORK_RULES,
     ruleLog: WORK_RULE_LOG,
     filings: Array.from({ length: 2 }, () => ({
-      address: "buchhaltung@example.org",
-      name: "Buchhaltung",
+      address: say({ de: "buchhaltung@example.org", en: "billing@example.org" }),
+      name: say({ de: "Buchhaltung", en: "Billing" }),
       folderId: "projects-id",
       unread: false,
     })),

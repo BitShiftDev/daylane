@@ -24,6 +24,7 @@ import {
 import { emitForAccount } from "./demo-events";
 import { PRIVATE_ACCOUNT } from "./demo-private-data";
 import { DemoSettings } from "./demo-settings";
+import { say } from "./demo-text";
 
 /** So lange „wartet“ die Demo auf die Anmeldung im Browser. */
 const SIGN_IN_DELAY_MS = 1500;
@@ -31,13 +32,17 @@ const SIGN_IN_DELAY_MS = 1500;
 const EXPIRY_DELAY_MS = 1500;
 const EXPIRED: CommandError = {
   kind: "reauthRequired",
-  message: "Anmeldung abgelaufen, bitte neu anmelden",
+  message: say({
+    de: "Anmeldung abgelaufen, bitte neu anmelden",
+    en: "Sign-in expired, please sign in again",
+  }),
 };
 const NO_ACCESS: CommandError = {
   kind: "noAccess",
-  message:
-    "Dein Konto hat keinen Zugriff auf dieses Postfach. Freigeben kann es deine IT; " +
-    "nötig ist Vollzugriff.",
+  message: say({
+    de: "Dein Konto hat keinen Zugriff auf dieses Postfach. Freigeben kann es deine IT; nötig ist Vollzugriff.",
+    en: "Your account has no access to this mailbox. Your IT department can grant it; full access is required.",
+  }),
 };
 
 interface SignedIn {
@@ -100,7 +105,7 @@ export class DemoBackend {
     if (needsAccount(cmd)) {
       const signedIn = this.find(namedAccount(args));
       if (!signedIn) {
-        return reject({ kind: "signedOut", message: "Nicht angemeldet" });
+        return reject({ kind: "signedOut", message: say({ de: "Nicht angemeldet", en: "Not signed in" }) });
       }
       switch (cmd) {
         case "sign_out":
@@ -198,7 +203,10 @@ export class DemoBackend {
 
   private async allowSharing(owner: SignedIn): Promise<null> {
     if (await this.browserCancelled()) {
-      return reject({ kind: "cancelled", message: "Anmeldung abgebrochen" });
+      return reject({ kind: "cancelled", message: say({
+        de: "Anmeldung abgebrochen",
+        en: "Sign-in cancelled",
+      }) });
     }
     this.sharing.add(owner.account.id);
     return null;
@@ -212,16 +220,22 @@ export class DemoBackend {
     if (known) {
       return reject({
         kind: "invalid",
-        message: "Dieses Postfach ist über das Konto schon in Daylane.",
+        message: say({
+          de: "Dieses Postfach ist über das Konto schon in Daylane.",
+          en: "This mailbox is already in Daylane through this account.",
+        }),
       });
     }
     if (!this.sharing.has(owner.account.id)) {
       return reject({
         kind: "consentRequired",
-        message: "Dafür fehlt noch deine Zustimmung bei Microsoft",
+        message: say({
+          de: "Dafür fehlt noch deine Zustimmung bei Microsoft",
+          en: "Microsoft still needs your consent for this",
+        }),
       });
     }
-    return address.includes("gesperrt") ? reject(NO_ACCESS) : this.share(owner, address);
+    return /gesperrt|locked/.test(address) ? reject(NO_ACCESS) : this.share(owner, address);
   }
 
   private share(owner: SignedIn, address?: string): string {
@@ -245,7 +259,10 @@ export class DemoBackend {
         canShare: !mailbox && account.id !== PRIVATE_ACCOUNT.id,
       })),
       configured: this.configured,
-      problem: this.configured ? null : "Keine Client-ID eingetragen (Demo)",
+      problem: this.configured ? null : say({
+        de: "Keine Client-ID eingetragen (Demo)",
+        en: "No client ID set up (demo)",
+      }),
       configPath: "~/.config/io.github.BitShiftDev.daylane/config.json",
       setAside:
         this.variant === "alte-datenbank"
@@ -259,7 +276,10 @@ export class DemoBackend {
   /** Meldet nach kurzer „Wartezeit im Browser“ das nächste Konto an oder erneut das genannte. */
   private async signIn({ accountId, registration }: SignInRequest): Promise<Account> {
     if (await this.browserCancelled()) {
-      return reject({ kind: "cancelled", message: "Anmeldung abgebrochen" });
+      return reject({ kind: "cancelled", message: say({
+        de: "Anmeldung abgebrochen",
+        en: "Sign-in cancelled",
+      }) });
     }
     const known = this.find(accountId);
     if (known) {
@@ -270,7 +290,10 @@ export class DemoBackend {
     if (this.variant === "freigabe" && !registration) {
       return reject({
         kind: "adminConsentRequired",
-        message: "Microsoft verlangt die Zustimmung eines Administrators (Demo)",
+        message: say({
+          de: "Microsoft verlangt die Zustimmung eines Administrators (Demo)",
+          en: "Microsoft requires the consent of an administrator (demo)",
+        }),
       });
     }
     return this.admit(registration ?? null);
@@ -311,7 +334,10 @@ export class DemoBackend {
     const to = this.find(senderId);
     const draft = to && from.backend.giveDraft(id);
     if (!draft) {
-      return reject({ kind: "notFound", message: "Den Entwurf gibt es nicht mehr." });
+      return reject({ kind: "notFound", message: say({
+        de: "Den Entwurf gibt es nicht mehr.",
+        en: "This draft no longer exists.",
+      }) });
     }
     to.backend.takeDraft(draft);
     return null;

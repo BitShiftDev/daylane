@@ -1,7 +1,5 @@
 import { DEFAULT_SETTINGS, Settings, SettingsState } from "../features/settings/settings-api";
-
-/** Hier merkt sich die Demo ihre Einstellungen, damit sie ein Neuladen überstehen. */
-const DEMO_SETTINGS_KEY = "daylane.demo.settings";
+import { DEMO_SETTINGS_KEY, forgetRequestedLanguage, requestedLanguage } from "./demo-language";
 
 /**
  * Einstellungen im Demo-Modus, statt `settings.json` im `localStorage`.
@@ -13,7 +11,7 @@ export class DemoSettings {
   state(): SettingsState {
     const stored = this.read();
     return {
-      settings: stored ?? DEFAULT_SETTINGS,
+      settings: withRequested(stored ?? DEFAULT_SETTINGS),
       fresh: stored === null,
       problem: null,
       setup: {
@@ -27,8 +25,17 @@ export class DemoSettings {
   }
 
   update(settings: Settings): Settings {
+    const requested = requestedLanguage()?.language;
+    if (requested && settings.general.language !== requested) {
+      forgetRequestedLanguage();
+    }
+    // Was nur in der Adresse steht, gilt nicht über sie hinaus.
+    const language = requestedLanguage()
+      ? (this.read()?.general.language ?? null)
+      : settings.general.language;
+    const kept = { ...settings, general: { ...settings.general, language } };
     try {
-      localStorage.setItem(DEMO_SETTINGS_KEY, JSON.stringify(settings));
+      localStorage.setItem(DEMO_SETTINGS_KEY, JSON.stringify(kept));
     } catch {
       // Dann gilt die Wahl nur bis zum Neuladen.
     }
@@ -56,4 +63,10 @@ export class DemoSettings {
       return null;
     }
   }
+}
+
+/** Die Sprache aus der Adresse, als wäre sie in den Einstellungen gewählt. */
+function withRequested(settings: Settings): Settings {
+  const language = requestedLanguage()?.language ?? settings.general.language;
+  return { ...settings, general: { ...settings.general, language } };
 }

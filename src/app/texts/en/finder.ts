@@ -2,7 +2,7 @@ import type { FinderTexts } from "../de/finder";
 
 export const finder: FinderTexts = {
   label: "Search messages, folders, people and commands",
-  placeholder: "Find anything",
+  placeholder: "Search",
   results: "Results",
 
   commands: "Commands",

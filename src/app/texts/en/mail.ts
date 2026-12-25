@@ -72,7 +72,7 @@ export const mail: MailTexts = {
   outcomes: {
     archived: outcome("archived"),
     deleted: outcome("deleted"),
-    done: outcome("done"),
+    done: outcome("marked as done"),
     markedRead: outcome("marked as read"),
     markedUnread: outcome("marked as unread"),
     flagged: outcome("flagged"),

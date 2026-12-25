@@ -19,6 +19,8 @@ export class PerAccount<T> {
 
   /** Wert des gezeigten Kontos. */
   readonly shown: Signal<T> = computed(() => this.of(this.session.account()?.id));
+  /** Was bisher gesetzt wurde, für alle Konten. */
+  readonly all: Signal<readonly T[]> = computed(() => [...this.values().values()]);
 
   constructor(
     private readonly initial: T,
@@ -61,6 +63,7 @@ export class PerView<T> {
   });
 
   readonly shown: Signal<T> = computed(() => this.of(this.session.view()));
+  readonly all: Signal<readonly T[]> = computed(() => [...this.single.all(), this.joint()]);
 
   constructor(
     private readonly initial: T,

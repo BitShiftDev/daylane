@@ -154,6 +154,8 @@ h2 {
 .steps,
 .assurances {
   display: grid;
+  /* Lange Pfade und das Beispiel rollen in sich, statt die Seite zu verbreitern. */
+  grid-template-columns: minmax(0, 1fr);
   margin: 0;
   padding: 0;
   list-style: none;

@@ -31,6 +31,7 @@ import type { CommandError } from "../shared/command-error";
 import type { DemoAccount } from "./demo-accounts";
 import { DEMO_DETAILS } from "./demo-data";
 import { emitForAccount } from "./demo-events";
+import { say } from "./demo-text";
 
 type Detail = (messageId: string) => MessageDetail;
 
@@ -217,7 +218,10 @@ export class DemoRules {
   undoEntry(id: number): null | Promise<never> {
     const entry = this.log.find((e) => e.id === id);
     if (!entry || !this.undoOne(entry)) {
-      return reject("Die Mail wurde inzwischen verändert und bleibt, wie sie ist.");
+      return reject(say({
+        de: "Die Mail wurde inzwischen verändert und bleibt, wie sie ist.",
+        en: "The message has been changed since and stays as it is.",
+      }));
     }
     return null;
   }
@@ -294,7 +298,10 @@ export class DemoRules {
     steps: (() => boolean)[],
   ): RuleJob | Promise<never> {
     if (this.currentJob?.status === "running") {
-      return reject("Daylane räumt gerade schon Mails auf.");
+      return reject(say({
+        de: "Daylane räumt gerade schon Mails auf.",
+        en: "Daylane is already tidying up messages.",
+      }));
     }
     this.cancelled = false;
     let job: RuleJob = { runId, kind, status: "running", total: steps.length, done: 0, changed: 0 };
@@ -500,10 +507,13 @@ function problemOf(
   for (const action of definition?.actions ?? []) {
     if (action.action === "move") {
       if (trashed.has(action.folderId)) {
-        return "Der Zielordner liegt in „Gelöschte Elemente“.";
+        return say({
+          de: "Der Zielordner liegt in „Gelöschte Elemente“.",
+          en: "The target folder is in “Deleted Items”.",
+        });
       }
       if (folderName(folders, action.folderId) === null) {
-        return "Den Zielordner gibt es nicht mehr.";
+        return say({ de: "Den Zielordner gibt es nicht mehr.", en: "The target folder no longer exists." });
       }
     }
   }
