@@ -35,6 +35,9 @@ bis er eine andere Sprache wählt.
 - Ein Klick auf eine Benachrichtigung öffnet jetzt zuverlässig die Mail oder den
   Termin. Bisher ging er manchmal verloren, wenn der Desktop die Meldung im selben
   Moment schloss
+- Die Beschreibung verschachtelter Mail-Regeln setzt jetzt immer Klammern, wo „und“
+  und „oder“ zusammentreffen. Enthielt eine Gruppe nur eine weitere Gruppe, fehlten
+  sie, und der Satz las sich anders, als die Regel wirkt
 - In der Tagesansicht der Zeitspur sind Terminformular und Details auch im
   kleinsten Fenster ganz lesbar. Bisher blieb ihnen dort nur ein schmaler Streifen
   neben Monatsübersicht und Kalenderliste

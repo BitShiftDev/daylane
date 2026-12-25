@@ -90,9 +90,15 @@ function condition(c: ConditionWords): string {
   }
 }
 
+/** Eine Gruppe mit nur einem Teil sagt dasselbe wie der Teil selbst; „nichts davon“ bleibt. */
+function unwrapped(c: ConditionWords): ConditionWords {
+  return c.type === "group" && c.mode !== "none" && c.items.length === 1 ? unwrapped(c.items[0]) : c;
+}
+
 /** Die Teile einer Gruppe; Untergruppen mit mehreren Teilen stehen in Klammern. */
 function items({ mode, items }: Extract<ConditionWords, { type: "group" }>): string {
   return items
+    .map(unwrapped)
     .map((item) => {
       const text = condition(item);
       const bare = item.type !== "group" || item.mode === "none" || item.items.length < 2;
