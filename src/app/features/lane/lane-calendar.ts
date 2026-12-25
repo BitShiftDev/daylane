@@ -15,7 +15,7 @@ import { Clock } from "../../shared/clock";
 import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
-import { dateFormat, formatHour } from "../../texts/format";
+import { dateFormat, formatHour, hasDayPeriod } from "../../texts/format";
 import { texts } from "../../texts/texts";
 import { OwnAccount } from "../account/own-account";
 import { syncOnOpen } from "../account/sync-on-open";
@@ -78,6 +78,8 @@ export class LaneCalendar {
   protected readonly zooms = viewButtons();
   protected readonly hints = calendarHints();
   protected readonly timeZone = timeZoneLabel();
+  /** Stunden mit AM und PM brauchen an der Achse mehr Platz. */
+  protected readonly dayPeriod = hasDayPeriod();
 
   /** Was vor dem Öffnen von Details oder Formular den Fokus hatte. */
   private opener: HTMLElement | null = null;

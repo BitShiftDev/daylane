@@ -20,7 +20,7 @@ import timeGridPlugin from "@fullcalendar/angular/timegrid";
 import { focusLost, rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
-import { axisOptions, clockOptions } from "../../texts/format";
+import { axisOptions, clockOptions, narrowClockOptions } from "../../texts/format";
 import { calendarLocale, texts } from "../../texts/texts";
 import { OwnAccount } from "../account/own-account";
 import { syncOnOpen } from "../account/sync-on-open";
@@ -121,12 +121,11 @@ export class CalendarShell implements OnInit {
     allDayText: texts.calendar.allDay,
     views: {
       timeGridDay: { titleFormat: { weekday: "long", day: "numeric", month: "long", year: "numeric" } },
-      // `9:15a` statt `9:15AM`, damit in schmalen Tagen Platz für den Titel bleibt.
       timeGridWeek: {
         titleFormat: { day: "numeric", month: "long", year: "numeric" },
-        eventTimeFormat: { ...clockOptions(), meridiem: "narrow" },
+        eventTimeFormat: narrowClockOptions(),
       },
-      dayGridMonth: { eventTimeFormat: { ...clockOptions(), meridiem: "narrow" } },
+      dayGridMonth: { eventTimeFormat: narrowClockOptions() },
     },
     selectable: true,
     selectMirror: true,

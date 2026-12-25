@@ -101,7 +101,7 @@ export const settings: SettingsTexts = {
       "warning-fg": "Warning text",
       notice: "Dot for new items",
       now: "Now",
-      "now-fg": "Text on “Now”",
+      "now-fg": "Text on now",
       slip: "Notes",
       "slip-line": "Note border",
     },

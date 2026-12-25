@@ -358,7 +358,8 @@ protected readonly t = texts.mail;   // in der Vorlage {{ t.title }}, {{ t.selec
   `formatList(…, "disjunction")` zählt mit „oder“ statt „und“ auf.
 - **Uhrzeiten** können „AM“ und „PM“ tragen. `formatTime` nimmt einen Zeitpunkt,
   `formatClock` Minuten seit Mitternacht, `formatHour` die Stunde an einer Achse,
-  `clockOptions()` ergänzt größere Formate und FullCalendar. Der Wert von
+  `clockOptions()` ergänzt größere Formate und FullCalendar, in schmalen Tagen
+  `narrowClockOptions()`. Der Wert von
   `<input type="time">` ist dagegen immer `09:15`: dafür `clockValue` aus
   `lane/lane-layout.ts`, nie eine der Anzeigen.
 - **Zeitpunkte im Satz** („morgen um 08:00“, „on Monday at 08:00“) liefert

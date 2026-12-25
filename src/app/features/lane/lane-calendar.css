@@ -131,7 +131,33 @@
 }
 
 .axis span {
+  container-type: inline-size;
+  min-height: 1lh;
+}
+
+.axis b {
   padding-left: 0.3rem;
+  font-weight: inherit;
+  white-space: nowrap;
+}
+
+/*
+ * „10 AM“ ist breiter als eine schmale Stunde: dann nur jede zweite, ganz eng
+ * jede dritte. Die letzte hätte rechts keinen Platz.
+ */
+@container (max-width: 3.1rem) {
+  .day-period span:is(:nth-child(even), :last-child) b {
+    display: none;
+  }
+}
+
+@container (max-width: 1.45rem) {
+  .day-period span:nth-child(n) b {
+    display: none;
+  }
+  .day-period span:nth-child(3n + 1):not(:last-child) b {
+    display: inline;
+  }
 }
 
 .date {

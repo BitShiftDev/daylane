@@ -86,9 +86,9 @@
     />
   } @else {
     @if (week()) {
-      <div class="axis" aria-hidden="true">
+      <div class="axis" [class.day-period]="dayPeriod" aria-hidden="true">
         @for (hour of hours(); track hour) {
-          <span>{{ hour }}</span>
+          <span><b>{{ hour }}</b></span>
         }
       </div>
     }

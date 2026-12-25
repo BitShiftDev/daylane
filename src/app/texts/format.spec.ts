@@ -10,6 +10,7 @@ import {
   formatOpeningList,
   formatNumber,
   formatTime,
+  narrowClockOptions,
   plural,
 } from "./format";
 
@@ -31,6 +32,7 @@ describe("Formate", () => {
       "09:05",
       "9",
     ]);
+    expect(narrowClockOptions()).toMatchObject({ hour: "2-digit", omitZeroMinute: false });
     expect(formatNumber(1234.5)).toBe("1.234,5");
     expect(formatNumber(1234.56, { maximumFractionDigits: 0 })).toBe("1.235");
     expect(formatList(["Anna", "Ben", "Cem"])).toBe("Anna, Ben und Cem");
@@ -56,6 +58,20 @@ describe("Formate", () => {
     });
   });
 
+  describe("auf Englisch mit dänischer Region", () => {
+    inEnglish("en-DK");
+
+    it("trennen Stunden und Minuten überall gleich", () => {
+      expect([formatTime(EVENING), formatClock(545), formatClock(0), formatClock(1440), formatClockOnAxis(545)]).toEqual([
+        "18.05",
+        "09.05",
+        "00.00",
+        "24.00",
+        "09.05",
+      ]);
+    });
+  });
+
   describe("auf Englisch mit amerikanischem System", () => {
     inEnglish("en-US");
 
@@ -69,6 +85,7 @@ describe("Formate", () => {
         "12 PM",
       ]);
       expect([5, 725].map(formatClockOnAxis)).toEqual(["12:05", "12:05"]);
+      expect(narrowClockOptions()).toMatchObject({ hour: "numeric", omitZeroMinute: true });
     });
   });
 });
