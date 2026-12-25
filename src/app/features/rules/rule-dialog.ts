@@ -10,6 +10,7 @@ import {
   viewChild,
 } from "@angular/core";
 
+import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import { MailStore } from "../mail/mail-store";
 import { RuleEditor } from "./rule-editor";
@@ -38,7 +39,7 @@ type Step = { kind: "edit" } | { kind: "saved" | "tidy"; ruleId: string };
         (cancel)="cancel($event)"
         (keydown)="$event.stopPropagation()"
       >
-        <h2 id="rule-dialog-title" class="visually-hidden">Neue Regel</h2>
+        <h2 id="rule-dialog-title" class="visually-hidden">{{ newRule }}</h2>
         @switch (step().kind) {
           @case ("edit") {
             <app-rule-editor
@@ -52,14 +53,11 @@ type Step = { kind: "edit" } | { kind: "saved" | "tidy"; ruleId: string };
             <app-rule-job-card />
             <app-rules-paused />
             <div class="saved">
-              <h3 #saved tabindex="-1">Regel gespeichert</h3>
-              <p>
-                Sie gilt {{ resting() ? "dann" : "ab jetzt" }} für neue Mails im Posteingang. Ändern oder
-                pausieren kannst du sie in den Einstellungen unter „Regeln“.
-              </p>
+              <h3 #saved tabindex="-1">{{ t.title }}</h3>
+              <p>{{ t.text(resting()) }}</p>
               <div class="buttons">
-                <button type="button" class="primary" (click)="close()">Fertig</button>
-                <button type="button" (click)="tidy()">Auf vorhandene Mails anwenden …</button>
+                <button type="button" class="primary" (click)="close()">{{ t.finish }}</button>
+                <button type="button" (click)="tidy()">{{ t.applyToExisting }}</button>
               </div>
             </div>
           }
@@ -129,6 +127,9 @@ type Step = { kind: "edit" } | { kind: "saved" | "tidy"; ruleId: string };
   `,
 })
 export class RuleDialog {
+  protected readonly t = texts.rules.saved;
+  protected readonly newRule = texts.rules.newRule;
+
   protected readonly starter = inject(RuleStarter);
   protected readonly rules = inject(RulesStore);
   private readonly mail = inject(MailStore);

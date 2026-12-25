@@ -325,7 +325,8 @@ protected readonly t = texts.mail;   // in der Vorlage {{ t.title }}, {{ t.selec
   (`dateFormat`, `formatNumber`, `collator`, `formatList`, `plural`, `countOf`),
   nie über `"de-DE"` im Code. Auf Englisch gilt die Region des Systems, wenn es
   selbst auf Englisch steht, sonst die britische Form mit 24 Stunden.
-  `plural(n, …, "ordinal")` wählt die Endung von Ordnungszahlen („3rd“).
+  `plural(n, …, "ordinal")` wählt die Endung von Ordnungszahlen („3rd“),
+  `formatList(…, "disjunction")` zählt mit „oder“ statt „und“ auf.
 - **Uhrzeiten** können „AM“ und „PM“ tragen. `formatTime` nimmt einen Zeitpunkt,
   `formatClock` Minuten seit Mitternacht, `formatHour` die Stunde an einer Achse,
   `clockOptions()` ergänzt größere Formate und FullCalendar. Der Wert von
@@ -349,6 +350,16 @@ protected readonly t = texts.mail;   // in der Vorlage {{ t.title }}, {{ t.selec
 - **Sätze mit vielen Teilen,** etwa die Beschreibung einer Serie, baut jede Sprache
   in ihrer Textdatei selbst. Der Code übergibt ihr nur fertige Tage und Zahlen
   (`SeriesWords` und `series.describe` in `texts/de/calendar.ts`).
+- **Sätze zu Mail-Regeln** stehen in `rule-sentences.ts`. `rule-text.ts` kürzt lange
+  Listen, setzt Ordnernamen ein und übergibt den Baum der Bedingungen; Bindewörter,
+  Klammern, Verneinung und Großschreibung sind Sache der Sprache. Auf Englisch
+  verneint sich jede Bedingung selbst („the importance isn’t high“), denn „not (…)“
+  ist kein Satz. Eine neue Bedingung oder Aktion braucht dort in jeder Sprache ihren
+  Satz; fehlt er, scheitert die Typprüfung.
+- **Gespeicherte Texte** wie der automatische Name einer Regel entstehen in der
+  Sprache der Oberfläche und bleiben danach, wie sie sind. Code darf an ihrem
+  Wortlaut nichts festmachen, was nach einem Wechsel der Sprache falsch wäre.
+  Sicherungsdateien enthalten nur Werte, Namen und Texte des Benutzers.
 - **Auswahllisten und feste Listen** halten im Modul nur die Werte und holen die
   Texte erst in der Klasse oder in einer Funktion (`settings-page.ts`,
   `areaItems` in `areas.ts`); dann lassen sie sich auch auf Englisch testen.

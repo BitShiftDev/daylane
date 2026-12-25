@@ -10,6 +10,7 @@ import {
 } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 import {
   MAX_GROUP_LEVEL,
   RuleGroup,
@@ -21,28 +22,11 @@ import {
   newGroup,
   newTest,
 } from "./rule-draft";
-import {
-  ADDRESSINGS,
-  ATTACHMENTS,
-  CONTACTS,
-  Choice,
-  FIELDS,
-  IMPORTANCES,
-  SENDERS,
-  matchingsFor,
-} from "./rule-text";
+import { Choice, FIELDS, choicesFor, labelled, matchingsFor } from "./rule-text";
 import type { GroupMode } from "./rules-api";
 import { TextValues } from "./text-values";
 
-const MAIN_MODES: readonly Choice<GroupMode>[] = [
-  { value: "all", label: "alle Bedingungen zutreffen" },
-  { value: "any", label: "mindestens eine Bedingung zutrifft" },
-];
-const SUB_MODES: readonly Choice<GroupMode>[] = [
-  { value: "all", label: "alles davon trifft zu" },
-  { value: "any", label: "mindestens eins davon trifft zu" },
-  { value: "none", label: "nichts davon trifft zu" },
-];
+const MODES: readonly GroupMode[] = ["all", "any", "none"];
 
 /**
  * Eine Gruppe von Bedingungen oder Ausnahmen: Zeilen mit Feld, Vergleich und
@@ -56,7 +40,7 @@ const SUB_MODES: readonly Choice<GroupMode>[] = [
       <select
         #mode
         class="mode"
-        [attr.aria-label]="level() ? 'Wie viel davon zutreffen muss' : 'Wie viele Bedingungen zutreffen müssen'"
+        [attr.aria-label]="level() ? t.subMode : t.mode"
         (change)="setMode(mode.value)"
       >
         @for (option of modes; track option.value) {
@@ -71,7 +55,7 @@ const SUB_MODES: readonly Choice<GroupMode>[] = [
         @for (item of group().items; track item.key; let i = $index, first = $first) {
           @let number = path() + (i + 1);
           @if (isGroup(item)) {
-            <div class="item" role="group" [attr.aria-label]="'Gruppe ' + number">
+            <div class="item" role="group" [attr.aria-label]="t.group.numbered(number)">
               <span class="link" aria-hidden="true">{{ first ? "" : link() }}</span>
               <app-rule-conditions
                 class="sub"
@@ -82,15 +66,15 @@ const SUB_MODES: readonly Choice<GroupMode>[] = [
                 (groupChange)="replace($event)"
               />
               <button type="button" class="quiet remove" (click)="remove(item)">
-                <dl-icon name="close" [size]="16" [label]="'Gruppe ' + number + ' entfernen'" />
+                <dl-icon name="close" [size]="16" [label]="t.group.remove(number)" />
               </button>
             </div>
           } @else {
-            <div class="item" role="group" [attr.aria-label]="noun() + ' ' + number">
+            <div class="item" role="group" [attr.aria-label]="words().numbered(number)">
               <span class="link" aria-hidden="true">{{ first ? "" : link() }}</span>
               <select
                 #field
-                aria-label="Was geprüft wird"
+                [attr.aria-label]="t.field"
                 (change)="setField(item, field.value)"
               >
                 @for (option of fields; track option.value) {
@@ -99,10 +83,10 @@ const SUB_MODES: readonly Choice<GroupMode>[] = [
                   </option>
                 }
               </select>
-              @let choices = choicesFor(item);
+              @let choices = choicesFor(item.field);
               <select
                 #choice
-                aria-label="Vergleich"
+                [attr.aria-label]="t.comparison"
                 (change)="setChoice(item, choice.selectedIndex)"
               >
                 @for (option of choices; track option.value) {
@@ -110,11 +94,11 @@ const SUB_MODES: readonly Choice<GroupMode>[] = [
                 }
               </select>
               <button type="button" class="quiet remove" (click)="remove(item)">
-                <dl-icon name="close" [size]="16" [label]="noun() + ' ' + number + ' entfernen'" />
+                <dl-icon name="close" [size]="16" [label]="words().remove(number)" />
               </button>
               @if (isTextField(item.field)) {
                 <app-text-values
-                  label="Text"
+                  [label]="t.text"
                   [placeholder]="placeholder(item)"
                   [invalid]="showMissing() && !isComplete(item)"
                   [values]="item.values"
@@ -123,9 +107,7 @@ const SUB_MODES: readonly Choice<GroupMode>[] = [
                   (pendingChange)="patch(item, { pending: $event })"
                 />
               } @else if (item.field === "sender") {
-                <p class="hint">
-                  Daylane erkennt das an der Adresse, etwa „noreply“ oder „newsletter“.
-                </p>
+                <p class="hint">{{ t.senderHint }}</p>
               }
             </div>
           }
@@ -133,20 +115,20 @@ const SUB_MODES: readonly Choice<GroupMode>[] = [
       </div>
     }
     <div class="adds">
-      <button type="button" class="quiet add" [attr.aria-label]="noun() + ' hinzufügen'" (click)="add()">
+      <button type="button" class="quiet add" [attr.aria-label]="words().add" (click)="add()">
         <dl-icon name="plus" [size]="16" />
-        {{ noun() }}
+        {{ words().name }}
       </button>
       @if (level() < MAX_GROUP_LEVEL) {
         <button
           type="button"
           class="quiet"
-          aria-label="Gruppe hinzufügen"
-          title="Mehrere Bedingungen, die zusammen beurteilt werden"
+          [attr.aria-label]="t.group.add"
+          [title]="t.groupHint"
           (click)="addGroup()"
         >
           <dl-icon name="plus" [size]="16" />
-          Gruppe
+          {{ t.group.name }}
         </button>
       }
     </div>
@@ -267,8 +249,7 @@ export class RuleConditions {
   private readonly injector = inject(Injector);
 
   readonly group = model.required<RuleGroup>();
-  /** „Bedingung“ oder „Ausnahme“. */
-  readonly noun = input("Bedingung");
+  readonly kind = input<"condition" | "exception">("condition");
   /** 0 für die äußerste Gruppe. */
   readonly level = input(0);
   /** Nummer der Gruppe vor den Nummern ihrer Teile, etwa „2.“. */
@@ -276,73 +257,63 @@ export class RuleConditions {
   /** Fehlende Texte hervorheben, etwa nach einem Versuch zu speichern. */
   readonly showMissing = input(false);
 
-  protected readonly fields = FIELDS;
+  protected readonly t = texts.rules.editor;
+  /** Beschriftungen zu „Bedingung“ oder „Ausnahme“. */
+  protected readonly words = computed(() => this.t[this.kind()]);
+  protected readonly fields = labelled(FIELDS, texts.ruleSentences.fields);
+  private readonly mainModes = labelled(["all", "any"], this.t.modes);
+  private readonly subModes = labelled(MODES, this.t.subModes);
+  protected readonly choicesFor = choicesFor;
   protected readonly MAX_GROUP_LEVEL = MAX_GROUP_LEVEL;
   protected readonly isGroup = isGroup;
   protected readonly isTextField = isTextField;
   protected readonly isComplete = isComplete;
 
   /** Auswahl, wie die Teile zusammenwirken; `null`, wo es nichts zu wählen gibt. */
-  protected readonly modes = computed(() => {
+  protected readonly modes = computed((): readonly Choice<GroupMode>[] | null => {
     const { mode, items } = this.group();
     if (this.level() > 0) {
-      return SUB_MODES;
+      return this.subModes;
     }
     // Ausnahmen gelten jede für sich.
-    return mode !== "none" && items.length > 1 ? MAIN_MODES : null;
+    return mode !== "none" && items.length > 1 ? this.mainModes : null;
   });
 
-  protected readonly link = computed(() => (this.group().mode === "all" ? "und" : "oder"));
-
-  protected choicesFor(test: RuleTest): readonly Choice<string | boolean>[] {
-    switch (test.field) {
-      case "addressed":
-        return ADDRESSINGS;
-      case "attachments":
-        return ATTACHMENTS;
-      case "importance":
-        return IMPORTANCES;
-      case "contact":
-        return CONTACTS;
-      case "sender":
-        return SENDERS;
-      default:
-        return matchingsFor(test.field);
-    }
-  }
+  protected readonly link = computed(() => (this.group().mode === "all" ? this.t.and : this.t.or));
 
   protected current(test: RuleTest): string | boolean {
     return isTextField(test.field) ? test.matching : test[test.field];
   }
 
   protected placeholder(test: RuleTest): string {
+    const { placeholders } = this.t;
     switch (test.field) {
       case "subject":
-        return "Text im Betreff";
+        return placeholders.subject;
       case "body":
-        return "Text in der Mail";
+        return placeholders.body;
       default:
-        return test.matching === "domain" ? "firma.de" : "Name oder Adresse";
+        return test.matching === "domain" ? placeholders.domain : placeholders.person;
     }
   }
 
   protected setMode(value: string): void {
-    const mode = SUB_MODES.find((m) => m.value === value)?.value;
+    const mode = MODES.find((m) => m === value);
     if (mode) {
       this.group.update((group) => ({ ...group, mode }));
     }
   }
 
   protected setField(test: RuleTest, value: string): void {
-    const field = FIELDS.find((f) => f.value === value)?.value;
+    const field = FIELDS.find((f) => f === value);
     if (field) {
-      const fits = !isTextField(field) || matchingsFor(field).some((m) => m.value === test.matching);
+      const fits = !isTextField(field) || matchingsFor(field).includes(test.matching);
       this.patch(test, { field, matching: fits ? test.matching : "contains" });
     }
   }
 
   protected setChoice(test: RuleTest, index: number): void {
-    const value = this.choicesFor(test)[index]?.value;
+    const value = choicesFor(test.field)[index]?.value;
     if (value !== undefined) {
       this.patch(test, { [isTextField(test.field) ? "matching" : test.field]: value });
     }

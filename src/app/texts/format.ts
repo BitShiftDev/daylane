@@ -71,9 +71,21 @@ export function collator(options?: Intl.CollatorOptions): Intl.Collator {
   return new Intl.Collator(locale(), options);
 }
 
-/** „A, B und C“ bzw. „A, B and C“. */
-export function formatList(items: readonly string[]): string {
-  return new Intl.ListFormat(locale()).format(items);
+const listFormats = new Map<string, Intl.ListFormat>();
+
+/** „A, B und C“ bzw. „A, B and C“; mit `disjunction` „oder“ und „or“. */
+export function formatList(
+  items: readonly string[],
+  type: Intl.ListFormatType = "conjunction",
+): string {
+  const tag = locale();
+  const key = `${tag} ${type}`;
+  let list = listFormats.get(key);
+  if (!list) {
+    list = new Intl.ListFormat(tag, { type });
+    listFormats.set(key, list);
+  }
+  return list.format(items);
 }
 
 /** Formen eines Textes je nach Anzahl; Deutsch und Englisch brauchen nur `one` und `other`. */

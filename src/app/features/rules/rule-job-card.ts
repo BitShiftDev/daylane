@@ -3,9 +3,10 @@ import { Component, ElementRef, computed, inject, viewChild } from "@angular/cor
 import { describeError } from "../../shared/command-error";
 import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
+import { formatNumber } from "../../texts/format";
+import { texts } from "../../texts/texts";
 import { focusHeading } from "./rule-focus";
 import { RuleJobStore } from "./rule-job-store";
-import { mailCount } from "./rule-text";
 import type { RuleJob } from "./rules-api";
 
 /** Fortschritt und Ergebnis eines Laufs über vorhandene Mails. */
@@ -17,7 +18,7 @@ import type { RuleJob } from "./rules-api";
       <div class="card error" role="alert" (focusin)="used = true">
         <p>{{ describeError(error) }}</p>
         <button type="button" class="quiet symbol" (click)="jobs.dismissError()">
-          <dl-icon name="close" [size]="16" label="Meldung schließen" />
+          <dl-icon name="close" [size]="16" [label]="common.dismiss" />
         </button>
       </div>
     }
@@ -29,27 +30,24 @@ import type { RuleJob } from "./rules-api";
             <progress
               [max]="job.total"
               [value]="job.done"
-              aria-label="Fortschritt"
+              [attr.aria-label]="t.progress"
             ></progress>
           }
           @if (job.status === "waiting") {
-            <p class="hint">
-              Microsoft ist gerade nicht erreichbar oder bremst. Es geht von selbst weiter,
-              solange Daylane läuft.
-            </p>
+            <p class="hint">{{ t.waiting }}</p>
           }
         </div>
         @if (jobs.active()) {
-          <button type="button" (click)="jobs.cancel()">Abbrechen</button>
+          <button type="button" (click)="jobs.cancel()">{{ common.cancel }}</button>
         } @else {
           @if (job.kind === "sort" && job.changed > 0) {
             <button type="button" class="undo" (click)="jobs.undo(job.runId)">
               <dl-icon name="undo" [size]="16" />
-              Rückgängig
+              {{ common.undo }}
             </button>
           }
           <button type="button" class="quiet symbol" (click)="jobs.dismiss()">
-            <dl-icon name="close" [size]="16" label="Meldung schließen" />
+            <dl-icon name="close" [size]="16" [label]="common.dismiss" />
           </button>
         }
       </div>
@@ -120,6 +118,9 @@ import type { RuleJob } from "./rules-api";
   `,
 })
 export class RuleJobCard {
+  protected readonly t = texts.rules.jobs;
+  protected readonly common = texts.common;
+
   protected readonly jobs = inject(RuleJobStore);
   protected readonly describeError = describeError;
 
@@ -139,9 +140,7 @@ export class RuleJobCard {
     if (!job) {
       return "";
     }
-    return this.jobs.active()
-      ? `${jobCount(job.kind, job.total)} ${job.total === 1 ? "wird" : "werden"} ${VERBS[job.kind]}.`
-      : jobText(job);
+    return this.jobs.active() ? this.t[job.kind].started(job.total) : jobText(job);
   });
 
   constructor() {
@@ -163,35 +162,17 @@ export class RuleJobCard {
   }
 }
 
-const VERBS: Record<RuleJob["kind"], string> = {
-  sort: "aufgeräumt",
-  undo: "zurückgesetzt",
-  load: "geladen",
-};
-
-/** Beim Laden zählen Mailtexte, sonst Mails. */
-function jobCount(kind: RuleJob["kind"], count: number): string {
-  if (kind !== "load") {
-    return count === 0 ? "Keine Mail" : mailCount(count);
-  }
-  return count === 0
-    ? "Kein Mailtext"
-    : `${count.toLocaleString("de-DE")} ${count === 1 ? "Mailtext" : "Mailtexte"}`;
-}
-
 export function jobText({ kind, status, total, done, changed }: RuleJob): string {
-  const verb = VERBS[kind];
-  const count = jobCount(kind, changed);
-  const rest = kind === "load" ? "der Rest fehlt noch" : "der Rest blieb unverändert";
+  const t = texts.rules.jobs[kind];
   switch (status) {
     case "running":
     case "waiting":
-      return `${done.toLocaleString("de-DE")} von ${jobCount(kind, total)} ${verb} …`;
+      return t.running(formatNumber(done), total);
     case "done":
-      return `${count} ${verb}.`;
+      return t.done(changed);
     case "cancelled":
-      return `Abgebrochen. ${count} ${verb}, ${rest}.`;
+      return t.cancelled(changed);
     case "failed":
-      return `Das hat nicht ganz geklappt. ${count} ${verb}, ${rest}.`;
+      return t.failed(changed);
   }
 }

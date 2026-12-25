@@ -6,7 +6,6 @@ import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import { MailStore, resourceError } from "../mail/mail-store";
 import { receivedFull, receivedLabel } from "../mail/received-label";
-import { missingText } from "./rule-text";
 import { RuleDefinition, RulePreview as Preview, RulesApi } from "./rules-api";
 
 /** Wartezeit nach der letzten Änderung, bevor die Vorschau neu rechnet. */
@@ -16,7 +15,7 @@ export const PREVIEW_DELAY_MS = 250;
 @Component({
   selector: "app-rule-preview",
   template: `
-    <h4 id="rule-preview-title">Vorschau</h4>
+    <h4 id="rule-preview-title">{{ t.title }}</h4>
     @if (problem(); as text) {
       <p class="summary" role="alert">{{ text }}</p>
     } @else {
@@ -24,28 +23,25 @@ export const PREVIEW_DELAY_MS = 250;
     }
     @if (!problem() && shown(); as preview) {
       @if (preview.withoutText > 0) {
-        <p class="hint">
-          {{ missingText(preview.withoutText) }} Beim Aufräumen kannst du
-          {{ preview.withoutText === 1 ? "ihn" : "die Texte" }} laden.
-        </p>
+        <p class="hint">{{ t.missingText(preview.withoutText) }}</p>
       }
       @if (preview.hits.length > 0) {
         <ul tabindex="0" aria-labelledby="rule-preview-title">
           @for (hit of preview.hits; track hit.message.id) {
             <li>
-              <span class="from">{{ hit.message.fromName || hit.message.fromAddress || "Unbekannt" }}</span>
+              <span class="from">{{ hit.message.fromName || hit.message.fromAddress || unknown }}</span>
               <span class="subject">{{ hit.message.subject || noSubject }}</span>
               <time [attr.datetime]="hit.message.receivedAt" [title]="full(hit.message.receivedAt)">
                 {{ received(hit.message.receivedAt) }}
               </time>
               @if (hit.preemptedBy; as rule) {
-                <span class="note">Hier käme „{{ rule }}“ zuvor.</span>
+                <span class="note">{{ t.preempted(rule) }}</span>
               }
             </li>
           }
         </ul>
         @if (preview.matched > preview.hits.length) {
-          <p class="hint">Gezeigt sind die {{ preview.hits.length }} neuesten.</p>
+          <p class="hint">{{ t.newest(preview.hits.length) }}</p>
         }
       }
     }
@@ -111,6 +107,10 @@ export const PREVIEW_DELAY_MS = 250;
   `,
 })
 export class RulePreview {
+  protected readonly t = texts.rules.preview;
+  protected readonly unknown = texts.rules.unknownSender;
+  protected readonly noSubject = texts.common.noSubject;
+
   private readonly api = inject(RulesApi);
   private readonly session = inject(SessionStore);
   private readonly mail = inject(MailStore);
@@ -163,24 +163,19 @@ export class RulePreview {
 
   protected readonly summary = computed(() => {
     if (!this.definition()) {
-      return "Sobald eine Bedingung vollständig ist, stehen hier die Mails, auf die sie zutrifft.";
+      return this.t.incomplete;
     }
     const preview = this.shown();
     if (!preview) {
-      return "Der Posteingang wird durchsucht …";
+      return this.t.searching;
     }
     const { checked, matched } = preview;
     if (checked === 0) {
-      return "Der Posteingang ist leer, es gibt nichts zu vergleichen.";
+      return this.t.empty;
     }
-    const mails = checked === 1 ? "Mail" : "Mails";
-    return matched === 0
-      ? `Trifft auf keine der ${checked} ${mails} im Posteingang zu.`
-      : `Trifft auf ${matched} von ${checked} ${mails} im Posteingang zu. Sie bleiben liegen, bis du „Vorhandene Mails aufräumen“ wählst.`;
+    return matched === 0 ? this.t.none(checked) : this.t.some(matched, checked);
   });
 
-  protected readonly missingText = missingText;
-  protected readonly noSubject = texts.common.noSubject;
   protected readonly full = receivedFull;
 
   protected received(iso: string | null): string {

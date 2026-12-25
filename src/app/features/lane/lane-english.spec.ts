@@ -66,8 +66,6 @@ const FOLDERS = [
   folder({ id: "inbox-id", name: "Inbox", role: "inbox" }),
   folder({ id: "archive-id", name: "Archive", role: "archive" }),
 ];
-/** Die Meldungen zu Regeln folgen in Phase 5. */
-const CONSTANT = "app-rule-suggestion-note, app-rule-note";
 
 describe("Zeitspur auf Englisch", () => {
   inEnglish();
@@ -120,7 +118,6 @@ describe("Zeitspur auf Englisch", () => {
   });
 
   const leftovers = (container: Element) => {
-    container.querySelectorAll(CONSTANT).forEach((part) => part.remove());
     return germanIn(container);
   };
 

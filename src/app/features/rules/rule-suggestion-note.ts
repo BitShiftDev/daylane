@@ -2,6 +2,7 @@ import { Component, DOCUMENT, computed, inject } from "@angular/core";
 
 import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 import { MailStore } from "../mail/mail-store";
 import { RuleStarter } from "./rule-starter";
 import { RuleSuggestionStore } from "./rule-suggestion-store";
@@ -16,21 +17,21 @@ const PLACE = "main :is(app-lane-reader, h2[tabindex='-1'])";
   imports: [Icon],
   template: `
     @if (store.suggestion(); as suggestion) {
-      <div class="note" role="group" aria-label="Vorschlag für eine Regel" (focusin)="used = true">
+      <div class="note" role="group" [attr.aria-label]="t.label" (focusin)="used = true">
         <dl-icon name="folder-move" [size]="18" />
         <p>{{ text() }}</p>
         <div class="buttons">
           <button type="button" class="primary" (click)="starter.fromSuggestion(suggestion)">
-            Regel ansehen …
+            {{ t.show }}
           </button>
-          <button type="button" (click)="store.decline(suggestion)">Nein, danke</button>
+          <button type="button" (click)="store.decline(suggestion)">{{ t.decline }}</button>
           <button
             type="button"
             class="quiet"
-            title="Wieder einschalten: Einstellungen, Regeln"
+            [title]="t.turnOffHint"
             (click)="store.turnOff()"
           >
-            Nichts mehr vorschlagen
+            {{ t.turnOff }}
           </button>
         </div>
       </div>
@@ -83,6 +84,8 @@ const PLACE = "main :is(app-lane-reader, h2[tabindex='-1'])";
   `,
 })
 export class RuleSuggestionNote {
+  protected readonly t = texts.rules.suggestion;
+
   protected readonly store = inject(RuleSuggestionStore);
   protected readonly starter = inject(RuleStarter);
   private readonly mail = inject(MailStore);
@@ -117,10 +120,5 @@ export function suggestionText(
   { name, address, place, count }: RuleSuggestion,
   folder: string | null,
 ): string {
-  const what = {
-    move: folder ? `nach „${folder}“ verschoben` : "verschoben",
-    archive: "ungelesen archiviert",
-    trash: "ungelesen gelöscht",
-  }[place];
-  return `Mails von ${name || address} hast du zuletzt ${count}-mal ${what}. Soll Daylane das übernehmen?`;
+  return texts.rules.suggestion[place](name || address, count, folder);
 }

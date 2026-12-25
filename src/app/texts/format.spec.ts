@@ -33,6 +33,7 @@ describe("Formate", () => {
     expect(formatNumber(1234.5)).toBe("1.234,5");
     expect(formatNumber(1234.56, { maximumFractionDigits: 0 })).toBe("1.235");
     expect(formatList(["Anna", "Ben", "Cem"])).toBe("Anna, Ben und Cem");
+    expect(formatList(["Anna", "Ben", "Cem"], "disjunction")).toBe("Anna, Ben oder Cem");
     expect(["Zoe", "Öner", "Paul", "anna"].sort(collator({ sensitivity: "base" }).compare)).toEqual([
       "anna",
       "Öner",
@@ -49,6 +50,7 @@ describe("Formate", () => {
       expect(time()).toBe("18:05");
       expect(formatNumber(1234.5)).toBe("1,234.5");
       expect(formatList(["Anna", "Ben", "Cem"])).toBe("Anna, Ben and Cem");
+      expect(formatList(["Anna", "Ben", "Cem"], "disjunction")).toBe("Anna, Ben or Cem");
     });
   });
 

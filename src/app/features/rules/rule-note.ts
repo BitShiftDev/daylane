@@ -14,11 +14,12 @@ import {
 
 import { Clock } from "../../shared/clock";
 import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
 import type { MessageSummary } from "../mail/mail-api";
 import { MailActionsStore } from "../mail/mail-actions-store";
 import { receivedFull, receivedLabel } from "../mail/received-label";
-import { describeBecause, effectTexts } from "./rule-text";
-import { RuleEntry, RuleStep, RulesApi } from "./rules-api";
+import { describeBecause, describeSorted } from "./rule-text";
+import { RuleEntry, RulesApi } from "./rules-api";
 
 /**
  * „Warum ist die Mail hier?“ in der offenen Mail: welche Regel sie verschoben,
@@ -30,25 +31,24 @@ import { RuleEntry, RuleStep, RulesApi } from "./rules-api";
   imports: [Icon],
   template: `
     @if (entry(); as entry) {
-      <div class="note" role="group" aria-label="Von einer Regel sortiert">
+      <div class="note" role="group" [attr.aria-label]="t.label">
         <dl-icon [name]="entry.toFolder ? 'folder-move' : 'tag'" [size]="16" />
         <div class="text">
           @for (step of entry.steps; track step.ruleId; let first = $first) {
             <p>
-              Regel „{{ step.ruleName }}“ hat {{ first ? "diese Mail" : "sie" }}
-              {{ effects(step, entry) }}@if (first) {<time
+              {{ sorted(step, entry.fromFolder, first) }}@if (first) {<time
                   [attr.datetime]="entry.at"
                   [title]="full(entry.at)"
                 >{{ " (" + when(entry.at) + ")" }}</time>}.
-              @if (because(step); as reason) {
-                <span class="reason">Grund: {{ reason }}</span>
+              @if (describeBecause(step); as because) {
+                <span class="reason">{{ reason(because) }}</span>
               }
             </p>
           }
         </div>
         <button type="button" class="quiet" [attr.aria-disabled]="undoing()" (click)="undo(entry)">
           <dl-icon name="undo" [size]="16" />
-          Rückgängig
+          {{ undoLabel }}
         </button>
       </div>
     } @else if (reverted(); as text) {
@@ -107,6 +107,10 @@ import { RuleEntry, RuleStep, RulesApi } from "./rules-api";
   `,
 })
 export class RuleNote {
+  protected readonly t = texts.rules.note;
+  protected readonly reason = texts.rules.reason;
+  protected readonly undoLabel = texts.common.undo;
+
   private readonly api = inject(RulesApi);
   private readonly clock = inject(Clock);
   private readonly injector = inject(Injector);
@@ -140,20 +144,13 @@ export class RuleNote {
   });
   private readonly done = viewChild<ElementRef<HTMLElement>>("done");
 
-  protected readonly because = describeBecause;
+  protected readonly sorted = describeSorted;
+  protected readonly describeBecause = describeBecause;
   protected readonly full = receivedFull;
   private readonly now = computed(() => this.clock.now());
 
   protected when(iso: string): string {
     return receivedLabel(iso, this.now());
-  }
-
-  protected effects(step: RuleStep, entry: RuleEntry): string {
-    const parts = effectTexts(
-      step,
-      entry.fromFolder ? `aus „${entry.fromFolder}“ hierher verschoben` : "hierher verschoben",
-    );
-    return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} und ${parts.at(-1)}` : parts[0];
   }
 
   protected async undo(entry: RuleEntry): Promise<void> {
@@ -168,8 +165,8 @@ export class RuleNote {
       this.entry.set(null);
       this.reverted.set(
         entry.toFolder && entry.fromFolder
-          ? `Zurückgesetzt. Die Mail liegt wieder in „${entry.fromFolder}“.`
-          : "Zurückgesetzt. Die Mail ist wieder wie vor der Regel.",
+          ? this.t.back(entry.fromFolder)
+          : this.t.asBefore,
       );
       // Der Knopf ist mit dem Fokus verschwunden.
       afterNextRender(() => this.done()?.nativeElement.focus(), { injector: this.injector });

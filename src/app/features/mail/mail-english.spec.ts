@@ -40,8 +40,8 @@ const FOLDERS = [
   folder({ id: "projects-id", name: "Projects", role: null, totalCount: 12 }),
   folder({ id: "trash-id", name: "Deleted Items", role: "deleteditems" }),
 ];
-/** Titel leerer Bereiche stehen in Konstanten; die Meldungen zu Regeln folgen in Phase 5. */
-const CONSTANT = "dl-empty-state, app-rule-suggestion-note";
+/** Titel leerer Bereiche stehen in Konstanten. */
+const CONSTANT = "dl-empty-state";
 
 describe("Mail auf Englisch", () => {
   inEnglish();

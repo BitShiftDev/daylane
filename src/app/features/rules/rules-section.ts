@@ -13,13 +13,14 @@ import {
 import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
 import { StepFocus } from "../../shared/step-focus";
+import { texts } from "../../texts/texts";
 import { MailStore } from "../mail/mail-store";
 import { SettingsStore } from "../settings/settings-store";
 import { RuleBackup } from "./rule-backup";
 import { RuleDraft, newDraft, toDraft } from "./rule-draft";
 import { RuleEditor } from "./rule-editor";
 import { RuleHistory } from "./rule-history";
-import { RuleImport, ruleCount } from "./rule-import";
+import { RuleImport } from "./rule-import";
 import { RuleJobCard } from "./rule-job-card";
 import { focusHeading } from "./rule-focus";
 import { describeThen, describeWhen } from "./rule-text";
@@ -27,13 +28,6 @@ import { RuleTidy } from "./rule-tidy";
 import { MailRule } from "./rules-api";
 import { RulesPaused } from "./rules-paused";
 import { RulesStore } from "./rules-store";
-
-const RUNNING_HINT =
-  "Regeln gelten für neue Mails im Posteingang, von oben nach unten, solange Daylane läuft. " +
-  "Verschiebt eine Regel eine Mail, lassen die folgenden sie dort.";
-const EMPTY_HINT =
-  "Regeln sortieren neue Mails im Posteingang von selbst, solange Daylane läuft. " +
-  "Was inzwischen ankam, holen sie beim nächsten Start nach.";
 
 /** Was statt der Liste zu sehen ist. */
 type Panel = "tidy" | "history" | "import";
@@ -59,6 +53,10 @@ type Panel = "tidy" | "history" | "import";
   styleUrl: "./rules-section.css",
 })
 export class RulesSection {
+  protected readonly t = texts.rules.list;
+  protected readonly all = texts.rules;
+  protected readonly common = texts.common;
+
   protected readonly store = inject(RulesStore);
   protected readonly settings = inject(SettingsStore);
   private readonly mail = inject(MailStore);
@@ -71,8 +69,6 @@ export class RulesSection {
   protected readonly describeError = describeError;
   protected readonly describeWhen = describeWhen;
   protected readonly describeThen = describeThen;
-  protected readonly RUNNING_HINT = RUNNING_HINT;
-  protected readonly EMPTY_HINT = EMPTY_HINT;
 
   protected readonly folders = computed(() =>
     this.mail.folderList(),
@@ -136,7 +132,7 @@ export class RulesSection {
   protected imported(count: number | null): void {
     this.closePanel();
     if (count !== null) {
-      this.announcement.set(`${ruleCount(count)} geladen.`);
+      this.announcement.set(this.t.loaded(count));
     }
   }
 
@@ -148,7 +144,7 @@ export class RulesSection {
     const before = this.store.rules() ?? [];
     const place = this.store.move(rule.id, offset);
     if (before[place]?.id !== rule.id) {
-      this.announcement.set(`„${rule.name}“ ist jetzt an Platz ${place + 1} von ${before.length}.`);
+      this.announcement.set(this.t.moved(rule.name, place + 1, before.length));
     }
   }
 
