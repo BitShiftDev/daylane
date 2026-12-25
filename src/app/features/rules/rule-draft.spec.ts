@@ -203,6 +203,22 @@ describe("Beschreibung einer Regel", () => {
     );
   });
 
+  it("behält die Klammern, wenn eine Gruppe nur eine Untergruppe enthält", () => {
+    const [a, b, c] = ["a", "b", "c"].map((value) => test({ field: "subject", values: [value] }));
+    const sentence = (conditions: RuleDraft["conditions"]) => describeWhen(toDefinition(draft({ conditions }))!);
+    expect(sentence(all(all(any(a, b)), c))).toBe(
+      "(Betreff enthält „a“ oder Betreff enthält „b“) und Betreff enthält „c“",
+    );
+    expect(sentence(any(all(any(all(a, b))), c))).toBe(
+      "(Betreff enthält „a“ und Betreff enthält „b“) oder Betreff enthält „c“",
+    );
+    // Steht sie allein, braucht es keine.
+    expect(sentence(all(all(any(a, b))))).toBe("Betreff enthält „a“ oder Betreff enthält „b“");
+    expect(sentence(all(c, all(none(any(a, b)))))).toBe(
+      "Betreff enthält „c“ und nicht (Betreff enthält „a“ oder Betreff enthält „b“)",
+    );
+  });
+
   it("nennt vergebene Kategorien und wie lange die Regel gewartet hat", () => {
     const step: RuleStep = {
       ruleId: "r",

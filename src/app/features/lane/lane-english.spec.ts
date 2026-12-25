@@ -226,5 +226,11 @@ describe("Zeitspur auf Englisch", () => {
       expect(container.querySelector(".now b")?.textContent).toBe("10:20");
       expect(plain(container.querySelector("app-lane-slips b")?.textContent)).toBe("3:00 PM Anna");
     });
+
+    it("gibt den Stunden über der Woche mehr Platz", async () => {
+      const { container } = await openCalendar("timeGridWeek");
+      const axis = container.querySelector(".axis.day-period");
+      expect(plain(axis?.querySelector("b")?.textContent)).toBe("7 AM");
+    });
   });
 });

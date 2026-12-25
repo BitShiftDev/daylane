@@ -1,6 +1,7 @@
 import { Service, computed, inject, resource, signal } from "@angular/core";
 
 import { CommandError, toCommandError } from "../../shared/command-error";
+import { keepOverReload } from "../../shared/reload-memory";
 import { texts } from "../../texts/texts";
 import { SettingsStore } from "../settings/settings-store";
 import { AccountApi, MailboxOptions, SignInRequest, SignedInAccount } from "./account-api";
@@ -15,6 +16,12 @@ type Busy = "idle" | "signingIn" | "allowing" | "adding" | "signingOut";
 export interface BrowserRequest extends SignInRequest {
   /** Zustimmung zu geteilten Postfächern statt einer Anmeldung. */
   sharing?: boolean;
+}
+
+/** Eine gescheiterte Anmeldung: worum es ging und warum. */
+interface FailedSignIn {
+  request: SignInRequest;
+  error: CommandError;
 }
 
 /** Angemeldete Konten samt geteilten Postfächern und welches davon die Oberfläche zeigt. */
@@ -82,13 +89,24 @@ export class SessionStore {
   /** Im Browser wartet eine Anmeldung oder Zustimmung; ein Neuladen der Oberfläche verlöre sie aus den Augen. */
   readonly inBrowser = computed(() => this.busy() === "signingIn" || this.busy() === "allowing");
 
-  private readonly requestState = signal<BrowserRequest>({});
+  /**
+   * Woran die letzte Anmeldung scheiterte, übersteht einen Wechsel der Sprache:
+   * Vielleicht will jemand gerade das lesen. Was der Kern dazu schrieb, behält
+   * seine Sprache.
+   */
+  private readonly failed: FailedSignIn | null = keepOverReload("failedSignIn", () => {
+    const error = this.error();
+    const { sharing, ...request } = this.request();
+    return error && !sharing ? { request, error } : null;
+  });
+
+  private readonly requestState = signal<BrowserRequest>(this.failed?.request ?? {});
   /** Worum es bei der laufenden oder letzten Anmeldung oder Zustimmung ging; dazu gehört auch `error`. */
   readonly request = this.requestState.asReadonly();
   /** Wiederholt, was zu `request` gehört. */
-  private repeat: () => Promise<unknown> = () => this.signIn();
+  private repeat: () => Promise<unknown> = () => this.signIn(this.failed?.request);
 
-  private readonly errorState = signal<CommandError | null>(null);
+  private readonly errorState = signal<CommandError | null>(this.failed?.error ?? null);
   readonly error = this.errorState.asReadonly();
 
   /** Zeigt ab jetzt dieses Konto; ein unbekanntes ändert nichts. */

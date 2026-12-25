@@ -6,11 +6,12 @@ import { AuthStatus } from "./account-api";
 import { OwnRegistrationForm } from "./own-registration";
 import { SessionStore } from "./session-store";
 import { WelcomeHero } from "./welcome-hero";
+import { WelcomeLanguage } from "./welcome-language";
 
 /** Startseite ohne Konto: Einrichtung der Client-ID oder Anmeldung. */
 @Component({
   selector: "app-welcome",
-  imports: [Icon, OwnRegistrationForm, WelcomeHero],
+  imports: [Icon, OwnRegistrationForm, WelcomeHero, WelcomeLanguage],
   templateUrl: "./welcome.html",
   styleUrl: "./welcome.css",
 })

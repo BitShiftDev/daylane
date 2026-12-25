@@ -42,7 +42,7 @@
   overflow-wrap: anywhere;
 }
 
-/* „10:00a – 12:00p“ ist breiter als ein schmaler Tag. */
+/* „11:15a – 12:45p“ ist breiter als ein schmaler Tag. */
 .dl-event-tall .dl-event-time {
   white-space: normal;
 }

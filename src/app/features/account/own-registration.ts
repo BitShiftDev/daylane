@@ -2,12 +2,19 @@ import { Component, computed, inject, signal } from "@angular/core";
 import { FormField, FormRoot, disabled, form, pattern, required } from "@angular/forms/signals";
 
 import { Icon } from "../../shared/icons/icon";
+import { keepOverReload } from "../../shared/reload-memory";
 import { texts } from "../../texts/texts";
 import { SessionStore } from "./session-store";
 
 const CLIENT_ID = /^\s*[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\s*$/i;
 /** Mandanten-ID, Domain oder eines der Wörter von Microsoft; genauer prüft der Rust-Kern. */
 const TENANT = /^\s*[a-z0-9][a-z0-9.-]*\s*$/i;
+
+/** Eingaben, wie sie im Formular stehen. */
+interface Registration {
+  clientId: string;
+  tenant: string;
+}
 
 /**
  * Anmelden mit der App-Registrierung der eigenen Organisation statt der von
@@ -18,7 +25,7 @@ const TENANT = /^\s*[a-z0-9][a-z0-9.-]*\s*$/i;
   imports: [FormField, FormRoot, Icon],
   template: `
     @if (allowed()) {
-      <details>
+      <details [open]="typed !== null">
         <summary>
           <dl-icon name="chevron-right" [size]="16" />
           {{ t.summary }}
@@ -131,7 +138,12 @@ export class OwnRegistrationForm {
   /** Legt `config.json` fest, welche Organisation gilt, ist hier nichts zu wählen. */
   protected readonly fixedTenant = computed(() => this.status()?.fixedTenant ?? null);
 
-  private readonly model = signal({ clientId: "", tenant: "" });
+  /** Eingaben von vor einem Wechsel der Sprache; er lädt die Seite neu. */
+  protected readonly typed: Registration | null = keepOverReload("ownRegistration", () => {
+    const { clientId, tenant } = this.model();
+    return clientId || tenant ? { clientId, tenant } : null;
+  });
+  private readonly model = signal<Registration>(this.typed ?? { clientId: "", tenant: "" });
   protected readonly f = form(
     this.model,
     (p) => {

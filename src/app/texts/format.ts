@@ -25,13 +25,21 @@ export function dateFormat(options: Intl.DateTimeFormatOptions): Intl.DateTimeFo
 }
 
 /** Uhrzeiten stehen in dieser Region mit AM und PM statt mit 24 Stunden. */
-function hasDayPeriod(): boolean {
+export function hasDayPeriod(): boolean {
   return dateFormat({ hour: "numeric" }).resolvedOptions().hour12 === true;
 }
 
 /** Uhrzeit als Teil eines größeren Formats, auch für FullCalendar: `09:05` oder `9:05 AM`. */
 export function clockOptions(): { hour: "2-digit" | "numeric"; minute: "2-digit" } {
   return { hour: hasDayPeriod() ? "numeric" : "2-digit", minute: "2-digit" };
+}
+
+/**
+ * Uhrzeit von Terminen in schmalen Tagen von FullCalendar: mit AM und PM kurz
+ * als `9:15a` und `11a`, damit Beginn und Ende in eine Zeile passen.
+ */
+export function narrowClockOptions() {
+  return { ...clockOptions(), meridiem: "narrow" as const, omitZeroMinute: hasDayPeriod() };
 }
 
 /** Stunden an der Achse von FullCalendar: `09:00`, mit AM und PM nur `9 AM`, damit es in die Spalte passt. */
@@ -48,9 +56,9 @@ const pad = (n: number) => String(n).padStart(2, "0");
 
 /** Uhrzeit aus Minuten seit Mitternacht: `09:15` oder `9:15 AM`; 1440 ist `24:00` oder `12:00 AM`. */
 export function formatClock(minute: number): string {
-  return hasDayPeriod()
-    ? formatTime(new Date(2023, 0, 1, 0, minute))
-    : `${pad(Math.floor(minute / 60))}:${pad(minute % 60)}`;
+  const time = formatTime(new Date(2023, 0, 1, 0, minute));
+  // Nur das Ende eines Tags ist 24 Uhr; das Trennzeichen bleibt das der Region.
+  return minute === 24 * 60 && !hasDayPeriod() ? time.replace("00", "24") : time;
 }
 
 /** Wie `formatClock`, aber ohne AM und PM, wenn eine Achse daneben sie schon nennt. */

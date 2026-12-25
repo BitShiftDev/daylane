@@ -71,18 +71,6 @@ describe("LanguageSwitch", () => {
     expect(TestBed.inject(LanguageSwitch).choice()).toBe("de");
   });
 
-  it("macht nach dem Neuladen in den Einstellungen weiter, aber nur einmal", async () => {
-    await TestBed.inject(LanguageSwitch).switchTo("en");
-
-    TestBed.resetTestingModule();
-    const reloaded = TestBed.inject(WorkspaceStore);
-    expect(reloaded.area()).toBe("settings");
-    expect(reloaded.settingsRequest()).toEqual({ section: "settings-general" });
-
-    TestBed.resetTestingModule();
-    expect(TestBed.inject(WorkspaceStore).area()).toBe("mail");
-  });
-
   describe("mit angemeldeten Konten", () => {
     beforeEach(async () => {
       commands
@@ -115,6 +103,18 @@ describe("LanguageSwitch", () => {
       const typed = { subject: "Kundentermin" } as Parameters<typeof calendar.formDraft.update>[1];
       calendar.formDraft.update(editor, typed, { ...typed, subject: "" });
     }
+
+    it("macht nach dem Neuladen in den Einstellungen weiter, aber nur einmal", async () => {
+      await TestBed.inject(LanguageSwitch).switchTo("en");
+
+      TestBed.resetTestingModule();
+      const reloaded = TestBed.inject(WorkspaceStore);
+      expect(reloaded.area()).toBe("settings");
+      expect(reloaded.settingsRequest()).toEqual({ section: "settings-general" });
+
+      TestBed.resetTestingModule();
+      expect(TestBed.inject(WorkspaceStore).area()).toBe("mail");
+    });
 
     it("wechselt ohne Rückfrage, wenn nichts offen ist", async () => {
       TestBed.inject(CalendarStore);

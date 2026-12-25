@@ -75,22 +75,10 @@
           </p>
         </div>
         <select
+          appLanguageSelect
           id="settings-language"
-          #languageField
           aria-describedby="settings-language-hint"
-          [disabled]="language.blocked()"
-          (change)="setLanguage(languageField)"
-        >
-          @for (option of languages; track option.value) {
-            <option
-              [value]="option.value"
-              [attr.lang]="option.lang"
-              [selected]="option.value === language.choice()"
-            >
-              {{ option.label }}
-            </option>
-          }
-        </select>
+        ></select>
       </div>
     </div>
     <h3 id="settings-look-title">{{ t.general.look }}</h3>

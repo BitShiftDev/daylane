@@ -189,7 +189,7 @@ mod tests {
         assert_eq!(started("en", Some(&chosen("en"))), [En; 3]);
         assert_eq!(started("system", Some(&chosen("system"))), system);
 
-        // Beschädigt: die Wahl von vorher, wenn sie noch zu lesen ist, sonst das System.
+        // Beschädigt: die Wahl von vorher, wenn sie noch zu lesen ist.
         assert_eq!(
             started(
                 "value",
@@ -201,6 +201,16 @@ mod tests {
             started("cut", Some(r#"{"general": {"language": "de", "th"#)),
             [De; 3]
         );
+        // Aus der Zeit vor der Sprachwahl, auch wenn sie abgeschnitten ist.
+        assert_eq!(
+            started("cut-old", Some(r#"{"general":{"theme":"li"#)),
+            [De; 3]
+        );
+        assert_eq!(
+            started("value-old", Some(r#"{"general": {"theme": "bunt"}}"#)),
+            [De; 3]
+        );
+        // Nichts zu erkennen.
         assert_eq!(started("cut-early", Some(r#"{"general": {"#)), system);
         assert_eq!(started("empty", Some("")), system);
     }

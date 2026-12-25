@@ -1,4 +1,6 @@
 <app-session-notice />
+<!-- Auch ohne Konto: Vor einem Wechsel der Sprache fragt sie auf der Anmeldeseite nach. -->
+<app-unsaved-question />
 
 @if (store.status.hasValue()) {
   @let status = store.status.value();

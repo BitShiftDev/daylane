@@ -54,6 +54,7 @@ let nextId = 0;
       <div
         class="option"
         role="option"
+        [attr.lang]="row.option.lang || null"
         [id]="optionId(i)"
         [class.active]="i === active()"
         [attr.aria-label]="row.group === null ? null : row.label + ', ' + row.group"

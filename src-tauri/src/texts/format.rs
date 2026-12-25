@@ -72,7 +72,10 @@ pub fn short_date(date: Date) -> String {
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
-    let day = date.day();
+    let day = match region {
+        "BW" | "BZ" | "ZA" | "ZW" => format!("{:02}", date.day()),
+        _ => date.day().to_string(),
+    };
     let month = match (region, date.month()) {
         ("AU", 6) => "June",
         ("AU", 7) => "July",
@@ -131,6 +134,7 @@ mod tests {
             ("AU", "Thu, 17 Dec", "Sun, 6 Sept"),
             ("US", "Thu, Dec 17", "Sun, Sep 6"),
             ("CA", "Thu, Dec 17", "Sun, Sep 6"),
+            ("ZA", "Thu, 17 Dec", "Sun, 06 Sept"),
         ] {
             let _english = in_english_of(region);
             assert_eq!(short_date(december), in_december, "{region}");

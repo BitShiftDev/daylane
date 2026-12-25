@@ -15,8 +15,7 @@ import { describeError } from "../../shared/command-error";
 import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { dateFormat } from "../../texts/format";
-import { LANGUAGE_NAMES } from "../../texts/language-names";
-import { type Language, texts } from "../../texts/texts";
+import { texts } from "../../texts/texts";
 import { AccountList } from "../account/account-list";
 import { OwnAccount } from "../account/own-account";
 import { SessionStore } from "../account/session-store";
@@ -26,9 +25,10 @@ import { reminderOptions, reminderValue } from "../calendar/event-form-model";
 import { RulesSection } from "../rules/rules-section";
 import { WorkspaceStore } from "../workspace/workspace-store";
 import { ColorSettings } from "./color-settings";
+import { LanguageSelect } from "./language-select";
 import { LanguageSwitch } from "./language-switch";
 import { LayoutChoice } from "./layout-choice";
-import { LanguageChoice, Layout, Settings, SettingsApi, StartArea, Theme } from "./settings-api";
+import { Layout, Settings, SettingsApi, StartArea, Theme } from "./settings-api";
 import { SettingsStore } from "./settings-store";
 import { SignatureEditor } from "./signature-editor";
 
@@ -54,7 +54,6 @@ type SectionId = (typeof SECTIONS)[number]["id"];
 
 const START_AREAS: readonly StartArea[] = ["last", "mail", "calendar", "contacts"];
 const THEMES: readonly Theme[] = ["system", "light", "dark"];
-const LANGUAGES = Object.keys(LANGUAGE_NAMES) as Language[];
 /** Wie in `Settings.calendar.firstDay`, 0 = Sonntag. */
 const FIRST_DAYS = [1, 0, 6];
 /** 5:00 bis 12:00 in halben Stunden. */
@@ -107,6 +106,7 @@ function withCurrent<T>(options: Option<T>[], current: T, label: (value: T) => s
     AutoReplySection,
     ColorSettings,
     Icon,
+    LanguageSelect,
     LayoutChoice,
     RulesSection,
     SignatureEditor,
@@ -128,11 +128,6 @@ export class SettingsPage {
 
   protected readonly describeError = describeError;
   protected readonly sections = SECTIONS;
-  /** `lang` lässt Screenreader die Namen in ihrer eigenen Sprache vorlesen. */
-  protected readonly languages: readonly (Option<LanguageChoice> & { lang: Language | null })[] = [
-    { value: "system", label: this.t.general.systemLanguage, lang: null },
-    ...LANGUAGES.map((lang) => ({ value: lang, label: LANGUAGE_NAMES[lang], lang })),
-  ];
   protected readonly themes = optionsOf(THEMES, (theme) => this.t.general.themes[theme]);
   protected readonly firstDays = optionsOf(FIRST_DAYS, weekdayLabel);
 
@@ -225,15 +220,6 @@ export class SettingsPage {
       },
       { injector: this.injector },
     );
-  }
-
-  protected setLanguage(field: HTMLSelectElement): void {
-    const choice = this.languages.find((option) => option.value === field.value)?.value;
-    // Das Feld zeigt weiter, was gilt, bis die Wahl gespeichert ist.
-    field.value = this.language.choice();
-    if (choice) {
-      void this.language.request(choice);
-    }
   }
 
   protected setStartArea(value: string): void {
