@@ -8,9 +8,9 @@ import { Component, ElementRef, computed, inject, input, output, viewChild } fro
 import { EmptyState, EmptyView } from "../../shared/empty-state";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { focusRow, focusedRowKey, revealRow } from "../../shared/virtual-rows";
-
+import { texts } from "../../texts/texts";
 import { AccountTag } from "../account/account-tag";
-import { UNNAMED_CONTACT, avatarHue, initials, secondaryLine } from "./contact-format";
+import { avatarHue, initials, secondaryLine } from "./contact-format";
 import type { OwnedContact } from "./contacts-store";
 
 /** Zeilenhöhe in Pixeln; Virtual Scroll braucht sie fest. */
@@ -129,7 +129,7 @@ export class ContactList {
   readonly contacts = input.required<OwnedContact[]>();
   readonly selectedId = input<string | null>(null);
   /** Was die leere Liste zeigt. */
-  readonly empty = input<EmptyView>({ icon: "contacts", title: "Keine Kontakte in diesem Ordner" });
+  readonly empty = input<EmptyView>({ icon: "contacts", title: texts.contacts.empty.folder });
   /** Pfeiltasten wählen den Kontakt gleich; sonst wandert nur der Fokus, und Enter wählt. */
   readonly openOnArrow = input(true);
   /** ID des angeklickten Kontakts. */
@@ -144,7 +144,7 @@ export class ContactList {
     this.contacts().map((c) => ({
       id: c.id,
       accountId: c.accountId,
-      name: c.name ?? UNNAMED_CONTACT,
+      name: c.name ?? texts.common.unnamed,
       initials: initials(c.name),
       hue: avatarHue(c.id),
       secondary: secondaryLine(c),

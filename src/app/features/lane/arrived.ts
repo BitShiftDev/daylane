@@ -12,9 +12,9 @@ import { describeError } from "../../shared/command-error";
 import { EmptyState, EmptyView } from "../../shared/empty-state";
 import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
-import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { StepFocus } from "../../shared/step-focus";
+import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import { syncOnOpen } from "../account/sync-on-open";
 import { ComposeForm } from "../mail/compose-form";
@@ -34,27 +34,11 @@ import { LaneNavigator } from "./lane-navigator";
 import { LaneNotices } from "./lane-notices";
 import { LaneReader, inlineDrafts } from "./lane-reader";
 import { LaneToday } from "./lane-today";
+import { mailHints } from "./mail-hints";
 import { PlanPanel } from "./plan-panel";
 import { PlanStore } from "./plan-store";
 import { RowKeys } from "./row-keys";
 import { UndoToast } from "./undo-toast";
-
-function hint(label: string, id: ShortcutId) {
-  return { title: withShortcut(label, id), keys: ariaShortcuts(id) };
-}
-
-const HINTS = {
-  new: hint("Neue Mail", "mailNew"),
-  sync: hint("Abrufen", "mailSync"),
-  back: hint("Zurück", "mailClearSelection"),
-};
-
-const ALL_DONE: EmptyView = {
-  icon: "check",
-  title: "Alles erledigt",
-  hint: "Neue Mails erscheinen hier von selbst. Ältere liegen weiter im Posteingang unter „Ordner“.",
-};
-const LOADING: EmptyView = { icon: "refresh", title: "Mails werden abgerufen …" };
 
 /**
  * „Angekommen“: oben der heutige Tag als Zeitspur, darunter die Mails, um die
@@ -84,6 +68,11 @@ const LOADING: EmptyView = { icon: "refresh", title: "Mails werden abgerufen …
   host: { "[class.reading]": "reading()" },
 })
 export class Arrived {
+  protected readonly t = texts.lane.arrived;
+  protected readonly goneText = texts.lane.reader.goneFromInbox;
+  protected readonly mailTexts = texts.mail;
+  protected readonly common = texts.common;
+
   private readonly navigator = inject(LaneNavigator);
   private readonly session = inject(SessionStore);
   protected readonly store = inject(ArrivedStore);
@@ -101,7 +90,7 @@ export class Arrived {
   private readonly reader = viewChild(LaneReader);
   private readonly actionBar = viewChild(LaneMailActions);
 
-  protected readonly hints = HINTS;
+  protected readonly hints = mailHints();
   protected readonly describeError = describeError;
 
   /** Wohin Erledigtes im Konto ohne Archivordner kann. */
@@ -116,16 +105,14 @@ export class Arrived {
     const pending = this.store.pendingDone();
     return pending && this.session.shownName(pending.accountId);
   });
-  protected readonly emptyView = computed(() => {
+  protected readonly emptyView = computed<EmptyView>(() => {
     const planned = this.plans.active().size;
     if (planned > 0) {
-      return {
-        ...ALL_DONE,
-        title: "Alles hat seinen Platz",
-        hint: `${planned === 1 ? "1 Mail liegt" : `${planned} Mails liegen`} auf deiner Zeitspur. Neues erscheint hier von selbst.`,
-      };
+      return { icon: "check", title: this.t.allPlanned, hint: this.t.allPlannedHint(planned) };
     }
-    return this.mail.syncing() ? LOADING : ALL_DONE;
+    return this.mail.syncing()
+      ? { icon: "refresh", title: this.t.loading }
+      : { icon: "check", title: this.t.empty, hint: this.t.emptyHint };
   });
 
   protected planKey(entry: MailListEntry): string {
@@ -227,10 +214,6 @@ export class Arrived {
     return entries.every((e) => this.store.isPerson(e));
   }
 
-  protected selectionText(count: number): string {
-    return count === 1 ? "1 Mail ausgewählt" : `${count} Mails ausgewählt`;
-  }
-
   protected allDone(entries: MailListEntry[]): void {
     void this.store.done(entries);
   }
@@ -242,7 +225,7 @@ export class Arrived {
       this.compose.close();
       // In der Bedenkzeit steht zum Senden eine eigene Meldung da.
       const waiting = this.sending.step() !== null;
-      await this.store.done(entries, waiting ? null : "Antwort gesendet, Mail erledigt");
+      await this.store.done(entries, waiting ? null : this.t.replySent);
       this.sending.reclaimShortcut();
     }
   }

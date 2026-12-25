@@ -13,8 +13,9 @@ import { AreaNotices } from "../areas/area-notices";
 import { describeWhen, eventTitle } from "../calendar/calendar-format";
 import { CalendarStore } from "../calendar/calendar-store";
 import { ContactDetailPanel } from "../contacts/contact-detail";
-import { avatarHue, folderName, initials, roleLine } from "../contacts/contact-format";
+import { avatarHue, initials, ownedFolderName, roleLine } from "../contacts/contact-format";
 import { ContactsStore } from "../contacts/contacts-store";
+import { trashName } from "../mail/folder-names";
 import { MailStore } from "../mail/mail-store";
 import { receivedFull, receivedLabel } from "../mail/received-label";
 import { conversationSubject } from "../mail/subject";
@@ -36,6 +37,11 @@ const BACK: ShortcutId = "personClose";
   styleUrls: ["./lane-page.css", "./person-page.css"],
 })
 export class PersonPage {
+  protected readonly t = texts.lane.person;
+  protected readonly history = texts.contacts.history;
+  protected readonly write = texts.contacts.write;
+  protected readonly common = texts.common;
+
   protected readonly store = inject(PersonStore);
   protected readonly contacts = inject(ContactsStore);
   protected readonly navigator = inject(LaneNavigator);
@@ -46,7 +52,7 @@ export class PersonPage {
 
   private readonly title = viewChild.required<ElementRef<HTMLElement>>("title");
 
-  protected readonly back = { title: withShortcut("Zurück", BACK), keys: ariaShortcuts(BACK) };
+  protected readonly back = { title: withShortcut(this.common.back, BACK), keys: ariaShortcuts(BACK) };
   protected readonly describeError = describeError;
   protected readonly initials = initials;
 
@@ -71,8 +77,12 @@ export class PersonPage {
     if (!folder || folders.length < 2) {
       return null;
     }
-    const account = this.session.shownName(folder.accountId);
-    return account ? `${folderName(folder)} in ${account}` : folderName(folder);
+    return ownedFolderName(folder, this.session.shownName(folder.accountId));
+  });
+  /** Wohin ein gelöschter Kontakt kommt, für die Rückfrage. */
+  protected readonly trash = computed(() => {
+    const id = this.store.contact()?.id;
+    return trashName(id ? this.mail.foldersOf(this.session.resolve(id).accountId) : []);
   });
 
   constructor() {
@@ -86,15 +96,17 @@ export class PersonPage {
   private mailRow(item: PersonMail) {
     const { message } = item;
     const now = this.clock.now();
-    const own = this.session.isOwn(message);
+    const preview = message.preview ?? "";
     return {
       accountId: message.accountId,
       key: item.key,
       icon: "mail" as const,
       color: null,
       title: conversationSubject(message.subject) || texts.common.noSubject,
-      detail: (own ? "Du: " : "") + (message.preview ?? ""),
-      note: item.plan ? `Liegt ${planLabel(new Date(item.plan.start), now)}` : "Noch ohne Platz",
+      detail: this.session.isOwn(message) ? this.history.own(preview) : preview,
+      note: item.plan
+        ? this.t.planned(planLabel(new Date(item.plan.start), now))
+        : this.t.unplanned,
       when: receivedLabel(item.at, now),
       whenFull: receivedFull(item.at),
       count: item.count > 1 ? item.count : null,

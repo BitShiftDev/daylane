@@ -2,16 +2,26 @@ import type { CommonTexts } from "../de/common";
 import { plural } from "../format";
 
 export const common: CommonTexts = {
+  back: "Back",
   cancel: "Cancel",
   close: "Close",
+  closeDetails: "Close details",
+  confirmDelete: "Confirm deletion",
+  delete: "Delete",
   discard: "Discard",
   dismiss: "Dismiss message",
+  edit: "Edit",
   loading: "Loading…",
   retry: "Try again",
   save: "Save",
   saving: "Saving…",
   signInAgain: "Sign in again",
+  showMore: "Show more",
   undo: "Undo",
+
+  sync: "Sync",
+  syncing: "Syncing…",
+  syncingChange: "Syncing with Microsoft…",
 
   allAccounts: "All accounts",
   account: (address) => `Account ${address}`,

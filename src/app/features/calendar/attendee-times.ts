@@ -3,6 +3,7 @@ import { Component, computed, inject, input, output, resource } from "@angular/c
 import { Clock } from "../../shared/clock";
 import { describeError } from "../../shared/command-error";
 import { pause } from "../../shared/pause";
+import { texts } from "../../texts/texts";
 import { OwnAccount } from "../account/own-account";
 import { SessionStore } from "../account/session-store";
 import { resourceError } from "../mail/mail-store";
@@ -42,6 +43,9 @@ const QUERY_DELAY_MS = 500;
   styleUrl: "./attendee-times.css",
 })
 export class AttendeeTimesPanel {
+  protected readonly t = texts.calendar.times;
+  protected readonly retryLabel = texts.common.retry;
+
   private readonly api = inject(CalendarApi);
   private readonly session = inject(OwnAccount);
   private readonly accounts = inject(SessionStore);
@@ -86,7 +90,7 @@ export class AttendeeTimesPanel {
         }
       }
       return own && others.length > 0
-        ? [{ address: own, name: "Du", self: true }, ...others]
+        ? [{ address: own, name: this.t.you, self: true }, ...others]
         : others;
     },
     { equal: sameJson },

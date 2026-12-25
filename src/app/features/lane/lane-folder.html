@@ -8,12 +8,12 @@
       (click)="store.close()"
     >
       <dl-icon name="chevron-left" [size]="18" />
-      Zurück
+      {{ common.back }}
     </button>
   } @else {
     <button type="button" (click)="store.hide()">
       <dl-icon name="chevron-left" [size]="18" />
-      Angekommen
+      {{ t.title }}
     </button>
     <h2 id="folder-title" #title tabindex="-1">
       {{ heading() }}
@@ -22,11 +22,11 @@
       <button
         type="button"
         class="quiet symbol"
-        title="Nach Konversation gruppieren"
+        [title]="mailTexts.list.groupByConversation"
         [attr.aria-pressed]="mail.threaded()"
         (click)="mail.setThreaded(!mail.threaded())"
       >
-        <dl-icon name="conversation" [size]="20" label="Nach Konversation gruppieren" />
+        <dl-icon name="conversation" [size]="20" [label]="mailTexts.list.groupByConversation" />
       </button>
     }
   }
@@ -38,7 +38,7 @@
     [disabled]="mail.syncing()"
     (click)="mail.syncAll()"
   >
-    <dl-icon name="refresh" [size]="20" [label]="mail.syncing() ? 'Wird abgerufen …' : 'Abrufen'" />
+    <dl-icon name="refresh" [size]="20" [label]="mail.syncing() ? mailTexts.list.syncing : mailTexts.list.sync" />
   </button>
   <button
     type="button"
@@ -48,7 +48,7 @@
     [disabled]="compose.draft() !== null"
     (click)="compose.openNew()"
   >
-    Neue Mail
+    {{ mailTexts.newMail }}
   </button>
 </header>
 
@@ -63,13 +63,13 @@
     <div class="sheet">
       <app-lane-reader />
       @if (opened().length > 0) {
-        <aside aria-label="Aktionen zur geöffneten Mail">
+        <aside [attr.aria-label]="t.openedActions">
           <app-lane-mail-actions
             [entries]="opened()"
             [folders]="mail.foldersFor(opened())"
             [canFile]="store.canArchive(opened())"
             [forever]="store.anyInTrash(opened())"
-            fileLabel="Archivieren"
+            [fileLabel]="mailTexts.actions.archive"
             (done)="store.apply(opened(), { action: 'archive' })"
             (acted)="store.apply(opened(), $event)"
           />
@@ -78,7 +78,7 @@
     </div>
   } @else {
     <div class="wide browse">
-      <nav aria-label="Ordner">
+      <nav [attr.aria-label]="mailTexts.folders.title">
         @if (session.joint()) {
           <app-joint-folders
             (inboxPicked)="mail.clearSearch()"
@@ -96,7 +96,7 @@
         @if (mail.searching()) {
           <p class="status">
             <span role="status">{{ status() }}</span>
-            <button type="button" class="quiet" (click)="mail.clearSearch()">Suche beenden</button>
+            <button type="button" class="quiet" (click)="mail.clearSearch()">{{ mailTexts.list.clearSearch }}</button>
           </p>
         }
         @if (store.entries(); as entries) {
@@ -114,13 +114,13 @@
               (focused)="store.selection.setActive($event)"
             />
             @if (store.hasMore()) {
-              <button type="button" class="more" (click)="store.showMore()">Weitere anzeigen</button>
+              <button type="button" class="more" (click)="store.showMore()">{{ common.showMore }}</button>
             }
           } @else {
             <dl-empty-state [view]="empty()" />
           }
         } @else if (!mail.searching() && mail.entries.error()) {
-          <p class="none">Mails konnten nicht gelesen werden.</p>
+          <p class="none">{{ mailTexts.list.unreadable }}</p>
         }
       </section>
     </div>
@@ -129,31 +129,31 @@
 
 <div class="dock">
   @if (store.deleteQuestion(); as question) {
-    <div class="card" role="group" aria-label="Endgültig löschen bestätigen" dlStep>
-      <p>{{ question }} Das lässt sich in Daylane nicht rückgängig machen.</p>
-      <button type="button" class="danger" (click)="store.confirmDelete()">Endgültig löschen</button>
-      <button type="button" (click)="store.cancelDelete()">Abbrechen</button>
+    <div class="card" role="group" [attr.aria-label]="mailTexts.deleteForever.label" dlStep>
+      <p>{{ question }} {{ mailTexts.deleteForever.irreversible }}</p>
+      <button type="button" class="danger" (click)="store.confirmDelete()">{{ mailTexts.actions.deleteForever }}</button>
+      <button type="button" (click)="store.cancelDelete()">{{ common.cancel }}</button>
     </div>
   } @else if (selected().length > 0) {
-    <div class="card" role="group" aria-label="Aktionen zur Auswahl">
-      <p role="status">{{ selectionText(selected().length) }}</p>
+    <div class="card" role="group" [attr.aria-label]="t.selectionActions">
+      <p role="status">{{ t.selected(selected().length) }}</p>
       <app-lane-mail-actions
         class="row"
         [entries]="selected()"
         [folders]="mail.foldersFor(selected())"
         [canFile]="store.canArchive(selected())"
         [forever]="store.anyInTrash(selected())"
-        fileLabel="Archivieren"
+        [fileLabel]="mailTexts.actions.archive"
         (done)="store.apply(selected(), { action: 'archive' })"
         (acted)="store.apply(selected(), $event)"
       />
       <button
         type="button"
         class="quiet symbol"
-        title="Auswahl aufheben (Esc)"
+        [title]="hints.clear.title"
         (click)="store.selection.clear()"
       >
-        <dl-icon name="close" [size]="18" label="Auswahl aufheben" />
+        <dl-icon name="close" [size]="18" [label]="mailTexts.list.clearSelection" />
       </button>
     </div>
   }

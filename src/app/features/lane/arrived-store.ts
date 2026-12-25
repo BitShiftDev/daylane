@@ -334,7 +334,7 @@ export class ArrivedStore {
     const save = () => this.planApi.plan(accountId, messageId, planTime(start));
     if (await this.actions.change(save, accountId)) {
       this.undoState.set({
-        text: `„${entrySubject(entry)}“ liegt ${planLabel(start, new Date())}`,
+        text: texts.lane.plan.put(entrySubject(entry), planLabel(start, new Date())),
         key: entry.key,
         run: () =>
           before
@@ -359,7 +359,7 @@ export class ArrivedStore {
     const save = () => this.planApi.unplan(accountId, messageId);
     if (await this.actions.change(save, accountId)) {
       this.undoState.set({
-        text: `„${entrySubject(entry)}“ liegt wieder bei „Angekommen“`,
+        text: texts.lane.plan.putBack(entrySubject(entry)),
         key: entry.key,
         run: () => this.planApi.plan(accountId, messageId, before.start),
       });

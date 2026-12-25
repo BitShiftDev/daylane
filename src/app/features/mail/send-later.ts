@@ -11,7 +11,7 @@ import {
 
 import { Clock } from "../../shared/clock";
 import { texts } from "../../texts/texts";
-import { clockLabel, dayKey, minuteOfDay } from "../lane/lane-layout";
+import { clockValue, dayKey, minuteOfDay } from "../lane/lane-layout";
 import { sendTimes } from "./send-times";
 
 /**
@@ -97,5 +97,5 @@ export class SendLater {
 }
 
 function fields(at: Date): { date: string; time: string } {
-  return { date: dayKey(at), time: clockLabel(minuteOfDay(at)) };
+  return { date: dayKey(at), time: clockValue(minuteOfDay(at)) };
 }

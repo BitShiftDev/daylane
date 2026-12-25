@@ -1,9 +1,9 @@
 import { Service, computed, inject, linkedSignal, resource } from "@angular/core";
 
 import { Clock } from "../../shared/clock";
+import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import { CalendarStore } from "../calendar/calendar-store";
-import { UNNAMED_CONTACT } from "../contacts/contact-format";
 import { ContactsStore } from "../contacts/contacts-store";
 import { MailStore, resourceError } from "../mail/mail-store";
 import type { Area } from "../workspace/workspace-store";
@@ -56,7 +56,7 @@ export class PersonStore {
       this.contact()?.name ??
       person?.name ??
       person?.address ??
-      (this.contact() ? UNNAMED_CONTACT : "")
+      (this.contact() ? texts.common.unnamed : "")
     );
   });
   /** Alle bekannten Adressen, die Hauptadresse zuerst. */

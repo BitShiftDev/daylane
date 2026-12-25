@@ -16,12 +16,12 @@ import dayGridPlugin from "@fullcalendar/angular/daygrid";
 import interactionPlugin from "@fullcalendar/angular/interaction";
 import classicTheme from "@fullcalendar/angular/themes/classic";
 import timeGridPlugin from "@fullcalendar/angular/timegrid";
-import deLocale from "fullcalendar/locales/de";
 
 import { focusLost, rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
-import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { clockOptions } from "../../texts/format";
+import { calendarLocale, texts } from "../../texts/texts";
 import { OwnAccount } from "../account/own-account";
 import { syncOnOpen } from "../account/sync-on-open";
 import { AreaNotices } from "../areas/area-notices";
@@ -34,30 +34,12 @@ import { PaneStore } from "../classic/pane-store";
 import { UndoToast } from "../lane/undo-toast";
 import { SettingsStore } from "../settings/settings-store";
 import { timeZoneLabel } from "./calendar-format";
+import { calendarHints, viewButtons } from "./calendar-hints";
 import { CalendarList } from "./calendar-list";
 import { CalendarPanel } from "./calendar-panel";
 import { CalendarStore, CalendarView } from "./calendar-store";
 import { nextFullHour } from "./event-form-model";
 import { MiniMonth } from "./mini-month";
-
-function hint(label: string, id: ShortcutId) {
-  return { title: withShortcut(label, id), keys: ariaShortcuts(id) };
-}
-
-/** Knöpfe zum Umschalten der Ansicht. */
-const VIEW_BUTTONS: { view: CalendarView; label: string; hint: ReturnType<typeof hint> }[] = [
-  { view: "timeGridDay", label: "Tag", hint: hint("Tagesansicht", "calendarDay") },
-  { view: "timeGridWeek", label: "Woche", hint: hint("Wochenansicht", "calendarWeek") },
-  { view: "dayGridMonth", label: "Monat", hint: hint("Monatsansicht", "calendarMonth") },
-];
-
-const HINTS = {
-  new: hint("Neuer Termin", "calendarNew"),
-  sync: hint("Abgleichen", "calendarSync"),
-  today: hint("Heute", "calendarToday"),
-  previous: hint("Zurück", "calendarPrevious"),
-  next: hint("Weiter", "calendarNext"),
-};
 
 /**
  * Kalenderansicht: Seitenleiste mit Mini-Monat und Kalenderliste, Tag-,
@@ -88,8 +70,10 @@ export class CalendarShell implements OnInit {
   protected readonly panes = inject(PaneStore);
   protected readonly desk = inject(EventDesk);
 
-  protected readonly viewButtons = VIEW_BUTTONS;
-  protected readonly hints = HINTS;
+  protected readonly t = texts.calendar;
+  protected readonly common = texts.common;
+  protected readonly viewButtons = viewButtons();
+  protected readonly hints = calendarHints();
   protected readonly timeZone = timeZoneLabel();
   protected readonly today = new Date();
 
@@ -109,7 +93,7 @@ export class CalendarShell implements OnInit {
   /** Einstellungen für FullCalendar; die Termine kommen getrennt über `[events]`. */
   protected readonly options: CalendarOptions = {
     plugins: [classicTheme, dayGridPlugin, timeGridPlugin, interactionPlugin],
-    locale: deLocale,
+    locale: calendarLocale(),
     timeZone: "local",
     initialView: this.store.view(),
     // Aus einer Erinnerung geöffnet: gleich beim Tag des Termins beginnen.
@@ -132,11 +116,14 @@ export class CalendarShell implements OnInit {
     eventTitleClass: "dl-event-title",
     columnEventInnerClass: (info) => (info.isShort ? "dl-event-short" : "dl-event-tall"),
     snapDuration: "00:15:00",
-    eventTimeFormat: { hour: "2-digit", minute: "2-digit" },
-    slotHeaderFormat: { hour: "2-digit", minute: "2-digit" },
+    eventTimeFormat: clockOptions(),
+    slotHeaderFormat: clockOptions(),
+    allDayText: texts.calendar.allDay,
     views: {
       timeGridDay: { titleFormat: { weekday: "long", day: "numeric", month: "long", year: "numeric" } },
       timeGridWeek: { titleFormat: { day: "numeric", month: "long", year: "numeric" } },
+      // `9:15a` statt `9:15AM`, damit in schmalen Tagen Platz für den Titel bleibt.
+      dayGridMonth: { eventTimeFormat: { ...clockOptions(), meridiem: "narrow" } },
     },
     selectable: true,
     selectMirror: true,

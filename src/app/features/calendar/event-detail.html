@@ -3,15 +3,15 @@
     <p class="status" [class]="'status ' + status.tone">{{ status.text }}</p>
   }
   <button type="button" class="quiet close" (click)="closed.emit()">
-    <dl-icon name="close" [size]="18" label="Details schließen" />
+    <dl-icon name="close" [size]="18" [label]="common.closeDetails" />
   </button>
 </header>
 
-<h2 [class.cancelled]="event().isCancelled">{{ event().subject || "(Ohne Titel)" }}</h2>
+<h2 [class.cancelled]="event().isCancelled">{{ event().subject || common.untitled }}</h2>
 
 <dl class="facts">
   <div>
-    <dt><dl-icon name="clock" [size]="16" label="Zeit" /></dt>
+    <dt><dl-icon name="clock" [size]="16" [label]="t.time" /></dt>
     <dd>
       <span>{{ when().date }}</span>
       <span class="muted">{{ when().time }}</span>
@@ -19,19 +19,19 @@
   </div>
   @if (event().location) {
     <div>
-      <dt><dl-icon name="location" [size]="16" label="Ort" /></dt>
+      <dt><dl-icon name="location" [size]="16" [label]="t.location" /></dt>
       <dd>{{ event().location }}</dd>
     </div>
   }
   @if (event().isRecurring) {
     <div>
-      <dt><dl-icon name="repeat" [size]="16" label="Serie" /></dt>
-      <dd>Teil einer Serie</dd>
+      <dt><dl-icon name="repeat" [size]="16" [label]="t.series" /></dt>
+      <dd>{{ t.partOfSeries }}</dd>
     </div>
   }
   @if (calendar(); as calendar) {
     <div>
-      <dt><span class="dot" [style.background]="color()" aria-hidden="true"></span><span class="visually-hidden">Kalender</span></dt>
+      <dt><span class="dot" [style.background]="color()" aria-hidden="true"></span><span class="visually-hidden">{{ t.calendar }}</span></dt>
       <dd>
         <span>{{ calendar.name }}</span>
         @if (account(); as account) {
@@ -42,24 +42,24 @@
   }
   @if (event().isPrivate) {
     <div>
-      <dt><dl-icon name="lock" [size]="16" label="Privat" /></dt>
-      <dd>Privat</dd>
+      <dt><dl-icon name="lock" [size]="16" [label]="t.private" /></dt>
+      <dd>{{ t.private }}</dd>
     </div>
   }
   @if (reminder(); as reminder) {
     <div>
-      <dt><dl-icon name="flag" [size]="16" label="Erinnerung" /></dt>
-      <dd>Erinnerung {{ reminder }}</dd>
+      <dt><dl-icon name="flag" [size]="16" [label]="t.reminder" /></dt>
+      <dd>{{ t.reminderAt(reminder) }}</dd>
     </div>
   }
 </dl>
 
 @if (event().isPending) {
-  <p class="muted saving" role="status">Wird mit Microsoft abgeglichen …</p>
+  <p class="muted saving" role="status">{{ common.syncingChange }}</p>
 }
 
 @if (canRespond()) {
-  <div class="respond" role="group" aria-label="Auf die Einladung antworten">
+  <div class="respond" role="group" [attr.aria-label]="t.respond">
     @for (r of responses; track r.response) {
       <button
         type="button"
@@ -68,28 +68,28 @@
         (click)="beginRespond(r.response)"
       >
         <dl-icon [name]="r.icon" [size]="16" />
-        {{ r.label }}
+        {{ t[r.label] }}
       </button>
     }
   </div>
   @if (pendingResponse(); as r) {
-    <form class="step" (submit)="sendRespond($event)" aria-label="Antwort" dlStep>
+    <form class="step" (submit)="sendRespond($event)" [attr.aria-label]="t.response" dlStep>
       @if (event().isRecurring) {
         <fieldset>
-          <legend class="visually-hidden">Gilt für</legend>
-          <label><input type="radio" name="respond-scope" [checked]="respondScope() === 'occurrence'" (change)="respondScope.set('occurrence')" /> Nur dieser Termin</label>
-          <label><input type="radio" name="respond-scope" [checked]="respondScope() === 'series'" (change)="respondScope.set('series')" /> Ganze Serie</label>
+          <legend class="visually-hidden">{{ t.appliesTo }}</legend>
+          <label><input type="radio" name="respond-scope" [checked]="respondScope() === 'occurrence'" (change)="respondScope.set('occurrence')" /> {{ scope.occurrence }}</label>
+          <label><input type="radio" name="respond-scope" [checked]="respondScope() === 'series'" (change)="respondScope.set('series')" /> {{ scope.series }}</label>
         </fieldset>
       }
-      <label for="respond-comment" class="muted">Kommentar (optional)</label>
+      <label for="respond-comment" class="muted">{{ t.comment }}</label>
       <textarea id="respond-comment" rows="2" [value]="comment()" (input)="commentInput($event)"></textarea>
       <label>
         <input type="checkbox" [checked]="sendResponse()" (change)="sendResponse.set(!sendResponse())" />
-        Antwort an {{ organizerName() }} senden
+        {{ t.sendResponse(organizerName()) }}
       </label>
       <div class="buttons">
-        <button type="submit" class="primary">{{ r.label }}</button>
-        <button type="button" class="quiet" (click)="cancel()">Abbrechen</button>
+        <button type="submit" class="primary">{{ t[r.label] }}</button>
+        <button type="button" class="quiet" (click)="cancel()">{{ common.cancel }}</button>
       </div>
     </form>
   }
@@ -99,39 +99,39 @@
   <div class="actions">
     <button type="button" (click)="beginEdit()">
       <dl-icon name="draft" [size]="16" />
-      Bearbeiten
+      {{ common.edit }}
     </button>
     <button type="button" (click)="beginDelete()">
       <dl-icon name="trash" [size]="16" />
-      Löschen
+      {{ common.delete }}
     </button>
   </div>
   @if (step()?.kind === "edit") {
-    <div class="step" role="group" aria-label="Was bearbeiten?" dlStep>
-      <p>Diesen Termin oder die ganze Serie bearbeiten?</p>
+    <div class="step" role="group" [attr.aria-label]="t.editWhat" dlStep>
+      <p>{{ t.editQuestion }}</p>
       <div class="buttons">
-        <button type="button" (click)="chooseEdit('occurrence')">Nur diesen Termin</button>
-        <button type="button" (click)="chooseEdit('series')">Ganze Serie</button>
-        <button type="button" class="quiet" (click)="cancel()">Abbrechen</button>
+        <button type="button" (click)="chooseEdit('occurrence')">{{ scope.occurrenceOnly }}</button>
+        <button type="button" (click)="chooseEdit('series')">{{ scope.series }}</button>
+        <button type="button" class="quiet" (click)="cancel()">{{ common.cancel }}</button>
       </div>
     </div>
   }
   @if (step()?.kind === "delete") {
-    <div class="step" role="group" aria-label="Löschen bestätigen" dlStep>
+    <div class="step" role="group" [attr.aria-label]="common.confirmDelete" dlStep>
       <p>
-        {{ event().isRecurring ? "Diesen Termin oder die ganze Serie löschen?" : "Diesen Termin löschen?" }}
+        {{ event().isRecurring ? t.deleteSeriesQuestion : t.deleteQuestion }}
         @if (deleteNote(); as note) {
           {{ note }}
         }
       </p>
       <div class="buttons">
         @if (event().isRecurring) {
-          <button type="button" (click)="confirmDelete('occurrence')">Nur diesen Termin</button>
-          <button type="button" (click)="confirmDelete('series')">Ganze Serie</button>
+          <button type="button" (click)="confirmDelete('occurrence')">{{ scope.occurrenceOnly }}</button>
+          <button type="button" (click)="confirmDelete('series')">{{ scope.series }}</button>
         } @else {
-          <button type="button" class="danger" (click)="confirmDelete('occurrence')">Löschen</button>
+          <button type="button" class="danger" (click)="confirmDelete('occurrence')">{{ common.delete }}</button>
         }
-        <button type="button" class="quiet" (click)="cancel()">Abbrechen</button>
+        <button type="button" class="quiet" (click)="cancel()">{{ common.cancel }}</button>
       </div>
     </div>
   }
@@ -144,23 +144,23 @@
 @if (detail()?.joinUrl; as joinUrl) {
   <button type="button" class="primary join" (click)="linkOpened.emit(joinUrl)">
     <dl-icon name="video" [size]="18" />
-    Besprechung beitreten
+    {{ t.join }}
   </button>
 }
 
 @if (event().isOnlineMeeting && event().isPending && detail() && !detail()?.joinUrl) {
-  <p class="muted saving">Der Link zum Beitreten kommt gleich von Microsoft.</p>
+  <p class="muted saving">{{ t.joinLinkComing }}</p>
 }
 
 @if (detailError(); as error) {
   <p class="notice error" role="alert">
-    {{ error.kind === "notFound" ? "Diesen Termin gibt es nicht mehr." : describeError(error) }}
+    {{ error.kind === "notFound" ? t.gone : describeError(error) }}
   </p>
 }
 
 @if (people().length > 0) {
   <section aria-labelledby="people-title">
-    <h3 id="people-title">Teilnehmende ({{ people().length }})</h3>
+    <h3 id="people-title">{{ t.people(people().length) }}</h3>
     <ul class="people">
       @for (person of people(); track $index) {
         <li>
@@ -174,14 +174,14 @@
 }
 
 @if (rooms(); as rooms) {
-  <p class="muted rooms">Räume: {{ rooms }}</p>
+  <p class="muted rooms">{{ t.rooms(rooms) }}</p>
 }
 
 @if (detail()?.body; as body) {
-  <section class="body" aria-label="Beschreibung">
+  <section class="body" [attr.aria-label]="t.description">
     <app-mail-body
       [body]="body"
-      blockedNotice="Externe Bilder wurden blockiert."
+      [blockedNotice]="t.imagesBlocked"
       (linkOpened)="linkOpened.emit($event)"
     />
   </section>

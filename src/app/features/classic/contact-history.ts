@@ -32,7 +32,7 @@ export const HISTORY_STEP = 5;
       <p class="none" role="alert">{{ describeError(error) }}</p>
     } @else if (sections(); as s) {
       <section aria-labelledby="history-events">
-        <h3 id="history-events">Nächste Termine</h3>
+        <h3 id="history-events">{{ t.events }}</h3>
         <ul>
           @for (row of s.events; track row.key) {
             <li>
@@ -44,17 +44,17 @@ export const HISTORY_STEP = 5;
               </button>
             </li>
           } @empty {
-            <li class="none">Kein gemeinsamer Termin in Sicht.</li>
+            <li class="none">{{ t.noEvents }}</li>
           }
         </ul>
         @if (s.moreEvents) {
           <button type="button" class="quiet more" (click)="more('events')">
-            Weitere Termine anzeigen
+            {{ t.moreEvents }}
           </button>
         }
       </section>
       <section aria-labelledby="history-mails">
-        <h3 id="history-mails">Letzte Mails</h3>
+        <h3 id="history-mails">{{ t.mails }}</h3>
         <ul>
           @for (row of s.mails; track row.key) {
             <li>
@@ -63,7 +63,7 @@ export const HISTORY_STEP = 5;
                 <b [class.unread]="!row.message.isRead">
                   {{ row.title }}
                   @if (row.count > 1) {
-                    <span class="count" [title]="row.count + ' Mails'">{{ row.count }}</span>
+                    <span class="count" [title]="t.mailCount(row.count)">{{ row.count }}</span>
                   }
                   <app-account-tag [accountId]="row.message.accountId" />
                 </b>
@@ -72,19 +72,17 @@ export const HISTORY_STEP = 5;
               </button>
             </li>
           } @empty {
-            <li class="none">Noch keine Mails.</li>
+            <li class="none">{{ t.noMails }}</li>
           }
         </ul>
         @if (s.moreMails) {
           <button type="button" class="quiet more" (click)="more('mails')">
-            Weitere Mails anzeigen
+            {{ t.moreMails }}
           </button>
         }
       </section>
     } @else if (addresses().length === 0) {
-      <p class="none">
-        Ohne Mailadresse lassen sich Mails und Termine nicht zuordnen. Ergänze sie unter „Bearbeiten“.
-      </p>
+      <p class="none">{{ t.noAddress }}</p>
     }
   `,
   styles: `
@@ -171,6 +169,8 @@ export const HISTORY_STEP = 5;
   `,
 })
 export class ContactHistory {
+  protected readonly t = texts.contacts.history;
+
   readonly contact = input.required<ContactDetail>();
 
   private readonly histories = inject(PersonHistories);
@@ -257,7 +257,9 @@ export class ContactHistory {
         message,
         count,
         title: conversationSubject(message.subject) || texts.common.noSubject,
-        detail: (this.session.isOwn(message) ? "Du: " : "") + (message.preview ?? ""),
+        detail: this.session.isOwn(message)
+          ? this.t.own(message.preview ?? "")
+          : (message.preview ?? ""),
         when: receivedLabel(at, now),
         whenFull: receivedFull(at),
       })),

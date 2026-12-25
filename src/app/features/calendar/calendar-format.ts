@@ -1,3 +1,4 @@
+import { clockOptions, dateFormat, formatTime } from "../../texts/format";
 import { texts } from "../../texts/texts";
 import type { CalendarSummary, EventSummary, ResponseStatus } from "./calendar-api";
 
@@ -97,8 +98,8 @@ export function toCalendarEntry(event: EventSummary, color: string): CalendarEnt
 
 /** Titel, wie er im Kalender steht. */
 export function eventTitle(event: Pick<EventSummary, "subject" | "isCancelled">): string {
-  const title = event.subject?.trim() || "(Ohne Titel)";
-  return event.isCancelled ? `Abgesagt: ${title}` : title;
+  const title = event.subject?.trim() || texts.common.untitled;
+  return event.isCancelled ? texts.calendar.cancelledTitle(title) : title;
 }
 
 /** Klassen für den Zustand eines Termins; ihr Aussehen steht in `calendar-theme.css`. */
@@ -130,21 +131,20 @@ export function isPendingInvitation(event: Pick<EventSummary, "isOrganizer" | "r
 
 /** Beschriftung einer Antwort auf eine Einladung. */
 export function responseLabel(status: ResponseStatus | null): string {
+  const t = texts.calendar.responses;
   switch (status) {
     case "accepted":
-      return "Zugesagt";
+      return t.accepted;
     case "tentativelyAccepted":
-      return "Mit Vorbehalt";
+      return t.tentative;
     case "declined":
-      return "Abgesagt";
+      return t.declined;
     case "organizer":
-      return "Organisiert";
+      return t.organizer;
     default:
-      return "Ausstehend";
+      return t.none;
   }
 }
-
-const LOCALE = "de-DE";
 
 /** Ortsdatum aus `YYYY-MM-DD`, ohne Umweg über UTC. */
 function localDate(day: string): Date {
@@ -160,6 +160,7 @@ export function describeWhen(
   event: Pick<EventSummary, "start" | "end" | "isAllDay">,
   timeZone?: string,
 ): { date: string; time: string } {
+  const t = texts.calendar;
   const long: Intl.DateTimeFormatOptions = {
     weekday: "long",
     day: "numeric",
@@ -170,42 +171,40 @@ export function describeWhen(
     const first = localDate(datePart(event.start));
     const last = localDate(datePart(event.end));
     last.setDate(last.getDate() - 1);
-    const format = new Intl.DateTimeFormat(LOCALE, long);
+    const format = dateFormat(long);
     if (last <= first) {
-      return { date: format.format(first), time: "Ganztägig" };
+      return { date: format.format(first), time: t.allDay };
     }
-    return { date: format.formatRange(first, last), time: "Ganztägig" };
+    return { date: format.formatRange(first, last), time: t.allDay };
   }
   const start = new Date(event.start);
   const end = new Date(event.end);
-  const time = new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit", timeZone });
   const day = new Intl.DateTimeFormat("en-CA", { dateStyle: "short", timeZone });
   // Endet ein Termin um Mitternacht, gehört er noch zum Vortag.
   const lastMoment = new Date(Math.max(start.getTime(), end.getTime() - 1));
   if (day.format(start) === day.format(lastMoment)) {
     return {
-      date: new Intl.DateTimeFormat(LOCALE, { ...long, timeZone }).format(start),
-      time: `${time.format(start)}–${time.format(end)} Uhr`,
+      date: dateFormat({ ...long, timeZone }).format(start),
+      time: t.timeRange(formatTime(start, timeZone), formatTime(end, timeZone)),
     };
   }
-  const withDay = new Intl.DateTimeFormat(LOCALE, {
+  const withDay = dateFormat({
     weekday: "short",
     day: "numeric",
     month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
+    ...clockOptions(),
     timeZone,
   });
   return {
     date: `${withDay.format(start)} – ${withDay.format(end)}`,
-    time: "Mehrtägig",
+    time: t.severalDays,
   };
 }
 
 /** Zeitzone des Systems mit Kurzname, etwa „Europe/Berlin (MEZ)“. */
 export function timeZoneLabel(at: Date = new Date()): string {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const short = new Intl.DateTimeFormat(LOCALE, { timeZoneName: "short" })
+  const short = dateFormat({ timeZoneName: "short" })
     .formatToParts(at)
     .find((p) => p.type === "timeZoneName")?.value;
   return short ? `${zone} (${short})` : zone;

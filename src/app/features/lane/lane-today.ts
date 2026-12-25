@@ -11,6 +11,7 @@ import {
 } from "@angular/core";
 
 import { Clock } from "../../shared/clock";
+import { texts } from "../../texts/texts";
 import { OwnAccount } from "../account/own-account";
 import { syncOnOpen } from "../account/sync-on-open";
 import { CalendarStore } from "../calendar/calendar-store";
@@ -30,7 +31,7 @@ import { PlanStore } from "./plan-store";
   selector: "app-lane-today",
   imports: [LaneTrack],
   template: `
-    <section #lane aria-label="Heute">
+    <section #lane [attr.aria-label]="title">
       <app-lane-track
         [style.--hours]="window().to - window().from"
         [day]="day()"
@@ -60,6 +61,8 @@ import { PlanStore } from "./plan-store";
   `,
 })
 export class LaneToday {
+  protected readonly title = texts.common.today;
+
   private readonly store = inject(CalendarStore);
   private readonly workspace = inject(WorkspaceStore);
   private readonly settings = inject(SettingsStore).settings;
@@ -90,7 +93,7 @@ export class LaneToday {
     effect(() => {
       const start = this.today();
       untracked(() =>
-        this.store.setRange({ start, end: shiftDays(start, SLOT_DAYS), title: "Heute", anchor: start }),
+        this.store.setRange({ start, end: shiftDays(start, SLOT_DAYS), title: this.title, anchor: start }),
       );
     });
     // Ist die Spur breiter als das Fenster, beginnt der Blick kurz vor jetzt.

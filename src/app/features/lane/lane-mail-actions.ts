@@ -23,22 +23,22 @@ import { RuleStarter } from "../rules/rule-starter";
       <button
         type="button"
         class="primary"
-        [title]="title(fileLabel() ?? 'Erledigt: ins Archiv', 'mailArchive')"
+        [title]="title(fileLabel() ?? own.doneHint, 'mailArchive')"
         [attr.aria-keyshortcuts]="keys('mailArchive')"
         (click)="done.emit()"
       >
         <dl-icon [name]="fileLabel() ? 'archive' : 'check'" [size]="18" />
-        {{ fileLabel() ?? "Erledigt" }}
+        {{ fileLabel() ?? own.done }}
       </button>
     }
     <button
       type="button"
-      [title]="title('Löschen', 'mailDelete')"
+      [title]="title(t.delete, 'mailDelete')"
       [attr.aria-keyshortcuts]="keys('mailDelete')"
       (click)="acted.emit({ action: 'delete' })"
     >
       <dl-icon name="trash" [size]="18" />
-      {{ forever() ? "Endgültig löschen" : "Löschen" }}
+      {{ forever() ? t.deleteForever : t.delete }}
     </button>
     <button
       type="button"
@@ -51,26 +51,26 @@ import { RuleStarter } from "../rules/rule-starter";
     </button>
     <button
       type="button"
-      [title]="title('Kennzeichnen', 'mailFlag')"
+      [title]="title(t.flag, 'mailFlag')"
       [attr.aria-keyshortcuts]="keys('mailFlag')"
       [attr.aria-pressed]="flagged()"
       (click)="acted.emit({ action: flagged() ? 'unflag' : 'flag' })"
     >
       <dl-icon name="flag" [size]="18" />
-      Kennzeichnen
+      {{ t.flag }}
     </button>
     @if (targets(); as targets) {
-    <label [title]="title('Verschieben', 'mailMove')">
+    <label [title]="title(own.moveHint, 'mailMove')">
       <dl-icon name="folder-move" [size]="18" />
       <select
         #target
-        aria-label="Verschieben nach"
+        [attr.aria-label]="t.moveTo"
         [attr.aria-keyshortcuts]="keys('mailMove')"
         (change)="move(target)"
       >
-        <option value="" selected>Verschieben …</option>
-        @for (t of targets; track t.id) {
-          <option [value]="t.id">{{ t.label }}</option>
+        <option value="" selected>{{ t.move }}</option>
+        @for (folder of targets; track folder.id) {
+          <option [value]="folder.id">{{ folder.label }}</option>
         }
       </select>
     </label>
@@ -78,12 +78,12 @@ import { RuleStarter } from "../rules/rule-starter";
     @if (ruleSource(); as message) {
       <button type="button" class="rule" (click)="rules.fromMail(message)">
         <dl-icon name="settings" [size]="18" />
-        Regel daraus machen …
+        {{ own.makeRule }}
       </button>
     }
     @if (sortable()) {
       <button type="button" class="group" (click)="regrouped.emit(!person())">
-        Absender zu {{ person() ? "„Automatisch“" : "„Von Menschen“" }}
+        {{ person() ? arrived.senderToAutomatic : arrived.senderToPeople }}
       </button>
     }
   `,
@@ -112,6 +112,8 @@ export class LaneMailActions {
   private readonly selectMenus = inject(SelectMenus);
 
   protected readonly t = texts.mail.actions;
+  protected readonly own = texts.lane.actions;
+  protected readonly arrived = texts.lane.arrived;
   protected readonly title = withShortcut;
   protected readonly keys = ariaShortcuts;
 

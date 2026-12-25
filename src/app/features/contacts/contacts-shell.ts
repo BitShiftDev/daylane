@@ -14,6 +14,7 @@ import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { texts } from "../../texts/texts";
 import { AccountTag } from "../account/account-tag";
 import { OwnAccount } from "../account/own-account";
 import { SessionStore } from "../account/session-store";
@@ -25,24 +26,20 @@ import { PaneDivider } from "../classic/pane-divider";
 import { PaneFrame, paneSwitch } from "../classic/pane-frame";
 import { PaneStore } from "../classic/pane-store";
 import { ComposeStore } from "../mail/compose-store";
+import { trashName } from "../mail/folder-names";
 import { MailApi, Recipient } from "../mail/mail-api";
+import { MailStore } from "../mail/mail-store";
 import { WorkspaceStore } from "../workspace/workspace-store";
 import { ContactDetailPanel } from "./contact-detail";
 import { ContactForm } from "./contact-form";
-import { folderName } from "./contact-format";
+import { folderName, ownedFolderName } from "./contact-format";
 import { ContactList } from "./contact-list";
-import { NO_CONTACT_SELECTED, emptyContactsView } from "./contacts-empty";
+import { emptyContactsView, noContactSelected } from "./contacts-empty";
 import { ContactsStore } from "./contacts-store";
 
 function hint(label: string, id: ShortcutId) {
   return { title: withShortcut(label, id), keys: ariaShortcuts(id) };
 }
-
-const HINTS = {
-  new: hint("Neuer Kontakt", "contactsNew"),
-  sync: hint("Abgleichen", "contactsSync"),
-  search: hint("Kontakte durchsuchen", "contactsSearch"),
-};
 
 /**
  * Kontaktbereich: Seitenleiste mit den Kontaktordnern, daneben die Liste mit
@@ -70,9 +67,16 @@ const HINTS = {
   styleUrls: ["../classic/panes.css", "./contacts-shell.css"],
 })
 export class ContactsShell {
+  protected readonly t = texts.contacts;
+  protected readonly list = texts.mail.list;
+  protected readonly results = texts.mail.results.title;
+  protected readonly folderWidth = texts.mail.folders.width;
+  protected readonly common = texts.common;
+
   protected readonly store = inject(ContactsStore);
   private readonly compose = inject(ComposeStore);
   private readonly workspace = inject(WorkspaceStore);
+  private readonly mail = inject(MailStore);
   private readonly mailApi = inject(MailApi);
 
   protected readonly panes = inject(PaneStore);
@@ -81,7 +85,7 @@ export class ContactsShell {
 
   private readonly searchField = viewChild.required<ElementRef<HTMLInputElement>>("searchField");
   private readonly heading = viewChild<ElementRef<HTMLElement>>("heading");
-  private readonly list = viewChild(ContactList);
+  private readonly contactList = viewChild(ContactList);
   private readonly back = viewChild<ElementRef<HTMLElement>>("back");
 
   /** Was im engen Fenster zu sehen ist: Liste oder Kontakt. */
@@ -96,12 +100,16 @@ export class ContactsShell {
 
   protected readonly describeError = describeError;
   private readonly session = inject(SessionStore);
-  protected readonly hints = HINTS;
+  protected readonly hints = {
+    new: hint(this.t.newContact, "contactsNew"),
+    sync: hint(this.common.sync, "contactsSync"),
+    search: hint(this.t.search, "contactsSearch"),
+  };
   protected readonly folderName = folderName;
 
   protected readonly title = computed(() => {
     const folder = this.store.selectedFolder();
-    return folder ? folderName(folder) : "Alle Kontakte";
+    return folder ? folderName(folder) : this.t.all;
   });
 
   /** Zeile unter der Überschrift: Zahl der Kontakte bzw. Treffer. */
@@ -110,13 +118,10 @@ export class ContactsShell {
     if (!list) {
       return null;
     }
-    if (this.store.searching()) {
-      return list.length === 1 ? "1 Treffer" : `${list.length} Treffer`;
-    }
-    return list.length === 1 ? "1 Kontakt" : `${list.length} Kontakte`;
+    return this.store.searching() ? this.t.found(list.length) : this.t.count(list.length);
   });
 
-  protected readonly noSelection = NO_CONTACT_SELECTED;
+  protected readonly noSelection = noContactSelected();
 
   protected readonly emptyList = computed(() =>
     emptyContactsView({
@@ -134,8 +139,13 @@ export class ContactsShell {
     if (!folder || folders.length < 2) {
       return null;
     }
-    const account = this.session.shownName(folder.accountId);
-    return account ? `${folderName(folder)} in ${account}` : folderName(folder);
+    return ownedFolderName(folder, this.session.shownName(folder.accountId));
+  });
+
+  /** Wohin ein gelöschter Kontakt kommt, für die Rückfrage. */
+  protected readonly trash = computed(() => {
+    const id = this.store.selectedId();
+    return trashName(id ? this.mail.foldersOf(this.session.resolve(id).accountId) : []);
   });
 
   constructor() {
@@ -203,7 +213,7 @@ export class ContactsShell {
   /** Fokus auf den gewählten Kontakt, ohne ihn auf die Überschrift der Liste. */
   private focusList(): void {
     const id = this.store.selectedId();
-    const list = this.list();
+    const list = this.contactList();
     if (id && list) {
       list.focusEntry(id);
     } else {

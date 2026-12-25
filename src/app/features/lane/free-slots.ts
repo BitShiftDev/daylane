@@ -1,6 +1,8 @@
 import { Service, computed, inject } from "@angular/core";
 
 import { Clock } from "../../shared/clock";
+import { dateFormat } from "../../texts/format";
+import { texts } from "../../texts/texts";
 import { eventTitle } from "../calendar/calendar-format";
 import { CalendarStore, VisibleEvent } from "../calendar/calendar-store";
 import { takesTime } from "../calendar/own-busy";
@@ -22,8 +24,10 @@ import { PlanStore } from "./plan-store";
 export const SLOT_DAYS = 8;
 
 /** Vorgeschlagen wird zwischen 8 und 18 Uhr; beginnt der Tag laut Einstellung später, erst dann. */
-const FIRST_MINUTE = 8 * 60;
-const LAST_MINUTE = 18 * 60;
+export const FIRST_HOUR = 8;
+export const LAST_HOUR = 18;
+const FIRST_MINUTE = FIRST_HOUR * 60;
+const LAST_MINUTE = LAST_HOUR * 60;
 const SUGGESTIONS = 4;
 /** Ein Vorschlag bleibt für einen anderen Tag, damit man auch „nicht heute“ sagen kann. */
 const SUGGESTIONS_TODAY = 3;
@@ -97,7 +101,8 @@ function freeOn(day: SlotDay, from: number, isToday: boolean, minMinutes: number
   }
   const slots: FreeSlot[] = [];
   let cursor = from;
-  let context = isToday ? "gleich jetzt" : busy.length > 0 ? "vor dem ersten Termin" : "der Tag ist noch frei";
+  const t = texts.lane.slots;
+  let context = isToday ? t.now : busy.length > 0 ? t.beforeFirst : t.wholeDay;
   for (const b of [...busy, { start: LAST_MINUTE, end: LAST_MINUTE, after: "" }]) {
     const end = Math.min(b.start, LAST_MINUTE);
     if (end - cursor >= minMinutes) {
@@ -118,19 +123,18 @@ function busyOn({ date, events, slips }: SlotDay): Busy[] | null {
   if (day.allDay.length > 0) {
     return null;
   }
+  const t = texts.lane.slots;
   return [
     ...day.timed.map((e) => ({
       start: e.start,
       end: e.end,
       // Was gerade nicht zu sehen ist, steht auch hier nicht mit seinem Titel.
-      after: e.elsewhere
-        ? `nach einem Termin in ${e.elsewhere}`
-        : `nach „${eventTitle(e.event)}“`,
+      after: e.elsewhere ? t.afterElsewhere(e.elsewhere) : t.after(eventTitle(e.event)),
     })),
     ...slips.map((s) => ({
       start: s.minute,
       end: s.minute + STEP_MINUTES,
-      after: `nach der Mail von ${s.from}`,
+      after: t.afterMail(s.from),
     })),
   ].sort((a, b) => a.start - b.start);
 }
@@ -139,19 +143,15 @@ function roundUp(minute: number): number {
   return Math.ceil(minute / STEP_MINUTES) * STEP_MINUTES;
 }
 
-const OFFER_DAY = new Intl.DateTimeFormat("de-DE", {
-  weekday: "long",
-  day: "numeric",
-  month: "long",
-});
-
 /** Satz für die Antwort; nennt das Datum, weil „morgen“ beim Lesen nicht mehr stimmen muss. */
 export function offerText(slots: readonly FreeSlot[]): string | null {
   if (slots.length === 0) {
     return null;
   }
-  const times = slots.map((s) => `am ${OFFER_DAY.format(s.day)}, um ${clockLabel(s.start)} Uhr`);
-  return `Mir passt es ${times.join(" oder ")}.`;
+  const day = dateFormat({ weekday: "long", day: "numeric", month: "long" });
+  return texts.lane.freeTimes(
+    slots.map((s) => ({ day: day.format(s.day), time: clockLabel(s.start) })),
+  );
 }
 
 /**

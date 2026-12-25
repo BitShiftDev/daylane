@@ -9,7 +9,7 @@
       (click)="newEvent()"
     >
       <dl-icon name="plus" [size]="18" />
-      Neuer Termin
+      {{ t.newEvent }}
     </button>
   }
 
@@ -25,7 +25,7 @@
   <app-calendar-list />
 </aside>
 
-<app-pane-divider pane="side" label="Breite der Kalenderspalte" />
+<app-pane-divider pane="side" [label]="t.sideWidth" />
 
 <section class="main sheet" aria-labelledby="range-title">
   <header class="toolbar">
@@ -35,7 +35,7 @@
       [attr.aria-keyshortcuts]="hints.today.keys"
       (click)="goToday()"
     >
-      Heute
+      {{ t.today }}
     </button>
     <button
       type="button"
@@ -44,7 +44,7 @@
       [attr.aria-keyshortcuts]="hints.previous.keys"
       (click)="prev()"
     >
-      <dl-icon name="chevron-left" [size]="18" label="Zurück" />
+      <dl-icon name="chevron-left" [size]="18" [label]="t.previous" />
     </button>
     <button
       type="button"
@@ -53,7 +53,7 @@
       [attr.aria-keyshortcuts]="hints.next.keys"
       (click)="next()"
     >
-      <dl-icon name="chevron-right" [size]="18" label="Weiter" />
+      <dl-icon name="chevron-right" [size]="18" [label]="t.next" />
     </button>
     <h2 id="range-title" #rangeTitle tabindex="-1">{{ store.range()?.title }}</h2>
     <button
@@ -67,7 +67,7 @@
       <dl-icon
         name="refresh"
         [size]="18"
-        [label]="store.sync.syncing() ? 'Wird abgeglichen …' : 'Abgleichen'"
+        [label]="store.sync.syncing() ? common.syncing : common.sync"
       />
     </button>
     @if (panes.sideHidden() && store.editableCalendars().length > 0) {
@@ -78,11 +78,11 @@
         [attr.aria-keyshortcuts]="hints.new.keys"
         (click)="newEvent()"
       >
-        <dl-icon name="plus" [size]="18" label="Neuer Termin" />
+        <dl-icon name="plus" [size]="18" [label]="t.newEvent" />
       </button>
     }
     <span class="muted zone">{{ timeZone }}</span>
-    <div class="views" role="group" aria-label="Ansicht">
+    <div class="views" role="group" [attr.aria-label]="t.viewSwitch">
       @for (button of viewButtons; track button.view) {
         <button
           type="button"

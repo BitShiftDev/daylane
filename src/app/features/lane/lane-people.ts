@@ -6,13 +6,13 @@ import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { texts } from "../../texts/texts";
 import { AccountTag } from "../account/account-tag";
 import { OwnAccount } from "../account/own-account";
 import { SessionStore } from "../account/session-store";
 import { syncOnOpen } from "../account/sync-on-open";
 import { AreaNotices } from "../areas/area-notices";
 import {
-  UNNAMED_CONTACT,
   avatarHue,
   folderName,
   initials,
@@ -20,7 +20,7 @@ import {
 } from "../contacts/contact-format";
 import { ContactForm } from "../contacts/contact-form";
 import { emptyContactsView } from "../contacts/contacts-empty";
-import { ContactsStore } from "../contacts/contacts-store";
+import { ContactsStore, OwnedContactFolder } from "../contacts/contacts-store";
 import { PersonPage } from "./person-page";
 import { PersonStore } from "./person-store";
 
@@ -30,12 +30,6 @@ export const PEOPLE_STEP = 120;
 function hint(label: string, id: ShortcutId) {
   return { title: withShortcut(label, id), keys: ariaShortcuts(id) };
 }
-
-const HINTS = {
-  new: hint("Neuer Kontakt", "contactsNew"),
-  sync: hint("Abgleichen", "contactsSync"),
-  search: hint("Personen filtern", "contactsSearch"),
-};
 
 /**
  * Personen: alle Kontakte als Verzeichnis, nach Ordner und Text gefiltert, und
@@ -52,12 +46,12 @@ const HINTS = {
       <app-person-page />
     } @else {
       <header class="bar">
-        <h2 id="people-title" #title tabindex="-1">Personen</h2>
+        <h2 id="people-title" #title tabindex="-1">{{ t.title }}</h2>
         <input
           #filter
           type="search"
-          placeholder="Filtern"
-          aria-label="Personen filtern"
+          [placeholder]="t.filter"
+          [attr.aria-label]="t.filterLabel"
           [title]="hints.search.title"
           [attr.aria-keyshortcuts]="hints.search.keys"
           [value]="store.searchText()"
@@ -65,11 +59,11 @@ const HINTS = {
           (keydown.escape)="store.clearSearch()"
         />
         @if (folders().length > 1) {
-          <select aria-label="Kontaktordner" #folder (change)="store.selectFolder(folder.value || null)">
-            <option value="" [selected]="!store.selectedFolder()">Alle Kontakte</option>
+          <select [attr.aria-label]="contacts.folders" #folder (change)="store.selectFolder(folder.value || null)">
+            <option value="" [selected]="!store.selectedFolder()">{{ contacts.all }}</option>
             @for (f of folders(); track f.id) {
               <option [value]="f.id" [selected]="f.id === store.selectedFolderId()">
-                {{ folderName(f) }} ({{ f.contactCount }}){{ inAccount(f.accountId) }}
+                {{ folderLabel(f) }}
               </option>
             }
           </select>
@@ -85,7 +79,7 @@ const HINTS = {
           <dl-icon
             name="refresh"
             [size]="20"
-            [label]="store.sync.syncing() ? 'Wird abgeglichen …' : 'Abgleichen'"
+            [label]="store.sync.syncing() ? common.syncing : common.sync"
           />
         </button>
         <button
@@ -95,7 +89,7 @@ const HINTS = {
           [attr.aria-keyshortcuts]="hints.new.keys"
           (click)="store.startCreate()"
         >
-          Neuer Kontakt
+          {{ contacts.newContact }}
         </button>
       </header>
       <app-area-notices class="notices" [area]="store" />
@@ -114,7 +108,7 @@ const HINTS = {
               }
             </ul>
             @if (list.length > rows().length) {
-              <button type="button" class="more" (click)="showMore()">Weitere anzeigen</button>
+              <button type="button" class="more" (click)="showMore()">{{ common.showMore }}</button>
             }
           } @else {
             <dl-empty-state [view]="empty()" />
@@ -128,6 +122,10 @@ const HINTS = {
   styleUrls: ["./lane-page.css", "./lane-people.css"],
 })
 export class LanePeople {
+  protected readonly t = texts.lane.people;
+  protected readonly contacts = texts.contacts;
+  protected readonly common = texts.common;
+
   protected readonly store = inject(ContactsStore);
   protected readonly people = inject(PersonStore);
   private readonly session = inject(SessionStore);
@@ -137,8 +135,11 @@ export class LanePeople {
   private readonly filter = viewChild<ElementRef<HTMLInputElement>>("filter");
   private readonly page = viewChild(PersonPage);
 
-  protected readonly hints = HINTS;
-  protected readonly folderName = folderName;
+  protected readonly hints = {
+    new: hint(this.contacts.newContact, "contactsNew"),
+    sync: hint(this.common.sync, "contactsSync"),
+    search: hint(this.t.filterLabel, "contactsSearch"),
+  };
   protected readonly describeError = describeError;
 
   /** Zuletzt geöffnete Person; dorthin kehrt der Fokus zurück. */
@@ -147,10 +148,13 @@ export class LanePeople {
   protected readonly folders = computed(() =>
     this.store.folders.hasValue() ? this.store.folders.value() : [],
   );
-  /** Unter „Alle Konten“ steht hinter einem Ordner, wem er gehört. */
-  protected inAccount(accountId: string): string {
-    const name = this.session.shownName(accountId);
-    return name ? ` in ${name}` : "";
+  /** Name und Zahl der Kontakte; unter „Alle Konten“ steht dahinter, wem der Ordner gehört. */
+  protected folderLabel(folder: OwnedContactFolder): string {
+    const account = this.session.shownName(folder.accountId);
+    const [name, count] = [folderName(folder), folder.contactCount];
+    return account
+      ? this.contacts.folderCountIn(name, count, account)
+      : this.contacts.folderCount(name, count);
   }
   private readonly limit = linkedSignal({
     source: () => `${this.store.selectedFolderId()}\n${this.store.query()}`,
@@ -160,7 +164,7 @@ export class LanePeople {
     (this.store.list() ?? []).slice(0, this.limit()).map((c) => ({
       id: c.id,
       accountId: c.accountId,
-      name: c.name ?? UNNAMED_CONTACT,
+      name: c.name ?? this.common.unnamed,
       initials: initials(c.name),
       hue: avatarHue(c.email?.toLowerCase() ?? c.id),
       secondary: secondaryLine(c),

@@ -1,5 +1,6 @@
 import { Component, ElementRef, computed, inject, input, output, viewChild } from "@angular/core";
 
+import { texts } from "../../texts/texts";
 import { ComposeForm } from "../mail/compose-form";
 import { ComposeStore } from "../mail/compose-store";
 import { ConversationView } from "../mail/conversation-view";
@@ -17,7 +18,7 @@ import { LaneNavigator } from "./lane-navigator";
   template: `
     @if (mail.threadProblem(); as problem) {
       <p role="alert">{{ problem }}</p>
-      <button type="button" (click)="mail.thread.reload()">Erneut versuchen</button>
+      <button type="button" (click)="mail.thread.reload()">{{ retry }}</button>
     } @else if (mail.threadMessages(); as messages) {
       <app-conversation-view
         [messages]="messages"
@@ -29,7 +30,7 @@ import { LaneNavigator } from "./lane-navigator";
         (composed)="compose.openFor($event.kind, $event.message, $event.detail)"
       />
     } @else if (mail.listEntries() && !mail.selectedEntry()) {
-      <p>Diese Mail liegt nicht mehr {{ place() }}.</p>
+      <p>{{ gone() }}</p>
     }
     @for (draft of drafts(); track draft.id) {
       <div class="reply">
@@ -44,9 +45,12 @@ import { LaneNavigator } from "./lane-navigator";
     }
   `,
   styleUrl: "./lane-reader.css",
-  host: { role: "article", tabindex: "-1", "aria-label": "Geöffnete Mail" },
+  host: { role: "article", tabindex: "-1", "[attr.aria-label]": "label" },
 })
 export class LaneReader {
+  protected readonly label = texts.lane.reader.label;
+  protected readonly retry = texts.common.retry;
+
   protected readonly mail = inject(MailStore);
   protected readonly compose = inject(ComposeStore);
   protected readonly navigator = inject(LaneNavigator);
@@ -56,8 +60,8 @@ export class LaneReader {
   readonly offerDone = input(false);
   /** Freie Zeiten, die sich in die Antwort einfügen lassen. */
   readonly freeTimes = input<ReturnType<FreeSlots["offer"]>>(null);
-  /** Wo die Mail sein sollte, für den Hinweis, dass sie fehlt. */
-  readonly place = input("in diesem Ordner");
+  /** Hinweis, wenn die Mail nicht mehr da ist, wo man sie geöffnet hat. */
+  readonly gone = input(texts.lane.reader.goneFromFolder);
 
   /** Die Antwort ist unterwegs; `true` mit „erledigen“. */
   readonly sent = output<boolean>();

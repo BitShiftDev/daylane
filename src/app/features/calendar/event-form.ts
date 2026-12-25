@@ -15,6 +15,8 @@ import { FormField, FormRoot, disabled, form, hidden, max, min, submit, validate
 
 import { CommandError, describeError, toCommandError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
+import { chordLabel } from "../../shared/shortcuts/key-chord";
+import { texts } from "../../texts/texts";
 import { OwnAccount } from "../account/own-account";
 import { groupBy } from "../account/owned";
 import { SessionStore } from "../account/session-store";
@@ -32,19 +34,18 @@ import {
   EventFormModel,
   MAX_COUNT,
   MAX_INTERVAL,
-  REMINDER_OPTIONS,
-  REPEAT_END_OPTIONS,
-  REPEAT_UNITS,
   ReminderDefaults,
-  SHOW_AS_OPTIONS,
-  WEEKDAY_OPTIONS,
   describeSeries,
   formTimes,
   initialModel,
+  reminderOptions,
+  repeatEndOptions,
   repeatOptions,
+  showAsOptions,
   timeError,
   toEventInput,
   weekdayOf,
+  weekdayOptions,
 } from "./event-form-model";
 
 /** Fehler für eine Zeile mit unverständlichen Adressen. */
@@ -52,12 +53,12 @@ function recipientError(line: string) {
   const { invalid } = parseRecipients(line);
   return invalid.length === 0
     ? undefined
-    : { kind: "recipients", message: `Keine gültige Mailadresse: ${invalid.join(", ")}` };
+    : { kind: "recipients", message: texts.compose.invalidRecipients(invalid.join(", ")) };
 }
 
 /** Fehler für ein Zahlenfeld, das leer ist oder außerhalb von 1 bis `limit` liegt. */
 function numberError(limit: number) {
-  return { kind: "number", message: `Bitte eine ganze Zahl von 1 bis ${limit} angeben.` };
+  return { kind: "number", message: texts.calendar.form.wholeNumber(limit) };
 }
 
 /**
@@ -73,6 +74,11 @@ function numberError(limit: number) {
   styleUrl: "./event-form.css",
 })
 export class EventForm {
+  protected readonly t = texts.calendar.form;
+  protected readonly series = texts.calendar.series;
+  protected readonly common = texts.common;
+  protected readonly saveKeys = chordLabel("Ctrl+Enter").join("+");
+
   private readonly store = inject(CalendarStore);
   private readonly session = inject(SessionStore);
   private readonly own = inject(OwnAccount);
@@ -85,9 +91,9 @@ export class EventForm {
   private readonly subjectField = viewChild<ElementRef<HTMLInputElement>>("subjectField");
 
   protected readonly calendars = this.store.editableCalendars;
-  protected readonly showAsOptions = SHOW_AS_OPTIONS;
-  protected readonly weekdayOptions = WEEKDAY_OPTIONS;
-  protected readonly repeatEndOptions = REPEAT_END_OPTIONS;
+  protected readonly showAsOptions = showAsOptions();
+  protected readonly weekdayOptions = weekdayOptions();
+  protected readonly repeatEndOptions = repeatEndOptions();
   protected readonly describeError = describeError;
 
   /** Unter „Alle Konten“ nach Konto, sonst eine Gruppe ohne Namen. */
@@ -147,9 +153,9 @@ export class EventForm {
   protected readonly heading = computed(() => {
     const editor = this.editor();
     if (editor.mode === "create") {
-      return "Neuer Termin";
+      return texts.calendar.newEvent;
     }
-    return editor.scope === "series" ? "Serie bearbeiten" : "Termin bearbeiten";
+    return editor.scope === "series" ? this.t.editSeriesTitle : this.t.editTitle;
   });
 
   protected readonly repeatOptions = computed(() => repeatOptions(this.model().startDate));
@@ -158,8 +164,8 @@ export class EventForm {
   protected readonly repeats = computed(() => this.isCreate() && this.model().repeat !== "none");
   /** Einheit hinter dem Abstand, etwa „Wochen“. */
   protected readonly repeatUnit = computed(() => {
-    const repeat = this.model().repeat;
-    return repeat === "none" ? "" : REPEAT_UNITS[repeat].plural;
+    const { repeat, repeatInterval } = this.model();
+    return repeat === "none" ? "" : this.series.units[repeat](repeatInterval ?? 2);
   });
   /** Wochentag des ersten Termins; er gehört immer zur Serie. */
   protected readonly firstWeekday = computed(() => weekdayOf(this.model().startDate));
@@ -194,10 +200,11 @@ export class EventForm {
   /** Erinnerungen zur Auswahl, samt einer ungewöhnlichen, die schon eingestellt ist. */
   protected readonly reminderOptions = computed(() => {
     const current = this.model().reminder;
-    if (REMINDER_OPTIONS.some((o) => o.value === current)) {
-      return REMINDER_OPTIONS;
+    const options = reminderOptions();
+    if (options.some((o) => o.value === current)) {
+      return options;
     }
-    return [...REMINDER_OPTIONS, { value: current, label: describeReminder(Number(current)) }];
+    return [...options, { value: current, label: describeReminder(Number(current)) }];
   });
 
   /** Hinweis unter den Feldern, wer was erfährt. */
@@ -208,8 +215,8 @@ export class EventForm {
       return null;
     }
     return this.isCreate()
-      ? "Die Teilnehmenden bekommen eine Einladung."
-      : "Die Teilnehmenden bekommen die Änderung.";
+      ? this.t.sendsInvitation
+      : this.t.sendsUpdate;
   });
 
   /** Beginn und Ende als Zeitpunkte, ganztägig von Mitternacht zu Mitternacht. */
@@ -255,8 +262,8 @@ export class EventForm {
           ? {
               kind: "until",
               message: value()
-                ? "Die Serie endet vor ihrem ersten Termin."
-                : "Bitte den letzten Tag der Serie angeben.",
+                ? this.t.seriesTooShort
+                : this.t.untilMissing,
             }
           : undefined,
       );

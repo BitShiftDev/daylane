@@ -1,6 +1,7 @@
 import { TestBed } from "@angular/core/testing";
 import { render, screen } from "@testing-library/angular";
 
+import { germanIn, inEnglish } from "../../testing/language";
 import { ACCOUNT, MockCommands, status } from "../../testing/mock-commands";
 import type { EventDetail, EventInput, EventSummary } from "../calendar/calendar-api";
 import { CalendarStore } from "../calendar/calendar-store";
@@ -190,5 +191,31 @@ describe("EventDesk", () => {
     store.events.reload();
     await fixture.whenStable();
     expect(store.entries()[0].editable).toBe(false);
+  });
+
+  describe("auf Englisch", () => {
+    inEnglish();
+
+    it("fragt beim Ziehen in ganzen Sätzen", async () => {
+      stored.subject = "Review";
+      const people = ["Marek", "Jana", "Ben", "Anna", "Carla"].map((name) => ({ ...MAREK, name }));
+      const room = { ...MAREK, name: "Room 4", kind: "resource" as const };
+      commands.returns("event_detail", { ...DETAIL, attendees: [...people, room] });
+      const { fixture, desk, drop } = await setup();
+      await drop("2026-12-22T10:00:00Z", "2026-12-22T12:00:00Z");
+
+      const dialog = screen.getByRole("dialog", { name: "Extend event?" });
+      expect([...dialog.querySelectorAll("#move-note p")].map((p) => p.textContent)).toEqual([
+        "Invited: Marek, Jana, Ben and 2 others. They’ll all be told about the new time.",
+        "Booked: Room 4. A new request will be sent for this.",
+      ]);
+      expect(germanIn(dialog)).toEqual([]);
+      screen.getByRole("button", { name: "Cancel" }).click();
+      await fixture.whenStable();
+
+      commands.returns("event_detail", DETAIL);
+      await drop("2026-12-22T12:00:00Z", "2026-12-22T13:00:00Z");
+      expect(desk.undoStep()?.text).toMatch(/^“Review”: now Tuesday,? 22 December 2026, \d\d:00–\d\d:00$/);
+    });
   });
 });

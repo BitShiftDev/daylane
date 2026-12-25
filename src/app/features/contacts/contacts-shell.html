@@ -8,10 +8,10 @@
     (click)="store.startCreate()"
   >
     <dl-icon name="plus" [size]="18" />
-    Neuer Kontakt
+    {{ t.newContact }}
   </button>
 
-  <nav aria-label="Kontaktordner">
+  <nav [attr.aria-label]="t.folders">
     <ul>
       <li>
         <button
@@ -22,7 +22,7 @@
           (click)="openFolder(null)"
         >
           <dl-icon name="contacts" [size]="18" />
-          <span class="name">Alle Kontakte</span>
+          <span class="name">{{ t.all }}</span>
           <span class="count">{{ store.totalCount() }}</span>
         </button>
       </li>
@@ -48,7 +48,7 @@
   </nav>
 </aside>
 
-<app-pane-divider pane="side" label="Breite der Ordnerspalte" />
+<app-pane-divider pane="side" [label]="folderWidth" />
 
 <section class="list sheet" aria-labelledby="contacts-title">
   <div class="search" role="search">
@@ -56,8 +56,8 @@
     <input
       #searchField
       type="search"
-      placeholder="Kontakte durchsuchen"
-      aria-label="Kontakte durchsuchen"
+      [placeholder]="t.search"
+      [attr.aria-label]="t.search"
       [title]="hints.search.title"
       [attr.aria-keyshortcuts]="hints.search.keys"
       [value]="store.searchText()"
@@ -66,13 +66,13 @@
     />
     @if (store.searchText()) {
       <button type="button" class="quiet" (click)="store.clearSearch()">
-        <dl-icon name="close" [size]="16" label="Suche beenden" />
+        <dl-icon name="close" [size]="16" [label]="list.clearSearch" />
       </button>
     }
   </div>
   <header>
     <h2 id="contacts-title" #heading tabindex="-1">
-      {{ store.searching() ? "Suche: „" + store.query() + "“" : title() }}
+      {{ store.searching() ? list.searchTitle(store.query()) : title() }}
     </h2>
     <button
       type="button"
@@ -85,7 +85,7 @@
       <dl-icon
         name="refresh"
         [size]="18"
-        [label]="store.sync.syncing() ? 'Wird abgeglichen …' : 'Abgleichen'"
+        [label]="store.sync.syncing() ? common.syncing : common.sync"
       />
     </button>
     @if (panes.sideHidden()) {
@@ -96,7 +96,7 @@
         [attr.aria-keyshortcuts]="hints.new.keys"
         (click)="store.startCreate()"
       >
-        <dl-icon name="plus" [size]="18" label="Neuer Kontakt" />
+        <dl-icon name="plus" [size]="18" [label]="t.newContact" />
       </button>
     }
     @if (countText(); as countText) {
@@ -106,10 +106,10 @@
 
   <app-area-notices [area]="store" />
 
-  @if (store.list(); as list) {
+  @if (store.list(); as contacts) {
     <app-contact-list
       class="rows"
-      [contacts]="list"
+      [contacts]="contacts"
       [selectedId]="store.selectedId()"
       [empty]="emptyList()"
       [openOnArrow]="!frame.narrow()"
@@ -120,13 +120,13 @@
   }
 </section>
 
-<app-pane-divider pane="list" label="Breite der Kontaktliste" />
+<app-pane-divider pane="list" [label]="t.listWidth" />
 
-<section class="detail sheet" aria-label="Kontaktdetails">
+<section class="detail sheet" [attr.aria-label]="t.details">
   @if (view.detailShown() && !store.editor()) {
     <button #back type="button" class="quiet back" (click)="view.showList()">
       <dl-icon name="chevron-left" [size]="18" />
-      {{ store.searching() ? "Suchtreffer" : title() }}
+      {{ store.searching() ? results : title() }}
     </button>
   }
   @if (store.editor(); as editor) {
@@ -136,6 +136,7 @@
       <app-contact-detail
         [contact]="store.detail.value()"
         [folderName]="detailFolderName()"
+        [trash]="trash()"
         (closed)="store.select(null)"
         (compose)="writeMail($event)"
         (linkOpened)="openLink($event)"

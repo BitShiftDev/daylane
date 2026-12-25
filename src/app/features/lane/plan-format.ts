@@ -37,9 +37,5 @@ function isTomorrow(day: Date, today: Date): boolean {
 
 /** Länge einer Lücke: „45 Min.“, „1 Std.“, „2 Std. 15 Min.“. */
 export function durationLabel(minutes: number): string {
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return [hours > 0 ? `${hours} Std.` : "", rest > 0 ? `${rest} Min.` : ""]
-    .filter(Boolean)
-    .join(" ");
+  return texts.lane.plan.duration(Math.floor(minutes / 60), minutes % 60);
 }

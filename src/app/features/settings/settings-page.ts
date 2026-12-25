@@ -20,7 +20,7 @@ import { OwnAccount } from "../account/own-account";
 import { SessionStore } from "../account/session-store";
 import { AutoReplySection } from "../auto-reply/auto-reply-section";
 import { describeReminder } from "../calendar/calendar-format";
-import { REMINDER_OPTIONS, reminderValue } from "../calendar/event-form-model";
+import { reminderOptions, reminderValue } from "../calendar/event-form-model";
 import { RulesSection } from "../rules/rules-section";
 import { WorkspaceStore } from "../workspace/workspace-store";
 import { ColorSettings } from "./color-settings";
@@ -151,7 +151,7 @@ export class SettingsPage {
   );
   protected readonly reminders = computed(() => {
     const calendar = this.settings().calendar;
-    let options = REMINDER_OPTIONS;
+    let options = reminderOptions();
     for (const minutes of [calendar.defaultReminder, calendar.defaultAllDayReminder]) {
       options = withCurrent(options, reminderValue(minutes), (v) => describeReminder(Number(v)));
     }

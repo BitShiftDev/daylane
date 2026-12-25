@@ -1,5 +1,8 @@
 import { Component, inject } from "@angular/core";
 
+import { chordLabel } from "../../shared/shortcuts/key-chord";
+import { SHORTCUTS } from "../../shared/shortcuts/shortcut-catalog";
+import { texts } from "../../texts/texts";
 import { SettingsStore } from "../settings/settings-store";
 
 /**
@@ -11,26 +14,28 @@ import { SettingsStore } from "../settings/settings-store";
   selector: "app-lane-intro",
   template: `
     <section aria-labelledby="lane-intro-title">
-      <h3 id="lane-intro-title">So funktioniert Daylane</h3>
+      <h3 id="lane-intro-title">{{ t.title }}</h3>
       <ul>
         <li>
-          <strong>Oben läuft dein Tag.</strong>
-          Termine und eingeplante Mails liegen auf derselben Spur.
+          <strong>{{ t.day }}</strong>
+          {{ t.dayText }}
         </li>
         <li>
-          <strong>Darunter wartet, was noch offen ist.</strong>
-          <kbd>E</kbd> erledigt eine Mail. Beim Lesen stehen freie Lücken bereit, in die du sie
-          legen kannst.
+          <strong>{{ t.open }}</strong>
+          <kbd>{{ doneKey }}</kbd>{{ t.openText }}
         </li>
         <li>
-          <strong>Alles andere findet die Suche.</strong>
-          <kbd>Strg</kbd> <kbd>K</kbd> öffnet Ordner, Personen, Mails und Befehle.
+          <strong>{{ t.rest }}</strong>
+          @for (key of findKeys; track key) {
+            <kbd>{{ key }}</kbd>&ngsp;
+          }
+          {{ t.restText }}
         </li>
       </ul>
       <div class="buttons">
-        <button type="button" class="primary" (click)="dismiss()">Verstanden</button>
+        <button type="button" class="primary" (click)="dismiss()">{{ t.understood }}</button>
         <button type="button" class="quiet" (click)="useClassic()">
-          Zur klassischen Oberfläche wechseln
+          {{ useClassicLabel }}
         </button>
       </div>
     </section>
@@ -80,6 +85,11 @@ import { SettingsStore } from "../settings/settings-store";
   `,
 })
 export class LaneIntro {
+  protected readonly t = texts.lane.intro;
+  protected readonly useClassicLabel = texts.finder.lane.otherLayout.title;
+  protected readonly doneKey = chordLabel(SHORTCUTS.mailArchive.keys[0]).join("+");
+  protected readonly findKeys = chordLabel(SHORTCUTS.find.keys[0]);
+
   private readonly settings = inject(SettingsStore);
 
   protected dismiss(): void {
