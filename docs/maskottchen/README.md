@@ -36,8 +36,10 @@ beim Winken der Brief Platz hat und die Figur beim Wechsel der Pose nicht spring
 Leere Bereiche in Mail und Kontakten zeigen Dayli über `EmptyState`: Steht in der `EmptyView` eine
 `pose`, ersetzt sie das Symbol. Welche Lage welche Pose bekommt, steht in `mail-empty.ts` und
 `contacts-empty.ts`. „Angekommen“ (`arrived-empty.ts`) feiert mit `variant: "large"`, in niedrigen
-Fenstern steht der Text dann neben ihr. In der Einführung (`lane-intro.ts`) winkt sie. Anderswo
-zeigt sie die Direktive `img[dlMascot]` aus `src/app/shared/mascot.ts`:
+Fenstern steht der Text dann neben ihr. In der Einführung (`lane-intro.ts`) winkt sie, ebenso groß
+auf der Tagesspur der Anmeldeseite (`welcome-hero.html`, nur Zeitspur). Läuft die Anmeldung,
+verlässt sie die Spur und denkt neben „Warte auf Microsoft …“ (`welcome.html`). Anderswo zeigt sie
+die Direktive `img[dlMascot]` aus `src/app/shared/mascot.ts`:
 
 ```html
 <img dlMascot="staunt" />
@@ -55,4 +57,6 @@ zeigt sie die Direktive `img[dlMascot]` aus `src/app/shared/mascot.ts`:
   Nur „denkt“ läuft weiter, solange etwas läuft. Bei reduzierter Bewegung kommt das stehende Bild.
 - Sie freut sich nur, wenn der letzte Abruf geklappt hat (`MailStore.listState`,
   für den Posteingang in „Angekommen“ `syncState`).
+- Scheitert die Anmeldung, etwa weil die IT Daylane erst freigeben muss, bleibt sie von der
+  Anmeldeseite weg, bis die Meldung geschlossen ist.
 - Beim Lesen, Schreiben und Planen, in Rückfragen und in Fehlerleisten bleibt sie weg.

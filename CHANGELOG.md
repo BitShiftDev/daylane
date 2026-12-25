@@ -24,7 +24,9 @@ bis er eine andere Sprache wählt.
 - Dayli, das Maskottchen, steht jetzt in leeren Bereichen von Mail und Kontakten: bei
   einer Suche ohne Treffer, in leeren Ordnern, beim ersten Abruf und wenn sich Mails nicht
   lesen lassen. In der Zeitspur feiert sie groß, wenn alles erledigt ist oder seinen Platz
-  hat, und winkt in der Einführung. Ihre Bewegung endet nach ein paar Sekunden
+  hat, und winkt in der Einführung. Auf der Anmeldeseite winkt sie von der Tagesspur und
+  wartet statt des Kreisels mit auf Microsoft. Ihre Bewegung endet nach ein paar Sekunden,
+  außer beim Warten
 
 ### Geändert
 

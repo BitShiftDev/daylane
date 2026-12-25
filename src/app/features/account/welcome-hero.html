@@ -10,7 +10,12 @@
 </div>
 
 @if (lane()) {
-  <div class="day" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="day" aria-hidden="true">
+    <i></i><i></i><i></i>
+    @if (greets()) {
+      <img dlMascot="winkt" variant="large" />
+    }
+  </div>
 }
 
 <ul class="features">

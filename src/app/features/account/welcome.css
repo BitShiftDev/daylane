@@ -134,26 +134,9 @@ h2 {
   margin: 0.25rem 0 0;
 }
 
-.spinner {
-  width: 1.4rem;
-  height: 1.4rem;
-  flex: none;
-  border: 2.5px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(1turn);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .spinner {
-    animation-duration: 3s;
-  }
+/* Der leere Rand des Bildes nähme dem Text sonst Breite. */
+.waiting img {
+  margin-inline: -8px;
 }
 
 .steps,

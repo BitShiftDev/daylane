@@ -109,6 +109,9 @@ li:nth-child(3) .feature-icon {
 
 /* Ein Tag von Morgen bis Abend mit drei Terminen. */
 .day {
+  /* Vor dem letzten Termin steht Dayli; in schmalen Fenstern rückt er dafür nach rechts. */
+  --gap: max(19%, 104px);
+
   position: relative;
   flex: none;
   height: 4.5rem;
@@ -131,8 +134,15 @@ li:nth-child(3) .feature-icon {
 }
 
 .day i:nth-child(3) {
-  left: 74%;
+  left: calc(55% + var(--gap));
   width: 11%;
+}
+
+/* Ragt oben aus der Spur. Links hat das Bild einen leeren Rand, ihre Mitte liegt bei 53 Pixeln. */
+.day img {
+  position: absolute;
+  bottom: 0.4rem;
+  left: calc(55% + var(--gap) / 2 - 53px);
 }
 
 /* In niedrigen Fenstern bleibt neben der Spur kein Platz für die Liste. */
