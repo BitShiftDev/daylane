@@ -6,6 +6,8 @@
 - Rust (stable) mit `clippy` und `rustfmt`
 - Unter Debian/Ubuntu: `libwebkit2gtk-4.1-dev libxdo-dev libssl-dev
   libayatana-appindicator3-dev librsvg2-dev`
+- Für die Tests gegen einen Mailserver zusätzlich `dovecot-imapd` (Dovecot 2.3,
+  Debian 12 und Ubuntu 24.04). Fehlt es, überspringen sie sich
 
 ## Entwickeln
 
@@ -230,6 +232,40 @@ Dass sich zwei Konten nicht in die Quere kommen, prüfen
 `mail-html.spec.ts` enthält die Sammlung bösartiger und kaputter Mails.
 `npm run typecheck` prüft die Typen der Testdateien, `npm run test:scripts` die
 Prüfskripte unter `scripts/`.
+
+### Gegen einen echten Mailserver
+
+`src-tauri/src/imap/test_server.rs` startet für einen Test ein eigenes Dovecot auf
+einem freien Port, mit eigenem Zertifikat und leerem Postfach, und räumt danach auf.
+Der Dienst des Systems bleibt unberührt. `deliver` legt Mails hinein, `untouched` zählt
+die, die noch kein Programm gesehen hat. Fehlt Dovecot 2.3, meldet der Test
+„Übersprungen“; ist `CI` gesetzt, scheitert er. Antworten, die Dovecot nie schickt,
+stehen fest in `imap/wire_tests.rs`.
+
+### Mailserver prüfen
+
+`imap-probe` meldet sich bei einem IMAP-Server an und berichtet, was er kann und ob
+Daylane seine Antworten versteht. Es gehört nicht zu den Paketen und braucht nur Rust
+und die Linux-Pakete aus den [Voraussetzungen](#voraussetzungen), kein npm:
+
+```bash
+cd src-tauri
+cargo run --example imap-probe -- imap.example.org anna@example.org | tee bericht.txt
+```
+
+- Das Passwort fragt es ab, zeigt es nicht an und speichert es nicht. Es geht nur
+  verschlüsselt an den genannten Server.
+- Es liest nur: Der Posteingang wird mit `EXAMINE` geöffnet, nichts gilt danach als
+  gelesen. Am Ende vergleicht es die Markierungen mit denen vom Anfang.
+- Im Bericht stehen der Server, Zahlen und seine Fähigkeiten, aber keine Adressen,
+  Betreffe, Texte oder Namen eigener Ordner.
+
+| Anbieter | Server | Vorher |
+| --- | --- | --- |
+| GMX | `imap.gmx.net` | [IMAP einschalten](https://hilfe.gmx.net/pop-imap/einschalten.html) |
+| WEB.DE | `imap.web.de` | [IMAP einschalten](https://hilfe.web.de/email/einstellungen/pop3-imap-einschalten.html) |
+| Gmail | `imap.gmail.com` | [App-Passwort](https://support.google.com/accounts/answer/185833?hl=de) anlegen |
+| iCloud | `imap.mail.me.com` | [App-Passwort](https://support.apple.com/de-de/102525) anlegen; als Benutzername nur der Teil vor dem `@` |
 
 ### Demo auf Englisch prüfen
 
@@ -531,7 +567,7 @@ stehen nur dort.
 
 | Workflow | Auslöser | Prüft |
 | --- | --- | --- |
-| `ci.yml` | Push auf `main`, Pull Request | Angular: Build (production und Demo), `npm run check:demo`, `npm run check:colors`, `npm run check:texts`, `npm run test:scripts`, `npm run typecheck`, `npm test`. Rust: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (mit `--locked`, `Cargo.lock` muss also aktuell sein). Linux-Metadaten: `appstreamcli validate` und `desktop-file-validate`, neuester Release-Eintrag der Metainfo passt zur Version. Gebautes Paket: siehe [oben](#gebautes-paket-prüfen) |
+| `ci.yml` | Push auf `main`, Pull Request | Angular: Build (production und Demo), `npm run check:demo`, `npm run check:colors`, `npm run check:texts`, `npm run test:scripts`, `npm run typecheck`, `npm test`. Rust: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (mit `--locked`, `Cargo.lock` muss also aktuell sein), auch gegen Dovecot. Linux-Metadaten: `appstreamcli validate` und `desktop-file-validate`, neuester Release-Eintrag der Metainfo passt zur Version. Gebautes Paket: siehe [oben](#gebautes-paket-prüfen) |
 | `security.yml` | Push auf `main`, Pull Request, montags 05:17 UTC, manuell | `npm audit`, `cargo audit` und `cargo deny` (Schwachstellen, Lizenzen, Herkunft), gitleaks über die ganze Historie, in Pull Requests zusätzlich Dependency Review; SBOM im CycloneDX-Format als Artefakt |
 | `codeql.yml` | Push auf `main`, Pull Request, wöchentlich | Statische Codeanalyse für JavaScript/TypeScript, Rust und die Workflows selbst |
 | `release.yml` | Manuell auf `main` oder Tag `v*` | Version, CI, Pakete samt Prüfung ihres Inhalts, Prüfsummen, SBOM, Herkunftsnachweis |
@@ -607,7 +643,8 @@ Dependency Review.
   `src/app/features/finder` das Suchfeld für alles
 - `src/app/shared/icons`: eigenes Icon-Set (`icons.ts`) und `<dl-icon name="…" />`;
   im Entwicklungsmodus zeigt `/dev/icons` alle Icons in allen Größen
-- `src-tauri/src/{auth,graph,sync,db,commands}`: Rust-Kern (Anmeldung, Graph-Client, Sync, SQLite, Tauri-Kommandos)
+- `src-tauri/src/{auth,graph,imap,sync,db,commands}`: Rust-Kern (Anmeldung, Graph-Client, IMAP-Verbindung, Sync, SQLite, Tauri-Kommandos)
+- `src-tauri/examples/imap-probe`: Prüfprogramm für Mailserver, siehe [oben](#mailserver-prüfen)
 - `src-tauri/icons`: App-Symbol; Vorlage ist `icon.svg`. Nach einer Änderung als
   PNG mit 1024 × 1024 Pixeln ausgeben und mit `npm run tauri icon <PNG>` die
   übrigen Größen erzeugen (Ordner für Android und iOS wieder löschen,

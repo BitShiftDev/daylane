@@ -99,10 +99,13 @@ jobs:
       # Formatierung braucht weder Systembibliotheken noch Frontend: zuerst und schnell.
       - name: cargo fmt
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
-      - name: Linux-Abhängigkeiten
+      # Gegen Dovecot laufen die Tests für IMAP; jeder startet seinen eigenen Server.
+      - name: Linux-Abhängigkeiten und Mailserver
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev \
+            dovecot-imapd
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri

@@ -49,6 +49,7 @@ flowchart LR
 | Anbieter | `src-tauri/src/provider/` | Schnittstelle für Mail, Kalender, Kontakte und Abwesenheitsnotiz; Fehlerarten und Fähigkeiten, ohne HTTP |
 | Anmeldung | `src-tauri/src/auth/` | OAuth 2.0 mit PKCE, Loopback-Empfänger, Token-Erneuerung, Schlüsselbund |
 | Graph-Client | `src-tauri/src/graph/` | Anbieter Microsoft: HTTP-Aufrufe an Graph, Parser, Wiederholung bei `429`/Offline; übersetzt Statuscodes in die Fehlerarten von `provider` |
+| IMAP-Verbindung | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern, Anmeldung mit Passwort, Befehle und Antworten. Noch ohne Konto dahinter: Die App benutzt sie bisher nicht |
 | Abgleich | `src-tauri/src/sync/` | Delta-Abgleich von Mails, Kalendern, Kontakten; Outbox für eigene Änderungen; wendet Mail-Regeln auf neue Mails an |
 | Mail-Regeln | `src-tauri/src/rules.rs` | Bedingungen und Aktionen, reine Auswertung ohne Datenbank und Netz |
 | Regeln als Datei | `src-tauri/src/rule_file.rs` | Format zum Sichern und Laden, Ordner als Pfad |
@@ -106,6 +107,13 @@ sie selbst eingetragen hat (`account.own_registration`).
 bisher ist das immer `microsoft`. Der Zustand des Kontos (`AccountState`) wählt
 danach Anmeldung und Client aus, sonst niemand. HTTP-Status und Graph-Codes
 bleiben in `graph` und `auth`; nach außen gibt es nur `ProviderError`.
+
+**IMAP.** Die Antworten eines Mailservers liest `imap-proto`, Verbindung und Befehle
+liegen in `imap`. Eine fertige Bibliothek wie `async-imap` verschluckt abgelehnte
+Befehle und verliert die Verbindung an der ersten Antwort, die sie nicht versteht; ein
+Abgleich hielte das für ein leeres Postfach oder bliebe an derselben Mail hängen. Hier
+ist jede Ablehnung ein Fehler, und Unlesbares steht einzeln in `Reply::unreadable`.
+Unverschlüsselt oder mit ungültigem Zertifikat verbindet sich Daylane nicht.
 
 **Fähigkeiten.** Jedes Konto meldet, was es kann (`provider::Capabilities`):
 Kalender, Kontakte, Kategorien, geteilte Postfächer, Abwesenheitsnotiz. Mail
@@ -180,5 +188,5 @@ Die Maßnahmen im Einzelnen und die Restrisiken beschreibt
 | App-Rahmen | Tauri 2, WebKitGTK 4.1 |
 | Kern | Rust (Edition 2024), tokio, reqwest mit rustls, sqlx mit SQLCipher, keyring-core mit Secret Service, zbus |
 | Oberfläche | Angular 22 (Signals, zoneless), Tiptap 3, FullCalendar 7, DOMPurify 3 |
-| Tests | cargo test mit wiremock und festen Graph-Antworten; Vitest mit jsdom und Angular Testing Library |
+| Tests | cargo test mit wiremock und festen Graph-Antworten, für IMAP mit Dovecot; Vitest mit jsdom und Angular Testing Library |
 | Pakete | `.deb`, `.rpm`, AppImage über tauri-action |

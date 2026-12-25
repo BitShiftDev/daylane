@@ -20,6 +20,11 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+# Prüfprogramm für IMAP-Server, siehe docs/entwicklung.md. Als Beispiel kommt es nicht in die Pakete.
+[[example]]
+name = "imap-probe"
+test = true
+
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
@@ -38,6 +43,11 @@ getrandom = "0.4"
 url = "2"
 keyring-core = "1"
 tauri-plugin-single-instance = "2"
+# IMAP: nur der Parser für Antworten; Verbindung und Befehle liegen in src/imap.
+imap-proto = "0.17"
+# TLS dafür wie bei reqwest: rustls mit den Zertifikaten des Systems.
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
+rustls-platform-verifier = "0.7"
 # Ortszeit der Erinnerungen ganztägiger Termine (Zeitzone des Systems).
 jiff = "1"
 
@@ -52,8 +62,10 @@ strip = true
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
-tokio = { version = "1.54.1", features = ["macros", "rt", "time"] }
+tokio = { version = "1.54.1", features = ["macros", "rt", "test-util", "time"] }
 wiremock = "0.6"
+# Passwort im Prüfprogramm examples/imap-probe eingeben, ohne dass es zu sehen ist.
+rpassword = "7"
 
 [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
 zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }

@@ -9,6 +9,7 @@ pub mod commands;
 pub mod db;
 pub mod error;
 pub mod graph;
+pub mod imap;
 pub mod inline;
 pub mod language;
 pub mod meeting;
