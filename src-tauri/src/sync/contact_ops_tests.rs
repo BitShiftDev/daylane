@@ -117,12 +117,8 @@ fn calls(provider: &ScriptedProvider, operation: &str) -> usize {
         .count()
 }
 
-fn http(status: u16) -> ProviderError {
-    ProviderError::Http {
-        status,
-        code: "ErrorInvalidRequest".into(),
-        message: "abgelehnt".into(),
-    }
+fn rejected() -> ProviderError {
+    ProviderError::Rejected("abgelehnt".into())
 }
 
 #[tokio::test]
@@ -439,7 +435,7 @@ async fn offline_waits_and_rejection_blocks_later_changes() {
     assert!(op.started);
 
     db::requeue_op(&db, ACCOUNT, "op-1").await.unwrap();
-    provider.fault("update_contact", Fault::Fail(http(400)));
+    provider.fault("update_contact", Fault::Fail(rejected()));
     let report = process(&db, &provider).await;
     assert_eq!(report.failed, 1);
     assert_eq!(ops(&db).await[0].status, PendingStatus::Failed);
@@ -464,7 +460,7 @@ async fn offline_waits_and_rejection_blocks_later_changes() {
 #[tokio::test]
 async fn discard_restores_the_provider_state() {
     let (db, provider) = setup().await;
-    provider.fault("update_contact", Fault::Fail(http(400)));
+    provider.fault("update_contact", Fault::Fail(rejected()));
     update(
         &db,
         "op-1",

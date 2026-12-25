@@ -663,11 +663,7 @@ async fn one_mail_without_text_does_not_hold_up_the_others() {
     add(&db, "text", &body_says("abmelden")).await;
     arrive(&db, "a", "2026-12-01T08:00:00Z").await;
     arrive(&db, "b", "2026-12-01T09:00:00Z").await;
-    let broken = ProviderError::Http {
-        status: 500,
-        code: "ErrorItemCorrupt".into(),
-        message: String::new(),
-    };
+    let broken = ProviderError::Broken("ErrorItemCorrupt".into());
     provider.body("a", [Step::Fail(broken), Step::Page(BODY)]);
     provider.body("b", [Step::Page(BODY)]);
     assert_eq!(run_at(&db, &provider, NOW).await, 1);

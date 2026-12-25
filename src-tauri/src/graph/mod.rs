@@ -22,6 +22,8 @@ use crate::texts;
 /// Wartezeit bei Drosselung, wenn der Server keine `Retry-After`-Angabe macht.
 const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(10);
 
+/// Warum ein Aufruf scheiterte. Der Anbieter übersetzt seine Codes selbst; der
+/// Text in den Arten ohne eigenen Wortlaut ist, was er dazu meldet.
 #[derive(Debug, thiserror::Error)]
 pub enum ProviderError {
     /// Der gespeicherte Abgleichstand gilt nicht mehr; der Bestand muss neu geladen werden.
@@ -30,12 +32,31 @@ pub enum ProviderError {
     /// Zu viele Anfragen; frühestens nach `retry_after` erneut versuchen.
     #[error("{}", texts::provider::throttled(*retry_after))]
     Throttled { retry_after: Duration },
-    #[error("HTTP {status} ({code}): {message}")]
-    Http {
-        status: u16,
-        code: String,
-        message: String,
-    },
+    /// Der Anbieter erkennt die Anmeldung auch mit frischen Zugangsdaten nicht an.
+    #[error("{0}")]
+    Unauthorized(String),
+    /// Dafür fehlt dem Konto die Berechtigung.
+    #[error("{0}")]
+    Forbidden(String),
+    /// Das gibt es beim Anbieter nicht (mehr).
+    #[error("{0}")]
+    NotFound(String),
+    /// Verträgt sich nicht mit dem, was schon da ist, etwa ein vergebener Name.
+    #[error("{0}")]
+    Conflict(String),
+    /// Aus einem anderen Grund abgelehnt; dasselbe noch einmal zu schicken hilft nicht.
+    #[error("{0}")]
+    Rejected(String),
+    /// Der Anbieter scheiterte an dieser einen Anfrage; andere können gelingen,
+    /// und sie selbst vielleicht später.
+    #[error("{0}")]
+    Broken(String),
+    /// Der Anbieter ist gerade für alles nicht zu erreichen.
+    #[error("{0}")]
+    Unavailable(String),
+    /// Das bietet der Anbieter diesem Konto nicht an.
+    #[error("{}", texts::provider::unsupported())]
+    Unsupported,
     /// Das geteilte Postfach lässt sich nicht (mehr) öffnen, oder es gibt es nicht.
     #[error("{}", texts::mailboxes::no_access())]
     NoAccess,
@@ -413,11 +434,19 @@ pub fn classify_error(status: u16, retry_after: Option<&str>, body: &str) -> Pro
         503 | 504 if retry_after.is_some() => ProviderError::Throttled {
             retry_after: retry_after.unwrap_or(DEFAULT_RETRY_AFTER),
         },
-        _ => ProviderError::Http {
-            status,
-            code,
-            message,
-        },
+        _ => {
+            let text = format!("HTTP {status} ({code}): {message}");
+            match status {
+                401 => ProviderError::Unauthorized(text),
+                403 => ProviderError::Forbidden(text),
+                404 => ProviderError::NotFound(text),
+                409 => ProviderError::Conflict(text),
+                502..=504 => ProviderError::Unavailable(text),
+                // Mit 500 antwortet Graph auch bei einer einzelnen beschädigten Mail.
+                408 | 500.. => ProviderError::Broken(text),
+                _ => ProviderError::Rejected(text),
+            }
+        }
     }
 }
 
@@ -468,17 +497,28 @@ mod tests {
     fn other_errors_keep_code_and_message() {
         let body = r#"{"error":{"code":"ErrorAccessDenied","message":"Access is denied."}}"#;
         match classify_error(403, None, body) {
-            ProviderError::Http {
-                status,
-                code,
-                message,
-            } => {
-                assert_eq!(
-                    (status, code.as_str(), message.as_str()),
-                    (403, "ErrorAccessDenied", "Access is denied.")
-                );
+            ProviderError::Forbidden(text) => {
+                assert_eq!(text, "HTTP 403 (ErrorAccessDenied): Access is denied.");
             }
-            other => panic!("erwartet Http, war {other:?}"),
+            other => panic!("erwartet Forbidden, war {other:?}"),
+        }
+    }
+
+    #[test]
+    fn every_status_has_a_kind() {
+        use ProviderError::*;
+        let kind = |status| classify_error(status, None, "");
+        assert!(matches!(kind(401), Unauthorized(_)));
+        assert!(matches!(kind(404), NotFound(_)));
+        assert!(matches!(kind(409), Conflict(_)));
+        for status in [302, 400, 405, 412, 422] {
+            assert!(matches!(kind(status), Rejected(_)), "{status}");
+        }
+        for status in [408, 500, 501, 507] {
+            assert!(matches!(kind(status), Broken(_)), "{status}");
+        }
+        for status in [502, 503, 504] {
+            assert!(matches!(kind(status), Unavailable(_)), "{status}");
         }
     }
 

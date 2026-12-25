@@ -288,12 +288,18 @@ pub fn is_outage(error: &ProviderError) -> bool {
         ProviderError::Network(_)
         | ProviderError::Throttled { .. }
         | ProviderError::Auth(_)
+        | ProviderError::Unauthorized(_)
+        | ProviderError::Unavailable(_)
         | ProviderError::NoAccess => true,
-        // Mit 500 antwortet Graph auch bei einer einzelnen beschädigten Mail.
-        ProviderError::Http { status, .. } => matches!(status, 401 | 502..=504),
-        ProviderError::Reset | ProviderError::SendAsDenied | ProviderError::InvalidResponse(_) => {
-            false
-        }
+        ProviderError::Reset
+        | ProviderError::Forbidden(_)
+        | ProviderError::NotFound(_)
+        | ProviderError::Conflict(_)
+        | ProviderError::Rejected(_)
+        | ProviderError::Broken(_)
+        | ProviderError::Unsupported
+        | ProviderError::SendAsDenied
+        | ProviderError::InvalidResponse(_) => false,
     }
 }
 

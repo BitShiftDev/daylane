@@ -267,11 +267,9 @@ pub(super) async fn apply<P: Provider>(
                 // Fehlt die Mail oder der Zielordner? Nur im ersten Fall ist
                 // die Änderung erledigt.
                 None if provider.get_message(target).await?.is_some() => {
-                    return Err(Step::Provider(ProviderError::Http {
-                        status: 404,
-                        code: "ErrorItemNotFound".into(),
-                        message: texts::mail::target_gone().into(),
-                    }));
+                    return Err(Step::Provider(ProviderError::NotFound(
+                        texts::mail::target_gone().into(),
+                    )));
                 }
                 None => None,
             }

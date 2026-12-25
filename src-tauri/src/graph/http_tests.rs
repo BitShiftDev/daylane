@@ -182,10 +182,7 @@ async fn second_401_is_reported() {
         .mail_folders_delta(None)
         .await
         .unwrap_err();
-    assert!(
-        matches!(err, ProviderError::Http { status: 401, .. }),
-        "{err:?}"
-    );
+    assert!(matches!(err, ProviderError::Unauthorized(_)), "{err:?}");
 }
 
 #[tokio::test]
@@ -1657,6 +1654,31 @@ async fn asks_for_schedules_in_groups_of_twenty() {
         .await
         .unwrap();
     assert_eq!(found.len(), 8);
+}
+
+#[tokio::test]
+async fn private_accounts_do_not_offer_schedules() {
+    let window = TimeWindow {
+        start: "2027-04-05T00:00:00Z".into(),
+        end: "2027-04-06T00:00:00Z".into(),
+    };
+    for (status, unsupported) in [(400, true), (403, true), (404, true), (500, false)] {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1.0/me/calendar/getSchedule"))
+            .respond_with(ResponseTemplate::new(status))
+            .mount(&server)
+            .await;
+        let error = client(&server, &["t-1"])
+            .schedules(&["p1@example.org".into()], &window)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            matches!(error, ProviderError::Unsupported),
+            unsupported,
+            "{status}: {error:?}"
+        );
+    }
 }
 
 #[tokio::test]

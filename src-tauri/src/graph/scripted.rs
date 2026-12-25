@@ -546,11 +546,9 @@ fn check_folder_name(
             && f.display_name.as_deref().unwrap_or_default().to_lowercase() == name.to_lowercase()
     });
     if taken {
-        return Err(ProviderError::Http {
-            status: 409,
-            code: "ErrorFolderExists".into(),
-            message: "A folder with the specified name already exists.".into(),
-        });
+        return Err(ProviderError::Conflict(
+            "A folder with the specified name already exists.".into(),
+        ));
     }
     Ok(())
 }
@@ -963,11 +961,7 @@ impl Provider for ScriptedProvider {
         let result = self.outbox_call("upload_chunk", |mailbox| {
             let mut uploads = self.uploads.lock().unwrap();
             let Some(upload) = uploads.get_mut(upload_url) else {
-                return Err(ProviderError::Http {
-                    status: 404,
-                    code: "itemNotFound".into(),
-                    message: "Upload-Sitzung abgelaufen".into(),
-                });
+                return Err(ProviderError::NotFound("Upload-Sitzung abgelaufen".into()));
             };
             assert_eq!(upload.size, total, "Gesamtgröße bleibt gleich");
             assert_eq!(upload.received.len() as u64, offset, "Teile lückenlos");

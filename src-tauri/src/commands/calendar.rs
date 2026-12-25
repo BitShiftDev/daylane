@@ -85,9 +85,9 @@ impl AccountState {
                 Ok(report) => events_changed += report.upserted + report.removed,
                 // Ein freigegebener Kalender, auf den der Zugriff fehlt, soll
                 // die übrigen nicht aufhalten.
-                Err(SyncError::Provider(ProviderError::Http {
-                    status: 403 | 404, ..
-                })) if !calendar.is_default => {}
+                Err(SyncError::Provider(
+                    ProviderError::Forbidden(_) | ProviderError::NotFound(_),
+                )) if !calendar.is_default => {}
                 Err(e) => return Err(e.into()),
             }
         }

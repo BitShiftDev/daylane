@@ -74,9 +74,9 @@ impl AccountState {
                 Ok(report) => contacts_changed += report.upserted + report.removed,
                 // Ein Ordner, der gerade verschwunden ist, soll die übrigen
                 // nicht aufhalten; der nächste Ordnerabgleich räumt ihn weg.
-                Err(SyncError::Provider(ProviderError::Http {
-                    status: 403 | 404, ..
-                })) if !folder.is_default => {}
+                Err(SyncError::Provider(
+                    ProviderError::Forbidden(_) | ProviderError::NotFound(_),
+                )) if !folder.is_default => {}
                 Err(e) => return Err(e.into()),
             }
         }

@@ -11,7 +11,7 @@
 //! Bleibt nach Schritt 4 offen, ob der Anbieter gesendet hat (Netzwerkfehler),
 //! klärt der nächste Versuch das über die Markierung: Gibt es noch einen
 //! markierten Entwurf, wird er gesendet; sonst gilt die Mail als verschickt.
-//! Lehnt der Anbieter eine Mail ab (4xx), bleibt sie als „fehlgeschlagen“
+//! Lehnt der Anbieter eine Mail ab, bleibt sie als „fehlgeschlagen“
 //! liegen, bis jemand sie erneut versucht oder verwirft.
 //!
 //! Entwürfe (Status `draft`) durchlaufen die Schritte 1 bis 3 und die Anhänge,
@@ -549,7 +549,7 @@ async fn resolve_uncertain_send<P: Provider>(
                 db::set_outbox_draft(db, account_id, &entry.id, Some(&draft.id)).await?;
             }
             // Anhänge sind schon dran: Gesendet wird erst nach ihrem Upload.
-            // 404 heißt hier: inzwischen verschickt.
+            // Fehlt er jetzt, ist er inzwischen verschickt.
             provider.send_draft(&draft.id).await?;
             Ok(())
         }
@@ -570,11 +570,15 @@ pub(super) fn classify(error: &ProviderError) -> Retry {
         ProviderError::Network(_)
         | ProviderError::Auth(_)
         | ProviderError::Reset
-        | ProviderError::NoAccess => Retry::Later(None),
-        ProviderError::Http { status, .. } if *status >= 500 || *status == 408 => {
-            Retry::Later(None)
-        }
-        ProviderError::Http { .. }
+        | ProviderError::NoAccess
+        | ProviderError::Broken(_)
+        | ProviderError::Unavailable(_) => Retry::Later(None),
+        ProviderError::Unauthorized(_)
+        | ProviderError::Forbidden(_)
+        | ProviderError::NotFound(_)
+        | ProviderError::Conflict(_)
+        | ProviderError::Rejected(_)
+        | ProviderError::Unsupported
         | ProviderError::SendAsDenied
         | ProviderError::InvalidResponse(_) => Retry::Never,
     }

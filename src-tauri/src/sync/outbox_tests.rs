@@ -167,11 +167,7 @@ async fn rejected_mail_stays_failed_until_retried() {
     let provider = ScriptedProvider::default();
     provider.fault(
         "update_draft",
-        Fault::Fail(ProviderError::Http {
-            status: 400,
-            code: "ErrorInvalidRecipients".into(),
-            message: "Ungültiger Empfänger".into(),
-        }),
+        Fault::Fail(ProviderError::Rejected("Ungültiger Empfänger".into())),
     );
     queue(&db, "out-1", ComposeKind::New, None).await;
 

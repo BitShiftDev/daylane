@@ -450,11 +450,7 @@ async fn offline_actions_wait_and_rejection_blocks_only_its_mail() {
     }
     provider.fault(
         "update_message",
-        Fault::Fail(ProviderError::Http {
-            status: 403,
-            code: "ErrorAccessDenied".into(),
-            message: "Access is denied.".into(),
-        }),
+        Fault::Fail(ProviderError::Forbidden("Access is denied.".into())),
     );
     let report = process_pending_ops(&db, &provider, ACCOUNT).await.unwrap();
     assert_eq!((report.done, report.failed), (1, 1));

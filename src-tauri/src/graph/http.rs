@@ -282,7 +282,7 @@ impl<T: AccessTokens> GraphClient<T> {
 fn unless_missing<V>(result: Result<V, ProviderError>) -> Result<Option<V>, ProviderError> {
     match result {
         Ok(value) => Ok(Some(value)),
-        Err(ProviderError::Http { status: 404, .. }) => Ok(None),
+        Err(ProviderError::NotFound(_)) => Ok(None),
         Err(e) => Err(e),
     }
 }
@@ -328,7 +328,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         url.query_pairs_mut().append_pair("$select", "id");
         let body = match self.get(url).await {
             Ok(body) => body,
-            Err(ProviderError::Http { status: 404, .. }) => return Ok(None),
+            Err(ProviderError::NotFound(_)) => return Ok(None),
             Err(e) => return Err(e),
         };
         serde_json::from_str::<Folder>(&body)
@@ -343,7 +343,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         url.query_pairs_mut().append_pair("$select", "body");
         match self.get(url).await {
             Ok(body) => json::parse_message_body(&body).map(Some),
-            Err(ProviderError::Http { status: 404, .. }) => Ok(None),
+            Err(ProviderError::NotFound(_)) => Ok(None),
             Err(e) => Err(e),
         }
     }
@@ -406,7 +406,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         }
         match self.request(Method::PATCH, url, Some(&payload)).await {
             Ok(_) => Ok(true),
-            Err(ProviderError::Http { status: 404, .. }) => Ok(false),
+            Err(ProviderError::NotFound(_)) => Ok(false),
             Err(e) => Err(e),
         }
     }
@@ -415,7 +415,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         let url = self.url(&["messages", draft_id, "send"]);
         match self.request(Method::POST, url, None).await {
             Ok(_) => Ok(true),
-            Err(ProviderError::Http { status: 404, .. }) => Ok(false),
+            Err(ProviderError::NotFound(_)) => Ok(false),
             Err(e) => Err(e),
         }
     }
@@ -423,7 +423,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
     async fn delete_message(&self, message_id: &str) -> Result<(), ProviderError> {
         let url = self.url(&["messages", message_id]);
         match self.request(Method::DELETE, url, None).await {
-            Ok(_) | Err(ProviderError::Http { status: 404, .. }) => Ok(()),
+            Ok(_) | Err(ProviderError::NotFound(_)) => Ok(()),
             Err(e) => Err(e),
         }
     }
@@ -644,7 +644,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
     ) -> Result<(), ProviderError> {
         let url = self.url(&["messages", draft_id, "attachments", attachment_id]);
         match self.request(Method::DELETE, url, None).await {
-            Ok(_) | Err(ProviderError::Http { status: 404, .. }) => Ok(()),
+            Ok(_) | Err(ProviderError::NotFound(_)) => Ok(()),
             Err(e) => Err(e),
         }
     }
@@ -759,7 +759,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
     async fn delete_event(&self, event_id: &str) -> Result<(), ProviderError> {
         let url = self.url(&["events", event_id]);
         match self.request(Method::DELETE, url, None).await {
-            Ok(_) | Err(ProviderError::Http { status: 404, .. }) => Ok(()),
+            Ok(_) | Err(ProviderError::NotFound(_)) => Ok(()),
             Err(e) => Err(e),
         }
     }
@@ -778,7 +778,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         });
         match self.request(Method::POST, url, Some(&payload)).await {
             Ok(_) => Ok(true),
-            Err(ProviderError::Http { status: 404, .. }) => Ok(false),
+            Err(ProviderError::NotFound(_)) => Ok(false),
             Err(e) => Err(e),
         }
     }
@@ -924,7 +924,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
     async fn delete_contact(&self, contact_id: &str) -> Result<(), ProviderError> {
         let url = self.url(&["contacts", contact_id]);
         match self.request(Method::DELETE, url, None).await {
-            Ok(_) | Err(ProviderError::Http { status: 404, .. }) => Ok(()),
+            Ok(_) | Err(ProviderError::NotFound(_)) => Ok(()),
             Err(e) => Err(e),
         }
     }
@@ -958,6 +958,11 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
             let response = self
                 .send_with(Method::POST, url, Some(&payload), &[PREFER_UTC])
                 .await?;
+            // Lehnt Graph die ganze Abfrage ab, liegt das am Konto: Private
+            // Microsoft-Konten kennen sie nicht.
+            if matches!(response.status().as_u16(), 400 | 403 | 404 | 405) {
+                return Err(ProviderError::Unsupported);
+            }
             schedules.extend(json::parse_schedules(&read_body(response).await?, window)?);
         }
         Ok(schedules)

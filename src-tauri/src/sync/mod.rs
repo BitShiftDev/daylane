@@ -1,4 +1,4 @@
-//! Sync-Engine: Delta-Abfragen, Outbox mit Wiederholung, Umgang mit 410 und 429.
+//! Sync-Engine: Delta-Abfragen, Outbox mit Wiederholung, Umgang mit ungültigem Stand und Drosselung.
 //!
 //! Regeln (aus dem Projektplan):
 //! - Den Delta-Link je Bestand speichern und unverändert wiederverwenden.

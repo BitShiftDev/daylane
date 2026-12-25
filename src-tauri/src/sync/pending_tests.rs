@@ -380,11 +380,7 @@ async fn rejected_change_blocks_only_its_event() {
     let b = existing(&db, &provider, "evt-b", "B").await;
     provider.fault(
         "update_event",
-        Fault::Fail(ProviderError::Http {
-            status: 400,
-            code: "ErrorInvalidRequest".into(),
-            message: "Ungültig".into(),
-        }),
+        Fault::Fail(ProviderError::Rejected("Ungültig".into())),
     );
     let (change, local) = subject_change("A2");
     queue_update(

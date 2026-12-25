@@ -39,8 +39,8 @@ pub enum FolderError {
 impl From<ProviderError> for FolderError {
     fn from(e: ProviderError) -> Self {
         match &e {
-            ProviderError::Http { status: 409, .. } => name_taken(),
-            ProviderError::Http { status: 403, .. } => invalid(texts::folders::not_allowed()),
+            ProviderError::Conflict(_) => name_taken(),
+            ProviderError::Forbidden(_) => invalid(texts::folders::not_allowed()),
             _ => Self::Provider(e),
         }
     }
@@ -55,7 +55,7 @@ fn name_taken() -> FolderError {
 }
 
 fn is_conflict(e: &ProviderError) -> bool {
-    matches!(e, ProviderError::Http { status: 409, .. })
+    matches!(e, ProviderError::Conflict(_))
 }
 
 /// Woher ein gelöschter Ordner kam, für „Rückgängig“.

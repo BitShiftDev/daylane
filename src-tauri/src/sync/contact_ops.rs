@@ -14,7 +14,7 @@
 //! - Solange eine Änderung aussteht, überschreibt der Abgleich den Kontakt
 //!   nicht. Danach gilt er, wie der Anbieter ihn zurückgibt: Bei Konflikten
 //!   gewinnt die letzte Änderung.
-//! - Gibt es den Kontakt beim Anbieter nicht mehr (404), verschwindet er
+//! - Gibt es den Kontakt beim Anbieter nicht mehr, verschwindet er
 //!   auch lokal.
 //! - Verwerfen holt den Kontakt beim Anbieter neu, damit lokal wieder sein
 //!   Stand gilt; ohne Verbindung bleibt die Änderung stehen. Ein neuer

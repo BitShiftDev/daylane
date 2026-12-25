@@ -80,11 +80,7 @@ fn place(name: &str, parent: &str) -> Option<(String, String)> {
 }
 
 fn conflict() -> ProviderError {
-    ProviderError::Http {
-        status: 409,
-        code: "ErrorFolderExists".into(),
-        message: String::new(),
-    }
+    ProviderError::Conflict("ErrorFolderExists".into())
 }
 
 #[track_caller]

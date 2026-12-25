@@ -731,13 +731,7 @@ mod tests {
         });
         db::upsert_messages(&db, "acc", &mails).await.unwrap();
         let text = r#"{"body":{"contentType":"text","content":"Hallo"}}"#;
-        let broken = || {
-            Reply::Fail(ProviderError::Http {
-                status: 500,
-                code: "ErrorItemCorrupt".into(),
-                message: String::new(),
-            })
-        };
+        let broken = || Reply::Fail(ProviderError::Broken("ErrorItemCorrupt".into()));
         let provider = ScriptedProvider::default();
         provider.body("a", [broken(), broken()]);
         provider.body("b", [Reply::Page(text)]);

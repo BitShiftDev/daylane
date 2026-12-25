@@ -5,7 +5,7 @@
 //!
 //! - Abgearbeitet wird in der Reihenfolge der Änderungen. Ist der Anbieter
 //!   nicht erreichbar oder drosselt er, warten alle übrigen auf den nächsten Lauf.
-//! - Lehnt der Anbieter eine Änderung ab (4xx), bleibt sie als „abgelehnt“
+//! - Lehnt der Anbieter eine Änderung ab, bleibt sie als „abgelehnt“
 //!   liegen; spätere Änderungen am selben Termin warten, bis sie erneut
 //!   versucht oder verworfen ist. Ebenso warten sie hinter einer Änderung,
 //!   deren nächster Versuch noch nicht fällig ist, und überholen sie nie.
@@ -13,7 +13,7 @@
 //!   der Änderung als `transactionId`; ging die Antwort verloren, ergibt der
 //!   nächste Versuch denselben Termin statt eines zweiten. Danach gelten
 //!   spätere Änderungen dem Termin mit seiner ID beim Anbieter.
-//! - Gibt es den Termin beim Anbieter nicht mehr (404), ist die Änderung erledigt.
+//! - Gibt es den Termin beim Anbieter nicht mehr, ist die Änderung erledigt.
 //! - Vor einer neuen Beschreibung liest der Kern die alte, damit die Einwahl
 //!   einer Online-Besprechung darin stehen bleibt.
 //! - Serien bekommen eine neue Uhrzeit, indem Beginn und Ende der Vorlage

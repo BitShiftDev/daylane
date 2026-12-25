@@ -98,9 +98,7 @@ pub async fn suggest_people(
         Ok(found) => found,
         // Ohne `People.Read` (nicht zugestimmt, von der IT gesperrt) oder
         // ohne Postfach beim Anbieter: nicht bei jedem Tastendruck erneut fragen.
-        Err(ProviderError::Http {
-            status: 401 | 403, ..
-        }) => {
+        Err(ProviderError::Unauthorized(_) | ProviderError::Forbidden(_)) => {
             account.people_denied.store(true, Ordering::Relaxed);
             return Ok(Vec::new());
         }
