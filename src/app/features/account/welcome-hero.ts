@@ -1,8 +1,10 @@
 import { Component, computed, inject } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
+import { Mascot } from "../../shared/mascot";
 import { texts } from "../../texts/texts";
 import { SettingsStore } from "../settings/settings-store";
+import { SessionStore } from "./session-store";
 
 /**
  * Markenbereich der Startseite: Logo, Claim und was Daylane kann, in den Farben
@@ -10,7 +12,7 @@ import { SettingsStore } from "../settings/settings-store";
  */
 @Component({
   selector: "app-welcome-hero",
-  imports: [Icon],
+  imports: [Icon, Mascot],
   templateUrl: "./welcome-hero.html",
   styleUrl: "./welcome-hero.css",
   host: { role: "banner" },
@@ -18,5 +20,10 @@ import { SettingsStore } from "../settings/settings-store";
 export class WelcomeHero {
   protected readonly t = texts.signIn.hero;
   private readonly settings = inject(SettingsStore);
+  private readonly session = inject(SessionStore);
   protected readonly lane = computed(() => this.settings.settings().general.layout === "lane");
+  /** Dayli winkt. Läuft die Anmeldung, wartet sie neben dem Text dazu; war sie gescheitert, bleibt sie weg. */
+  protected readonly greets = computed(
+    () => this.session.busy() !== "signingIn" && !this.session.error(),
+  );
 }

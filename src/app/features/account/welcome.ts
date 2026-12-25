@@ -1,6 +1,7 @@
 import { Component, inject, input } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
+import { Mascot } from "../../shared/mascot";
 import { texts } from "../../texts/texts";
 import { AuthStatus } from "./account-api";
 import { OwnRegistrationForm } from "./own-registration";
@@ -11,7 +12,7 @@ import { WelcomeLanguage } from "./welcome-language";
 /** Startseite ohne Konto: Einrichtung der Client-ID oder Anmeldung. */
 @Component({
   selector: "app-welcome",
-  imports: [Icon, OwnRegistrationForm, WelcomeHero, WelcomeLanguage],
+  imports: [Icon, Mascot, OwnRegistrationForm, WelcomeHero, WelcomeLanguage],
   templateUrl: "./welcome.html",
   styleUrl: "./welcome.css",
 })

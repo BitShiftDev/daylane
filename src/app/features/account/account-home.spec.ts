@@ -1,3 +1,4 @@
+import { TestBed } from "@angular/core/testing";
 import { render, screen } from "@testing-library/angular";
 
 import {
@@ -5,8 +6,10 @@ import {
   FOLDERS,
   MockCommands,
   conversation,
+  settingsState,
   status,
 } from "../../testing/mock-commands";
+import { SettingsStore } from "../settings/settings-store";
 import { AccountHome } from "./account-home";
 
 describe("AccountHome", () => {
@@ -73,5 +76,62 @@ describe("AccountHome", () => {
     const button = await screen.findByRole("button", { name: "Mit Microsoft anmelden" });
     expect((button as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/kein Secret Service/)).toBeTruthy();
+  });
+
+  describe("Dayli", () => {
+    const WAVES = "assets/mascot/dayli-gross-winkt-animiert.svg";
+    const WAITS = "assets/mascot/dayli-denkt-animiert.svg";
+
+    async function open(layout: "lane" | "classic") {
+      commands
+        .returns("auth_status", status())
+        .returns("settings", settingsState({ general: { layout } }));
+      const { container, fixture } = await render(AccountHome);
+      await TestBed.inject(SettingsStore).load();
+      await fixture.whenStable();
+      const click = async (name: string) => {
+        screen.getByRole("button", { name }).click();
+        await fixture.whenStable();
+      };
+      const poses = () =>
+        [...container.querySelectorAll("img[dlMascot]")].map((i) => i.getAttribute("src"));
+      return { click, poses, stable: () => fixture.whenStable() };
+    }
+
+    it("winkt auf der Tagesspur und wartet während der Anmeldung neben dem Text", async () => {
+      const { click, poses, stable } = await open("lane");
+      expect(poses()).toEqual([WAVES]);
+
+      const waiting = commands.waits("sign_in");
+      await click("Mit Microsoft anmelden");
+      expect(screen.getByText("Warte auf Microsoft …")).toBeTruthy();
+      expect(poses()).toEqual([WAITS]);
+
+      waiting.resolve(Promise.reject({ kind: "cancelled", message: "Abgebrochen" }));
+      await stable();
+      await vi.waitFor(() => expect(poses()).toEqual([WAVES]));
+    });
+
+    it("erscheint in der klassischen Oberfläche nur beim Warten", async () => {
+      const { click, poses } = await open("classic");
+      expect(poses()).toEqual([]);
+
+      commands.waits("sign_in");
+      await click("Mit Microsoft anmelden");
+      expect(poses()).toEqual([WAITS]);
+    });
+
+    it("bleibt weg, solange der Hinweis zur Freigabe durch die IT steht", async () => {
+      const { click, poses } = await open("lane");
+      commands.fails("sign_in", { kind: "adminConsentRequired", message: "AADSTS90094" });
+      await click("Mit Microsoft anmelden");
+      expect(
+        await screen.findByRole("heading", { name: "Deine Organisation muss Daylane erst freigeben" }),
+      ).toBeTruthy();
+      expect(poses()).toEqual([]);
+
+      await click("Meldung schließen");
+      expect(poses()).toEqual([WAVES]);
+    });
   });
 });
