@@ -126,10 +126,16 @@ function visible(selector) {
   return [...document.querySelectorAll(selector)].some((e) => e.getClientRects().length > 0) ? null : `${selector} fehlt`;
 }
 
-function speaks(language, section) {
+function hasValue(selector, value) {
+  const have = document.querySelector(selector)?.value;
+  return have === value ? null : `${selector} steht auf „${have}“ statt „${value}“`;
+}
+
+/** Nach dem Wechsel der Sprache geht es dort weiter, wo die Wahl steht. */
+function speaks(language, field) {
   const { lang } = document.documentElement;
   if (lang !== language) return `Seite ist auf „${lang}“ statt „${language}“`;
-  return document.querySelector("#settings-language")?.getClientRects().length ? null : `nicht bei ${section}`;
+  return document.querySelector(field)?.getClientRects().length ? null : `${field} ist nicht zu sehen`;
 }
 
 // ---------- Browser ----------
@@ -265,6 +271,20 @@ class Page {
     await sleep(250);
   }
 
+  /** Wählt in einem Auswahlfeld wie jemand mit der Maus. */
+  async choose(selector, value) {
+    await this.until(visible, selector);
+    await this.run(
+      (s, v) => {
+        const field = document.querySelector(s);
+        field.value = v;
+        field.dispatchEvent(new Event("change", { bubbles: true }));
+      },
+      selector,
+      value,
+    );
+  }
+
   async key(key, code, keyCode) {
     for (const type of ["keyDown", "keyUp"]) {
       await this.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: keyCode });
@@ -392,17 +412,12 @@ const RUNS = {
   sprachwahl: {
     layout: "classic",
     async steps(page) {
-      const choose = (value) =>
-        page.run((v) => {
-          const field = document.querySelector("#settings-language");
-          field.value = v;
-          field.dispatchEvent(new Event("change", { bubbles: true }));
-        }, value);
+      const choose = (value) => page.choose("#settings-language", value);
       await page.click("Settings", "General");
       await choose("de");
-      await page.until(speaks, "de", "der Sprachwahl");
+      await page.until(speaks, "de", "#settings-language");
       await choose("en");
-      await page.until(speaks, "en", "der Sprachwahl");
+      await page.until(speaks, "en", "#settings-language");
       await page.view("Sprachwahl");
 
       // Ein angefangener Termin ginge verloren: erst die Rückfrage, dann der Wechsel.
@@ -413,10 +428,10 @@ const RUNS = {
       await page.until(visible, "app-unsaved-question dialog");
       await page.view("Rückfrage");
       await page.click("Keep editing");
-      await page.until(speaks, "en", "der Sprachwahl");
+      await page.until(speaks, "en", "#settings-language");
       await choose("de");
       await page.click("Discard");
-      await page.until(speaks, "de", "der Sprachwahl");
+      await page.until(speaks, "de", "#settings-language");
     },
   },
   ...Object.fromEntries(
@@ -441,6 +456,19 @@ const RUNS = {
       await page.view("Wartet auf den Browser");
       await sleep(1800);
       await page.view("Freigabe durch die IT");
+
+      // Hinweis und Eingaben überstehen den Wechsel der Sprache; der Hinweis steht danach in der neuen da.
+      const notice = "app-session-notice app-admin-consent-help";
+      await page.click("Sign in with your own app registration");
+      await page.type("#own-client-id", "0b6f2c1e");
+      await page.choose("#welcome-language", "de");
+      await page.until(speaks, "de", "#welcome-language");
+      await page.until(visible, notice);
+      await page.choose("#welcome-language", "en");
+      await page.until(speaks, "en", "#welcome-language");
+      await page.until(visible, notice);
+      await page.until(hasValue, "#own-client-id", "0b6f2c1e");
+      await page.view("Freigabe nach dem Wechsel");
     },
   },
 };

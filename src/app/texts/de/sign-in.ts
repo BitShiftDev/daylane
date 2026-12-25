@@ -4,6 +4,9 @@ import type { TextsLike } from "../texts-like";
 export const signIn = {
   statusUnreadable: "Status konnte nicht gelesen werden.",
   footnote: "Daylane ist Open Source unter der GPL-3.0.",
+  /** Unter der Sprachwahl, solange im Browser eine Anmeldung wartet. */
+  languageBlocked:
+    "Die Sprache lässt sich wieder wechseln, sobald die Anmeldung fertig oder abgebrochen ist.",
 
   hero: {
     claim: "Mail, Kalender und Kontakte.",

@@ -1,5 +1,6 @@
 import { Component, inject } from "@angular/core";
 
+import { UnsavedQuestionDialog } from "../../shared/unsaved-question";
 import { texts } from "../../texts/texts";
 import { Workspace } from "../workspace/workspace";
 import { SessionNotice } from "./session-notice";
@@ -9,7 +10,7 @@ import { Welcome } from "./welcome";
 /** Startseite: Einrichtung und Anmeldung, danach Mail und Kalender. */
 @Component({
   selector: "app-account-home",
-  imports: [SessionNotice, Welcome, Workspace],
+  imports: [SessionNotice, UnsavedQuestionDialog, Welcome, Workspace],
   templateUrl: "./account-home.html",
   styleUrl: "./account-home.css",
 })

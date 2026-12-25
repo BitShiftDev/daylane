@@ -1,5 +1,6 @@
 import { DOCUMENT, Service, computed, inject } from "@angular/core";
 
+import { ReloadMemory } from "../../shared/reload-memory";
 import { UnsavedInputs, UnsavedQuestion } from "../../shared/unsaved-question";
 import { LANGUAGE_WITHOUT_CHOICE } from "../../texts/language-names";
 import { SessionStore } from "../account/session-store";
@@ -8,7 +9,7 @@ import { WorkspaceStore } from "../workspace/workspace-store";
 import type { LanguageChoice } from "./settings-api";
 import { SettingsStore } from "./settings-store";
 
-/** Abschnitt der Einstellungen mit der Sprachwahl; dort geht es nach dem Neuladen weiter. */
+/** Abschnitt der Einstellungen mit der Sprachwahl; mit Konto geht es dort nach dem Neuladen weiter. */
 const SECTION = "settings-general";
 
 /**
@@ -24,6 +25,7 @@ export class LanguageSwitch {
   private readonly workspace = inject(WorkspaceStore);
   private readonly inputs = inject(UnsavedInputs);
   private readonly question = inject(UnsavedQuestion);
+  private readonly memory = inject(ReloadMemory);
   private readonly document = inject(DOCUMENT);
 
   /** Die geltende Wahl; Installationen aus der Zeit davor nennen keine und bleiben deutsch. */
@@ -55,7 +57,11 @@ export class LanguageSwitch {
       this.settings.takeBack("general", { language: before });
       return;
     }
-    this.workspace.resumeInSettings(SECTION);
+    // Ohne Konto steht die Wahl auf der Anmeldeseite, und dort geht es auch weiter.
+    if (this.session.account()) {
+      this.workspace.resumeInSettings(SECTION);
+    }
+    this.memory.save();
     this.document.location.reload();
   }
 }

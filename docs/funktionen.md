@@ -711,7 +711,8 @@ Einführung weggeklickt ist, welche Konten der Abwesenheitsnotiz zugestimmt habe
   außerhalb ihres Bereichs rückt der Kern zurecht (etwa Abrufe höchstens
   einmal pro Minute). Ist die Datei nicht lesbar, legt der Kern sie als
   `settings.json.bak` beiseite, beginnt mit Vorgaben und sagt das auf der
-  Seite. Nur die Sprache übernimmt er, soweit sie sich noch erkennen lässt.
+  Seite. Nur die [Sprache](#sprache) übernimmt er, soweit sie sich noch erkennen
+  lässt.
 - Gibt es noch keine Datei, übernimmt die Oberfläche einmalig, was sie sich
   bisher im `localStorage` gemerkt hat (Bereich, Gruppierung, Ansicht,
   ausgeblendete Kalender), speichert es und löscht die alten Schlüssel.
@@ -723,20 +724,29 @@ Einführung weggeklickt ist, welche Konten der Abwesenheitsnotiz zugestimmt habe
 ### Sprache
 
 Daylane spricht Deutsch und Englisch. Zur Wahl stehen „Wie das System“, „Deutsch“
-und „English“; sie gilt für alle Konten auf dem Rechner, auch für Fehlermeldungen
+und „English“, unter Einstellungen → Allgemein und schon auf der Anmeldeseite oben
+rechts. Die Wahl gilt für alle Konten auf dem Rechner, auch für Fehlermeldungen
 und Benachrichtigungen, und steht als `general.language` in `settings.json`
 (`system`, `de` oder `en`).
 
 - **Neue Installationen** folgen dem System. Ist dessen Sprache nicht dabei, gilt
   Englisch.
 - **Vorhandene Installationen** bleiben bei Deutsch, solange die Datei keine
-  Sprache nennt.
+  Sprache nennt. Das gilt auch, wenn sie beschädigt ist, aber noch erkennbar aus der
+  Zeit vor der Sprachwahl stammt.
+- **Nichts zu erkennen:** Ist die Datei leer, ganz am Anfang abgeschnitten oder ohne
+  Leserechte, gilt die Sprache des Systems. Ob vorher Deutsch galt, weiß dann niemand
+  mehr, und die Sprache seines Systems versteht jeder.
 - **Wechseln:** Daylane speichert die Wahl, lädt die Oberfläche neu und öffnet
   wieder die Einstellungen. Abrufe und Anmeldungen laufen dabei weiter. Vorher fragt
   es nach, wenn ein Termin, ein Kontakt, eine Regel, die Abwesenheitsnotiz oder eine
   Mail noch nicht gespeichert ist, auch in einem anderen Bereich oder Konto. Eine
   offene Mail, die gespeichert ist, liegt danach bei den Entwürfen. Wartet im Browser
   gerade eine Anmeldung oder Zustimmung, lässt sich die Sprache erst danach wechseln.
+- **Auf der Anmeldeseite** geht es nach dem Wechsel dort weiter. Eingaben unter „Mit
+  eigener App-Registrierung anmelden“ bleiben stehen, ebenso der Hinweis, warum die
+  letzte Anmeldung nicht durchging. Lässt sich die Wahl nicht speichern, steht der
+  Grund darunter.
 - **Datum und Uhrzeit** folgen auf Englisch der Region des Systems, wenn es selbst
   auf Englisch steht, sonst der britischen Form mit 24 Stunden. Das gilt auch in den
   Feldern für Datum und Uhrzeit.

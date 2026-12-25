@@ -130,7 +130,7 @@ Weitere Zustände über den Parameter `demo`:
 Mit `?lang=en` startet die Demo auf Englisch, mit `?lang=en-US` samt den
 Formaten dieser Region; beides geht zusammen mit `demo`, etwa
 `http://localhost:1420/?demo=abgemeldet&lang=en`. Auch die Sprachwahl in den
-Einstellungen wirkt; „Wie das System“ meint in der Demo den Browser. Beispieldaten
+Einstellungen und auf der Anmeldeseite wirkt; „Wie das System“ meint in der Demo den Browser. Beispieldaten
 und Meldungen der Demo stehen in beiden Sprachen nebeneinander (`say` in
 `src/app/demo/demo-text.ts`), Personen in `demo-people.ts`. Statt `abgelehnt` und
 `gesperrt` erkennt die Demo auch `rejected` und `locked`.
@@ -216,7 +216,8 @@ Prüfskripte unter `scripts/`.
 `scripts/check-demo.mjs` geht in Chromium bei 900 × 600 durch die Hauptansichten
 der gebauten Demo, in beiden Oberflächen und auch mit amerikanischer Region. Es
 bricht ab, wenn irgendwo ein deutsches Wort steht oder ein Text nicht ganz zu lesen
-ist, und probiert die Sprachwahl in beide Richtungen:
+ist, und probiert die Sprachwahl in beide Richtungen, in den Einstellungen und auf
+der Anmeldeseite:
 
 ```bash
 npx ng build --configuration production,demo --output-path dist/demo
@@ -238,6 +239,9 @@ Bildschirm und steuert es über WebDriver:
 - Der Kern sichert ein Dokument als PDF.
 - Mit Englisch in den Einstellungen ist die Anmeldeseite englisch, auch nach einem
   Neuladen und auf einem deutschen System; `DAYLANE_LANGUAGE` geht dem vor.
+- Auf einem französischen System ist die Anmeldeseite englisch. Die Sprachwahl dort
+  schaltet auf Deutsch, und es geht auf der Anmeldeseite weiter, mit dem Fokus auf der Wahl.
+- Eine abgeschnittene `settings.json` aus der Zeit vor der Sprachwahl bleibt deutsch.
 - Eine Installation ohne Angabe zur Sprache bleibt deutsch. Die Sprachwahl schaltet
   sie auf Englisch und zurück, samt Uhrzeitfeldern, und der Kern läuft dabei weiter.
   Lässt sich die Wahl nicht speichern, steht der Grund da und es bleibt bei Deutsch.
@@ -393,9 +397,12 @@ protected readonly t = texts.mail;   // in der Vorlage {{ t.title }}, {{ t.selec
   Module; was ein Modul in einer Konstanten festhält, bleibt dort deutsch.
   `germanIn(element)` nennt deutsche Reste in Text, `aria-label`, `title` und Platzhaltern.
 - **Sprache wechseln:** `LanguageSwitch` speichert die Wahl und lädt die
-  Oberfläche neu, der Kern läuft weiter. Wer Eingaben hält, die das nicht
-  überstehen, meldet sie mit `noteUnsaved` aus `shared/unsaved-question.ts` an;
-  dann fragt Daylane vorher danach.
+  Oberfläche neu, der Kern läuft weiter. Das Feld dazu ist auf der Anmeldeseite und in
+  den Einstellungen dasselbe, `<select appLanguageSelect>`. Wer Eingaben hält, die das
+  nicht überstehen, meldet sie mit `noteUnsaved` aus `shared/unsaved-question.ts` an;
+  dann fragt Daylane vorher danach. Kleines, das ohne Rückfrage bleiben soll, trägt
+  `keepOverReload` aus `shared/reload-memory.ts` hinüber, etwa die Eingaben zur eigenen
+  App-Registrierung.
 - **Datums- und Uhrzeitfelder** zeichnet WebKit. Der Kern gibt ihm die Region vor
   (`apply_locale_to_fields` in `commands/settings.rs`), beim Start und nach einem
   Wechsel. Im Browser folgen die Felder dagegen dessen eigener Sprache, auch in der
@@ -422,6 +429,11 @@ pub fn timed_out(minutes: u64) -> String {
   Ein Text entsteht deshalb erst, wenn er gebraucht wird, nie in einer Konstanten.
   Was vor dem Lesen der Einstellungen schiefgeht, hält ein Fehlertyp fest, der
   seinen Text beim Anzeigen holt (`settings::Problem`).
+- **Beschädigte `settings.json`:** `language::rescue` erkennt eine Datei aus der Zeit
+  vor der Sprachwahl daran, dass vor `language` schon ein anderes Feld als `startArea`
+  und `lastArea` kommt. `language` muss in `GeneralSettings` deshalb an seinem Platz vor
+  `theme` bleiben und immer geschrieben werden, auch als `null`; ein Test in
+  `settings.rs` prüft beides.
 - **Bereiche:** `notify` (Benachrichtigungen), `mail`, `attachments`, `folders`,
   `calendar`, `contacts`, `rules`, `mailboxes`, `auth`, `common` und `provider`
   für technische Fehler im Gespräch mit dem Anbieter.

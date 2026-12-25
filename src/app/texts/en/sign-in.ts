@@ -3,6 +3,7 @@ import type { SignInTexts } from "../de/sign-in";
 export const signIn: SignInTexts = {
   statusUnreadable: "Could not read the status.",
   footnote: "Daylane is open source under the GPL-3.0.",
+  languageBlocked: "You can change the language again once sign-in is complete or cancelled.",
 
   hero: {
     claim: "Mail, calendar and contacts.",

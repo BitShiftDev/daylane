@@ -48,8 +48,9 @@ const only = process.argv.slice(4);
  * Leeres Profil in `home`; mit `layout` angemeldet und mit einem Termin heute.
  * Ohne `language` nennt seine `settings.json` wie die von früheren Versionen
  * keine Sprache; ohne beides gibt es keine, wie bei einer neuen Installation.
+ * `settings` gibt den Text der Datei vor, etwa einen beschädigten.
  */
-function writeProfile(home, { layout, language }) {
+function writeProfile(home, { layout, language, settings }) {
   const config = join(home, "config", APP_ID);
   const data = join(home, "data", APP_ID);
   for (const dir of [config, data, join(home, "cache")]) {
@@ -57,7 +58,9 @@ function writeProfile(home, { layout, language }) {
   }
   writeFileSync(join(home, "config", "user-dirs.dirs"), 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\n');
   writeFileSync(join(config, "config.json"), JSON.stringify({ clientId: CLIENT_ID }));
-  if (layout || language) {
+  if (settings) {
+    writeFileSync(join(config, "settings.json"), settings);
+  } else if (layout || language) {
     const general = { layout, startArea: "calendar", theme: "light", introSeen: true, language };
     writeFileSync(join(config, "settings.json"), JSON.stringify({ general }));
   }
@@ -151,6 +154,8 @@ class Page {
   }
 
   async screenshot(view) {
+    // Sonst zeigt das Bild manchmal noch den Stand vor der letzten Änderung.
+    await sleep(300);
     const png = await call("GET", `${this.path}/screenshot`);
     writeFileSync(join(shots, `${this.name}-${view}.png`), Buffer.from(png, "base64"));
   }
@@ -276,6 +281,10 @@ function showsText(selector, text) {
   return document.querySelector(selector)?.textContent.includes(text)
     ? null
     : `„${text}“ steht nicht in ${selector}`;
+}
+
+function focused(selector) {
+  return document.activeElement?.matches(selector) ? null : `Fokus ist nicht auf ${selector}`;
 }
 
 function hasValue(selector, value) {
@@ -426,6 +435,65 @@ const RUNS = {
     env: { DAYLANE_LANGUAGE: "en" },
     async check(page) {
       await page.view("Anmeldeseite", "app-welcome", ["Sprache", speaks, "en"]);
+    },
+  },
+  // Neue Installation auf einem System, dessen Sprache nicht dabei ist: Wer Deutsch
+  // möchte, wählt es schon auf der Anmeldeseite, und dort geht es auch weiter.
+  "sprachwahl-anmeldung": {
+    env: { LANG: "fr_FR.UTF-8" },
+    async check(page) {
+      const field = "#welcome-language";
+      await page.view(
+        "Anmeldeseite vorher",
+        field,
+        ["Sprache", speaks, "en"],
+        ["Wahl", hasValue, field, "system"],
+      );
+      const before = appProcess();
+      await page.view("Sprachwahl offen", field, ["Liste", selectOpens, field]);
+      await page.run(() => document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+
+      const config = join(process.env.XDG_CONFIG_HOME, APP_ID);
+      const notSaved = "app-welcome-language .error";
+      chmodSync(config, 0o500);
+      try {
+        await page.choose(field, "de");
+        await page.view(
+          "Sprache nicht gespeichert",
+          notSaved,
+          ["Meldung", showsText, notSaved, "Could not save the settings"],
+          ["Wahl", hasValue, field, "system"],
+        );
+      } finally {
+        chmodSync(config, 0o700);
+      }
+
+      await page.reloads(() => page.choose(field, "de"));
+      await page.view(
+        "Anmeldeseite nachher",
+        field,
+        ["Sprache", speaks, "de"],
+        ["Wahl", hasValue, field, "de"],
+        ["Fokus", focused, field],
+        ["Knopf", showsText, "app-welcome .ms-button", "Mit Microsoft anmelden"],
+      );
+      expectEqual("Meldung des Kerns", await coreMessage(page), "Nicht angemeldet");
+      expectEqual("Prozess der App", appProcess(), before);
+      const saved = JSON.parse(readFileSync(join(config, "settings.json"), "utf8"));
+      expectEqual("Gespeicherte Wahl", saved.general.language, "de");
+    },
+  },
+  // Abgeschnittene Datei aus der Zeit vor der Sprachwahl: bleibt deutsch, wie eine heile.
+  "beschaedigt-alt": {
+    settings: '{"general":{"theme":"li',
+    env: { LANG: "en_US.UTF-8" },
+    async check(page) {
+      await page.view(
+        "Anmeldeseite",
+        "app-welcome",
+        ["Sprache", speaks, "de"],
+        ["Wahl", hasValue, "#welcome-language", "de"],
+      );
     },
   },
   // Eine Installation aus der Zeit vor der Sprachwahl, auf einem englischen System.

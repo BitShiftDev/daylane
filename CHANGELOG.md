@@ -6,7 +6,7 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 ## [Unveröffentlicht]
 
 Daylane gibt es jetzt auch auf Englisch. Wer es schon nutzt, bleibt bei Deutsch,
-bis er in den Einstellungen eine andere Sprache wählt.
+bis er eine andere Sprache wählt.
 
 ### Hinzugefügt
 
@@ -14,6 +14,9 @@ bis er in den Einstellungen eine andere Sprache wählt.
   „Deutsch“ und „English“ zur Wahl. Sie gilt für alle Konten, auch für
   Fehlermeldungen und Benachrichtigungen, und wirkt ohne Neustart. Neue
   Installationen folgen der Sprache des Systems; ist sie nicht dabei, gilt Englisch
+- Die Sprache lässt sich schon auf der Anmeldeseite wählen, oben rechts. Danach geht
+  es dort weiter; Eingaben zur eigenen App-Registrierung und der Hinweis auf eine
+  gescheiterte Anmeldung bleiben stehen
 - Auf Englisch richten sich Datum und Uhrzeit nach der Region des Systems, wenn es
   selbst auf Englisch steht, sonst gilt die britische Form mit 24 Stunden.
   Antworten und Weiterleitungen beginnen dort mit „RE:“ und „FW:“
@@ -24,7 +27,8 @@ bis er in den Einstellungen eine andere Sprache wählt.
 - Felder für Datum und Uhrzeit zeigen die Schreibweise der gewählten Sprache statt
   der des Systems
 - Ist die Datei mit den Einstellungen beschädigt, behält Daylane die Sprache daraus,
-  soweit sie sich noch lesen lässt
+  soweit sie sich noch lesen lässt. Stammt sie erkennbar aus einer früheren Version,
+  bleibt es bei Deutsch; lässt sich gar nichts erkennen, gilt die Sprache des Systems
 
 ### Behoben
 
@@ -37,6 +41,8 @@ bis er in den Einstellungen eine andere Sprache wählt.
 - Die Seite zur Einrichtung ohne Client-ID ragt im kleinsten Fenster nicht mehr
   rechts hinaus, und das Formular mit offenem „Später senden“ rollt, statt den Text
   zu überdecken
+- Der Hinweis auf eine beiseitegelegte Datenbank ist auf der Anmeldeseite im
+  kleinsten Fenster oben nicht mehr abgeschnitten
 - Ein Apostroph in senkrecht stehenden Titeln der Zeitspur reißt keine Lücke mehr
 
 ## [0.3.1] – 2026-12-24
