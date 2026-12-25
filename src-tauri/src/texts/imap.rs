@@ -87,6 +87,21 @@ pub fn closed(reason: &str) -> String {
     }
 }
 
+pub fn read_only_folder() -> &'static str {
+    match language() {
+        De => "In diesem Ordner lässt der Mailserver keine Änderungen zu",
+        En => "The mail server doesn’t allow changes in this folder",
+    }
+}
+
+/// Der Server ordnet Ordner nicht ineinander.
+pub fn no_subfolders() -> &'static str {
+    match language() {
+        De => "Dieser Mailserver kennt keine Unterordner",
+        En => "This mail server doesn’t support subfolders",
+    }
+}
+
 // ---------- Antworten, mit denen Daylane nichts anfangen kann ----------
 
 pub fn no_greeting() -> &'static str {
@@ -128,6 +143,13 @@ pub fn unreadable_search() -> &'static str {
     match language() {
         De => "Suchergebnis nicht lesbar",
         En => "unreadable search result",
+    }
+}
+
+pub fn not_deleted() -> &'static str {
+    match language() {
+        De => "der Server hat die Mail nicht zum Löschen vorgemerkt",
+        En => "the server didn’t mark the message for deletion",
     }
 }
 

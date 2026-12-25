@@ -1,4 +1,5 @@
-//! Angaben zu Mails holen: `UID FETCH` und `UID SEARCH`.
+//! Angaben zu Mails: holen (`UID FETCH`), suchen (`UID SEARCH`), Markierungen setzen
+//! (`UID STORE`).
 
 use std::collections::BTreeMap;
 
@@ -154,6 +155,42 @@ pub(super) async fn changed_since(
     Ok(batch)
 }
 
+/// Die Markierungen einer einzelnen Mail; `None`, wenn es sie nicht gibt oder sie zum
+/// Löschen vorgemerkt ist.
+pub(super) async fn flags(talk: &mut Talk<'_>, uid: u32) -> Result<Option<Flags>, ImapError> {
+    let mut batch = fetch(talk, &[uid], "(UID FLAGS)").await?;
+    match batch.mails.remove(&uid).and_then(|mail| mail.flags) {
+        Some(flags) => Ok(Some(flags).filter(|flags| !flags.is_deleted)),
+        // Überlesen hieße: Die Mail gibt es nicht.
+        None if batch.has_unreadable => Err(ImapError::Unexpected(
+            texts::imap::unreadable_mail().to_owned(),
+        )),
+        None => Ok(None),
+    }
+}
+
+/// Setzt eine Markierung wie `\Seen` oder nimmt sie weg und nennt, was danach gilt, wie
+/// [`flags`].
+pub(super) async fn set_flag(
+    talk: &mut Talk<'_>,
+    uid: u32,
+    flag: &str,
+    is_set: bool,
+) -> Result<Option<Flags>, ImapError> {
+    let command = Command::new("UID STORE")
+        .raw(&uid.to_string())
+        .raw(if is_set { "+FLAGS" } else { "-FLAGS" })
+        .raw(&format!("({flag})"));
+    let mut batch = Batch::default();
+    batch.read(talk.ask(command).await?);
+    match batch.mails.remove(&uid).and_then(|mail| mail.flags) {
+        Some(flags) => Ok(Some(flags).filter(|flags| !flags.is_deleted)),
+        // Gibt es die Mail nicht, meldet der Server trotzdem Erfolg. Mancher schweigt aber
+        // auch, wenn sich nichts geändert hat.
+        None => self::flags(talk, uid).await,
+    }
+}
+
 impl Batch {
     fn read(&mut self, reply: super::Reply) {
         self.has_unreadable |= !reply.unreadable.is_empty();
@@ -176,7 +213,15 @@ pub(super) async fn search(
     talk: &mut Talk<'_>,
     criteria: &str,
 ) -> Result<Option<Vec<u32>>, ImapError> {
-    let reply = talk.ask(Command::new("UID SEARCH").raw(criteria)).await?;
+    search_with(talk, Command::new("UID SEARCH").raw(criteria)).await
+}
+
+/// Wie [`search`], mit einem fertigen Befehl.
+pub(super) async fn search_with(
+    talk: &mut Talk<'_>,
+    command: Command,
+) -> Result<Option<Vec<u32>>, ImapError> {
+    let reply = talk.ask(command).await?;
     // Eine überlesene Antwort hieße: Die Mails gibt es nicht mehr.
     if !reply.unreadable.is_empty() {
         return Err(ImapError::Unexpected(

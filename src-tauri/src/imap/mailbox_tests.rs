@@ -14,16 +14,16 @@ use crate::sync::{self, SyncError, SyncReport};
 
 pub(super) const ACCOUNT: &str = "acc-1";
 /// Ein Server ohne alles, was den Abgleich erleichtert.
-const PLAIN: &str = "imap_capability = IMAP4rev1 SASL-IR LITERAL+\n";
+pub(super) const PLAIN: &str = "imap_capability = IMAP4rev1 SASL-IR LITERAL+\n";
 
-struct Setup {
-    server: TestServer,
-    db: Db,
-    mailbox: ImapMailbox,
+pub(super) struct Setup {
+    pub server: TestServer,
+    pub db: Db,
+    pub mailbox: ImapMailbox,
 }
 
 /// Eine Mail mit Message-ID `<n@example.org>`, auf `answers` als Antwort.
-fn mail(n: u32, answers: &[u32]) -> String {
+pub(super) fn mail(n: u32, answers: &[u32]) -> String {
     let references: Vec<String> = answers
         .iter()
         .map(|n| format!("<{n}@example.org>"))
@@ -40,7 +40,7 @@ fn mail(n: u32, answers: &[u32]) -> String {
 }
 
 impl Setup {
-    async fn new(settings: &str) -> Option<Self> {
+    pub async fn new(settings: &str) -> Option<Self> {
         let server = TestServer::start_with(settings)?;
         let db = db::open_in_memory().await;
         db::upsert_account(&db, ACCOUNT, USER, None).await.unwrap();
@@ -53,13 +53,13 @@ impl Setup {
     }
 
     /// Dasselbe Postfach, ab jetzt über einen Server mit diesen Eigenheiten.
-    async fn with(&mut self, quirks: Quirks) -> Proxy {
+    pub async fn with(&mut self, quirks: Quirks) -> Proxy {
         let proxy = Proxy::start(&self.server, quirks).await;
         self.mailbox = mailbox(&self.server, proxy.port, &self.db);
         proxy
     }
 
-    async fn folders(&self) -> SyncReport {
+    pub async fn folders(&self) -> SyncReport {
         let report = sync::sync_mail_folders(&self.db, &self.mailbox, ACCOUNT)
             .await
             .unwrap();
@@ -70,7 +70,7 @@ impl Setup {
     }
 
     /// Namen, Zahl der Mails und der ungelesenen aller Ordner.
-    async fn folder_list(&self) -> BTreeMap<String, (i64, i64)> {
+    pub async fn folder_list(&self) -> BTreeMap<String, (i64, i64)> {
         let folders = db::list_folders(&self.db, ACCOUNT).await.unwrap();
         folders
             .into_iter()
@@ -81,22 +81,22 @@ impl Setup {
             .collect()
     }
 
-    async fn folder_id(&self, name: &str) -> String {
+    pub async fn folder_id(&self, name: &str) -> String {
         let folders = db::imap_folders(&self.db, ACCOUNT).await.unwrap();
         folders.into_iter().find(|f| f.name == name).unwrap().id
     }
 
-    async fn try_sync(&self, folder: &str) -> Result<SyncReport, SyncError> {
+    pub async fn try_sync(&self, folder: &str) -> Result<SyncReport, SyncError> {
         let id = self.folder_id(folder).await;
         sync::sync_messages(&self.db, &self.mailbox, ACCOUNT, &id).await
     }
 
-    async fn sync(&self, folder: &str) -> SyncReport {
+    pub async fn sync(&self, folder: &str) -> SyncReport {
         self.try_sync(folder).await.unwrap()
     }
 
     /// Alle Mails eines Ordners, nach Betreff.
-    async fn mails(&self, folder: &str) -> BTreeMap<String, Message> {
+    pub async fn mails(&self, folder: &str) -> BTreeMap<String, Message> {
         let id = self.folder_id(folder).await;
         let mails = db::list_messages(&self.db, ACCOUNT, &id, 10_000).await;
         let mails = mails.unwrap().into_iter();
@@ -105,12 +105,12 @@ impl Setup {
             .collect()
     }
 
-    async fn subjects(&self, folder: &str) -> Vec<String> {
+    pub async fn subjects(&self, folder: &str) -> Vec<String> {
         self.mails(folder).await.into_keys().collect()
     }
 
     /// Ein anderes Mailprogramm, das dasselbe Postfach benutzt.
-    async fn other(&self) -> Connection {
+    pub async fn other(&self) -> Connection {
         let server = Server::new("localhost", self.server.port).unwrap();
         Connector::trusting(self.server.roots())
             .unwrap()
@@ -119,7 +119,7 @@ impl Setup {
             .unwrap()
     }
 
-    async fn elsewhere(&self, commands: &[&str]) {
+    pub async fn elsewhere(&self, commands: &[&str]) {
         let mut other = self.other().await;
         for command in commands {
             other.command(Command::new(command)).await.unwrap();
@@ -138,7 +138,7 @@ pub(super) fn mailbox(server: &TestServer, port: u16, db: &Db) -> ImapMailbox {
     ImapMailbox::new(db.clone(), ACCOUNT, access)
 }
 
-const NOTHING: SyncReport = SyncReport {
+pub(super) const NOTHING: SyncReport = SyncReport {
     upserted: 0,
     removed: 0,
     full: false,
@@ -423,8 +423,9 @@ async fn a_renumbered_folder_keeps_ids_and_texts() {
         ])
         .await;
     setup.elsewhere(&["DELETE Alt"]).await;
-    let error = setup.mailbox.message_body(&second).await.unwrap_err();
-    assert!(matches!(error, ProviderError::Reset), "{error:?}");
+    // Schon vor dem Abgleich findet Daylane die Mail an ihrer Message-ID wieder.
+    let body = setup.mailbox.message_body(&second).await.unwrap();
+    assert_eq!(body.unwrap().content, "Text 2\r\n");
 
     let report = setup.sync("Verein").await;
     assert!(report.full);

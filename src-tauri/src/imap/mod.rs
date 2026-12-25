@@ -7,16 +7,19 @@
 //! - `wire` zerlegt den Datenstrom in Antworten. Deren Inhalt liest
 //!   `imap-proto`; was es nicht versteht, landet in [`Reply::unreadable`], und
 //!   die Verbindung bleibt benutzbar.
-//!
-//! Befehle, die etwas ändern, gibt es hier nicht: Welche Daylane schickt,
-//! entscheidet der Aufrufer.
+//! - [`ImapMailbox`] macht daraus ein Postfach. Nur auf eigenen Wunsch ändert es etwas
+//!   auf dem Server, und endgültig löscht es nur Mails, die es einzeln nennt.
 
+mod changes;
+#[cfg(test)]
+mod changes_tests;
 mod connection;
 #[cfg(test)]
 mod connection_tests;
 mod content;
 mod error;
 mod fetch;
+mod folder_changes;
 mod folders;
 mod header;
 mod line;
@@ -24,6 +27,7 @@ mod mailbox;
 #[cfg(test)]
 mod mailbox_tests;
 mod messages;
+mod search;
 #[cfg(test)]
 mod speed_tests;
 mod structure;
