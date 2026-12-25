@@ -1,6 +1,8 @@
 import { Service } from "@angular/core";
 import { invoke } from "@tauri-apps/api/core";
 
+import type { Language } from "../../texts/texts";
+
 /** Spiegel der Rust-Typen in `src-tauri/src/settings.rs` und `commands/settings.rs`. */
 export type WorkArea = "mail" | "calendar" | "contacts";
 export type StartArea = "last" | WorkArea;
@@ -8,7 +10,7 @@ export type Theme = "system" | "light" | "dark";
 /** `lane` ist die Oberfläche rund um die Zeitspur, `classic` die mit der Leiste links. */
 export type Layout = "lane" | "classic";
 /** Gewählte Sprache; `system` folgt dem System. */
-export type LanguageChoice = "system" | "de" | "en";
+export type LanguageChoice = "system" | Language;
 /** Ansichten, Namen wie in FullCalendar. */
 export type CalendarView = "timeGridDay" | "timeGridWeek" | "dayGridMonth";
 
@@ -25,8 +27,8 @@ export interface Settings {
     /** Statt eines Kontos zeigt die Oberfläche alle zusammen. */
     allAccounts: boolean;
     /**
-     * `null` ohne Angabe. Was das heißt, entscheidet der Kern; bis die Sprachwahl
-     * freigeschaltet ist, bleibt es immer dabei.
+     * `null` ohne Angabe, bei Installationen aus der Zeit vor der Sprachwahl. Dann
+     * gilt Deutsch; was sonst gilt, entscheidet der Kern (`language.rs`).
      */
     language: LanguageChoice | null;
     theme: Theme;

@@ -77,6 +77,11 @@ export class SettingsStore {
     void this.save(next);
   }
 
+  /** Stellt Felder wieder zurück, deren Änderung sich nicht speichern ließ; die Datei kennt noch den alten Wert. */
+  takeBack<K extends keyof Settings>(section: K, before: Partial<Settings[K]>): void {
+    this.state.update((s) => ({ ...s, [section]: { ...s[section], ...before } }));
+  }
+
   /** Fertig, sobald alles bisher Geänderte gespeichert ist; ob es klappte, sagt `error`. */
   saved(): Promise<void> {
     return this.saving;

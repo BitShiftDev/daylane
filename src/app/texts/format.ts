@@ -88,6 +88,11 @@ export function formatList(
   return list.format(items);
 }
 
+/** Aufzählung am Anfang eines Satzes, ab dem zweiten Eintrag klein: „Der Termin und die Regel“. */
+export function formatOpeningList(items: readonly string[]): string {
+  return formatList(items.map((item, i) => (i === 0 ? item : item[0].toLowerCase() + item.slice(1))));
+}
+
 /** Formen eines Textes je nach Anzahl; Deutsch und Englisch brauchen nur `one` und `other`. */
 export type PluralForms = { other: string } & Partial<Record<Intl.LDMLPluralRule, string>>;
 

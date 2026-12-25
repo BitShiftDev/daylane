@@ -35,6 +35,13 @@ export const settings: SettingsTexts = {
   },
 
   general: {
+    language: "Language",
+    displayLanguage: "Display language",
+    systemLanguage: "Same as system",
+    languageHint:
+      "Applies to all accounts on this computer. When you change it, Daylane reloads its window; a message you have started will be in your drafts.",
+    languageBlocked:
+      "A sign-in or consent is still waiting in your browser. Complete or cancel it, then you can change the language.",
     look: "Appearance",
     layout: "Layout",
     layouts: {

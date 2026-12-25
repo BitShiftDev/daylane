@@ -4,6 +4,7 @@ import {
   ElementRef,
   Injector,
   afterNextRender,
+  afterRenderEffect,
   computed,
   inject,
   linkedSignal,
@@ -14,7 +15,8 @@ import { describeError } from "../../shared/command-error";
 import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { dateFormat } from "../../texts/format";
-import { texts } from "../../texts/texts";
+import { LANGUAGE_NAMES } from "../../texts/language-names";
+import { type Language, texts } from "../../texts/texts";
 import { AccountList } from "../account/account-list";
 import { OwnAccount } from "../account/own-account";
 import { SessionStore } from "../account/session-store";
@@ -24,8 +26,9 @@ import { reminderOptions, reminderValue } from "../calendar/event-form-model";
 import { RulesSection } from "../rules/rules-section";
 import { WorkspaceStore } from "../workspace/workspace-store";
 import { ColorSettings } from "./color-settings";
+import { LanguageSwitch } from "./language-switch";
 import { LayoutChoice } from "./layout-choice";
-import { Layout, Settings, SettingsApi, StartArea, Theme } from "./settings-api";
+import { LanguageChoice, Layout, Settings, SettingsApi, StartArea, Theme } from "./settings-api";
 import { SettingsStore } from "./settings-store";
 import { SignatureEditor } from "./signature-editor";
 
@@ -51,6 +54,7 @@ type SectionId = (typeof SECTIONS)[number]["id"];
 
 const START_AREAS: readonly StartArea[] = ["last", "mail", "calendar", "contacts"];
 const THEMES: readonly Theme[] = ["system", "light", "dark"];
+const LANGUAGES = Object.keys(LANGUAGE_NAMES) as Language[];
 /** Wie in `Settings.calendar.firstDay`, 0 = Sonntag. */
 const FIRST_DAYS = [1, 0, 6];
 /** 5:00 bis 12:00 in halben Stunden. */
@@ -116,6 +120,7 @@ export class SettingsPage {
   protected readonly store = inject(SettingsStore);
   protected readonly session = inject(SessionStore);
   private readonly own = inject(OwnAccount);
+  protected readonly language = inject(LanguageSwitch);
   private readonly api = inject(SettingsApi);
   private readonly workspace = inject(WorkspaceStore);
   private readonly document = inject(DOCUMENT);
@@ -123,6 +128,11 @@ export class SettingsPage {
 
   protected readonly describeError = describeError;
   protected readonly sections = SECTIONS;
+  /** `lang` lässt Screenreader die Namen in ihrer eigenen Sprache vorlesen. */
+  protected readonly languages: readonly (Option<LanguageChoice> & { lang: Language | null })[] = [
+    { value: "system", label: this.t.general.systemLanguage, lang: null },
+    ...LANGUAGES.map((lang) => ({ value: lang, label: LANGUAGE_NAMES[lang], lang })),
+  ];
   protected readonly themes = optionsOf(THEMES, (theme) => this.t.general.themes[theme]);
   protected readonly firstDays = optionsOf(FIRST_DAYS, weekdayLabel);
 
@@ -185,6 +195,12 @@ export class SettingsPage {
   });
 
   constructor() {
+    // Die Meldung steht ganz oben; weiter unten sähe man sie nicht.
+    afterRenderEffect(() => {
+      if (this.store.error()) {
+        this.content().nativeElement.scrollTop = 0;
+      }
+    });
     // Der Bereich davor ist mit dem Fokus verschwunden.
     rescueFocus(
       () => this.workspace.settingsRequest(),
@@ -209,6 +225,15 @@ export class SettingsPage {
       },
       { injector: this.injector },
     );
+  }
+
+  protected setLanguage(field: HTMLSelectElement): void {
+    const choice = this.languages.find((option) => option.value === field.value)?.value;
+    // Das Feld zeigt weiter, was gilt, bis die Wahl gespeichert ist.
+    field.value = this.language.choice();
+    if (choice) {
+      void this.language.request(choice);
+    }
   }
 
   protected setStartArea(value: string): void {

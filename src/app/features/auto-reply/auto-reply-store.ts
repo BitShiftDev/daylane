@@ -2,6 +2,8 @@ import { Service, computed, effect, inject, signal, untracked } from "@angular/c
 
 import { Clock } from "../../shared/clock";
 import { CommandError, toCommandError } from "../../shared/command-error";
+import { noteUnsaved } from "../../shared/unsaved-question";
+import { texts } from "../../texts/texts";
 import { AccountApi } from "../account/account-api";
 import { OwnAccount } from "../account/own-account";
 import { AccountErrors, PerAccount } from "../account/per-account";
@@ -60,11 +62,14 @@ export class AutoReplyStore {
   private readonly running = new PerAccount<Promise<void>>(Promise.resolve(), this.session);
   private readonly busyStates = new PerAccount<Busy>("idle", this.session);
   readonly busy = this.busyStates.shown;
+  /** Für irgendein Konto wartet im Browser eine Zustimmung. */
+  readonly allowing = computed(() => this.busyStates.all().includes("allowing"));
 
   private readonly errors = new AccountErrors(this.session);
   readonly error = this.errors.shown;
 
   constructor() {
+    noteUnsaved(texts.common.unsaved.autoReply, () => this.drafts.all().some((form) => form !== null));
     effect(() => {
       this.hour();
       const allowed = this.settings.settings().mail.autoReplyAccounts;

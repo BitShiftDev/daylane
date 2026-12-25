@@ -7,6 +7,7 @@ import {
   formatClockOnAxis,
   formatHour,
   formatList,
+  formatOpeningList,
   formatNumber,
   formatTime,
   plural,
@@ -34,6 +35,7 @@ describe("Formate", () => {
     expect(formatNumber(1234.56, { maximumFractionDigits: 0 })).toBe("1.235");
     expect(formatList(["Anna", "Ben", "Cem"])).toBe("Anna, Ben und Cem");
     expect(formatList(["Anna", "Ben", "Cem"], "disjunction")).toBe("Anna, Ben oder Cem");
+    expect(formatOpeningList(["Der Termin", "Die Regel"])).toBe("Der Termin und die Regel");
     expect(["Zoe", "Öner", "Paul", "anna"].sort(collator({ sensitivity: "base" }).compare)).toEqual([
       "anna",
       "Öner",

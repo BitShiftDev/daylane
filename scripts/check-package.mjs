@@ -2,9 +2,9 @@
 // nur dort schiefgehen kann: CSP und Startskripte gelten weder in den Tests
 // noch in der Demo im Browser.
 //
-//   npm run check:package -- [Programm] [Ordner für Bilder]
+//   npm run check:package -- [Programm] [Ordner für Bilder] [Durchlauf …]
 //
-// Ohne Angaben: /usr/bin/daylane und dist/package-check. Jeder Durchlauf hat
+// Ohne Angaben: /usr/bin/daylane, dist/package-check und alle Durchläufe. Jeder Durchlauf hat
 // ein eigenes, leeres Profil samt Schlüsselbund; das eigene Profil bleibt
 // unberührt. Das Testkonto hat kein Token, die App geht also nicht ins Netz.
 
@@ -12,6 +12,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -39,14 +40,16 @@ const EVENT = { id: "termin-1", subject: "Paketprüfung" };
 
 const app = resolve(process.argv[2] ?? "/usr/bin/daylane");
 const shots = resolve(process.argv[3] ?? "dist/package-check");
+const only = process.argv.slice(4);
 
 // ---------- Profil ----------
 
 /**
  * Leeres Profil in `home`; mit `layout` angemeldet und mit einem Termin heute.
- * Seine `settings.json` nennt wie die von früheren Versionen keine Sprache.
+ * Ohne `language` nennt seine `settings.json` wie die von früheren Versionen
+ * keine Sprache; ohne beides gibt es keine, wie bei einer neuen Installation.
  */
-function writeProfile(home, layout) {
+function writeProfile(home, { layout, language }) {
   const config = join(home, "config", APP_ID);
   const data = join(home, "data", APP_ID);
   for (const dir of [config, data, join(home, "cache")]) {
@@ -54,9 +57,11 @@ function writeProfile(home, layout) {
   }
   writeFileSync(join(home, "config", "user-dirs.dirs"), 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\n');
   writeFileSync(join(config, "config.json"), JSON.stringify({ clientId: CLIENT_ID }));
-  if (layout) {
-    const general = { layout, startArea: "calendar", theme: "light", introSeen: true };
+  if (layout || language) {
+    const general = { layout, startArea: "calendar", theme: "light", introSeen: true, language };
     writeFileSync(join(config, "settings.json"), JSON.stringify({ general }));
+  }
+  if (layout) {
     writeDatabase(join(data, "daylane.sqlite"));
   }
 }
@@ -180,12 +185,30 @@ class Page {
 
   /** Lädt die Oberfläche neu und wartet, bis die alte Seite weg ist. */
   async reload() {
+    await this.reloads(() => this.run(() => location.reload()));
+  }
+
+  /** Wartet, bis die Oberfläche wegen `action` neu geladen hat. */
+  async reloads(action) {
     await this.run(() => {
       window.alteSeite = true;
-      location.reload();
     });
+    await action();
     await this.expect("Neuladen", () =>
       window.alteSeite || document.readyState !== "complete" ? "alte Seite ist noch da" : null,
+    );
+  }
+
+  /** Wählt in einem Auswahlfeld wie jemand mit der Maus. */
+  choose(selector, value) {
+    return this.run(
+      (selector, value) => {
+        const select = document.querySelector(selector);
+        select.value = value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      },
+      selector,
+      value,
     );
   }
 
@@ -253,6 +276,23 @@ function showsText(selector, text) {
   return document.querySelector(selector)?.textContent.includes(text)
     ? null
     : `„${text}“ steht nicht in ${selector}`;
+}
+
+function hasValue(selector, value) {
+  const have = document.querySelector(selector)?.value;
+  return have === value ? null : `${selector} steht auf „${have}“ statt „${value}“`;
+}
+
+/** Breite eines Uhrzeitfelds; WebKit zeichnet es selbst, „AM“ und „PM“ machen es breiter. */
+function timeFieldWidth() {
+  const field = document.createElement("input");
+  field.type = "time";
+  field.value = "15:05";
+  field.style.cssText = "position: absolute; width: auto; font: 16px sans-serif";
+  document.body.append(field);
+  const { width } = field.getBoundingClientRect();
+  field.remove();
+  return width;
 }
 
 /** Klappt ein Auswahlfeld auf: Die Liste zeichnet die App in ihren Farben, nicht GTK. */
@@ -367,8 +407,8 @@ const RUNS = {
     },
   },
   englisch: {
-    layout: null,
-    env: { DAYLANE_LANGUAGE: "en" },
+    language: "en",
+    env: { LANG: "de_DE.UTF-8" },
     async check(page) {
       const signIn = [
         ["Sprache", speaks, "en"],
@@ -380,29 +420,64 @@ const RUNS = {
       expectEqual("Meldung des Kerns", await coreMessage(page), "Not signed in");
     },
   },
-  // Schon mit den Regeln für die spätere Sprachwahl: Der Wechsel wirkt durch
-  // Speichern und Neuladen, der Kern läuft dabei weiter.
+  // Die Umgebungsvariable zum Testen geht den Einstellungen vor.
+  variable: {
+    language: "de",
+    env: { DAYLANE_LANGUAGE: "en" },
+    async check(page) {
+      await page.view("Anmeldeseite", "app-welcome", ["Sprache", speaks, "en"]);
+    },
+  },
+  // Eine Installation aus der Zeit vor der Sprachwahl, auf einem englischen System.
+  // Der Wechsel wirkt durch Speichern und Neuladen, der Kern läuft dabei weiter.
   sprachwechsel: {
     layout: "lane",
-    env: { DAYLANE_LANGUAGE: "settings", LANG: "en_US.UTF-8" },
+    env: { LANG: "en_US.UTF-8" },
     async check(page) {
       await page.view("Kalender vorher", "app-lane-calendar", ["Sprache", speaks, "de"]);
       expectEqual("Meldung des Kerns vorher", await coreMessage(page), "Nicht angemeldet");
       const before = appProcess();
+      const germanField = await page.run(timeFieldWidth);
 
-      const { settings } = await page.invoke("settings");
-      settings.general.language = "en";
-      await page.invoke("update_settings", { settings });
-      expectEqual("Meldung des Kerns gleich danach", await coreMessage(page), "Not signed in");
+      await page.open("Einstellungen");
+      await page.open("Allgemein");
+      await page.view("Sprachwahl", "#settings-language", ["Wahl", hasValue, "#settings-language", "de"]);
 
-      await page.reload();
+      const config = join(process.env.XDG_CONFIG_HOME, APP_ID);
+      chmodSync(config, 0o500);
+      try {
+        await page.choose("#settings-language", "en");
+        await page.view(
+          "Sprache nicht gespeichert",
+          ".notice.error",
+          ["Meldung", showsText, ".notice.error", "Einstellungen nicht gespeichert"],
+          ["Wahl", hasValue, "#settings-language", "de"],
+        );
+      } finally {
+        chmodSync(config, 0o700);
+      }
+
+      await page.reloads(() => page.choose("#settings-language", "en"));
       await page.view(
-        "Kalender nachher",
-        "app-lane-calendar",
+        "Sprachwahl nachher",
+        "#settings-language",
         ["Sprache", speaks, "en"],
-        ["Termin", showsText, "app-lane-calendar", EVENT.subject],
+        ["Wahl", hasValue, "#settings-language", "en"],
       );
-      expectEqual("Prozess der App", appProcess(), before);
+      expectEqual("Meldung des Kerns nachher", await coreMessage(page), "Not signed in");
+      const englishField = await page.run(timeFieldWidth);
+      if (englishField < germanField + 10) {
+        throw new Error(`Uhrzeitfeld ohne „PM“: ${englishField} px breit, auf Deutsch ${germanField}`);
+      }
+      console.log("  ✓ Uhrzeitfeld folgt der Sprache");
+
+      await page.open("Calendar");
+      await page.view("Kalender nachher", "app-lane-calendar", [
+        "Termin",
+        showsText,
+        "app-lane-calendar",
+        EVENT.subject,
+      ]);
       // Ereignisse gehen über den Kern; die neue Seite muss wieder darauf hören.
       const failed = { accountId: "konto", kind: "noAccess", message: "Probe nach dem Neuladen" };
       await page.invoke("plugin:event|emit", { event: "calendar-sync-failed", payload: failed });
@@ -414,15 +489,27 @@ const RUNS = {
       ]);
       const info = await page.invoke("language");
       expectEqual("Region", info.locale, "en-US");
+
+      await page.open("Settings");
+      await page.open("General");
+      await page.reloads(() => page.choose("#settings-language", "de"));
+      await page.view(
+        "Zurück auf Deutsch",
+        "#settings-language",
+        ["Sprache", speaks, "de"],
+        ["Wahl", hasValue, "#settings-language", "de"],
+      );
+      expectEqual("Breite des Uhrzeitfelds", await page.run(timeFieldWidth), germanField);
+      expectEqual("Prozess der App", appProcess(), before);
     },
   },
 };
 
 /** Ein Durchlauf in eigener D-Bus-Sitzung mit den Variablen aus `env`, siehe `main`. */
 async function runOne(name) {
-  const { layout, check } = RUNS[name];
+  const { check } = RUNS[name];
   const home = process.env.HOME;
-  writeProfile(home, layout);
+  writeProfile(home, RUNS[name]);
 
   const children = [];
   const start = (command, args, options) => {
@@ -471,8 +558,12 @@ async function main() {
     throw new Error(`${app} fehlt. Zuerst das Paket bauen und installieren.`);
   }
   mkdirSync(shots, { recursive: true });
+  const unknown = only.filter((name) => !RUNS[name]);
+  if (unknown.length) {
+    throw new Error(`Unbekannter Durchlauf: ${unknown.join(", ")}`);
+  }
   const failed = [];
-  for (const name of Object.keys(RUNS)) {
+  for (const name of only.length ? only : Object.keys(RUNS)) {
     console.log(name);
     const home = mkdtempSync(join(tmpdir(), "daylane-check-"));
     mkdirSync(join(home, "runtime"), { mode: 0o700 });

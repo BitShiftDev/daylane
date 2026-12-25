@@ -2,7 +2,7 @@ import { Service, computed, inject, linkedSignal, resource, signal } from "@angu
 
 import { toCommandError } from "../../shared/command-error";
 import { FormDraft } from "../../shared/form-draft";
-import { UnsavedQuestion } from "../../shared/unsaved-question";
+import { UnsavedQuestion, noteUnsaved } from "../../shared/unsaved-question";
 import { texts } from "../../texts/texts";
 import { onAccountEvent, onAnyAccountEvent } from "../account/account-events";
 import { OwnAccount } from "../account/own-account";
@@ -304,6 +304,9 @@ export class CalendarStore {
   );
 
   constructor() {
+    noteUnsaved(texts.common.unsaved.event, () =>
+      this.editors.all().some((editor) => this.formDraft.isUnsaved(editor)),
+    );
     onAccountEvent(CALENDAR_CHANGES_EVENT, () => this.afterChange(), this.session);
     onAnyAccountEvent(CALENDAR_SYNCED_EVENT, (_, accountId) => {
       if (this.unseenIds().includes(accountId)) {

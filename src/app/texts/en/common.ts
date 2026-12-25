@@ -55,9 +55,12 @@ export const common: CommonTexts = {
 
   unsaved: {
     title: "Discard your changes?",
-    note: (what) => `${what} hasn’t been saved yet.`,
+    note: (what, several) => `${what} ${several ? "haven’t" : "hasn’t"} been saved yet.`,
     event: "The event",
     contact: "The contact",
+    mail: "The message",
+    rule: "The rule",
+    autoReply: "The automatic reply",
     keep: "Keep editing",
   },
 
