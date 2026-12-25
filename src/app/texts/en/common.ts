@@ -21,7 +21,7 @@ export const common: CommonTexts = {
 
   sync: "Sync",
   syncing: "Syncing…",
-  syncingChange: "Syncing with Microsoft…",
+  syncingChange: "Syncing…",
 
   allAccounts: "All accounts",
   account: (address) => `Account ${address}`,
@@ -67,6 +67,6 @@ export const common: CommonTexts = {
   errors: {
     signedOut: "Not signed in",
     reauthRequired: "Your sign-in has expired. Please sign in again.",
-    network: (reason) => `No connection to Microsoft: ${reason}`,
+    network: (reason) => `No connection to the provider: ${reason}`,
   },
 };

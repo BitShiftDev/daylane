@@ -133,7 +133,7 @@ export const mail: MailTexts = {
     inbox: "No messages in the inbox",
     inboxHint: "New messages appear here automatically.",
     drafts: "No drafts",
-    draftsHint: "Messages you’ve started are saved here, including those from Outlook.",
+    draftsHint: "Messages you’ve started are saved here, including those from other apps.",
     sent: "No sent messages",
     outbox: "The outbox is empty",
     archive: "The archive is empty",
@@ -213,7 +213,7 @@ export const mail: MailTexts = {
       movesToTrash: (mails, subfolders, trash) =>
         `${folderWith(mails, subfolders)} will be moved to ${trash}. You can restore it from there.`,
       goesForever: (mails, subfolders) =>
-        `${folderWith(mails, subfolders)} will disappear from Outlook as well. This can’t be undone in Daylane.`,
+        `${folderWith(mails, subfolders)} will disappear from the provider as well. This can’t be undone in Daylane.`,
       rulesPause: (n) =>
         plural(n, {
           one: `This rule moves messages here and will pause until you choose another folder or restore this one. ${RULES_STAY}`,

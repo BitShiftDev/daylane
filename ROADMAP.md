@@ -10,7 +10,7 @@ Bisher spricht Daylane nur mit Microsoft 365. Als zweiter Weg kommen IMAP und SM
 dazu, damit auch Postfächer anderer Anbieter in Zeitspur, Suche und „Alle Konten“
 stehen.
 
-- [ ] Kern für weitere Anbieter vorbereiten
+- [x] Kern für weitere Anbieter vorbereiten
 - [ ] Konto einrichten, Mails lesen, verschieben und kennzeichnen
 - [ ] Schreiben, Antworten und Senden
 

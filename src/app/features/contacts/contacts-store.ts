@@ -23,7 +23,7 @@ import {
   ContactsSyncSummary,
 } from "./contacts-api";
 
-/** Ereignisse des Abgleichs im Hintergrund, Spiegel der Konstanten in `src-tauri/src/commands/contacts.rs`. */
+/** Ereignisse des Abgleichs im Hintergrund, Spiegel der Konstanten in `src-tauri/src/background/contacts.rs`. */
 export const CONTACTS_SYNCED_EVENT = "contacts-synced";
 export const CONTACTS_SYNC_FAILED_EVENT = "contacts-sync-failed";
 /** Eigene Änderungen an Kontakten wurden angenommen, verschoben oder abgelehnt. */

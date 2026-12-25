@@ -216,7 +216,7 @@ describe("ContactsShell", () => {
     commands.fails("sync_contacts", { kind: "network", message: "offline" });
     await renderShell();
 
-    expect(screen.getByRole("alert").textContent).toContain("Keine Verbindung zu Microsoft: offline");
+    expect(screen.getByRole("alert").textContent).toContain("Keine Verbindung zum Anbieter: offline");
     expect(screen.getByText("Anna Berger")).toBeTruthy();
   });
 

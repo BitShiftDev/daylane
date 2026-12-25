@@ -200,7 +200,7 @@ describe("EventDetailPanel – Aktionen", () => {
         actionError: { kind: "invalid", message: "Nur wer eingeladen hat, kann den Termin ändern." },
       },
     });
-    expect(screen.getByRole("status").textContent).toContain("Wird mit Microsoft abgeglichen");
+    expect(screen.getByRole("status").textContent).toContain("Wird abgeglichen");
     expect(screen.getByRole("alert").textContent).toContain("Nur wer eingeladen hat");
   });
 });

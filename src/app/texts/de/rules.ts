@@ -240,7 +240,7 @@ export const rules = {
   jobs: {
     progress: "Fortschritt",
     waiting:
-      "Microsoft ist gerade nicht erreichbar oder bremst. Es geht von selbst weiter, solange Daylane läuft.",
+      "Der Anbieter ist gerade nicht erreichbar oder bremst. Es geht von selbst weiter, solange Daylane läuft.",
     sort: job(someMails, "aufgeräumt", UNCHANGED),
     undo: job(someMails, "zurückgesetzt", UNCHANGED),
     load: job(someTexts, "geladen", "der Rest fehlt noch"),

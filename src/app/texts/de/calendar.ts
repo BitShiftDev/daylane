@@ -93,7 +93,7 @@ export const calendar = {
     people: (n: number) => `Teilnehmende (${n})`,
     rooms: (names: string) => `Räume: ${names}`,
     join: "Besprechung beitreten",
-    joinLinkComing: "Der Link zum Beitreten kommt gleich von Microsoft.",
+    joinLinkComing: "Der Link zum Beitreten kommt gleich.",
     gone: "Diesen Termin gibt es nicht mehr.",
 
     respond: "Auf die Einladung antworten",
@@ -130,7 +130,7 @@ export const calendar = {
     teams: "Teams-Besprechung",
     teamsStays: "Die Besprechung bleibt online. Abschalten geht nur in Outlook.",
     teamsSeriesOnly: "Das geht nur für die ganze Serie.",
-    teamsLinkLater: "Der Link zum Beitreten kommt nach dem Speichern von Microsoft.",
+    teamsLinkLater: "Der Link zum Beitreten kommt nach dem Speichern.",
     attendees: "Teilnehmende",
     attendeesHint: "Name oder Adresse, durch Komma getrennt",
     optional: "Optional",
@@ -211,8 +211,8 @@ export const calendar = {
     /** Ein Satz über alle. */
     everyone: "Alle haben Zeit.",
     everyoneVisible: "Alle, deren Zeiten sichtbar sind, haben Zeit.",
-    hiddenOne: "Microsoft zeigt von dieser Person keine Zeiten.",
-    hiddenAll: "Microsoft zeigt von den Teilnehmenden keine Zeiten.",
+    hiddenOne: "Der Anbieter zeigt von dieser Person keine Zeiten.",
+    hiddenAll: "Der Anbieter zeigt von den Teilnehmenden keine Zeiten.",
     cannot: {
       you: "Du hast keine Zeit.",
       one: (name: string) => `${name} hat keine Zeit.`,

@@ -30,7 +30,7 @@ import { splitWall } from "./calendar-time";
 import type { EventFormModel } from "./event-form-model";
 import type { EventTimes } from "./event-move";
 
-/** Ereignisse des Abrufs im Hintergrund, Spiegel der Konstanten in `src-tauri/src/commands/calendar.rs`. */
+/** Ereignisse des Abrufs im Hintergrund, Spiegel der Konstanten in `src-tauri/src/background/calendar.rs`. */
 export const CALENDAR_SYNCED_EVENT = "calendar-synced";
 export const CALENDAR_SYNC_FAILED_EVENT = "calendar-sync-failed";
 /** Eigene Änderungen an Terminen haben sich verändert (angenommen, verschoben, abgelehnt). */

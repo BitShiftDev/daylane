@@ -74,7 +74,7 @@ export const calendar: CalendarTexts = {
     people: (n) => `Attendees (${n})`,
     rooms: (names) => `Rooms: ${names}`,
     join: "Join meeting",
-    joinLinkComing: "Microsoft will provide the link to join shortly.",
+    joinLinkComing: "The link to join will appear shortly.",
     gone: "This event no longer exists.",
 
     respond: "Respond to the invitation",
@@ -109,7 +109,7 @@ export const calendar: CalendarTexts = {
     teams: "Teams meeting",
     teamsStays: "The meeting stays online. You can only turn that off in Outlook.",
     teamsSeriesOnly: "This is only possible for the whole series.",
-    teamsLinkLater: "Microsoft will provide the link to join once you’ve saved the event.",
+    teamsLinkLater: "The link to join will appear once you’ve saved the event.",
     attendees: "Attendees",
     attendeesHint: "Separate with commas",
     optional: "Optional",
@@ -184,8 +184,8 @@ export const calendar: CalendarTexts = {
 
     everyone: "Everyone is available.",
     everyoneVisible: "Everyone whose availability is visible is free.",
-    hiddenOne: "Microsoft doesn’t show this person’s availability.",
-    hiddenAll: "Microsoft doesn’t show the attendees’ availability.",
+    hiddenOne: "The provider doesn’t show this person’s availability.",
+    hiddenAll: "The provider doesn’t show the attendees’ availability.",
     cannot: {
       you: "You’re not available.",
       one: (name) => `${name} isn’t available.`,

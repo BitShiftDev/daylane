@@ -132,7 +132,7 @@ describe("summarize", () => {
 
   it("verschweigt nicht, wenn Zeiten fehlen", () => {
     expect(all([], null)).toBe("Alle, deren Zeiten sichtbar sind, haben Zeit.");
-    expect(all(null, null)).toBe("Microsoft zeigt von den Teilnehmenden keine Zeiten.");
+    expect(all(null, null)).toBe("Der Anbieter zeigt von den Teilnehmenden keine Zeiten.");
   });
 });
 

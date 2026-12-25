@@ -174,11 +174,11 @@ describe("EventForm", () => {
     commands.fails("attendee_times", { kind: "network", message: "offline" });
     const { fixture } = await renderForm(CREATE);
     type(input("Teilnehmende"), "jana.koehler@example.org");
-    await screen.findByText(/Keine Verbindung zu Microsoft/, {}, { timeout: 3000 });
+    await screen.findByText(/Keine Verbindung zum Anbieter/, {}, { timeout: 3000 });
 
     commands.returns("attendee_times", [{ address: "jana.koehler@example.org", busy: null }]);
     screen.getByRole("button", { name: "Erneut versuchen" }).click();
-    await screen.findByText("Microsoft zeigt von dieser Person keine Zeiten.", {}, { timeout: 3000 });
+    await screen.findByText("Der Anbieter zeigt von dieser Person keine Zeiten.", {}, { timeout: 3000 });
 
     screen.getByRole("button", { name: "Speichern" }).click();
     await fixture.whenStable();

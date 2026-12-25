@@ -8,7 +8,8 @@ import { JOINT_VIEW, SessionStore } from "./session-store";
  * Ein Wert, den jedes Konto für sich hat, etwa ein offenes Formular. Wer
  * umschaltet und zurückkommt, findet ihn unverändert vor; mit dem Abmelden
  * geht er verloren. Anlegen im Injection-Kontext. `session` sagt, welches
- * Konto gezeigt wird; für Kalender und Kontakte ist es `OwnAccount`.
+ * Konto gezeigt wird; für Kalender, Kontakte und Notiz
+ * ist es ein `OwnAccount`.
  */
 export class PerAccount<T> {
   private readonly values = linkedSignal<readonly string[], ReadonlyMap<string | undefined, T>>({

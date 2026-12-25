@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { ShownAccount } from "./own-account";
 import { SessionStore } from "./session-store";
 
-/** Ereignis des Rust-Kerns zu einem Konto; Spiegel von `AccountEvent` in `commands/accounts.rs`. */
+/** Ereignis des Rust-Kerns zu einem Konto; Spiegel von `AccountEvent` in `background/mod.rs`. */
 export type AccountEvent<T = unknown> = T & { accountId: string };
 
 /**

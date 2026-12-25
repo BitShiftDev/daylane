@@ -13,7 +13,7 @@ flowchart LR
   subgraph Rechner des Benutzers
     subgraph App[Daylane-Prozess]
       UI[Angular-Oberfläche<br/>WebView, CSP, keine Netzrechte]
-      Core[Rust-Kern<br/>auth · graph · sync · db · notify · commands]
+      Core[Rust-Kern<br/>commands · background · accounts<br/>sync · provider · graph · auth<br/>db · notify]
       UI -- IPC-Kommandos<br/>nur freigegebene --> Core
       Core -- Ereignisse --> UI
     end
@@ -43,9 +43,12 @@ flowchart LR
 | --- | --- | --- |
 | Oberfläche | `src/app/features/{mail,calendar,contacts,account,settings,workspace,lane,classic,rules}` | Darstellung, Formulare, Editor (Tiptap), Kalender (FullCalendar). Hält keine Tokens und ruft kein Netz auf. |
 | Mail-Anzeige | `src/app/features/mail/mail-html.ts`, `mail-body.ts` | Bereinigt fremdes HTML (DOMPurify) und zeigt es in einem iframe ohne Skripte |
-| IPC-Kommandos | `src-tauri/src/commands/`, freigegeben in `src-tauri/capabilities/default.json` | Einzige Schnittstelle zwischen Oberfläche und Kern; prüft Eingaben, führt die angemeldeten Konten |
+| IPC-Kommandos | `src-tauri/src/commands/`, freigegeben in `src-tauri/capabilities/default.json` | Einzige Schnittstelle zwischen Oberfläche und Kern; prüft Eingaben und reicht weiter |
+| Zustand und Konten | `src-tauri/src/app_state.rs`, `src-tauri/src/accounts/` | Führt die angemeldeten Konten samt Sitzung, Sperren und Fähigkeiten |
+| Hintergrundabruf | `src-tauri/src/background/` | Wann abgeglichen, gesendet und gemeldet wird, je Konto |
+| Anbieter | `src-tauri/src/provider/` | Schnittstelle für Mail, Kalender, Kontakte und Abwesenheitsnotiz; Fehlerarten und Fähigkeiten, ohne HTTP |
 | Anmeldung | `src-tauri/src/auth/` | OAuth 2.0 mit PKCE, Loopback-Empfänger, Token-Erneuerung, Schlüsselbund |
-| Graph-Client | `src-tauri/src/graph/` | HTTP-Aufrufe an Graph, Parser, Wiederholung bei `429`/Offline |
+| Graph-Client | `src-tauri/src/graph/` | Anbieter Microsoft: HTTP-Aufrufe an Graph, Parser, Wiederholung bei `429`/Offline; übersetzt Statuscodes in die Fehlerarten von `provider` |
 | Abgleich | `src-tauri/src/sync/` | Delta-Abgleich von Mails, Kalendern, Kontakten; Outbox für eigene Änderungen; wendet Mail-Regeln auf neue Mails an |
 | Mail-Regeln | `src-tauri/src/rules.rs` | Bedingungen und Aktionen, reine Auswertung ohne Datenbank und Netz |
 | Regeln als Datei | `src-tauri/src/rule_file.rs` | Format zum Sichern und Laden, Ordner als Pfad |
@@ -68,7 +71,7 @@ den Schlüsselbund, das Access-Token bleibt im Speicher. Der Empfänger
 schließt danach, spätestens nach fünf Minuten.
 
 **Konten.** Der Kern führt jedes angemeldete Konto für sich: eigene
-Sitzung, eigener Abgleich, eigene Sperren (`commands/accounts.rs`). Ist eines
+Sitzung, eigener Abgleich, eigene Sperren (`src-tauri/src/accounts/`). Ist eines
 offline oder seine Anmeldung abgelaufen, laufen die anderen weiter. Ein „aktives
 Konto“ kennt er nicht. Jedes Kommando zu Postfachdaten nennt in `accountId` sein
 Konto, jedes Ereignis und jede Benachrichtigung ebenso; so trifft eine Aktion
@@ -98,6 +101,19 @@ Konto an als erwartet, verwirft der Kern dessen Tokens und meldet
 `otherAccount`. Zu jedem Konto merkt er sich Client-ID und Tenant und ob jemand
 sie selbst eingetragen hat (`account.own_registration`).
 
+**Anbieter.** Abgleich, Outbox und Kommandos kennen nur die Schnittstellen aus
+`provider`. Welcher Anbieter hinter einem Konto steht, sagt `account.provider`;
+bisher ist das immer `microsoft`. Der Zustand des Kontos (`AccountState`) wählt
+danach Anmeldung und Client aus, sonst niemand. HTTP-Status und Graph-Codes
+bleiben in `graph` und `auth`; nach außen gibt es nur `ProviderError`.
+
+**Fähigkeiten.** Jedes Konto meldet, was es kann (`provider::Capabilities`):
+Kalender, Kontakte, Kategorien, geteilte Postfächer, Abwesenheitsnotiz. Mail
+bringt jedes mit. Der Kern gleicht nur ab, was es gibt, und lehnt übrige Kommandos
+ab (`AppState::capable`). Die Oberfläche bekommt die Fähigkeiten mit dem Konto und
+blendet danach Bereiche, Befehle, Einstellungen und Felder aus, statt sie leer zu
+zeigen. Was kein Konto kann, fehlt ganz.
+
 **Geteilte Postfächer.** Ein geteiltes Postfach steht in derselben Tabelle wie
 die Konten, mit dem Konto dahinter in `account.shared_via`, und hat wie sie
 eigenen Abgleich, eigene Outbox und eigene Regeln. Sitzung und Refresh-Token sind
@@ -105,7 +121,7 @@ die des Kontos; sein Graph-Client fragt `/users/<Adresse>` statt `/me` und nimmt
 dafür ein eigenes Access-Token mit den zusätzlichen Berechtigungen
 (`auth::Extra::SharedMailboxes`), damit der normale Abgleich nicht an ihnen hängt.
 Was es nur beim Konto gibt (Kalender, Kontakte, Abwesenheit), lehnt der Kern für
-ein Postfach ab (`AppState::person`); die Oberfläche fragt dort das Konto dahinter
+ein Postfach ab (`AppState::capable`); die Oberfläche fragt dort das Konto dahinter
 (`OwnAccount`). Ob ein `403` oder `404` fehlenden Zugriff heißt oder nur eine
 fehlende Mail, klärt ein Abruf des Posteingangs (`ProviderError::NoAccess`).
 
@@ -134,7 +150,7 @@ Mails, Termine und Kontakte dieselbe Form und dieselben drei Kommandos
 `ChangeArea` und seine Regel zum Verwerfen, in der Oberfläche einen Store mit
 `changes` und die Meldungen in `change-text.ts` samt `texts/de/changes.ts`.
 Abgleiche, die seltener laufen als der Hintergrundtakt, merken sich ihre
-Fälligkeit mit `commands/interval.rs`.
+Fälligkeit mit `accounts/interval.rs`.
 
 **Fremde Inhalte.** Mail-HTML und Terminbeschreibungen kommen vom Absender
 und gelten als nicht vertrauenswürdig. Sie werden bereinigt und ohne Skripte

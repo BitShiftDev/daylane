@@ -206,10 +206,10 @@ type DemoChange = PendingChange & { contactId: string; before: ContactDetail | n
  * Kommandos in `src-tauri/src/commands/contacts.rs`. Die Suche verlangt wie
  * der Volltextindex jedes Wort als Wortanfang; Umlaute zählen nicht.
  *
- * Anlegen, Ändern und Löschen wirken sofort, warten kurz als „Wird mit
- * Microsoft abgeglichen …“ und gelten dann als angenommen; neue Kontakte
- * bekommen dabei ihre ID „beim Anbieter“. Einen Namen mit „abgelehnt“ lehnt
- * die Demo beim ersten Versuch ab; offline bleiben Änderungen liegen.
+ * Anlegen, Ändern und Löschen wirken sofort, warten kurz als „Wird
+ * abgeglichen …“ und gelten dann als angenommen; neue Kontakte bekommen
+ * dabei ihre ID „beim Anbieter“. Einen Namen mit „abgelehnt“ lehnt die Demo
+ * beim ersten Versuch ab; offline bleiben Änderungen liegen.
  */
 export class DemoContacts {
   private readonly changes: DemoChange[] = [];

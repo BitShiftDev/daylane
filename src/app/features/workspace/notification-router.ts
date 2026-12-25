@@ -9,7 +9,7 @@ import type { MessageSummary } from "../mail/mail-api";
 import { MailStore } from "../mail/mail-store";
 import { WorkspaceStore } from "./workspace-store";
 
-/** Ein Klick auf eine Meldung; Spiegel von `NOTIFICATION_OPENED_EVENT` in `commands/notifications.rs`. */
+/** Ein Klick auf eine Meldung; Spiegel von `NOTIFICATION_OPENED_EVENT` in `window.rs`. */
 export const NOTIFICATION_OPENED_EVENT = "notification-opened";
 
 /** Wohin eine Meldung in ihrem Konto führt; Spiegel von `notify::Target`. */
