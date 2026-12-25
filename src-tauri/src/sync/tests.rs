@@ -311,11 +311,9 @@ async fn failed_run_keeps_previous_delta_link() {
 
     provider.messages(
         "inbox",
-        [Step::Fail(ProviderError::Http {
-            status: 500,
-            code: "InternalServerError".into(),
-            message: String::new(),
-        })],
+        [Step::Fail(ProviderError::Broken(
+            "InternalServerError".into(),
+        ))],
     );
     assert!(
         sync_messages(&db, &provider, ACCOUNT, "inbox")

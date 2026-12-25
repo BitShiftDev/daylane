@@ -80,11 +80,7 @@ fn place(name: &str, parent: &str) -> Option<(String, String)> {
 }
 
 fn conflict() -> ProviderError {
-    ProviderError::Http {
-        status: 409,
-        code: "ErrorFolderExists".into(),
-        message: String::new(),
-    }
+    ProviderError::Conflict("ErrorFolderExists".into())
 }
 
 #[track_caller]
@@ -419,7 +415,7 @@ async fn waits_for_moved_mail_before_deleting_forever() {
 
     check_invalid(
         delete_forever(&db, &provider, ACCOUNT, "projects").await,
-        "noch nicht bei Outlook",
+        "noch nicht beim Anbieter",
     );
     assert_eq!(provider.count("delete_mail_folder"), 0);
 }

@@ -4,25 +4,13 @@
 //! (`MessageSummary::account_id`), und jede Aktion nennt es wieder.
 
 use std::cmp::Reverse;
-use std::sync::Arc;
 
 use tauri::State;
 
-use super::accounts::AccountState;
-use super::{
-    AppState, CommandResult, ConversationSummary, INBOX, MAX_FOLDER_MESSAGES, MessageSummary,
-};
-use crate::db;
+use super::{AppState, CommandResult, ConversationSummary, MAX_FOLDER_MESSAGES, MessageSummary};
+use crate::db::{self, INBOX};
 
 impl AppState {
-    /// Was unter „Alle Konten“ steht: jedes Konto, von den geteilten
-    /// Postfächern nur die eingeschalteten.
-    pub(super) fn joint_accounts(&self) -> Vec<Arc<AccountState>> {
-        let mut accounts = self.accounts.all();
-        accounts.retain(|a| a.joins());
-        accounts
-    }
-
     /// Die neuesten `limit` Mails aus allen Posteingängen. Sortiert und
     /// begrenzt wird je Konto in der Datenbank; was dort hinter `limit` steht,
     /// stünde auch zusammen dahinter.

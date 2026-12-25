@@ -21,6 +21,13 @@ pub fn throttled(retry_after: Duration) -> String {
     }
 }
 
+pub fn unsupported() -> &'static str {
+    match language() {
+        De => "Das bietet der Anbieter für dieses Konto nicht an",
+        En => "The provider doesn’t offer this for this account",
+    }
+}
+
 // ---------- Antworten, mit denen Daylane nichts anfangen kann ----------
 
 pub fn profile_without_address() -> &'static str {

@@ -29,6 +29,7 @@ import {
 import { ShortcutService } from "../../shared/shortcuts/shortcut-service";
 import { texts } from "../../texts/texts";
 import { AccountTag } from "../account/account-tag";
+import { AutoReplyAccount } from "../account/own-account";
 import { SessionStore } from "../account/session-store";
 import { CalendarStore, CalendarView } from "../calendar/calendar-store";
 import { nextFullHour } from "../calendar/event-form-model";
@@ -79,6 +80,7 @@ export class Finder {
   private readonly compose = inject(ComposeStore);
   private readonly contacts = inject(ContactsStore);
   private readonly workspace = inject(WorkspaceStore);
+  private readonly autoReply = inject(AutoReplyAccount);
   private readonly shortcuts = inject(ShortcutService);
   private readonly injector = inject(Injector);
 
@@ -167,6 +169,8 @@ export class Finder {
 
   private readonly commands = computed<FinderItem[]>(() => {
     const { home, everyone, otherLayout } = this.targets();
+    const [calendar, contacts] = [this.workspace.has("calendar"), this.workspace.has("contacts")];
+    const onlyIf = (available: boolean, ...items: FinderItem[]) => (available ? items : []);
     return [
       this.command("mailNew", "compose", this.t.newMail, () => {
         if (!this.compose.draft()) {
@@ -174,13 +178,19 @@ export class Finder {
         }
         this.workspace.select("mail");
       }),
-      this.command("calendarNew", "plus", this.t.newEvent, () => this.newEvent()),
-      this.command("contactsNew", "contacts", this.t.newContact, () => {
-        if (!this.contacts.editor()) {
-          this.contacts.startCreate();
-        }
-        this.workspace.select("contacts");
-      }),
+      ...onlyIf(
+        calendar,
+        this.command("calendarNew", "plus", this.t.newEvent, () => this.newEvent()),
+      ),
+      ...onlyIf(
+        contacts,
+        this.command("contactsNew", "contacts", this.t.newContact, () => {
+          if (!this.contacts.editor()) {
+            this.contacts.startCreate();
+          }
+          this.workspace.select("contacts");
+        }),
+      ),
       {
         ...this.command("mailSync", "refresh", this.t.syncMail, () => {
           void this.mail.syncAll();
@@ -188,25 +198,28 @@ export class Finder {
         stays: true,
       },
       this.command("areaMail", "inbox", home, home.run),
-      this.command("calendarDay", "calendar", this.t.day, () =>
-        this.showCalendar("timeGridDay"),
+      ...onlyIf(
+        calendar,
+        this.command("calendarDay", "calendar", this.t.day, () =>
+          this.showCalendar("timeGridDay"),
+        ),
+        this.command("calendarWeek", "calendar", this.t.week, () =>
+          this.showCalendar("timeGridWeek"),
+        ),
+        this.command("calendarMonth", "calendar", this.t.month, () =>
+          this.showCalendar("dayGridMonth"),
+        ),
       ),
-      this.command("calendarWeek", "calendar", this.t.week, () =>
-        this.showCalendar("timeGridWeek"),
-      ),
-      this.command("calendarMonth", "calendar", this.t.month, () =>
-        this.showCalendar("dayGridMonth"),
-      ),
-      this.command("areaContacts", "contacts", everyone, everyone.run),
+      ...onlyIf(contacts, this.command("areaContacts", "contacts", everyone, everyone.run)),
       this.command("areaSettings", "settings", this.t.settings, () =>
         this.workspace.select("settings"),
       ),
-      {
+      ...onlyIf(this.autoReply.available(), {
         id: "command:absence",
         icon: "reply",
         ...this.t.absence,
         run: () => this.workspace.openSettings("settings-absence"),
-      },
+      }),
       {
         ...this.command("help", "keyboard", this.t.shortcuts, () =>
           this.shortcuts.setHelpOpen(true),

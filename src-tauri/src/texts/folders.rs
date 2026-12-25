@@ -43,8 +43,8 @@ pub fn only_online() -> &'static str {
 
 pub fn not_allowed() -> &'static str {
     match language() {
-        De => "Outlook lässt diese Änderung an dem Ordner nicht zu.",
-        En => "Outlook doesn’t allow this change to the folder.",
+        De => "Der Anbieter lässt diese Änderung an dem Ordner nicht zu.",
+        En => "The provider doesn’t allow this change to the folder.",
     }
 }
 
@@ -137,11 +137,11 @@ pub fn deleted_only_from_trash(trash: &str) -> String {
 pub fn moves_waiting() -> &'static str {
     match language() {
         De => {
-            "Verschobene Mails sind noch nicht bei Outlook angekommen. Versuch es \
+            "Verschobene Mails sind noch nicht beim Anbieter angekommen. Versuch es \
              danach erneut, damit keine davon verloren geht."
         }
         En => {
-            "Some moved messages haven’t reached Outlook yet. Try again once they \
+            "Some moved messages haven’t reached the provider yet. Try again once they \
              have, so that none of them is lost."
         }
     }

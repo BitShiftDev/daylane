@@ -31,14 +31,24 @@ export interface SharedMailbox extends MailboxOptions {
   ownerId: string;
 }
 
+/** Was ein Konto außer Mail kann; was fehlt, blendet die Oberfläche aus. */
+export interface Capabilities {
+  calendar: boolean;
+  contacts: boolean;
+  /** Mails lassen sich Kategorien geben. */
+  categories: boolean;
+  /** Über dieses Konto lassen sich geteilte Postfächer hinzufügen. */
+  sharedMailboxes: boolean;
+  autoReply: boolean;
+}
+
 /** Ein angemeldetes Konto oder ein geteiltes Postfach; beide stehen im Umschalter. */
 export interface SignedInAccount extends Account {
   /** Die eigene App-Registrierung des Kontos; `null`, wenn die von Daylane gilt. */
   ownRegistration: OwnRegistration | null;
   /** `null` beim Konto selbst. */
   mailbox: SharedMailbox | null;
-  /** Über dieses Konto lassen sich geteilte Postfächer hinzufügen. */
-  canShare: boolean;
+  capabilities: Capabilities;
 }
 
 /** Was eine Anmeldung bewirken soll; ohne Angaben kommt ein Konto dazu. */

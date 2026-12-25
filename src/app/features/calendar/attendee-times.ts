@@ -4,7 +4,7 @@ import { Clock } from "../../shared/clock";
 import { describeError } from "../../shared/command-error";
 import { pause } from "../../shared/pause";
 import { texts } from "../../texts/texts";
-import { OwnAccount } from "../account/own-account";
+import { CalendarAccount } from "../account/own-account";
 import { SessionStore } from "../account/session-store";
 import { resourceError } from "../mail/mail-store";
 import { parseRecipients } from "../mail/recipients";
@@ -47,7 +47,7 @@ export class AttendeeTimesPanel {
   protected readonly retryLabel = texts.common.retry;
 
   private readonly api = inject(CalendarApi);
-  private readonly session = inject(OwnAccount);
+  private readonly session = inject(CalendarAccount);
   private readonly accounts = inject(SessionStore);
   private readonly settings = inject(SettingsStore);
   private readonly clock = inject(Clock);
@@ -193,10 +193,10 @@ export class AttendeeTimesPanel {
     this.answers.reload();
   }
 
-  /** Die übrigen eigenen Konten: Auch wer dort einen Termin hat, kann nicht. */
+  /** Die übrigen eigenen Konten mit Kalender: Auch wer dort einen Termin hat, kann nicht. */
   private otherIds(): string[] {
     const accountId = this.account()?.id;
-    return this.accounts.ownAccounts().map((a) => a.id).filter((id) => id !== accountId);
+    return this.session.accounts().map((a) => a.id).filter((id) => id !== accountId);
   }
 
   /** Was in einem anderen eigenen Konto belegt ist, aus der lokalen Datenbank. */

@@ -1,7 +1,7 @@
 import { Service, inject, linkedSignal } from "@angular/core";
 
 import { texts } from "../../texts/texts";
-import { OwnAccount } from "../account/own-account";
+import { CalendarAccount } from "../account/own-account";
 import type { EditScope, EventDetail, EventSummary } from "../calendar/calendar-api";
 import { describeWhen, eventTitle } from "../calendar/calendar-format";
 import { CalendarStore } from "../calendar/calendar-store";
@@ -32,7 +32,7 @@ export interface PendingMove {
 @Service()
 export class EventDesk {
   private readonly store = inject(CalendarStore);
-  private readonly session = inject(OwnAccount);
+  private readonly session = inject(CalendarAccount);
 
   private readonly questionState = linkedSignal<unknown, PendingMove | null>({
     source: () => this.session.view(),

@@ -1,6 +1,8 @@
 //! Geteilte Postfächer: Alles läuft über die Anmeldung ihres Kontos, aber nur
 //! im genannten Postfach, und von selbst ändert sich dort nichts.
 
+use std::sync::Arc;
+
 use serde_json::json;
 use tauri::Manager;
 use tauri::test::MockRuntime;
@@ -161,7 +163,9 @@ async fn needs_consent_access_and_a_sensible_address() {
 
     // Private Konten kennen keine geteilten Postfächer.
     let private = "00034001b7c2d9e1";
-    admit(state, private, config(&pair.server)).await;
+    let account = admit(state, private, config(&pair.server)).await;
+    let capabilities = account.unwrap().capabilities();
+    assert!(capabilities.calendar && !capabilities.shared_mailboxes);
     assert_eq!(refused(private, ADDRESS).await, ErrorKind::Invalid);
     pair.close().await;
 }
@@ -275,14 +279,14 @@ async fn goes_with_its_account_but_not_the_other_way_round() {
 
     // Entfernt jemand nur das Postfach, bleibt das Konto angemeldet.
     state.dismiss(first.id()).await.unwrap();
-    assert!(first.graph().is_err());
+    assert!(first.client().is_err());
     assert!(keyring().load(&pair.a).unwrap().is_some());
-    assert!(pair.account(&pair.a).graph().is_ok());
+    assert!(pair.account(&pair.a).client().is_ok());
     let again = add(&pair).await;
     assert_eq!(again.id(), first.id(), "wieder dasselbe Postfach");
 
     state.dismiss(&pair.a).await.unwrap();
-    assert_eq!(again.graph().err().unwrap().kind, ErrorKind::SignedOut);
+    assert_eq!(again.client().err().unwrap().kind, ErrorKind::SignedOut);
     let left: Vec<_> = state
         .accounts
         .all()
@@ -328,10 +332,18 @@ async fn people_come_from_the_account() {
 
     let status = serde_json::to_value(auth_status(state()).await.unwrap()).unwrap();
     let accounts = &status["accounts"];
-    assert_eq!(accounts[0]["canShare"], true);
+    assert_eq!(
+        accounts[0]["capabilities"],
+        json!({ "calendar": true, "contacts": true, "categories": true,
+            "sharedMailboxes": true, "autoReply": true })
+    );
     assert_eq!(accounts[0]["mailbox"], json!(null));
     assert_eq!(accounts[2]["email"], ADDRESS);
-    assert_eq!(accounts[2]["canShare"], false);
+    assert_eq!(
+        accounts[2]["capabilities"],
+        json!({ "calendar": false, "contacts": false, "categories": true,
+            "sharedMailboxes": false, "autoReply": false })
+    );
     assert_eq!(
         accounts[2]["mailbox"],
         json!({ "ownerId": pair.a, "notify": false, "markRead": false, "rules": false,

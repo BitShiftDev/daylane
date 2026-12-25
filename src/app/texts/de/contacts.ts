@@ -28,7 +28,7 @@ export const contacts = {
     firstSync: "Kontakte werden abgeglichen …",
     folder: "Keine Kontakte in diesem Ordner",
     none: "Noch keine Kontakte",
-    noneHint: "Kontakte aus Outlook erscheinen hier nach dem Abgleich. Mit N legst du einen an.",
+    noneHint: "Kontakte aus deinem Konto erscheinen hier nach dem Abgleich. Mit N legst du einen an.",
   },
 
   write: "Mail schreiben",

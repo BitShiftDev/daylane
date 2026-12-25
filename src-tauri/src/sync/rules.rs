@@ -21,8 +21,8 @@ use sqlx::SqliteConnection;
 use super::mail_ops::queue_one;
 use super::{SyncError, mail_plan, message_body};
 use crate::db::{self, Db, NewRuleLog};
-use crate::graph::{Provider, ProviderError};
 use crate::model::{MailOp, Message};
+use crate::provider::{MailProvider, ProviderError};
 use crate::rules::{
     BodyText, Facts, Known, Missing, Moment, Outcome, Rule, Step, Targets, evaluate,
 };
@@ -169,7 +169,7 @@ impl Sorter {
     }
 
     /// Steht fest, was mit der Mail geschieht? Holt dafür nötigenfalls ihren Text.
-    async fn decidable<P: Provider>(
+    async fn decidable<P: MailProvider>(
         &self,
         texts: &mut Texts<'_, P>,
         message: &Message,
@@ -265,7 +265,7 @@ struct Texts<'a, P> {
     down: bool,
 }
 
-impl<P: Provider> Texts<'_, P> {
+impl<P: MailProvider> Texts<'_, P> {
     /// `true`, wenn der Text jetzt lokal da ist.
     async fn fetch(&mut self, message_id: &str) -> sqlx::Result<bool> {
         if self.down {
@@ -288,12 +288,18 @@ pub fn is_outage(error: &ProviderError) -> bool {
         ProviderError::Network(_)
         | ProviderError::Throttled { .. }
         | ProviderError::Auth(_)
+        | ProviderError::Unauthorized(_)
+        | ProviderError::Unavailable(_)
         | ProviderError::NoAccess => true,
-        // Mit 500 antwortet Graph auch bei einer einzelnen beschädigten Mail.
-        ProviderError::Http { status, .. } => matches!(status, 401 | 502..=504),
-        ProviderError::Reset | ProviderError::SendAsDenied | ProviderError::InvalidResponse(_) => {
-            false
-        }
+        ProviderError::Reset
+        | ProviderError::Forbidden(_)
+        | ProviderError::NotFound(_)
+        | ProviderError::Conflict(_)
+        | ProviderError::Rejected(_)
+        | ProviderError::Broken(_)
+        | ProviderError::Unsupported
+        | ProviderError::SendAsDenied
+        | ProviderError::InvalidResponse(_) => false,
     }
 }
 
@@ -301,7 +307,7 @@ pub fn is_outage(error: &ProviderError) -> bool {
 /// Wartezeit über die Mails, bei denen sie zu `now` (Sekunden seit 1970)
 /// vorbei ist. `own_address` ist die Adresse des Kontos, `next_id` liefert die
 /// IDs der Änderungen. Gibt die Zahl der Mails zurück, an denen sich etwas ändert.
-pub async fn run_rules<P: Provider>(
+pub async fn run_rules<P: MailProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -363,7 +369,7 @@ pub async fn run_rules<P: Provider>(
 
 /// Wendet jede Regel mit Wartezeit auf die Mails an, bei denen sie vorbei ist.
 /// Danach hat sie die Mail gesehen und lässt sie künftig in Ruhe.
-async fn run_waiting<P: Provider>(
+async fn run_waiting<P: MailProvider>(
     texts: &mut Texts<'_, P>,
     mut sorter: Sorter,
     now: i64,

@@ -30,6 +30,7 @@ pub use store::{KeyringStore, SecretStore};
 
 use crate::graph;
 use crate::model::Account;
+use crate::provider::ProviderError;
 use crate::texts;
 use loopback::Loopback;
 use pkce::{Pkce, random_token};
@@ -352,7 +353,7 @@ async fn authorize(
     let account = graph::http::me(http, &config.graph_base, &tokens.access_token)
         .await
         .map_err(|e| match e {
-            graph::ProviderError::Auth(auth) => auth,
+            ProviderError::Auth(auth) => auth,
             other => {
                 AuthError::InvalidResponse(texts::auth::profile_unavailable(&other.to_string()))
             }

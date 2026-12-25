@@ -24,7 +24,7 @@ export const contacts: ContactsTexts = {
     firstSync: "Syncing contacts…",
     folder: "No contacts in this folder",
     none: "No contacts yet",
-    noneHint: "Contacts from Outlook appear here once they’ve synced. Press N to create one.",
+    noneHint: "Contacts from your account appear here once they’ve synced. Press N to create one.",
   },
 
   write: "Write message",

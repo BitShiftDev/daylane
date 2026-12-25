@@ -173,8 +173,7 @@ export class FreeSlots {
       range !== null &&
       range.start <= today &&
       range.end >= shiftDays(today, SLOT_DAYS) &&
-      this.calendar.events.hasValue() &&
-      this.calendar.calendars.hasValue() &&
+      this.calendar.ready() &&
       (this.calendar.unseen.status() === "idle" || this.calendar.unseen.hasValue())
     );
   });

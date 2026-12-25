@@ -193,7 +193,7 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | gedrosselt | slowed down | vom Anbieter |
 | wartende Änderung | pending change | |
 | abgelehnt | rejected | Änderung, die der Anbieter nicht annimmt |
-| Anbieter | provider | |
+| Anbieter | provider | wo das Postfach liegt; „Microsoft“ und „Outlook“ nur, wo es ohne sie nicht stimmt (Anmeldung, Zustimmung, Teams) |
 | Benachrichtigung, Meldung (des Systems) | notification | in der Oberfläche selbst „message“ |
 | Auswahl | selection | |
 | Vorgabe | default | |
@@ -213,6 +213,6 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | fehlgeschlagen, konnte nicht | could not … | „Could not save: …“; Verbote dagegen „can’t“ |
 | gibt es nicht mehr | no longer exists | |
 | fehlerhaft, beschädigt | contains an error, damaged | Einstellungen, Dateien |
-| Verbindung | connection | „No connection to Microsoft“ |
+| Verbindung | connection | „No connection to the provider“ |
 | (Ohne Titel), (Ohne Namen) | (No title), (No name) | |
 | (kein Betreff) | (no subject) | |

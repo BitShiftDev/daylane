@@ -14,7 +14,7 @@
 //! - Solange eine Änderung aussteht, überschreibt der Abgleich den Kontakt
 //!   nicht. Danach gilt er, wie der Anbieter ihn zurückgibt: Bei Konflikten
 //!   gewinnt die letzte Änderung.
-//! - Gibt es den Kontakt beim Anbieter nicht mehr (404), verschwindet er
+//! - Gibt es den Kontakt beim Anbieter nicht mehr, verschwindet er
 //!   auch lokal.
 //! - Verwerfen holt den Kontakt beim Anbieter neu, damit lokal wieder sein
 //!   Stand gilt; ohne Verbindung bleibt die Änderung stehen. Ein neuer
@@ -23,8 +23,8 @@
 use super::pending::Step;
 use super::{SyncError, with_retry};
 use crate::db::{self, Db, LOCAL_PREFIX, NewPendingOp, PendingOp};
-use crate::graph::{Provider, ProviderError};
 use crate::model::{Contact, ContactFields, ContactFolder, ContactOp, PendingChange};
+use crate::provider::{ContactsProvider, ProviderError};
 use crate::texts;
 
 /// Ein neuer Kontakt: lokal unter `local:<op_id>` im Ordner `local_folder`
@@ -164,7 +164,7 @@ pub async fn queue_delete(
 
 /// Schickt eine Änderung an einem Kontakt an den Anbieter und übernimmt das
 /// Ergebnis. Gibt bei neuen Kontakten deren ID beim Anbieter zurück.
-pub(super) async fn apply<P: Provider>(
+pub(super) async fn apply<P: ContactsProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -247,7 +247,7 @@ async fn finish(
 /// Legt einen neuen Kontakt beim Anbieter an, oder findet ihn über die
 /// Markierung, wenn ein früherer Versuch ihn schon angelegt hat, und ersetzt
 /// die lokale Kopie.
-async fn create<P: Provider>(
+async fn create<P: ContactsProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -310,7 +310,7 @@ async fn create<P: Provider>(
 /// Kontakt beim Anbieter neu geholt, damit lokal wieder sein Stand gilt. Ist
 /// der Anbieter nicht erreichbar, bleibt die Änderung stehen.
 /// `false`, wenn es die Änderung nicht (mehr) gibt.
-pub async fn discard<P: Provider>(
+pub async fn discard<P: ContactsProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,

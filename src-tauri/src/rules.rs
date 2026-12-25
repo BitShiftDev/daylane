@@ -358,6 +358,11 @@ impl Definition {
         asks(&self.when)
     }
 
+    pub fn categorizes(&self) -> bool {
+        let categorize = |a: &RuleAction| matches!(a, RuleAction::Categorize { .. });
+        self.actions.iter().any(categorize)
+    }
+
     pub fn moves(&self) -> bool {
         self.actions.iter().any(RuleAction::moves)
     }

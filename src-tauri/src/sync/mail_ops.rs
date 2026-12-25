@@ -24,8 +24,8 @@ use std::collections::HashSet;
 use super::pending::Step;
 use super::{SyncError, mail_plan, with_retry};
 use crate::db::{self, Db, NewPendingOp, PendingOp};
-use crate::graph::{Provider, ProviderError};
 use crate::model::{MailAction, MailOp, Message, MessageFlags, PendingChange, change_categories};
+use crate::provider::{MailProvider, ProviderError};
 use crate::texts;
 
 const ARCHIVE: &str = "archive";
@@ -209,7 +209,7 @@ pub(super) async fn queue_one(
 
 /// Schickt eine Mail-Aktion an den Anbieter und übernimmt das Ergebnis.
 /// Gibt die neue ID zurück, wenn die Mail beim Verschieben eine bekam.
-pub(super) async fn apply<P: Provider>(
+pub(super) async fn apply<P: MailProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
@@ -267,11 +267,9 @@ pub(super) async fn apply<P: Provider>(
                 // Fehlt die Mail oder der Zielordner? Nur im ersten Fall ist
                 // die Änderung erledigt.
                 None if provider.get_message(target).await?.is_some() => {
-                    return Err(Step::Provider(ProviderError::Http {
-                        status: 404,
-                        code: "ErrorItemNotFound".into(),
-                        message: texts::mail::target_gone().into(),
-                    }));
+                    return Err(Step::Provider(ProviderError::NotFound(
+                        texts::mail::target_gone().into(),
+                    )));
                 }
                 None => None,
             }
@@ -316,7 +314,7 @@ pub(super) async fn apply<P: Provider>(
 /// denen weitere Änderungen warten). Ist der Anbieter nicht erreichbar, bleibt
 /// die Änderung stehen: Ohne seinen Stand ließe sie sich lokal nicht
 /// zurücknehmen. `false`, wenn es die Änderung nicht (mehr) gibt.
-pub async fn discard<P: Provider>(
+pub async fn discard<P: MailProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,

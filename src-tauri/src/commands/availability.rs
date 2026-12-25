@@ -11,8 +11,8 @@ use tauri::State;
 use super::calendar::utc_seconds;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::civil::parse_utc;
-use crate::graph::{Provider, ProviderError};
 use crate::model::{BusyTime, Schedule, TimeWindow};
+use crate::provider::{CalendarProvider, Provider, ProviderError};
 use crate::sync::outbox::is_plausible_address;
 use crate::texts;
 
@@ -40,14 +40,16 @@ pub async fn attendee_times(
     start: String,
     end: String,
 ) -> CommandResult<Vec<AttendeeTimes>> {
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.calendar)?;
     let addresses = checked_addresses(addresses)?;
     let window = checked_window(&start, &end)?;
     if addresses.is_empty() {
         return Ok(Vec::new());
     }
-    let found = account
-        .graph()?
+    let client = account.client()?;
+    let found = client
+        .calendar()
+        .ok_or(ProviderError::Unsupported)?
         .schedules(&addresses, &window)
         .await
         .map_err(refusal)?;
@@ -88,14 +90,11 @@ fn checked_window(start: &str, end: &str) -> CommandResult<TimeWindow> {
         .ok_or_else(|| CommandError::new(ErrorKind::Invalid, texts::calendar::range_too_long()))
 }
 
-/// Lehnt Graph die ganze Abfrage ab, liegt das am Konto: Private
-/// Microsoft-Konten kennen sie nicht.
 fn refusal(e: ProviderError) -> CommandError {
     match e {
-        ProviderError::Http {
-            status: 400 | 403 | 404 | 405,
-            ..
-        } => CommandError::new(ErrorKind::Denied, texts::calendar::availability_refused()),
+        ProviderError::Unsupported => {
+            CommandError::new(ErrorKind::Denied, texts::calendar::availability_refused())
+        }
         other => other.into(),
     }
 }
@@ -162,13 +161,9 @@ mod tests {
 
     #[test]
     fn explains_accounts_without_schedules_but_not_other_errors() {
-        let http = |status| ProviderError::Http {
-            status,
-            code: "x".into(),
-            message: "y".into(),
-        };
-        assert_eq!(refusal(http(403)).kind, ErrorKind::Denied);
-        assert_eq!(refusal(http(500)).kind, ErrorKind::Other);
+        assert_eq!(refusal(ProviderError::Unsupported).kind, ErrorKind::Denied);
+        let broken = ProviderError::Broken("HTTP 500".into());
+        assert_eq!(refusal(broken).kind, ErrorKind::Other);
         assert_eq!(
             refusal(ProviderError::Network("weg".into())).kind,
             ErrorKind::Network

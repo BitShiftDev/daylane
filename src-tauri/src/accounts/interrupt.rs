@@ -4,21 +4,21 @@ use std::future::Future;
 
 use tokio::sync::watch;
 
-use super::{CommandError, CommandResult, ErrorKind};
+use crate::error::{CommandError, CommandResult, ErrorKind};
 use crate::texts;
 
 /// Ob ein Konto abgemeldet ist oder es gerade wird. Wer im Hintergrund länger mit dem Anbieter
 /// spricht, tut das mit `run` und gibt seine Sperren dann sofort frei.
-pub(super) struct SignOutSignal(watch::Sender<bool>);
+pub(crate) struct SignOutSignal(watch::Sender<bool>);
 
 impl SignOutSignal {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self(watch::Sender::new(false))
     }
 
     /// Führt `work` aus, bis jemand abmeldet; dann endet es mit `SignedOut`.
     /// Offene Transaktionen werden zurückgerollt, laufende Anfragen beendet.
-    pub(super) async fn run<T>(
+    pub(crate) async fn run<T>(
         &self,
         work: impl Future<Output = CommandResult<T>>,
     ) -> CommandResult<T> {
@@ -33,16 +33,16 @@ impl SignOutSignal {
 
     /// Bricht alles ab, was mit `run` läuft oder noch beginnt. Das bleibt so;
     /// nach einer neuen Anmeldung hat das Konto ein neues Signal.
-    pub(super) fn raise(&self) {
+    pub(crate) fn raise(&self) {
         self.0.send_replace(true);
     }
 
-    pub(super) fn is_raised(&self) -> bool {
+    pub(crate) fn is_raised(&self) -> bool {
         *self.0.borrow()
     }
 
     /// Wartet, bis jemand abmeldet.
-    pub(super) async fn raised(&self) {
+    pub(crate) async fn raised(&self) {
         // Der Sender lebt so lange wie `self`, deshalb kommt hier kein Fehler.
         let _ = self.0.subscribe().wait_for(|raised| *raised).await;
     }

@@ -1,24 +1,21 @@
 //! Eigene Änderungen an Mails, Terminen und Kontakten in der allgemeinen
-//! Outbox (`pending_op`): abarbeiten und der Oberfläche zeigen, was noch
+//! Outbox (`pending_op`): der Oberfläche zeigen, was noch
 //! wartet oder abgelehnt wurde, mit „Erneut versuchen“ und „Verwerfen“.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
-use super::accounts::{AccountState, emit_for};
-use super::calendar::{CALENDAR_CHANGES_EVENT, emit_sync};
-use super::contacts::{CONTACT_CHANGES_EVENT, ContactChangesSummary};
-use super::mail_actions::MAIL_CHANGES_EVENT;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
+use crate::accounts::AccountState;
+use crate::background::calendar::emit_sync;
+use crate::background::pending::spawn_pending_changes;
 use crate::db::{self, FolderEntry, PendingOp};
 use crate::model::{MailOp, PendingChange};
-use crate::sync::{self, PendingReport, SyncError, contact_ops, mail_ops, pending};
+use crate::provider::{Provider, ProviderError};
+use crate::sync::{SyncError, contact_ops, mail_ops, pending};
 use crate::texts;
-
-// ---------- Zeigen, erneut versuchen, verwerfen ----------
 
 /// Bereich der Oberfläche, zu dem eine Änderung gehört.
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -121,7 +118,8 @@ pub async fn pending_changes(
 ) -> CommandResult<Vec<WaitingChange>> {
     let account = match area {
         ChangeArea::Mail => state.account(&account_id)?,
-        ChangeArea::Calendar | ChangeArea::Contacts => state.person(&account_id)?,
+        ChangeArea::Calendar => state.capable(&account_id, |c| c.calendar)?,
+        ChangeArea::Contacts => state.capable(&account_id, |c| c.contacts)?,
     };
     account.waiting_changes(area).await
 }
@@ -202,11 +200,12 @@ impl AccountState {
         }
         let discard = async {
             let _pending = self.pending_lock.lock().await;
-            let graph = self.graph()?;
+            let client = self.client()?;
             let discarded = if area == ChangeArea::Mail {
-                mail_ops::discard(&self.db, &graph, self.id(), id).await
+                mail_ops::discard(&self.db, &client, self.id(), id).await
             } else {
-                contact_ops::discard(&self.db, &graph, self.id(), id).await
+                let contacts = client.contacts().ok_or(ProviderError::Unsupported)?;
+                contact_ops::discard(&self.db, contacts, self.id(), id).await
             };
             discarded.map_err(not_discarded)
         };
@@ -222,70 +221,6 @@ fn not_discarded(e: SyncError) -> CommandError {
         error.message = texts::mail::not_discarded().into();
     }
     error
-}
-
-// ---------- Abarbeiten ----------
-
-impl AccountState {
-    /// Schickt die fälligen eigenen Änderungen an Terminen, Mails und Kontakten an den Anbieter.
-    pub(super) async fn process_pending_now(&self) -> CommandResult<PendingReport> {
-        self.sign_out_signal
-            .run(async {
-                let _pending = self.pending_lock.lock().await;
-                Ok(sync::process_pending_ops(&self.db, &self.graph()?, self.id()).await?)
-            })
-            .await
-    }
-}
-
-/// Schickt eigene Änderungen an Terminen, Mails und Kontakten an den Anbieter und
-/// meldet der Oberfläche, wo sich etwas getan hat. Gibt die Kalender zurück,
-/// die danach abgeglichen werden sollten, damit Serien und Antworten vom
-/// Anbieter kommen.
-pub(super) async fn process_pending_changes(
-    app: &AppHandle,
-    account: &AccountState,
-) -> BTreeSet<String> {
-    process_and_report(app, account)
-        .await
-        .map(|report| report.calendars)
-        .unwrap_or_default()
-}
-
-/// Wie `spawn_pending_changes`, wartet aber und gibt den Bericht zurück;
-/// `None`, wenn sich gerade nichts abarbeiten lässt, etwa abgemeldet.
-pub(super) async fn send_pending_changes(
-    app: &AppHandle,
-    account: &AccountState,
-) -> Option<PendingReport> {
-    let report = process_and_report(app, account).await?;
-    if !report.calendars.is_empty() {
-        let synced = account.sync_calendar_now(false, &report.calendars).await;
-        emit_sync(app, account, synced);
-    }
-    Some(report)
-}
-
-async fn process_and_report(app: &AppHandle, account: &AccountState) -> Option<PendingReport> {
-    let report = account.process_pending_now().await.ok()?;
-    if report.events_changed {
-        emit_for(app, account, CALENDAR_CHANGES_EVENT, ());
-    }
-    if report.mail_changed {
-        emit_for(app, account, MAIL_CHANGES_EVENT, ());
-    }
-    if report.contacts_changed {
-        let summary = ContactChangesSummary::new(&report.created_contacts);
-        emit_for(app, account, CONTACT_CHANGES_EVENT, summary);
-    }
-    Some(report)
-}
-
-/// Arbeitet die allgemeine Outbox sofort ab, etwa nach einer neuen Änderung.
-pub(super) fn spawn_pending_changes(app: AppHandle, account: Arc<AccountState>) {
-    tauri::async_runtime::spawn(async move {
-        send_pending_changes(&app, &account).await;
-    });
 }
 
 #[cfg(test)]

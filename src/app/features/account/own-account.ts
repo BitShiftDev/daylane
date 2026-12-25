@@ -1,6 +1,6 @@
 import { Service, Signal, computed, inject } from "@angular/core";
 
-import type { SignedInAccount } from "./account-api";
+import type { Capabilities, SignedInAccount } from "./account-api";
 import type { OwnedId } from "./owned";
 import { JOINT_VIEW, SessionStore } from "./session-store";
 
@@ -11,38 +11,51 @@ export type ShownAccount = Pick<
 > & { readonly account: Signal<SignedInAccount | null> };
 
 /**
- * Das eigene Konto zu dem, was die Oberfläche zeigt. Ein geteiltes Postfach
- * hat nur Mail; Kalender, Kontakte und Abwesenheitsnotiz sind dann die des
- * Kontos, über das es läuft. Unter „Alle Konten“ sind es die aller eigenen.
+ * Das eigene Konto zu dem, was die Oberfläche zeigt, für einen Bereich, den
+ * nicht jedes Konto hat. Ein geteiltes Postfach hat nur Mail; Kalender,
+ * Kontakte und Abwesenheitsnotiz sind dann die des Kontos, über das es läuft.
+ * Unter „Alle Konten“ sind es die aller eigenen, die den Bereich haben.
  */
-@Service()
-export class OwnAccount implements ShownAccount {
+export abstract class OwnAccount implements ShownAccount {
   private readonly session = inject(SessionStore);
 
   readonly accountIds = this.session.accountIds;
   readonly joint = this.session.joint;
+
+  /** Alle eigenen Konten mit diesem Bereich, gezeigt oder nicht. */
+  readonly accounts = computed(() =>
+    this.session.ownAccounts().filter((a) => a.capabilities[this.ability]),
+  );
+  /** `null`, wenn das gezeigte Konto den Bereich nicht hat. */
   readonly account = computed(() => {
     const shown = this.session.account();
-    const ownerId = shown?.mailbox?.ownerId;
-    return ownerId ? (this.session.byAge().find((a) => a.id === ownerId) ?? null) : shown;
+    const ownerId = shown && this.session.ownerOf(shown.id);
+    const own = this.accounts().find((a) => a.id === ownerId);
+    return own ?? (this.session.joint() ? this.accounts()[0] : null) ?? null;
   });
 
   readonly shownIds = computed<readonly string[]>(
     () => {
       const account = this.account();
       return this.session.joint()
-        ? this.session.ownAccounts().map((a) => a.id)
+        ? this.accounts().map((a) => a.id)
         : account
           ? [account.id]
           : [];
     },
     { equal: (a, b) => a.join("\n") === b.join("\n") },
   );
-  readonly view = computed(() => (this.session.joint() ? JOINT_VIEW : this.account()?.id));
+  /** Ob es den Bereich für das gibt, was die Oberfläche zeigt. */
+  readonly available = computed(() => this.shownIds().length > 0);
+  readonly view = computed(() =>
+    this.available() ? (this.session.joint() ? JOINT_VIEW : this.account()?.id) : undefined,
+  );
+
+  constructor(private readonly ability: keyof Capabilities) {}
 
   /** Wie `SessionStore.requireAccountId`. */
   requireAccountId(): string {
-    return this.session.ownerOf(this.session.requireAccountId());
+    return this.account()?.id ?? this.session.ownerOf(this.session.requireAccountId());
   }
 
   shows(accountId: string): boolean {
@@ -61,5 +74,29 @@ export class OwnAccount implements ShownAccount {
   resolve(key: string): OwnedId {
     const { accountId, id } = this.session.resolve(key);
     return { accountId: this.session.ownerOf(accountId), id };
+  }
+}
+
+/** Wessen Kalender zu sehen ist. */
+@Service()
+export class CalendarAccount extends OwnAccount {
+  constructor() {
+    super("calendar");
+  }
+}
+
+/** Wessen Kontakte zu sehen sind. */
+@Service()
+export class ContactsAccount extends OwnAccount {
+  constructor() {
+    super("contacts");
+  }
+}
+
+/** Wessen Abwesenheitsnotiz gemeint ist. */
+@Service()
+export class AutoReplyAccount extends OwnAccount {
+  constructor() {
+    super("autoReply");
   }
 }

@@ -6,9 +6,11 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
 use super::attachments::{downloads, write_new};
+use super::rules::supported;
 use super::{AppState, CommandError, CommandResult, ErrorKind, SavedFile};
 use crate::auth;
 use crate::db::{self, NewRule};
+use crate::provider::Capabilities;
 use crate::rule_file::{self, FileRule, MAX_RULES, lacks_folder};
 use crate::rules::{Definition, Targets, validate_name};
 use crate::sync::rules::rule_targets;
@@ -89,21 +91,24 @@ pub async fn read_mail_rules(
                 .definition
                 .as_ref()
                 .is_some_and(|d| present.contains(d)),
-            problem: problem(&rule, &targets),
+            problem: problem(&rule, &targets, account.capabilities()),
             rule,
         })
         .collect())
 }
 
-fn problem(rule: &FileRule, targets: &Targets) -> Option<String> {
+fn problem(rule: &FileRule, targets: &Targets, account: Capabilities) -> Option<String> {
     let Some(definition) = &rule.definition else {
         return Some(texts::rules::newer_version().into());
     };
     if lacks_folder(definition) {
         // Den Ordner wählt jemand noch; den Rest prüft das Laden.
-        return definition.validate_conditions().err();
+        definition.validate_conditions()
+    } else {
+        definition.validate(targets)
     }
-    definition.validate(targets).err()
+    .and_then(|()| supported(definition, account))
+    .err()
 }
 
 /// Legt Regeln aus einer Sicherung am Ende der Reihenfolge an, alle oder
@@ -117,12 +122,16 @@ pub async fn import_mail_rules(
     let account = state.account(&account_id)?;
     let account_id = account.id();
     let targets = rule_targets(&state.db, account_id).await?;
-    let rules = checked(rules, &targets).map_err(invalid)?;
+    let rules = checked(rules, &targets, account.capabilities()).map_err(invalid)?;
     db::insert_mail_rules(&state.db, account_id, &rules).await?;
     Ok(rules.len())
 }
 
-fn checked(rules: Vec<RuleToLoad>, targets: &Targets) -> Result<Vec<NewRule>, String> {
+fn checked(
+    rules: Vec<RuleToLoad>,
+    targets: &Targets,
+    account: Capabilities,
+) -> Result<Vec<NewRule>, String> {
     if rules.len() > MAX_RULES {
         return Err(texts::rules::too_many_to_load(MAX_RULES));
     }
@@ -133,6 +142,7 @@ fn checked(rules: Vec<RuleToLoad>, targets: &Targets) -> Result<Vec<NewRule>, St
             validate_name(&name)?;
             rule.definition
                 .validate(targets)
+                .and_then(|()| supported(&rule.definition, account))
                 .map_err(|e| texts::rules::in_rule(&name, &e))?;
             Ok(NewRule {
                 id: auth::pkce::random_token(),
@@ -192,7 +202,8 @@ mod tests {
 
     #[test]
     fn says_why_a_rule_cannot_be_loaded() {
-        let problem = |definition| problem(&from_file(definition), &targets());
+        let problem =
+            |definition| problem(&from_file(definition), &targets(), Capabilities::default());
         assert_eq!(problem(Some(definition("f-1"))), None);
         // Dafür lässt sich noch ein Ordner wählen.
         assert_eq!(problem(Some(definition(""))), None);
@@ -208,13 +219,39 @@ mod tests {
 
     #[test]
     fn loads_all_rules_or_none() {
-        let good = checked(vec![to_load(" A ", "f-1"), to_load("B", "f-1")], &targets()).unwrap();
+        let good = checked(
+            vec![to_load(" A ", "f-1"), to_load("B", "f-1")],
+            &targets(),
+            Capabilities::default(),
+        )
+        .unwrap();
         assert_eq!(good[0].name, "A");
         assert!(!good[0].enabled);
         assert_ne!(good[0].id, good[1].id);
 
-        let error = checked(vec![to_load("A", "f-1"), to_load("B", "")], &targets()).unwrap_err();
+        let error = checked(
+            vec![to_load("A", "f-1"), to_load("B", "")],
+            &targets(),
+            Capabilities::default(),
+        )
+        .unwrap_err();
         assert!(error.starts_with("„B“: "), "{error}");
+    }
+
+    #[test]
+    fn categories_need_an_account_that_has_them() {
+        let mut rule = definition("");
+        rule.actions.push(RuleAction::Categorize {
+            categories: vec!["Projekt".into()],
+        });
+        let problem = |account| problem(&from_file(Some(rule.clone())), &targets(), account);
+        let with = Capabilities {
+            categories: true,
+            ..Capabilities::default()
+        };
+        assert_eq!(problem(with), None);
+        let without = problem(Capabilities::default());
+        assert_eq!(without.unwrap(), "Dieses Konto kennt keine Kategorien.");
     }
 
     #[test]
@@ -223,10 +260,11 @@ mod tests {
         let _english = in_english();
         assert_eq!(texts::rules::backup_file(), "Daylane rules.json");
         assert_eq!(
-            problem(&from_file(None), &targets()).unwrap(),
+            problem(&from_file(None), &targets(), Capabilities::default()).unwrap(),
             "This rule comes from a newer version of Daylane."
         );
-        let error = checked(vec![to_load("B", "")], &targets()).unwrap_err();
+        let error =
+            checked(vec![to_load("B", "")], &targets(), Capabilities::default()).unwrap_err();
         assert_eq!(error, "“B”: The target folder no longer exists.");
     }
 }

@@ -13,6 +13,7 @@ use sqlx::{Row, Sqlite, SqliteConnection, Transaction};
 
 use crate::auth::Registration;
 use crate::model::{Account, BodyType, MailFolder, Message, MessageBody, Recipient};
+use crate::provider::ProviderKind;
 
 mod arrived;
 mod calendar;
@@ -146,6 +147,7 @@ pub async fn open_in_memory() -> Db {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredAccount {
     pub account: Account,
+    pub provider: ProviderKind,
     /// `None` bei Konten von vor Version 18 der Datenbank.
     pub registration: Option<Registration>,
     /// Nur bei einem geteilten Postfach.
@@ -190,7 +192,7 @@ pub async fn set_registration(
 /// Alle Konten und geteilten Postfächer in der Reihenfolge, in der sie dazukamen.
 pub async fn list_accounts(db: &Db) -> sqlx::Result<Vec<StoredAccount>> {
     let rows = sqlx::query(
-        "SELECT id, email, display_name, client_id, tenant, own_registration,
+        "SELECT id, email, display_name, provider, client_id, tenant, own_registration,
                 shared_via, mailbox_notify, mailbox_mark_read, mailbox_rules,
                 mailbox_joint
          FROM account
@@ -203,12 +205,16 @@ pub async fn list_accounts(db: &Db) -> sqlx::Result<Vec<StoredAccount>> {
             let client_id: Option<String> = r.try_get("client_id")?;
             let tenant: Option<String> = r.try_get("tenant")?;
             let own: bool = r.try_get("own_registration")?;
+            let provider: String = r.try_get("provider")?;
+            let provider = ProviderKind::from_name(&provider)
+                .ok_or_else(|| sqlx::Error::Decode(format!("provider {provider}").into()))?;
             Ok(StoredAccount {
                 account: Account {
                     id: r.try_get("id")?,
                     email: r.try_get("email")?,
                     display_name: r.try_get("display_name")?,
                 },
+                provider,
                 registration: client_id
                     .zip(tenant)
                     .map(|(client_id, tenant)| Registration {
@@ -397,6 +403,10 @@ pub async fn list_folders(db: &Db, account_id: &str) -> sqlx::Result<Vec<MailFol
         })
         .collect()
 }
+
+/// Standardrollen, die der Kern selbst braucht.
+pub const INBOX: &str = "inbox";
+pub const SENT_ITEMS: &str = "sentitems";
 
 /// Weist einem Ordner eine Standardrolle wie `inbox` zu; ein bisheriger
 /// Träger dieser Rolle verliert sie. Der Ordner muss schon abgeglichen sein.
@@ -1774,6 +1784,44 @@ mod tests {
         assert_eq!(get_account(&db, "acc-1").await.unwrap(), None);
         assert_eq!(own_address(&db, "acc-1").await.unwrap(), "");
         assert!(list_folders(&db, "acc-1").await.unwrap().is_empty());
+    }
+
+    /// Konten aus 0.4.0 (Datenbank Version 21) laufen nach dem Update weiter
+    /// über Microsoft, geteilte Postfächer auch.
+    #[tokio::test]
+    async fn accounts_from_before_belong_to_microsoft() {
+        let db = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let all = sqlx::migrate!("./migrations");
+        let mut before = sqlx::migrate!("./migrations");
+        before.migrations.to_mut().retain(|m| m.version <= 21);
+        before.run(&db).await.unwrap();
+        sqlx::query(
+            "INSERT INTO account (id, email, client_id, tenant)
+             VALUES ('user-1', 'alex@example.org', '11111111-2222-3333-4444-555555555555', 'common')",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        insert_mailbox(&db, "shared-1", "user-1", "info@example.org")
+            .await
+            .unwrap();
+
+        all.run(&db).await.unwrap();
+
+        let accounts = list_accounts(&db).await.unwrap();
+        let ids: Vec<_> = accounts.iter().map(|a| a.account.id.as_str()).collect();
+        assert_eq!(ids, ["user-1", "shared-1"]);
+        assert!(
+            accounts
+                .iter()
+                .all(|a| a.provider == ProviderKind::Microsoft)
+        );
+        assert_eq!(accounts[0].registration.as_ref().unwrap().tenant, "common");
+        assert_eq!(accounts[1].mailbox.as_ref().unwrap().owner_id, "user-1");
     }
 
     #[tokio::test]

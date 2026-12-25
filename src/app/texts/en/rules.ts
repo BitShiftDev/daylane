@@ -222,7 +222,7 @@ export const rules: RulesTexts = {
   jobs: {
     progress: "Progress",
     waiting:
-      "Microsoft can’t be reached right now or is slowing things down. This continues automatically while Daylane is running.",
+      "The provider can’t be reached right now or is slowing things down. This continues automatically while Daylane is running.",
     sort: job(messages, "No messages", "Tidying up", "tidied up", UNCHANGED),
     undo: job(messages, "No messages", "Reverting", "reverted", UNCHANGED),
     load: job(messageTexts, "No message texts", "Loading", "loaded", "the rest are still missing"),

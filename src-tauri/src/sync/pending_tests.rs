@@ -2,6 +2,8 @@
 //! `ScriptedProvider`: Anlegen, Ändern, Löschen, Antworten, Serien,
 //! verlorene Antworten, Ablehnung und Abgleich während einer Änderung.
 
+use std::sync::atomic::Ordering;
+
 use super::*;
 use crate::db::PendingStatus;
 use crate::graph::scripted::{Fault, RemoteEvent, ScriptedProvider, Step, TEAMS_BLOCK};
@@ -380,11 +382,7 @@ async fn rejected_change_blocks_only_its_event() {
     let b = existing(&db, &provider, "evt-b", "B").await;
     provider.fault(
         "update_event",
-        Fault::Fail(ProviderError::Http {
-            status: 400,
-            code: "ErrorInvalidRequest".into(),
-            message: "Ungültig".into(),
-        }),
+        Fault::Fail(ProviderError::Rejected("Ungültig".into())),
     );
     let (change, local) = subject_change("A2");
     queue_update(
@@ -433,6 +431,20 @@ async fn rejected_change_blocks_only_its_event() {
     );
     process_pending_ops(&db, &provider, ACCOUNT).await.unwrap();
     assert!(provider.remote_event("evt-a").is_none());
+}
+
+#[tokio::test]
+async fn without_a_calendar_an_event_is_rejected_and_nothing_is_sent() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    provider.mail_only.store(true, Ordering::Relaxed);
+    create(&db, "op-1", "Zahnarzt").await;
+
+    let report = process_pending_ops(&db, &provider, ACCOUNT).await.unwrap();
+
+    assert_eq!((report.done, report.failed), (0, 1));
+    assert_eq!(ops(&db).await[0].status, PendingStatus::Failed);
+    assert!(provider.remote_events.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

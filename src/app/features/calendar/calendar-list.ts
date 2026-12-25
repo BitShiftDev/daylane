@@ -1,7 +1,7 @@
 import { Component, computed, inject } from "@angular/core";
 
 import { texts } from "../../texts/texts";
-import { OwnAccount } from "../account/own-account";
+import { CalendarAccount } from "../account/own-account";
 import { SessionStore } from "../account/session-store";
 import { calendarColor } from "./calendar-format";
 import { CalendarStore } from "./calendar-store";
@@ -44,7 +44,7 @@ export class CalendarList {
   protected readonly unnamed = texts.common.unnamed;
   protected readonly store = inject(CalendarStore);
   protected readonly calendarColor = calendarColor;
-  private readonly own = inject(OwnAccount);
+  private readonly own = inject(CalendarAccount);
   private readonly session = inject(SessionStore);
 
   protected readonly groups = computed(() => {

@@ -5,9 +5,9 @@
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
-use super::pending_changes::spawn_pending_changes;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::auth;
+use crate::background::pending::spawn_pending_changes;
 use crate::civil::parse_utc;
 use crate::db;
 use crate::sync::mail_plan;

@@ -5,9 +5,10 @@
 use serde::Serialize;
 use tauri::State;
 
-use super::{AppState, CommandError, CommandResult, ErrorKind, INBOX, MessageSummary};
+use super::{AppState, CommandError, CommandResult, ErrorKind, MessageSummary};
 use crate::auth;
-use crate::db;
+use crate::db::{self, INBOX};
+use crate::provider::Capabilities;
 use crate::rules::{Definition, Missing, Moment, Rule, evaluate, validate_name};
 use crate::sync::rule_habits;
 use crate::sync::rules::{load_known, rule_targets, with_local_body};
@@ -57,6 +58,15 @@ fn invalid(message: String) -> CommandError {
 
 fn gone() -> CommandError {
     CommandError::new(ErrorKind::NotFound, texts::rules::gone())
+}
+
+/// Warum das Konto nicht kann, was die Regel tut: Nicht jeder Anbieter kennt
+/// Kategorien.
+pub(super) fn supported(definition: &Definition, account: Capabilities) -> Result<(), String> {
+    if definition.categorizes() && !account.categories {
+        return Err(texts::rules::no_categories().into());
+    }
+    Ok(())
 }
 
 /// Alle Regeln in ihrer Reihenfolge.
@@ -109,6 +119,7 @@ pub async fn save_mail_rule(
     validate_name(name).map_err(invalid)?;
     definition
         .validate(&rule_targets(&state.db, account_id).await?)
+        .and_then(|()| supported(&definition, account.capabilities()))
         .map_err(invalid)?;
     match id {
         Some(id) => {

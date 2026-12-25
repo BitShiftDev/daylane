@@ -8,7 +8,7 @@ import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { texts } from "../../texts/texts";
 import { AccountTag } from "../account/account-tag";
-import { OwnAccount } from "../account/own-account";
+import { ContactsAccount } from "../account/own-account";
 import { SessionStore } from "../account/session-store";
 import { syncOnOpen } from "../account/sync-on-open";
 import { AreaNotices } from "../areas/area-notices";
@@ -179,7 +179,7 @@ export class LanePeople {
   );
 
   constructor() {
-    syncOnOpen(this.store.sync, inject(OwnAccount));
+    syncOnOpen(this.store.sync, inject(ContactsAccount));
     registerShortcuts({
       contactsNew: () => {
         // Ein offenes Formular bliebe sonst ungespeichert zurück.

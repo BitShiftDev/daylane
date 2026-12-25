@@ -1,9 +1,13 @@
+pub mod accounts;
+pub mod app_state;
 pub mod auth;
+pub mod background;
 pub mod civil;
 #[cfg(test)]
 mod command_lists;
 pub mod commands;
 pub mod db;
+pub mod error;
 pub mod graph;
 pub mod inline;
 pub mod language;
@@ -12,6 +16,7 @@ pub mod model;
 pub mod notify;
 #[cfg(target_os = "linux")]
 pub mod print;
+pub mod provider;
 pub mod rule_file;
 pub mod rules;
 pub mod senders;
@@ -19,6 +24,7 @@ pub mod settings;
 pub mod sync;
 pub mod text;
 pub mod texts;
+pub mod window;
 
 use tauri::Manager;
 
@@ -35,7 +41,7 @@ pub fn run() {
     tauri::Builder::default()
         // Als Erstes: Ein zweiter Start holt nur das laufende Fenster nach vorn.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            commands::show_main_window(app, None);
+            window::show_main_window(app, None);
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(freeze_prototype())
@@ -59,18 +65,18 @@ pub fn run() {
             let state = tauri::async_runtime::block_on(async {
                 let opened = db::open(&dir.join("daylane.sqlite"), &key, key_is_new).await?;
                 Ok::<_, Box<dyn std::error::Error>>(
-                    commands::AppState::load(opened, config_dir).await?,
+                    app_state::AppState::load(opened, config_dir).await?,
                 )
             })?;
             app.manage(state);
             commands::apply_locale_to_fields(app.handle());
-            app.manage(commands::notifier(app.handle()));
-            tauri::async_runtime::spawn(commands::backfill_search(app.handle().clone()));
-            commands::run_accounts(app.handle());
-            tauri::async_runtime::spawn(commands::remind(app.handle().clone()));
+            app.manage(window::notifier(app.handle()));
+            tauri::async_runtime::spawn(background::backfill_search(app.handle().clone()));
+            background::run_accounts(app.handle());
+            tauri::async_runtime::spawn(background::notifications::remind(app.handle().clone()));
             Ok(())
         })
-        .on_window_event(commands::on_window_event)
+        .on_window_event(window::on_window_event)
         .invoke_handler(tauri::generate_handler![
             commands::auth_status,
             commands::sign_in,

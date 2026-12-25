@@ -41,7 +41,7 @@ interface Snapshot {
 
 /**
  * Kalender des Demo-Modus mit eigenen Änderungen wie im Rust-Kern: Sie wirken
- * sofort, warten kurz als „Wird mit Microsoft abgeglichen …“ und gelten dann
+ * sofort, warten kurz als „Wird abgeglichen …“ und gelten dann
  * als angenommen. Einen Titel mit „abgelehnt“ lehnt die Demo beim ersten
  * Versuch ab wie Graph, so lassen sich „Erneut versuchen“ und „Verwerfen“
  * prüfen. Offline bleiben

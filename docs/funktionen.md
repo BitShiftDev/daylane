@@ -29,7 +29,7 @@ lädt beim Scrollen je 2000 ältere dazu, in der Zeitspur mit „Weitere anzeige
 
 Daylane hält beliebig viele Microsoft-Konten nebeneinander, private und solche
 aus verschiedenen Organisationen (`src/app/features/account/`, im Kern
-`commands/accounts.rs`).
+`src-tauri/src/accounts/`).
 
 - **Hinzufügen und abmelden:** unter Einstellungen → Konten. Eine weitere
   Anmeldung ändert an den vorhandenen Konten nichts. Abmelden entfernt nur das
@@ -139,7 +139,7 @@ nimmt jede andere Zeit. Bis dahin steht die Mail im Postausgang, mit „Jetzt
 senden“ und „Bearbeiten“.
 
 Beides ist eine Mail in der Outbox, deren erster Versuch in der Zukunft liegt
-(`next_attempt_at`); `send_scheduled` in `src-tauri/src/commands/send_later.rs`
+(`next_attempt_at`); `send_scheduled` in `src-tauri/src/background/send_later.rs`
 wartet darauf. Exchange weiß davon nichts, deshalb muss Daylane zu dieser Zeit
 laufen. Was bei geschlossener App fällig wurde, geht beim nächsten Start
 hinaus. Beendet man Daylane in der Bedenkzeit, verschwindet das Fenster, und
@@ -461,7 +461,7 @@ Einstellungen unter „Regeln“ an, für beide Oberflächen gemeinsam
   Text mancher Mails, sagt die Vorschau das; „Texte laden und prüfen“ holt sie
   mit Fortschritt.
 - Ein Durchgang läuft in Päckchen von 50 Mails, die erst beim Anbieter sein
-  müssen, bevor das nächste beginnt (`src-tauri/src/commands/rule_jobs.rs`).
+  müssen, bevor das nächste beginnt (`src-tauri/src/background/rule_jobs.rs`).
   Er lässt sich abbrechen und als Ganzes zurücknehmen, wartet offline oder bei
   Drosselung und endet mit dem Beenden der App; was noch nicht an der Reihe
   war, bleibt unverändert.

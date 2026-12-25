@@ -2,102 +2,25 @@
 //! und Details für die Oberfläche, dazu Anlegen, Ändern und Löschen über die
 //! allgemeine Outbox (`pending_op`).
 
-use std::time::Duration;
-
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
-use super::accounts::{AccountState, emit_for};
-use super::pending_changes::spawn_pending_changes;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::auth;
+use crate::background::contacts::ContactsSyncSummary;
+use crate::background::pending::spawn_pending_changes;
 use crate::db;
-use crate::graph::ProviderError;
 use crate::model::{Contact, ContactFields, PostalAddress, Recipient};
+use crate::sync::contact_ops;
 use crate::sync::outbox::is_plausible_address;
-use crate::sync::{self, SyncError, contact_ops};
 use crate::texts;
 
 /// So viele Treffer liefert eine Suche in den Kontakten höchstens.
 const CONTACT_SEARCH_LIMIT: i64 = 500;
 
-/// Kontakte ändern sich selten; sie werden im Hintergrund höchstens so oft
-/// abgeglichen.
-pub const CONTACTS_INTERVAL: Duration = Duration::from_secs(15 * 60);
-
-/// Ereignis nach jedem Kontaktabgleich im Hintergrund, mit `ContactsSyncSummary`.
-pub const CONTACTS_SYNCED_EVENT: &str = "contacts-synced";
-/// Ereignis nach einem fehlgeschlagenen Kontaktabgleich im Hintergrund, mit `CommandError`.
-pub const CONTACTS_SYNC_FAILED_EVENT: &str = "contacts-sync-failed";
-/// Ereignis, wenn sich eigene Änderungen an Kontakten verändert haben
-/// (angenommen, verschoben, abgelehnt), mit `ContactChangesSummary`.
-pub const CONTACT_CHANGES_EVENT: &str = "contact-changes";
-
 /// So viele Mailadressen und Telefonnummern je Art nimmt Exchange an.
 const MAX_EMAIL_ADDRESSES: usize = 3;
 const MAX_PHONES: usize = 2;
-
-#[derive(Debug, Clone, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ContactsSyncSummary {
-    folders_changed: usize,
-    contacts_changed: usize,
-}
-
-impl AccountState {
-    /// Gleicht Kontaktordner und Kontakte ab, wenn `force` gesetzt oder es
-    /// fällig ist. `None`, wenn nichts zu tun war.
-    pub(super) async fn sync_contacts_now(
-        &self,
-        force: bool,
-    ) -> CommandResult<Option<ContactsSyncSummary>> {
-        self.sign_out_signal
-            .run(self.sync_contacts_locked(force))
-            .await
-    }
-
-    async fn sync_contacts_locked(
-        &self,
-        force: bool,
-    ) -> CommandResult<Option<ContactsSyncSummary>> {
-        let _sync = self.contacts_lock.lock().await;
-        if !force && !self.contacts_interval.is_due() {
-            return Ok(None);
-        }
-        let account_id = self.id();
-        let graph = self.graph()?;
-
-        let folders_report = sync::sync_contact_folders(&self.db, &graph, account_id).await?;
-        let mut contacts_changed = 0;
-        for folder in db::list_contact_folders(&self.db, account_id).await? {
-            match sync::sync_contacts(&self.db, &graph, account_id, &folder).await {
-                Ok(report) => contacts_changed += report.upserted + report.removed,
-                // Ein Ordner, der gerade verschwunden ist, soll die übrigen
-                // nicht aufhalten; der nächste Ordnerabgleich räumt ihn weg.
-                Err(SyncError::Provider(ProviderError::Http {
-                    status: 403 | 404, ..
-                })) if !folder.is_default => {}
-                Err(e) => return Err(e.into()),
-            }
-        }
-        self.contacts_interval.done();
-        Ok(Some(ContactsSyncSummary {
-            folders_changed: folders_report.upserted + folders_report.removed,
-            contacts_changed,
-        }))
-    }
-}
-
-/// Gleicht die Kontakte ab, wenn es fällig ist, und meldet das Ergebnis der
-/// Oberfläche.
-pub(super) async fn sync_contacts_if_due(app: &AppHandle, account: &AccountState) {
-    match account.sync_contacts_now(false).await {
-        Ok(Some(summary)) => emit_for(app, account, CONTACTS_SYNCED_EVENT, summary),
-        Ok(None) => {}
-        Err(e) if e.kind == ErrorKind::SignedOut => {}
-        Err(e) => emit_for(app, account, CONTACTS_SYNC_FAILED_EVENT, e),
-    }
-}
 
 /// Gleicht Kontaktordner und Kontakte sofort ab, etwa beim Öffnen der
 /// Kontakte oder über „Abgleichen“.
@@ -106,7 +29,7 @@ pub async fn sync_contacts(
     state: State<'_, AppState>,
     account_id: String,
 ) -> CommandResult<ContactsSyncSummary> {
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.contacts)?;
     Ok(account.sync_contacts_now(true).await?.unwrap_or_default())
 }
 
@@ -126,7 +49,7 @@ pub async fn contact_folders(
     state: State<'_, AppState>,
     account_id: String,
 ) -> CommandResult<Vec<ContactFolderSummary>> {
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.contacts)?;
     let account_id = account.id();
     let counts = db::contact_counts(&state.db, account_id).await?;
     Ok(db::list_contact_folders(&state.db, account_id)
@@ -179,7 +102,7 @@ pub async fn contacts(
     folder_id: Option<String>,
     query: Option<String>,
 ) -> CommandResult<Vec<ContactSummary>> {
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.contacts)?;
     let account_id = account.id();
     let folder_id = folder_id.as_deref();
     let found = match query.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
@@ -288,7 +211,7 @@ pub async fn contact_detail(
     account_id: String,
     contact_id: String,
 ) -> CommandResult<ContactDetail> {
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.contacts)?;
     let account_id = account.id();
     let mut detail = ContactDetail::from(stored_contact(&state, account_id, &contact_id).await?);
     let mut conn = state.db.acquire().await?;
@@ -539,7 +462,7 @@ pub async fn create_contact(
     contact: ContactInput,
 ) -> CommandResult<String> {
     contact.validate()?;
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.contacts)?;
     let account_id = account.id();
     let folders = db::list_contact_folders(&state.db, account_id).await?;
     let folder = match &contact.folder_id {
@@ -579,7 +502,7 @@ pub async fn update_contact(
     contact: ContactInput,
 ) -> CommandResult<()> {
     contact.validate()?;
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.contacts)?;
     let account_id = account.id();
     let stored = stored_contact(&state, account_id, &contact_id).await?;
     let fields = contact.changes(&stored);
@@ -607,7 +530,7 @@ pub async fn delete_contact(
     account_id: String,
     contact_id: String,
 ) -> CommandResult<()> {
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.contacts)?;
     let account_id = account.id();
     let stored = stored_contact(&state, account_id, &contact_id).await?;
     contact_ops::queue_delete(
@@ -620,35 +543,6 @@ pub async fn delete_contact(
     .await?;
     spawn_pending_changes(app, account);
     Ok(())
-}
-
-/// Neuer Kontakt, den der Anbieter angelegt hat: lokale und neue ID.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CreatedContact {
-    local_id: String,
-    id: String,
-}
-
-/// Inhalt von `CONTACT_CHANGES_EVENT`.
-#[derive(Debug, Clone, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ContactChangesSummary {
-    pub(super) created: Vec<CreatedContact>,
-}
-
-impl ContactChangesSummary {
-    pub(super) fn new(created: &[(String, String)]) -> Self {
-        Self {
-            created: created
-                .iter()
-                .map(|(local_id, id)| CreatedContact {
-                    local_id: local_id.clone(),
-                    id: id.clone(),
-                })
-                .collect(),
-        }
-    }
 }
 
 /// Name, unter dem ein Kontakt in Liste und Details steht.

@@ -18,8 +18,8 @@ use tauri::State;
 use super::contacts::contact_name;
 use super::{AppState, CommandResult};
 use crate::db::{self, AddressUse};
-use crate::graph::{Provider, ProviderError};
 use crate::model::{Contact, Recipient};
+use crate::provider::{ContactsProvider, Provider, ProviderError};
 use crate::sync::outbox::is_plausible_address;
 use crate::text::fold;
 
@@ -88,19 +88,21 @@ pub async fn suggest_people(
     // Ein geteiltes Postfach hat kein eigenes Verzeichnis; es fragt das Konto.
     let account = state.account(&account_id)?;
     let account = state.person(account.person_id())?;
-    if !account.session()?.config().people || account.people_denied.load(Ordering::Relaxed) {
+    if !account.suggests_people() || account.people_denied.load(Ordering::Relaxed) {
         return Ok(Vec::new());
     }
     if Matcher::new(&query).is_none() {
         return Ok(Vec::new());
     }
-    let found = match account.graph()?.search_people(&query).await {
+    let client = account.client()?;
+    let Some(contacts) = client.contacts() else {
+        return Ok(Vec::new());
+    };
+    let found = match contacts.search_people(&query).await {
         Ok(found) => found,
         // Ohne `People.Read` (nicht zugestimmt, von der IT gesperrt) oder
         // ohne Postfach beim Anbieter: nicht bei jedem Tastendruck erneut fragen.
-        Err(ProviderError::Http {
-            status: 401 | 403, ..
-        }) => {
+        Err(ProviderError::Unauthorized(_) | ProviderError::Forbidden(_)) => {
             account.people_denied.store(true, Ordering::Relaxed);
             return Ok(Vec::new());
         }

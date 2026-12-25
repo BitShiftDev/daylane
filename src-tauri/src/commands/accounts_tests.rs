@@ -4,6 +4,7 @@
 //! Speicher.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Once};
 use std::time::Duration;
 
@@ -11,17 +12,22 @@ use serde_json::json;
 use sqlx::{Column, Row, TypeInfo, ValueRef};
 use tauri::Manager;
 use tauri::test::MockRuntime;
+use tokio::sync::watch;
 use url::Url;
 use wiremock::matchers::any;
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
-use super::accounts::AccountEvent;
 use super::*;
-use crate::auth::{SecretStore, Session, tests_support::http_client};
+use crate::accounts::Accounts;
+use crate::app_state::SettingsSlot;
+use crate::auth::{KeyringStore, SecretStore, Session, tests_support::http_client};
+use crate::background::{AccountEvent, shown_at_start};
+use crate::db::Db;
 use crate::model::{
     Calendar, Contact, ContactFolder, EditScope, Event, FileInfo, MailAction, MailFolder,
 };
 use crate::rules::{Condition, Definition, RuleAction, TextMatch};
+use crate::settings::Settings;
 use crate::sync::{contact_ops, mail_ops, mail_plan, pending};
 
 const CLIENT_ID: &str = "0b6f2c1e-1d2a-4c3b-9e8f-123456789abc";
@@ -677,8 +683,8 @@ async fn signing_out_stops_only_the_syncs_of_that_account() {
     assert_eq!(of_a.await.unwrap().unwrap_err().kind, ErrorKind::SignedOut);
     assert!(of_b.await.unwrap().unwrap().messages_changed > 0);
     // Wer das Konto noch in der Hand hat, kommt damit nicht mehr an Graph.
-    assert_eq!(a.graph().err().unwrap().kind, ErrorKind::SignedOut);
-    assert!(b.graph().is_ok());
+    assert_eq!(a.client().err().unwrap().kind, ErrorKind::SignedOut);
+    assert!(b.client().is_ok());
     pair.close().await;
 }
 
@@ -711,7 +717,10 @@ async fn signing_in_again_changes_only_the_session_of_that_account() {
 
     // Sperren und Daten bleiben, nur Sitzung und Adresse sind neu.
     assert!(Arc::ptr_eq(&before, &pair.account(&pair.a)));
-    assert_eq!(before.session().unwrap().config().tenant, "example.org");
+    assert_eq!(
+        before.microsoft_session().unwrap().config().tenant,
+        "example.org"
+    );
     assert_eq!(watch.a["message"].len(), 2);
     let stored = db::list_accounts(&state.db).await.unwrap();
     let emails: Vec<_> = stored.iter().map(|s| s.account.email.as_str()).collect();
@@ -751,7 +760,7 @@ async fn further_accounts_join_with_their_own_registration() {
     assert_eq!(ids, [before[0], before[1], "dazu-c", "dazu-d"]);
     assert_eq!(data(pair.a.clone()).await, a);
     assert_eq!(data(pair.b.clone()).await, b);
-    assert!(pair.account(&pair.a).session().is_ok());
+    assert!(pair.account(&pair.a).microsoft_session().is_ok());
 
     // Eine neue Anmeldung nimmt wieder die eigene Registrierung, sonst die geltende.
     let expected = auth::Registration {
@@ -921,7 +930,7 @@ async fn draft_moves_to_another_sender_with_its_files() {
 async fn background_starts_soon_for_accounts_the_window_does_not_show() {
     let pair = Pair::new("erster-abruf", no_graph).await;
     let accounts = pair.state.accounts.all();
-    let shown = |last| accounts::shown_at_start(&accounts, None, last);
+    let shown = |last| shown_at_start(&accounts, None, last);
     assert_eq!(shown(None), [&pair.a]);
     assert_eq!(shown(Some(&pair.b)), [&pair.b]);
     assert_eq!(
@@ -929,7 +938,7 @@ async fn background_starts_soon_for_accounts_the_window_does_not_show() {
         [&pair.a],
         "wie die Oberfläche: sonst das erste"
     );
-    let together = |joint| accounts::shown_at_start(&accounts, Some(joint), Some(&pair.b));
+    let together = |joint| shown_at_start(&accounts, Some(joint), Some(&pair.b));
     assert_eq!(together(&accounts), [&pair.a, &pair.b]);
     assert_eq!(together(&accounts[..1]), [&pair.b], "zu wenige für alle");
     assert_eq!(FirstSync::ByInterface.wait(), None);
@@ -960,7 +969,7 @@ async fn restart_uses_the_registration_an_account_signed_in_with() {
 
     let restarted = app_state(&pair.server, db.clone()).await;
     let registration = |id: &str| {
-        let session = restarted.account(id).unwrap().session().unwrap();
+        let session = restarted.account(id).unwrap().microsoft_session().unwrap();
         session.config().registration()
     };
     assert_eq!(registration(&pair.a).client_id, CLIENT_ID);

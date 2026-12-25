@@ -148,7 +148,7 @@ export const mail = {
     inbox: "Keine Mails im Posteingang",
     inboxHint: "Neue Mails erscheinen hier von selbst.",
     drafts: "Keine Entwürfe",
-    draftsHint: "Angefangene Mails werden hier gespeichert, auch die aus Outlook.",
+    draftsHint: "Angefangene Mails werden hier gespeichert, auch die aus anderen Programmen.",
     sent: "Keine gesendeten Mails",
     outbox: "Der Postausgang ist leer",
     archive: "Das Archiv ist leer",
@@ -238,7 +238,7 @@ export const mail = {
       movesToTrash: (mails: number, subfolders: number, trash: string) =>
         `${folderWith(mails, subfolders)} kommt in ${trash}. Von dort lässt er sich zurückholen.`,
       goesForever: (mails: number, subfolders: number) =>
-        `${folderWith(mails, subfolders)} verschwindet auch aus Outlook. Das lässt sich in Daylane nicht rückgängig machen.`,
+        `${folderWith(mails, subfolders)} verschwindet auch beim Anbieter. Das lässt sich in Daylane nicht rückgängig machen.`,
       /** Über der Liste der `n` Regeln, die in den Ordner verschieben. */
       rulesPause: (n: number) =>
         plural(n, {

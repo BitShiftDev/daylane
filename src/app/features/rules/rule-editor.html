@@ -120,29 +120,31 @@
         />
         {{ actions.flag }}
       </label>
-      <div class="categories" role="group" aria-labelledby="rule-categories">
-        <span id="rule-categories">{{ t.categories }}</span>
-        <app-text-values
-          [label]="t.category"
-          [link]="t.and"
-          [placeholder]="t.categoryName"
-          [maxLength]="100"
-          [values]="draft().categories"
-          (valuesChange)="patch({ categories: $event })"
-          [pending]="draft().pendingCategory"
-          (pendingChange)="patch({ pendingCategory: $event })"
-        />
-        @if (suggestions().length > 0) {
-          <div class="suggestions" role="group" [attr.aria-label]="t.usedCategories">
-            @for (name of suggestions(); track name) {
-              <button type="button" class="quiet" (click)="addCategory(name)">
-                <span class="dot dl-hue" [style.--hue]="hue(name)" aria-hidden="true"></span>
-                {{ name }}
-              </button>
-            }
-          </div>
-        }
-      </div>
+      @if (categorizes()) {
+        <div class="categories" role="group" aria-labelledby="rule-categories">
+          <span id="rule-categories">{{ t.categories }}</span>
+          <app-text-values
+            [label]="t.category"
+            [link]="t.and"
+            [placeholder]="t.categoryName"
+            [maxLength]="100"
+            [values]="draft().categories"
+            (valuesChange)="patch({ categories: $event })"
+            [pending]="draft().pendingCategory"
+            (pendingChange)="patch({ pendingCategory: $event })"
+          />
+          @if (suggestions().length > 0) {
+            <div class="suggestions" role="group" [attr.aria-label]="t.usedCategories">
+              @for (name of suggestions(); track name) {
+                <button type="button" class="quiet" (click)="addCategory(name)">
+                  <span class="dot dl-hue" [style.--hue]="hue(name)" aria-hidden="true"></span>
+                  {{ name }}
+                </button>
+              }
+            </div>
+          }
+        </div>
+      }
       @if (!draft().waits) {
         <label class="check">
           <input

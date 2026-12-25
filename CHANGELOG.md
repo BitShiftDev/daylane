@@ -5,6 +5,12 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
+### Geändert
+
+- Hinweise und Fehlermeldungen sprechen vom „Anbieter“ statt von Microsoft oder Outlook,
+  wo es nicht um die Anmeldung, die Zustimmung oder Teams geht. Das bereitet weitere
+  Anbieter vor; bestehende Konten laufen ohne neue Anmeldung weiter
+
 ## [0.4.0] – 2026-12-25
 
 Daylane gibt es jetzt auch auf Englisch, und mit Dayli zieht ein Maskottchen ein.

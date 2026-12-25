@@ -11,13 +11,13 @@ use tauri::ipc::{InvokeBody, Request};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
-use super::accounts::AccountState;
 use super::{AppState, AttachmentItem, CommandError, CommandResult, ErrorKind};
+use crate::accounts::AccountState;
 use crate::auth;
 use crate::db;
-use crate::graph::{MAX_ATTACHMENT_SIZE, Provider};
 use crate::inline::{embedded_image_type, is_embeddable, referenced_ids};
 use crate::model::{AttachmentKind, BodyType, FileInfo, MessageBody, RemoteAttachment};
+use crate::provider::{MAX_ATTACHMENT_SIZE, MailProvider};
 use crate::sync;
 use crate::texts;
 
@@ -212,14 +212,14 @@ pub async fn message_inline_images(
 ) -> CommandResult<Vec<InlineImage>> {
     let account = state.account(&account_id)?;
     let (list, referenced) = account.attachments_and_references(&message_id).await?;
-    let graph = account.graph()?;
+    let client = account.client()?;
     let mut images = Vec::new();
     // Nacheinander: Graph lässt je Postfach nur wenige Anfragen zugleich zu.
     for attachment in list {
         let Some(media_type) = embedded_image_type(&attachment, &referenced) else {
             continue;
         };
-        if let Some(content) = graph
+        if let Some(content) = client
             .attachment_content(&message_id, &attachment.id)
             .await?
         {
@@ -270,13 +270,13 @@ pub async fn draft_inline_images(
     if let Some(draft_id) = entry.remote_draft_id
         && !missing.is_empty()
     {
-        let graph = account.graph()?;
-        let list = graph.list_attachments(&draft_id).await.ok().flatten();
+        let client = account.client()?;
+        let list = client.list_attachments(&draft_id).await.ok().flatten();
         for attachment in list.unwrap_or_default() {
             let Some(media_type) = embedded_image_type(&attachment, &missing) else {
                 continue;
             };
-            if let Ok(Some(content)) = graph.attachment_content(&draft_id, &attachment.id).await {
+            if let Ok(Some(content)) = client.attachment_content(&draft_id, &attachment.id).await {
                 let content_id = attachment.content_id.unwrap_or_default();
                 images.push(InlineImage::new(content_id, media_type, &content));
             }
@@ -291,13 +291,13 @@ impl AccountState {
         &self,
         message_id: &str,
     ) -> CommandResult<(Vec<RemoteAttachment>, HashSet<String>)> {
-        let graph = self.graph()?;
-        let list = graph
+        let client = self.client()?;
+        let list = client
             .list_attachments(message_id)
             .await?
             .ok_or_else(|| CommandError::new(ErrorKind::NotFound, texts::mail::gone()))?;
         let referenced = if list.iter().any(|a| a.content_id.is_some()) {
-            sync::message_body(&self.db, &graph, self.id(), message_id)
+            sync::message_body(&self.db, &client, self.id(), message_id)
                 .await?
                 .map(|body| referenced_ids(&body))
                 .unwrap_or_default()
@@ -349,7 +349,7 @@ pub async fn save_attachment(
     }
     let account = state.account(&account_id)?;
     let content = account
-        .graph()?
+        .client()?
         .attachment_content(&message_id, &attachment.id)
         .await?
         .ok_or_else(|| CommandError::new(ErrorKind::NotFound, texts::attachments::gone()))?;

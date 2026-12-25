@@ -2,12 +2,12 @@
 
 use std::collections::HashSet;
 
-use tauri::{AppHandle, Manager, State};
+use tauri::State;
 
 use super::{AppState, CommandResult, MessageSummary};
 use crate::db;
-use crate::graph::Provider;
 use crate::model::Message;
+use crate::provider::MailProvider;
 
 /// So viele Treffer liefert eine Suche höchstens.
 const SEARCH_LIMIT: i64 = 200;
@@ -32,7 +32,7 @@ pub async fn search_messages(
         return Ok(Vec::new());
     };
     let server = if include_server {
-        let found = account.graph()?.search_messages(&query).await?;
+        let found = account.client()?.search_messages(&query).await?;
         db::upsert_messages(&state.db, account_id, &found).await?;
         found
     } else {
@@ -43,12 +43,6 @@ pub async fn search_messages(
         .into_iter()
         .map(|m| MessageSummary::of(account_id, m))
         .collect())
-}
-
-/// Ergänzt beim Start den Suchtext für Mailtexte, die vor der Volltextsuche
-/// gespeichert wurden. Schlägt das fehl, fehlen nur diese Texte in der Suche.
-pub async fn backfill_search(app: AppHandle) {
-    let _ = db::backfill_search_text(&app.state::<AppState>().db).await;
 }
 
 /// Lokale und entfernte Treffer ohne Doppelte, neueste zuerst. Entfernte

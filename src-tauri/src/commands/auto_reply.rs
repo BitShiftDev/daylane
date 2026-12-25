@@ -11,6 +11,7 @@ use crate::auth;
 use crate::civil::parse_utc;
 use crate::db;
 use crate::model::{AutoReply, AutoReplyMode};
+use crate::provider::AutoReplyProvider;
 use crate::texts;
 
 /// Die Notiz, wie sie gerade beim Anbieter steht. Hat noch niemand
@@ -20,10 +21,10 @@ pub async fn auto_reply(
     state: State<'_, AppState>,
     account_id: String,
 ) -> CommandResult<AutoReply> {
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.auto_reply)?;
     account
         .sign_out_signal
-        .run(async { Ok(account.mailbox_settings()?.auto_reply().await?) })
+        .run(async { Ok(account.auto_replies()?.auto_reply().await?) })
         .await
 }
 
@@ -35,10 +36,10 @@ pub async fn save_auto_reply(
     reply: AutoReply,
 ) -> CommandResult<AutoReply> {
     validate(&reply)?;
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.auto_reply)?;
     account
         .sign_out_signal
-        .run(async { Ok(account.mailbox_settings()?.set_auto_reply(&reply).await?) })
+        .run(async { Ok(account.auto_replies()?.set_auto_reply(&reply).await?) })
         .await
 }
 
@@ -50,8 +51,8 @@ pub async fn allow_auto_reply(
     state: State<'_, AppState>,
     account_id: String,
 ) -> CommandResult<()> {
-    let account = state.person(&account_id)?;
-    let session = account.session()?;
+    let account = state.capable(&account_id, |c| c.auto_reply)?;
+    let session = account.microsoft_session()?;
     let email = db::own_address(&state.db, account.id()).await?;
     state
         .in_browser(Some(account.id()), async move {

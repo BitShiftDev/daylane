@@ -1,0 +1,219 @@
+//! Mail: Abgleich mit Regeln und Vorabladung der Texte, dazu das Senden aus
+//! der Outbox.
+
+use std::sync::Arc;
+
+use serde::Serialize;
+use tauri::AppHandle;
+
+use super::emit_for;
+use super::notifications::notify_new_mail;
+use super::pending::spawn_pending_changes;
+use crate::accounts::AccountState;
+use crate::auth;
+use crate::civil::now_seconds;
+use crate::db::{self, INBOX, SENT_ITEMS};
+use crate::error::{CommandError, CommandResult, ErrorKind};
+use crate::provider::MailProvider;
+use crate::sync;
+use crate::texts;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncSummary {
+    pub(crate) folders_changed: usize,
+    pub(crate) messages_changed: usize,
+}
+
+/// Ergebnis von `sync_mail_now`: was die Oberfläche erfährt, und welche Mails
+/// neu im Posteingang liegen (für Benachrichtigungen).
+pub(crate) struct MailSync {
+    pub(crate) summary: SyncSummary,
+    /// Posteingang und die Mails, die dieser Abgleich neu angelegt hat.
+    pub(crate) new_in_inbox: Option<(String, Vec<String>)>,
+    /// So viele neue Mails haben die Regeln verändert.
+    pub(crate) sorted: usize,
+}
+
+impl MailSync {
+    /// Meldet neue Mails und schickt, was die Regeln geändert haben.
+    pub(crate) async fn finish(&self, app: &AppHandle, account: &Arc<AccountState>) {
+        if self.sorted > 0 {
+            spawn_pending_changes(app.clone(), account.clone());
+        }
+        if let Some((inbox_id, ids)) = &self.new_in_inbox {
+            notify_new_mail(app, account, inbox_id, ids).await;
+        }
+    }
+}
+
+impl AccountState {
+    /// Gleicht die Ordnerliste, den Posteingang und die gesendeten Elemente ab.
+    /// Die Rollen der Standardordner werden nur neu erfragt, wenn sich Ordner geändert haben
+    /// oder noch kein Posteingang bekannt ist.
+    pub(crate) async fn sync_mail_now(&self) -> CommandResult<MailSync> {
+        self.sign_out_signal.run(self.sync_mail_locked()).await
+    }
+
+    async fn sync_mail_locked(&self) -> CommandResult<MailSync> {
+        let _sync = self.sync_lock.lock().await;
+        let account_id = self.id();
+        let client = self.client()?;
+
+        let folders = sync::sync_mail_folders(&self.db, &client, account_id).await?;
+        let folders_changed = folders.upserted + folders.removed;
+        let mut inbox_id = db::well_known_folder(&self.db, account_id, INBOX).await?;
+        if folders_changed > 0 || inbox_id.is_none() {
+            sync::sync_folder_roles(&self.db, &client, account_id).await?;
+            inbox_id = db::well_known_folder(&self.db, account_id, INBOX).await?;
+        }
+        // Ohne Gesendete fehlten in Konversationen die eigenen Antworten.
+        let sent_id = db::well_known_folder(&self.db, account_id, SENT_ITEMS).await?;
+        let mut messages_changed = 0;
+        let mut new_in_inbox = None;
+        let mut sorted = 0;
+        if let Some(inbox_id) = inbox_id {
+            let (report, inserted) =
+                sync::sync_messages_tracking_new(&self.db, &client, account_id, &inbox_id).await?;
+            messages_changed += report.upserted + report.removed;
+            // Vor den Meldungen: Was eine Regel wegräumt oder als gelesen markiert, meldet sich nicht.
+            sorted = self.sort_new_mail(&client, &inbox_id).await?;
+            new_in_inbox = Some((inbox_id, inserted));
+        }
+        if let Some(sent_id) = sent_id {
+            let report = sync::sync_messages(&self.db, &client, account_id, &sent_id).await?;
+            messages_changed += report.upserted + report.removed;
+        }
+
+        Ok(MailSync {
+            summary: SyncSummary {
+                folders_changed,
+                messages_changed,
+            },
+            new_in_inbox,
+            sorted,
+        })
+    }
+
+    /// Nach einem Abgleich des Posteingangs: lässt die Regeln über die neuen
+    /// Mails laufen und die mit Wartezeit über die, bei denen sie vorbei ist.
+    /// Gibt zurück, wie viele sie verändert haben.
+    async fn sort_new_mail(
+        &self,
+        provider: &impl MailProvider,
+        inbox_id: &str,
+    ) -> CommandResult<usize> {
+        if !self.applies_rules() {
+            return Ok(0);
+        }
+        let account_id = self.id();
+        db::advance_rules_since(&self.db, account_id, inbox_id).await?;
+        db::prune_rule_log(&self.db, account_id).await?;
+        let own_address = db::own_address(&self.db, account_id).await?;
+        Ok(sync::rules::run_rules(
+            &self.db,
+            provider,
+            account_id,
+            &own_address,
+            now_seconds(),
+            auth::pkce::random_token,
+        )
+        .await?)
+    }
+
+    /// Lädt die Texte der neuesten Mails im Posteingang und in den gesendeten
+    /// Elementen vorab. Läuft schon eine Vorabladung, passiert nichts. Fehler
+    /// bleiben folgenlos: Der nächste Abgleich versucht es erneut, und beim
+    /// Öffnen wird nachgeladen.
+    async fn prefetch_bodies(&self) {
+        let Ok(_running) = self.prefetch_lock.try_lock() else {
+            return;
+        };
+        let Ok(client) = self.client() else {
+            return;
+        };
+        let account_id = self.id();
+        for (role, limit) in PREFETCH_BODIES {
+            let Ok(Some(folder_id)) = db::well_known_folder(&self.db, account_id, role).await
+            else {
+                continue;
+            };
+            // Offline schlägt schon der erste Ordner fehl; dann nicht weiter versuchen.
+            if sync::prefetch_bodies(&self.db, &client, account_id, &folder_id, limit)
+                .await
+                .is_err()
+            {
+                return;
+            }
+        }
+    }
+}
+
+/// So viele der neuesten Mails je Ordner sind auch offline lesbar. Aus den
+/// Gesendeten genügen weniger; sie werden vor allem in Konversationen gelesen.
+const PREFETCH_BODIES: [(&str, i64); 2] = [(INBOX, 50), (SENT_ITEMS, 20)];
+
+// Alle Ereignisse zu einem Postfach nennen zusätzlich ihr Konto als `accountId`
+// (siehe `emit_for`).
+
+/// Ereignis nach jedem Abruf im Hintergrund, mit `SyncSummary`.
+pub const MAIL_SYNCED_EVENT: &str = "mail-synced";
+/// Ereignis nach einem fehlgeschlagenen Abruf im Hintergrund, mit `CommandError`.
+pub const MAIL_SYNC_FAILED_EVENT: &str = "mail-sync-failed";
+
+pub(crate) fn spawn_prefetch(account: Arc<AccountState>) {
+    tauri::async_runtime::spawn(async move { account.prefetch_bodies().await });
+}
+
+impl AccountState {
+    /// Zahl der Änderungen im Ordner und der Mails, die Regeln verändert haben.
+    pub(crate) async fn sync_folder_locked(
+        &self,
+        folder_id: &str,
+    ) -> CommandResult<(usize, usize)> {
+        let _sync = self.sync_lock.lock().await;
+        let account_id = self.id();
+        let client = self.client()?;
+        if !db::folder_exists(&self.db, account_id, folder_id).await? {
+            return Err(CommandError::new(
+                ErrorKind::Other,
+                texts::folders::not_found(),
+            ));
+        }
+        let report = sync::sync_messages(&self.db, &client, account_id, folder_id).await?;
+        let inbox_id = db::well_known_folder(&self.db, account_id, INBOX).await?;
+        let sorted = if inbox_id.as_deref() == Some(folder_id) {
+            self.sort_new_mail(&client, folder_id).await?
+        } else {
+            0
+        };
+        Ok((report.upserted + report.removed, sorted))
+    }
+}
+
+// ---------- Outbox ----------
+
+/// Ereignis, wenn sich die Outbox verändert hat (gesendet, verschoben, abgelehnt).
+pub const OUTBOX_CHANGED_EVENT: &str = "outbox-changed";
+
+impl AccountState {
+    /// Arbeitet die fälligen Mails der Outbox ab.
+    pub(crate) async fn process_outbox_now(&self) -> CommandResult<sync::OutboxReport> {
+        let _outbox = self.outbox_lock.lock().await;
+        Ok(sync::process_outbox(&self.db, &self.client()?, self.id()).await?)
+    }
+}
+
+/// Arbeitet die Outbox ab und meldet Änderungen der Oberfläche. Fehler der
+/// einzelnen Mails stehen in der Outbox; hier bleibt nur die Datenbank übrig.
+pub(crate) async fn process_outbox(app: &AppHandle, account: &AccountState) {
+    if let Ok(report) = account.process_outbox_now().await
+        && report.changed()
+    {
+        emit_for(app, account, OUTBOX_CHANGED_EVENT, ());
+    }
+}
+
+pub(crate) fn spawn_outbox(app: AppHandle, account: Arc<AccountState>) {
+    tauri::async_runtime::spawn(async move { process_outbox(&app, &account).await });
+}

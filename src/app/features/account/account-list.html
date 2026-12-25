@@ -73,7 +73,7 @@
             <p class="hint">{{ t.mailboxes.hint }}</p>
           </div>
         }
-        @if (account.canShare) {
+        @if (account.capabilities.sharedMailboxes) {
           <app-add-mailbox [owner]="account" />
         }
       </li>

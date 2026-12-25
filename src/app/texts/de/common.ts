@@ -23,7 +23,7 @@ export const common = {
   sync: "Abgleichen",
   syncing: "Wird abgeglichen …",
   /** Eigene Änderung an einem Termin oder Kontakt, die der Anbieter noch nicht hat. */
-  syncingChange: "Wird mit Microsoft abgeglichen …",
+  syncingChange: "Wird abgeglichen …",
 
   allAccounts: "Alle Konten",
   account: (address: string) => `Konto ${address}`,
@@ -79,7 +79,7 @@ export const common = {
   errors: {
     signedOut: "Nicht angemeldet",
     reauthRequired: "Die Anmeldung ist abgelaufen. Bitte melde dich erneut an.",
-    network: (reason: string) => `Keine Verbindung zu Microsoft: ${reason}`,
+    network: (reason: string) => `Keine Verbindung zum Anbieter: ${reason}`,
   },
 };
 

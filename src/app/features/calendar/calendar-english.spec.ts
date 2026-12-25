@@ -206,7 +206,7 @@ describe("Kalender auf Englisch", () => {
     expect(summarize(all([meeting], [], []))).toBe("You’re not available.");
     expect(summarize(all([], [meeting], [meeting]))).toBe("Jana and Marek aren’t available.");
     expect(summarize(all([meeting], [meeting], []))).toBe("2 people aren’t available.");
-    expect(summarize(all([], null, null))).toBe("Microsoft doesn’t show the attendees’ availability.");
+    expect(summarize(all([], null, null))).toBe("The provider doesn’t show the attendees’ availability.");
     const text = (busy: BusyTime) => describeAvailability(all([], [busy], [])[1], slot, BERLIN);
     expect(text(meeting)).toBe("busy 09:00–11:30");
     expect(text(away)).toBe("out of office until Wed 07/04, 12:00");

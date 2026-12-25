@@ -3,9 +3,9 @@ use std::time::Duration;
 use super::outbox::{SenderChange, change_sender, insert_above_quote};
 use super::*;
 use crate::db::{OutboxEntry, OutboxStatus};
-use crate::graph::UPLOAD_CHUNK_SIZE;
 use crate::graph::scripted::{Fault, RemoteMail, ScriptedProvider, server_quote};
 use crate::model::{ComposeKind, DraftContent, FileInfo, Recipient};
+use crate::provider::UPLOAD_CHUNK_SIZE;
 
 const ACCOUNT: &str = "acc-1";
 
@@ -167,11 +167,7 @@ async fn rejected_mail_stays_failed_until_retried() {
     let provider = ScriptedProvider::default();
     provider.fault(
         "update_draft",
-        Fault::Fail(ProviderError::Http {
-            status: 400,
-            code: "ErrorInvalidRecipients".into(),
-            message: "Ungültiger Empfänger".into(),
-        }),
+        Fault::Fail(ProviderError::Rejected("Ungültiger Empfänger".into())),
     );
     queue(&db, "out-1", ComposeKind::New, None).await;
 
