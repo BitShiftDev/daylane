@@ -3,7 +3,8 @@
 //! Es gilt die Wahl aus `settings.json` ([`resolve`]). Fehlt sie in einer
 //! vorhandenen Datei, bleibt es bei Deutsch, denn so kannten es alle vor der
 //! Sprachwahl. Neue Installationen folgen dem System; ist dessen Sprache nicht
-//! dabei, gilt Englisch. Aus einer beschädigten Datei rettet [`rescue`] die Wahl.
+//! dabei, gilt Englisch. Aus einer beschädigten Datei rettet [`rescue`] die Wahl
+//! oder erkennt, dass sie aus der Zeit davor stammt.
 //!
 //! Zum Testen geht die Umgebungsvariable [`LANGUAGE_VAR`] allem vor.
 
@@ -56,7 +57,7 @@ pub enum LanguageChoice {
     En,
 }
 
-/// Wahl neuer Installationen und wenn sich eine frühere nicht mehr feststellen lässt.
+/// Wahl neuer Installationen und wenn sich gar nicht mehr feststellen lässt, was galt.
 pub const FALLBACK: Option<LanguageChoice> = Some(LanguageChoice::System);
 
 /// Was die Oberfläche beim Start erfährt.
@@ -154,9 +155,17 @@ pub fn effective(choice: Option<LanguageChoice>) -> Language {
     Mode::read().language(choice, &SystemLocale::read())
 }
 
-/// Wahl aus dem Text einer beschädigten `settings.json`. Lässt sich nicht
-/// erkennen, welche darin stand, gilt das System. Eine lesbare Datei ohne
-/// Angabe ist dagegen eine aus der Zeit vor der Sprachwahl: `None`, also Deutsch.
+/// Die einzigen Schlüssel, die Daylane vor `general.language` schreibt. Jede
+/// Version seit der Sprachwahl nennt die Sprache, notfalls als `null`; ein Test in
+/// `settings.rs` hält die Reihenfolge fest.
+pub(crate) const BEFORE_LANGUAGE: [&str; 3] = ["general", "startArea", "lastArea"];
+
+/// Wahl aus dem Text einer beschädigten `settings.json`. Stammt sie erkennbar aus
+/// der Zeit vor der Sprachwahl, gilt wie bei einer lesbaren `None`, also Deutsch.
+///
+/// Verrät der Text gar nichts, gilt das System: Ob die Datei alt war, weiß dann
+/// niemand, und die Sprache seines Systems versteht jeder. Mit Deutsch stünde
+/// sonst auch vor deutschen Texten, wer nie welche gewählt hat.
 pub fn rescue(text: &str) -> Option<LanguageChoice> {
     match serde_json::from_str::<Value>(text) {
         // Nur einzelne Werte passen nicht, der Aufbau stimmt.
@@ -165,17 +174,38 @@ pub fn rescue(text: &str) -> Option<LanguageChoice> {
             None => None,
         },
         Ok(_) => FALLBACK,
-        // Etwa abgeschnitten. Im Text eines anderen Feldes stünden vor den
-        // Anführungszeichen Schrägstriche; so geschrieben ist es immer der Schlüssel.
-        Err(_) => text
-            .split_once("\"language\"")
-            .and_then(|(_, rest)| rest.trim_start().strip_prefix(':'))
-            .and_then(|rest| {
-                let end = rest.find([',', '}', '\n']).unwrap_or(rest.len());
-                serde_json::from_str(&rest[..end]).ok()
-            })
-            .unwrap_or(FALLBACK),
+        Err(_) => rescue_from_fragment(text),
     }
+}
+
+/// Wie [`rescue`], für Text, der kein gültiges JSON mehr ist, etwa abgeschnitten.
+fn rescue_from_fragment(text: &str) -> Option<LanguageChoice> {
+    if let Some((_, _, rest)) = keys(text).find(|(_, key, _)| *key == "language") {
+        let end = rest.find([',', '}', '\n']).unwrap_or(rest.len());
+        let value = rest[..end].trim();
+        // Mitten in `null` abgeschnitten: Eine andere Wahl begänne mit Anführungszeichen.
+        if !value.is_empty() && "null".starts_with(value) {
+            return None;
+        }
+        return serde_json::from_str(value).unwrap_or(FALLBACK);
+    }
+    match keys(text).find(|(_, key, _)| !BEFORE_LANGUAGE.contains(key)) {
+        // Steht das Wort doch davor, ist nur sein Schlüssel beschädigt.
+        Some((at, _, _)) if !text[..at].contains("language") => None,
+        _ => FALLBACK,
+    }
+}
+
+/// Schlüssel im Text der Reihe nach: Stelle, Name und was hinter dem Doppelpunkt
+/// steht. Zitiert ein Text, etwa eine Signatur, selbst JSON, steht dort vor dem
+/// schließenden Anführungszeichen ein Schrägstrich; er zählt deshalb nicht.
+fn keys(text: &str) -> impl Iterator<Item = (usize, &str, &str)> {
+    text.match_indices('"').filter_map(|(at, _)| {
+        let (name, rest) = text[at + 1..].split_once('"')?;
+        let is_name = !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric());
+        let value = rest.trim_start().strip_prefix(':')?;
+        is_name.then_some((at, name, value))
+    })
 }
 
 impl LanguageInfo {
@@ -300,11 +330,42 @@ pub(crate) mod tests {
             (r#"{"general": {"language": null, "mail"}"#, None),
             (r#"{"general": {"language": "en""#, Some(En)),
             (r#"{"general": {"language": "e"#, Some(System)),
+            (r#"{"general": {"language": nu"#, None),
+            (r#"{"general": {"language": "#, Some(System)),
+            // Von Hand geändert, mit einem Komma zu viel.
             (
-                r#"{"mail": {"signature": "\"language\": \"en\", "#,
+                r#"{"general": {"theme": "dark", "language": "en",}}"#,
+                Some(En),
+            ),
+            // Kein gültiges JSON mehr, aus der Zeit vor der Sprachwahl.
+            (r#"{"general":{"theme":"li"#, None),
+            (
+                "{\n  \"general\": {\n    \"startArea\": \"last\",\n    \"lastArea\": \"mail\",\n    \"theme\" : ",
+                None,
+            ),
+            (r#"{"mail": {"threaded": true,}}"#, None),
+            // Text aus einer Signatur ist keine Angabe, weder so noch so.
+            (r#"{"mail": {"signature": "\"language\": \"en\", "#, None),
+            (
+                r#"{"general": {"theme": "dark"}, "mail": {"signature": "my language", "#,
+                None,
+            ),
+            (r#"{"general": {"lastArea": "\"theme\": 1, "#, Some(System)),
+            // Die Sprache steht an ihrem Platz, nur nicht mehr lesbar: keine alte Datei.
+            (
+                r#"{"general": {"lastArea": "mail", language": "en", "theme": "dark"}}"#,
                 Some(System),
             ),
-            (r#"{"general": {"theme": "li"#, Some(System)),
+            (
+                r#"{"general": {"language" "en", "theme": "dark"}}"#,
+                Some(System),
+            ),
+            // Zu früh abgeschnitten oder leer: nichts zu erkennen.
+            (
+                r#"{"general": {"startArea": "last", "lastArea": "ma"#,
+                Some(System),
+            ),
+            (r#"{"general": {"langu"#, Some(System)),
             ("\0\0\0", Some(System)),
             ("[]", Some(System)),
             ("", Some(System)),

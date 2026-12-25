@@ -10,7 +10,7 @@
 //! Fehlende Felder bekommen ihre Vorgabe, unbekannte werden ignoriert, und
 //! unsinnige Werte rückt `normalize` zurecht. Ist die Datei gar nicht lesbar,
 //! wird sie als `settings.json.bak` beiseitegelegt und mit Vorgaben begonnen;
-//! nur die Sprache bleibt, soweit sie sich noch erkennen lässt.
+//! nur die Sprache bleibt, soweit sie sich noch erkennen lässt (`language::rescue`).
 
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
@@ -104,7 +104,8 @@ pub struct GeneralSettings {
     /// Zuletzt geöffneter Bereich, für `StartArea::Last`.
     pub last_area: Area,
     /// Gewählte Sprache; `None` in Dateien aus der Zeit vor der Sprachwahl. Was
-    /// gilt, entscheidet `language.rs`.
+    /// gilt, entscheidet `language.rs`. Muss vor `theme` stehen: Daran erkennt
+    /// `language::rescue` eine alte Datei, auch wenn sie beschädigt ist.
     pub language: Option<LanguageChoice>,
     pub theme: Theme,
     pub layout: Layout,
@@ -391,7 +392,8 @@ pub fn load(path: &Path) -> Loaded {
             };
         }
         Err(e) => {
-            // Mit ungültigen Zeichen lässt sie sich zumindest überfliegen.
+            // Mit ungültigen Zeichen lässt sie sich zumindest überfliegen. Ohne
+            // Leserechte bleibt der Text leer, und es gilt die Sprache des Systems.
             let bytes = std::fs::read(path).unwrap_or_default();
             return Loaded {
                 settings: defaults_after(&String::from_utf8_lossy(&bytes)),
@@ -613,6 +615,74 @@ mod tests {
         let loaded = load(&path);
         assert_eq!(loaded.settings, settings);
         assert!(!dir.join("sub").join("settings.json.tmp").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// `language::rescue` schließt daraus, ob eine beschädigte Datei aus der Zeit
+    /// vor der Sprachwahl stammt.
+    #[test]
+    fn language_is_always_written_right_after_the_areas() {
+        let dir = temp_dir("order");
+        let path = dir.join(SETTINGS_FILE);
+        let settings = Settings::default();
+        assert_eq!(settings.general.language, None);
+        save(&path, &settings).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let keys: Vec<&str> = text
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix('"')?.split_once("\":"))
+            .map(|(key, _)| key)
+            .collect();
+        let (before, rest) = keys.split_at(language::BEFORE_LANGUAGE.len());
+        assert_eq!(before, language::BEFORE_LANGUAGE);
+        assert_eq!(rest[..2], ["language", "theme"], "{text}");
+
+        // Wo auch immer eine neue Datei abreißt: Sie gilt nie als alt, und steht die Wahl ganz da, bleibt sie.
+        for choice in [LanguageChoice::En, LanguageChoice::System] {
+            let mut settings = Settings::default();
+            settings.general.language = Some(choice);
+            let text = serde_json::to_string_pretty(&settings).unwrap();
+            let named = text.find("\"theme\"").unwrap();
+            for end in 0..text.len() {
+                let rescued = language::rescue(&text[..end]);
+                let part = &text[..end];
+                assert!(rescued.is_some(), "{part}");
+                assert!(end < named || rescued == Some(choice), "{part}");
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_unreadable_file_follows_the_system_and_stays() {
+        // Ein Ordner lässt sich so wenig lesen wie eine Datei ohne Leserechte, auch nicht als root.
+        let dir = temp_dir("unreadable");
+        let path = dir.join(SETTINGS_FILE);
+        std::fs::create_dir(&path).unwrap();
+        for _ in 0..2 {
+            let loaded = load_at_start(&path);
+            assert!(!loaded.fresh);
+            assert!(matches!(loaded.problem, Some(Problem::Unreadable(_))));
+            assert_eq!(loaded.settings.general.language, language::FALLBACK);
+        }
+        assert!(path.is_dir());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn invalid_characters_do_not_hide_the_language() {
+        let dir = temp_dir("bytes");
+        let path = dir.join(SETTINGS_FILE);
+        for (text, expected) in [
+            (&b"{\"general\": {\"theme\": \"\xff"[..], None),
+            (
+                b"{\"general\": {\"language\": \"en\", \"theme\": \"\xff\"}}",
+                Some(LanguageChoice::En),
+            ),
+        ] {
+            std::fs::write(&path, text).unwrap();
+            assert_eq!(load(&path).settings.general.language, expected);
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
