@@ -299,7 +299,7 @@ describe("MailStore", () => {
     expect(store.listState()).toBe("unsure");
 
     const first = store.syncAll();
-    expect(store.firstSync()).toBe(true);
+    expect(store.syncState()).toBe("loading");
     expect(store.listState()).toBe("loading");
     await vi.waitFor(() => answer());
     await first;
@@ -308,7 +308,7 @@ describe("MailStore", () => {
 
     const second = store.syncAll();
     expect(store.syncing()).toBe(true);
-    expect(store.firstSync()).toBe(false);
+    expect(store.syncState()).toBe("known");
     answer();
     await second;
 
@@ -316,6 +316,35 @@ describe("MailStore", () => {
     await store.syncAll();
     await settle();
     expect(store.listState()).toBe("unsure");
+
+    // Auch ein neuer Versuch zählt erst, wenn er geglückt ist.
+    commands.handles("sync_mail", () => new Promise(() => {}));
+    void store.syncAll();
+    expect(store.error()).toBeNull();
+    expect(store.syncState()).toBe("unsure");
+  });
+
+  it("hält den ersten Abruf für unfertig, bis die Liste neu gelesen ist", async () => {
+    let read!: () => void;
+    signedIn()
+      .returns("folder_conversations", [])
+      .returns("sync_mail", { foldersChanged: 1, messagesChanged: 1 });
+    const store = await createStore();
+    commands.handles(
+      "folder_conversations",
+      () => new Promise((resolve) => (read = () => resolve([conversation()]))),
+    );
+
+    const sync = store.syncAll();
+    expect(store.syncState()).toBe("loading");
+    await sync;
+    expect(store.syncing()).toBe(false);
+    expect(store.syncState()).toBe("loading");
+
+    await vi.waitFor(() => read());
+    await settle();
+    expect(store.syncState()).toBe("known");
+    expect(keys(store)).toEqual(["conv-1"]);
   });
 
   it("zeigt neue Mails aus dem Abruf im Hintergrund ohne Zutun", async () => {

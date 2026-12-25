@@ -23,7 +23,8 @@ bis er eine andere Sprache wählt.
 - Das README gibt es auf Englisch und Deutsch
 - Dayli, das Maskottchen, steht jetzt in leeren Bereichen von Mail und Kontakten: bei
   einer Suche ohne Treffer, in leeren Ordnern, beim ersten Abruf und wenn sich Mails nicht
-  lesen lassen. Ihre Bewegung endet nach ein paar Sekunden
+  lesen lassen. In der Zeitspur feiert sie groß, wenn alles erledigt ist oder seinen Platz
+  hat, und winkt in der Einführung. Ihre Bewegung endet nach ein paar Sekunden
 
 ### Geändert
 
@@ -39,7 +40,8 @@ bis er eine andere Sprache wählt.
   „Keine Mails im Posteingang“. Ebenso heißt es „Noch keine Treffer“, bis auch die Suche
   beim Anbieter fertig ist
 - „Alles erledigt“ springt bei jedem weiteren Abruf nicht mehr kurz auf „Mails werden
-  abgerufen …“ um
+  abgerufen …“ um. Beides, „Alles erledigt“ und „Alles hat seinen Platz“, erscheint
+  erst, wenn der erste Abruf für alle gezeigten Konten fertig ist
 - Ein Klick auf eine Benachrichtigung öffnet jetzt zuverlässig die Mail oder den
   Termin. Bisher ging er manchmal verloren, wenn der Desktop die Meldung im selben
   Moment schloss

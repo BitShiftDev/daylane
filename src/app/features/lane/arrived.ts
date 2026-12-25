@@ -25,6 +25,7 @@ import { UNREADABLE_LIST } from "../mail/mail-empty";
 import { MailListEntry, MailStore } from "../mail/mail-store";
 import { SendUndo } from "../mail/send-undo";
 import { SettingsStore } from "../settings/settings-store";
+import { emptyArrivedView } from "./arrived-empty";
 import { ArrivedGroup } from "./arrived-group";
 import { ArrivedStore } from "./arrived-store";
 import { LaneIntro } from "./lane-intro";
@@ -82,7 +83,7 @@ export class Arrived {
   protected readonly sending = inject(SendUndo);
   protected readonly slots = inject(FreeSlots);
   protected readonly folders = inject(FolderStore);
-  protected readonly settings = inject(SettingsStore);
+  private readonly settings = inject(SettingsStore);
   private readonly plans = inject(PlanStore);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly keys = new RowKeys(this.host, this.store.selection);
@@ -107,14 +108,11 @@ export class Arrived {
     return pending && this.session.shownName(pending.accountId);
   });
   protected readonly unreadable = UNREADABLE_LIST;
+  protected readonly showIntro = computed(() => !this.settings.settings().general.introSeen);
   protected readonly emptyView = computed<EmptyView>(() => {
-    const planned = this.plans.active().size;
-    if (planned > 0) {
-      return { icon: "check", title: this.t.allPlanned, hint: this.t.allPlannedHint(planned) };
-    }
-    return this.mail.firstSync()
-      ? { icon: "refresh", pose: "denkt", title: this.t.loading }
-      : { icon: "check", title: this.t.empty, hint: this.t.emptyHint };
+    const view = emptyArrivedView(this.mail.syncState(), this.plans.active().size);
+    // In der Einführung darüber winkt Dayli schon.
+    return this.showIntro() ? { ...view, pose: undefined } : view;
   });
 
   protected planKey(entry: MailListEntry): string {

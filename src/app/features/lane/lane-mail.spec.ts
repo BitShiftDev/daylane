@@ -381,4 +381,20 @@ describe("LaneMail", () => {
     await render(LaneMail, { deferBlockBehavior: DeferBlockBehavior.Manual });
     expect(await screen.findByText("Alles erledigt")).toBeTruthy();
   });
+
+  it("zeigt Dayli nur einmal: erst in der Einführung, dann im leeren Bereich", async () => {
+    inbox = [OLD];
+    const { container } = await render(LaneMail, {
+      deferBlockBehavior: DeferBlockBehavior.Manual,
+    });
+    const poses = () =>
+      [...container.querySelectorAll("img")].map((img) => img.getAttribute("src"));
+    await screen.findByText("Alles erledigt");
+    expect(poses()).toEqual(["assets/mascot/dayli-winkt-animiert.svg"]);
+
+    screen.getByRole("button", { name: "Verstanden" }).click();
+    await waitFor(() =>
+      expect(poses()).toEqual(["assets/mascot/dayli-gross-freude-animiert.svg"]),
+    );
+  });
 });

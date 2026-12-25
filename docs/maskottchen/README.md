@@ -35,7 +35,9 @@ beim Winken der Brief Platz hat und die Figur beim Wechsel der Pose nicht spring
 
 Leere Bereiche in Mail und Kontakten zeigen Dayli über `EmptyState`: Steht in der `EmptyView` eine
 `pose`, ersetzt sie das Symbol. Welche Lage welche Pose bekommt, steht in `mail-empty.ts` und
-`contacts-empty.ts`. Anderswo zeigt sie die Direktive `img[dlMascot]` aus `src/app/shared/mascot.ts`:
+`contacts-empty.ts`. „Angekommen“ (`arrived-empty.ts`) feiert mit `variant: "large"`, in niedrigen
+Fenstern steht der Text dann neben ihr. In der Einführung (`lane-intro.ts`) winkt sie. Anderswo
+zeigt sie die Direktive `img[dlMascot]` aus `src/app/shared/mascot.ts`:
 
 ```html
 <img dlMascot="staunt" />
@@ -47,8 +49,10 @@ Leere Bereiche in Mail und Kontakten zeigen Dayli über `EmptyState`: Steht in d
 
 - Dayli ist Schmuck und hat `alt=""`: Was sie zeigt, sagt der Text daneben, und jede Stelle muss ohne
   sie verständlich sein.
-- Je Ansicht nur eine Dayli. Steht sie in der leeren Liste, behält der Lesebereich daneben sein Symbol.
+- Je Ansicht nur eine Dayli. Steht sie in der leeren Liste, behält der Lesebereich daneben sein Symbol;
+  unter der Einführung behält es „Angekommen“.
 - Bewegung endet nach vier Sekunden (`MASCOT_MOTION_MS`), denn leere Bereiche bleiben oft lange offen.
   Nur „denkt“ läuft weiter, solange etwas läuft. Bei reduzierter Bewegung kommt das stehende Bild.
-- Sie freut sich nur, wenn der letzte Abruf geklappt hat (`MailStore.listState`).
+- Sie freut sich nur, wenn der letzte Abruf geklappt hat (`MailStore.listState`,
+  für den Posteingang in „Angekommen“ `syncState`).
 - Beim Lesen, Schreiben und Planen, in Rückfragen und in Fehlerleisten bleibt sie weg.
