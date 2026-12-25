@@ -72,6 +72,25 @@ pub enum ProviderError {
     Network(String),
 }
 
+/// Die Anbieter, die Daylane kennt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProviderKind {
+    Microsoft,
+}
+
+impl ProviderKind {
+    /// Name in der Datenbank (`account.provider`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Microsoft => "microsoft",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Self::Microsoft].into_iter().find(|k| k.name() == name)
+    }
+}
+
 /// Alles, was ein Konto beim Anbieter hat: immer Mail, dazu vielleicht Kalender
 /// und Kontakte.
 pub trait Provider: MailProvider {

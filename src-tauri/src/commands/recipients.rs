@@ -88,13 +88,13 @@ pub async fn suggest_people(
     // Ein geteiltes Postfach hat kein eigenes Verzeichnis; es fragt das Konto.
     let account = state.account(&account_id)?;
     let account = state.person(account.person_id())?;
-    if !account.session()?.config().people || account.people_denied.load(Ordering::Relaxed) {
+    if !account.suggests_people() || account.people_denied.load(Ordering::Relaxed) {
         return Ok(Vec::new());
     }
     if Matcher::new(&query).is_none() {
         return Ok(Vec::new());
     }
-    let client = account.graph()?;
+    let client = account.client()?;
     let Some(contacts) = client.contacts() else {
         return Ok(Vec::new());
     };

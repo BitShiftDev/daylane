@@ -2,6 +2,7 @@
 //!
 //! Graph-eigene Formate (JSON, Delta-Links, Fehlercodes) bleiben in diesem Modul.
 
+pub mod account;
 pub mod http;
 pub mod json;
 #[cfg(test)]

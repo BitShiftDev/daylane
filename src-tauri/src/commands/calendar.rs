@@ -63,7 +63,7 @@ impl AccountState {
     ) -> CommandResult<CalendarSyncSummary> {
         let _sync = self.calendar_lock.lock().await;
         let account_id = self.id();
-        let client = self.graph()?;
+        let client = self.client()?;
         let provider = client.calendar().ok_or(ProviderError::Unsupported)?;
 
         let due = everything || self.other_calendars_interval.is_due();

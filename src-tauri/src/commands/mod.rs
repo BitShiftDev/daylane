@@ -444,13 +444,13 @@ impl AccountState {
     async fn sync_mail_locked(&self) -> CommandResult<MailSync> {
         let _sync = self.sync_lock.lock().await;
         let account_id = self.id();
-        let graph = self.graph()?;
+        let client = self.client()?;
 
-        let folders = sync::sync_mail_folders(&self.db, &graph, account_id).await?;
+        let folders = sync::sync_mail_folders(&self.db, &client, account_id).await?;
         let folders_changed = folders.upserted + folders.removed;
         let mut inbox_id = db::well_known_folder(&self.db, account_id, INBOX).await?;
         if folders_changed > 0 || inbox_id.is_none() {
-            sync::sync_folder_roles(&self.db, &graph, account_id).await?;
+            sync::sync_folder_roles(&self.db, &client, account_id).await?;
             inbox_id = db::well_known_folder(&self.db, account_id, INBOX).await?;
         }
         // Ohne Gesendete fehlten in Konversationen die eigenen Antworten.
@@ -460,14 +460,14 @@ impl AccountState {
         let mut sorted = 0;
         if let Some(inbox_id) = inbox_id {
             let (report, inserted) =
-                sync::sync_messages_tracking_new(&self.db, &graph, account_id, &inbox_id).await?;
+                sync::sync_messages_tracking_new(&self.db, &client, account_id, &inbox_id).await?;
             messages_changed += report.upserted + report.removed;
             // Vor den Meldungen: Was eine Regel wegräumt oder als gelesen markiert, meldet sich nicht.
-            sorted = self.sort_new_mail(&graph, &inbox_id).await?;
+            sorted = self.sort_new_mail(&client, &inbox_id).await?;
             new_in_inbox = Some((inbox_id, inserted));
         }
         if let Some(sent_id) = sent_id {
-            let report = sync::sync_messages(&self.db, &graph, account_id, &sent_id).await?;
+            let report = sync::sync_messages(&self.db, &client, account_id, &sent_id).await?;
             messages_changed += report.upserted + report.removed;
         }
 
@@ -515,7 +515,7 @@ impl AccountState {
         let Ok(_running) = self.prefetch_lock.try_lock() else {
             return;
         };
-        let Ok(graph) = self.graph() else {
+        let Ok(client) = self.client() else {
             return;
         };
         let account_id = self.id();
@@ -525,7 +525,7 @@ impl AccountState {
                 continue;
             };
             // Offline schlägt schon der erste Ordner fehl; dann nicht weiter versuchen.
-            if sync::prefetch_bodies(&self.db, &graph, account_id, &folder_id, limit)
+            if sync::prefetch_bodies(&self.db, &client, account_id, &folder_id, limit)
                 .await
                 .is_err()
             {
@@ -639,17 +639,17 @@ impl AccountState {
     async fn sync_folder_locked(&self, folder_id: &str) -> CommandResult<(usize, usize)> {
         let _sync = self.sync_lock.lock().await;
         let account_id = self.id();
-        let graph = self.graph()?;
+        let client = self.client()?;
         if !db::folder_exists(&self.db, account_id, folder_id).await? {
             return Err(CommandError::new(
                 ErrorKind::Other,
                 texts::folders::not_found(),
             ));
         }
-        let report = sync::sync_messages(&self.db, &graph, account_id, folder_id).await?;
+        let report = sync::sync_messages(&self.db, &client, account_id, folder_id).await?;
         let inbox_id = db::well_known_folder(&self.db, account_id, INBOX).await?;
         let sorted = if inbox_id.as_deref() == Some(folder_id) {
-            self.sort_new_mail(&graph, folder_id).await?
+            self.sort_new_mail(&client, folder_id).await?
         } else {
             0
         };
@@ -848,7 +848,7 @@ pub async fn message_detail(
     let message = db::get_message(&state.db, account_id, &message_id)
         .await?
         .ok_or_else(not_found)?;
-    let body = sync::message_body(&state.db, &account.graph()?, account_id, &message_id)
+    let body = sync::message_body(&state.db, &account.client()?, account_id, &message_id)
         .await?
         .ok_or_else(not_found)?;
     Ok(MessageDetail {
@@ -1019,7 +1019,7 @@ impl AccountState {
     /// Arbeitet die fälligen Mails der Outbox ab.
     async fn process_outbox_now(&self) -> CommandResult<sync::OutboxReport> {
         let _outbox = self.outbox_lock.lock().await;
-        Ok(sync::process_outbox(&self.db, &self.graph()?, self.id()).await?)
+        Ok(sync::process_outbox(&self.db, &self.client()?, self.id()).await?)
     }
 }
 
@@ -1147,7 +1147,7 @@ pub async fn discard_outbox_item(
         && !entry.send_attempted
     {
         // Fehler hier lassen nur einen Entwurf zurück; das Verwerfen gilt trotzdem.
-        let _ = account.graph()?.delete_message(draft_id).await;
+        let _ = account.client()?.delete_message(draft_id).await;
     }
     db::delete_outbox(&state.db, account_id, &id).await?;
     if entry.status == db::OutboxStatus::Draft

@@ -46,7 +46,7 @@ pub async fn attendee_times(
     if addresses.is_empty() {
         return Ok(Vec::new());
     }
-    let client = account.graph()?;
+    let client = account.client()?;
     let found = client
         .calendar()
         .ok_or(ProviderError::Unsupported)?

@@ -65,7 +65,7 @@ impl AccountState {
             return Ok(None);
         }
         let account_id = self.id();
-        let client = self.graph()?;
+        let client = self.client()?;
         let provider = client.contacts().ok_or(ProviderError::Unsupported)?;
 
         let folders_report = sync::sync_contact_folders(&self.db, provider, account_id).await?;

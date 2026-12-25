@@ -5,7 +5,7 @@ use std::future::Future;
 
 use tauri::{AppHandle, State};
 
-use super::accounts::{AccountState, KeyringGraph};
+use super::accounts::{AccountClient, AccountState};
 use super::pending_changes::process_pending_changes;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::sync::folder_ops::{self, FolderError, Trashed};
@@ -31,14 +31,17 @@ impl From<FolderError> for CommandError {
 impl AccountState {
     /// Führt eine Änderung an Ordnern aus, während kein Abgleich läuft: Der
     /// könnte sonst den Stand davor zurückschreiben.
-    async fn change_folders<T, F>(&self, change: impl FnOnce(KeyringGraph) -> F) -> CommandResult<T>
+    async fn change_folders<T, F>(
+        &self,
+        change: impl FnOnce(AccountClient) -> F,
+    ) -> CommandResult<T>
     where
         F: Future<Output = Result<T, FolderError>>,
     {
         self.sign_out_signal
             .run(async {
                 let _sync = self.sync_lock.lock().await;
-                Ok(change(self.graph()?).await?)
+                Ok(change(self.client()?).await?)
             })
             .await
     }
@@ -55,8 +58,8 @@ pub async fn create_mail_folder(
     let account = state.account(&account_id)?;
     let (db, account_id) = (&state.db, account.id());
     account
-        .change_folders(|graph| async move {
-            folder_ops::create(db, &graph, account_id, parent_id.as_deref(), &name)
+        .change_folders(|client| async move {
+            folder_ops::create(db, &client, account_id, parent_id.as_deref(), &name)
                 .await
                 .map(|folder| folder.id)
         })
@@ -73,8 +76,8 @@ pub async fn rename_mail_folder(
     let account = state.account(&account_id)?;
     let (db, account_id) = (&state.db, account.id());
     account
-        .change_folders(|graph| async move {
-            folder_ops::rename(db, &graph, account_id, &folder_id, &name).await
+        .change_folders(|client| async move {
+            folder_ops::rename(db, &client, account_id, &folder_id, &name).await
         })
         .await
 }
@@ -90,8 +93,8 @@ pub async fn trash_mail_folder(
     let account = state.account(&account_id)?;
     let (db, account_id) = (&state.db, account.id());
     account
-        .change_folders(|graph| async move {
-            folder_ops::trash(db, &graph, account_id, &folder_id).await
+        .change_folders(|client| async move {
+            folder_ops::trash(db, &client, account_id, &folder_id).await
         })
         .await
 }
@@ -107,9 +110,9 @@ pub async fn restore_mail_folder(
     let account = state.account(&account_id)?;
     let (db, account_id) = (&state.db, account.id());
     account
-        .change_folders(|graph| async move {
+        .change_folders(|client| async move {
             let parent_id = parent_id.as_deref();
-            folder_ops::restore(db, &graph, account_id, &folder_id, parent_id, &name).await
+            folder_ops::restore(db, &client, account_id, &folder_id, parent_id, &name).await
         })
         .await
 }
@@ -128,8 +131,8 @@ pub async fn delete_mail_folder(
     process_pending_changes(&app, &account).await;
     let (db, account_id) = (&state.db, account.id());
     account
-        .change_folders(|graph| async move {
-            folder_ops::delete_forever(db, &graph, account_id, &folder_id).await
+        .change_folders(|client| async move {
+            folder_ops::delete_forever(db, &client, account_id, &folder_id).await
         })
         .await
 }

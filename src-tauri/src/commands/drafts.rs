@@ -206,7 +206,7 @@ pub async fn adopt_draft(
     }
     let not_found = || CommandError::new(ErrorKind::NotFound, texts::mail::draft_gone());
     let local = db::get_message(&state.db, account_id, &message_id).await?;
-    let Some(remote) = account.graph()?.draft_content(&message_id).await? else {
+    let Some(remote) = account.client()?.draft_content(&message_id).await? else {
         db::delete_message(&state.db, account_id, &message_id).await?;
         return Err(not_found());
     };
@@ -248,8 +248,14 @@ pub async fn change_draft_sender(
     }
     // Sonst lüde ein Lauf der Outbox den Entwurf noch beim alten Konto hoch.
     let _outbox = account.outbox_lock.lock().await;
-    let changed =
-        change_sender(&state.db, &account.graph()?, account.id(), &id, sender.id()).await?;
+    let changed = change_sender(
+        &state.db,
+        &account.client()?,
+        account.id(),
+        &id,
+        sender.id(),
+    )
+    .await?;
     match changed {
         SenderChange::Changed => Ok(()),
         SenderChange::NotPossible => Err(CommandError::new(

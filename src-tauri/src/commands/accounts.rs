@@ -25,16 +25,24 @@ use super::interval::Interval;
 use super::mailboxes::SharedMailbox;
 use super::rule_jobs::JobSlot;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
-use crate::auth::{Extra, KeyringStore, Registration, Session, SessionTokens};
+use crate::auth::{KeyringStore, Registration, Session};
 use crate::db::{self, Db, StoredAccount};
-use crate::graph::http::GraphClient;
+use crate::graph::account::{MicrosoftClient, MicrosoftSession};
 use crate::model::Account;
+use crate::provider::{AutoReplyProvider, MailProvider, ProviderKind};
 use crate::texts;
 
 pub(super) type KeyringSession = Session<KeyringStore>;
-/// Wechselt, wenn sich dasselbe Konto neu anmeldet, und gilt dann auch für
-/// seine geteilten Postfächer.
-type SharedSession = Arc<StdRwLock<Arc<KeyringSession>>>;
+
+/// Zugang eines Kontos zu seinem Anbieter.
+pub(super) type AccountClient = MicrosoftClient;
+
+/// Womit ein Konto bei seinem Anbieter angemeldet ist. Geteilte Postfächer
+/// haben die Anmeldung ihres Kontos; eine neue gilt dann auch für sie.
+#[derive(Clone)]
+enum AccountSession {
+    Microsoft(MicrosoftSession),
+}
 
 /// Ein angemeldetes Konto oder ein geteiltes Postfach. Nach dem Abmelden beginnt nichts Neues mehr damit;
 /// eine neue Anmeldung legt einen neuen Zustand an.
@@ -43,7 +51,7 @@ pub struct AccountState {
     id: String,
     /// Die Sperren bleiben bei einer neuen Anmeldung, sonst ginge eine Mail
     /// doppelt hinaus.
-    session: SharedSession,
+    session: AccountSession,
     /// `None` beim Konto selbst.
     pub(super) mailbox: Option<SharedMailbox>,
     /// Bricht beim Abmelden laufende Abgleiche ab.
@@ -73,9 +81,11 @@ pub struct AccountState {
 }
 
 impl AccountState {
-    pub(super) fn new(db: Db, session: Arc<KeyringSession>) -> Self {
+    /// Ein Microsoft-Konto.
+    pub(super) fn microsoft(db: Db, session: KeyringSession) -> Self {
         let id = session.account_id().to_owned();
-        Self::build(db, id, Arc::new(StdRwLock::new(session)), None)
+        let session = AccountSession::Microsoft(MicrosoftSession::new(session));
+        Self::build(db, id, session, None)
     }
 
     /// Ein geteiltes Postfach, das über die Anmeldung von `owner` läuft.
@@ -83,7 +93,7 @@ impl AccountState {
         Self::build(owner.db.clone(), id, owner.session.clone(), Some(mailbox))
     }
 
-    fn build(db: Db, id: String, session: SharedSession, mailbox: Option<SharedMailbox>) -> Self {
+    fn build(db: Db, id: String, session: AccountSession, mailbox: Option<SharedMailbox>) -> Self {
         Self {
             db,
             id,
@@ -110,20 +120,33 @@ impl AccountState {
         &self.id
     }
 
-    pub(super) fn session(&self) -> CommandResult<Arc<KeyringSession>> {
+    /// Die Anmeldung; `SignedOut`, sobald jemand das Konto abmeldet.
+    fn session(&self) -> CommandResult<&AccountSession> {
         if self.sign_out_signal.is_raised() {
             return Err(signed_out());
         }
-        Ok(self.current_session())
+        Ok(&self.session)
     }
 
-    fn current_session(&self) -> Arc<KeyringSession> {
-        self.session.read().expect("Sperre nicht vergiftet").clone()
+    /// Die Sitzung bei Microsoft, etwa um eine Zustimmung einzuholen.
+    pub(super) fn microsoft_session(&self) -> CommandResult<Arc<KeyringSession>> {
+        match self.session()? {
+            AccountSession::Microsoft(session) => Ok(session.current()),
+        }
     }
 
     /// App-Registrierung, zu der das Token dieses Kontos gehört.
     pub(super) fn registration(&self) -> Registration {
-        self.current_session().config().registration()
+        match &self.session {
+            AccountSession::Microsoft(session) => session.registration(),
+        }
+    }
+
+    /// Ob Adressvorschläge auch vom Anbieter kommen sollen.
+    pub(super) fn suggests_people(&self) -> bool {
+        match &self.session {
+            AccountSession::Microsoft(session) => session.suggests_people(),
+        }
     }
 
     /// ID des Kontos, dem Kalender und Kontakte gehören: bei einem geteilten
@@ -132,34 +155,36 @@ impl AccountState {
         self.mailbox.as_ref().map_or(&self.id, |m| &m.owner_id)
     }
 
-    /// Zugang zum Postfach beim Anbieter.
-    pub(super) fn graph(&self) -> CommandResult<KeyringGraph> {
-        match &self.mailbox {
-            Some(mailbox) => self.shared_graph(&mailbox.address),
-            None => self.client(None),
+    /// Zugang zum Postfach beim Anbieter und zu dem, was das Konto sonst hat.
+    pub(super) fn client(&self) -> CommandResult<AccountClient> {
+        match self.session()? {
+            AccountSession::Microsoft(session) => Ok(match &self.mailbox {
+                Some(mailbox) => session.shared_mailbox(&mailbox.address),
+                None => session.client(),
+            }),
         }
     }
 
     /// Zugang zum geteilten Postfach `address` mit der Anmeldung dieses
     /// Kontos; ohne Zustimmung scheitert jeder Aufruf.
-    pub(super) fn shared_graph(&self, address: &str) -> CommandResult<KeyringGraph> {
-        let client = self.client(Some(Extra::SharedMailboxes))?;
-        Ok(client.for_mailbox(address))
+    pub(super) fn shared_mailbox(&self, address: &str) -> CommandResult<impl MailProvider + use<>> {
+        match self.session()? {
+            AccountSession::Microsoft(session) => Ok(session.shared_mailbox(address)),
+        }
     }
 
-    /// Wie `graph`, aber mit Tokens, die auch für die Einstellungen des
-    /// Postfachs gelten; ohne Zustimmung scheitert jeder Aufruf.
-    pub(super) fn mailbox_settings(&self) -> CommandResult<KeyringGraph> {
-        self.client(Some(Extra::MailboxSettings))
+    /// Zugang zur Abwesenheitsnotiz; ohne Zustimmung scheitert jeder Aufruf.
+    pub(super) fn auto_replies(&self) -> CommandResult<impl AutoReplyProvider + use<>> {
+        match self.session()? {
+            AccountSession::Microsoft(session) => Ok(session.auto_replies()),
+        }
     }
 
-    fn client(&self, extra: Option<Extra>) -> CommandResult<KeyringGraph> {
-        let session = self.session()?;
-        Ok(GraphClient::new(
-            session.http().clone(),
-            session.config().graph_base.clone(),
-            SessionTokens { session, extra },
-        ))
+    /// Entfernt, was der Schlüsselbund zu diesem Konto hat.
+    async fn forget_secret(&self) -> CommandResult<()> {
+        match &self.session {
+            AccountSession::Microsoft(session) => Ok(session.current().forget().await?),
+        }
     }
 
     /// Beendet, was noch läuft, und wartet, bis nichts mehr schreibt.
@@ -176,8 +201,6 @@ impl AccountState {
         }
     }
 }
-
-pub(super) type KeyringGraph = GraphClient<SessionTokens<KeyringStore>>;
 
 pub(super) fn signed_out() -> CommandError {
     CommandError::new(ErrorKind::SignedOut, texts::auth::signed_out())
@@ -274,6 +297,12 @@ impl AppState {
 
     /// `None`, wenn Einrichtung oder Schlüsselbund fehlen.
     fn restore(&self, stored: &StoredAccount) -> Option<Arc<AccountState>> {
+        match stored.provider {
+            ProviderKind::Microsoft => self.restore_microsoft(stored),
+        }
+    }
+
+    fn restore_microsoft(&self, stored: &StoredAccount) -> Option<Arc<AccountState>> {
         let (Ok(config), Ok(store)) = (&self.config, &self.store) else {
             return None;
         };
@@ -283,13 +312,10 @@ impl AppState {
         };
         let id = stored.account.id.clone();
         let session = Session::restore(config, self.http.clone(), store.clone(), id);
-        Some(Arc::new(AccountState::new(
-            self.db.clone(),
-            Arc::new(session),
-        )))
+        Some(Arc::new(AccountState::microsoft(self.db.clone(), session)))
     }
 
-    /// Übernimmt eine erfolgreiche Anmeldung; andere Konten bleiben. War das
+    /// Übernimmt eine erfolgreiche Anmeldung bei Microsoft; andere Konten bleiben. War das
     /// Konto schon da, bekommt es nur die neue Sitzung und behält seine Daten.
     /// Gibt den Zustand zurück, wenn es neu dazukam.
     pub(super) async fn admit(
@@ -308,12 +334,13 @@ impl AppState {
         let registration = session.config().registration();
         db::set_registration(&self.db, &account.id, &registration).await?;
 
-        let session = Arc::new(session);
         if let Some(known) = self.accounts.get(&account.id) {
-            *known.session.write().expect("Sperre nicht vergiftet") = session;
+            match &known.session {
+                AccountSession::Microsoft(current) => current.renew(session),
+            }
             return Ok(None);
         }
-        let added = Arc::new(AccountState::new(self.db.clone(), session));
+        let added = Arc::new(AccountState::microsoft(self.db.clone(), session));
         self.accounts.push(added.clone());
         Ok(Some(added))
     }
@@ -364,7 +391,7 @@ impl AppState {
         let account = self.accounts.take(id).or_else(|| self.restore(stored));
         if let Some(account) = account {
             account.retire().await;
-            account.current_session().forget().await?;
+            account.forget_secret().await?;
         }
         db::remove_account(&self.db, id).await?;
         Ok(())

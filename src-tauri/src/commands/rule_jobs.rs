@@ -159,10 +159,10 @@ impl Work {
             }
             Work::Undo { ids } => rules::undo(db, account.id(), &ids[range], next_id).await,
             Work::Load { ids } => {
-                let Ok(graph) = account.graph() else {
+                let Ok(client) = account.client() else {
                     return Batch::Gone;
                 };
-                return load_texts(db, &graph, account.id(), &ids[range]).await;
+                return load_texts(db, &client, account.id(), &ids[range]).await;
             }
         };
         match changed {

@@ -275,14 +275,14 @@ async fn goes_with_its_account_but_not_the_other_way_round() {
 
     // Entfernt jemand nur das Postfach, bleibt das Konto angemeldet.
     state.dismiss(first.id()).await.unwrap();
-    assert!(first.graph().is_err());
+    assert!(first.client().is_err());
     assert!(keyring().load(&pair.a).unwrap().is_some());
-    assert!(pair.account(&pair.a).graph().is_ok());
+    assert!(pair.account(&pair.a).client().is_ok());
     let again = add(&pair).await;
     assert_eq!(again.id(), first.id(), "wieder dasselbe Postfach");
 
     state.dismiss(&pair.a).await.unwrap();
-    assert_eq!(again.graph().err().unwrap().kind, ErrorKind::SignedOut);
+    assert_eq!(again.client().err().unwrap().kind, ErrorKind::SignedOut);
     let left: Vec<_> = state
         .accounts
         .all()

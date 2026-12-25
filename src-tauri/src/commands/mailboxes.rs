@@ -145,7 +145,7 @@ impl AppState {
         }
         owner
             .sign_out_signal
-            .run(async { Ok(owner.shared_graph(&address)?.check_access().await?) })
+            .run(async { Ok(owner.shared_mailbox(&address)?.check_access().await?) })
             .await?;
 
         let _changing = self.accounts.changing.lock().await;
@@ -187,7 +187,7 @@ pub async fn allow_shared_mailboxes(
     account_id: String,
 ) -> CommandResult<()> {
     let account = state.person(&account_id)?;
-    let session = account.session()?;
+    let session = account.microsoft_session()?;
     let email = db::own_address(&state.db, account.id()).await?;
     state
         .in_browser(Some(account.id()), async move {

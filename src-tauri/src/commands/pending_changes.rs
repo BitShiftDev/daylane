@@ -203,11 +203,11 @@ impl AccountState {
         }
         let discard = async {
             let _pending = self.pending_lock.lock().await;
-            let graph = self.graph()?;
+            let client = self.client()?;
             let discarded = if area == ChangeArea::Mail {
-                mail_ops::discard(&self.db, &graph, self.id(), id).await
+                mail_ops::discard(&self.db, &client, self.id(), id).await
             } else {
-                let contacts = graph.contacts().ok_or(ProviderError::Unsupported)?;
+                let contacts = client.contacts().ok_or(ProviderError::Unsupported)?;
                 contact_ops::discard(&self.db, contacts, self.id(), id).await
             };
             discarded.map_err(not_discarded)
@@ -234,7 +234,7 @@ impl AccountState {
         self.sign_out_signal
             .run(async {
                 let _pending = self.pending_lock.lock().await;
-                Ok(sync::process_pending_ops(&self.db, &self.graph()?, self.id()).await?)
+                Ok(sync::process_pending_ops(&self.db, &self.client()?, self.id()).await?)
             })
             .await
     }

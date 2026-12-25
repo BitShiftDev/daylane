@@ -32,7 +32,7 @@ pub async fn search_messages(
         return Ok(Vec::new());
     };
     let server = if include_server {
-        let found = account.graph()?.search_messages(&query).await?;
+        let found = account.client()?.search_messages(&query).await?;
         db::upsert_messages(&state.db, account_id, &found).await?;
         found
     } else {
