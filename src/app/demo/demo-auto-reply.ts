@@ -61,7 +61,7 @@ export class DemoAutoReply {
     if (!this.allowed) {
       throw problem("consentRequired", say({
         de: "Dafür fehlt noch deine Zustimmung bei Microsoft",
-        en: "This still needs your consent at Microsoft",
+        en: "Microsoft still needs your consent for this",
       }));
     }
   }

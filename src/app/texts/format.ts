@@ -34,6 +34,11 @@ export function clockOptions(): { hour: "2-digit" | "numeric"; minute: "2-digit"
   return { hour: hasDayPeriod() ? "numeric" : "2-digit", minute: "2-digit" };
 }
 
+/** Stunden an der Achse von FullCalendar: `09:00`, mit AM und PM nur `9 AM`, damit es in die Spalte passt. */
+export function axisOptions(): Intl.DateTimeFormatOptions & { hour: "2-digit" | "numeric" } {
+  return hasDayPeriod() ? { hour: "numeric" } : clockOptions();
+}
+
 /** Uhrzeit eines Zeitpunkts, ohne `timeZone` in der Zeitzone des Systems: `09:05` oder `9:05 AM`. */
 export function formatTime(at: Date, timeZone?: string): string {
   return dateFormat({ ...clockOptions(), timeZone }).format(at);

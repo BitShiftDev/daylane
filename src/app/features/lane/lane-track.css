@@ -148,6 +148,8 @@ button[aria-current] {
     white-space: nowrap;
     text-overflow: ellipsis;
     writing-mode: vertical-rl;
+    /* Sonst stünde ein Apostroph aufrecht und mit Lücken im gedrehten Titel. */
+    text-orientation: sideways;
   }
 
   .text small {

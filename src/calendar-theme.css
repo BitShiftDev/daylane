@@ -42,6 +42,11 @@
   overflow-wrap: anywhere;
 }
 
+/* „10:00a – 12:00p“ ist breiter als ein schmaler Tag. */
+.dl-event-tall .dl-event-time {
+  white-space: normal;
+}
+
 /* Zeile im Monat oder über dem Raster: der Titel gibt nach, die Uhrzeit bleibt. */
 .dl-event-row {
   display: flex;

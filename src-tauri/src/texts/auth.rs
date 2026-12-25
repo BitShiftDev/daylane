@@ -52,7 +52,7 @@ pub fn reauth_required() -> &'static str {
 pub fn consent_required() -> &'static str {
     match language() {
         De => "Dafür fehlt noch deine Zustimmung bei Microsoft",
-        En => "This still needs your consent at Microsoft",
+        En => "Microsoft still needs your consent for this",
     }
 }
 

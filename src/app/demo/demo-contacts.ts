@@ -73,7 +73,7 @@ export const DEMO_CONTACTS: ContactDetail[] = [
     businessPhones: [say({ de: "+49 30 1234567-12", en: "020 7946 0112" })],
     mobilePhone: say({ de: "+49 171 5550123", en: "07700 900123" }),
     companyName: say({ de: "Nordlicht Planung GmbH", en: "Northlight Planning Ltd" }),
-    department: say({ de: "Projektleitung", en: "Project management" }),
+    department: say({ de: "Projektleitung", en: "Planning" }),
     jobTitle: say({ de: "Projektleiterin", en: "Project manager" }),
     officeLocation: say({ de: "Berlin, 3. OG", en: "Westhaven, 3rd floor" }),
     manager: JONAS.name,

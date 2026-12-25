@@ -231,7 +231,7 @@ export class DemoBackend {
         kind: "consentRequired",
         message: say({
           de: "Dafür fehlt noch deine Zustimmung bei Microsoft",
-          en: "This still needs your consent at Microsoft",
+          en: "Microsoft still needs your consent for this",
         }),
       });
     }

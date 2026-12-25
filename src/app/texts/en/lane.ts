@@ -39,7 +39,7 @@ export const lane: LaneTexts = {
       `${account ?? "Your mailbox"} has no archive folder. Where should done messages go?`,
     alwaysHere: "Always here",
 
-    replySent: "Reply sent, message done",
+    replySent: "Reply sent, message marked as done",
   },
 
   actions: {

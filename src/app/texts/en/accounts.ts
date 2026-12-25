@@ -39,7 +39,7 @@ export const accounts: AccountsTexts = {
 
   mailboxes: {
     list: "Shared mailboxes",
-    hint: "Other people can see what happens in a shared mailbox. That’s why Daylane only makes changes and notifies you there if you turn it on.",
+    hint: "Other people can see what happens in a shared mailbox. That’s why Daylane makes no changes there and sends no notifications unless you turn them on.",
     notify: "Notify me of new messages",
     markRead: "Mark as read when opened",
     rules: "Apply rules",

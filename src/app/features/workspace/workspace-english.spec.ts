@@ -47,7 +47,7 @@ describe("Rahmen auf Englisch", () => {
     const areas = within(nav).getAllByRole("button");
     expect(areas.map((b) => b.textContent.trim())).toEqual(["Mail", "Calendar", "People"]);
     expect(areas[2].title).toBe("People (Ctrl+3)");
-    expect(screen.getByPlaceholderText("Find anything")).toBeTruthy();
+    expect(screen.getByPlaceholderText("Search")).toBeTruthy();
     expect(germanIn(header)).toEqual([]);
   });
 
