@@ -245,10 +245,10 @@ stehen fest in `imap/wire_tests.rs`.
 ### Mailserver prüfen
 
 `imap-probe` meldet sich bei einem IMAP-Server an und berichtet, was er kann und ob
-Daylane seine Antworten versteht. Es gehört nicht zu den Paketen:
+Daylane seine Antworten versteht. Es gehört nicht zu den Paketen und braucht nur Rust
+und die Linux-Pakete aus den [Voraussetzungen](#voraussetzungen), kein npm:
 
 ```bash
-npm ci && npm run build      # nur beim ersten Mal
 cd src-tauri
 cargo run --example imap-probe -- imap.example.org anna@example.org | tee bericht.txt
 ```
