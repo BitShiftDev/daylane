@@ -82,10 +82,10 @@ describe("AccountHome", () => {
     const WAVES = "assets/mascot/dayli-gross-winkt-animiert.svg";
     const WAITS = "assets/mascot/dayli-denkt-animiert.svg";
 
-    async function open(layout: "lane" | "classic") {
+    async function open(layout: "lane" | "classic", showMascot = true) {
       commands
         .returns("auth_status", status())
-        .returns("settings", settingsState({ general: { layout } }));
+        .returns("settings", settingsState({ general: { layout, showMascot } }));
       const { container, fixture } = await render(AccountHome);
       await TestBed.inject(SettingsStore).load();
       await fixture.whenStable();
@@ -95,7 +95,7 @@ describe("AccountHome", () => {
       };
       const poses = () =>
         [...container.querySelectorAll("img[dlMascot]")].map((i) => i.getAttribute("src"));
-      return { click, poses, stable: () => fixture.whenStable() };
+      return { container, click, poses, stable: () => fixture.whenStable() };
     }
 
     it("winkt auf der Tagesspur und wartet während der Anmeldung neben dem Text", async () => {
@@ -113,12 +113,23 @@ describe("AccountHome", () => {
     });
 
     it("erscheint in der klassischen Oberfläche nur beim Warten", async () => {
-      const { click, poses } = await open("classic");
+      const { container, click, poses } = await open("classic");
       expect(poses()).toEqual([]);
 
       commands.waits("sign_in");
       await click("Mit Microsoft anmelden");
       expect(poses()).toEqual([WAITS]);
+      expect(container.querySelector(".spinner")).toBeNull();
+    });
+
+    it("überlässt das Warten dem Kreisel, wenn sie ausgeschaltet ist", async () => {
+      const { container, click, poses } = await open("lane", false);
+      expect(poses()).toEqual([]);
+
+      commands.waits("sign_in");
+      await click("Mit Microsoft anmelden");
+      expect(poses()).toEqual([]);
+      expect(container.querySelector(".waiting .spinner")).not.toBeNull();
     });
 
     it("bleibt weg, solange der Hinweis zur Freigabe durch die IT steht", async () => {

@@ -1,13 +1,13 @@
-import { Component, input } from "@angular/core";
+import { Component, computed, inject, input } from "@angular/core";
 
 import { Icon } from "./icons/icon";
 import { IconName } from "./icons/icons";
-import { Mascot, MascotPose, MascotVariant } from "./mascot";
+import { Mascot, MascotPose, MascotSwitch, MascotVariant } from "./mascot";
 
 /** Was ein leerer Bereich zeigt. */
 export interface EmptyView {
   icon: IconName;
-  /** Zeigt Dayli in dieser Pose statt des Symbols; je Ansicht nur an einer Stelle. */
+  /** Zeigt Dayli in dieser Pose statt des Symbols, wenn sie eingeschaltet ist; je Ansicht nur an einer Stelle. */
   pose?: MascotPose;
   /** Fassung von Dayli, ohne Angabe die kleine. */
   variant?: MascotVariant;
@@ -24,9 +24,9 @@ export interface EmptyView {
 @Component({
   selector: "dl-empty-state",
   imports: [Icon, Mascot],
-  host: { "[class.large]": "view().variant === 'large'" },
+  host: { "[class.large]": "pose() && view().variant === 'large'" },
   template: `
-    @if (view().pose; as pose) {
+    @if (pose(); as pose) {
       <img [dlMascot]="pose" [variant]="view().variant ?? 'small'" />
     } @else {
       <dl-icon [name]="view().icon" [size]="40" />
@@ -86,5 +86,8 @@ export interface EmptyView {
   `,
 })
 export class EmptyState {
+  private readonly mascot = inject(MascotSwitch);
+
   readonly view = input.required<EmptyView>();
+  protected readonly pose = computed(() => (this.mascot.shown() ? this.view().pose : undefined));
 }

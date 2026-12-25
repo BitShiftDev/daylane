@@ -57,6 +57,8 @@ export const settings = {
     layoutHint: "Beide zeigen dieselben Mails, Termine und Kontakte. Der Wechsel gilt sofort.",
     theme: "Design",
     themes: { system: "Wie im System", light: "Hell", dark: "Dunkel" },
+    mascot: "Dayli anzeigen",
+    mascotHint: "Das Maskottchen erscheint in leeren Bereichen, in der Einführung und auf der Anmeldeseite.",
     start: "Start",
     startArea: "Beim Start öffnen",
     lastArea: "Zuletzt genutzter Bereich",

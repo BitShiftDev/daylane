@@ -50,7 +50,7 @@ describe("SettingsPage", () => {
     commands.returns(
       "settings",
       settingsState({
-        general: { startArea: "calendar", theme: "dark" },
+        general: { startArea: "calendar", theme: "dark", showMascot: false },
         mail: { markReadOnOpen: false },
         calendar: { firstDay: 0, dayStartMinutes: 8 * 60, defaultReminder: null },
         background: { syncIntervalSecs: 300 },
@@ -60,6 +60,7 @@ describe("SettingsPage", () => {
 
     expect(select("Beim Start öffnen").value).toBe("calendar");
     expect(select("Design").value).toBe("dark");
+    expect((screen.getByLabelText("Dayli anzeigen") as HTMLInputElement).checked).toBe(false);
     expect((screen.getByLabelText(/Konversationen/) as HTMLInputElement).checked).toBe(true);
     expect((screen.getByLabelText(/beim Öffnen als gelesen/) as HTMLInputElement).checked).toBe(false);
     expect(select("Woche beginnt am").value).toBe("0");
@@ -144,16 +145,18 @@ describe("SettingsPage", () => {
 
     choose("Beim Start öffnen", "contacts");
     (screen.getByRole("radio", { name: "Klassisch" }) as HTMLInputElement).click();
+    (screen.getByRole("switch", { name: "Dayli anzeigen" }) as HTMLInputElement).click();
     choose("Woche beginnt am", "6");
     choose("Erinnerung für neue Termine", "none");
     choose("Neue Mails abrufen", "900");
     (screen.getByLabelText(/beim Öffnen als gelesen/) as HTMLInputElement).click();
     (screen.getByLabelText(/An Termine erinnern/) as HTMLInputElement).click();
 
-    await vi.waitFor(() => expect(commands.count("update_settings")).toBe(7));
+    await vi.waitFor(() => expect(commands.count("update_settings")).toBe(8));
     const saved = commands.savedSettings()!;
     expect(saved.general.startArea).toBe("contacts");
     expect(saved.general.layout).toBe("classic");
+    expect(saved.general.showMascot).toBe(false);
     expect(saved.calendar.firstDay).toBe(6);
     expect(saved.calendar.defaultReminder).toBeNull();
     expect(saved.background.syncIntervalSecs).toBe(900);

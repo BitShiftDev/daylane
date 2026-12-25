@@ -31,6 +31,10 @@ Jede Pose gibt es zweimal: klein mit 30 × 23 Pixeln und groß mit 48 × 51 (`da
 in ganzen Vielfachen zeigen, die große ab Faktor 2. Seitlich hat die kleine je drei leere Spalten, damit
 beim Winken der Brief Platz hat und die Figur beim Wechsel der Pose nicht springt.
 
+Bei krummer Skalierung des Bildschirms, etwa 125 %, bleiben die Kanten in WebKitGTK scharf, die
+Bildpunkte sind dann aber abwechselnd zwei und drei Pixel breit. Rechnet der Desktop selbst herunter,
+wie GNOME unter Wayland, wird sie leicht weicher.
+
 ## Im Code
 
 Leere Bereiche in Mail und Kontakten zeigen Dayli über `EmptyState`: Steht in der `EmptyView` eine
@@ -46,6 +50,12 @@ die Direktive `img[dlMascot]` aus `src/app/shared/mascot.ts`:
 <img dlMascot="winkt" variant="large" />
 <img dlMascot="traurig" [scale]="1" [animate]="false" />
 ```
+
+„Dayli anzeigen“ in den Einstellungen (`general.showMascot`) schaltet sie überall aus. Jede Stelle
+fragt dafür `MascotSwitch.shown` aus `mascot.ts`. `EmptyState` tut das selbst und zeigt dann das `icon`
+der `EmptyView`, das deshalb Pflicht ist, im Aufbau der kleinen Fassung. Einführung und Tagesspur
+bleiben ohne Bild, neben „Warte auf Microsoft …“ steht der Kreisel. Die Direktive prüft den Schalter
+nicht: Wer sie direkt benutzt, braucht einen Ersatz.
 
 `MascotPose` nennt die Posen, die allein stehen können. Für jede Stelle gilt:
 

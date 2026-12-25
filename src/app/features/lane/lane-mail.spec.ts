@@ -1,4 +1,4 @@
-import { DeferBlockBehavior } from "@angular/core/testing";
+import { DeferBlockBehavior, TestBed } from "@angular/core/testing";
 import { render, screen, waitFor, within } from "@testing-library/angular";
 
 import {
@@ -12,6 +12,7 @@ import {
   status,
 } from "../../testing/mock-commands";
 import type { ConversationSummary, MailAction } from "../mail/mail-api";
+import { SettingsStore } from "../settings/settings-store";
 import { GROUP_STEP } from "./arrived-store";
 import { LaneMail } from "./lane-mail";
 
@@ -396,5 +397,24 @@ describe("LaneMail", () => {
     await waitFor(() =>
       expect(poses()).toEqual(["assets/mascot/dayli-gross-freude-animiert.svg"]),
     );
+  });
+
+  it("kommt ohne Dayli aus, in der Einführung wie im leeren Bereich", async () => {
+    inbox = [OLD];
+    const { container, fixture } = await render(LaneMail, {
+      deferBlockBehavior: DeferBlockBehavior.Manual,
+    });
+    await screen.findByText("Alles erledigt");
+    TestBed.inject(SettingsStore).update("general", { showMascot: false });
+    await fixture.whenStable();
+    expect(screen.getByRole("region", { name: "So funktioniert Daylane" })).toBeTruthy();
+    expect(container.querySelector("img")).toBeNull();
+
+    screen.getByRole("button", { name: "Verstanden" }).click();
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "So funktioniert Daylane" })).toBeNull(),
+    );
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("dl-empty-state dl-icon")).not.toBeNull();
   });
 });

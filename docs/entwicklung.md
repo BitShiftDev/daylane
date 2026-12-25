@@ -163,6 +163,9 @@ Die Bilder in `docs/screenshots` kommen aus der deutschen Demo (`README.de.md`,
 `docs/funktionen.md`), gleichnamige in `docs/screenshots/en` aus der englischen
 (`README.md`): 1280 × 800 mit Faktor 1,5, am 22. Dezember 2026 um 10:20 Uhr.
 
+Für `arrived-empty.png` alle Mails erledigen, die Meldung unten schließen und warten, bis
+Dayli stillsteht.
+
 Nach sichtbaren Änderungen an „Angekommen“ oder der Zeitspur neu aufnehmen.
 
 ## Tests

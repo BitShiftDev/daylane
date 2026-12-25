@@ -49,7 +49,11 @@
 
       @if (store.busy() === "signingIn") {
         <div class="waiting" role="status">
-          <img dlMascot="denkt" />
+          @if (mascot.shown()) {
+            <img dlMascot="denkt" />
+          } @else {
+            <span class="spinner" aria-hidden="true"></span>
+          }
           <div>
             <strong>{{ t.waiting.title }}</strong>
             <p>{{ t.waiting.text }}</p>

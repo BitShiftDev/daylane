@@ -1,7 +1,7 @@
 import { Component, computed, inject } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
-import { Mascot } from "../../shared/mascot";
+import { Mascot, MascotSwitch } from "../../shared/mascot";
 import { texts } from "../../texts/texts";
 import { SettingsStore } from "../settings/settings-store";
 import { SessionStore } from "./session-store";
@@ -21,9 +21,10 @@ export class WelcomeHero {
   protected readonly t = texts.signIn.hero;
   private readonly settings = inject(SettingsStore);
   private readonly session = inject(SessionStore);
+  private readonly mascot = inject(MascotSwitch);
   protected readonly lane = computed(() => this.settings.settings().general.layout === "lane");
   /** Dayli winkt. Läuft die Anmeldung, wartet sie neben dem Text dazu; war sie gescheitert, bleibt sie weg. */
   protected readonly greets = computed(
-    () => this.session.busy() !== "signingIn" && !this.session.error(),
+    () => this.mascot.shown() && this.session.busy() !== "signingIn" && !this.session.error(),
   );
 }

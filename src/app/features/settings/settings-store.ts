@@ -1,6 +1,7 @@
 import { Service, effect, inject, signal } from "@angular/core";
 
 import { CommandError, toCommandError } from "../../shared/command-error";
+import { MascotSwitch } from "../../shared/mascot";
 import { browserStorage, clearLegacy, importLegacy } from "./legacy-settings";
 import { DEFAULT_SETTINGS, Settings, SettingsApi, SetupInfo } from "./settings-api";
 
@@ -34,6 +35,8 @@ export class SettingsStore {
   constructor() {
     effect(() => applyTheme(this.state().general.theme));
     effect(() => applyLayout(this.state().general.layout));
+    const mascot = inject(MascotSwitch);
+    effect(() => mascot.shown.set(this.state().general.showMascot));
   }
 
   /**
