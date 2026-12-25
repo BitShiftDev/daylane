@@ -168,6 +168,23 @@ Dayli stillsteht.
 
 Nach sichtbaren Änderungen an „Angekommen“ oder der Zeitspur neu aufnehmen.
 
+### Demo-Video aufnehmen
+
+`scripts/record-video.mjs` nimmt knapp eine Minute mit Untertiteln auf: Mail einplanen,
+Woche mit Einladung, Regel aus einem Vorschlag und alle Konten. Es braucht dasselbe wie das
+GIF und je Sprache gut zwei Minuten:
+
+```bash
+npm run start:demo        # in einem zweiten Terminal
+npm run record:video
+npm run record:video -- --en
+```
+
+In `dist/video` liegen danach `daylane-de.mp4` und `daylane-en.mp4` (1920 × 1080), je mit
+einem Vorschaubild. Ins Repository gehören sie nicht, sie stehen auf der Website. Ablauf und
+Untertitel stehen oben in `record-video.mjs`, das Aussehen von Titel und Untertitel in
+`demo-stage.html`. Bricht die Aufnahme ab, zeigt das angefangene Video, an welcher Stelle.
+
 ## Tests
 
 ```bash

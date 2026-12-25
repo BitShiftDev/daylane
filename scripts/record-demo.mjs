@@ -18,10 +18,11 @@
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { NOW, drawPointer, loadPlaywright, path, pointOnLane } from "./demo-capture.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 /** Was auf dem Bildschirm steht und wonach das Skript sucht. */
@@ -37,12 +38,9 @@ const output = resolve(args[0] ?? join(root, texts.folder, "einplanen.gif"));
 const address = new URL(args[1] ?? "http://localhost:1420");
 address.searchParams.set("lang", language);
 
-const NOW = "2026-12-22T10:20:00+01:00";
 const SUBJECT = texts.subject;
 /** Hierhin fällt die Mail, zwischen „Stand-up“ und „Kundentermin“. */
 const TARGET = "10:30";
-/** Uhrzeit am linken Rand der Spur und Zahl der Stunden darauf. */
-const LANE = { from: 7, hours: 12 };
 
 const SIZE = { width: 1200, height: 640 };
 const FPS = 20;
@@ -58,15 +56,6 @@ try {
 } finally {
   await browser.close();
   rmSync(frames, { recursive: true, force: true });
-}
-
-function loadPlaywright() {
-  try {
-    return createRequire(import.meta.url)("playwright");
-  } catch {
-    console.error("Playwright fehlt: npm install --no-save playwright && npx playwright install chromium");
-    process.exit(1);
-  }
 }
 
 async function openDemo() {
@@ -86,27 +75,6 @@ async function openDemo() {
   return page;
 }
 
-/** Läuft in der Seite: Mauszeiger und gezogener Betreff als Ebene über der App. */
-function drawPointer() {
-  const layer = document.createElement("div");
-  layer.style.cssText = "position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none";
-  layer.innerHTML = `
-    <span hidden style="position:absolute;left:14px;top:16px;padding:6px 12px;border-radius:10px;
-      background:var(--bg);color:var(--text);box-shadow:0 4px 16px var(--shadow);
-      font-weight:700;white-space:nowrap"></span>
-    <svg width="22" height="28" viewBox="0 0 22 28" style="position:absolute;left:-2px;top:-2px">
-      <path d="M2 2v20l5-5 4 9 4-2-4-8h7z" fill="#000" stroke="#fff" stroke-width="1.6"
-        stroke-linejoin="round"/>
-    </svg>`;
-  document.body.append(layer);
-  window.showPointer = (x, y, carried) => {
-    layer.style.transform = `translate(${x}px, ${y}px)`;
-    const label = layer.querySelector("span");
-    label.hidden = !carried;
-    label.textContent = carried ?? "";
-  };
-}
-
 async function record(page) {
   let count = 0;
   let at = { x: 1010, y: 540 };
@@ -122,11 +90,8 @@ async function record(page) {
   };
   /** Bewegt die Maus in `seconds` nach `to`, mit sanftem Anfang und Ende. */
   const glide = async (to, seconds) => {
-    const from = at;
-    const steps = Math.round(seconds * FPS);
-    for (let i = 1; i <= steps; i++) {
-      const share = (1 - Math.cos((Math.PI * i) / steps)) / 2;
-      at = { x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share };
+    for (const point of path(at, to, Math.round(seconds * FPS))) {
+      at = point;
       await page.mouse.move(at.x, at.y);
       await hold(0);
     }
@@ -134,10 +99,7 @@ async function record(page) {
 
   const row = await page.getByText(SUBJECT).first().boundingBox();
   const lane = await page.locator(".track").first().boundingBox();
-  const [hour, minute] = TARGET.split(":").map(Number);
-  const share = (hour + minute / 60 - LANE.from) / LANE.hours;
-  // Ein paar Pixel hinter dem Strich, damit genau diese Viertelstunde gemeint ist.
-  const target = { x: lane.x + lane.width * share + 6, y: lane.y + lane.height * 0.55 };
+  const target = pointOnLane(lane, TARGET);
 
   await page.mouse.move(at.x, at.y);
   await hold(1.2);
