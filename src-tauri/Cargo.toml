@@ -38,6 +38,11 @@ getrandom = "0.4"
 url = "2"
 keyring-core = "1"
 tauri-plugin-single-instance = "2"
+# IMAP: nur der Parser für Antworten; Verbindung und Befehle liegen in src/imap.
+imap-proto = "0.17"
+# TLS dafür wie bei reqwest: rustls mit den Zertifikaten des Systems.
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
+rustls-platform-verifier = "0.7"
 # Ortszeit der Erinnerungen ganztägiger Termine (Zeitzone des Systems).
 jiff = "1"
 
@@ -52,7 +57,7 @@ strip = true
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
-tokio = { version = "1.54.1", features = ["macros", "rt", "time"] }
+tokio = { version = "1.54.1", features = ["macros", "rt", "test-util", "time"] }
 wiremock = "0.6"
 
 [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]

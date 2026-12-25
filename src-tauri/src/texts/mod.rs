@@ -28,6 +28,7 @@ pub mod common;
 pub mod contacts;
 pub mod folders;
 mod format;
+pub mod imap;
 pub mod mail;
 pub mod mailboxes;
 pub mod notify;
