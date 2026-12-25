@@ -1,6 +1,8 @@
 //! Geteilte Postfächer: Alles läuft über die Anmeldung ihres Kontos, aber nur
 //! im genannten Postfach, und von selbst ändert sich dort nichts.
 
+use std::sync::Arc;
+
 use serde_json::json;
 use tauri::Manager;
 use tauri::test::MockRuntime;

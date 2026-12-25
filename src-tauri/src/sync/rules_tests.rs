@@ -372,7 +372,7 @@ fn op_ids(prefix: &'static str) -> impl FnMut() -> String {
     }
 }
 
-/// Räumt den Posteingang auf wie der Lauf in `commands/rule_jobs.rs`.
+/// Räumt den Posteingang auf wie der Lauf in `background/rule_jobs.rs`.
 async fn tidy(db: &Db, run_id: &'static str) -> usize {
     let sorter = sorter(db).await;
     let ids: Vec<String> = find_candidates(db, &sorter, "inbox", NOW)

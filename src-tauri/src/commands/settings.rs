@@ -4,40 +4,11 @@
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
-use super::notifications::MAIN_WINDOW;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
-use crate::language::{self, LanguageInfo};
-use crate::settings::{self, Loaded, Problem, Settings};
+use crate::language::LanguageInfo;
+use crate::settings::{self, Problem, Settings};
+use crate::window::MAIN_WINDOW;
 use crate::{db, texts};
-
-/// Einstellungen im Speicher, samt dem, was beim Start beim Lesen auffiel.
-pub(super) struct SettingsSlot {
-    pub(super) settings: Settings,
-    /// Es gibt noch keine Datei; gilt bis zum ersten Speichern.
-    fresh: bool,
-    problem: Option<Problem>,
-}
-
-impl From<Loaded> for SettingsSlot {
-    fn from(loaded: Loaded) -> Self {
-        let mut settings = loaded.settings;
-        if loaded.fresh {
-            settings.general.language = language::FALLBACK;
-        }
-        Self {
-            settings,
-            fresh: loaded.fresh,
-            problem: loaded.problem,
-        }
-    }
-}
-
-impl SettingsSlot {
-    /// Neue Texte des Kerns entstehen ab jetzt in der eingestellten Sprache.
-    pub(super) fn apply_language(&self) {
-        texts::set_language(language::effective(self.settings.general.language));
-    }
-}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -154,6 +125,7 @@ fn store(state: &AppState, settings: Settings) -> CommandResult<Settings> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app_state::SettingsSlot;
     use crate::language::{Language, tests::effective_on};
 
     /// Sprache nach einem Start mit `file` als `settings.json`, je `LANG` des

@@ -5,9 +5,9 @@
 use serde::Serialize;
 use tauri::State;
 
-use super::{AppState, CommandError, CommandResult, ErrorKind, INBOX, MessageSummary};
+use super::{AppState, CommandError, CommandResult, ErrorKind, MessageSummary};
 use crate::auth;
-use crate::db;
+use crate::db::{self, INBOX};
 use crate::rules::{Definition, Missing, Moment, Rule, evaluate, validate_name};
 use crate::sync::rule_habits;
 use crate::sync::rules::{load_known, rule_targets, with_local_body};

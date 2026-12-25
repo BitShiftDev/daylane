@@ -404,6 +404,10 @@ pub async fn list_folders(db: &Db, account_id: &str) -> sqlx::Result<Vec<MailFol
         .collect()
 }
 
+/// Standardrollen, die der Kern selbst braucht.
+pub const INBOX: &str = "inbox";
+pub const SENT_ITEMS: &str = "sentitems";
+
 /// Weist einem Ordner eine Standardrolle wie `inbox` zu; ein bisheriger
 /// Träger dieser Rolle verliert sie. Der Ordner muss schon abgeglichen sein.
 pub async fn set_well_known_folder(

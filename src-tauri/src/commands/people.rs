@@ -4,9 +4,10 @@
 use serde::Serialize;
 use tauri::State;
 
-use super::calendar::{EventSummary, unix_now};
+use super::calendar::EventSummary;
 use super::{AppState, CommandResult, MessageSummary};
 use crate::civil::format_utc;
+use crate::civil::now_seconds;
 use crate::db;
 
 /// So viele Mails und je so viele vergangene und kommende Termine.
@@ -37,7 +38,7 @@ pub async fn person_history(
     let account_id = account.id();
     let addresses = normalize(addresses);
     let messages = db::person_messages(&state.db, account_id, &addresses, MESSAGE_LIMIT).await?;
-    let now = format_utc(unix_now());
+    let now = format_utc(now_seconds());
     let events = db::person_events(
         &state.db,
         account.person_id(),

@@ -5,9 +5,9 @@ use std::future::Future;
 
 use tauri::{AppHandle, State};
 
-use super::accounts::{AccountClient, AccountState};
-use super::pending_changes::process_pending_changes;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
+use crate::accounts::{AccountClient, AccountState};
+use crate::background::pending::process_pending_changes;
 use crate::sync::folder_ops::{self, FolderError, Trashed};
 use crate::texts;
 

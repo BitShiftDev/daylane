@@ -5,20 +5,20 @@ use std::time::{Duration, Instant};
 
 /// Merkt sich, wann etwas zuletzt gelang, und sagt, ob es wieder fällig ist.
 /// Vor dem ersten Mal und nach einem Fehlschlag ist es das immer.
-pub(super) struct Interval {
+pub(crate) struct Interval {
     every: Duration,
     last: Mutex<Option<Instant>>,
 }
 
 impl Interval {
-    pub(super) fn new(every: Duration) -> Self {
+    pub(crate) fn new(every: Duration) -> Self {
         Self {
             every,
             last: Mutex::new(None),
         }
     }
 
-    pub(super) fn is_due(&self) -> bool {
+    pub(crate) fn is_due(&self) -> bool {
         self.last
             .lock()
             .expect("Sperre nicht vergiftet")
@@ -26,7 +26,7 @@ impl Interval {
     }
 
     /// Es ist gelungen; die Wartezeit beginnt von vorn.
-    pub(super) fn done(&self) {
+    pub(crate) fn done(&self) {
         *self.last.lock().expect("Sperre nicht vergiftet") = Some(Instant::now());
     }
 }

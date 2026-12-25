@@ -3,9 +3,9 @@
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
-use super::pending_changes::spawn_pending_changes;
 use super::{AppState, CommandError, CommandResult, ErrorKind, MessageSummary};
 use crate::auth;
+use crate::background::pending::spawn_pending_changes;
 use crate::db::{self, RuleLogEntry, RuleRunSummary};
 use crate::rules::Step;
 use crate::sync::rules;

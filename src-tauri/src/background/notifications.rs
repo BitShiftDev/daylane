@@ -1,98 +1,27 @@
-//! Benachrichtigungen für neue Mails und Erinnerungen, das Hauptfenster nach
-//! einem Klick darauf oder einem zweiten Start, und das Weiterlaufen bei
-//! geschlossenem Fenster.
+//! Benachrichtigungen für neue Mails und Erinnerungen.
 //!
 //! Was gemeldet wird, steht in `crate::notify`; hier wird entschieden, ob
-//! (Einstellungen, Fensterfokus) und das Ergebnis an die Oberfläche gemeldet.
-
-use std::time::{SystemTime, UNIX_EPOCH};
+//! (Einstellungen, Fensterfokus).
 
 use jiff::tz::TimeZone;
-use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow, Window, WindowEvent};
+use tauri::{AppHandle, Manager};
 
-use super::accounts::AccountState;
-use super::{AppState, leave};
+use crate::accounts::AccountState;
+use crate::app_state::AppState;
+use crate::civil::now_seconds;
 use crate::db;
 use crate::notify::desktop::Notifier;
 use crate::notify::{self, reminders};
-
-/// Ereignis nach einem Klick auf eine Meldung, mit ihrem `Target`.
-pub const NOTIFICATION_OPENED_EVENT: &str = "notification-opened";
+use crate::window::window_has_focus;
 
 /// Gemeldete Erinnerungen werden so lange nach Beginn des Termins vergessen.
 const FORGET_REMINDERS_AFTER_SECS: i64 = 2 * 24 * 60 * 60;
-
-pub(super) const MAIN_WINDOW: &str = "main";
-
-/// Meldet Klicks auf Meldungen an das Hauptfenster.
-pub fn notifier(app: &AppHandle) -> Notifier {
-    let app = app.clone();
-    Notifier::new(Box::new(move |target, token| {
-        show_main_window(&app, token);
-        let _ = app.emit(NOTIFICATION_OPENED_EVENT, target);
-    }))
-}
-
-/// Holt das Hauptfenster nach vorn, auch wenn es versteckt oder minimiert ist.
-/// Mit Aktivierungstoken (Klick auf eine Meldung) erlaubt Wayland das; ohne
-/// zeigen manche Desktops nur einen Hinweis, dass die App bereit ist.
-pub fn show_main_window<R: Runtime>(app: &AppHandle<R>, token: Option<String>) {
-    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
-        return;
-    };
-    let target = window.clone();
-    let _ = window.run_on_main_thread(move || raise(&target, token));
-}
-
-fn raise<R: Runtime>(window: &WebviewWindow<R>, token: Option<String>) {
-    let _ = window.show();
-    let _ = window.unminimize();
-    #[cfg(desktop_notifications)]
-    if let (Some(token), Ok(gtk_window)) = (token, window.gtk_window()) {
-        use gtk::prelude::GtkWindowExt;
-        gtk_window.set_startup_id(&token);
-    }
-    #[cfg(not(desktop_notifications))]
-    let _ = token;
-    let _ = window.set_focus();
-}
-
-/// Ohne Fokus heißt auch: versteckt oder minimiert.
-fn window_has_focus(app: &AppHandle) -> bool {
-    app.get_webview_window(MAIN_WINDOW).is_some_and(|w| {
-        w.is_visible().unwrap_or(false)
-            && !w.is_minimized().unwrap_or(false)
-            && w.is_focused().unwrap_or(false)
-    })
-}
-
-/// Schließen versteckt das Fenster sofort. Soll die App nicht weiterlaufen,
-/// beendet sie sich danach, sobald Mails in der Bedenkzeit gesendet sind.
-pub fn on_window_event(window: &Window, event: &WindowEvent) {
-    if let WindowEvent::CloseRequested { api, .. } = event
-        && window.label() == MAIN_WINDOW
-    {
-        api.prevent_close();
-        let _ = window.hide();
-        let app = window.app_handle();
-        let settings = app.state::<AppState>().settings();
-        if !settings.background.keep_running {
-            leave(app.clone());
-        }
-    }
-}
-
-/// Beendet die App, auch wenn sie bei geschlossenem Fenster weiterliefe.
-#[tauri::command]
-pub fn quit(app: AppHandle) {
-    leave(app);
-}
 
 /// Meldet neue Mails im Posteingang: `ids` sind die Mails, die der Abgleich
 /// gerade neu angelegt hat (ohne Vollabgleich). Nur ungelesene zählen, und
 /// nur, wenn das Fenster keinen Fokus hat. Ein geteiltes Postfach meldet erst
 /// etwas, wenn es jemand einschaltet.
-pub(super) async fn notify_new_mail(
+pub(crate) async fn notify_new_mail(
     app: &AppHandle,
     account: &AccountState,
     folder_id: &str,
@@ -137,7 +66,7 @@ pub async fn remind(app: AppHandle) {
 
 async fn check_reminders(app: &AppHandle, account_id: &str) {
     let state = app.state::<AppState>();
-    let now = unix_now();
+    let now = now_seconds();
     let _ = db::prune_reminder_notified(
         &state.db,
         account_id,
@@ -181,11 +110,4 @@ async fn check_reminders(app: &AppHandle, account_id: &str) {
 fn report_once(error: &notify::desktop::NotifyError) {
     static REPORTED: std::sync::Once = std::sync::Once::new();
     REPORTED.call_once(|| eprintln!("Daylane: {error}"));
-}
-
-fn unix_now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or_default()
 }

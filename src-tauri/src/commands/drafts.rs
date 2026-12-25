@@ -7,8 +7,9 @@
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
-use super::{AppState, CommandError, CommandResult, ErrorKind, MessageSummary, spawn_outbox};
+use super::{AppState, CommandError, CommandResult, ErrorKind, MessageSummary};
 use crate::auth;
+use crate::background::mail::spawn_outbox;
 use crate::db::{self, DraftSaved, OutboxEntry};
 use crate::model::{ComposeKind, DraftContent, Recipient};
 use crate::provider::MailProvider;

@@ -11,8 +11,8 @@ use tauri::ipc::{InvokeBody, Request};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
-use super::accounts::AccountState;
 use super::{AppState, AttachmentItem, CommandError, CommandResult, ErrorKind};
+use crate::accounts::AccountState;
 use crate::auth;
 use crate::db;
 use crate::inline::{embedded_image_type, is_embeddable, referenced_ids};

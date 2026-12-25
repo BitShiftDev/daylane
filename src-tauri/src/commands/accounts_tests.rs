@@ -4,6 +4,7 @@
 //! Speicher.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Once};
 use std::time::Duration;
 
@@ -11,17 +12,22 @@ use serde_json::json;
 use sqlx::{Column, Row, TypeInfo, ValueRef};
 use tauri::Manager;
 use tauri::test::MockRuntime;
+use tokio::sync::watch;
 use url::Url;
 use wiremock::matchers::any;
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
-use super::accounts::AccountEvent;
 use super::*;
-use crate::auth::{SecretStore, Session, tests_support::http_client};
+use crate::accounts::Accounts;
+use crate::app_state::SettingsSlot;
+use crate::auth::{KeyringStore, SecretStore, Session, tests_support::http_client};
+use crate::background::{AccountEvent, shown_at_start};
+use crate::db::Db;
 use crate::model::{
     Calendar, Contact, ContactFolder, EditScope, Event, FileInfo, MailAction, MailFolder,
 };
 use crate::rules::{Condition, Definition, RuleAction, TextMatch};
+use crate::settings::Settings;
 use crate::sync::{contact_ops, mail_ops, mail_plan, pending};
 
 const CLIENT_ID: &str = "0b6f2c1e-1d2a-4c3b-9e8f-123456789abc";
@@ -924,7 +930,7 @@ async fn draft_moves_to_another_sender_with_its_files() {
 async fn background_starts_soon_for_accounts_the_window_does_not_show() {
     let pair = Pair::new("erster-abruf", no_graph).await;
     let accounts = pair.state.accounts.all();
-    let shown = |last| accounts::shown_at_start(&accounts, None, last);
+    let shown = |last| shown_at_start(&accounts, None, last);
     assert_eq!(shown(None), [&pair.a]);
     assert_eq!(shown(Some(&pair.b)), [&pair.b]);
     assert_eq!(
@@ -932,7 +938,7 @@ async fn background_starts_soon_for_accounts_the_window_does_not_show() {
         [&pair.a],
         "wie die Oberfläche: sonst das erste"
     );
-    let together = |joint| accounts::shown_at_start(&accounts, Some(joint), Some(&pair.b));
+    let together = |joint| shown_at_start(&accounts, Some(joint), Some(&pair.b));
     assert_eq!(together(&accounts), [&pair.a, &pair.b]);
     assert_eq!(together(&accounts[..1]), [&pair.b], "zu wenige für alle");
     assert_eq!(FirstSync::ByInterface.wait(), None);

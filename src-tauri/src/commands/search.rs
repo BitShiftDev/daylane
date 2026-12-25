@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use tauri::{AppHandle, Manager, State};
+use tauri::State;
 
 use super::{AppState, CommandResult, MessageSummary};
 use crate::db;
@@ -43,12 +43,6 @@ pub async fn search_messages(
         .into_iter()
         .map(|m| MessageSummary::of(account_id, m))
         .collect())
-}
-
-/// Ergänzt beim Start den Suchtext für Mailtexte, die vor der Volltextsuche
-/// gespeichert wurden. Schlägt das fehl, fehlen nur diese Texte in der Suche.
-pub async fn backfill_search(app: AppHandle) {
-    let _ = db::backfill_search_text(&app.state::<AppState>().db).await;
 }
 
 /// Lokale und entfernte Treffer ohne Doppelte, neueste zuerst. Entfernte

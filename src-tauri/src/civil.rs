@@ -19,6 +19,13 @@ pub enum Weekday {
     Sunday,
 }
 
+/// Jetzt, in Sekunden seit 1970.
+pub fn now_seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
 /// Tage seit 1970-01-01 → (Jahr, Monat 1–12, Tag 1–31) im gregorianischen Kalender.
 /// Nach Howard Hinnant, „chrono-Compatible Low-Level Date Algorithms“.
 pub fn civil_from_days(days: i64) -> (i64, i64, i64) {

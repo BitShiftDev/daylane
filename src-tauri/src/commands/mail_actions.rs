@@ -4,19 +4,15 @@
 
 use tauri::{AppHandle, State};
 
-use super::accounts::AccountState;
-use super::pending_changes::spawn_pending_changes;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
+use crate::accounts::AccountState;
 use crate::auth;
+use crate::background::pending::spawn_pending_changes;
 use crate::db;
 use crate::model::{MailAction, Message};
 use crate::sync::mail_ops::{self, ActionError};
 use crate::sync::rule_habits;
 use crate::texts;
-
-/// Ereignis, wenn sich eigene Änderungen an Mails verändert haben
-/// (angenommen, verschoben, abgelehnt).
-pub const MAIL_CHANGES_EVENT: &str = "mail-changes";
 
 impl From<ActionError> for CommandError {
     fn from(e: ActionError) -> Self {
