@@ -534,7 +534,7 @@ stehen nur dort.
 | `ci.yml` | Push auf `main`, Pull Request | Angular: Build (production und Demo), `npm run check:demo`, `npm run check:colors`, `npm run check:texts`, `npm run test:scripts`, `npm run typecheck`, `npm test`. Rust: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (mit `--locked`, `Cargo.lock` muss also aktuell sein). Linux-Metadaten: `appstreamcli validate` und `desktop-file-validate`, neuester Release-Eintrag der Metainfo passt zur Version. Gebautes Paket: siehe [oben](#gebautes-paket-prüfen) |
 | `security.yml` | Push auf `main`, Pull Request, montags 05:17 UTC, manuell | `npm audit`, `cargo audit` und `cargo deny` (Schwachstellen, Lizenzen, Herkunft), gitleaks über die ganze Historie, in Pull Requests zusätzlich Dependency Review; SBOM im CycloneDX-Format als Artefakt |
 | `codeql.yml` | Push auf `main`, Pull Request, wöchentlich | Statische Codeanalyse für JavaScript/TypeScript, Rust und die Workflows selbst |
-| `release.yml` | Tag `v*` | Version, CI, Pakete samt Prüfung ihres Inhalts, Prüfsummen, SBOM, Herkunftsnachweis |
+| `release.yml` | Manuell auf `main` oder Tag `v*` | Version, CI, Pakete samt Prüfung ihres Inhalts, Prüfsummen, SBOM, Herkunftsnachweis |
 
 Die Regeln für Lizenzen und Quellen der Rust-Abhängigkeiten stehen in
 `src-tauri/deny.toml`. Erlaubt sind nur Lizenzen, die mit GPL-3.0-or-later
@@ -560,7 +560,11 @@ Ersatz („unmaintained“) stehen dort mit Begründung als Ausnahme.
    Bilder in `docs/screenshots` geändert, dort die Bildtexte prüfen. Ohne `xml:lang`
    steht das englische Bild aus `docs/screenshots/en`, das deutsche daneben als
    `<image xml:lang="de">`.
-4. Nach dem Merge den Commit taggen:
+4. Nach dem Merge den Workflow
+   [Release](https://github.com/BitShiftDev/daylane/actions/workflows/release.yml)
+   mit „Run workflow“ auf `main` starten, das geht auch am Handy. Er setzt den Tag
+   auf den neuesten Commit, sobald die CI durch ist. Den Tag selbst zu setzen, geht
+   ebenso:
 
    ```bash
    git tag v0.5.0 && git push origin v0.5.0
