@@ -6,6 +6,11 @@
  * Beschriftung geschrieben ist (samt `"de-DE"`), in Rust nur, was deutsch
  * aussieht. Das entscheiden Buchstaben und häufige Wörter; vereinzelt trifft es
  * daneben.
+ *
+ * Ist eine Fundstelle doch kein Text der Oberfläche, nimmt ein Kommentar davor
+ * sie mit einem Grund aus: `check:texts aus: nur in der Konsole`. Er gilt in
+ * Rust für die nächste Anweisung oder den nächsten Block, in Vorlagen für das
+ * nächste Element.
  */
 import { parseTemplate } from "@angular/compiler";
 import ts from "typescript";
@@ -41,6 +46,9 @@ const LABEL = /^[A-ZÄÖÜ][a-zäöüß]+(?:-[A-ZÄÖÜa-zäöüß]+)*(?:\s.*)?[
 /** Tasten und Schnittstellen, die wie ein Wort aussehen. */
 const NOT_A_LABEL =
   /^(?:Alt|Arrow\w+|Backspace|Control|Ctrl|Date|Delete|End|Enter|Escape|Files|Home|Insert|Meta|Page(?:Up|Down)|Shift|Space|Tab)$/;
+
+/** Ausnahme in einem Kommentar; ohne Grund zählt sie nicht. */
+const EXEMPT = /check:texts aus: \S/;
 
 /** Attribute, deren Wert jemand sieht oder vorgelesen bekommt. */
 const VISIBLE_ATTRIBUTE =
@@ -79,10 +87,19 @@ export function findTexts(path, source) {
 
 /** Geht durch alles, was der Compiler liefert: Elemente, Blöcke und Ausdrücke. */
 function inTemplate(source, path, start = 0) {
-  const { nodes, errors } = parseTemplate(source, path, { preserveWhitespaces: false });
+  const { nodes, errors, commentNodes } = parseTemplate(source, path, {
+    preserveWhitespaces: false,
+    collectCommentNodes: true,
+  });
   if (errors?.length) {
     throw new Error(`${path}: ${errors[0].msg}`);
   }
+  /** Wo die Elemente beginnen, vor denen eine Ausnahme steht. */
+  const exempt = new Set(
+    commentNodes
+      .filter(({ value }) => EXEMPT.test(value))
+      .map(({ sourceSpan: { end } }) => end.offset + source.slice(end.offset).search(/\S|$/)),
+  );
   const found = [];
   const seen = new Set();
   const visit = (node, at) => {
@@ -90,6 +107,9 @@ function inTemplate(source, path, start = 0) {
       return;
     }
     seen.add(node);
+    if (kindOf(node) === "Other" && exempt.has(node.startSourceSpan?.start.offset)) {
+      return;
+    }
     if (Array.isArray(node)) {
       node.forEach((n) => visit(n, at));
       return;
@@ -222,17 +242,21 @@ const RUST_TEST = /#\[cfg\(test\)\]/g;
 
 function inRust(source) {
   const strings = [];
+  const exempt = [];
   // Ohne Kommentare und Zeichenketten lassen sich Klammern zählen.
   const code = source.replace(RUST_TOKEN, (token, _hashes, raw, plain, offset) => {
     const text = raw ?? plain?.replace(/\\\n\s*/g, "").replace(/\\(.)/g, "$1");
     if (text !== undefined) {
       strings.push({ offset, text });
+    } else if (token.startsWith("//") && EXEMPT.test(token)) {
+      exempt.push(offset);
     }
     return token.replace(/[^\n]/g, " ");
   });
   const skipped = [
     ...[...code.matchAll(RUST_CONSOLE)].map((m) => [m.index, closing(code, m.index + m[0].length - 1)]),
     ...[...code.matchAll(RUST_TEST)].map((m) => [m.index, endOfItem(code, m.index + m[0].length)]),
+    ...exempt.map((offset) => [offset, endOfItem(code, offset)]),
   ];
   return strings.filter(
     ({ offset, text }) =>

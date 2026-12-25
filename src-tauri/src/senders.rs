@@ -40,6 +40,7 @@ const AUTOMATIC_WORDS: &[&str] = &[
 
 /// „noreply“, „do_not_reply“, „nicht-antworten“ usw.: das zweite Wort und was
 /// davor stehen kann, getrennt durch höchstens ein Zeichen.
+// check:texts aus: Wörter zum Erkennen, in jeder Sprache dieselben
 const NO_REPLY: &[(&str, &[&str])] = &[
     ("reply", &["no", "not", "dont", "never"]),
     ("antwort", &["keine", "nicht"]),
