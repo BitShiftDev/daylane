@@ -59,6 +59,7 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | erneut anmelden | sign in again | |
 | Konto | account | |
 | geteiltes Postfach | shared mailbox | |
+| Vollzugriff, „Senden als“, „Senden im Auftrag“ | full access, “Send as”, “Send on behalf” | Rechte an einem geteilten Postfach, wie bei Microsoft |
 | Zustimmung | consent | bei Microsoft, für das eigene Konto |
 | Freigabe durch die IT | approval | durch Admins, für die ganze Organisation |
 | deine IT | your IT department | |
@@ -100,6 +101,9 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | Download-Ordner | Downloads folder | |
 | Abwesenheitsnotiz | automatic reply | wie in Outlook; der Abschnitt „Abwesenheit“ heißt „Automatic replies“ |
 | Signatur | signature | |
+| Bezugsmail | original message | worauf man antwortet oder was man weiterleitet |
+| zurückholen (aus dem Postausgang) | bring back | |
+| schon unterwegs | already on its way | |
 | Kategorie | category | |
 
 ## Kalender
@@ -114,6 +118,8 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | Nur dieser Termin, Ganze Serie | Only this event, Whole series | Auswahl bei Serien |
 | einzelner Termin einer Serie | occurrence | beim Zählen: „10 occurrences“ |
 | Wiederholung | repeat | |
+| Zeitraum | time range | |
+| Zeitzone | time zone | |
 | Abstand | interval | „every 2 weeks“ |
 | Einladung | invitation | |
 | Zusagen, Mit Vorbehalt, Absagen | Accept, Tentative, Decline | |
@@ -172,6 +178,8 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | Zielordner | target folder | |
 | sichern, Sicherung (Regeln) | back up, backup | „als Datei sichern“: “back up to a file” |
 | laden (aus einer Datei) | load | |
+| aus einer neueren Version | comes from a newer version | |
+| Kategorie oder Text zu lang | can be up to 100 characters long | Obergrenzen immer mit „up to“ |
 
 ## Allgemein
 
@@ -180,6 +188,8 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | Abgleich, abgleichen | sync | |
 | Abrufen | Refresh | Knopf über der Mailliste |
 | Mails abrufen (im Hintergrund) | check for mail | |
+| Abgleichstand, Neuabgleich | sync state, full sync | nur in technischen Fehlern |
+| gedrosselt | slowed down | vom Anbieter |
 | wartende Änderung | pending change | |
 | abgelehnt | rejected | Änderung, die der Anbieter nicht annimmt |
 | Anbieter | provider | |
@@ -199,6 +209,9 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | Bearbeiten, Löschen | Edit, Delete | |
 | Weitere anzeigen | Show more | |
 | Erneut versuchen, Noch einmal | Try again | |
+| fehlgeschlagen, konnte nicht | could not … | „Could not save: …“; Verbote dagegen „can’t“ |
+| gibt es nicht mehr | no longer exists | |
+| fehlerhaft, beschädigt | contains an error, damaged | Einstellungen, Dateien |
 | Verbindung | connection | „No connection to Microsoft“ |
 | (Ohne Titel), (Ohne Namen) | (No title), (No name) | |
 | (kein Betreff) | (no subject) | |
