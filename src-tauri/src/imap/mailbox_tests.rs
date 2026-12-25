@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use super::test_proxy::{Proxy, Quirks};
-use super::test_server::{PASSWORD, TestServer, USER};
+use super::test_server::{TestServer, USER};
 use super::{Access, Command, Connection, Connector, ImapMailbox, Server};
 use crate::db::{self, Db};
 use crate::model::{AttachmentKind, BodyType, Message};
@@ -114,7 +114,7 @@ impl Setup {
         let server = Server::new("localhost", self.server.port).unwrap();
         Connector::trusting(self.server.roots())
             .unwrap()
-            .sign_in(&server, USER, PASSWORD)
+            .sign_in(&server, USER, self.server.password())
             .await
             .unwrap()
     }
@@ -133,7 +133,7 @@ pub(super) fn mailbox(server: &TestServer, port: u16, db: &Db) -> ImapMailbox {
         connector: Connector::trusting(server.roots()).unwrap(),
         server: Server::new("localhost", port).unwrap(),
         user: USER.to_owned(),
-        password: PASSWORD.to_owned(),
+        password: server.password().to_owned(),
     };
     ImapMailbox::new(db.clone(), ACCOUNT, access)
 }

@@ -29,6 +29,7 @@ pub(super) const INBOX_NAME: &str = "INBOX";
 
 /// Übliche Namen der Standardordner, klein geschrieben, für Server, die ihre Rollen
 /// nicht nennen.
+// check:texts aus: Wörter zum Erkennen, in jeder Sprache dieselben
 const ROLE_NAMES: &[(&str, &[&str])] = &[
     ("drafts", &["drafts", "draft", "entwürfe", "entwurf"]),
     (

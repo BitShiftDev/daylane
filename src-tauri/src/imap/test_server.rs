@@ -17,12 +17,11 @@ use tokio_rustls::rustls::pki_types::CertificateDer;
 use tokio_rustls::rustls::pki_types::pem::PemObject;
 
 pub const USER: &str = "anna@example.org";
-/// Mit allem, woran eine Anmeldung scheitern kann: Umlaut, `"`, `\` und Leerzeichen.
-pub const PASSWORD: &str = r#"gehe"im \ für Tests"#;
 
 pub struct TestServer {
     dir: PathBuf,
     process: Child,
+    password: String,
     pub port: u16,
 }
 
@@ -51,9 +50,10 @@ impl TestServer {
         let config = dir.join("dovecot.conf");
         let user = account();
         fs::write(&config, configuration(&dir, port, &user) + settings).unwrap();
+        let password = random_password();
         fs::write(
             dir.join("users"),
-            format!("{USER}:{{PLAIN}}{PASSWORD}:::::\n"),
+            format!("{USER}:{{PLAIN}}{password}:::::\n"),
         )
         .unwrap();
         fs::create_dir_all(dir.join("mail")).unwrap();
@@ -68,9 +68,19 @@ impl TestServer {
             .stderr(Stdio::null())
             .spawn()
             .expect("Dovecot starten");
-        let mut server = Self { dir, process, port };
+        let mut server = Self {
+            dir,
+            process,
+            password,
+            port,
+        };
         server.wait_until_ready();
         Some(server)
+    }
+
+    /// Das Passwort zu [`USER`], für jeden Server ein anderes.
+    pub fn password(&self) -> &str {
+        &self.password
     }
 
     /// Die Stelle, die das Zertifikat des Servers ausgestellt hat: er selbst.
@@ -241,6 +251,12 @@ namespace inbox {{
 "#,
         group = output(Command::new("id").arg("-gn").arg(user)),
     )
+}
+
+/// Mit allem, woran eine Anmeldung scheitern kann: Umlaut, `"`, `\` und Leerzeichen.
+fn random_password() -> String {
+    let number = getrandom::u64().expect("Zufall vom System");
+    format!(r#"ge"h \ ü{number:016x}"#)
 }
 
 /// Dovecot bedient keine Postfächer von root; dafür bringt das Paket einen Benutzer mit.

@@ -1,5 +1,5 @@
 use super::proto::{AttributeValue, MailboxDatum, Response};
-use super::test_server::{PASSWORD, TestServer, USER};
+use super::test_server::{TestServer, USER};
 use super::{Command, Connection, Connector, ImapError, Server, SignIn};
 use crate::provider::ProviderError;
 
@@ -14,7 +14,7 @@ fn address(server: &TestServer) -> Server {
 async fn sign_in(server: &TestServer) -> Connection {
     Connector::trusting(server.roots())
         .unwrap()
-        .sign_in(&address(server), USER, PASSWORD)
+        .sign_in(&address(server), USER, server.password())
         .await
         .unwrap()
 }
@@ -57,7 +57,7 @@ async fn refuses_a_certificate_the_system_does_not_know() {
         return;
     };
     let connector = Connector::system().unwrap();
-    let error = refused_sign_in(&server, connector, PASSWORD).await;
+    let error = refused_sign_in(&server, connector, server.password()).await;
     assert!(matches!(error, ImapError::Certificate(_)), "{error:?}");
 }
 
@@ -70,7 +70,7 @@ async fn refuses_a_certificate_for_another_name() {
     let address = Server::new("127.0.0.1", server.port).unwrap();
     let error = Connector::trusting(server.roots())
         .unwrap()
-        .sign_in(&address, USER, PASSWORD)
+        .sign_in(&address, USER, server.password())
         .await
         .err()
         .unwrap();
@@ -85,7 +85,7 @@ async fn nobody_listening_is_unreachable() {
         .port();
     let error = Connector::system()
         .unwrap()
-        .sign_in(&Server::new("127.0.0.1", port).unwrap(), USER, PASSWORD)
+        .sign_in(&Server::new("127.0.0.1", port).unwrap(), USER, "")
         .await
         .err()
         .unwrap();
