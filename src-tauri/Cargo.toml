@@ -20,6 +20,11 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+# Prüfprogramm für IMAP-Server, siehe docs/entwicklung.md. Als Beispiel kommt es nicht in die Pakete.
+[[example]]
+name = "imap-probe"
+test = true
+
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
@@ -59,6 +64,8 @@ strip = true
 tauri = { version = "2", features = ["test"] }
 tokio = { version = "1.54.1", features = ["macros", "rt", "test-util", "time"] }
 wiremock = "0.6"
+# Passwort im Prüfprogramm examples/imap-probe eingeben, ohne dass es zu sehen ist.
+rpassword = "7"
 
 [target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
 zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
