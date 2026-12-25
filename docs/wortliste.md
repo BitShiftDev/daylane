@@ -31,10 +31,12 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | Bereich | area | Mail, Kalender, Kontakte, Einstellungen |
 | Seitenleiste | sidebar | |
 | Angekommen | Arrived | Startansicht der Zeitspur |
-| Erledigt | Done | Knopf und Zustand |
+| Erledigt | Done | Knopf und Zustand; Verb „mark as done“ |
+| Offen, Kommt, Bisher | Open, Coming up, Earlier | auf der Seite einer Person |
 | Zettel | note | eine eingeplante Mail auf der Zeitspur |
-| einplanen | schedule | eine Mail in eine Lücke legen |
+| einplanen, eingeplant | schedule, scheduled | eine Mail in eine Lücke legen |
 | Lücke, freie Zeit | free slot | |
+| Platz einer Mail, „liegt heute um 12:00“ | slot, “has a slot today at 12:00” | |
 | Umschalter | account switcher | |
 | Alle Konten | All accounts | |
 | Von Menschen / Automatisch | From people / Automated | Gruppen in „Angekommen“ |
@@ -107,15 +109,43 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | Termin | event | |
 | Besprechung (Teams) | meeting | nur mit Teams |
 | ganztägig | all day | |
+| mehrtägig | several days | |
 | Serie | series | |
-| einzelner Termin einer Serie | occurrence | |
+| Nur dieser Termin, Ganze Serie | Only this event, Whole series | Auswahl bei Serien |
+| einzelner Termin einer Serie | occurrence | beim Zählen: „10 occurrences“ |
+| Wiederholung | repeat | |
+| Abstand | interval | „every 2 weeks“ |
 | Einladung | invitation | |
 | Zusagen, Mit Vorbehalt, Absagen | Accept, Tentative, Decline | |
+| zugesagt, abgesagt (eigene Antwort) | accepted, declined | |
+| abgesagt (Termin) | cancelled | |
+| ausstehend (Antwort) | no response, awaiting your response | |
 | Teilnehmende | attendees | |
 | Organisator | organiser | |
 | Erinnerung | reminder | |
-| belegt, frei, vielleicht belegt | busy, free, tentative | |
+| Anzeigen als | show as | |
+| beschäftigt, frei, mit Vorbehalt | busy, free, tentative | wie in Outlook |
+| abwesend, an anderem Ort tätig | out of office, working elsewhere | wie in Outlook |
+| vielleicht belegt | may be busy | wenn der Anbieter den Zustand nicht nennt |
+| Zeiten der Teilnehmenden | attendees’ availability | |
+| Beginn, Ende | start, end | |
+| Ort | location | |
+| verschieben, verlängern, kürzen | move, extend, shorten | |
 | Tagesansicht, Wochenansicht, Monatsansicht | day view, week view, month view | |
+
+## Kontakte
+
+| Deutsch | Englisch | Anmerkung |
+| --- | --- | --- |
+| Vorname, Zweiter Vorname, Nachname | first name, middle name, last name | |
+| Anzeigename | display name | |
+| Mobil, Geschäftlich, Privat, Weitere | Mobile, Work, Home, Other | Art einer Nummer oder Anschrift |
+| Anschrift | address | |
+| PLZ, Bundesland | postcode, state or county | |
+| Firma, Abteilung, Position | company, department, job title | |
+| Vorgesetzte/r, Assistenz | manager, assistant | |
+| Mail schreiben | write message | |
+| Kontaktordner | contact folder | |
 
 ## Regeln
 
@@ -153,6 +183,9 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | Verwerfen | Discard | |
 | Abbrechen | Cancel | |
 | Schließen | Close | bei Meldungen „Dismiss“ |
+| Zurück, Weiter | Back, Forward | im Kalender auch für den Zeitraum davor und danach |
+| Bearbeiten, Löschen | Edit, Delete | |
+| Weitere anzeigen | Show more | |
 | Erneut versuchen, Noch einmal | Try again | |
 | Verbindung | connection | „No connection to Microsoft“ |
 | (Ohne Titel), (Ohne Namen) | (No title), (No name) | |

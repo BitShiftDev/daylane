@@ -324,8 +324,13 @@ protected readonly t = texts.mail;   // in der Vorlage {{ t.title }}, {{ t.selec
 - **Zahlen, Daten, Sortierung, Mehrzahl** gehen über `texts/format.ts`
   (`dateFormat`, `formatNumber`, `collator`, `formatList`, `plural`, `countOf`),
   nie über `"de-DE"` im Code. Auf Englisch gilt die Region des Systems, wenn es
-  selbst auf Englisch steht, sonst die britische Form mit 24 Stunden. Uhrzeiten
-  können also „AM“ und „PM“ tragen.
+  selbst auf Englisch steht, sonst die britische Form mit 24 Stunden.
+  `plural(n, …, "ordinal")` wählt die Endung von Ordnungszahlen („3rd“).
+- **Uhrzeiten** können „AM“ und „PM“ tragen. `formatTime` nimmt einen Zeitpunkt,
+  `formatClock` Minuten seit Mitternacht, `formatHour` die Stunde an einer Achse,
+  `clockOptions()` ergänzt größere Formate und FullCalendar. Der Wert von
+  `<input type="time">` ist dagegen immer `09:15`: dafür `clockValue` aus
+  `lane/lane-layout.ts`, nie eine der Anzeigen.
 - **Zeitpunkte im Satz** („morgen um 08:00“, „on Monday at 08:00“) liefert
   `planLabel` samt Präposition; Texte nehmen sie als Parameter `when`.
 - **Was aus dem Postfach kommt,** wird nicht übersetzt. Sätze, die einen Ordner
@@ -339,6 +344,11 @@ protected readonly t = texts.mail;   // in der Vorlage {{ t.title }}, {{ t.selec
   Zitat samt Kopfzeilen setzt der Anbieter, nicht Daylane.
 - **FullCalendar** bekommt `locale: calendarLocale()` aus `texts/texts.ts` statt
   einer fest importierten Sprachdatei. Sie kommt mit den Texten der Sprache.
+  Die Woche beginnt überall mit dem Tag aus den Einstellungen
+  (`calendar.firstDay`), nie mit dem der Region.
+- **Sätze mit vielen Teilen,** etwa die Beschreibung einer Serie, baut jede Sprache
+  in ihrer Textdatei selbst. Der Code übergibt ihr nur fertige Tage und Zahlen
+  (`SeriesWords` und `series.describe` in `texts/de/calendar.ts`).
 - **Auswahllisten und feste Listen** halten im Modul nur die Werte und holen die
   Texte erst in der Klasse oder in einer Funktion (`settings-page.ts`,
   `areaItems` in `areas.ts`); dann lassen sie sich auch auf Englisch testen.
