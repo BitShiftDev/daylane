@@ -40,6 +40,7 @@ use crate::inline::referenced_ids;
 use crate::model::{
     BodyType, ComposeKind, DraftContent, MessageBody, RemoteAttachment, UploadProgress,
 };
+use crate::texts;
 
 /// Erste Wartezeit nach einem vorübergehenden Fehler; verdoppelt sich je Versuch.
 const FIRST_BACKOFF: Duration = Duration::from_secs(30);
@@ -84,8 +85,14 @@ pub async fn process_outbox<P: Provider>(
             Err(Step::DraftVanished) => {
                 // Der Entwurf wurde beim Anbieter gelöscht; beim nächsten Lauf neu anlegen.
                 lose_draft(db, account_id, &entry.id).await?;
-                db::retry_outbox_later(db, account_id, &entry.id, 0, "Entwurf neu angelegt")
-                    .await?;
+                db::retry_outbox_later(
+                    db,
+                    account_id,
+                    &entry.id,
+                    0,
+                    texts::mail::draft_recreated(),
+                )
+                .await?;
                 report.deferred += 1;
                 continue;
             }
@@ -330,7 +337,7 @@ async fn sync_attachments<P: Provider>(
             None => {
                 // Hochgeladen, aber ohne ID: beim nächsten Abgleich über den Namen zuordnen.
                 return Err(Step::Provider(ProviderError::Network(
-                    "Anhang ohne ID hochgeladen".into(),
+                    texts::provider::upload_without_id().into(),
                 )));
             }
         }
@@ -466,14 +473,14 @@ async fn upload<P: Provider>(
         .await?;
         if chunk.is_empty() {
             return Err(Step::Provider(ProviderError::InvalidResponse(
-                "Anbieter erwartet mehr, als die Datei enthält".into(),
+                texts::provider::upload_past_end().into(),
             )));
         }
         match provider.upload_chunk(&url, offset, size, &chunk).await? {
             UploadProgress::More { next_offset } if next_offset > offset => offset = next_offset,
             UploadProgress::More { .. } => {
                 return Err(Step::Provider(ProviderError::InvalidResponse(
-                    "Upload kommt nicht voran".into(),
+                    texts::provider::upload_stuck().into(),
                 )));
             }
             UploadProgress::Done { attachment_id } => return Ok(attachment_id),

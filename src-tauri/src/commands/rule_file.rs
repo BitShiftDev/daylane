@@ -12,8 +12,7 @@ use crate::db::{self, NewRule};
 use crate::rule_file::{self, FileRule, MAX_RULES, lacks_folder};
 use crate::rules::{Definition, Targets, validate_name};
 use crate::sync::rules::rule_targets;
-
-const FILE_NAME: &str = "Daylane-Regeln.json";
+use crate::texts;
 
 /// Eine Regel aus einer Datei, vor dem Laden.
 #[derive(Debug, Serialize)]
@@ -51,19 +50,15 @@ pub async fn export_mail_rules(
     let account_id = account.id();
     let rules = db::mail_rules(&state.db, account_id).await?;
     let folders = db::list_folder_entries(&state.db, account_id).await?;
-    let failed = |e: String| {
-        CommandError::new(
-            ErrorKind::Other,
-            format!("Die Regeln ließen sich nicht sichern: {e}"),
-        )
-    };
+    let failed = |e: String| CommandError::new(ErrorKind::Other, texts::rules::not_backed_up(&e));
     let text = rule_file::write(&rules, &folders).map_err(|e| failed(e.to_string()))?;
     let dir = downloads(&app)?;
-    let path =
-        tauri::async_runtime::spawn_blocking(move || write_new(&dir, FILE_NAME, text.as_bytes()))
-            .await
-            .map_err(|e| failed(e.to_string()))?
-            .map_err(|e| failed(e.to_string()))?;
+    let path = tauri::async_runtime::spawn_blocking(move || {
+        write_new(&dir, texts::rules::backup_file(), text.as_bytes())
+    })
+    .await
+    .map_err(|e| failed(e.to_string()))?
+    .map_err(|e| failed(e.to_string()))?;
     Ok(SavedFile::at(&path))
 }
 
@@ -102,7 +97,7 @@ pub async fn read_mail_rules(
 
 fn problem(rule: &FileRule, targets: &Targets) -> Option<String> {
     let Some(definition) = &rule.definition else {
-        return Some("Diese Regel stammt aus einer neueren Version von Daylane.".into());
+        return Some(texts::rules::newer_version().into());
     };
     if lacks_folder(definition) {
         // Den Ordner wählt jemand noch; den Rest prüft das Laden.
@@ -129,9 +124,7 @@ pub async fn import_mail_rules(
 
 fn checked(rules: Vec<RuleToLoad>, targets: &Targets) -> Result<Vec<NewRule>, String> {
     if rules.len() > MAX_RULES {
-        return Err(format!(
-            "Mehr als {MAX_RULES} Regeln auf einmal gehen nicht."
-        ));
+        return Err(texts::rules::too_many_to_load(MAX_RULES));
     }
     rules
         .into_iter()
@@ -140,7 +133,7 @@ fn checked(rules: Vec<RuleToLoad>, targets: &Targets) -> Result<Vec<NewRule>, St
             validate_name(&name)?;
             rule.definition
                 .validate(targets)
-                .map_err(|e| format!("„{name}“: {e}"))?;
+                .map_err(|e| texts::rules::in_rule(&name, &e))?;
             Ok(NewRule {
                 id: auth::pkce::random_token(),
                 name,
@@ -155,6 +148,7 @@ fn checked(rules: Vec<RuleToLoad>, targets: &Targets) -> Result<Vec<NewRule>, St
 mod tests {
     use super::*;
     use crate::rules::{Condition, RuleAction, TextMatch};
+    use crate::texts::tests_support::in_english;
 
     fn definition(folder_id: &str) -> Definition {
         Definition {
@@ -221,5 +215,18 @@ mod tests {
 
         let error = checked(vec![to_load("A", "f-1"), to_load("B", "")], &targets()).unwrap_err();
         assert!(error.starts_with("„B“: "), "{error}");
+    }
+
+    #[test]
+    fn speaks_english_down_to_the_name_of_the_file() {
+        assert_eq!(texts::rules::backup_file(), "Daylane-Regeln.json");
+        let _english = in_english();
+        assert_eq!(texts::rules::backup_file(), "Daylane rules.json");
+        assert_eq!(
+            problem(&from_file(None), &targets()).unwrap(),
+            "This rule comes from a newer version of Daylane."
+        );
+        let error = checked(vec![to_load("B", "")], &targets()).unwrap_err();
+        assert_eq!(error, "“B”: The target folder no longer exists.");
     }
 }

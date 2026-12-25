@@ -22,6 +22,7 @@ use crate::model::{
     MessageFlags, Next, Page, Recipient, Recurrence, RemoteAttachment, RemoteDraft,
     RemoteDraftContent, Schedule, TimeWindow, UploadProgress, ZonedTime,
 };
+use crate::texts;
 
 const PREFER_IMMUTABLE_ID: &str = r#"IdType="ImmutableId""#;
 const PREFER_PAGE_SIZE: &str = "odata.maxpagesize=50";
@@ -208,10 +209,9 @@ impl<T: AccessTokens> GraphClient<T> {
         extra_prefer: &[&str],
     ) -> Result<reqwest::Response, ProviderError> {
         if !is_below(&url, &self.base) {
-            return Err(ProviderError::InvalidResponse(format!(
-                "Link zeigt auf fremde Adresse: {}",
-                url.origin().ascii_serialization()
-            )));
+            return Err(ProviderError::InvalidResponse(
+                texts::provider::foreign_link(&url.origin().ascii_serialization()),
+            ));
         }
         let mut retried = false;
         loop {
@@ -371,7 +371,7 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
             }
             (_, None) => {
                 return Err(ProviderError::InvalidResponse(
-                    "Antwort ohne Bezugsmail".into(),
+                    texts::provider::reply_without_source().into(),
                 ));
             }
         };
@@ -602,13 +602,13 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         let url = parse_link(upload_url)?;
         if url.scheme() != self.base.scheme() {
             return Err(ProviderError::InvalidResponse(
-                "Upload-Adresse ohne verschlüsselte Verbindung".into(),
+                texts::provider::upload_not_encrypted().into(),
             ));
         }
         let end = offset + chunk.len() as u64;
         if chunk.is_empty() || end > total {
             return Err(ProviderError::InvalidResponse(
-                "Teil außerhalb der Datei".into(),
+                texts::provider::upload_out_of_range().into(),
             ));
         }
         let response = self
@@ -789,9 +789,9 @@ impl<T: AccessTokens> Provider for GraphClient<T> {
         time_zone: &str,
     ) -> Result<Option<(ZonedTime, ZonedTime)>, ProviderError> {
         if !is_time_zone_name(time_zone) {
-            return Err(ProviderError::InvalidResponse(format!(
-                "Ungültige Zeitzone: {time_zone}"
-            )));
+            return Err(ProviderError::InvalidResponse(
+                texts::provider::invalid_time_zone(time_zone),
+            ));
         }
         let mut url = self.url(&["events", event_id]);
         url.query_pairs_mut().append_pair("$select", "start,end");
@@ -1033,7 +1033,9 @@ pub async fn me(
         .mail
         .filter(|m| !m.is_empty())
         .or(me.user_principal_name)
-        .ok_or_else(|| ProviderError::InvalidResponse("Profil ohne Mailadresse".into()))?;
+        .ok_or_else(|| {
+            ProviderError::InvalidResponse(texts::provider::profile_without_address().into())
+        })?;
     Ok(Account {
         id: me.id,
         email,
@@ -1075,7 +1077,8 @@ fn api_url(base: &Url, segments: &[&str]) -> Url {
 }
 
 fn parse_link(link: &str) -> Result<Url, ProviderError> {
-    Url::parse(link).map_err(|e| ProviderError::InvalidResponse(format!("Link ungültig: {e}")))
+    Url::parse(link)
+        .map_err(|e| ProviderError::InvalidResponse(texts::provider::invalid_link(&e.to_string())))
 }
 
 fn is_below(url: &Url, base: &Url) -> bool {

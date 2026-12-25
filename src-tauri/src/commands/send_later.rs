@@ -17,6 +17,7 @@ use super::{AppState, CommandError, CommandResult, DraftDetail, ErrorKind, proce
 use crate::civil::{format_wall, parse_utc};
 use crate::db;
 use crate::settings::MAX_SEND_DELAY_SECS;
+use crate::texts;
 
 /// So oft wird mindestens nachgesehen: Im Ruhezustand des Rechners bleibt die
 /// Uhr stehen, nach der sich ein langes Warten richtet.
@@ -33,12 +34,13 @@ pub(super) fn send_time(
 ) -> CommandResult<Option<String>> {
     let at = match send_at {
         Some(value) => {
-            let at = parse_utc(value)
-                .ok_or_else(|| CommandError::new(ErrorKind::Invalid, "Ungültiger Zeitpunkt"))?;
+            let at = parse_utc(value).ok_or_else(|| {
+                CommandError::new(ErrorKind::Invalid, texts::mail::send_time_invalid())
+            })?;
             if at <= now {
                 return Err(CommandError::new(
                     ErrorKind::Invalid,
-                    "Dieser Zeitpunkt ist schon vorbei.",
+                    texts::mail::send_time_past(),
                 ));
             }
             at
@@ -59,12 +61,7 @@ pub async fn recall_outbox_item(
 ) -> CommandResult<DraftDetail> {
     let account = state.account(&account_id)?;
     let account_id = account.id();
-    let too_late = || {
-        CommandError::new(
-            ErrorKind::Invalid,
-            "Die Mail ist schon unterwegs und lässt sich nicht mehr zurückholen.",
-        )
-    };
+    let too_late = || CommandError::new(ErrorKind::Invalid, texts::mail::already_sending());
     if !db::recall_outbox(&state.db, account_id, &id).await? {
         return Err(too_late());
     }

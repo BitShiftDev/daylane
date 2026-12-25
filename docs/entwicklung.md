@@ -388,8 +388,26 @@ pub fn timed_out(minutes: u64) -> String {
   `#[error("{}", texts::auth::timed_out(*.0))]`.
 - Die Sprache gilt für das ganze Programm, nach dem Speichern der Einstellungen
   sofort für neue Texte. Regeln und Region stehen in `src-tauri/src/language.rs`.
+  Ein Text entsteht deshalb erst, wenn er gebraucht wird, nie in einer Konstanten.
+  Was vor dem Lesen der Einstellungen schiefgeht, hält ein Fehlertyp fest, der
+  seinen Text beim Anzeigen holt (`settings::Problem`).
+- **Bereiche:** `notify` (Benachrichtigungen), `mail`, `attachments`, `folders`,
+  `calendar`, `contacts`, `rules`, `mailboxes`, `auth`, `common` und `provider`
+  für technische Fehler im Gespräch mit dem Anbieter.
+- **Uhrzeiten und Daten** auf Englisch kommen aus `texts/format.rs`, für jede
+  Region gleich wie in der Oberfläche. Auf Deutsch stehen sie fest in den Texten.
+- **Gleiche Prüfung, gleicher Satz:** Prüft die Oberfläche dasselbe, sagt der Kern
+  es auf Englisch mit denselben Worten (`src/app/texts/en/`).
+- **Der Ordner für Gelöschtes** heißt in Sätzen wie im Postfach
+  (`Targets::trash_name`, `Folders::trash_name`); `folders::deleted_items` gilt
+  nur, solange er nicht abgeglichen ist.
+- **Ersatznamen für Dateien** (`attachments::unnamed`, `rules::backup_file`) sind
+  auch Texte.
+- **Gespeicherte Fehler** (`last_error`) behalten die Sprache, in der sie
+  entstanden sind. Code entscheidet nach `ErrorKind` oder dem Fehlertyp, nie nach
+  dem Wortlaut.
 - Im Test schaltet `let _english = texts::tests_support::in_english();` nur den
-  eigenen Test um.
+  eigenen Test um, `in_english_of("US")` dazu auf eine Region.
 - Meldungen von Microsoft bleiben, wie sie ankommen. Meldungen für die Konsole
   bleiben deutsch und stehen direkt im Code.
 
@@ -398,8 +416,23 @@ pub fn timed_out(minutes: u64) -> String {
 `npm run check:texts` zählt feste Texte im Code, auch `"de-DE"`, und vergleicht
 mit `scripts/texts-baseline.json`. Die Zahl je Datei darf nur sinken, neue
 Dateien beginnen bei null. Tests, Demo-Daten, Kommentare und Meldungen für die
-Konsole zählen nicht. Nach dem Umstellen einer Datei die gesunkenen Zahlen
-übernehmen und mit einchecken:
+Konsole zählen nicht. Inzwischen ist alles umgestellt und die Datei leer: Jeder
+neue feste Text scheitert.
+
+Ist eine Fundstelle doch kein Text der Oberfläche, etwa ein Wort zum Erkennen oder
+eine Meldung nur für die Konsole, nimmt ein Kommentar davor sie aus. Er nennt den
+Grund und gilt in Rust für die nächste Anweisung, in Vorlagen für das nächste Element:
+
+```rust
+// check:texts aus: Wörter zum Erkennen, in jeder Sprache dieselben
+const NO_REPLY: &[(&str, &[&str])] = &[("antwort", &["keine", "nicht"])];
+```
+
+```html
+<!-- check:texts aus: Ausschnitt aus config.json --><code>"people": true</code>
+```
+
+Sinkt eine Zahl in der Baseline, übernimmt sie dieser Befehl; danach mit einchecken:
 
 ```bash
 npm run check:texts -- --update

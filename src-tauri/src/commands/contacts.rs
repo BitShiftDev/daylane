@@ -16,6 +16,7 @@ use crate::graph::ProviderError;
 use crate::model::{Contact, ContactFields, PostalAddress, Recipient};
 use crate::sync::outbox::is_plausible_address;
 use crate::sync::{self, SyncError, contact_ops};
+use crate::texts;
 
 /// So viele Treffer liefert eine Suche in den Kontakten höchstens.
 const CONTACT_SEARCH_LIMIT: i64 = 500;
@@ -302,7 +303,7 @@ async fn stored_contact(
 ) -> CommandResult<Contact> {
     db::get_contact(&state.db, account_id, contact_id)
         .await?
-        .ok_or_else(|| CommandError::new(ErrorKind::NotFound, "Den Kontakt gibt es nicht mehr."))
+        .ok_or_else(|| CommandError::new(ErrorKind::NotFound, texts::contacts::gone()))
 }
 
 // ---------- Anlegen, Ändern, Löschen ----------
@@ -369,26 +370,22 @@ impl ContactInput {
     fn validate(&self) -> CommandResult<()> {
         let emails = filled(&self.email_addresses);
         if let Some(bad) = emails.iter().find(|a| !is_plausible_address(Some(a))) {
-            return Err(invalid(format!("„{bad}“ ist keine gültige Mailadresse.")));
+            return Err(invalid(texts::common::invalid_address(bad)));
         }
         if emails.len() > MAX_EMAIL_ADDRESSES {
-            return Err(invalid("Ein Kontakt hat höchstens drei Mailadressen."));
+            return Err(invalid(texts::contacts::too_many_addresses()));
         }
         if filled(&self.business_phones).len() > MAX_PHONES
             || filled(&self.home_phones).len() > MAX_PHONES
         {
-            return Err(invalid(
-                "Je Art gibt es höchstens zwei Telefonnummern (geschäftlich, privat).",
-            ));
+            return Err(invalid(texts::contacts::too_many_phones()));
         }
         let birthday = self.birthday.trim();
         if !birthday.is_empty() && crate::civil::parse_date(birthday).is_none() {
-            return Err(invalid("Der Geburtstag ist kein gültiges Datum."));
+            return Err(invalid(texts::contacts::invalid_birthday()));
         }
         if self.display_name().is_empty() {
-            return Err(invalid(
-                "Der Kontakt braucht einen Namen, eine Firma oder eine Mailadresse.",
-            ));
+            return Err(invalid(texts::contacts::no_name()));
         }
         Ok(())
     }
@@ -546,9 +543,12 @@ pub async fn create_contact(
     let account_id = account.id();
     let folders = db::list_contact_folders(&state.db, account_id).await?;
     let folder = match &contact.folder_id {
-        Some(id) => Some(folders.iter().find(|f| &f.id == id).ok_or_else(|| {
-            CommandError::new(ErrorKind::NotFound, "Den Ordner gibt es nicht mehr.")
-        })?),
+        Some(id) => Some(
+            folders
+                .iter()
+                .find(|f| &f.id == id)
+                .ok_or_else(|| CommandError::new(ErrorKind::NotFound, texts::folders::gone()))?,
+        ),
         None => folders.iter().find(|f| f.is_default),
     };
     // Der Standardordner geht über `/me/contacts`, auch wenn seine ID

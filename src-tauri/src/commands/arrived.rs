@@ -7,6 +7,7 @@ use tauri::State;
 
 use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::db;
+use crate::texts;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,7 +58,7 @@ pub async fn set_sender_group(
     if address.trim().is_empty() {
         return Err(CommandError::new(
             ErrorKind::Invalid,
-            "Der Absender hat keine Adresse.",
+            texts::mail::sender_without_address(),
         ));
     }
     let account = state.account(&account_id)?;
@@ -77,7 +78,7 @@ pub async fn set_done_folder(
     if !db::folder_exists(&state.db, account_id, &folder_id).await? {
         return Err(CommandError::new(
             ErrorKind::Invalid,
-            "Den Ordner gibt es nicht.",
+            texts::folders::not_there(),
         ));
     }
     db::set_done_folder(&state.db, account_id, &folder_id).await?;

@@ -17,6 +17,7 @@ use crate::model::{
     Recipient, Recurrence, RemoteAttachment, RemoteDraft, RemoteDraftContent, Schedule, TimeWindow,
     UploadProgress, ZonedTime,
 };
+use crate::texts;
 
 /// Wartezeit bei Drosselung, wenn der Server keine `Retry-After`-Angabe macht.
 const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(10);
@@ -24,10 +25,10 @@ const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(10);
 #[derive(Debug, thiserror::Error)]
 pub enum ProviderError {
     /// Der gespeicherte Abgleichstand gilt nicht mehr; der Bestand muss neu geladen werden.
-    #[error("Abgleichstand ungültig, Neuabgleich nötig")]
+    #[error("{}", texts::provider::sync_state_invalid())]
     Reset,
     /// Zu viele Anfragen; frühestens nach `retry_after` erneut versuchen.
-    #[error("Vom Server gedrosselt, neuer Versuch in {retry_after:?}")]
+    #[error("{}", texts::provider::throttled(*retry_after))]
     Throttled { retry_after: Duration },
     #[error("HTTP {status} ({code}): {message}")]
     Http {
@@ -36,23 +37,17 @@ pub enum ProviderError {
         message: String,
     },
     /// Das geteilte Postfach lässt sich nicht (mehr) öffnen, oder es gibt es nicht.
-    #[error(
-        "Dein Konto hat keinen Zugriff auf dieses Postfach. Freigeben kann es deine IT; \
-         nötig ist Vollzugriff."
-    )]
+    #[error("{}", texts::mailboxes::no_access())]
     NoAccess,
     /// Unter dem Absender der Mail darf das Konto nicht senden.
-    #[error(
-        "Dein Konto darf nicht als dieses Postfach senden. Dafür braucht es das Recht \
-         „Senden als“ oder „Senden im Auftrag“; das vergibt deine IT."
-    )]
+    #[error("{}", texts::mailboxes::send_as_denied())]
     SendAsDenied,
-    #[error("Unerwartete Antwort: {0}")]
+    #[error("{}", texts::auth::invalid_response(.0))]
     InvalidResponse(String),
     /// Kein gültiges Token; meist ist eine neue Anmeldung nötig.
     #[error(transparent)]
     Auth(#[from] crate::auth::AuthError),
-    #[error("Netzwerkfehler: {0}")]
+    #[error("{}", texts::auth::network(.0))]
     Network(String),
 }
 
@@ -429,6 +424,7 @@ pub fn classify_error(status: u16, retry_after: Option<&str>, body: &str) -> Pro
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::texts::tests_support::in_english;
 
     #[test]
     fn gone_means_reset() {
@@ -484,5 +480,35 @@ mod tests {
             }
             other => panic!("erwartet Http, war {other:?}"),
         }
+    }
+
+    #[test]
+    fn errors_speak_the_language_of_the_app_but_not_those_from_microsoft() {
+        let from_microsoft = classify_error(
+            403,
+            None,
+            r#"{"error":{"code":"ErrorAccessDenied","message":"Zugriff verweigert."}}"#,
+        );
+        let invalid = json::parse_message(r#"{"id":"m-1"}"#).unwrap_err();
+        assert_eq!(invalid.to_string(), "Unerwartete Antwort: Mail ohne Ordner");
+
+        let _english = in_english();
+        assert_eq!(
+            from_microsoft.to_string(),
+            "HTTP 403 (ErrorAccessDenied): Zugriff verweigert."
+        );
+        let invalid = json::parse_message(r#"{"id":"m-1"}"#).unwrap_err();
+        assert_eq!(
+            invalid.to_string(),
+            "Unexpected response: Message without a folder"
+        );
+        assert_eq!(
+            classify_error(429, Some("7"), "").to_string(),
+            "Slowed down by the server, trying again in 7s"
+        );
+        assert_eq!(
+            ProviderError::Network("offline".into()).to_string(),
+            "Network error: offline"
+        );
     }
 }

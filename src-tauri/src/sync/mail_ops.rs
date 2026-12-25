@@ -26,6 +26,7 @@ use super::{SyncError, mail_plan, with_retry};
 use crate::db::{self, Db, NewPendingOp, PendingOp};
 use crate::graph::{Provider, ProviderError};
 use crate::model::{MailAction, MailOp, Message, MessageFlags, PendingChange, change_categories};
+use crate::texts;
 
 const ARCHIVE: &str = "archive";
 const DELETED_ITEMS: &str = "deleteditems";
@@ -93,22 +94,25 @@ pub async fn queue_action(
 ) -> Result<usize, ActionError> {
     let role =
         |name: &'static str| async move { db::well_known_folder(db, account_id, name).await };
-    let destination =
-        match action {
-            MailAction::Archive => Some(role(ARCHIVE).await?.ok_or_else(|| {
-                ActionError::Invalid("Das Postfach hat keinen Archivordner.".into())
-            })?),
-            MailAction::Delete => Some(role(DELETED_ITEMS).await?.ok_or_else(|| {
-                ActionError::Invalid("Der Ordner „Gelöschte Elemente“ fehlt.".into())
-            })?),
-            MailAction::Move { folder_id } => {
-                if !db::folder_exists(db, account_id, folder_id).await? {
-                    return Err(ActionError::Invalid("Den Zielordner gibt es nicht.".into()));
-                }
-                Some(folder_id.clone())
+    let destination = match action {
+        MailAction::Archive => Some(
+            role(ARCHIVE)
+                .await?
+                .ok_or_else(|| ActionError::Invalid(texts::mail::no_archive().into()))?,
+        ),
+        MailAction::Delete => Some(role(DELETED_ITEMS).await?.ok_or_else(|| {
+            ActionError::Invalid(texts::folders::trash_missing(
+                texts::folders::deleted_items(),
+            ))
+        })?),
+        MailAction::Move { folder_id } => {
+            if !db::folder_exists(db, account_id, folder_id).await? {
+                return Err(ActionError::Invalid(texts::mail::no_target().into()));
             }
-            _ => None,
-        };
+            Some(folder_id.clone())
+        }
+        _ => None,
+    };
 
     let mut tx = db::begin_write(db).await?;
     let mut changed = 0;
@@ -266,7 +270,7 @@ pub(super) async fn apply<P: Provider>(
                     return Err(Step::Provider(ProviderError::Http {
                         status: 404,
                         code: "ErrorItemNotFound".into(),
-                        message: "Den Zielordner gibt es nicht mehr.".into(),
+                        message: texts::mail::target_gone().into(),
                     }));
                 }
                 None => None,

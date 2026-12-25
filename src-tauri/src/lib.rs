@@ -50,8 +50,10 @@ pub fn run() {
             }
             let config_dir = app.path().app_config_dir()?;
             // Ohne Schlüsselbund kein Schlüssel für die Datenbank: dann startet die App nicht.
+            // check:texts aus: Der Grund für den gescheiterten Start steht nur in der Konsole.
             let store = auth::KeyringStore::init()
                 .map_err(|e| format!("Schlüsselbund nicht erreichbar: {e}"))?;
+            // check:texts aus: ebenso
             let (key, key_is_new) = db::crypt::load_or_create_key(&store)
                 .map_err(|e| format!("Schlüssel der Datenbank: {e}"))?;
             let state = tauri::async_runtime::block_on(async {

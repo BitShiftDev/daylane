@@ -91,6 +91,30 @@ const LAST: &str = "Später";`;
   ]);
 });
 
+test("Ausnahmen gelten mit Grund und nur für das Nächste", () => {
+  const rust = `
+fn start() -> Result<(), String> {
+    // check:texts aus: nur in der Konsole
+    let key = load(&["für"]).map_err(|e| format!("Schlüssel fehlt: {e}"))?;
+    // check:texts aus:
+    let name = "Kein Grund";
+    save(key).map_err(|_| "Nicht gespeichert")
+}
+/// Dieser Kommentar gehört dazu.
+// check:texts aus: Wörter zum Erkennen
+const WORDS: &[(&str, &[&str])] = &[("antwort", &["keine", "nicht"])];
+const NEXT: &str = "Später";`;
+  assert.deepEqual(texts("a.rs", rust), ["Kein Grund", "Nicht gespeichert", "Später"]);
+
+  const html = `
+    <p>Davor <!-- check:texts aus: Ausschnitt einer Datei --><code title="Datei">"people": true</code> danach</p>
+    <!-- check:texts aus: Muster -->
+    <b>Muster</b>
+    <!-- check:texts aus: -->
+    <i>Kein Grund</i>`;
+  assert.deepEqual(texts("a.html", html), ["Davor", "danach", "Kein Grund"]);
+});
+
 test("die Zahl je Datei darf nur sinken, neue Dateien beginnen bei null", () => {
   const baseline = { "alt.ts": 3, "weniger.ts": 5, "weg.ts": 2 };
   const counts = { "alt.ts": 4, "weniger.ts": 1, "neu.ts": 1 };

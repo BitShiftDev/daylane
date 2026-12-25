@@ -12,6 +12,7 @@ use sqlx::SqliteConnection;
 use super::mail_ops::{ActionError, queue_one};
 use crate::db::{self, Db};
 use crate::model::{MailOp, Message};
+use crate::texts;
 
 /// Legt eine Mail des Posteingangs auf `start_at` (UTC) und kennzeichnet sie
 /// mit `flag`; `op_id` wird die ID der Änderung. `true`, wenn etwas zum Anbieter muss.
@@ -27,9 +28,7 @@ pub async fn plan(
     let message = db::get_message(db, account_id, message_id)
         .await?
         .filter(|m| Some(&m.folder_id) == inbox.as_ref())
-        .ok_or_else(|| {
-            ActionError::Invalid("Einplanen lassen sich nur Mails im Posteingang.".into())
-        })?;
+        .ok_or_else(|| ActionError::Invalid(texts::mail::only_inbox_planned().into()))?;
     let mut tx = db::begin_write(db).await?;
     let set_flag = MailOp::SetFlag { flagged: true };
     let changed = flag && queue_one(&mut tx, account_id, op_id, &message, set_flag).await?;

@@ -14,6 +14,7 @@ use crate::model::{
     Attendee, BusyStatus, BusyTime, Calendar, Event, EventBody, EventFields, Page, Recipient,
     Recurrence, RecurrenceKind, Schedule, TimeWindow, ZonedTime,
 };
+use crate::texts;
 
 /// Teams unter den Anbietern für Online-Besprechungen.
 const TEAMS: &str = "teamsForBusiness";
@@ -193,18 +194,17 @@ fn event(e: GraphEvent, calendar_id: &str) -> Result<Event, ProviderError> {
 pub(super) fn utc_time(value: GraphDateTime) -> Result<String, ProviderError> {
     let zone = value.time_zone.as_deref().unwrap_or("UTC");
     if !matches!(zone, "UTC" | "Etc/UTC" | "tzone://Microsoft/Utc") {
-        return Err(ProviderError::InvalidResponse(format!(
-            "Zeit nicht in UTC: {zone}"
+        return Err(ProviderError::InvalidResponse(texts::provider::not_utc(
+            zone,
         )));
     }
     let raw = value.date_time.trim_end_matches('Z');
     let seconds = raw.get(..19).unwrap_or(raw);
     let rest = &raw[seconds.len()..];
     if !is_iso_seconds(seconds) || !(rest.is_empty() || is_fraction(rest)) {
-        return Err(ProviderError::InvalidResponse(format!(
-            "Ungültige Zeitangabe: {}",
-            value.date_time
-        )));
+        return Err(ProviderError::InvalidResponse(
+            texts::provider::invalid_time(&value.date_time),
+        ));
     }
     Ok(format!("{seconds}Z"))
 }
@@ -272,10 +272,9 @@ pub fn parse_event_times(body: &str) -> Result<(ZonedTime, ZonedTime), ProviderE
         let raw = t.date_time.trim_end_matches('Z');
         let seconds = raw.get(..19).unwrap_or(raw);
         if !is_iso_seconds(seconds) || !(raw.len() == 19 || is_fraction(&raw[19..])) {
-            return Err(ProviderError::InvalidResponse(format!(
-                "Ungültige Zeitangabe: {}",
-                t.date_time
-            )));
+            return Err(ProviderError::InvalidResponse(
+                texts::provider::invalid_time(&t.date_time),
+            ));
         }
         Ok(ZonedTime {
             date_time: seconds.to_owned(),

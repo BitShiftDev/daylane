@@ -482,7 +482,9 @@ Einstellungen unter „Regeln“ an, für beide Oberflächen gemeinsam
   Absender. Abschalten löscht, was sich Daylane dafür gemerkt hat
   (`rule_filing`).
 - **Sichern und laden:** „Als Datei sichern“ schreibt alle Regeln als
-  `Daylane-Regeln.json` in den Download-Ordner, unverschlüsselt. Zielordner
+  `Daylane-Regeln.json` (auf Englisch `Daylane rules.json`) in den
+  Download-Ordner, unverschlüsselt. Geladen wird jede solche Datei, egal in
+  welcher Sprache sie entstand. Zielordner
   stehen darin mit ihrem Pfad (`src-tauri/src/rule_file.rs`). Beim Laden zeigt
   Daylane erst, was die Regeln tun und welche es schon gibt; für fehlende Ordner
   wählt man einen anderen. Geladene Regeln kommen ans Ende.
@@ -923,7 +925,8 @@ Dienst, bleiben Meldungen stumm, und die Konsole sagt das einmal.
   selbst abgelehnte Termine erinnern nicht. Gemeldete stehen in
   `reminder_notified`, mit dem Beginn im Schlüssel: Ein verschobener Termin
   erinnert neu. Die Meldung sagt, wann es losgeht („Beginnt in 15 Minuten ·
-  10:00–10:30“) und wo.
+  10:00–10:30“) und wo. Auf Englisch folgen Uhrzeit und Datum der Region des
+  Systems, wie in der Oberfläche.
 - **Ein Fenster:** Ein zweiter Start (`tauri-plugin-single-instance`) holt nur
   das laufende Fenster nach vorn.
 - **Weiterlaufen:** Mit „Bei geschlossenem Fenster weiterlaufen“ versteckt

@@ -19,6 +19,7 @@ use crate::graph::{MAX_ATTACHMENT_SIZE, Provider};
 use crate::inline::{embedded_image_type, is_embeddable, referenced_ids};
 use crate::model::{AttachmentKind, BodyType, FileInfo, MessageBody, RemoteAttachment};
 use crate::sync;
+use crate::texts;
 
 /// Angaben zu einer Datei, die vor ihrem Inhalt im Aufruf steht.
 #[derive(Debug, Deserialize, PartialEq, Eq)]
@@ -38,7 +39,7 @@ struct AttachmentHeader {
 /// dann die Angaben als JSON, dann die Datei. So kommen die Bytes ohne
 /// Umweg über JSON an, und die Angaben brauchen keine eigenen Header.
 fn split_upload(body: &[u8]) -> CommandResult<(AttachmentHeader, &[u8])> {
-    let invalid = || CommandError::new(ErrorKind::Invalid, "Anhang unvollständig übertragen");
+    let invalid = || CommandError::new(ErrorKind::Invalid, texts::attachments::incomplete());
     let (len, rest) = body.split_first_chunk::<4>().ok_or_else(invalid)?;
     let len = u32::from_le_bytes(*len) as usize;
     if rest.len() < len {
@@ -65,7 +66,7 @@ pub(super) fn clean_file_name(name: &str) -> String {
         .collect();
     let trimmed = cleaned.trim().trim_start_matches('.').trim();
     if trimmed.is_empty() {
-        "Anhang".into()
+        texts::attachments::unnamed().into()
     } else {
         shorten(trimmed, MAX_NAME_BYTES)
     }
@@ -97,17 +98,16 @@ pub async fn add_attachment(
     request: Request<'_>,
 ) -> CommandResult<AttachmentItem> {
     let InvokeBody::Raw(body) = request.body() else {
-        return Err(CommandError::new(ErrorKind::Invalid, "Anhang ohne Inhalt"));
+        return Err(CommandError::new(
+            ErrorKind::Invalid,
+            texts::attachments::empty(),
+        ));
     };
     let (header, content) = split_upload(body)?;
     if content.len() as u64 > MAX_ATTACHMENT_SIZE {
         return Err(CommandError::new(
             ErrorKind::Invalid,
-            format!(
-                "„{}“ ist größer als {} MB und kann nicht angehängt werden.",
-                header.name,
-                MAX_ATTACHMENT_SIZE / 1024 / 1024
-            ),
+            texts::attachments::too_large(&header.name, MAX_ATTACHMENT_SIZE / 1024 / 1024),
         ));
     }
     let account = state.account(&header.account_id)?;
@@ -115,7 +115,7 @@ pub async fn add_attachment(
     if header.inline && !is_embeddable(&header.content_type, content.len()) {
         return Err(CommandError::new(
             ErrorKind::Invalid,
-            format!("„{}“ lässt sich nicht als Bild einfügen.", header.name),
+            texts::attachments::not_an_image(&header.name),
         ));
     }
     let id = auth::pkce::random_token();
@@ -142,7 +142,7 @@ pub async fn add_attachment(
     {
         return Err(CommandError::new(
             ErrorKind::NotFound,
-            "Den Entwurf gibt es nicht mehr.",
+            texts::mail::draft_gone(),
         ));
     }
     Ok(AttachmentItem {
@@ -292,9 +292,10 @@ impl AccountState {
         message_id: &str,
     ) -> CommandResult<(Vec<RemoteAttachment>, HashSet<String>)> {
         let graph = self.graph()?;
-        let list = graph.list_attachments(message_id).await?.ok_or_else(|| {
-            CommandError::new(ErrorKind::NotFound, "Die Mail gibt es nicht mehr.")
-        })?;
+        let list = graph
+            .list_attachments(message_id)
+            .await?
+            .ok_or_else(|| CommandError::new(ErrorKind::NotFound, texts::mail::gone()))?;
         let referenced = if list.iter().any(|a| a.content_id.is_some()) {
             sync::message_body(&self.db, &graph, self.id(), message_id)
                 .await?
@@ -343,7 +344,7 @@ pub async fn save_attachment(
     if attachment.kind == AttachmentKind::Reference {
         return Err(CommandError::new(
             ErrorKind::Invalid,
-            "Dieser Anhang ist ein Link auf eine Datei in der Cloud.",
+            texts::attachments::cloud_link(),
         ));
     }
     let account = state.account(&account_id)?;
@@ -351,7 +352,7 @@ pub async fn save_attachment(
         .graph()?
         .attachment_content(&message_id, &attachment.id)
         .await?
-        .ok_or_else(|| CommandError::new(ErrorKind::NotFound, "Den Anhang gibt es nicht mehr."))?;
+        .ok_or_else(|| CommandError::new(ErrorKind::NotFound, texts::attachments::gone()))?;
     let dir = downloads(&app)?;
     let mut name = clean_file_name(&attachment.name);
     if attachment.kind == AttachmentKind::Item && !name.to_ascii_lowercase().ends_with(".eml") {
@@ -361,7 +362,7 @@ pub async fn save_attachment(
         .await
         .map_err(|e| CommandError::new(ErrorKind::Other, e.to_string()))?
         .map_err(|e| {
-            CommandError::new(ErrorKind::Other, format!("Speichern fehlgeschlagen: {e}"))
+            CommandError::new(ErrorKind::Other, texts::common::not_saved(&e.to_string()))
         })?;
     Ok(SavedFile::at(&path))
 }
@@ -390,7 +391,7 @@ pub fn open_saved_file(app: AppHandle, path: String, reveal: bool) -> CommandRes
     if !inside {
         return Err(CommandError::new(
             ErrorKind::Invalid,
-            "Nur gespeicherte Dateien lassen sich öffnen.",
+            texts::attachments::only_saved_files(),
         ));
     }
     let result = if reveal {
@@ -401,7 +402,7 @@ pub fn open_saved_file(app: AppHandle, path: String, reveal: bool) -> CommandRes
     } else {
         return Err(CommandError::new(
             ErrorKind::Invalid,
-            "Diese Art Datei öffnet Daylane nicht selbst.",
+            texts::attachments::not_openable(),
         ));
     };
     result.map_err(|e| CommandError::new(ErrorKind::Other, e.to_string()))
@@ -424,7 +425,7 @@ fn can_open(path: &Path) -> bool {
 pub(super) fn downloads(app: &AppHandle) -> CommandResult<PathBuf> {
     app.path()
         .download_dir()
-        .map_err(|_| CommandError::new(ErrorKind::Other, "Kein Download-Ordner gefunden"))
+        .map_err(|_| CommandError::new(ErrorKind::Other, texts::common::no_downloads_folder()))
 }
 
 /// Schreibt in eine neue Datei `name`, bei Bedarf `name (2)`, `name (3)` usw.
@@ -454,12 +455,13 @@ pub(super) fn write_new(dir: &Path, name: &str, content: &[u8]) -> std::io::Resu
             Err(e) => return Err(e),
         }
     }
-    Err(std::io::Error::other("Zu viele Dateien mit diesem Namen"))
+    Err(std::io::Error::other(texts::common::too_many_files()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::texts::tests_support::in_english;
 
     fn upload_body(header: &str, content: &[u8]) -> Vec<u8> {
         let mut body = (header.len() as u32).to_le_bytes().to_vec();
@@ -562,5 +564,11 @@ mod tests {
         ] {
             assert!(!can_open(Path::new(bad)), "{bad}");
         }
+    }
+
+    #[test]
+    fn attachments_without_a_name_get_an_english_one() {
+        let _english = in_english();
+        assert_eq!(clean_file_name("..."), "Attachment");
     }
 }

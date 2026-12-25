@@ -9,6 +9,7 @@ use tokio::sync::Mutex;
 
 use super::attachments::{SavedFile, clean_file_name, downloads, write_new};
 use super::{CommandError, CommandResult, ErrorKind};
+use crate::texts;
 
 /// Unterordner im Datenverzeichnis für PDFs, bis sie im Download-Ordner liegen.
 const PDF_DIR: &str = "pdf";
@@ -20,7 +21,7 @@ static PRINTING: Mutex<()> = Mutex::const_new(());
 fn failed(message: impl std::fmt::Display) -> CommandError {
     CommandError::new(
         ErrorKind::Other,
-        format!("Drucken fehlgeschlagen: {message}"),
+        texts::common::not_printed(&message.to_string()),
     )
 }
 
@@ -51,7 +52,7 @@ pub async fn save_mail_pdf(app: AppHandle, html: String, name: String) -> Comman
     })
     .await
     .map_err(failed)?
-    .map_err(|e| CommandError::new(ErrorKind::Other, format!("Speichern fehlgeschlagen: {e}")))?;
+    .map_err(|e| CommandError::new(ErrorKind::Other, texts::common::not_saved(&e.to_string())))?;
     Ok(SavedFile::at(&path))
 }
 
@@ -89,7 +90,7 @@ async fn run(app: &AppHandle, html: String, destination: Destination) -> Command
 #[cfg(not(target_os = "linux"))]
 async fn run(_: &AppHandle, _: String, destination: Destination) -> CommandResult<bool> {
     let (Destination::Dialog(_) | Destination::Pdf(_)) = destination;
-    Err(failed("Das geht bisher nur unter Linux."))
+    Err(failed(texts::common::only_on_linux()))
 }
 
 /// Dateiname mit genau einer Endung `.pdf`.

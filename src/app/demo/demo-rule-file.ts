@@ -1,9 +1,9 @@
 import type { FolderSummary, SavedFile } from "../features/mail/mail-api";
 import type { MailRule, ReadRule, RuleAction, RuleDefinition } from "../features/rules/rules-api";
 import type { CommandError } from "../shared/command-error";
+import { language } from "../texts/texts";
 
 const FORMAT = "daylane-mail-rules";
-const FILE_NAME = "Daylane-Regeln.json";
 
 type FileAction = Exclude<RuleAction, { action: "move" }> | { action: "move"; folder: string[] };
 
@@ -12,6 +12,9 @@ interface FileRule {
   enabled: boolean;
   definition: Omit<RuleDefinition, "actions"> & { actions: FileAction[] };
 }
+
+/** Wie `backup_file` in `src-tauri/src/texts/rules.rs`. */
+const FILE_NAMES = { de: "Daylane-Regeln.json", en: "Daylane rules.json" };
 
 /** Sichert Regeln als Download des Browsers, im selben Format wie `rule_file.rs`. */
 export function exportRules(
@@ -27,14 +30,15 @@ export function exportRules(
         : [],
     ),
   };
+  const name = FILE_NAMES[language()];
   const link = document.createElement("a");
   link.href = URL.createObjectURL(
     new Blob([`${JSON.stringify(file, null, 2)}\n`], { type: "application/json" }),
   );
-  link.download = FILE_NAME;
+  link.download = name;
   link.click();
   URL.revokeObjectURL(link.href);
-  return { path: `~/Downloads/${FILE_NAME}`, name: FILE_NAME, canOpen: false };
+  return { path: `~/Downloads/${name}`, name, canOpen: false };
 }
 
 export function readRules(

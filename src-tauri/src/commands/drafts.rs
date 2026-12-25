@@ -14,6 +14,7 @@ use crate::graph::Provider;
 use crate::model::{ComposeKind, DraftContent, Recipient};
 use crate::sync::outbox::{SenderChange, as_html, change_sender};
 use crate::text;
+use crate::texts;
 
 /// Länge der Vorschau eines Entwurfs in der Liste.
 const PREVIEW_CHARS: usize = 160;
@@ -178,7 +179,7 @@ pub async fn open_draft(
     let entry = db::get_outbox(&state.db, account_id, &id)
         .await?
         .filter(|e| e.status == db::OutboxStatus::Draft)
-        .ok_or_else(|| CommandError::new(ErrorKind::NotFound, "Den Entwurf gibt es nicht mehr."))?;
+        .ok_or_else(|| CommandError::new(ErrorKind::NotFound, texts::mail::draft_gone()))?;
     detail(&state, account_id, entry, false).await
 }
 
@@ -200,10 +201,10 @@ pub async fn adopt_draft(
     if db::is_queued_draft(&state.db, account_id, &message_id).await? {
         return Err(CommandError::new(
             ErrorKind::Invalid,
-            "Diese Mail wartet im Postausgang. Über „Bearbeiten“ holst du sie dort zurück.",
+            texts::mail::draft_queued(),
         ));
     }
-    let not_found = || CommandError::new(ErrorKind::NotFound, "Den Entwurf gibt es nicht mehr.");
+    let not_found = || CommandError::new(ErrorKind::NotFound, texts::mail::draft_gone());
     let local = db::get_message(&state.db, account_id, &message_id).await?;
     let Some(remote) = account.graph()?.draft_content(&message_id).await? else {
         db::delete_message(&state.db, account_id, &message_id).await?;
@@ -212,7 +213,7 @@ pub async fn adopt_draft(
     if !remote.is_draft {
         return Err(CommandError::new(
             ErrorKind::Invalid,
-            "Diese Mail ist schon gesendet und kein Entwurf mehr.",
+            texts::mail::draft_sent(),
         ));
     }
     let id = auth::pkce::random_token();
@@ -253,12 +254,11 @@ pub async fn change_draft_sender(
         SenderChange::Changed => Ok(()),
         SenderChange::NotPossible => Err(CommandError::new(
             ErrorKind::NotFound,
-            "Den Entwurf gibt es nicht mehr.",
+            texts::mail::draft_gone(),
         )),
         SenderChange::FilesAtProvider => Err(CommandError::new(
             ErrorKind::Invalid,
-            "Dieser Entwurf hat Anhänge, die nur im Postfach liegen. Lade sie herunter und \
-             hänge sie an eine neue Mail an.",
+            texts::mail::files_at_provider(),
         )),
     }
 }

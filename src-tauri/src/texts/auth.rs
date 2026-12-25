@@ -34,6 +34,14 @@ pub fn signed_out() -> &'static str {
     }
 }
 
+/// Womit eine laufende Aufgabe endet, wenn sich jemand abmeldet.
+pub fn signed_out_meanwhile() -> &'static str {
+    match language() {
+        De => "Abgemeldet",
+        En => "Signed out",
+    }
+}
+
 pub fn reauth_required() -> &'static str {
     match language() {
         De => "Anmeldung abgelaufen, bitte neu anmelden",

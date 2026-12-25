@@ -17,6 +17,7 @@ use super::Target;
 /// falls der Server eins schickt, dem Aktivierungstoken.
 pub type OnActivate = Box<dyn Fn(super::Target, Option<String>) + Send + Sync>;
 
+// check:texts aus: steht nur in der Konsole
 #[derive(Debug, thiserror::Error)]
 pub enum NotifyError {
     #[error("Benachrichtigungsdienst nicht erreichbar: {0}")]
@@ -51,6 +52,7 @@ mod linux {
 
     use super::{Note, NotifyError, OnActivate, Target};
     use crate::notify::{Kind, escape_markup};
+    use crate::texts;
 
     /// Name der App für den Benachrichtigungsdienst; GNOME und KDE ordnen
     /// Meldungen außerdem über `desktop-entry` zu.
@@ -145,7 +147,7 @@ mod linux {
             hints.insert("category", Variant::from(category));
             hints.insert("urgency", Variant::from(urgency));
             let actions: &[&str] = if connected.actions {
-                &["default", "Öffnen"]
+                &["default", texts::notify::open()]
             } else {
                 &[]
             };

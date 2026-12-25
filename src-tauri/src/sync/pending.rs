@@ -31,6 +31,7 @@ use crate::model::{
     EditScope, Event, EventBody, EventFields, EventOp, EventResponse, PendingChange, Recurrence,
     SeriesTime, ZonedTime,
 };
+use crate::texts;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct PendingReport {
@@ -271,7 +272,7 @@ async fn create<P: Provider>(
     }) = current
     else {
         return Err(Step::Provider(ProviderError::InvalidResponse(
-            "Anlegen ohne Inhalt".into(),
+            texts::provider::create_without_content().into(),
         )));
     };
     let created = provider
@@ -303,10 +304,9 @@ async fn series_times<P: Provider>(
         return Ok(None);
     };
     let Some(seconds) = parse_wall(&start.date_time) else {
-        return Err(Step::Provider(ProviderError::InvalidResponse(format!(
-            "Beginn der Serie unlesbar: {}",
-            start.date_time
-        ))));
+        return Err(Step::Provider(ProviderError::InvalidResponse(
+            texts::provider::series_start_unreadable(&start.date_time),
+        )));
     };
     let new_start = seconds + change.start_delta_minutes * 60;
     let zone = if start.time_zone.is_empty() {

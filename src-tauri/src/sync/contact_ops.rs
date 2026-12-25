@@ -25,6 +25,7 @@ use super::{SyncError, with_retry};
 use crate::db::{self, Db, LOCAL_PREFIX, NewPendingOp, PendingOp};
 use crate::graph::{Provider, ProviderError};
 use crate::model::{Contact, ContactFields, ContactFolder, ContactOp, PendingChange};
+use crate::texts;
 
 /// Ein neuer Kontakt: lokal unter `local:<op_id>` im Ordner `local_folder`
 /// sofort sichtbar, beim Anbieter angelegt mit dem nächsten Lauf. Ohne
@@ -193,7 +194,7 @@ pub(super) async fn apply<P: Provider>(
 
 fn no_content() -> Step {
     Step::Provider(ProviderError::InvalidResponse(
-        "Änderung ohne Inhalt".into(),
+        texts::provider::change_without_content().into(),
     ))
 }
 

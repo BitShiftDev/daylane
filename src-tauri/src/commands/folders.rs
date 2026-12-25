@@ -9,6 +9,7 @@ use super::accounts::{AccountState, KeyringGraph};
 use super::pending_changes::process_pending_changes;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::sync::folder_ops::{self, FolderError, Trashed};
+use crate::texts;
 
 impl From<FolderError> for CommandError {
     fn from(e: FolderError) -> Self {
@@ -18,7 +19,7 @@ impl From<FolderError> for CommandError {
             FolderError::Provider(e) => {
                 let mut error = Self::from(e);
                 if error.kind == ErrorKind::Network {
-                    error.message = "Ordner lassen sich nur mit Verbindung ändern.".into();
+                    error.message = texts::folders::only_online().into();
                 }
                 error
             }

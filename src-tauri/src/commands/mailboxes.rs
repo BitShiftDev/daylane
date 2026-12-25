@@ -20,6 +20,7 @@ use super::{AppState, CommandError, CommandResult, ErrorKind, browser};
 use crate::auth;
 use crate::db::{self, MailboxOptions};
 use crate::sync::outbox::is_plausible_address;
+use crate::texts;
 
 /// Mindestens so lange wartet der Abruf eines Postfachs, auf das der Zugriff
 /// fehlt. Den vergibt jemand von Hand; öfter zu fragen bringt nichts.
@@ -127,23 +128,17 @@ impl AppState {
     ) -> CommandResult<Arc<AccountState>> {
         let owner = self.person(owner_id)?;
         if !owner.can_share() {
-            return Err(invalid(
-                "Geteilte Postfächer gibt es nur mit Geschäfts- und Schulkonten.",
-            ));
+            return Err(invalid(texts::mailboxes::only_work_accounts()));
         }
         let address = address.trim().to_lowercase();
         if !is_plausible_address(Some(&address)) {
-            return Err(invalid("Das ist keine gültige Mailadresse."));
+            return Err(invalid(texts::mailboxes::invalid_address()));
         }
         if address == db::own_address(&self.db, owner.id()).await?.to_lowercase() {
-            return Err(invalid("Das ist die Adresse dieses Kontos selbst."));
+            return Err(invalid(texts::mailboxes::own_address()));
         }
         let id = mailbox_id(owner.id(), &address);
-        let known = || {
-            Err(invalid(
-                "Dieses Postfach ist über das Konto schon in Daylane.",
-            ))
-        };
+        let known = || Err(invalid(texts::mailboxes::already_added()));
         if self.accounts.get(&id).is_some() {
             return known();
         }
@@ -172,7 +167,7 @@ impl AppState {
     ) -> CommandResult<()> {
         let account = self.account(id)?;
         let Some(mailbox) = &account.mailbox else {
-            return Err(invalid("Das gibt es nur bei geteilten Postfächern."));
+            return Err(invalid(texts::mailboxes::only_here()));
         };
         // Nicht mitten in einem Abgleich, der gerade Regeln anwendet.
         let _sync = account.sync_lock.lock().await;

@@ -5,6 +5,7 @@ use std::future::Future;
 use tokio::sync::watch;
 
 use super::{CommandError, CommandResult, ErrorKind};
+use crate::texts;
 
 /// Ob ein Konto abgemeldet ist oder es gerade wird. Wer im Hintergrund länger mit dem Anbieter
 /// spricht, tut das mit `run` und gibt seine Sperren dann sofort frei.
@@ -24,7 +25,7 @@ impl SignOutSignal {
         tokio::select! {
             biased;
             () = self.raised() => {
-                Err(CommandError::new(ErrorKind::SignedOut, "Abgemeldet"))
+                Err(CommandError::new(ErrorKind::SignedOut, texts::auth::signed_out_meanwhile()))
             }
             result = work => result,
         }

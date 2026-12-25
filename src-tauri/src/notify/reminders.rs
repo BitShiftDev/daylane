@@ -11,6 +11,7 @@ use jiff::tz::TimeZone;
 use super::{Kind, Note, Target};
 use crate::civil;
 use crate::model::Event;
+use crate::texts;
 
 /// Verpasste Erinnerungen bis so weit zurück werden nachgeholt (Sekunden).
 pub const CATCH_UP_SECS: i64 = 15 * 60;
@@ -83,10 +84,10 @@ pub fn reminder_note(account_id: &str, event: &Event, now: i64, tz: &TimeZone) -
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or("(Ohne Titel)")
+        .unwrap_or_else(|| texts::notify::untitled())
         .to_owned();
     let mut body = if event.is_all_day == Some(true) {
-        format!("Ganztägig, {}", day_label(start, now, tz))
+        texts::notify::all_day(&day_label(start, now, tz))
     } else {
         timed_label(event, start, now, tz)
     };
@@ -116,13 +117,11 @@ pub fn reminder_note(account_id: &str, event: &Event, now: i64, tz: &TimeZone) -
 fn timed_label(event: &Event, start: i64, now: i64, tz: &TimeZone) -> String {
     let until = start - now;
     let when = if until.abs() < 60 {
-        "Jetzt".to_owned()
+        texts::notify::now().to_owned()
     } else if until < 0 {
-        let minutes = (-until + 30) / 60;
-        format!("Hat vor {} begonnen", minutes_label(minutes))
+        texts::notify::started_ago((-until + 30) / 60)
     } else if until < 60 * 60 {
-        let minutes = (until + 30) / 60;
-        format!("Beginnt in {}", minutes_label(minutes))
+        texts::notify::starts_in((until + 30) / 60)
     } else {
         capitalize(&day_label(start, now, tz))
     };
@@ -137,27 +136,15 @@ fn timed_label(event: &Event, start: i64, now: i64, tz: &TimeZone) -> String {
     }
 }
 
-fn minutes_label(minutes: i64) -> String {
-    if minutes == 1 {
-        "1 Minute".to_owned()
-    } else {
-        format!("{minutes} Minuten")
-    }
-}
-
 /// „heute“, „morgen“ oder „Mi., 17.12.“, vom Tag von `now` aus gesehen.
 fn day_label(at: i64, now: i64, tz: &TimeZone) -> String {
     let (Some(day), Some(today)) = (date_at(at, tz), date_at(now, tz)) else {
         return String::new();
     };
     match today.until(day).map(|span| span.get_days()) {
-        Ok(0) => "heute".to_owned(),
-        Ok(1) => "morgen".to_owned(),
-        _ => {
-            const DAYS: [&str; 7] = ["Mo.", "Di.", "Mi.", "Do.", "Fr.", "Sa.", "So."];
-            let weekday = DAYS[day.weekday().to_monday_zero_offset() as usize];
-            format!("{weekday}, {}.{}.", day.day(), day.month())
-        }
+        Ok(0) => texts::notify::today().to_owned(),
+        Ok(1) => texts::notify::tomorrow().to_owned(),
+        _ => texts::notify::date(day),
     }
 }
 
@@ -170,12 +157,12 @@ fn date_at(at: i64, tz: &TimeZone) -> Option<Date> {
     )
 }
 
-/// Uhrzeit in Ortszeit, etwa `09:05`.
+/// Uhrzeit in Ortszeit.
 fn clock(at: i64, tz: &TimeZone) -> String {
     match Timestamp::from_second(at) {
         Ok(ts) => {
             let local = ts.to_zoned_datetime(tz.clone());
-            format!("{:02}:{:02}", local.hour(), local.minute())
+            texts::notify::clock(local.hour(), local.minute())
         }
         Err(_) => String::new(),
     }
@@ -192,6 +179,7 @@ fn capitalize(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::texts::tests_support::{in_english, in_english_of};
 
     fn berlin() -> TimeZone {
         TimeZone::get("Europe/Berlin").expect("Zeitzonendaten des Systems")
@@ -352,5 +340,49 @@ mod tests {
         assert_eq!(note.body, "Ganztägig, morgen");
         let note = reminder_note("user-1", &event, at("2026-12-16T23:30:00Z"), &tz).unwrap();
         assert_eq!(note.body, "Ganztägig, heute");
+    }
+
+    #[test]
+    fn notes_speak_english() {
+        let _english = in_english();
+        let tz = berlin();
+        let mut event = timed("a", "2026-12-17T09:00:00Z", "2026-12-17T14:30:00Z", 15);
+        event.subject = None;
+        let note = |event: &Event, now| reminder_note("user-1", event, at(now), &tz).unwrap();
+        assert_eq!(note(&event, "2026-12-17T08:45:00Z").title, "(No title)");
+        for (now, when) in [
+            ("2026-12-17T08:45:00Z", "Starts in 15 minutes"),
+            ("2026-12-17T08:59:00Z", "Starts in 1 minute"),
+            ("2026-12-17T08:59:30Z", "Now"),
+            ("2026-12-17T09:01:00Z", "Started 1 minute ago"),
+            ("2026-12-17T09:05:00Z", "Started 5 minutes ago"),
+            ("2026-12-17T07:00:00Z", "Today"),
+            ("2026-12-16T09:00:00Z", "Tomorrow"),
+            ("2026-12-14T09:00:00Z", "Thu 17 Dec"),
+        ] {
+            assert_eq!(note(&event, now).body, format!("{when} · 10:00–15:30"));
+        }
+
+        let event = all_day("h", "2026-12-17", 18 * 60);
+        for (now, body) in [
+            ("2026-12-16T23:30:00Z", "All day, today"),
+            ("2026-12-16T05:00:00Z", "All day, tomorrow"),
+            ("2026-12-14T05:00:00Z", "All day, Thu 17 Dec"),
+        ] {
+            assert_eq!(note(&event, now).body, body);
+        }
+    }
+
+    #[test]
+    fn times_and_dates_follow_the_region() {
+        let _american = in_english_of("US");
+        let tz = berlin();
+        let event = timed("a", "2026-12-17T09:00:00Z", "2026-12-17T14:30:00Z", 15);
+        let body = |now| reminder_note("user-1", &event, at(now), &tz).unwrap().body;
+        assert_eq!(body("2026-12-16T09:00:00Z"), "Tomorrow · 10:00 AM–3:30 PM");
+        assert_eq!(
+            body("2026-12-14T09:00:00Z"),
+            "Thu, Dec 17 · 10:00 AM–3:30 PM"
+        );
     }
 }

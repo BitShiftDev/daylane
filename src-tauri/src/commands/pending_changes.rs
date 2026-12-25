@@ -16,6 +16,7 @@ use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::db::{self, FolderEntry, PendingOp};
 use crate::model::{MailOp, PendingChange};
 use crate::sync::{self, PendingReport, SyncError, contact_ops, mail_ops, pending};
+use crate::texts;
 
 // ---------- Zeigen, erneut versuchen, verwerfen ----------
 
@@ -137,7 +138,7 @@ pub async fn retry_pending_change(
     if !db::requeue_op(&state.db, account.id(), &id).await? {
         return Err(CommandError::new(
             ErrorKind::NotFound,
-            "Die Änderung wartet nicht mehr.",
+            texts::mail::change_gone(),
         ));
     }
     spawn_pending_changes(app, account);
@@ -218,9 +219,7 @@ impl AccountState {
 fn not_discarded(e: SyncError) -> CommandError {
     let mut error = CommandError::from(e);
     if error.kind == ErrorKind::Network {
-        error.message = "Die Änderung ist noch nicht verworfen. Versuch es erneut, sobald die \
-             Verbindung wieder steht."
-            .into();
+        error.message = texts::mail::not_discarded().into();
     }
     error
 }

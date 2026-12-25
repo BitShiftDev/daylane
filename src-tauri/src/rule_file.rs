@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use crate::db::FolderEntry;
 use crate::rules::{Definition, Rule, RuleAction, validate_name};
+use crate::texts;
 
 const FORMAT: &str = "daylane-mail-rules";
 const VERSION: u32 = 1;
@@ -78,21 +79,19 @@ pub fn write(rules: &[Rule], folders: &[FolderEntry]) -> serde_json::Result<Stri
 /// Liest eine Datei und sucht die Zielordner; der Fehler ist für den Benutzer.
 pub fn read(content: &str, folders: &[FolderEntry]) -> Result<Vec<FileRule>, String> {
     if content.len() > MAX_SIZE {
-        return Err("Die Datei ist zu groß für eine Sicherung von Regeln.".into());
+        return Err(texts::rules::backup_too_large().into());
     }
     // Manche Editoren setzen eine Markierung an den Anfang.
     let content = content.trim_start_matches('\u{feff}');
     let file = serde_json::from_str::<File>(content)
         .ok()
         .filter(|f| f.format == FORMAT)
-        .ok_or("Das ist keine Sicherung von Daylane-Regeln.")?;
+        .ok_or(texts::rules::not_a_backup())?;
     if file.version != VERSION {
-        return Err("Die Datei stammt aus einer neueren Version von Daylane.".into());
+        return Err(texts::rules::backup_newer_version().into());
     }
     if file.rules.len() > MAX_RULES {
-        return Err(format!(
-            "Die Datei enthält mehr als {MAX_RULES} Regeln und lässt sich nicht laden."
-        ));
+        return Err(texts::rules::backup_too_long(MAX_RULES));
     }
     file.rules
         .into_iter()
@@ -101,7 +100,7 @@ pub fn read(content: &str, folders: &[FolderEntry]) -> Result<Vec<FileRule>, Str
                 .ok()
                 .filter(|entry| validate_name(&entry.name).is_ok())
                 .map(|entry| to_rule(entry, folders))
-                .ok_or_else(|| "Die Datei ist beschädigt.".to_owned())
+                .ok_or_else(|| texts::rules::backup_damaged().to_owned())
         })
         .collect()
 }
@@ -185,6 +184,7 @@ mod tests {
     use super::*;
     use crate::model::MailFolder;
     use crate::rules::{Condition, TextMatch, Wait};
+    use crate::texts::tests_support::in_english;
 
     fn folder(id: &str, parent: Option<&str>, name: &str) -> FolderEntry {
         FolderEntry {
@@ -311,5 +311,16 @@ mod tests {
         assert!(read(broken, &[]).unwrap_err().contains("beschädigt"));
         let marked = "\u{feff}{\"format\": \"daylane-mail-rules\", \"version\": 1, \"rules\": []}";
         assert_eq!(read(marked, &[]).unwrap(), []);
+    }
+
+    #[test]
+    fn says_in_english_why_a_file_does_not_load() {
+        let _english = in_english();
+        let error = |content: &str| read(content, &[]).unwrap_err();
+        assert_eq!(error("{}"), "This is not a backup of Daylane rules.");
+        assert_eq!(
+            error(&" ".repeat(MAX_SIZE + 1)),
+            "The file is too large to be a backup of rules."
+        );
     }
 }

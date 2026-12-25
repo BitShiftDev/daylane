@@ -233,7 +233,7 @@ impl AppState {
         if account.mailbox.is_some() {
             return Err(CommandError::new(
                 ErrorKind::Invalid,
-                "Das gibt es bei geteilten Postfächern nicht.",
+                texts::mailboxes::not_here(),
             ));
         }
         Ok(account)

@@ -6,7 +6,7 @@ use tauri::State;
 
 use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::language::{self, LanguageInfo};
-use crate::settings::{self, Loaded, Settings};
+use crate::settings::{self, Loaded, Problem, Settings};
 use crate::{db, texts};
 
 /// Einstellungen im Speicher, samt dem, was beim Start beim Lesen auffiel.
@@ -14,7 +14,7 @@ pub(super) struct SettingsSlot {
     pub(super) settings: Settings,
     /// Es gibt noch keine Datei; gilt bis zum ersten Speichern.
     fresh: bool,
-    problem: Option<String>,
+    problem: Option<Problem>,
 }
 
 impl From<Loaded> for SettingsSlot {
@@ -70,7 +70,7 @@ pub fn settings(state: State<'_, AppState>) -> SettingsState {
     SettingsState {
         settings: slot.settings.clone(),
         fresh: slot.fresh,
-        problem: slot.problem.clone(),
+        problem: slot.problem.as_ref().map(Problem::to_string),
         setup: SetupInfo {
             settings_path: state.settings_path.display().to_string(),
             config_path: state.config_path.display().to_string(),
@@ -107,7 +107,7 @@ fn store(state: &AppState, settings: Settings) -> CommandResult<Settings> {
     settings::save(&state.settings_path, &settings).map_err(|e| {
         CommandError::new(
             ErrorKind::Other,
-            format!("Einstellungen nicht gespeichert: {e}"),
+            texts::common::settings_not_saved(&e.to_string()),
         )
     })?;
     let interval_changed = slot.settings.sync_interval() != settings.sync_interval();
