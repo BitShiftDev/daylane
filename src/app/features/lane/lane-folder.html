@@ -120,7 +120,7 @@
             <dl-empty-state [view]="empty()" />
           }
         } @else if (!mail.searching() && mail.entries.error()) {
-          <p class="none">{{ mailTexts.list.unreadable }}</p>
+          <dl-empty-state [view]="unreadable" />
         }
       </section>
     </div>

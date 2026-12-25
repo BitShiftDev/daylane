@@ -531,6 +531,20 @@ export class MailStore {
     computation: () => null,
   });
 
+  /** Der erste Abruf läuft noch; was fehlt, kann gleich kommen. */
+  readonly firstSync = computed(() => this.syncing() && !this.lastSync());
+
+  /** Was es bedeutet, wenn der gewählte Ordner leer aussieht. */
+  readonly listState = computed<MailListState>(() => {
+    // Ein Ordner, den noch niemand geöffnet hat, holt seine Mails erst dann.
+    const expected = (this.selectedFolder()?.totalCount ?? 0) > 0;
+    const reading = this.syncing() || this.entries.isLoading();
+    if (this.firstSync() || (reading && expected)) {
+      return "loading";
+    }
+    return this.lastSync() && !this.error() ? "known" : "unsure";
+  });
+
   constructor() {
     onAccountEvent<SyncSummary>(MAIL_SYNCED_EVENT, (summary) => this.onBackgroundSync(summary));
     onAnyAccountEvent(MAIL_SYNCED_EVENT, (_, accountId) => this.errors.noteSynced(accountId));
@@ -885,6 +899,12 @@ export class MailStore {
 }
 
 const NO_FOLDERS: OwnedFolder[] = [];
+
+/**
+ * Wie weit man einer leeren Liste trauen kann: Der Abruf läuft noch, er ist
+ * geglückt, oder er steht aus oder ist gescheitert.
+ */
+export type MailListState = "loading" | "known" | "unsure";
 
 /** Genug, um die Zeile einer Mail zu finden. */
 export type MessageReference = Pick<

@@ -157,7 +157,7 @@
       <dl-empty-state [view]="emptyView()" />
     }
   } @else if (mail.entries.error()) {
-    <p class="none">{{ mailTexts.list.unreadable }}</p>
+    <dl-empty-state [view]="unreadable" />
   }
 }
 

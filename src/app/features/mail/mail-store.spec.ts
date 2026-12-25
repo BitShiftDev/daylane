@@ -287,6 +287,37 @@ describe("MailStore", () => {
     expect(store.lastSync()).toBeNull();
   });
 
+  it("traut einem leeren Ordner erst nach einem geglückten Abruf", async () => {
+    let answer!: () => void;
+    signedIn()
+      .returns("folder_conversations", [])
+      .handles(
+        "sync_mail",
+        () => new Promise((resolve) => (answer = () => resolve({ foldersChanged: 0, messagesChanged: 0 }))),
+      );
+    const store = await createStore();
+    expect(store.listState()).toBe("unsure");
+
+    const first = store.syncAll();
+    expect(store.firstSync()).toBe(true);
+    expect(store.listState()).toBe("loading");
+    await vi.waitFor(() => answer());
+    await first;
+    await settle();
+    expect(store.listState()).toBe("known");
+
+    const second = store.syncAll();
+    expect(store.syncing()).toBe(true);
+    expect(store.firstSync()).toBe(false);
+    answer();
+    await second;
+
+    commands.fails("sync_mail", { kind: "network", message: "offline" });
+    await store.syncAll();
+    await settle();
+    expect(store.listState()).toBe("unsure");
+  });
+
   it("zeigt neue Mails aus dem Abruf im Hintergrund ohne Zutun", async () => {
     signedIn();
     const store = await createStore();

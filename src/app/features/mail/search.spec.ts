@@ -85,6 +85,25 @@ describe("Suche", () => {
     expect(within(screen.getByRole("region", { name: /Suche/ })).getByRole("status").textContent).toContain("2 Treffer in allen Ordnern");
   });
 
+  it("meldet erst nach der Antwort des Anbieters „Keine Treffer“ und zeigt Dayli nur einmal", async () => {
+    let answerServer!: (hits: unknown) => void;
+    commands.handles("search_messages", (args) =>
+      args["includeServer"] ? new Promise((resolve) => (answerServer = resolve)) : [],
+    );
+    const { container } = await renderShell();
+    const mascots = () =>
+      [...container.querySelectorAll("img[src*=mascot]")].map((img) => img.getAttribute("src"));
+    expect(mascots()).toEqual(["assets/mascot/dayli-schaut.svg"]);
+
+    search("nichts");
+    expect(await screen.findByText("Noch keine Treffer")).toBeTruthy();
+    expect(mascots()).toEqual(["assets/mascot/dayli-denkt-animiert.svg"]);
+
+    answerServer([]);
+    expect(await screen.findByText("Keine Treffer")).toBeTruthy();
+    expect(mascots()).toEqual(["assets/mascot/dayli-staunt.svg"]);
+  });
+
   it("öffnet einen Treffer aus Sicht seines Ordners", async () => {
     commands.returns("search_messages", [LOCAL_HIT]);
     const { fixture } = await renderShell();

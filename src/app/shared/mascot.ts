@@ -1,4 +1,4 @@
-import { Directive, computed, inject, input } from "@angular/core";
+import { Directive, computed, effect, inject, input, linkedSignal } from "@angular/core";
 
 import { ReducedMotion } from "./reduced-motion";
 
@@ -23,10 +23,16 @@ const GRID = {
 
 const ANIMATED: ReadonlySet<MascotPose> = new Set(["ruhig", "freude", "denkt", "schlaeft", "winkt"]);
 
+/** Zeigt, dass etwas läuft, und bewegt sich deshalb, solange sie zu sehen ist. */
+const WAITING: MascotPose = "denkt";
+
+/** Danach steht jede andere Pose still: Was stundenlang offen ist, soll nicht so lange zappeln. */
+export const MASCOT_MOTION_MS = 4000;
+
 /**
  * Dayli, das Maskottchen: `<img dlMascot="staunt" />`. Sie ist Schmuck; was sie
  * zeigt, sagt der Text daneben. Jede Stelle muss deshalb ohne sie verständlich
- * sein. Noch ist sie nirgends in der Oberfläche eingebaut.
+ * sein. Bewegung endet von selbst, nur „denkt“ läuft weiter.
  */
 @Directive({
   selector: "img[dlMascot]",
@@ -48,10 +54,27 @@ export class Mascot {
   /** `false` in Meldungen: Bewegung am Rand lenkt von der Arbeit ab. */
   readonly animate = input(true);
 
+  /** Die Bewegung dieser Pose ist vorbei; eine neue Pose beginnt von vorn. */
+  private readonly settled = linkedSignal({ source: this.dlMascot, computation: () => false });
+  private readonly moves = computed(
+    () =>
+      this.animate() &&
+      ANIMATED.has(this.dlMascot()) &&
+      !this.settled() &&
+      !this.reducedMotion.active(),
+  );
+
   protected readonly grid = computed(() => GRID[this.variant()]);
-  protected readonly src = computed(() => {
-    const pose = this.dlMascot();
-    const moves = this.animate() && ANIMATED.has(pose) && !this.reducedMotion.active();
-    return `assets/mascot/${this.grid().file}-${pose}${moves ? "-animiert" : ""}.svg`;
-  });
+  protected readonly src = computed(
+    () => `assets/mascot/${this.grid().file}-${this.dlMascot()}${this.moves() ? "-animiert" : ""}.svg`,
+  );
+
+  constructor() {
+    effect((onCleanup) => {
+      if (this.moves() && this.dlMascot() !== WAITING) {
+        const timer = setTimeout(() => this.settled.set(true), MASCOT_MOTION_MS);
+        onCleanup(() => clearTimeout(timer));
+      }
+    });
+  }
 }

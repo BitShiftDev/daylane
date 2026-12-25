@@ -32,7 +32,7 @@ import { FolderList } from "./folder-list";
 import { JointFolders } from "./joint-folders";
 import { MailAction } from "./mail-api";
 import { MailActionsStore, removes } from "./mail-actions-store";
-import { NO_MAIL_SELECTED, emptyListView } from "./mail-empty";
+import { UNREADABLE_LIST, emptyListOf, noMailSelected } from "./mail-empty";
 import { MailNotices } from "./mail-notices";
 import type { PrintMode } from "./mail-printer";
 import { MailListEntry, MailStore, describeSearch } from "./mail-store";
@@ -123,12 +123,17 @@ export class MailShell {
     sync: hint(this.list.sync, "mailSync"),
     search: hint(this.list.search, "mailSearch"),
   };
-  protected readonly noSelection = NO_MAIL_SELECTED;
-
-  /** Was die leere Liste zeigt: nach Ordner oder „keine Treffer“. */
-  protected readonly emptyList = computed(() =>
-    emptyListView(this.store.selectedFolder(), this.store.searching()),
+  protected readonly unreadable = UNREADABLE_LIST;
+  /** Die Mails des Ordners ließen sich nicht lesen. */
+  protected readonly listFailed = computed(
+    () => !this.store.searching() && this.store.entries.error() !== undefined,
   );
+  protected readonly noSelection = computed(() =>
+    noMailSelected(this.store.listEntries()?.length === 0 || this.listFailed()),
+  );
+
+  /** Was die leere Liste zeigt: nach Ordner, Abruf oder Suche. */
+  protected readonly emptyList = computed(() => emptyListOf(this.store));
 
   /** Zeile im Lesebereich bei Mehrfachauswahl. */
   protected readonly selectionText = computed(() =>

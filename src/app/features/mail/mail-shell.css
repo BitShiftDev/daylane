@@ -104,10 +104,6 @@
   color: var(--error-fg);
 }
 
-.pad {
-  padding: 1rem;
-}
-
 /* ---------- Lesebereich ---------- */
 
 .reader {

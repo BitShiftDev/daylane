@@ -142,6 +142,8 @@ export const mail = {
     selectionHint: "Wähle links eine Mail aus oder schreibe mit N eine neue.",
     search: "Keine Treffer",
     searchHint: "Versuche es mit anderen oder weniger Wörtern. Esc beendet die Suche.",
+    searching: "Noch keine Treffer",
+    loading: "Mails werden abgerufen …",
     folder: "Keine Mails in diesem Ordner",
     inbox: "Keine Mails im Posteingang",
     inboxHint: "Neue Mails erscheinen hier von selbst.",
