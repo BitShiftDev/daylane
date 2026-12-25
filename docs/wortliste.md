@@ -153,13 +153,25 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | --- | --- | --- |
 | Regel, Mail-Regeln | rule, mail rules | |
 | Bedingung, Gruppe, Ausnahme | condition, group, exception | |
+| Wenn, Außer, Wann, Dann (Editor) | If, Unless, When, Then | die vier Teile einer Regel |
+| zutreffen | apply | von Bedingungen und Regeln |
 | Aktion | action | |
-| Wartezeit | delay | |
+| Wartezeit | delay | im Satz „wait 7 days“ |
+| Absender, Empfänger, Mailtext (als Feld) | sender, recipient, message text | im Satz mit Artikel |
+| Mensch, automatisch verschickt | a person, automated | Art des Absenders |
+| in den Papierkorb | move to “Deleted Items” | Name des Ordners aus dem Postfach (`trashName`) |
+| Kategorie vergeben | add a category | |
+| Vorschau | preview | |
 | Verlauf | history | |
 | Durchgang | run | Regeln auf vorhandene Mails anwenden |
 | Aufräumen | tidy up | |
+| zurückgesetzt | reverted | was „Rückgängig“ bei Regeln bewirkt hat |
 | Vorschlag | suggestion | |
-| angehalten | paused | |
+| angehalten | paused | Daylane hält sie an, etwa ohne Zielordner; auch „Regeln ruhen“ |
+| pausiert | turned off | von Hand ausgeschaltet |
+| Zielordner | target folder | |
+| sichern, Sicherung (Regeln) | back up, backup | „als Datei sichern“: “back up to a file” |
+| laden (aus einer Datei) | load | |
 
 ## Allgemein
 
