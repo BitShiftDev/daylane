@@ -246,6 +246,28 @@ describe("Alle Konten", () => {
       expect(arrived.entries()!.map((e) => e.latest.accountId)).toEqual([OTHER.id]);
     });
 
+    it("wartet beim ersten Abruf auf jedes Konto", async () => {
+      let answer!: () => void;
+      const summary = { foldersChanged: 0, messagesChanged: 0 };
+      commands.handles("sync_mail", (_, accountId) =>
+        accountId === ACCOUNT.id
+          ? summary
+          : new Promise((resolve) => (answer = () => resolve(summary))),
+      );
+      const mail = TestBed.inject(MailStore);
+      await settle();
+      const sync = mail.syncAll();
+      expect(mail.syncState()).toBe("loading");
+      await waitFor(() => expect(mail.lastSync()).not.toBeNull());
+      await settle();
+      expect(mail.syncState()).toBe("loading");
+
+      answer();
+      await sync;
+      await settle();
+      expect(mail.syncState()).toBe("known");
+    });
+
     it("bleibt nach einer Meldung bei allen Konten, für andere Ordner beim einen", async () => {
       commands.returns("sync_folder", 0);
       const session = TestBed.inject(SessionStore);

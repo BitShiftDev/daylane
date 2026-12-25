@@ -1,5 +1,6 @@
 import { Component, inject } from "@angular/core";
 
+import { Mascot } from "../../shared/mascot";
 import { chordLabel } from "../../shared/shortcuts/key-chord";
 import { SHORTCUTS } from "../../shared/shortcuts/shortcut-catalog";
 import { texts } from "../../texts/texts";
@@ -12,9 +13,13 @@ import { SettingsStore } from "../settings/settings-store";
  */
 @Component({
   selector: "app-lane-intro",
+  imports: [Mascot],
   template: `
     <section aria-labelledby="lane-intro-title">
-      <h3 id="lane-intro-title">{{ t.title }}</h3>
+      <header>
+        <img dlMascot="winkt" />
+        <h3 id="lane-intro-title">{{ t.title }}</h3>
+      </header>
       <ul>
         <li>
           <strong>{{ t.day }}</strong>
@@ -47,8 +52,14 @@ import { SettingsStore } from "../settings/settings-store";
       border-radius: 16px;
       background: var(--surface);
     }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 0.7rem;
+      margin-bottom: 0.7rem;
+    }
     h3 {
-      margin: 0 0 0.7rem;
+      margin: 0;
       font-size: 1.13rem;
       font-weight: 700;
     }

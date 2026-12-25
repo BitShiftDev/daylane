@@ -12,6 +12,13 @@ describe("EmptyState", () => {
     );
     expect(container.querySelector("dl-icon")).toBeNull();
 
+    await rerender({
+      inputs: { view: { icon: "check", pose: "freude", variant: "large", title: "Alles erledigt" } },
+    });
+    expect(container.querySelector("img")!.getAttribute("src")).toBe(
+      "assets/mascot/dayli-gross-freude-animiert.svg",
+    );
+
     await rerender({ inputs: { view: { icon: "search", title: "Keine Treffer" } } });
     expect(container.querySelector("img")).toBeNull();
     expect(container.querySelector("dl-icon")).not.toBeNull();

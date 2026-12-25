@@ -531,18 +531,34 @@ export class MailStore {
     computation: () => null,
   });
 
-  /** Der erste Abruf läuft noch; was fehlt, kann gleich kommen. */
-  readonly firstSync = computed(() => this.syncing() && !this.lastSync());
+  /**
+   * Wie weit man dem lokalen Stand trauen kann. Der erste Abruf gilt als laufend,
+   * bis er für alle gezeigten Konten fertig und die Liste danach neu gelesen ist;
+   * während eines weiteren bleibt es beim bisherigen Stand.
+   */
+  readonly syncState = linkedSignal<SyncProgress, MailListState>({
+    source: () => ({
+      view: this.session.view(),
+      syncing: this.syncing(),
+      reading: this.entries.isLoading(),
+      synced: this.lastSync() !== null,
+      failed: this.error() !== null,
+    }),
+    computation: ({ view, syncing, reading, synced, failed }, previous) => {
+      const before = previous && previous.source.view === view ? previous.value : null;
+      if ((syncing && !synced) || (before === "loading" && (syncing || reading))) {
+        return "loading";
+      }
+      return syncing && before ? before : synced && !failed ? "known" : "unsure";
+    },
+  }).asReadonly();
 
   /** Was es bedeutet, wenn der gewählte Ordner leer aussieht. */
   readonly listState = computed<MailListState>(() => {
     // Ein Ordner, den noch niemand geöffnet hat, holt seine Mails erst dann.
     const expected = (this.selectedFolder()?.totalCount ?? 0) > 0;
     const reading = this.syncing() || this.entries.isLoading();
-    if (this.firstSync() || (reading && expected)) {
-      return "loading";
-    }
-    return this.lastSync() && !this.error() ? "known" : "unsure";
+    return reading && expected ? "loading" : this.syncState();
   });
 
   constructor() {
@@ -905,6 +921,15 @@ const NO_FOLDERS: OwnedFolder[] = [];
  * geglückt, oder er steht aus oder ist gescheitert.
  */
 export type MailListState = "loading" | "known" | "unsure";
+
+/** Woraus sich `syncState` ergibt. */
+interface SyncProgress {
+  view: string | undefined;
+  syncing: boolean;
+  reading: boolean;
+  synced: boolean;
+  failed: boolean;
+}
 
 /** Genug, um die Zeile einer Mail zu finden. */
 export type MessageReference = Pick<

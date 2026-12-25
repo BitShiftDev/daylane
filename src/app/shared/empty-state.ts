@@ -2,13 +2,15 @@ import { Component, input } from "@angular/core";
 
 import { Icon } from "./icons/icon";
 import { IconName } from "./icons/icons";
-import { Mascot, MascotPose } from "./mascot";
+import { Mascot, MascotPose, MascotVariant } from "./mascot";
 
 /** Was ein leerer Bereich zeigt. */
 export interface EmptyView {
   icon: IconName;
   /** Zeigt Dayli in dieser Pose statt des Symbols; je Ansicht nur an einer Stelle. */
   pose?: MascotPose;
+  /** Fassung von Dayli, ohne Angabe die kleine. */
+  variant?: MascotVariant;
   title: string;
   /** Ein Satz dazu, was man tun kann oder was hier erscheinen wird. */
   hint?: string;
@@ -22,24 +24,30 @@ export interface EmptyView {
 @Component({
   selector: "dl-empty-state",
   imports: [Icon, Mascot],
+  host: { "[class.large]": "view().variant === 'large'" },
   template: `
     @if (view().pose; as pose) {
-      <img [dlMascot]="pose" />
+      <img [dlMascot]="pose" [variant]="view().variant ?? 'small'" />
     } @else {
       <dl-icon [name]="view().icon" [size]="40" />
     }
-    <p class="title">{{ view().title }}</p>
-    @if (view().hint; as hint) {
-      <p class="hint">{{ hint }}</p>
-    }
-    <ng-content />
+    <div>
+      <p class="title">{{ view().title }}</p>
+      @if (view().hint; as hint) {
+        <p class="hint">{{ hint }}</p>
+      }
+      <ng-content />
+    </div>
   `,
   styles: `
-    :host {
+    :host,
+    div {
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 0.5rem;
+    }
+    :host {
       margin: auto;
       padding: 2rem 1.5rem;
       max-width: 26rem;
@@ -62,6 +70,18 @@ export interface EmptyView {
     }
     .hint {
       line-height: 1.45;
+    }
+    /* In niedrigen Fenstern stünde der Text unter der großen Dayli zu tief; er kommt daneben. */
+    @media (max-height: 720px) {
+      :host(.large) {
+        flex-direction: row;
+        gap: 1.25rem;
+        max-width: 34rem;
+        text-align: left;
+      }
+      :host(.large) div {
+        align-items: flex-start;
+      }
     }
   `,
 })
