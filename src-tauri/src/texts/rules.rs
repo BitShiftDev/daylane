@@ -26,6 +26,13 @@ pub fn no_contacts() -> &'static str {
     }
 }
 
+pub fn no_categories() -> &'static str {
+    match language() {
+        De => "Dieses Konto kennt keine Kategorien.",
+        En => "This account doesn’t support categories.",
+    }
+}
+
 /// `trash` ist der Name des Ordners aus dem Postfach.
 pub fn target_in_trash(trash: &str) -> String {
     match language() {

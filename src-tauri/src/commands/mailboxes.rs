@@ -34,24 +34,11 @@ pub struct MailboxInfo {
     options: MailboxOptions,
 }
 
-/// Angaben zu einem Konto, die geteilte Postfächer betreffen.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Sharing {
-    /// `None` beim eigenen Postfach.
-    mailbox: Option<MailboxInfo>,
-    /// Über dieses Konto lassen sich geteilte Postfächer hinzufügen.
-    can_share: bool,
-}
-
-impl Sharing {
-    pub(super) fn of(account: &AccountState) -> Self {
+impl From<&SharedMailbox> for MailboxInfo {
+    fn from(m: &SharedMailbox) -> Self {
         Self {
-            mailbox: account.mailbox.as_ref().map(|m| MailboxInfo {
-                owner_id: m.owner_id.clone(),
-                options: m.options(),
-            }),
-            can_share: account.can_share(),
+            owner_id: m.owner_id.clone(),
+            options: m.options(),
         }
     }
 }
@@ -77,7 +64,7 @@ impl AppState {
         address: &str,
     ) -> CommandResult<Arc<AccountState>> {
         let owner = self.person(owner_id)?;
-        if !owner.can_share() {
+        if !owner.capabilities().shared_mailboxes {
             return Err(invalid(texts::mailboxes::only_work_accounts()));
         }
         let address = address.trim().to_lowercase();
@@ -135,7 +122,7 @@ pub async fn allow_shared_mailboxes(
     state: State<'_, AppState>,
     account_id: String,
 ) -> CommandResult<()> {
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.shared_mailboxes)?;
     let session = account.microsoft_session()?;
     let email = db::own_address(&state.db, account.id()).await?;
     state

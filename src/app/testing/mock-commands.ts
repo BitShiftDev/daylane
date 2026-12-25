@@ -5,7 +5,7 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 
 import { namedAccount, needsAccount } from "../demo/account-commands";
 import type { PendingChange } from "../features/areas/pending-changes-api";
-import type { AuthStatus, SignedInAccount } from "../features/account/account-api";
+import type { AuthStatus, Capabilities, SignedInAccount } from "../features/account/account-api";
 import { SessionStore } from "../features/account/session-store";
 import type {
   ContactDetail,
@@ -138,13 +138,29 @@ export class MockCommands {
   }
 }
 
+/** Was ein Geschäftskonto bei Microsoft kann. */
+const ALL_CAPABILITIES: Capabilities = {
+  calendar: true,
+  contacts: true,
+  categories: true,
+  sharedMailboxes: true,
+  autoReply: true,
+};
+const MAIL_ONLY: Capabilities = {
+  calendar: false,
+  contacts: false,
+  categories: false,
+  sharedMailboxes: false,
+  autoReply: false,
+};
+
 export const ACCOUNT: SignedInAccount = {
   id: "user-1",
   email: "alex.neumann@example.org",
   displayName: "Alex Neumann",
   ownRegistration: null,
   mailbox: null,
-  canShare: true,
+  capabilities: ALL_CAPABILITIES,
 };
 
 /** Ein zweites Konto, etwa privat neben dem der Firma. */
@@ -154,7 +170,7 @@ export const OTHER_ACCOUNT: SignedInAccount = {
   displayName: null,
   ownRegistration: null,
   mailbox: null,
-  canShare: false,
+  capabilities: { ...ALL_CAPABILITIES, sharedMailboxes: false },
 };
 
 /** Ein geteiltes Postfach, das über `ACCOUNT` läuft; Daylane tut darin nichts von selbst. */
@@ -164,7 +180,17 @@ export const MAILBOX: SignedInAccount = {
   displayName: null,
   ownRegistration: null,
   mailbox: { ownerId: ACCOUNT.id, notify: false, markRead: false, rules: false, joint: false },
-  canShare: false,
+  capabilities: { ...MAIL_ONLY, categories: true },
+};
+
+/** Ein Konto, das nur Mail hat, ohne Kalender, Kontakte und Kategorien. */
+export const MAIL_ACCOUNT: SignedInAccount = {
+  id: "user-3",
+  email: "nur-mail@example.net",
+  displayName: null,
+  ownRegistration: null,
+  mailbox: null,
+  capabilities: MAIL_ONLY,
 };
 
 /** Wartet nach `render`, bis das Konto geladen ist; im Programm ist es das immer schon. */

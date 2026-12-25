@@ -50,12 +50,4 @@ impl AccountState {
     pub(crate) fn joins(&self) -> bool {
         self.mailbox.as_ref().is_none_or(|m| m.options().joint)
     }
-
-    /// Geteilte Postfächer gibt es nur in Organisationen. Private
-    /// Microsoft-Konten erkennt man an ihrer ID aus 16 Hexadezimalziffern.
-    pub(crate) fn can_share(&self) -> bool {
-        let id = self.id();
-        let private = id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit());
-        self.mailbox.is_none() && !private
-    }
 }

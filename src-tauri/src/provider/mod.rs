@@ -15,6 +15,8 @@ mod mail;
 use std::future::Future;
 use std::time::Duration;
 
+use serde::Serialize;
+
 pub use calendar::CalendarProvider;
 pub use contacts::ContactsProvider;
 pub use mail::MailProvider;
@@ -89,6 +91,21 @@ impl ProviderKind {
     pub fn from_name(name: &str) -> Option<Self> {
         [Self::Microsoft].into_iter().find(|k| k.name() == name)
     }
+}
+
+/// Was ein Konto außer Mail kann; die Oberfläche blendet danach ein und aus.
+/// Ohne Angaben ist es nur Mail.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Capabilities {
+    pub calendar: bool,
+    pub contacts: bool,
+    /// Mails lassen sich Kategorien geben.
+    pub categories: bool,
+    /// Über dieses Konto lassen sich geteilte Postfächer hinzufügen.
+    pub shared_mailboxes: bool,
+    /// Der Anbieter verschickt eine Abwesenheitsnotiz.
+    pub auto_reply: bool,
 }
 
 /// Alles, was ein Konto beim Anbieter hat: immer Mail, dazu vielleicht Kalender

@@ -17,7 +17,7 @@ import { Icon } from "../../shared/icons/icon";
 import { dateFormat } from "../../texts/format";
 import { texts } from "../../texts/texts";
 import { AccountList } from "../account/account-list";
-import { OwnAccount } from "../account/own-account";
+import { AutoReplyAccount, CalendarAccount, ContactsAccount } from "../account/own-account";
 import { SessionStore } from "../account/session-store";
 import { AutoReplySection } from "../auto-reply/auto-reply-section";
 import { describeReminder } from "../calendar/calendar-format";
@@ -119,7 +119,9 @@ export class SettingsPage {
   protected readonly dismiss = texts.common.dismiss;
   protected readonly store = inject(SettingsStore);
   protected readonly session = inject(SessionStore);
-  private readonly own = inject(OwnAccount);
+  private readonly autoReply = inject(AutoReplyAccount);
+  private readonly calendar = inject(CalendarAccount);
+  private readonly contacts = inject(ContactsAccount);
   protected readonly language = inject(LanguageSwitch);
   private readonly api = inject(SettingsApi);
   private readonly workspace = inject(WorkspaceStore);
@@ -127,16 +129,42 @@ export class SettingsPage {
   private readonly injector = inject(Injector);
 
   protected readonly describeError = describeError;
-  protected readonly sections = SECTIONS;
   protected readonly themes = optionsOf(THEMES, (theme) => this.t.general.themes[theme]);
   protected readonly firstDays = optionsOf(FIRST_DAYS, weekdayLabel);
 
   protected readonly settings = this.store.settings;
 
+  /** Diese Einstellungen gelten für alle Konten; es genügt eines mit Kalender. */
+  protected readonly hasCalendar = computed(
+    () => this.unknown() || this.calendar.accounts().length > 0,
+  );
+  private readonly hasContacts = computed(
+    () => this.unknown() || this.contacts.accounts().length > 0,
+  );
+  /** Die Konten sind noch nicht geladen. */
+  private readonly unknown = computed(() => this.session.accountIds().length === 0);
+
+  protected readonly sections = computed(() =>
+    SECTIONS.filter(({ name }) => {
+      switch (name) {
+        case "calendar":
+          return this.hasCalendar();
+        case "absence":
+          return this.unknown() || this.autoReply.available();
+        default:
+          return true;
+      }
+    }),
+  );
+
   /** Die Kontakte heißen in der Zeitspur „Personen“, wie in ihrer Kopfzeile. */
   protected readonly startAreas = computed(() => {
     const lane = this.settings().general.layout === "lane";
-    return optionsOf(START_AREAS, (area) =>
+    const areas = START_AREAS.filter(
+      (area) =>
+        (area !== "calendar" || this.hasCalendar()) && (area !== "contacts" || this.hasContacts()),
+    );
+    return optionsOf(areas, (area) =>
       area === "contacts" && lane ? texts.workspace.areas.people : startAreaLabel(area),
     );
   });
@@ -170,7 +198,7 @@ export class SettingsPage {
   });
   /** Die Abwesenheitsnotiz gehört immer zu einem Konto, nie zu einem geteilten Postfach. */
   protected readonly ownAddress = computed(() => {
-    const account = this.own.account();
+    const account = this.autoReply.account();
     return account && this.session.distinguishingName(account.id);
   });
   /** Geteilte Postfächer haben dafür eigene Schalter. */
@@ -186,7 +214,7 @@ export class SettingsPage {
   /** Abschnitt, der gerade offen ist. Die anderen bleiben ausgeblendet bestehen, samt einer halb fertigen Regel. */
   protected readonly current = linkedSignal<SectionId>(() => {
     const section = this.workspace.settingsRequest()?.section;
-    return SECTIONS.find((s) => s.id === section)?.id ?? SECTIONS[0].id;
+    return this.sections().find((s) => s.id === section)?.id ?? SECTIONS[0].id;
   });
 
   constructor() {

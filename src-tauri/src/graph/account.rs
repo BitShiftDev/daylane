@@ -4,7 +4,7 @@ use std::sync::{Arc, RwLock};
 
 use super::http::GraphClient;
 use crate::auth::{Extra, KeyringStore, Registration, Session, SessionTokens};
-use crate::provider::AutoReplyProvider;
+use crate::provider::{AutoReplyProvider, Capabilities};
 
 /// Zugang zu Graph für ein angemeldetes Konto.
 pub type MicrosoftClient = GraphClient<SessionTokens<KeyringStore>>;
@@ -39,6 +39,17 @@ impl MicrosoftSession {
         self.current().config().people
     }
 
+    /// Was das Konto kann. Geteilte Postfächer gibt es nur in Organisationen.
+    pub fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            calendar: true,
+            contacts: true,
+            categories: true,
+            shared_mailboxes: !is_private(self.current().account_id()),
+            auto_reply: true,
+        }
+    }
+
     /// Zugang zum eigenen Postfach, zu Kalender und Kontakten.
     pub fn client(&self) -> MicrosoftClient {
         self.client_with(None)
@@ -64,4 +75,9 @@ impl MicrosoftSession {
             SessionTokens { session, extra },
         )
     }
+}
+
+/// Private Microsoft-Konten erkennt man an ihrer ID aus 16 Hexadezimalziffern.
+fn is_private(account_id: &str) -> bool {
+    account_id.len() == 16 && account_id.bytes().all(|b| b.is_ascii_hexdigit())
 }

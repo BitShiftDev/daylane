@@ -27,7 +27,7 @@ pub async fn sync_calendar(
     state: State<'_, AppState>,
     account_id: String,
 ) -> CommandResult<CalendarSyncSummary> {
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.calendar)?;
     account.sync_calendar_now(true, &BTreeSet::new()).await
 }
 
@@ -71,7 +71,7 @@ pub async fn calendars(
     state: State<'_, AppState>,
     account_id: String,
 ) -> CommandResult<Vec<CalendarSummary>> {
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.calendar)?;
     let calendars = db::list_calendars(&state.db, account.id()).await?;
     Ok(calendars.into_iter().map(CalendarSummary::from).collect())
 }
@@ -144,7 +144,7 @@ pub async fn calendar_events(
     start: String,
     end: String,
 ) -> CommandResult<CalendarEvents> {
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.calendar)?;
     let (Some(start), Some(end)) = (utc_seconds(&start), utc_seconds(&end)) else {
         return Err(CommandError::new(
             ErrorKind::Invalid,
@@ -219,7 +219,7 @@ pub async fn event_detail(
     account_id: String,
     event_id: String,
 ) -> CommandResult<EventDetail> {
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.calendar)?;
     let event = db::get_event(&state.db, account.id(), &event_id)
         .await?
         .ok_or_else(|| CommandError::new(ErrorKind::NotFound, texts::calendar::not_found()))?;
@@ -468,7 +468,7 @@ pub async fn create_event(
     event: EventInput,
 ) -> CommandResult<String> {
     let times = event.validate()?;
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.calendar)?;
     let account_id = account.id();
     let calendars = db::list_calendars(&state.db, account_id).await?;
     let calendar = match &event.calendar_id {
@@ -712,7 +712,7 @@ pub async fn update_event(
     event: EventInput,
 ) -> CommandResult<()> {
     let times = event.validate()?;
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.calendar)?;
     let account_id = account.id();
     let (stored, calendar) = editable_event(&state, account_id, &event_id).await?;
     check_scope(&stored, scope)?;
@@ -751,7 +751,7 @@ pub async fn delete_event(
     event_id: String,
     scope: EditScope,
 ) -> CommandResult<()> {
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.calendar)?;
     let account_id = account.id();
     let (stored, _) = editable_event(&state, account_id, &event_id).await?;
     check_scope(&stored, scope)?;
@@ -781,7 +781,7 @@ pub async fn respond_to_event(
     comment: Option<String>,
     send_response: bool,
 ) -> CommandResult<()> {
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.calendar)?;
     let account_id = account.id();
     let (stored, _) = editable_event(&state, account_id, &event_id).await?;
     check_scope(&stored, scope)?;

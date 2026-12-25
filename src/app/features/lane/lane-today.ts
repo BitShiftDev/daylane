@@ -12,7 +12,7 @@ import {
 
 import { Clock } from "../../shared/clock";
 import { texts } from "../../texts/texts";
-import { OwnAccount } from "../account/own-account";
+import { CalendarAccount } from "../account/own-account";
 import { syncOnOpen } from "../account/sync-on-open";
 import { CalendarStore } from "../calendar/calendar-store";
 import { SettingsStore } from "../settings/settings-store";
@@ -89,7 +89,7 @@ export class LaneToday {
   );
 
   constructor() {
-    syncOnOpen(this.store.sync, inject(OwnAccount));
+    syncOnOpen(this.store.sync, inject(CalendarAccount));
     effect(() => {
       const start = this.today();
       untracked(() =>

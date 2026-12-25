@@ -17,7 +17,7 @@ import { CommandError, describeError, toCommandError } from "../../shared/comman
 import { Icon } from "../../shared/icons/icon";
 import { chordLabel } from "../../shared/shortcuts/key-chord";
 import { texts } from "../../texts/texts";
-import { OwnAccount } from "../account/own-account";
+import { CalendarAccount } from "../account/own-account";
 import { groupBy } from "../account/owned";
 import { SessionStore } from "../account/session-store";
 import { MailEditor } from "../mail/mail-editor";
@@ -81,7 +81,7 @@ export class EventForm {
 
   private readonly store = inject(CalendarStore);
   private readonly session = inject(SessionStore);
-  private readonly own = inject(OwnAccount);
+  private readonly own = inject(CalendarAccount);
   private readonly settings = inject(SettingsStore);
 
   readonly editor = input.required<EventEditor>();

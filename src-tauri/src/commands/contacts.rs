@@ -29,7 +29,7 @@ pub async fn sync_contacts(
     state: State<'_, AppState>,
     account_id: String,
 ) -> CommandResult<ContactsSyncSummary> {
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.contacts)?;
     Ok(account.sync_contacts_now(true).await?.unwrap_or_default())
 }
 
@@ -49,7 +49,7 @@ pub async fn contact_folders(
     state: State<'_, AppState>,
     account_id: String,
 ) -> CommandResult<Vec<ContactFolderSummary>> {
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.contacts)?;
     let account_id = account.id();
     let counts = db::contact_counts(&state.db, account_id).await?;
     Ok(db::list_contact_folders(&state.db, account_id)
@@ -102,7 +102,7 @@ pub async fn contacts(
     folder_id: Option<String>,
     query: Option<String>,
 ) -> CommandResult<Vec<ContactSummary>> {
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.contacts)?;
     let account_id = account.id();
     let folder_id = folder_id.as_deref();
     let found = match query.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
@@ -211,7 +211,7 @@ pub async fn contact_detail(
     account_id: String,
     contact_id: String,
 ) -> CommandResult<ContactDetail> {
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.contacts)?;
     let account_id = account.id();
     let mut detail = ContactDetail::from(stored_contact(&state, account_id, &contact_id).await?);
     let mut conn = state.db.acquire().await?;
@@ -462,7 +462,7 @@ pub async fn create_contact(
     contact: ContactInput,
 ) -> CommandResult<String> {
     contact.validate()?;
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.contacts)?;
     let account_id = account.id();
     let folders = db::list_contact_folders(&state.db, account_id).await?;
     let folder = match &contact.folder_id {
@@ -502,7 +502,7 @@ pub async fn update_contact(
     contact: ContactInput,
 ) -> CommandResult<()> {
     contact.validate()?;
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.contacts)?;
     let account_id = account.id();
     let stored = stored_contact(&state, account_id, &contact_id).await?;
     let fields = contact.changes(&stored);
@@ -530,7 +530,7 @@ pub async fn delete_contact(
     account_id: String,
     contact_id: String,
 ) -> CommandResult<()> {
-    let account = state.person(&account_id)?;
+    let account = state.capable(&account_id, |c| c.contacts)?;
     let account_id = account.id();
     let stored = stored_contact(&state, account_id, &contact_id).await?;
     contact_ops::queue_delete(

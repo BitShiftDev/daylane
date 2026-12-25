@@ -11,6 +11,7 @@ import {
 
 import { Icon } from "../../shared/icons/icon";
 import { texts } from "../../texts/texts";
+import { ContactsAccount } from "../account/own-account";
 import {
   MAX_GROUP_LEVEL,
   RuleGroup,
@@ -77,7 +78,7 @@ const MODES: readonly GroupMode[] = ["all", "any", "none"];
                 [attr.aria-label]="t.field"
                 (change)="setField(item, field.value)"
               >
-                @for (option of fields; track option.value) {
+                @for (option of fieldsFor(item); track option.value) {
                   <option [value]="option.value" [selected]="option.value === item.field">
                     {{ option.label }}
                   </option>
@@ -260,7 +261,8 @@ export class RuleConditions {
   protected readonly t = texts.rules.editor;
   /** Beschriftungen zu „Bedingung“ oder „Ausnahme“. */
   protected readonly words = computed(() => this.t[this.kind()]);
-  protected readonly fields = labelled(FIELDS, texts.ruleSentences.fields);
+  private readonly contacts = inject(ContactsAccount);
+  private readonly fields = labelled(FIELDS, texts.ruleSentences.fields);
   private readonly mainModes = labelled(["all", "any"], this.t.modes);
   private readonly subModes = labelled(MODES, this.t.subModes);
   protected readonly choicesFor = choicesFor;
@@ -280,6 +282,13 @@ export class RuleConditions {
   });
 
   protected readonly link = computed(() => (this.group().mode === "all" ? this.t.and : this.t.or));
+
+  /** Nach Kontakten lässt sich nur fragen, wo es welche gibt; was schon gewählt ist, bleibt. */
+  protected fieldsFor({ field }: RuleTest) {
+    return this.contacts.available() || field === "contact"
+      ? this.fields
+      : this.fields.filter(({ value }) => value !== "contact");
+  }
 
   protected current(test: RuleTest): string | boolean {
     return isTextField(test.field) ? test.matching : test[test.field];

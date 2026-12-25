@@ -54,7 +54,7 @@ import { WorkspaceStore } from "./workspace-store";
   template: `
     @if (lane()) {
       <app-lane-header
-        [areas]="areas"
+        [areas]="areas()"
         [area]="area()"
         [helpTitle]="helpTitle"
         (selected)="workspace.select($event)"
@@ -87,7 +87,7 @@ import { WorkspaceStore } from "./workspace-store";
         >
           <dl-icon name="search" [size]="22" [label]="t.search" />
         </button>
-        @for (item of areas; track item.area) {
+        @for (item of areas(); track item.area) {
           <button
             type="button"
             class="quiet"
@@ -218,7 +218,10 @@ export class Workspace {
   protected readonly panes = inject(PaneStore);
   private readonly document = inject(DOCUMENT);
   private readonly sideToggle = viewChild<ElementRef<HTMLElement>>("sideToggle");
-  protected readonly areas = areaItems();
+  private readonly allAreas = areaItems();
+  protected readonly areas = computed(() =>
+    this.allAreas.filter(({ area }) => this.workspace.has(area)),
+  );
   protected readonly area = this.workspace.area;
   protected readonly shownView = computed(() => {
     const view = this.session.view();

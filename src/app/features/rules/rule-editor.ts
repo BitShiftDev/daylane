@@ -118,6 +118,13 @@ export class RuleEditor {
   /** Beim Tippen gibt das Feld selbst den Wert vor, sonst nähme es Zwischenstände zurück. */
   protected readonly initialDays = computed(() => this.initial().days);
 
+  /** Nicht jedes Konto kennt Kategorien; was die Regel schon hat, bleibt zu sehen. */
+  protected readonly categorizes = computed(
+    () =>
+      this.session.account()?.capabilities.categories !== false ||
+      this.initial().categories.length > 0,
+  );
+
   /** Ohne sie lässt sich eine Kategorie immer noch tippen. */
   private readonly usedCategories = resource({
     params: () => this.session.account()?.id,

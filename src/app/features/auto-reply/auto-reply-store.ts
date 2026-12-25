@@ -5,7 +5,7 @@ import { CommandError, toCommandError } from "../../shared/command-error";
 import { noteUnsaved } from "../../shared/unsaved-question";
 import { texts } from "../../texts/texts";
 import { AccountApi } from "../account/account-api";
-import { OwnAccount } from "../account/own-account";
+import { AutoReplyAccount } from "../account/own-account";
 import { AccountErrors, PerAccount } from "../account/per-account";
 import { SettingsStore } from "../settings/settings-store";
 import { AutoReply, AutoReplyApi } from "./auto-reply-api";
@@ -24,7 +24,7 @@ const HOUR_MS = 3_600_000;
 export class AutoReplyStore {
   private readonly api = inject(AutoReplyApi);
   private readonly accountApi = inject(AccountApi);
-  private readonly session = inject(OwnAccount);
+  private readonly session = inject(AutoReplyAccount);
   private readonly settings = inject(SettingsStore);
   private readonly clock = inject(Clock);
 

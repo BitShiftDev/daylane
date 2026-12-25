@@ -106,7 +106,7 @@ pub trait MailProvider: Sync {
 
     /// Legt einen Mailordner an, unter `parent_id` oder ohne auf oberster
     /// Ebene, und gibt ihn zurück. `None`, wenn es den Elternordner nicht
-    /// mehr gibt. Gleichnamige Geschwister lehnt der Anbieter mit 409 ab.
+    /// mehr gibt. Gleichnamige Geschwister lehnt der Anbieter mit `Conflict` ab.
     fn create_mail_folder(
         &self,
         parent_id: Option<&str>,

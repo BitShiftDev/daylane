@@ -22,7 +22,7 @@ import { Icon } from "../../shared/icons/icon";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { axisOptions, clockOptions, narrowClockOptions } from "../../texts/format";
 import { calendarLocale, texts } from "../../texts/texts";
-import { OwnAccount } from "../account/own-account";
+import { CalendarAccount } from "../account/own-account";
 import { syncOnOpen } from "../account/sync-on-open";
 import { AreaNotices } from "../areas/area-notices";
 import { onArrival } from "../classic/classic-navigator";
@@ -165,7 +165,7 @@ export class CalendarShell implements OnInit {
   });
 
   constructor() {
-    syncOnOpen(this.store.sync, inject(OwnAccount));
+    syncOnOpen(this.store.sync, inject(CalendarAccount));
     registerShortcuts({
       calendarNew: () => {
         // Ein offenes Formular bliebe sonst ungespeichert zurück.

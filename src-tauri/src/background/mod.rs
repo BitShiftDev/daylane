@@ -129,12 +129,13 @@ pub(crate) fn run_in_background(app: &AppHandle, account: &Arc<AccountState>, fi
 /// gefragt; den Abstand bestimmen die Einstellungen. Ändert er sich, beginnt
 /// die Wartezeit mit dem neuen Abstand von vorn. Den ersten Abruf des Kontos,
 /// das die Oberfläche zeigt, übernimmt sie; die übrigen beginnen kurz danach.
-/// Bei geteilten Postfächern bleibt es bei der Mail.
+/// Kalender und Kontakte nur, wenn das Konto sie hat.
 async fn auto_sync(app: AppHandle, account: Arc<AccountState>, first: FirstSync) {
     let state = app.state::<AppState>();
     let mut settings_changed = state.settings_changed.subscribe();
     let mut first_wait = first.wait();
     let mut no_access = false;
+    let capabilities = account.capabilities();
     loop {
         let mut interval = state.settings().sync_interval();
         if no_access {
@@ -160,12 +161,13 @@ async fn auto_sync(app: AppHandle, account: Arc<AccountState>, first: FirstSync)
             Err(e) if e.kind == ErrorKind::SignedOut => return,
             Err(e) => emit_for(&app, &account, MAIL_SYNC_FAILED_EVENT, e),
         }
-        if account.mailbox.is_some() {
-            continue;
+        if capabilities.calendar {
+            let calendar = account.sync_calendar_now(false, &changed).await;
+            emit_sync(&app, &account, calendar);
         }
-        let calendar = account.sync_calendar_now(false, &changed).await;
-        emit_sync(&app, &account, calendar);
-        sync_contacts_if_due(&app, &account).await;
+        if capabilities.contacts {
+            sync_contacts_if_due(&app, &account).await;
+        }
     }
 }
 

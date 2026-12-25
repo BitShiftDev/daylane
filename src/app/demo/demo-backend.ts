@@ -256,7 +256,13 @@ export class DemoBackend {
         ...account,
         ownRegistration,
         mailbox: mailbox && { ...mailbox },
-        canShare: !mailbox && account.id !== PRIVATE_ACCOUNT.id,
+        capabilities: {
+          calendar: !mailbox,
+          contacts: !mailbox,
+          categories: true,
+          sharedMailboxes: !mailbox && account.id !== PRIVATE_ACCOUNT.id,
+          autoReply: !mailbox,
+        },
       })),
       configured: this.configured,
       problem: this.configured ? null : say({

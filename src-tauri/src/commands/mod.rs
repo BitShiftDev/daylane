@@ -20,7 +20,7 @@ use crate::civil::now_seconds;
 use crate::db;
 use crate::error::{CommandError, CommandResult, ErrorKind};
 use crate::model::{Account, ComposeKind, DraftContent, Message, MessageBody, Recipient};
-use crate::provider::MailProvider;
+use crate::provider::{Capabilities, MailProvider};
 use crate::senders::looks_like_person;
 use crate::sync;
 use crate::sync::outbox::is_plausible_address;
@@ -56,8 +56,9 @@ pub struct SignedInAccount {
     account: Account,
     /// Die App-Registrierung, die jemand für dieses Konto eingetragen hat.
     own_registration: Option<OwnRegistration>,
-    #[serde(flatten)]
-    sharing: Sharing,
+    /// `None` beim Konto selbst.
+    mailbox: Option<MailboxInfo>,
+    capabilities: Capabilities,
 }
 
 /// Eigene App-Registrierung für ein einzelnes Konto.
@@ -77,16 +78,16 @@ pub async fn auth_status(state: State<'_, AppState>) -> CommandResult<AuthStatus
             continue;
         };
         let registration = account.registration();
-        let sharing = Sharing::of(&account);
         // Ein geteiltes Postfach hat keine Anmeldung, also auch keine Registrierung.
         let own = registration.own && account.mailbox.is_none();
         accounts.push(SignedInAccount {
-            sharing,
             account: profile,
             own_registration: own.then_some(OwnRegistration {
                 client_id: registration.client_id,
                 tenant: Some(registration.tenant),
             }),
+            mailbox: account.mailbox.as_ref().map(MailboxInfo::from),
+            capabilities: account.capabilities(),
         });
     }
     let config = state.config.as_ref().ok();

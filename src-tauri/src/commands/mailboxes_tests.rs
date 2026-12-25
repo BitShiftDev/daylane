@@ -163,7 +163,9 @@ async fn needs_consent_access_and_a_sensible_address() {
 
     // Private Konten kennen keine geteilten Postfächer.
     let private = "00034001b7c2d9e1";
-    admit(state, private, config(&pair.server)).await;
+    let account = admit(state, private, config(&pair.server)).await;
+    let capabilities = account.unwrap().capabilities();
+    assert!(capabilities.calendar && !capabilities.shared_mailboxes);
     assert_eq!(refused(private, ADDRESS).await, ErrorKind::Invalid);
     pair.close().await;
 }
@@ -330,10 +332,18 @@ async fn people_come_from_the_account() {
 
     let status = serde_json::to_value(auth_status(state()).await.unwrap()).unwrap();
     let accounts = &status["accounts"];
-    assert_eq!(accounts[0]["canShare"], true);
+    assert_eq!(
+        accounts[0]["capabilities"],
+        json!({ "calendar": true, "contacts": true, "categories": true,
+            "sharedMailboxes": true, "autoReply": true })
+    );
     assert_eq!(accounts[0]["mailbox"], json!(null));
     assert_eq!(accounts[2]["email"], ADDRESS);
-    assert_eq!(accounts[2]["canShare"], false);
+    assert_eq!(
+        accounts[2]["capabilities"],
+        json!({ "calendar": false, "contacts": false, "categories": true,
+            "sharedMailboxes": false, "autoReply": false })
+    );
     assert_eq!(
         accounts[2]["mailbox"],
         json!({ "ownerId": pair.a, "notify": false, "markRead": false, "rules": false,

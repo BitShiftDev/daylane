@@ -17,7 +17,7 @@ import { Icon } from "../../shared/icons/icon";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { dateFormat, formatHour, hasDayPeriod } from "../../texts/format";
 import { texts } from "../../texts/texts";
-import { OwnAccount } from "../account/own-account";
+import { CalendarAccount } from "../account/own-account";
 import { syncOnOpen } from "../account/sync-on-open";
 import { AreaNotices } from "../areas/area-notices";
 import { CalendarList } from "../calendar/calendar-list";
@@ -176,7 +176,7 @@ export class LaneCalendar {
   protected readonly canCreate = computed(() => this.store.editableCalendars().length > 0);
 
   constructor() {
-    syncOnOpen(this.store.sync, inject(OwnAccount));
+    syncOnOpen(this.store.sync, inject(CalendarAccount));
     registerShortcuts({
       calendarNew: () => {
         // Ein offenes Formular bliebe sonst ungespeichert zurück.

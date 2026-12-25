@@ -5,7 +5,7 @@ import { UnsavedQuestion, noteUnsaved } from "../../shared/unsaved-question";
 import { collator } from "../../texts/format";
 import { texts } from "../../texts/texts";
 import { onAnyAccountEvent } from "../account/account-events";
-import { OwnAccount } from "../account/own-account";
+import { ContactsAccount } from "../account/own-account";
 import { Owned, loadOwned, ownedKey } from "../account/owned";
 import { PerView } from "../account/per-account";
 import { JOINT_VIEW } from "../account/session-store";
@@ -46,12 +46,12 @@ export type OwnedContact = ContactSummary & Owned;
  * eigene Änderungen wirken sofort und warten in der allgemeinen Outbox.
  *
  * Die IDs von Ordnern und Kontakten sind hier wie in `CalendarStore` Schlüssel
- * aus `OwnAccount.keyOf`.
+ * aus `ContactsAccount.keyOf`.
  */
 @Service()
 export class ContactsStore {
   private readonly api = inject(ContactsApi);
-  private readonly session = inject(OwnAccount);
+  private readonly session = inject(ContactsAccount);
   private readonly unsaved = inject(UnsavedQuestion);
 
   readonly folders = resource({

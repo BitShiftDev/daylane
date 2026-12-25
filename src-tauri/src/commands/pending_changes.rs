@@ -118,7 +118,8 @@ pub async fn pending_changes(
 ) -> CommandResult<Vec<WaitingChange>> {
     let account = match area {
         ChangeArea::Mail => state.account(&account_id)?,
-        ChangeArea::Calendar | ChangeArea::Contacts => state.person(&account_id)?,
+        ChangeArea::Calendar => state.capable(&account_id, |c| c.calendar)?,
+        ChangeArea::Contacts => state.capable(&account_id, |c| c.contacts)?,
     };
     account.waiting_changes(area).await
 }

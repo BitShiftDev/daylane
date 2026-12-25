@@ -14,7 +14,7 @@ use crate::db::{self, Db, StoredAccount};
 use crate::error::{CommandError, CommandResult, ErrorKind};
 use crate::language;
 use crate::model::Account;
-use crate::provider::ProviderKind;
+use crate::provider::{Capabilities, ProviderKind};
 use crate::settings::{Loaded, Problem, Settings};
 use crate::texts;
 
@@ -164,14 +164,29 @@ impl AppState {
         self.accounts.get(id).ok_or_else(signed_out)
     }
 
-    /// Wie `account`, aber nur das Konto eines Menschen: Kalender, Kontakte und
-    /// Abwesenheitsnotiz gibt es bei geteilten Postfächern nicht.
+    /// Wie `account`, aber nur das Konto eines Menschen, kein geteiltes Postfach.
     pub(crate) fn person(&self, id: &str) -> CommandResult<Arc<AccountState>> {
         let account = self.account(id)?;
         if account.mailbox.is_some() {
             return Err(CommandError::new(
                 ErrorKind::Invalid,
                 texts::mailboxes::not_here(),
+            ));
+        }
+        Ok(account)
+    }
+
+    /// Wie `person`, aber nur, wenn das Konto kann, wonach `has` fragt.
+    pub(crate) fn capable(
+        &self,
+        id: &str,
+        has: impl FnOnce(Capabilities) -> bool,
+    ) -> CommandResult<Arc<AccountState>> {
+        let account = self.person(id)?;
+        if !has(account.capabilities()) {
+            return Err(CommandError::new(
+                ErrorKind::Invalid,
+                texts::provider::unsupported(),
             ));
         }
         Ok(account)

@@ -26,7 +26,7 @@ use crate::background::rule_jobs::JobSlot;
 use crate::db::Db;
 use crate::error::{CommandError, CommandResult, ErrorKind};
 use crate::graph::account::{MicrosoftClient, MicrosoftSession};
-use crate::provider::{AutoReplyProvider, MailProvider};
+use crate::provider::{AutoReplyProvider, Capabilities, MailProvider};
 use crate::texts;
 use interrupt::SignOutSignal;
 use interval::Interval;
@@ -146,6 +146,20 @@ impl AccountState {
     pub(crate) fn registration(&self) -> Registration {
         match &self.session {
             AccountSession::Microsoft(session) => session.registration(),
+        }
+    }
+
+    /// Was dieses Konto kann. Ein geteiltes Postfach hat nur Mail.
+    pub(crate) fn capabilities(&self) -> Capabilities {
+        let own = match &self.session {
+            AccountSession::Microsoft(session) => session.capabilities(),
+        };
+        if self.mailbox.is_none() {
+            return own;
+        }
+        Capabilities {
+            categories: own.categories,
+            ..Capabilities::default()
         }
     }
 

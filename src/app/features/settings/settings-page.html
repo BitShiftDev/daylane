@@ -2,7 +2,7 @@
   <h1 #title class="brand" tabindex="-1">{{ t.title }}</h1>
   <nav [attr.aria-label]="t.nav">
     <ul>
-      @for (section of sections; track section.id) {
+      @for (section of sections(); track section.id) {
         <li>
           <button
             type="button"
@@ -333,19 +333,21 @@
           (change)="setNotification('newMail', newMail.checked)"
         />
       </div>
-      <div class="row">
-        <div class="text">
-          <label for="settings-reminders">{{ t.notifications.reminders }}</label>
+      @if (hasCalendar()) {
+        <div class="row">
+          <div class="text">
+            <label for="settings-reminders">{{ t.notifications.reminders }}</label>
+          </div>
+          <input
+            id="settings-reminders"
+            type="checkbox"
+            role="switch"
+            #remindersBox
+            [checked]="settings().notifications.reminders"
+            (change)="setNotification('reminders', remindersBox.checked)"
+          />
         </div>
-        <input
-          id="settings-reminders"
-          type="checkbox"
-          role="switch"
-          #remindersBox
-          [checked]="settings().notifications.reminders"
-          (change)="setNotification('reminders', remindersBox.checked)"
-        />
-      </div>
+      }
     </div>
   </section>
 

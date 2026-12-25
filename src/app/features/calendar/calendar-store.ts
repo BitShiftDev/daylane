@@ -5,7 +5,7 @@ import { FormDraft } from "../../shared/form-draft";
 import { UnsavedQuestion, noteUnsaved } from "../../shared/unsaved-question";
 import { texts } from "../../texts/texts";
 import { onAccountEvent, onAnyAccountEvent } from "../account/account-events";
-import { OwnAccount } from "../account/own-account";
+import { CalendarAccount } from "../account/own-account";
 import { Owned, loadOwned } from "../account/owned";
 import { AccountErrors, PerView } from "../account/per-account";
 import { SessionStore } from "../account/session-store";
@@ -79,13 +79,13 @@ export type EventEditor =
  * (anlegen, ändern, löschen, auf Einladungen antworten) für die Kalenderansicht.
  *
  * Die IDs von Kalendern und Terminen sind hier überall Schlüssel aus
- * `OwnAccount.keyOf`: Unter „Alle Konten“ sagen sie auch, zu welchem Konto
+ * `CalendarAccount.keyOf`: Unter „Alle Konten“ sagen sie auch, zu welchem Konto
  * etwas gehört. Erst auf dem Weg zum Kern werden daraus wieder dessen IDs.
  */
 @Service()
 export class CalendarStore {
   private readonly api = inject(CalendarApi);
-  private readonly session = inject(OwnAccount);
+  private readonly session = inject(CalendarAccount);
   private readonly accounts = inject(SessionStore);
   private readonly settings = inject(SettingsStore);
   private readonly unsaved = inject(UnsavedQuestion);
@@ -135,6 +135,11 @@ export class CalendarStore {
     loader: ({ params: { ids, start, end } }) => this.loadEvents(ids, start, end),
   });
 
+  /** Kalender und Termine sind da; ohne Kalender gibt es nichts zu laden. */
+  readonly ready = computed(
+    () => !this.session.available() || (this.events.hasValue() && this.calendars.hasValue()),
+  );
+
   /** Letzte geladene Termine; beim Blättern bleiben sie stehen, bis die neuen da sind. */
   private readonly loaded = linkedSignal<
     { view: string | undefined; events: CalendarEvents | null },
@@ -180,7 +185,7 @@ export class CalendarStore {
     },
   });
   private readonly unseenIds = computed(
-    () => this.accounts.ownAccounts().map((a) => a.id).filter((id) => !this.session.shows(id)),
+    () => this.session.accounts().map((a) => a.id).filter((id) => !this.session.shows(id)),
     { equal: (a, b) => a.join("\n") === b.join("\n") },
   );
   /** Alles, was Zeit belegen kann: die sichtbaren Termine und die aus den anderen eigenen Konten. */

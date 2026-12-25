@@ -52,7 +52,12 @@ export class LaneNavigator {
     this.router.showEvent(event);
   }
 
+  /** Ohne Kontakte gibt es keine Personen; dann zeigt die Mail, was es von und an sie gibt. */
   openPerson(address: string, name: string | null): void {
+    if (!this.workspace.has("contacts")) {
+      this.openHits(address);
+      return;
+    }
     this.people.open(address, name, this.origin());
     this.workspace.select("contacts");
   }
