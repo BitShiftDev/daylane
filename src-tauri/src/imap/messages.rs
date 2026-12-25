@@ -26,10 +26,13 @@ use crate::model::{Change, Message, Next, Page};
 use crate::provider::ProviderError;
 use crate::texts;
 
-/// So viele Mails kommen auf eine Seite, wenn alles von ihnen zu holen ist, ...
-const PAGE: usize = 200;
-/// ... und so viele, wenn es bei den schon bekannten nur um die Markierungen geht.
-const KNOWN_PAGE: usize = 2000;
+/// So viele neue Mails bringt die erste Seite eines Laufs mit; sie soll schnell da sein.
+const FIRST_PAGE: usize = 200;
+/// So viele jede weitere: Je größer die Seiten, desto seltener wartet Daylane auf die Leitung.
+const LATER_PAGE: usize = 500;
+/// So viele Mails sind es höchstens, die schon bekannten mitgezählt. Von ihnen braucht es
+/// nur die Markierungen.
+const WHOLE_PAGE: usize = 2000;
 
 /// So viele fehlende Vorschauen älterer Mails holt ein Abgleich nach. Beim ersten
 /// kämen sie sonst zu den Kopfzeilen dazu, und die alten Mails erschienen später.
@@ -391,14 +394,15 @@ impl Run<'_, '_> {
         mut todo: Vec<u32>,
         is_first: bool,
     ) -> Result<Page<Message>, ProviderError> {
-        let newest = &todo[todo.len().saturating_sub(KNOWN_PAGE)..];
+        let newest = &todo[todo.len().saturating_sub(WHOLE_PAGE)..];
         let known =
             db::known_imap_messages(self.db, self.account_id, &self.folder.id, Some(newest))
                 .await
                 .map_err(stored)?;
         let mut unknown = newest.iter().rev().filter(|uid| !known.contains_key(uid));
+        let limit = if is_first { FIRST_PAGE } else { LATER_PAGE };
         // Bis vor die erste unbekannte Mail, die nicht mehr auf die Seite passt.
-        let page: Vec<u32> = match unknown.nth(PAGE) {
+        let page: Vec<u32> = match unknown.nth(limit) {
             Some(uid) => newest.iter().copied().filter(|u| u > uid).collect(),
             None => newest.to_vec(),
         };
@@ -450,7 +454,7 @@ impl Run<'_, '_> {
             .await
             .map_err(stored)?;
             let uids: Vec<u32> = missing.keys().copied().collect();
-            let mails = fetch::fetch(self.talk, &uids, "(UID BODYSTRUCTURE)").await?;
+            let mails = fetch_most(self.talk, &uids, "(UID BODYSTRUCTURE)").await?;
             let previews = previews(self.talk, &structures(&mails.mails)).await?;
             for (uid, preview) in previews {
                 self.changes.push(Change::Upsert(Message {
@@ -474,53 +478,52 @@ fn flag_status(is_flagged: bool) -> String {
     if is_flagged { "flagged" } else { "notFlagged" }.to_owned()
 }
 
+/// Wie [`fetch::fetch`]. Lehnt der Server aber ab, fragt Daylane in kleinen Gruppen noch
+/// einmal, damit eine einzelne Mail, an der er scheitert, die übrigen nicht aufhält.
+async fn fetch_most(talk: &mut Talk<'_>, uids: &[u32], items: &str) -> Result<Batch, ImapError> {
+    match fetch::fetch(talk, uids, items).await {
+        Err(e) if e.is_about_a_mail() => {}
+        result => return result,
+    }
+    let mut all = Batch::default();
+    for part in uids.chunks(RETRY) {
+        match fetch::fetch(talk, part, items).await {
+            Ok(batch) => {
+                all.has_unreadable |= batch.has_unreadable;
+                all.mails.extend(batch.mails);
+            }
+            Err(e) if e.is_about_a_mail() => all.has_unreadable = true,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(all)
+}
+
 /// Holt alles, was die Liste zeigt. Was sich nicht lesen lässt, fragt Daylane mit immer
 /// weniger Angaben noch einmal; eine Mail, die es gibt, fehlt also nie.
-async fn describe(
-    talk: &mut Talk<'_>,
-    uids: &[u32],
-) -> Result<BTreeMap<u32, Fetched>, ProviderError> {
+async fn describe(talk: &mut Talk<'_>, uids: &[u32]) -> Result<BTreeMap<u32, Fetched>, ImapError> {
     let header = format!("BODY.PEEK[HEADER.FIELDS ({})]", header::FIELDS);
-    let attempts = [
+    let mut found = BTreeMap::new();
+    let mut open = uids.to_vec();
+    for items in [
         format!("(UID FLAGS INTERNALDATE BODYSTRUCTURE {header})"),
         format!("(UID FLAGS INTERNALDATE {header})"),
         format!("(UID FLAGS {header})"),
-        "(UID FLAGS)".to_owned(),
-    ];
-    let mut found = BTreeMap::new();
-    let mut open = uids.to_vec();
-    for (at, items) in attempts.iter().enumerate() {
-        let is_last = at + 1 == attempts.len();
-        let batch = match fetch::fetch(talk, &open, items).await {
-            Err(e) if !is_last && e.is_about_a_mail() => {
-                let mut all = Batch::default();
-                for part in open.chunks(RETRY) {
-                    match fetch::fetch(talk, part, items).await {
-                        Ok(batch) => {
-                            all.has_unreadable |= batch.has_unreadable;
-                            all.mails.extend(batch.mails);
-                        }
-                        Err(e) if e.is_about_a_mail() => all.has_unreadable = true,
-                        Err(e) => return Err(e.into()),
-                    }
-                }
-                all
-            }
-            result => result?,
-        };
-        for (uid, mail) in batch.mails {
-            if !batch.has_unreadable || (mail.flags.is_some() && (is_last || mail.header.is_some()))
-            {
-                found.insert(uid, mail);
-            }
-        }
-        if !batch.has_unreadable {
+    ] {
+        let batch = fetch_most(talk, &open, &items).await?;
+        let is_complete = !batch.has_unreadable;
+        let mails = batch.mails.into_iter();
+        found.extend(mails.filter(|(_, mail)| is_complete || mail.is_listable()));
+        if is_complete {
             return Ok(found);
         }
         open.retain(|uid| !found.contains_key(uid));
     }
+    let mut batch = fetch::fetch(talk, &open, "(UID FLAGS)").await?;
     for uid in open {
-        found.insert(uid, Fetched::default());
+        if batch.has_unreadable || batch.mails.contains_key(&uid) {
+            found.insert(uid, batch.mails.remove(&uid).unwrap_or_default());
+        }
     }
     Ok(found)
 }
@@ -560,12 +563,8 @@ async fn previews(
     }
     for ((section, length), uids) in groups {
         let items = format!("(UID BODY.PEEK[{section}]<0.{length}>)");
-        let batch = match fetch::fetch(talk, &uids, &items).await {
-            Ok(batch) => batch,
-            // Ohne Vorschau geht es auch.
-            Err(e) if e.is_about_a_mail() => continue,
-            Err(e) => return Err(e),
-        };
+        // Fehlt eine, geht es auch ohne Vorschau.
+        let batch = fetch_most(talk, &uids, &items).await?;
         for (uid, mail) in batch.mails {
             let part = mails[&uid].find(section);
             if let (Some(part), Some(content)) = (part, mail.contents.get(section)) {

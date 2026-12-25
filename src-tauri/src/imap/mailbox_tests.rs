@@ -2,6 +2,7 @@
 //! Steuerung wie in der App.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use super::test_proxy::{Proxy, Quirks};
 use super::test_server::{PASSWORD, TestServer, USER};
@@ -11,7 +12,7 @@ use crate::model::{AttachmentKind, BodyType, Message};
 use crate::provider::{MailProvider, ProviderError};
 use crate::sync::{self, SyncError, SyncReport};
 
-const ACCOUNT: &str = "acc-1";
+pub(super) const ACCOUNT: &str = "acc-1";
 /// Ein Server ohne alles, was den Abgleich erleichtert.
 const PLAIN: &str = "imap_capability = IMAP4rev1 SASL-IR LITERAL+\n";
 
@@ -127,7 +128,7 @@ impl Setup {
 }
 
 /// Das Postfach, wie es unter `port` zu erreichen ist.
-fn mailbox(server: &TestServer, port: u16, db: &Db) -> ImapMailbox {
+pub(super) fn mailbox(server: &TestServer, port: u16, db: &Db) -> ImapMailbox {
     let access = Access {
         connector: Connector::trusting(server.roots()).unwrap(),
         server: Server::new("localhost", port).unwrap(),
@@ -626,6 +627,7 @@ async fn reads_mails_whose_structure_the_server_refuses() {
     let mails = setup.mails("INBOX").await;
     assert_eq!(mails["Mail 1"].has_attachments, Some(false));
     assert_eq!(mails["Anlage"].has_attachments, Some(true));
+    assert_eq!(setup.sync("INBOX").await, NOTHING);
     let id = &mails["Anlage"].id;
     let body = setup.mailbox.message_body(id).await.unwrap().unwrap();
     assert_eq!(body.content, "Hallo");
@@ -675,6 +677,26 @@ async fn reconnects_when_the_server_hung_up() {
     setup.server.deliver("", &mail(1, &[]));
     setup.folders().await;
     setup.server.hang_up();
+    assert_eq!(setup.sync("INBOX").await.upserted, 1);
+}
+
+#[tokio::test]
+async fn an_abandoned_request_does_not_confuse_the_next() {
+    let Some(mut setup) = Setup::new("").await else {
+        return;
+    };
+    setup.server.deliver("", &mail(1, &[]));
+    setup.folders().await;
+    setup
+        .with(Quirks {
+            delay: Duration::from_millis(50),
+            ..Quirks::default()
+        })
+        .await;
+    setup.mailbox.check_access().await.unwrap();
+    let folders = setup.mailbox.mail_folders_delta(None);
+    let result = tokio::time::timeout(Duration::from_millis(20), folders).await;
+    assert!(result.is_err());
     assert_eq!(setup.sync("INBOX").await.upserted, 1);
 }
 

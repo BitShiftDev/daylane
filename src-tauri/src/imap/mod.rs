@@ -24,6 +24,8 @@ mod mailbox;
 #[cfg(test)]
 mod mailbox_tests;
 mod messages;
+#[cfg(test)]
+mod speed_tests;
 mod structure;
 #[cfg(test)]
 mod test_proxy;

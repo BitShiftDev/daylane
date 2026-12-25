@@ -90,16 +90,34 @@ impl TestServer {
     /// Legt eine Mail in den Ordner (`""` ist der Posteingang), ungelesen und noch
     /// von keinem Programm gesehen.
     pub fn deliver(&self, folder: &str, mail: &str) {
+        self.store(folder, "new", "", [mail.to_owned()]);
+    }
+
+    /// Legt Mails in den Ordner, die schon ein anderes Programm gelesen hat.
+    #[allow(dead_code, reason = "das Prüfprogramm braucht es nicht")]
+    pub fn fill(&self, folder: &str, mails: impl IntoIterator<Item = String>) {
+        self.store(folder, "cur", ":2,S", mails);
+    }
+
+    fn store(
+        &self,
+        folder: &str,
+        part: &str,
+        flags: &str,
+        mails: impl IntoIterator<Item = String>,
+    ) {
         static COUNT: AtomicU32 = AtomicU32::new(0);
-        let n = COUNT.fetch_add(1, Ordering::Relaxed);
         let maildir = self.maildir(folder);
         for part in ["new", "cur", "tmp"] {
             fs::create_dir_all(maildir.join(part)).unwrap();
         }
-        let file = maildir
-            .join("new")
-            .join(format!("{}.{n}.test", 1_700_000_000 + n));
-        fs::write(file, mail.replace('\n', "\r\n")).unwrap();
+        for mail in mails {
+            let n = COUNT.fetch_add(1, Ordering::Relaxed);
+            // Gut verstreut, sonst sucht Dovecot bei vielen Mails in langen Ketten.
+            let unique = u64::from(n).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let name = format!("{}.{unique:016x}.test{flags}", 1_700_000_000 + n);
+            fs::write(maildir.join(part).join(name), mail.replace('\n', "\r\n")).unwrap();
+        }
         let user = account();
         if user != current_user() {
             run(Command::new("chown")

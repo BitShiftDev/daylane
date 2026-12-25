@@ -75,6 +75,11 @@ pub(super) struct Fetched {
 }
 
 impl Fetched {
+    /// Ob genug da ist, um die Mail in der Liste zu zeigen.
+    pub fn is_listable(&self) -> bool {
+        self.flags.is_some() && self.header.is_some()
+    }
+
     fn add(&mut self, value: &AttributeValue<'_>) {
         match value {
             AttributeValue::Flags(names) => {

@@ -92,13 +92,15 @@ impl Talk<'_> {
 
     /// Ein weiterer Befehl auf derselben Verbindung.
     pub async fn ask(&mut self, command: Command) -> Result<Reply, ImapError> {
-        let Some(connection) = &mut self.state.connection else {
+        // Bricht jemand das Warten ab, bleibt die Verbindung draußen: Die Antwort auf
+        // diesen Befehl käme sonst als Antwort auf den nächsten an.
+        let Some(mut connection) = self.state.connection.take() else {
             return Err(ImapError::Closed(String::new()));
         };
         let result = connection.command(command).await;
-        self.state.used = Some(SystemTime::now());
-        if let Err(ImapError::Closed(_) | ImapError::Unexpected(_)) = &result {
-            self.state.connection = None;
+        if !matches!(result, Err(ImapError::Closed(_) | ImapError::Unexpected(_))) {
+            self.state.connection = Some(connection);
+            self.state.used = Some(SystemTime::now());
         }
         result
     }
