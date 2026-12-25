@@ -1,18 +1,16 @@
 //! Sprache der App: welche gilt, und in welcher Region Zahlen und Daten stehen.
 //!
-//! Vorgesehen sind diese Regeln: Es gilt die Wahl aus `settings.json`
-//! ([`resolve`]). Fehlt sie in einer vorhandenen Datei, bleibt es bei Deutsch,
-//! denn so kannten es alle bisher. Neue Installationen folgen dem System
-//! ([`for_new_installation`]); ist dessen Sprache nicht dabei, gilt Englisch.
+//! Es gilt die Wahl aus `settings.json` ([`resolve`]). Fehlt sie in einer
+//! vorhandenen Datei, bleibt es bei Deutsch, denn so kannten es alle vor der
+//! Sprachwahl. Neue Installationen folgen dem System; ist dessen Sprache nicht
+//! dabei, gilt Englisch. Aus einer beschädigten Datei rettet [`rescue`] die Wahl.
 //!
-//! Noch ist die Sprachwahl nicht freigeschaltet: Wirksam ist allein die
-//! Umgebungsvariable [`LANGUAGE_VAR`], ohne sie gilt Deutsch. Zum Freischalten
-//! genügt es, dass [`Mode::from_var`] ohne sie `Settings` liefert.
+//! Zum Testen geht die Umgebungsvariable [`LANGUAGE_VAR`] allem vor.
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-/// `de` oder `en` legt die Sprache fest, mit `settings` gelten schon die Regeln
-/// für später. Nur zum Testen; alles andere zählt nicht.
+/// `de` oder `en` legt die Sprache fest, alles andere zählt nicht. Nur zum Testen.
 pub const LANGUAGE_VAR: &str = "DAYLANE_LANGUAGE";
 
 /// Woher die Sprache kommt.
@@ -29,10 +27,7 @@ impl Mode {
     }
 
     fn from_var(var: &str) -> Self {
-        match var {
-            "settings" => Mode::Settings,
-            _ => Mode::Fixed(Language::from_tag(var).unwrap_or(Language::De)),
-        }
+        Language::from_tag(var).map_or(Mode::Settings, Mode::Fixed)
     }
 
     fn language(self, choice: Option<LanguageChoice>, system: &SystemLocale) -> Language {
@@ -40,12 +35,6 @@ impl Mode {
             Mode::Fixed(language) => language,
             Mode::Settings => resolve(choice, system),
         }
-    }
-
-    /// Solange die Wahl nicht zählt, steht sie auch nicht in der Datei: Wer
-    /// Daylane bis dahin auf Deutsch einrichtet, soll dabei bleiben.
-    fn for_new_installation(self) -> Option<LanguageChoice> {
-        (self == Mode::Settings).then_some(LanguageChoice::System)
     }
 }
 
@@ -66,6 +55,9 @@ pub enum LanguageChoice {
     De,
     En,
 }
+
+/// Wahl neuer Installationen und wenn sich eine frühere nicht mehr feststellen lässt.
+pub const FALLBACK: Option<LanguageChoice> = Some(LanguageChoice::System);
 
 /// Was die Oberfläche beim Start erfährt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -162,10 +154,28 @@ pub fn effective(choice: Option<LanguageChoice>) -> Language {
     Mode::read().language(choice, &SystemLocale::read())
 }
 
-/// Wahl, mit der eine neue Installation beginnt, solange es keine
-/// `settings.json` gibt. Das erste Speichern hält sie fest.
-pub fn for_new_installation() -> Option<LanguageChoice> {
-    Mode::read().for_new_installation()
+/// Wahl aus dem Text einer beschädigten `settings.json`. Lässt sich nicht
+/// erkennen, welche darin stand, gilt das System. Eine lesbare Datei ohne
+/// Angabe ist dagegen eine aus der Zeit vor der Sprachwahl: `None`, also Deutsch.
+pub fn rescue(text: &str) -> Option<LanguageChoice> {
+    match serde_json::from_str::<Value>(text) {
+        // Nur einzelne Werte passen nicht, der Aufbau stimmt.
+        Ok(Value::Object(file)) => match file.get("general").and_then(|g| g.get("language")) {
+            Some(value) => serde_json::from_value(value.clone()).unwrap_or(FALLBACK),
+            None => None,
+        },
+        Ok(_) => FALLBACK,
+        // Etwa abgeschnitten. Im Text eines anderen Feldes stünden vor den
+        // Anführungszeichen Schrägstriche; so geschrieben ist es immer der Schlüssel.
+        Err(_) => text
+            .split_once("\"language\"")
+            .and_then(|(_, rest)| rest.trim_start().strip_prefix(':'))
+            .and_then(|rest| {
+                let end = rest.find([',', '}', '\n']).unwrap_or(rest.len());
+                serde_json::from_str(&rest[..end]).ok()
+            })
+            .unwrap_or(FALLBACK),
+    }
 }
 
 impl LanguageInfo {
@@ -187,8 +197,13 @@ impl LanguageInfo {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// Sprache zur Wahl auf einem System mit diesem `LANG`.
+    pub(crate) fn effective_on(lang: &str, choice: Option<LanguageChoice>) -> Language {
+        resolve(choice, &system(&[("LANG", lang)]))
+    }
 
     fn system(vars: &[(&str, &str)]) -> SystemLocale {
         SystemLocale::from_vars(|name| {
@@ -219,9 +234,8 @@ mod tests {
             ("POSIX", Language::En),
             ("", Language::En),
         ] {
-            let choice = Mode::Settings.for_new_installation();
             assert_eq!(
-                resolve(choice, &system(&[("LANG", lang)])),
+                resolve(FALLBACK, &system(&[("LANG", lang)])),
                 expected,
                 "{lang}"
             );
@@ -244,20 +258,59 @@ mod tests {
     }
 
     #[test]
-    fn only_the_variable_counts_for_now() {
+    fn the_variable_wins_over_the_settings() {
         let english = system(&[("LANG", "en_US.UTF-8")]);
         let language = |var, choice| Mode::from_var(var).language(choice, &english);
-        for var in ["", "de", "fr", "EN"] {
-            assert_eq!(
-                language(var, Some(LanguageChoice::En)),
-                Language::De,
-                "{var:?}"
-            );
-            assert_eq!(Mode::from_var(var).for_new_installation(), None, "{var:?}");
-        }
         assert_eq!(language("en", Some(LanguageChoice::De)), Language::En);
-        assert_eq!(language("settings", Some(LanguageChoice::En)), Language::En);
-        assert_eq!(language("settings", None), Language::De);
+        assert_eq!(language("de", Some(LanguageChoice::En)), Language::De);
+        for var in ["", "fr", "EN", "settings"] {
+            assert_eq!(language(var, None), Language::De, "{var:?}");
+            for choice in [LanguageChoice::En, LanguageChoice::System] {
+                assert_eq!(language(var, Some(choice)), Language::En, "{var:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn rescue_finds_the_choice_in_a_damaged_file() {
+        use LanguageChoice::{De, En, System};
+        for (text, expected) in [
+            // Aufbau in Ordnung, ein anderer Wert passt nicht.
+            (r#"{"general": {"language": "en"}, "mail": 1}"#, Some(En)),
+            (
+                r#"{"general": {"theme": "bunt", "language": "de"}}"#,
+                Some(De),
+            ),
+            // Aus der Zeit vor der Sprachwahl.
+            (r#"{"general": {"language": null}, "mail": 1}"#, None),
+            (r#"{"general": {"theme": "bunt"}}"#, None),
+            (r#"{"mail": {"threaded": "ja"}}"#, None),
+            // Die Wahl selbst ist unbrauchbar.
+            (r#"{"general": {"language": "xx"}}"#, Some(System)),
+            // Kein gültiges JSON mehr.
+            (
+                "{\n  \"general\": {\n    \"language\": \"en\",\n    \"the",
+                Some(En),
+            ),
+            (r#"{"general": {"language" : "de"}, "mail": {"#, Some(De)),
+            (
+                r#"{"general": {"language": "system", "theme"}}"#,
+                Some(System),
+            ),
+            (r#"{"general": {"language": null, "mail"}"#, None),
+            (r#"{"general": {"language": "en""#, Some(En)),
+            (r#"{"general": {"language": "e"#, Some(System)),
+            (
+                r#"{"mail": {"signature": "\"language\": \"en\", "#,
+                Some(System),
+            ),
+            (r#"{"general": {"theme": "li"#, Some(System)),
+            ("\0\0\0", Some(System)),
+            ("[]", Some(System)),
+            ("", Some(System)),
+        ] {
+            assert_eq!(rescue(text), expected, "{text}");
+        }
     }
 
     #[test]

@@ -22,7 +22,7 @@ pub const NOTIFICATION_OPENED_EVENT: &str = "notification-opened";
 /// Gemeldete Erinnerungen werden so lange nach Beginn des Termins vergessen.
 const FORGET_REMINDERS_AFTER_SECS: i64 = 2 * 24 * 60 * 60;
 
-const MAIN_WINDOW: &str = "main";
+pub(super) const MAIN_WINDOW: &str = "main";
 
 /// Meldet Klicks auf Meldungen an das Hauptfenster.
 pub fn notifier(app: &AppHandle) -> Notifier {

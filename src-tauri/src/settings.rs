@@ -9,7 +9,8 @@
 //!
 //! Fehlende Felder bekommen ihre Vorgabe, unbekannte werden ignoriert, und
 //! unsinnige Werte rückt `normalize` zurecht. Ist die Datei gar nicht lesbar,
-//! wird sie als `settings.json.bak` beiseitegelegt und mit Vorgaben begonnen.
+//! wird sie als `settings.json.bak` beiseitegelegt und mit Vorgaben begonnen;
+//! nur die Sprache bleibt, soweit sie sich noch erkennen lässt.
 
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
@@ -18,7 +19,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::language::LanguageChoice;
+use crate::language::{self, LanguageChoice};
 use crate::texts;
 
 pub const SETTINGS_FILE: &str = "settings.json";
@@ -102,8 +103,8 @@ pub struct GeneralSettings {
     pub start_area: StartArea,
     /// Zuletzt geöffneter Bereich, für `StartArea::Last`.
     pub last_area: Area,
-    /// Gewählte Sprache; `None` in Dateien aus der Zeit davor. Was gilt,
-    /// entscheidet `language.rs`.
+    /// Gewählte Sprache; `None` in Dateien aus der Zeit vor der Sprachwahl. Was
+    /// gilt, entscheidet `language.rs`.
     pub language: Option<LanguageChoice>,
     pub theme: Theme,
     pub layout: Layout,
@@ -390,8 +391,10 @@ pub fn load(path: &Path) -> Loaded {
             };
         }
         Err(e) => {
+            // Mit ungültigen Zeichen lässt sie sich zumindest überfliegen.
+            let bytes = std::fs::read(path).unwrap_or_default();
             return Loaded {
-                settings: Settings::default(),
+                settings: defaults_after(&String::from_utf8_lossy(&bytes)),
                 fresh: false,
                 problem: Some(Problem::Unreadable(e.to_string())),
             };
@@ -407,7 +410,7 @@ pub fn load(path: &Path) -> Loaded {
             let backup = backup_path(path);
             let kept = std::fs::rename(path, &backup).is_ok();
             Loaded {
-                settings: Settings::default(),
+                settings: defaults_after(&text),
                 fresh: false,
                 problem: Some(Problem::Reset {
                     reason: e.to_string(),
@@ -416,6 +419,13 @@ pub fn load(path: &Path) -> Loaded {
             }
         }
     }
+}
+
+/// Vorgaben statt der beschädigten Datei mit diesem Text, in deren Sprache.
+fn defaults_after(damaged: &str) -> Settings {
+    let mut settings = Settings::default();
+    settings.general.language = language::rescue(damaged);
+    settings
 }
 
 /// Schreibt die Einstellungen über eine temporäre Datei, damit ein Absturz
