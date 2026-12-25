@@ -246,6 +246,9 @@ Andere Server verhalten sich anders. `imap/test_proxy.rs` steht dafür zwischen 
 Dovecot, lässt Antworten weg, ändert sie oder lehnt Befehle ab. Es schreibt auch mit,
 welche Befehle Daylane schickt.
 
+`imap/changes_tests.rs` schickt eigene Änderungen durch die Outbox und zählt danach auf dem
+Server nach, auch ohne `MOVE`, ohne `UIDPLUS` und nach verlorenen Antworten.
+
 ### Tempo mit einem großen Postfach
 
 `imap/speed_tests.rs` gleicht ein Postfach mit 50.000 Mails ab, über eine Leitung mit
@@ -260,13 +263,17 @@ Ergebnis vom 25.12.2026 in einem Container mit vier Kernen, Dovecot auf demselbe
 
 | 50.000 Mails | Dauer | Befehle |
 | --- | --- | --- |
-| Die ersten 200 Mails sind zu sehen | 0,6 s | 5 |
-| Alle Mails in der Liste | 46 s | 206 |
+| Die ersten 200 Mails sind zu sehen | 0,7 s | 5 |
+| Alle Mails in der Liste | 56 s | 206 |
 | 500 ältere Vorschauen nachholen | 0,6 s | 4 |
-| Eine neue Mail | 0,5 s | 5 |
+| Eine neue Mail | 0,6 s | 5 |
 | Text einer Mail | 0,3 s | 3 |
-| Liste mit 100 Unterhaltungen (nur Datenbank) | 0,7 s | – |
-| Vollabgleich, alles schon bekannt | 16 s | 53 |
+| Liste mit 100 Unterhaltungen (nur Datenbank) | 0,8 s | – |
+| Suche in allen Ordnern, vier Treffer | 6,6 s | 15 |
+| Suche ohne Treffer | 3,6 s | 10 |
+| 100 Mails einzeln löschen (läuft im Hintergrund) | 38 s | 200 |
+| Abgleich danach | 0,5 s | 4 |
+| Vollabgleich, alles schon bekannt | 15 s | 53 |
 
 Echte Server sind langsamer und bremsen teils bei vielen Abrufen.
 

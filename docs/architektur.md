@@ -49,7 +49,7 @@ flowchart LR
 | Anbieter | `src-tauri/src/provider/` | Schnittstelle für Mail, Kalender, Kontakte und Abwesenheitsnotiz; Fehlerarten und Fähigkeiten, ohne HTTP |
 | Anmeldung | `src-tauri/src/auth/` | OAuth 2.0 mit PKCE, Loopback-Empfänger, Token-Erneuerung, Schlüsselbund |
 | Graph-Client | `src-tauri/src/graph/` | Anbieter Microsoft: HTTP-Aufrufe an Graph, Parser, Wiederholung bei `429`/Offline; übersetzt Statuscodes in die Fehlerarten von `provider` |
-| IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest Ordner, Mails, Texte und Anhänge. Noch ohne Konto dahinter: Die App benutzt es bisher nicht |
+| IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest, sucht, verschiebt und löscht Mails, verwaltet Ordner. Senden fehlt noch. Noch ohne Konto dahinter: Die App benutzt es bisher nicht |
 | Abgleich | `src-tauri/src/sync/` | Delta-Abgleich von Mails, Kalendern, Kontakten; Outbox für eigene Änderungen; wendet Mail-Regeln auf neue Mails an |
 | Mail-Regeln | `src-tauri/src/rules.rs` | Bedingungen und Aktionen, reine Auswertung ohne Datenbank und Netz |
 | Regeln als Datei | `src-tauri/src/rule_file.rs` | Format zum Sichern und Laden, Ordner als Pfad |
@@ -135,10 +135,27 @@ ergänzt `imap`, der Abgleich in `sync` merkt davon nichts:
   sind, nennt er selbst (SPECIAL-USE), sonst entscheidet der Name. „Alle Nachrichten“ bei
   Gmail ist ausgeblendet und dient als Archiv.
 
-Geöffnet werden Ordner nur mit `EXAMINE`, geholt wird mit `BODY.PEEK`: Lesen ändert auf
-dem Server nichts, auch nicht, was als gelesen gilt. Den Aufbau einer Mail nennt der
+Zum Lesen öffnet Daylane Ordner mit `EXAMINE` und holt mit `BODY.PEEK`: Das ändert auf
+dem Server nichts, auch nicht, was als gelesen gilt. `SELECT` gibt es nur für eigene
+Änderungen. Den Aufbau einer Mail nennt der
 Server; lässt er sich nicht lesen, holt Daylane die ganze Mail und zerlegt sie mit
 `mail-parser`. Der liest auch Kopfzeilen und alte Zeichensätze.
+
+Eigene Änderungen kommen wie bei Microsoft aus der Outbox:
+
+- *Verschieben* behält die ID, damit „Rückgängig“, Text und Planung weiter passen. Die neue
+  Nummer nennt der Server (`COPYUID`); sonst sucht Daylane die Mail im Zielordner an ihrer
+  Message-ID. Dort sucht es auch, wenn sie im alten Ordner fehlt, denn vielleicht ging nur
+  die Antwort auf den ersten Versuch verloren. Ohne `MOVE` wird kopiert und dann gelöscht.
+- *Endgültig löschen* trifft nur Mails, die Daylane einzeln nennt (`UID EXPUNGE`). Kann der
+  Server das nicht, bleibt die Mail zum Löschen vorgemerkt liegen, bis er oder ein anderes
+  Programm aufräumt. Das allgemeine `EXPUNGE` schickt Daylane nie: Es träfe auch, was
+  andere vorgemerkt haben.
+- *Ordner* tragen ihre Hierarchie im Namen, Verschieben ist also Umbenennen. Die Ordner
+  darunter bekommen dabei auch lokal ihren neuen Namen und behalten ihre ID.
+- *Gesucht* wird Ordner für Ordner in Betreff, Absender, Empfänger und Text, je Ordner
+  zählen die neuesten 50 Treffer. „Alle Nachrichten“ bei Gmail kommt zuletzt und liefert
+  nur, was sonst nirgends liegt.
 
 **Fähigkeiten.** Jedes Konto meldet, was es kann (`provider::Capabilities`):
 Kalender, Kontakte, Kategorien, geteilte Postfächer, Abwesenheitsnotiz. Mail
