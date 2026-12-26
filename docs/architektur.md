@@ -218,6 +218,8 @@ dazwischen ab, liegen kurz zwei da, aber nie keiner. Welcher Stand gerade unterw
 steht vorher in `outbox.draft_attempt`; der nächste Lauf sucht ihn erst, statt ihn noch
 einmal abzulegen. Für Daylane bleibt es über alle Stände dieselbe Mail. Auf dem Server hat
 jeder eine eigene Message-ID, denn Gmail etwa hält zwei Mails mit derselben für eine.
+Bei Gmail gehen alte Stände über den Papierkorb und werden erst dort gelöscht: Aus einem
+anderen Ordner gelöscht, blieben sie unter „Alle Nachrichten“ (`ImapMailbox::erase`).
 
 Wer einen Entwurf aus einem anderen Programm fortsetzt, bekommt ihn ganz: Anhänge und Bilder
 kommen in `outbox_attachment`, die Verweise auf die Unterhaltung in `outbox.answers`. Was dort

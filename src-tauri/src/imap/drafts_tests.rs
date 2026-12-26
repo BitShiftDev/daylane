@@ -188,6 +188,50 @@ async fn every_change_replaces_the_mail_and_keeps_its_id() {
     }
 }
 
+/// Gmail behielte gelöschte Stände sonst unter „Alle Nachrichten“.
+#[tokio::test]
+async fn gmail_loses_old_drafts_through_the_trash() {
+    let gmail = "imap_capability = +X-GM-EXT-1\n";
+    let Some(mut setup) = Setup::with_folders(gmail).await else {
+        return;
+    };
+    let proxy = setup.refusing(|_| None).await;
+    // Nur im Papierkorb darf etwas zum Löschen vorgemerkt werden.
+    let deleted_in = |commands: Vec<String>| {
+        let mut open = String::new();
+        let mut folders = Vec::new();
+        for command in commands {
+            if let Some(rest) = command.strip_prefix("SELECT \"") {
+                open = rest.split('"').next().unwrap_or_default().to_owned();
+            } else if command.contains("\\Deleted") {
+                folders.push(open.clone());
+            }
+        }
+        folders
+    };
+    setup.write("d-1", "Erster Stand").await;
+    assert_eq!(setup.upload().await, SAVED);
+    let first = setup.stored("d-1").await;
+    setup.write("d-1", "Zweiter Stand").await;
+    assert_eq!(setup.upload().await, SAVED);
+    assert_eq!(setup.stored("d-1").await.id, first.id);
+    assert_eq!(setup.drafts_on_server().await, 1);
+    let trash = db::imap_folders(&setup.db, ACCOUNT).await.unwrap();
+    let trash = trash
+        .into_iter()
+        .find(|folder| folder.role.as_deref() == Some("deleteditems"))
+        .expect("Papierkorb");
+    assert_eq!(deleted_in(proxy.commands()), [&*trash.name]);
+
+    let entry = setup.draft("d-1").await;
+    discard(&setup.db, &setup.mailbox, ACCOUNT, &entry)
+        .await
+        .unwrap();
+    assert_eq!(setup.drafts_on_server().await, 0);
+    assert_eq!(deleted_in(proxy.commands()), [&*trash.name]);
+    assert!(setup.on_server(&trash.name, "ALL").await.is_empty());
+}
+
 #[tokio::test]
 async fn an_interrupted_save_goes_on_where_it_stopped() {
     static BUSY: AtomicBool = AtomicBool::new(true);
