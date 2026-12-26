@@ -1,6 +1,7 @@
 use super::proto::{AttributeValue, MailboxDatum, Response};
 use super::test_server::{TestServer, USER};
 use super::{Command, Connection, Connector, ImapError, Server, SignIn};
+use crate::auth::AuthError;
 use crate::provider::ProviderError;
 
 const MAIL: &str = "From: Bernd <bernd@example.org>\nTo: anna@example.org\n\
@@ -48,7 +49,10 @@ async fn wrong_password_is_not_a_network_problem() {
     let connector = Connector::trusting(server.roots()).unwrap();
     let error = refused_sign_in(&server, connector, "falsch").await;
     assert!(matches!(error, ImapError::Credentials(_)), "{error:?}");
-    assert!(matches!(error.into(), ProviderError::Unauthorized(_)));
+    assert!(matches!(
+        error.into(),
+        ProviderError::Auth(AuthError::ReauthRequired)
+    ));
 }
 
 #[tokio::test]

@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Once};
+use std::sync::{Arc, Once, OnceLock};
 use std::time::Duration;
 
 use serde_json::json;
@@ -75,6 +75,7 @@ pub(super) async fn app_state(server: &MockServer, db: Db) -> AppState {
         config_path: PathBuf::new(),
         store: Ok(keyring()),
         http: http_client(),
+        connector: OnceLock::new(),
         accounts: Accounts::default(),
         browser_round: std::sync::Mutex::new(None),
         settings: std::sync::RwLock::new(SettingsSlot::from(crate::settings::Loaded {
@@ -768,7 +769,7 @@ async fn further_accounts_join_with_their_own_registration() {
         tenant: "contoso.example".into(),
         own: true,
     };
-    assert_eq!(added.registration(), expected);
+    assert_eq!(added.registration().as_ref(), Some(&expected));
     let again = state.sign_in_config(Some(&added), None).unwrap();
     assert_eq!(again.registration(), expected);
     let old_built_in = auth::Registration {
@@ -778,7 +779,7 @@ async fn further_accounts_join_with_their_own_registration() {
     let known = config(&pair.server).for_account(&old_built_in);
     admit(state, &pair.a, known).await;
     let a = pair.account(&pair.a);
-    assert_eq!(a.registration().client_id, OWN_CLIENT_ID);
+    assert_eq!(a.registration().unwrap().client_id, OWN_CLIENT_ID);
     let again = state.sign_in_config(Some(&a), None).unwrap();
     assert_eq!(again.registration().client_id, CLIENT_ID);
 
@@ -787,7 +788,7 @@ async fn further_accounts_join_with_their_own_registration() {
     assert_eq!(restarted.accounts.all().len(), 4);
     assert_eq!(
         restarted.account("dazu-c").unwrap().registration(),
-        expected
+        Some(expected)
     );
     pair.close().await;
 }

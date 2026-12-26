@@ -47,6 +47,8 @@ tauri-plugin-single-instance = "2"
 imap-proto = "0.17"
 # Kopfzeilen, Kodierungen und Aufbau von Mails, auch mit alten Zeichensätzen.
 mail-parser = { version = "1.1", features = ["full_encoding"] }
+# Serverangaben eines Anbieters (src/mail_servers); schon über Tauri dabei.
+quick-xml = "0.42"
 # TLS dafür wie bei reqwest: rustls mit den Zertifikaten des Systems.
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 rustls-platform-verifier = "0.7"

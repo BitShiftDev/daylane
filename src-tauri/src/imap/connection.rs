@@ -51,6 +51,10 @@ impl Server {
     pub fn host(&self) -> &str {
         &self.host
     }
+
+    pub fn port(&self) -> u16 {
+        self.port
+    }
 }
 
 /// Baut Verbindungen auf. Einmal anlegen und behalten: Die Zertifikate des

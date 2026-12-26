@@ -43,6 +43,11 @@ export const signIn: SignInTexts = {
   passwordSafe:
     "Daylane never sees your password. Access keys are stored in your system’s keyring.",
 
+  other: {
+    title: "No Microsoft account?",
+    text: "Sign in to mailboxes with other providers using your address and password.",
+  },
+
   waiting: {
     title: "Waiting for Microsoft…",
     text: "Microsoft’s sign-in page has opened in your browser. Once you’ve signed in, things continue here automatically.",

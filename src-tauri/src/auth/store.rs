@@ -1,6 +1,7 @@
-//! Ablage des Refresh-Tokens im Schlüsselbund des Systems (Secret Service).
+//! Ablage der Geheimnisse im Schlüsselbund des Systems (Secret Service): je
+//! Konto das Refresh-Token von Microsoft oder das Passwort für IMAP.
 //!
-//! Das Access-Token bleibt nur im Speicher. In Datenbank und Logs landet keines von beiden.
+//! Das Access-Token bleibt nur im Speicher. In Datenbank und Logs landet nichts davon.
 
 use super::AuthError;
 
@@ -10,7 +11,7 @@ const SERVICE: &str = "io.github.BitShiftDev.daylane";
 /// über `spawn_blocking`, siehe [`super::Session`].
 pub trait SecretStore: Send + Sync + 'static {
     fn load(&self, account_id: &str) -> Result<Option<String>, AuthError>;
-    fn save(&self, account_id: &str, refresh_token: &str) -> Result<(), AuthError>;
+    fn save(&self, account_id: &str, secret: &str) -> Result<(), AuthError>;
     fn delete(&self, account_id: &str) -> Result<(), AuthError>;
 }
 
@@ -46,15 +47,15 @@ impl KeyringStore {
 impl SecretStore for KeyringStore {
     fn load(&self, account_id: &str) -> Result<Option<String>, AuthError> {
         match Self::entry(account_id)?.get_password() {
-            Ok(token) => Ok(Some(token)),
+            Ok(secret) => Ok(Some(secret)),
             Err(keyring_core::Error::NoEntry) => Ok(None),
             Err(e) => Err(keyring_error(e)),
         }
     }
 
-    fn save(&self, account_id: &str, refresh_token: &str) -> Result<(), AuthError> {
+    fn save(&self, account_id: &str, secret: &str) -> Result<(), AuthError> {
         Self::entry(account_id)?
-            .set_password(refresh_token)
+            .set_password(secret)
             .map_err(keyring_error)
     }
 
@@ -80,11 +81,11 @@ impl SecretStore for MemoryStore {
     fn load(&self, account_id: &str) -> Result<Option<String>, AuthError> {
         Ok(self.0.lock().unwrap().get(account_id).cloned())
     }
-    fn save(&self, account_id: &str, refresh_token: &str) -> Result<(), AuthError> {
+    fn save(&self, account_id: &str, secret: &str) -> Result<(), AuthError> {
         self.0
             .lock()
             .unwrap()
-            .insert(account_id.to_owned(), refresh_token.to_owned());
+            .insert(account_id.to_owned(), secret.to_owned());
         Ok(())
     }
     fn delete(&self, account_id: &str) -> Result<(), AuthError> {

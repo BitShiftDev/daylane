@@ -65,6 +65,26 @@ describe("AccountHome", () => {
     expect(commands.count("sign_in")).toBe(1);
   });
 
+  it("nimmt auch ohne Client-ID ein Konto über IMAP auf, wenn es das schon gibt", async () => {
+    commands.returns("auth_status", status({ configured: false, problem: "keine Client-ID" }));
+    const { fixture } = await render(AccountHome);
+    (await screen.findByRole("button", { name: "Anderes Mailkonto" })).click();
+    await fixture.whenStable();
+    expect(screen.getByRole("dialog", { name: "Mailkonto hinzufügen" })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByLabelText("Mailadresse"));
+
+    screen.getByRole("button", { name: "Abbrechen" }).click();
+    await fixture.whenStable();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("verschweigt Konten über IMAP, solange es sie nicht gibt", async () => {
+    commands.returns("auth_status", status({ mailAccountsAllowed: false }));
+    await render(AccountHome);
+    await screen.findByRole("button", { name: "Mit Microsoft anmelden" });
+    expect(screen.queryByRole("button", { name: "Anderes Mailkonto" })).toBeNull();
+  });
+
   it("sperrt die Anmeldung, wenn der Schlüsselbund fehlt", async () => {
     commands.returns(
       "auth_status",

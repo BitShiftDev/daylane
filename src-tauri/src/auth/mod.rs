@@ -423,7 +423,7 @@ fn authorize_url(
 }
 
 /// Führt einen blockierenden Schlüsselbund-Zugriff außerhalb des async-Threads aus.
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, AuthError> + Send + 'static,
 ) -> Result<T, AuthError> {
     tokio::task::spawn_blocking(f)

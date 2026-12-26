@@ -2,7 +2,7 @@
 //!
 //! Abgleich und Kommandos kennen nur die Traits und Fehlerarten hier. Formate,
 //! Codes und Abgleichstände eines Anbieters bleiben in seinem Modul, bei
-//! Microsoft in [`crate::graph`].
+//! Microsoft in [`crate::graph`], bei IMAP in [`crate::imap`].
 //!
 //! Jedes Konto bringt Mail mit ([`MailProvider`]). Kalender und Kontakte sind
 //! eigene Traits, denn nicht jeder Anbieter hat sie; ob ein Konto sie hat, sagt
@@ -78,6 +78,8 @@ pub enum ProviderError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderKind {
     Microsoft,
+    /// Ein Mailserver mit IMAP, egal von wem.
+    Imap,
 }
 
 impl ProviderKind {
@@ -85,11 +87,14 @@ impl ProviderKind {
     pub fn name(self) -> &'static str {
         match self {
             Self::Microsoft => "microsoft",
+            Self::Imap => "imap",
         }
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        [Self::Microsoft].into_iter().find(|k| k.name() == name)
+        [Self::Microsoft, Self::Imap]
+            .into_iter()
+            .find(|k| k.name() == name)
     }
 }
 

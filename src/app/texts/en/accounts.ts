@@ -24,18 +24,71 @@ export const accounts: AccountsTexts = {
   addHint:
     "Personal, school or work, even from different organisations. Each account keeps its own messages, events, contacts and rules.",
   add: "Add account",
+  addMicrosoft: "Microsoft account",
 
   signOut: {
     button: "Sign out",
     confirm: "Confirm signing out",
-    removes: (address) =>
-      `Signing out removes ${address ?? "the account"} and all of its messages, events and contacts stored on this computer, including unsent messages and changes, along with the account’s rules.`,
+    removes: (address, mailOnly) =>
+      `Signing out removes ${address ?? "the account"} and all of its ${mailOnly ? "messages" : "messages, events and contacts"} stored on this computer, including unsent messages and changes, along with the account’s rules.`,
     removesMailboxes: "Its shared mailboxes and their rules will disappear from Daylane as well.",
     providerKeeps: "Everything stays in place with the provider.",
     keepsOthers: "The other accounts and the settings stay too.",
     keepsSettings: "The settings stay too.",
   },
   backUpRules: "Back up rules to a file first",
+
+  mailSignIn: {
+    open: "Other mail account",
+    title: "Add mail account",
+    address: "Email address",
+    addressExample: "name@provider.example",
+    addressHint:
+      "For mailboxes that aren’t Microsoft accounts. Daylane only loads messages from them, no calendar and no contacts.",
+    addressMissing: "Please enter the email address.",
+    addressInvalid: "That is not a complete email address.",
+    next: "Next",
+    searching: "Looking for the server…",
+    otherAddress: "Other address",
+
+    microsoftTitle: "This mailbox is hosted by Microsoft",
+    microsoftText: (address) =>
+      `Sign in to ${address} with Microsoft in your browser. That includes the calendar and contacts.`,
+    microsoftButton: "Sign in with Microsoft",
+
+    hints: {
+      enableImap: (provider) =>
+        `${provider} only lets mail apps in once you turn this on in your mailbox settings.`,
+      appPassword: (provider) =>
+        `${provider} requires an app password here instead of your normal password. You create it in your account with the provider.`,
+      mailPassword: (provider) =>
+        `${provider} uses a separate password for mail apps. You set it in your account with the provider.`,
+    },
+    hintLink: "Open instructions in the browser",
+
+    password: "Password",
+    passwordMissing: "Please enter the password.",
+    passwordHint:
+      "The password is only sent to this server. Daylane keeps it in your system’s keyring.",
+    server: "Server",
+    changeServer: "Change server",
+    unknownServer:
+      "Daylane couldn’t find a server for this address. Your provider’s help pages list it under “IMAP” or “incoming mail server”. School and work accounts are often hosted by Microsoft; add those as a Microsoft account.",
+    host: "IMAP server",
+    hostExample: "imap.provider.example",
+    hostMissing: "Please enter the server.",
+    port: "Port",
+    portInvalid: "The port is a number from 1 to 65535, usually 993.",
+    user: "User name",
+    userMissing: "Please enter the user name.",
+    encrypted: "The connection is always encrypted with TLS.",
+    submit: "Sign in",
+    connecting: "Signing in…",
+
+    renewTitle: "Renew password",
+    renewText: (address) =>
+      `The mail server no longer accepts the stored password for ${address}. If you changed it, enter the new one here.`,
+  },
 
   mailboxes: {
     list: "Shared mailboxes",

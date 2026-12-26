@@ -801,6 +801,7 @@ dependencies = [
  "keyring-core",
  "libsqlite3-sys",
  "mail-parser",
+ "quick-xml",
  "reqwest",
  "rpassword",
  "rustls-platform-verifier",

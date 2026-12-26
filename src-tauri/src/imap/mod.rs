@@ -10,6 +10,7 @@
 //! - [`ImapMailbox`] macht daraus ein Postfach. Nur auf eigenen Wunsch ändert es etwas
 //!   auf dem Server, und endgültig löscht es nur Mails, die es einzeln nennt.
 
+mod account;
 mod changes;
 #[cfg(test)]
 mod changes_tests;
@@ -34,7 +35,7 @@ mod structure;
 #[cfg(test)]
 mod test_proxy;
 #[cfg(test)]
-mod test_server;
+pub(crate) mod test_server;
 mod utf7;
 mod wire;
 #[cfg(test)]
@@ -43,6 +44,7 @@ mod wire_tests;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
+pub use account::ImapSession;
 pub use connection::{Capabilities, Connection, Connector, Server, SignIn};
 pub use error::ImapError;
 /// Was in den Antworten steht.

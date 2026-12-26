@@ -54,6 +54,14 @@ pub fn sign_in_refused(reason: &str) -> String {
     }
 }
 
+/// Zum Anmelden fehlt eine Angabe.
+pub fn incomplete() -> &'static str {
+    match language() {
+        De => "Benutzername und Passwort dürfen nicht leer sein.",
+        En => "The user name and password can’t be empty.",
+    }
+}
+
 pub fn no_password_sign_in() -> &'static str {
     match language() {
         De => "Der Mailserver bietet keine Anmeldung mit Passwort an",

@@ -10,6 +10,7 @@
 //! nennt seins (`AppState::account`). Sonst landete eine Aktion, die noch
 //! unterwegs ist, beim Umschalten im falschen Konto.
 
+mod client;
 pub mod interrupt;
 pub mod interval;
 pub mod mailbox;
@@ -25,23 +26,24 @@ use crate::background::contacts::CONTACTS_INTERVAL;
 use crate::background::rule_jobs::JobSlot;
 use crate::db::Db;
 use crate::error::{CommandError, CommandResult, ErrorKind};
-use crate::graph::account::{MicrosoftClient, MicrosoftSession};
-use crate::provider::{AutoReplyProvider, Capabilities, MailProvider};
+use crate::graph::account::MicrosoftSession;
+use crate::imap::{Access, ImapSession};
+use crate::model::MailServer;
+use crate::provider::{AutoReplyProvider, Capabilities, MailProvider, ProviderError};
 use crate::texts;
+pub(crate) use client::AccountClient;
 use interrupt::SignOutSignal;
 use interval::Interval;
 use mailbox::SharedMailbox;
 
 pub(crate) type KeyringSession = Session<KeyringStore>;
 
-/// Zugang eines Kontos zu seinem Anbieter.
-pub(crate) type AccountClient = MicrosoftClient;
-
 /// Womit ein Konto bei seinem Anbieter angemeldet ist. Geteilte Postfächer
 /// haben die Anmeldung ihres Kontos; eine neue gilt dann auch für sie.
 #[derive(Clone)]
 enum AccountSession {
     Microsoft(MicrosoftSession),
+    Imap(ImapSession),
 }
 
 /// Ein angemeldetes Konto oder ein geteiltes Postfach. Nach dem Abmelden beginnt nichts Neues mehr damit;
@@ -88,6 +90,13 @@ impl AccountState {
         Self::build(db, id, session, None)
     }
 
+    /// Ein Konto über IMAP.
+    pub(crate) fn imap(db: Db, access: Access) -> Self {
+        let id = access.account_id.clone();
+        let session = AccountSession::Imap(ImapSession::new(db.clone(), access));
+        Self::build(db, id, session, None)
+    }
+
     /// Ein geteiltes Postfach, das über die Anmeldung von `owner` läuft.
     pub(crate) fn for_mailbox(id: String, owner: &AccountState, mailbox: SharedMailbox) -> Self {
         Self::build(owner.db.clone(), id, owner.session.clone(), Some(mailbox))
@@ -115,7 +124,7 @@ impl AccountState {
     }
 
     /// Schlüssel aller Daten: die unveränderliche Benutzer-ID beim Anbieter,
-    /// bei einem geteilten Postfach eine eigene.
+    /// bei IMAP und einem geteilten Postfach eine eigene.
     pub(crate) fn id(&self) -> &str {
         &self.id
     }
@@ -128,24 +137,46 @@ impl AccountState {
         Ok(&self.session)
     }
 
+    /// Die Anmeldung bei Microsoft; bei anderen Anbietern `Unsupported`.
+    fn microsoft_account(&self) -> CommandResult<&MicrosoftSession> {
+        match self.session()? {
+            AccountSession::Microsoft(session) => Ok(session),
+            AccountSession::Imap(_) => Err(ProviderError::Unsupported.into()),
+        }
+    }
+
     /// Die Sitzung bei Microsoft, etwa um eine Zustimmung einzuholen.
     pub(crate) fn microsoft_session(&self) -> CommandResult<Arc<KeyringSession>> {
+        Ok(self.microsoft_account()?.current())
+    }
+
+    /// Die Anmeldung beim Mailserver; bei Microsoft `Unsupported`.
+    pub(crate) fn imap_session(&self) -> CommandResult<&ImapSession> {
         match self.session()? {
-            AccountSession::Microsoft(session) => Ok(session.current()),
+            AccountSession::Imap(session) => Ok(session),
+            AccountSession::Microsoft(_) => Err(ProviderError::Unsupported.into()),
         }
     }
 
-    /// Übernimmt eine neue Anmeldung desselben Kontos.
-    pub(crate) fn renew(&self, session: KeyringSession) {
+    /// Übernimmt eine neue Anmeldung desselben Kontos bei Microsoft.
+    pub(crate) fn renew(&self, session: KeyringSession) -> CommandResult<()> {
+        self.microsoft_account()?.renew(session);
+        Ok(())
+    }
+
+    /// App-Registrierung, zu der das Token dieses Kontos gehört; nur bei Microsoft.
+    pub(crate) fn registration(&self) -> Option<Registration> {
         match &self.session {
-            AccountSession::Microsoft(current) => current.renew(session),
+            AccountSession::Microsoft(session) => Some(session.registration()),
+            AccountSession::Imap(_) => None,
         }
     }
 
-    /// App-Registrierung, zu der das Token dieses Kontos gehört.
-    pub(crate) fn registration(&self) -> Registration {
+    /// Wo das Postfach liegt; nur bei IMAP.
+    pub(crate) fn mail_server(&self) -> Option<MailServer> {
         match &self.session {
-            AccountSession::Microsoft(session) => session.registration(),
+            AccountSession::Imap(session) => Some(session.server()),
+            AccountSession::Microsoft(_) => None,
         }
     }
 
@@ -153,6 +184,7 @@ impl AccountState {
     pub(crate) fn capabilities(&self) -> Capabilities {
         let own = match &self.session {
             AccountSession::Microsoft(session) => session.capabilities(),
+            AccountSession::Imap(_) => Capabilities::default(),
         };
         if self.mailbox.is_none() {
             return own;
@@ -167,6 +199,7 @@ impl AccountState {
     pub(crate) fn suggests_people(&self) -> bool {
         match &self.session {
             AccountSession::Microsoft(session) => session.suggests_people(),
+            AccountSession::Imap(_) => false,
         }
     }
 
@@ -179,32 +212,32 @@ impl AccountState {
     /// Zugang zum Postfach beim Anbieter und zu dem, was das Konto sonst hat.
     pub(crate) fn client(&self) -> CommandResult<AccountClient> {
         match self.session()? {
-            AccountSession::Microsoft(session) => Ok(match &self.mailbox {
-                Some(mailbox) => session.shared_mailbox(&mailbox.address),
-                None => session.client(),
-            }),
+            AccountSession::Microsoft(session) => {
+                Ok(AccountClient::Microsoft(match &self.mailbox {
+                    Some(mailbox) => session.shared_mailbox(&mailbox.address),
+                    None => session.client(),
+                }))
+            }
+            AccountSession::Imap(session) => Ok(AccountClient::Imap(session.client())),
         }
     }
 
     /// Zugang zum geteilten Postfach `address` mit der Anmeldung dieses
     /// Kontos; ohne Zustimmung scheitert jeder Aufruf.
     pub(crate) fn shared_mailbox(&self, address: &str) -> CommandResult<impl MailProvider + use<>> {
-        match self.session()? {
-            AccountSession::Microsoft(session) => Ok(session.shared_mailbox(address)),
-        }
+        Ok(self.microsoft_account()?.shared_mailbox(address))
     }
 
     /// Zugang zur Abwesenheitsnotiz; ohne Zustimmung scheitert jeder Aufruf.
     pub(crate) fn auto_replies(&self) -> CommandResult<impl AutoReplyProvider + use<>> {
-        match self.session()? {
-            AccountSession::Microsoft(session) => Ok(session.auto_replies()),
-        }
+        Ok(self.microsoft_account()?.auto_replies())
     }
 
     /// Entfernt, was der Schlüsselbund zu diesem Konto hat.
     pub(crate) async fn forget_secret(&self) -> CommandResult<()> {
         match &self.session {
             AccountSession::Microsoft(session) => Ok(session.current().forget().await?),
+            AccountSession::Imap(session) => Ok(session.forget().await?),
         }
     }
 

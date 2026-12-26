@@ -4,6 +4,7 @@ import { Mascot, MascotSwitch } from "../../shared/mascot";
 import { chordLabel } from "../../shared/shortcuts/key-chord";
 import { SHORTCUTS } from "../../shared/shortcuts/shortcut-catalog";
 import { texts } from "../../texts/texts";
+import { CalendarAccount } from "../account/own-account";
 import { SettingsStore } from "../settings/settings-store";
 
 /**
@@ -25,7 +26,7 @@ import { SettingsStore } from "../settings/settings-store";
       <ul>
         <li>
           <strong>{{ t.day }}</strong>
-          {{ t.dayText }}
+          {{ calendar.available() ? t.dayText : t.dayTextMailOnly }}
         </li>
         <li>
           <strong>{{ t.open }}</strong>
@@ -104,6 +105,7 @@ export class LaneIntro {
   protected readonly findKeys = chordLabel(SHORTCUTS.find.keys[0]);
 
   protected readonly mascot = inject(MascotSwitch);
+  protected readonly calendar = inject(CalendarAccount);
   private readonly settings = inject(SettingsStore);
 
   protected dismiss(): void {

@@ -115,6 +115,13 @@
       }
     </section>
   }
+  @if (s.mailAccountsAllowed && store.busy() !== "signingIn") {
+    <section class="other" aria-labelledby="other-title">
+      <h2 id="other-title">{{ t.other.title }}</h2>
+      <p>{{ t.other.text }}</p>
+      <button type="button" (click)="store.openMailSignIn()">{{ mailSignIn.open }}</button>
+    </section>
+  }
 
   <p class="footnote">{{ t.footnote }}</p>
 </main>

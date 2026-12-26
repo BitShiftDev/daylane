@@ -60,6 +60,12 @@ code {
   gap: 0.45rem;
 }
 
+.adds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 /* Eingerückt bis unter den Namen des Kontos. */
 .mailboxes {
   margin-left: 1.5rem;

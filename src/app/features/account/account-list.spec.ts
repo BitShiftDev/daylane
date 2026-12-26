@@ -1,8 +1,17 @@
+import { TestBed } from "@angular/core/testing";
 import { render, screen, within } from "@testing-library/angular";
 
-import { ACCOUNT, FOLDERS, MockCommands, OTHER_ACCOUNT, status } from "../../testing/mock-commands";
+import {
+  ACCOUNT,
+  FOLDERS,
+  MAIL_ACCOUNT,
+  MockCommands,
+  OTHER_ACCOUNT,
+  status,
+} from "../../testing/mock-commands";
 import { MAIL_SYNC_FAILED_EVENT } from "../mail/mail-store";
 import { AccountList } from "./account-list";
+import { SessionStore } from "./session-store";
 
 const CLIENT_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 
@@ -54,9 +63,37 @@ describe("AccountList", () => {
 
   it("meldet ein weiteres Konto an", async () => {
     const fixture = await renderList();
-    screen.getByRole("button", { name: "Konto hinzufügen" }).click();
+    screen.getByRole("button", { name: "Microsoft-Konto" }).click();
     await fixture.whenStable();
     expect(signIns()).toEqual([{ accountId: null, registration: null }]);
+
+    screen.getByRole("button", { name: "Anderes Mailkonto" }).click();
+    expect(TestBed.inject(SessionStore).mailSignIn()).toEqual({ account: null });
+    expect(commands.count("sign_in")).toBe(1);
+  });
+
+  it("bietet nur Microsoft an, solange es Konten über IMAP noch nicht gibt", async () => {
+    commands.returns("auth_status", status({ accounts: [ACCOUNT], mailAccountsAllowed: false }));
+    await renderList();
+    expect(screen.getByRole("button", { name: "Konto hinzufügen" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Anderes Mailkonto" })).toBeNull();
+  });
+
+  it("fragt bei einem abgelaufenen IMAP-Konto nach dem Passwort und nennt beim Abmelden nur Mails", async () => {
+    commands.returns("auth_status", status({ accounts: [ACCOUNT, MAIL_ACCOUNT] }));
+    const fixture = await renderList();
+    const expired = { kind: "reauthRequired", message: "abgelaufen" };
+    await commands.emit(MAIL_SYNC_FAILED_EVENT, expired, MAIL_ACCOUNT.id);
+    await fixture.whenStable();
+    const own = within(row(MAIL_ACCOUNT.email));
+    own.getByRole("button", { name: "Erneut anmelden" }).click();
+    expect(TestBed.inject(SessionStore).mailSignIn()).toEqual({ account: MAIL_ACCOUNT });
+    expect(signIns()).toEqual([]);
+
+    own.getByRole("button", { name: "Abmelden" }).click();
+    await fixture.whenStable();
+    const question = screen.getByRole("group", { name: "Abmelden bestätigen" });
+    expect(question.textContent).toContain("gespeicherten Mails, auch");
   });
 
   it("meldet ein abgelaufenes Konto erneut an", async () => {

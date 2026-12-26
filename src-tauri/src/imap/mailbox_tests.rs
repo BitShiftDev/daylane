@@ -2,11 +2,14 @@
 //! Steuerung wie in der App.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use super::test_proxy::{Proxy, Quirks};
 use super::test_server::{TestServer, USER};
 use super::{Access, Command, Connection, Connector, ImapMailbox, Server};
+use crate::auth::store::MemoryStore;
+use crate::auth::{AuthError, SecretStore};
 use crate::db::{self, Db};
 use crate::model::{AttachmentKind, BodyType, Message};
 use crate::provider::{MailProvider, ProviderError};
@@ -127,15 +130,23 @@ impl Setup {
     }
 }
 
+/// Ein Schlüsselbund, in dem nur das Passwort von `ACCOUNT` steht.
+fn secrets(password: &str) -> Arc<MemoryStore> {
+    let store = MemoryStore::default();
+    store.save(ACCOUNT, password).unwrap();
+    Arc::new(store)
+}
+
 /// Das Postfach, wie es unter `port` zu erreichen ist.
 pub(super) fn mailbox(server: &TestServer, port: u16, db: &Db) -> ImapMailbox {
     let access = Access {
         connector: Connector::trusting(server.roots()).unwrap(),
         server: Server::new("localhost", port).unwrap(),
         user: USER.to_owned(),
-        password: server.password().to_owned(),
+        account_id: ACCOUNT.to_owned(),
+        secrets: secrets(server.password()),
     };
-    ImapMailbox::new(db.clone(), ACCOUNT, access)
+    ImapMailbox::new(db.clone(), access)
 }
 
 pub(super) const NOTHING: SyncReport = SyncReport {
@@ -710,15 +721,22 @@ async fn a_refused_password_is_tried_only_once() {
         connector: Connector::trusting(setup.server.roots()).unwrap(),
         server: Server::new("localhost", setup.server.port).unwrap(),
         user: USER.to_owned(),
-        password: "falsch".to_owned(),
+        account_id: ACCOUNT.to_owned(),
+        secrets: secrets("falsch"),
     };
-    let mailbox = ImapMailbox::new(setup.db.clone(), ACCOUNT, access);
+    let mailbox = ImapMailbox::new(setup.db.clone(), access);
     let error = mailbox.check_access().await.unwrap_err();
-    assert!(matches!(error, ProviderError::Unauthorized(_)), "{error:?}");
+    assert!(
+        matches!(error, ProviderError::Auth(AuthError::ReauthRequired)),
+        "{error:?}"
+    );
     // Ein zweiter Versuch fände niemanden mehr.
     setup.server.stop();
     let error = mailbox.check_access().await.unwrap_err();
-    assert!(matches!(error, ProviderError::Unauthorized(_)), "{error:?}");
+    assert!(
+        matches!(error, ProviderError::Auth(AuthError::ReauthRequired)),
+        "{error:?}"
+    );
     let error = setup.mailbox.check_access().await.unwrap_err();
     assert!(matches!(error, ProviderError::Network(_)), "{error:?}");
 }

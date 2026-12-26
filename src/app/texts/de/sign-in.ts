@@ -47,6 +47,12 @@ export const signIn = {
   passwordSafe:
     "Daylane sieht dein Passwort nie. Zugangsschlüssel liegen im Schlüsselbund deines Systems.",
 
+  /** Unter der Karte, für Postfächer bei anderen Anbietern. */
+  other: {
+    title: "Kein Microsoft-Konto?",
+    text: "Postfächer bei anderen Anbietern meldest du mit Adresse und Passwort an.",
+  },
+
   waiting: {
     title: "Warte auf Microsoft …",
     text: "Im Browser hat sich die Anmeldeseite von Microsoft geöffnet. Nach der Anmeldung geht es hier automatisch weiter.",

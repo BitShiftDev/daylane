@@ -12,6 +12,7 @@ pub mod graph;
 pub mod imap;
 pub mod inline;
 pub mod language;
+pub mod mail_servers;
 pub mod meeting;
 pub mod model;
 pub mod notify;
@@ -83,6 +84,9 @@ pub fn run() {
             commands::sign_in,
             commands::cancel_sign_in,
             commands::sign_out,
+            commands::find_mail_server,
+            commands::add_mail_account,
+            commands::renew_mail_password,
             commands::allow_shared_mailboxes,
             commands::add_shared_mailbox,
             commands::set_mailbox_options,

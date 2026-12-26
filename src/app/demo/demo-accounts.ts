@@ -71,6 +71,25 @@ export function clubAccount(): DemoAccount {
   return { ...emptyAccount(CLUB_ACCOUNT), messages: [...CLUB_MESSAGES] };
 }
 
+/** Konto über IMAP: Es hat nur Mail und keine Kategorien. */
+export function mailAccount(): DemoAccount {
+  return mailOnly(PRIVATE_ACCOUNT, PRIVATE_MESSAGES);
+}
+
+/** Kommt über das Fenster für IMAP-Konten dazu; das erste bringt Mails mit. */
+export function furtherMailAccount(email: string, first: boolean): DemoAccount {
+  const account = { id: `demo-imap-${email}`, email, displayName: null };
+  return mailOnly(account, first ? CLUB_MESSAGES : []);
+}
+
+function mailOnly(account: Account, messages: readonly MessageSummary[]): DemoAccount {
+  return {
+    ...emptyAccount(account),
+    messages: messages.map((m) => ({ ...m, categories: [] })),
+    calendars: [],
+  };
+}
+
 /**
  * Geteiltes Postfach, das über das Konto `owner` läuft, mit dessen Kontakten
  * und Terminen. Eine andere Adresse als die der Beispieldaten ist noch leer.

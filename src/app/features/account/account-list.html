@@ -22,7 +22,7 @@
               type="button"
               [attr.aria-describedby]="'account-' + $index"
               [disabled]="session.busy() !== 'idle'"
-              (click)="session.signIn({ accountId: account.id })"
+              (click)="session.renew(account.id)"
             >
               {{ signInAgain }}
             </button>
@@ -41,7 +41,7 @@
         @if (leaving() === account.id) {
           <div class="step" role="group" [attr.aria-label]="t.signOut.confirm" dlStep>
             <p>
-              {{ t.signOut.removes(several() ? account.email : null) }}
+              {{ t.signOut.removes(several() ? account.email : null, !account.capabilities.calendar) }}
               @if (mailboxes.length > 0) {
                 {{ t.signOut.removesMailboxes }}
               }
@@ -84,16 +84,30 @@
       <span>{{ t.addTitle }}</span>
       <span class="hint">{{ t.addHint }}</span>
     </p>
-    <button
-      type="button"
-      class="add"
-      aria-describedby="add-account-hint"
-      [disabled]="session.busy() !== 'idle'"
-      (click)="session.signIn()"
-    >
-      <dl-icon name="plus" [size]="16" />
-      {{ t.add }}
-    </button>
+    <div class="adds">
+      <button
+        type="button"
+        class="add"
+        aria-describedby="add-account-hint"
+        [disabled]="session.busy() !== 'idle'"
+        (click)="session.signIn()"
+      >
+        <dl-icon name="plus" [size]="16" />
+        {{ session.mailAccountsAllowed() ? t.addMicrosoft : t.add }}
+      </button>
+      @if (session.mailAccountsAllowed()) {
+        <button
+          type="button"
+          class="add"
+          aria-describedby="add-account-hint"
+          [disabled]="session.busy() !== 'idle'"
+          (click)="session.openMailSignIn()"
+        >
+          <dl-icon name="plus" [size]="16" />
+          {{ t.mailSignIn.open }}
+        </button>
+      }
+    </div>
   </div>
   <app-own-registration />
 </div>

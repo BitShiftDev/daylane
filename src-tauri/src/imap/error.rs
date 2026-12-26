@@ -1,5 +1,6 @@
 //! Warum ein Gespräch mit einem IMAP-Server scheiterte.
 
+use crate::auth::AuthError;
 use crate::provider::ProviderError;
 use crate::texts;
 
@@ -18,6 +19,9 @@ pub enum ImapError {
     /// Adresse oder Passwort stimmen nicht.
     #[error("{}", texts::imap::sign_in_refused(.0))]
     Credentials(String),
+    /// Das Passwort fehlt im Schlüsselbund, oder der ist nicht erreichbar.
+    #[error(transparent)]
+    Secret(#[from] AuthError),
     /// Der Server bietet keine Anmeldung mit Passwort an.
     #[error("{}", texts::imap::no_password_sign_in())]
     NoPasswordSignIn,
@@ -55,14 +59,17 @@ impl From<ImapError> for ProviderError {
         match e {
             ImapError::Unreachable(_) | ImapError::Closed(_) => Self::Network(text),
             ImapError::Certificate(_) | ImapError::Encryption(_) => Self::Unavailable(text),
-            ImapError::Credentials(_) => Self::Unauthorized(text),
+            // Wie ein abgelaufenes Token: Erst wenn jemand das Passwort erneuert, geht es
+            // weiter; eigene Änderungen warten so lange.
+            ImapError::Credentials(_) => Self::Auth(AuthError::ReauthRequired),
+            ImapError::Secret(e) => Self::Auth(e),
             ImapError::NoPasswordSignIn => Self::Rejected(text),
             ImapError::Refused { code, .. } => match code.as_str() {
                 "NONEXISTENT" | "TRYCREATE" => Self::NotFound(text),
                 "ALREADYEXISTS" => Self::Conflict(text),
                 "NOPERM" => Self::Forbidden(text),
                 "AUTHENTICATIONFAILED" | "AUTHORIZATIONFAILED" | "EXPIRED" => {
-                    Self::Unauthorized(text)
+                    Self::Auth(AuthError::ReauthRequired)
                 }
                 "UNAVAILABLE" | "INUSE" | "SERVERBUG" => Self::Unavailable(text),
                 _ => Self::Rejected(text),
