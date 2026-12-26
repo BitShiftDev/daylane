@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::Duration;
 
 use super::mailbox_tests::{ACCOUNT, NOTHING, PLAIN, Setup, mail};
 use super::test_proxy::Quirks;
@@ -669,10 +670,11 @@ async fn a_name_can_pass_to_another_folder() {
 impl Setup {
     async fn search(&self, query: &str) -> Vec<String> {
         let found = self.mailbox.search_messages(query).await.unwrap();
-        db::upsert_messages(&self.db, ACCOUNT, &found)
+        let stored = db::store_found_messages(&self.db, ACCOUNT, &found)
             .await
             .unwrap();
-        let mut subjects: Vec<String> = found.into_iter().filter_map(|m| m.subject).collect();
+        assert_eq!(stored.len(), found.len());
+        let mut subjects: Vec<String> = stored.into_iter().filter_map(|m| m.subject).collect();
         subjects.sort();
         subjects
     }
@@ -769,6 +771,77 @@ async fn a_folder_the_server_cannot_search_does_not_stop_the_search() {
         .await;
     let error = setup.mailbox.search_messages("Text").await.unwrap_err();
     assert!(matches!(error, ProviderError::Rejected(_)), "{error:?}");
+}
+
+/// Zwischen den Treffern und dem Speichern liegen bei vielen Ordnern Sekunden.
+#[tokio::test]
+async fn a_search_does_not_undo_what_happened_meanwhile() {
+    let Some(setup) = Setup::with_mails("", 4).await else {
+        return;
+    };
+    let before = setup.mails("INBOX").await;
+    let projects = setup.folder_id("Projekte").await;
+    let found = setup.mailbox.search_messages("Text").await.unwrap();
+    assert_eq!(found.len(), 4);
+
+    setup.move_to(&before["Mail 1"], "Projekte").await;
+    setup
+        .act(&[before["Mail 2"].clone()], MailAction::MarkRead)
+        .await;
+    setup
+        .queue(&[before["Mail 3"].clone()], MailAction::Delete)
+        .await;
+    let stored = db::store_found_messages(&setup.db, ACCOUNT, &found)
+        .await
+        .unwrap();
+
+    let place = |id: &str| {
+        stored
+            .iter()
+            .find(|m| m.id == id)
+            .unwrap()
+            .folder_id
+            .clone()
+    };
+    assert_eq!(place(&before["Mail 1"].id), projects);
+    assert_eq!(setup.subjects("Projekte").await, ["Mail 1"]);
+    let inbox = setup.mails("INBOX").await;
+    assert_eq!(inbox.keys().collect::<Vec<_>>(), ["Mail 2", "Mail 4"]);
+    assert_eq!(inbox["Mail 2"].is_read, Some(true));
+}
+
+/// Der Server hat neu nummeriert, und der Abgleich merkt es, während die Suche noch in einem
+/// anderen Ordner ist.
+#[tokio::test]
+async fn a_search_keeps_the_numbers_the_sync_learns_meanwhile() {
+    let Some(mut setup) = Setup::with_mails("", 1).await else {
+        return;
+    };
+    setup.server.deliver("Projekte", &mail(2, &[]));
+    setup.server.deliver("Projekte", &mail(3, &[]));
+    setup.sync("Projekte").await;
+    let projects = setup.folder_id("Projekte").await;
+    db::renumber_imap_folder(&setup.db, ACCOUNT, &projects, 1)
+        .await
+        .unwrap();
+    // So kommt der Abgleich mit einem Mal durch, statt erst den alten Stand zu verwerfen.
+    db::clear_delta_link(&setup.db, ACCOUNT, &db::messages_resource(&projects))
+        .await
+        .unwrap();
+    let quirks = Quirks {
+        delay: Duration::from_millis(50),
+        ..Quirks::default()
+    };
+    setup.with(quirks).await;
+
+    let (found, report) = tokio::join!(
+        setup.mailbox.search_messages("3"),
+        setup.sync("Projekte")
+    );
+    assert_eq!(found.unwrap().len(), 1);
+    assert!(report.full);
+    assert_eq!(setup.sync("Projekte").await, NOTHING);
+    assert_eq!(setup.subjects("Projekte").await, ["Mail 2", "Mail 3"]);
 }
 
 // ---------- Regeln ----------
