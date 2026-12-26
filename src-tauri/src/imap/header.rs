@@ -103,7 +103,7 @@ impl Header {
     /// Woran die Mail wiederzuerkennen ist, wenn ihre Nummer nicht mehr gilt.
     pub fn match_key(&self) -> i64 {
         match &self.message_id {
-            Some(id) => checksum(&[id]),
+            Some(id) => match_key(id),
             None => {
                 let from = self.from.as_ref().and_then(|f| f.address.as_deref());
                 checksum(&[
@@ -126,6 +126,11 @@ impl Header {
         message.sent_at = self.sent_at;
         message.importance = Some(self.importance.to_owned());
     }
+}
+
+/// Woran die Mail mit dieser Message-ID (mit spitzen Klammern) wiederzuerkennen ist.
+pub(super) fn match_key(message_id: &str) -> i64 {
+    checksum(&[message_id])
 }
 
 /// Message-ID einer Mail und worauf sie sich bezieht, die älteste zuerst, ohne spitze Klammern.

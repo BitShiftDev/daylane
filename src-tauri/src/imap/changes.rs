@@ -51,18 +51,26 @@ fn number(reply: &Reply) -> Option<Number> {
             _ => None,
         });
     codes.chain(&reply.code).find_map(|code| match code {
-        ResponseCode::CopyUid(validity, _, to) => {
-            let uid = match to.first()? {
-                UidSetMember::Uid(uid) => *uid,
-                UidSetMember::UidRange(range) => *range.start(),
-            };
-            Some(Number {
-                validity: *validity,
-                uid,
-            })
-        }
+        ResponseCode::CopyUid(validity, _, to) => first(*validity, to),
         _ => None,
     })
+}
+
+/// Unter welcher Nummer die Mail liegt, die gerade in den Ordner kam; sagt nur ein Server
+/// mit UIDPLUS.
+pub(super) fn appended(reply: &Reply) -> Option<Number> {
+    match reply.code.as_ref()? {
+        ResponseCode::AppendUid(validity, uids) => first(*validity, uids),
+        _ => None,
+    }
+}
+
+fn first(validity: u32, uids: &[UidSetMember]) -> Option<Number> {
+    let uid = match uids.first()? {
+        UidSetMember::Uid(uid) => *uid,
+        UidSetMember::UidRange(range) => *range.start(),
+    };
+    Some(Number { validity, uid })
 }
 
 /// Löscht eine Mail endgültig aus dem Ordner `name` mit der Nummerierung `validity`.

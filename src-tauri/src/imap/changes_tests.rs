@@ -95,7 +95,7 @@ impl Setup {
     }
 
     /// Die Nummern der Mails, auf die `criteria` zutrifft, wie ein anderes Programm sie sieht.
-    async fn on_server(&self, folder: &str, criteria: &str) -> Vec<u32> {
+    pub(super) async fn on_server(&self, folder: &str, criteria: &str) -> Vec<u32> {
         let mut other = self.other().await;
         let open = Command::new("EXAMINE").string(folder);
         other.command(open).await.unwrap();
@@ -423,7 +423,7 @@ async fn a_moved_mail_that_vanished_does_not_stay_forever() {
     setup.sync("Projekte").await;
     setup.move_to(&mail, "Projekte").await;
     let folder = setup.folder_id("Projekte").await;
-    db::place_imap_message(&setup.db, ACCOUNT, &mail.id, &folder, None)
+    db::place_imap_message(&setup.db, ACCOUNT, &mail.id, &folder, None, None)
         .await
         .unwrap();
     setup

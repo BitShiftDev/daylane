@@ -21,7 +21,7 @@ use super::line::Talk;
 use super::proto::{MailboxDatum, Response, ResponseCode};
 use super::structure::Part;
 use super::{Capabilities, Command, ImapError, new_id};
-use crate::db::{self, Db, ImapFolder, NumberedMail};
+use crate::db::{self, DRAFTS, Db, ImapFolder, NumberedMail};
 use crate::model::{Change, Message, Next, Page};
 use crate::provider::ProviderError;
 use crate::texts;
@@ -736,7 +736,7 @@ async fn store(
             received_at: mail.received_at,
             // Eine unlesbare Mail soll nicht für immer als ungelesen zählen.
             is_read: Some(mail.flags.is_none_or(|f| f.is_read)),
-            is_draft: Some(flags.is_draft || folder.role.as_deref() == Some("drafts")),
+            is_draft: Some(flags.is_draft || folder.role.as_deref() == Some(DRAFTS)),
             has_attachments: Some(has_attachments),
             flag_status: Some(flag_status(flags.is_flagged)),
             ..Message::default()

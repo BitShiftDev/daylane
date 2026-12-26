@@ -22,6 +22,14 @@ pub fn sent_items() -> &'static str {
     }
 }
 
+/// Wie [`sent_items`], für Entwürfe.
+pub fn drafts() -> &'static str {
+    match language() {
+        De => "Entwürfe",
+        En => "Drafts",
+    }
+}
+
 /// Name des Posteingangs, wo der Anbieter keinen eigenen nennt.
 pub fn inbox() -> &'static str {
     match language() {

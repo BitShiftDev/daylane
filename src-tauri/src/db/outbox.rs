@@ -3,8 +3,8 @@
 
 use sqlx::Row;
 
-use super::{Db, begin_write, from_json, to_json};
-use crate::model::{ComposeKind, DraftContent, FileInfo, Recipient};
+use super::{Db, begin_write, from_json, to_json, upsert_synced_message};
+use crate::model::{ComposeKind, DraftContent, FileInfo, Message, Recipient};
 use crate::texts;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +51,8 @@ pub struct OutboxEntry {
     pub revision: i64,
     /// Stand, den der Entwurf beim Anbieter zuletzt bekommen hat.
     pub uploaded_revision: i64,
+    /// Stand, bei dem offen ist, ob er schon auf dem Mailserver liegt; nur bei IMAP.
+    pub draft_attempt: Option<i64>,
     pub updated_at: String,
 }
 
@@ -58,7 +60,8 @@ macro_rules! outbox_columns {
     () => {
         "id, kind, source_message_id, subject, to_recipients, cc_recipients, bcc_recipients, \
          body_html, quoted_html, remote_draft_id, send_attempted, accepted, status, attempts, \
-         last_error, created_at, next_attempt_at, revision, uploaded_revision, updated_at"
+         last_error, created_at, next_attempt_at, revision, uploaded_revision, \
+         draft_attempt, updated_at"
     };
 }
 
@@ -671,6 +674,47 @@ pub async fn set_draft_uploaded(
     Ok(())
 }
 
+/// Gleich legt Daylane den Stand `revision` auf den Mailserver.
+pub async fn begin_draft(db: &Db, account_id: &str, id: &str, revision: i64) -> sqlx::Result<()> {
+    sqlx::query("UPDATE outbox SET draft_attempt = ? WHERE account_id = ? AND id = ?")
+        .bind(revision)
+        .bind(account_id)
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Der begonnene Stand liegt auf dem Mailserver, als `message`; `None`, wenn er dort nicht
+/// wiederzufinden ist.
+pub async fn finish_draft(
+    db: &Db,
+    account_id: &str,
+    id: &str,
+    message: Option<&Message>,
+) -> sqlx::Result<()> {
+    let mut tx = begin_write(db).await?;
+    if let Some(message) = message {
+        upsert_synced_message(&mut tx, account_id, message).await?;
+        // Der gespeicherte Text ist der vom Stand davor.
+        sqlx::query("DELETE FROM message_body WHERE account_id = ? AND message_id = ?")
+            .bind(account_id)
+            .bind(&message.id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    sqlx::query(
+        "UPDATE outbox SET remote_draft_id = ?, draft_attempt = NULL
+         WHERE account_id = ? AND id = ?",
+    )
+    .bind(message.map(|m| &m.id))
+    .bind(account_id)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await
+}
+
 /// Zählt eine Änderung an den Anhängen als Änderung des Entwurfs.
 async fn touch(
     conn: &mut sqlx::SqliteConnection,
@@ -947,6 +991,7 @@ fn entry_from_row(r: &sqlx::sqlite::SqliteRow) -> sqlx::Result<OutboxEntry> {
         next_attempt_at: r.try_get("next_attempt_at")?,
         revision: r.try_get("revision")?,
         uploaded_revision: r.try_get("uploaded_revision")?,
+        draft_attempt: r.try_get("draft_attempt")?,
         updated_at: r.try_get("updated_at")?,
     })
 }

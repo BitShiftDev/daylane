@@ -70,6 +70,14 @@ impl ReadyMail {
     }
 }
 
+/// Wofür eine Mail entsteht.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Form {
+    Outgoing,
+    /// Ein Stand (`revision`) des Entwurfs. Unfertiges ist erlaubt.
+    Draft(i64),
+}
+
 /// Eine Datei, die mitgeht.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct File {
@@ -88,6 +96,25 @@ impl ImapMailbox {
         mail: &OutgoingMail<'_>,
         sent_at: i64,
     ) -> Result<ReadyMail, DeliveryError> {
+        self.compose_as(mail, Form::Outgoing, sent_at).await
+    }
+
+    /// Wie [`Self::compose`], aber für „Entwürfe“ statt zum Senden.
+    pub(super) async fn compose_draft(
+        &self,
+        mail: &OutgoingMail<'_>,
+        written_at: i64,
+    ) -> Result<ReadyMail, DeliveryError> {
+        let form = Form::Draft(mail.entry.revision);
+        self.compose_as(mail, form, written_at).await
+    }
+
+    async fn compose_as(
+        &self,
+        mail: &OutgoingMail<'_>,
+        form: Form,
+        sent_at: i64,
+    ) -> Result<ReadyMail, DeliveryError> {
         let account = db::get_account(mail.db, mail.account_id)
             .await?
             .ok_or(ProviderError::Auth(AuthError::ReauthRequired))?;
@@ -96,7 +123,7 @@ impl ImapMailbox {
             _ => source::load(self, mail).await?,
         };
         let own = own_files(mail).await?;
-        Ok(build(&account, mail.entry, own, source, sent_at)?)
+        Ok(build(&account, mail.entry, form, own, source, sent_at)?)
     }
 }
 
@@ -128,13 +155,14 @@ async fn own_files(mail: &OutgoingMail<'_>) -> sqlx::Result<Vec<File>> {
 fn build(
     account: &Account,
     entry: &OutboxEntry,
+    form: Form,
     own: Vec<File>,
     source: Source,
     sent_at: i64,
 ) -> Result<ReadyMail, ProviderError> {
     let content = &entry.content;
     let from = Person::new(account.display_name.as_deref(), &account.email)?;
-    let [to, cc, bcc] = [&content.to, &content.cc, &content.bcc].map(|list| people(list));
+    let [to, cc, bcc] = [&content.to, &content.cc, &content.bcc].map(|list| people(list, form));
     let (to, cc, bcc) = (to?, cc?, bcc?);
 
     let mut seen = HashSet::new();
@@ -144,7 +172,7 @@ fn build(
         .filter(|address| seen.insert(address.to_lowercase()))
         .collect();
 
-    let message_id = message_id(entry, &from.address);
+    let message_id = message_id(entry, form, &from.address);
     let mut mail = MessageBuilder::new()
         .message_id(message_id.clone())
         .date(Date::new(sent_at))
@@ -152,7 +180,7 @@ fn build(
         .subject(one_line(&content.subject));
     if !to.is_empty() {
         mail = mail.to(list(&to));
-    } else if cc.is_empty() && !bcc.is_empty() {
+    } else if form == Form::Outgoing && cc.is_empty() && !bcc.is_empty() {
         // Ganz ohne Empfänger halten manche Server eine Mail für kaputt oder für Spam.
         let nobody = Address::new_group(Some("undisclosed-recipients"), Vec::new());
         mail = mail.to(nobody);
@@ -196,15 +224,34 @@ fn build(
 
 /// Die Message-ID, unter der die Mail hinausgeht oder schon hinausging, mit spitzen Klammern.
 pub(super) fn outgoing_id(account: &Account, entry: &OutboxEntry) -> Result<String, ProviderError> {
+    any_id(account, entry, Form::Outgoing)
+}
+
+/// Die Message-ID, unter der der Stand `revision` in „Entwürfe“ liegt. Jeder hat eine eigene,
+/// und die Mail, die hinausgeht, noch eine andere: Manche Server, etwa Gmail, halten zwei Mails
+/// mit derselben für eine und behielten den alten Stand.
+pub(super) fn draft_id(
+    account: &Account,
+    entry: &OutboxEntry,
+    revision: i64,
+) -> Result<String, ProviderError> {
+    any_id(account, entry, Form::Draft(revision))
+}
+
+fn any_id(account: &Account, entry: &OutboxEntry, form: Form) -> Result<String, ProviderError> {
     let sender = ascii_address(account.email.trim())?;
-    Ok(format!("<{}>", message_id(entry, &sender)))
+    Ok(format!("<{}>", message_id(entry, form, &sender)))
 }
 
 /// Bleibt für einen Eintrag der Outbox gleich, ohne ihn zu verraten. `created_at` gehört
 /// dazu, falls unter derselben ID später noch einmal eine Mail entsteht: Zwei Mails mit
 /// derselben Message-ID gelten vielen Servern als eine.
-fn message_id(entry: &OutboxEntry, sender: &str) -> String {
-    let digest = Sha256::digest(format!("{}\n{}", entry.id, entry.created_at));
+fn message_id(entry: &OutboxEntry, form: Form, sender: &str) -> String {
+    let mut about = format!("{}\n{}", entry.id, entry.created_at);
+    if let Form::Draft(revision) = form {
+        about.push_str(&format!("\n{revision}"));
+    }
+    let digest = Sha256::digest(about);
     let domain = sender.rsplit('@').next().unwrap_or_default();
     format!("{}@{domain}", URL_SAFE_NO_PAD.encode(&digest[..18]))
 }
@@ -228,11 +275,16 @@ impl Person {
     }
 }
 
-fn people(recipients: &[Recipient]) -> Result<Vec<Person>, ProviderError> {
-    recipients
+fn people(recipients: &[Recipient], form: Form) -> Result<Vec<Person>, ProviderError> {
+    let people = recipients
         .iter()
-        .map(|r| Person::new(r.name.as_deref(), r.address.as_deref().unwrap_or_default()))
-        .collect()
+        .map(|r| Person::new(r.name.as_deref(), r.address.as_deref().unwrap_or_default()));
+    match form {
+        Form::Outgoing => people.collect(),
+        // Eine Adresse, die sich nicht schreiben lässt, steht vorerst nur im lokalen Entwurf.
+        // Beim Senden erfährt der Nutzer davon.
+        Form::Draft(_) => Ok(people.filter_map(Result::ok).collect()),
+    }
 }
 
 fn list(people: &[Person]) -> Address<'static> {
@@ -430,6 +482,7 @@ mod tests {
             next_attempt_at: String::new(),
             revision: 0,
             uploaded_revision: 0,
+            draft_attempt: None,
             updated_at: String::new(),
         }
     }
@@ -459,7 +512,7 @@ mod tests {
     }
 
     fn built(entry: &OutboxEntry, own: Vec<File>, source: Source) -> ReadyMail {
-        build(&account(), entry, own, source, SENT_AT).unwrap()
+        build(&account(), entry, Form::Outgoing, own, source, SENT_AT).unwrap()
     }
 
     /// Die Mail, wie Daylane sie beim Empfänger läse: Kopf, Text und Anhänge mit Inhalt.
@@ -545,6 +598,31 @@ mod tests {
         };
         assert_ne!(id(&first), id(&other));
         assert_ne!(id(&first), id(&again));
+    }
+
+    #[test]
+    fn a_draft_may_be_unfinished_and_every_version_has_its_own_id() {
+        let mut entry = entry(ComposeKind::New, "Hallo");
+        entry.content.to = vec![
+            person("Jörg", "jörg@example.org"),
+            person("", "bernd@example.org"),
+        ];
+        entry.content.bcc = vec![person("", "doris@example.org")];
+        let draft = |entry: &OutboxEntry, revision| {
+            let form = Form::Draft(revision);
+            build(&account(), entry, form, vec![], Source::default(), SENT_AT).unwrap()
+        };
+        let first = draft(&entry, 1);
+        assert_eq!(first.recipients, ["bernd@example.org", "doris@example.org"]);
+        assert_eq!(first.message_id, draft(&entry, 1).message_id);
+        assert_eq!(first.message_id, draft_id(&account(), &entry, 1).unwrap());
+
+        entry.content.to.clear();
+        let second = draft(&entry, 2);
+        assert!(!text(&second).contains("undisclosed"));
+        let outgoing = outgoing_id(&account(), &entry).unwrap();
+        let ids = HashSet::from([first.message_id, second.message_id, outgoing]);
+        assert_eq!(ids.len(), 3);
     }
 
     #[test]

@@ -1,0 +1,329 @@
+//! Entwürfe auf einem echten Server, mit derselben Steuerung wie in der App.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use super::mailbox_tests::{ACCOUNT, NOTHING, PLAIN, Setup, mail};
+use super::test_proxy::{Proxy, Quirks};
+use crate::db::{self, DRAFTS, OutboxEntry};
+use crate::model::{ComposeKind, DraftContent, Message, Recipient};
+use crate::provider::MailProvider;
+use crate::sync::outbox::{OutboxReport, process_outbox};
+
+const SAVED: OutboxReport = OutboxReport {
+    sent: 0,
+    deferred: 0,
+    failed: 0,
+    unclear: 0,
+    drafts_uploaded: 1,
+};
+
+fn person(address: &str) -> Recipient {
+    Recipient {
+        name: None,
+        address: Some(address.to_owned()),
+    }
+}
+
+/// Ein Entwurf, dessen Betreff und Text `text` ist.
+fn content(text: &str) -> DraftContent {
+    DraftContent {
+        subject: text.to_owned(),
+        to: vec![person("bernd@example.org"), person("noch nicht fert")],
+        cc: Vec::new(),
+        bcc: vec![person("chefin@example.org")],
+        body_html: format!("<p>{text}</p>"),
+    }
+}
+
+impl Setup {
+    async fn with_folders(settings: &str) -> Option<Self> {
+        let setup = Self::new(settings).await?;
+        setup.folders().await;
+        Some(setup)
+    }
+
+    async fn write(&self, id: &str, text: &str) {
+        let content = content(text);
+        db::save_draft(&self.db, ACCOUNT, id, ComposeKind::New, None, &content)
+            .await
+            .unwrap();
+    }
+
+    async fn upload(&self) -> OutboxReport {
+        process_outbox(&self.db, &self.mailbox, ACCOUNT)
+            .await
+            .unwrap()
+    }
+
+    async fn draft(&self, id: &str) -> OutboxEntry {
+        let entry = db::get_outbox(&self.db, ACCOUNT, id).await;
+        entry.unwrap().expect("in der Outbox")
+    }
+
+    /// Die Mail, als die der Entwurf auf dem Server liegt.
+    async fn stored(&self, id: &str) -> Message {
+        let remote = self.draft(id).await.remote_draft_id.expect("gespeichert");
+        let message = db::get_message(&self.db, ACCOUNT, &remote).await;
+        message.unwrap().expect("in der Liste")
+    }
+
+    async fn drafts_on_server(&self) -> usize {
+        self.on_server("Drafts", "UNDELETED").await.len()
+    }
+
+    async fn refusing(&mut self, answer: fn(&str) -> Option<&'static str>) -> Proxy {
+        let quirks = Quirks {
+            answer,
+            ..Quirks::default()
+        };
+        self.with(quirks).await
+    }
+}
+
+/// Lässt `APPENDUID` weg. Dovecot nennt es auch, wenn es UIDPLUS gar nicht anbietet.
+fn without_number(line: String) -> Option<String> {
+    Some(match line.split_once(" [APPENDUID ") {
+        Some((start, _)) => format!("{start} Erledigt."),
+        None => line,
+    })
+}
+
+fn appends(proxy: &Proxy) -> usize {
+    let commands = proxy.commands();
+    commands.iter().filter(|c| c.starts_with("APPEND")).count()
+}
+
+#[tokio::test]
+async fn every_change_replaces_the_mail_and_keeps_its_id() {
+    for settings in ["", PLAIN] {
+        let Some(mut setup) = Setup::with_folders(settings).await else {
+            return;
+        };
+        if settings == PLAIN {
+            let change = without_number;
+            setup
+                .with(Quirks {
+                    change,
+                    ..Quirks::default()
+                })
+                .await;
+        }
+        setup.write("d-1", "Erster Stand").await;
+        assert_eq!(setup.upload().await, SAVED);
+        let first = setup.stored("d-1").await;
+        assert_eq!(first.subject.as_deref(), Some("Erster Stand"));
+        assert_eq!(first.body_preview.as_deref(), Some("Erster Stand"));
+        assert_eq!(first.is_draft, Some(true));
+        assert_eq!(first.folder_id, setup.folder_id("Drafts").await);
+        // Halb Getipptes bleibt lokal, die Blindkopie steht auch auf dem Server.
+        assert_eq!(first.to_recipients, Some(vec![person("bernd@example.org")]));
+        let criteria = "DRAFT SEEN HEADER Bcc chefin@example.org";
+        assert_eq!(setup.on_server("Drafts", criteria).await.len(), 1);
+        // Ohne Änderung bleibt alles, wie es ist.
+        assert_eq!(setup.upload().await, OutboxReport::default());
+
+        let body = crate::sync::message_body(&setup.db, &setup.mailbox, ACCOUNT, &first.id).await;
+        assert!(body.unwrap().unwrap().content.contains("Erster Stand"));
+        for text in ["Zweiter Stand", "Dritter Stand"] {
+            setup.write("d-1", text).await;
+            assert_eq!(setup.upload().await, SAVED);
+            assert_eq!(setup.drafts_on_server().await, 1);
+            let now = setup.stored("d-1").await;
+            assert_eq!(now.id, first.id);
+            assert_eq!(now.subject.as_deref(), Some(text));
+            assert_ne!(now.internet_message_id, first.internet_message_id);
+            let body = setup.mailbox.message_body(&now.id).await.unwrap().unwrap();
+            assert!(body.content.contains(text));
+            // Der Text vom Stand davor ist vergessen.
+            let kept = db::message_body(&setup.db, ACCOUNT, &now.id).await;
+            assert_eq!(kept.unwrap(), None);
+        }
+
+        // Der Abgleich hält ihn für keinen neuen.
+        setup.sync("Drafts").await;
+        assert_eq!(setup.subjects("Drafts").await, ["Dritter Stand"]);
+        assert_eq!(setup.stored("d-1").await.id, first.id);
+        setup.write("d-1", "Letzter Stand").await;
+        setup.upload().await;
+        assert_eq!(setup.sync("Drafts").await.removed, 0);
+        assert_eq!(setup.subjects("Drafts").await, ["Letzter Stand"]);
+        assert_eq!(setup.sync("Drafts").await, NOTHING);
+    }
+}
+
+#[tokio::test]
+async fn an_interrupted_save_goes_on_where_it_stopped() {
+    static BUSY: AtomicBool = AtomicBool::new(true);
+    let Some(mut setup) = Setup::with_folders("").await else {
+        return;
+    };
+    // Die Mail kam an, aber alles danach scheitert.
+    let proxy = setup
+        .refusing(|command| {
+            let refused = command.starts_with("UID FETCH") && BUSY.load(Ordering::Relaxed);
+            refused.then_some("NO [UNAVAILABLE] Später")
+        })
+        .await;
+    setup.write("d-1", "Erster Stand").await;
+    assert_eq!(setup.upload().await, OutboxReport::default());
+    let entry = setup.draft("d-1").await;
+    assert_eq!(
+        (entry.remote_draft_id, entry.draft_attempt),
+        (None, Some(1))
+    );
+    BUSY.store(false, Ordering::Relaxed);
+    assert_eq!(setup.upload().await, SAVED);
+    assert_eq!(appends(&proxy), 1);
+    let first = setup.stored("d-1").await;
+    assert_eq!(setup.draft("d-1").await.draft_attempt, None);
+
+    // Diesmal lässt sich der alte Stand nicht löschen, und der Abgleich sieht beide.
+    setup
+        .refusing(|command| {
+            let refused = command.starts_with("UID STORE");
+            refused.then_some("NO [UNAVAILABLE] Später")
+        })
+        .await;
+    setup.write("d-1", "Zweiter Stand").await;
+    assert_eq!(setup.upload().await, OutboxReport::default());
+    setup.sync("Drafts").await;
+    let both = ["Erster Stand", "Zweiter Stand"];
+    assert_eq!(setup.subjects("Drafts").await, both);
+
+    // Inzwischen schrieb jemand weiter; am Ende bleibt nur der neueste Stand.
+    setup.write("d-1", "Dritter Stand").await;
+    let proxy = setup.refusing(|_| None).await;
+    assert_eq!(setup.upload().await, SAVED);
+    assert_eq!(appends(&proxy), 1);
+    assert_eq!(setup.drafts_on_server().await, 1);
+    assert_eq!(setup.stored("d-1").await.id, first.id);
+    assert_eq!(setup.subjects("Drafts").await, ["Dritter Stand"]);
+    setup.sync("Drafts").await;
+    assert_eq!(setup.subjects("Drafts").await, ["Dritter Stand"]);
+}
+
+#[tokio::test]
+async fn what_the_server_refuses_stays_local() {
+    let Some(mut setup) = Setup::with_folders("").await else {
+        return;
+    };
+    setup.write("d-1", "Erster Stand").await;
+    setup.upload().await;
+    setup
+        .refusing(|command| {
+            let refused = command.starts_with("APPEND");
+            refused.then_some("NO [OVERQUOTA] Postfach voll")
+        })
+        .await;
+    setup.write("d-1", "Zweiter Stand").await;
+    assert_eq!(setup.upload().await, OutboxReport::default());
+    let entry = setup.draft("d-1").await;
+    assert!(entry.last_error.unwrap().contains("Postfach voll"));
+    // Erst die nächste Änderung versucht es wieder; bis dahin gilt auf dem Server der alte.
+    assert_eq!(setup.upload().await, OutboxReport::default());
+    setup.sync("Drafts").await;
+    assert_eq!(setup.subjects("Drafts").await, ["Erster Stand"]);
+
+    setup.refusing(|_| None).await;
+    setup.write("d-1", "Dritter Stand").await;
+    assert_eq!(setup.upload().await, SAVED);
+    assert_eq!(setup.draft("d-1").await.last_error, None);
+    assert_eq!(setup.drafts_on_server().await, 1);
+}
+
+#[tokio::test]
+async fn a_draft_deleted_elsewhere_comes_back_with_the_next_change() {
+    let Some(setup) = Setup::with_folders("").await else {
+        return;
+    };
+    setup.write("d-1", "Erster Stand").await;
+    setup.upload().await;
+    setup
+        .elsewhere(&["SELECT Drafts", "STORE 1 +FLAGS (\\Deleted)", "EXPUNGE"])
+        .await;
+    setup.write("d-1", "Zweiter Stand").await;
+    // Ob der Abgleich es schon weiß, ist gleich.
+    assert_eq!(setup.upload().await, SAVED);
+    assert_eq!(setup.drafts_on_server().await, 1);
+    setup
+        .elsewhere(&["SELECT Drafts", "STORE 1 +FLAGS (\\Deleted)", "EXPUNGE"])
+        .await;
+    setup.sync("Drafts").await;
+    setup.write("d-1", "Dritter Stand").await;
+    assert_eq!(setup.upload().await, SAVED);
+    setup.sync("Drafts").await;
+    assert_eq!(setup.subjects("Drafts").await, ["Dritter Stand"]);
+}
+
+#[tokio::test]
+async fn a_server_that_renames_the_mail_gets_it_only_once() {
+    let Some(mut setup) = Setup::with_folders(PLAIN).await else {
+        return;
+    };
+    // Weder nennt er die Nummer, noch lässt er die Message-ID, wie sie war.
+    let quirks = Quirks {
+        change: |line| {
+            let line = without_number(line)?;
+            Some(match line.starts_with("Message-ID:") {
+                true => line.replace(".org>", ".com>"),
+                false => line,
+            })
+        },
+        ..Quirks::default()
+    };
+    let proxy = setup.with(quirks).await;
+    setup.write("d-1", "Erster Stand").await;
+    assert_eq!(setup.upload().await, SAVED);
+    assert_eq!(setup.draft("d-1").await.remote_draft_id, None);
+    assert_eq!(setup.upload().await, OutboxReport::default());
+    assert_eq!(appends(&proxy), 1);
+}
+
+#[tokio::test]
+async fn a_missing_drafts_folder_is_created() {
+    let none = "namespace inbox {\n  mailbox Drafts {\n    auto = no\n    special_use =\n  }\n  \
+                mailbox Entw&APw-rfe {\n    auto = no\n  }\n}\n";
+    let Some(setup) = Setup::with_folders(none).await else {
+        return;
+    };
+    let role = || db::imap_folder_with_role(&setup.db, ACCOUNT, DRAFTS);
+    assert_eq!(role().await.unwrap(), None);
+    setup.write("d-1", "Erster Stand").await;
+    assert_eq!(setup.upload().await, SAVED);
+    let id = role().await.unwrap().expect("angelegt");
+    setup.folders().await;
+    assert_eq!(role().await.unwrap(), Some(id));
+    setup.sync("Entw&APw-rfe").await;
+    assert_eq!(setup.subjects("Entw&APw-rfe").await, ["Erster Stand"]);
+}
+
+#[tokio::test]
+async fn an_answer_is_saved_with_its_quote() {
+    let Some(setup) = Setup::with_folders("").await else {
+        return;
+    };
+    setup.server.deliver("", &mail(1, &[]));
+    setup.sync("INBOX").await;
+    let source = setup.mails("INBOX").await["Mail 1"].clone();
+    let content = content("Meine Antwort");
+    let source_id = Some(source.id.as_str());
+    db::save_draft(
+        &setup.db,
+        ACCOUNT,
+        "d-1",
+        ComposeKind::Reply,
+        source_id,
+        &content,
+    )
+    .await
+    .unwrap();
+    assert_eq!(setup.upload().await, SAVED);
+    let stored = setup.stored("d-1").await;
+    assert_eq!(stored.conversation_id, source.conversation_id);
+    let body = setup.mailbox.message_body(&stored.id).await;
+    let html = body.unwrap().unwrap().content;
+    let answer = html.find("Meine Antwort").unwrap();
+    assert!(answer < html.find("Text 1").unwrap(), "{html}");
+    let search = "HEADER In-Reply-To <1@example.org>";
+    assert_eq!(setup.on_server("Drafts", search).await, [1]);
+}
