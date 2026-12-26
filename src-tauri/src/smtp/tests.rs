@@ -92,7 +92,7 @@ async fn a_real_server_checks_the_password() {
         return;
     };
     let to = outgoing(tls, Encryption::Tls);
-    let error = sign_in(&connector(&server), &to, "falsch")
+    let error = sign_in(&connector(&server), &to, server.wrong_password())
         .await
         .err()
         .unwrap();

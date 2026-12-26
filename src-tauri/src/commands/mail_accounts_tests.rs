@@ -207,7 +207,11 @@ async fn what_the_server_refuses_leaves_nothing_behind() {
         return;
     };
     let state = setup.state();
-    let error = setup.try_add("falsch").await.unwrap_err();
+    let password = setup.server.password();
+    let error = setup
+        .try_add(setup.server.wrong_password())
+        .await
+        .unwrap_err();
     assert_eq!(error.kind, ErrorKind::Denied, "{error:?}");
 
     // Hier hört niemand: Das liegt nicht am Passwort.
@@ -216,7 +220,7 @@ async fn what_the_server_refuses_leaves_nothing_behind() {
         ..setup.mail_server()
     };
     let unreachable = state
-        .add_imap_account(USER, "", "geheim".into(), &nobody, &setup.outgoing_server())
+        .add_imap_account(USER, "", password.into(), &nobody, &setup.outgoing_server())
         .await;
     assert_eq!(unreachable.err().unwrap().kind, ErrorKind::Other);
 
@@ -229,13 +233,13 @@ async fn what_the_server_refuses_leaves_nothing_behind() {
         ..setup.mail_server()
     };
     for (address, password, server) in [
-        ("anna", "geheim", setup.mail_server()),
-        (USER, "", setup.mail_server()),
-        (USER, "geheim", no_user),
-        (USER, "geheim", no_host),
+        ("anna", password.to_owned(), setup.mail_server()),
+        (USER, String::new(), setup.mail_server()),
+        (USER, password.to_owned(), no_user),
+        (USER, password.to_owned(), no_host),
     ] {
         let outgoing = setup.outgoing_server();
-        let added = state.add_imap_account(address, "", password.into(), &server, &outgoing);
+        let added = state.add_imap_account(address, "", password, &server, &outgoing);
         assert_eq!(added.await.err().unwrap().kind, ErrorKind::Invalid);
     }
     assert_eq!(db::list_accounts(&state.db).await.unwrap().len(), 2);
