@@ -12,6 +12,9 @@ use crate::model::{Message, Recipient};
 pub(super) const FIELDS: &str = "DATE FROM SENDER TO CC SUBJECT MESSAGE-ID IN-REPLY-TO \
      REFERENCES IMPORTANCE X-PRIORITY CONTENT-TYPE";
 
+/// Kopfzeilen, die [`conversation`] braucht.
+pub(super) const CONVERSATION_FIELDS: &str = "MESSAGE-ID IN-REPLY-TO REFERENCES";
+
 /// So viele Verweise zählen höchstens, die ältesten und die neuesten. Manche
 /// Mailinglisten nennen Hunderte.
 const MAX_REFERENCES: usize = 100;
@@ -123,6 +126,26 @@ impl Header {
         message.sent_at = self.sent_at;
         message.importance = Some(self.importance.to_owned());
     }
+}
+
+/// Message-ID einer Mail und worauf sie sich bezieht, die älteste zuerst, ohne spitze Klammern.
+pub(super) fn conversation(raw: &[u8]) -> (Option<String>, Vec<String>) {
+    let Some(message) = MessageParser::new().parse_headers(raw) else {
+        return Default::default();
+    };
+    let own = message.message_id().map(|id| id.trim().to_owned());
+    let mut references: Vec<String> = Vec::new();
+    let earlier = message.references();
+    let answered = message.in_reply_to();
+    // Wie in RFC 5322: Ohne Verweise zählt, was die Mail beantwortet.
+    for list in earlier.iter().chain(&answered) {
+        for id in list.iter().map(str::trim) {
+            if !id.is_empty() && !references.iter().any(|known| known == id) {
+                references.push(id.to_owned());
+            }
+        }
+    }
+    (own.filter(|id| !id.is_empty()), references)
 }
 
 /// Die ersten 64 Bit von SHA-256; genug, damit sich keine zwei Mails zufällig gleichen.
@@ -241,6 +264,18 @@ mod tests {
         assert_eq!(header.references.len(), MAX_REFERENCES);
         assert_eq!(header.references[0], checksum(&["0@x"]));
         assert_eq!(header.references.last(), Some(&checksum(&["e@x"])));
+    }
+
+    #[test]
+    fn names_the_conversation_for_an_answer() {
+        let raw =
+            "Message-ID: <3@x>\r\nReferences: <1@x>\r\n <2@x> <1@x>\r\nIn-Reply-To: <2@x>\r\n\r\n";
+        let (own, references) = conversation(raw.as_bytes());
+        assert_eq!(own.as_deref(), Some("3@x"));
+        assert_eq!(references, ["1@x", "2@x"]);
+        let (own, references) = conversation(b"In-Reply-To: <2@x>\r\n\r\n");
+        assert_eq!((own, references), (None, vec!["2@x".to_owned()]));
+        assert_eq!(conversation(b""), (None, Vec::new()));
     }
 
     #[test]

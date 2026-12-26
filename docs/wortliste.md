@@ -87,7 +87,7 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | Betreff | subject | |
 | Antworten, Allen antworten, Weiterleiten | Reply, Reply all, Forward | |
 | AW:, WG: | RE:, FW: | |
-| zitieren | quote | das Zitat samt Kopfzeilen setzt der Anbieter |
+| zitieren | quote | bei Microsoft setzt der Anbieter das Zitat samt Kopfzeilen, bei IMAP Daylane |
 | Später senden | Send later | |
 | Bedenkzeit | undo period | Zeit bis zum Senden |
 | Senden und erledigen, Nur senden | Send and mark as done, Just send | |

@@ -30,14 +30,26 @@ const BREAKS: &[&str] = &[
     "pre",
 ];
 
-/// Text aus HTML, Leerraum auf einzelne Leerzeichen zusammengezogen.
-pub fn html_to_text(html: &str) -> String {
-    let mut out = String::with_capacity(html.len() / 2);
+/// Was beim Lesen von HTML der Reihe nach vorkommt.
+enum Piece<'a> {
+    /// Text zwischen zwei Tags, noch mit Entitäten.
+    Text(&'a str),
+    Tag {
+        /// Klein geschrieben.
+        name: &'a str,
+        is_closing: bool,
+        /// Alles zwischen `<` und `>`.
+        whole: &'a str,
+    },
+}
+
+/// Geht das HTML durch, ohne Kommentare und ohne die Elemente in [`SKIPPED`].
+fn read_html(html: &str, mut found: impl FnMut(Piece<'_>)) {
     let mut rest = html;
     let mut skipping: Option<String> = None;
     while let Some(start) = rest.find('<') {
         if skipping.is_none() {
-            push_text(&mut out, &rest[..start]);
+            found(Piece::Text(&rest[..start]));
         }
         let tag_and_after = &rest[start..];
         // Kommentare enden mit `-->`, nicht mit dem ersten `>`.
@@ -51,7 +63,7 @@ pub fn html_to_text(html: &str) -> String {
         };
         let tag = &tag_and_after[1..end];
         rest = &tag_and_after[end + 1..];
-        let closing = tag.starts_with('/');
+        let is_closing = tag.starts_with('/');
         let name: String = tag
             .trim_start_matches('/')
             .chars()
@@ -60,25 +72,153 @@ pub fn html_to_text(html: &str) -> String {
             .to_ascii_lowercase();
         match &skipping {
             Some(skipped) => {
-                if closing && *skipped == name {
+                if is_closing && *skipped == name {
                     skipping = None;
                 }
             }
-            None if !closing && SKIPPED.contains(&name.as_str()) && !tag.ends_with('/') => {
+            None if !is_closing && SKIPPED.contains(&name.as_str()) && !tag.ends_with('/') => {
                 skipping = Some(name);
             }
-            None if BREAKS.contains(&name.as_str()) => out.push(' '),
-            None => {}
+            None => found(Piece::Tag {
+                name: &name,
+                is_closing,
+                whole: tag,
+            }),
         }
     }
     if skipping.is_none() {
-        push_text(&mut out, rest);
+        found(Piece::Text(rest));
     }
+}
+
+/// Text aus HTML, Leerraum auf einzelne Leerzeichen zusammengezogen.
+pub fn html_to_text(html: &str) -> String {
+    let mut out = String::with_capacity(html.len() / 2);
+    read_html(html, |piece| match piece {
+        Piece::Text(text) => out.push_str(&decode_entities(text)),
+        Piece::Tag { name, .. } if BREAKS.contains(&name) => out.push(' '),
+        Piece::Tag { .. } => {}
+    });
     collapse_whitespace(&out)
 }
 
-fn push_text(out: &mut String, text: &str) {
-    out.push_str(&decode_entities(text));
+/// Text aus HTML mit seinen Zeilen und Absätzen, wie ihn ein Mailprogramm ohne HTML
+/// zeigt. Hinter einem Link steht seine Adresse.
+pub fn html_to_lines(html: &str) -> String {
+    let mut out = Lines::default();
+    read_html(html, |piece| match piece {
+        Piece::Text(text) => out.push(&decode_entities(text)),
+        Piece::Tag {
+            name,
+            is_closing,
+            whole,
+        } => out.tag(name, is_closing, whole),
+    });
+    out.text.trim().to_owned()
+}
+
+#[derive(Default)]
+struct Lines {
+    text: String,
+    /// So viele `<pre>` sind offen; darin zählt jeder Leerraum.
+    pre: usize,
+    /// So viele Punkte einer Aufzählung sind offen. Absätze darin sind nur Zeilen.
+    items: usize,
+    /// Adresse eines offenen Links und wo sein Text beginnt.
+    link: Option<(String, usize)>,
+}
+
+impl Lines {
+    fn tag(&mut self, name: &str, is_closing: bool, whole: &str) {
+        match name {
+            "br" => {
+                self.trim_line();
+                self.text.push('\n');
+            }
+            "td" | "th" => self.push(" "),
+            "tr" | "div" => self.end_line(),
+            "li" => {
+                self.end_line();
+                if is_closing {
+                    self.items = self.items.saturating_sub(1);
+                } else {
+                    self.items += 1;
+                    self.text.push_str("- ");
+                }
+            }
+            "hr" => {
+                self.end_paragraph();
+                self.text.push_str("________________________________\n");
+            }
+            "a" if is_closing => {
+                if let Some((address, start)) = self.link.take() {
+                    let shown = self.text.get(start..).unwrap_or_default().trim();
+                    if !shown.is_empty() && shown != address {
+                        self.text.push_str(&format!(" <{address}>"));
+                    }
+                }
+            }
+            "a" => self.link = web_address(whole).map(|address| (address, self.text.len())),
+            _ if BREAKS.contains(&name) => {
+                self.end_paragraph();
+                if name == "pre" {
+                    self.pre = match is_closing {
+                        true => self.pre.saturating_sub(1),
+                        false => self.pre + 1,
+                    };
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn push(&mut self, text: &str) {
+        if self.pre > 0 {
+            self.text.push_str(&text.replace('\r', ""));
+            return;
+        }
+        for c in text.chars() {
+            if !c.is_whitespace() {
+                self.text.push(c);
+            } else if !self.text.is_empty() && !self.text.ends_with([' ', '\n']) {
+                self.text.push(' ');
+            }
+        }
+    }
+
+    fn trim_line(&mut self) {
+        let end = self.text.trim_end_matches(' ').len();
+        self.text.truncate(end);
+    }
+
+    /// Beginnt eine neue Zeile, wenn in der letzten schon etwas steht.
+    fn end_line(&mut self) {
+        if self.items > 0 && self.text.ends_with("- ") {
+            return;
+        }
+        self.trim_line();
+        if !self.text.is_empty() && !self.text.ends_with('\n') {
+            self.text.push('\n');
+        }
+    }
+
+    fn end_paragraph(&mut self) {
+        self.end_line();
+        if self.items == 0 && !self.text.is_empty() && !self.text.ends_with("\n\n") {
+            self.text.push('\n');
+        }
+    }
+}
+
+/// Wohin ein Link im Web führt; `tag` ist alles zwischen `<` und `>`.
+fn web_address(tag: &str) -> Option<String> {
+    let value = &tag[tag.to_ascii_lowercase().find("href=")? + "href=".len()..];
+    let address = match value.chars().next()? {
+        quote @ ('"' | '\'') => value[1..].split(quote).next()?,
+        _ => value.split_whitespace().next()?,
+    };
+    let address = decode_entities(address.trim());
+    (address.starts_with("https://") || address.starts_with("http://")).then_some(address)
 }
 
 /// Löst benannte Entitäten der häufigsten Art und numerische auf.
@@ -228,6 +368,39 @@ mod tests {
             html_to_text("eins<br>zwei<p>drei</p>vier"),
             "eins zwei drei vier"
         );
+    }
+
+    #[test]
+    fn lines_and_paragraphs_survive() {
+        let html = "<style>p{}</style><p>Hallo Anna,</p>\n<p>der <b>Plan</b><br>steht\n hier.</p>\
+            <ul><li><p>eins</p></li><li><p>zwei</p></li></ul><hr>\
+            <div><b>Von:</b> Bernd</div><div>An: Anna</div>\
+            <pre>so  &lt;wie&gt;\r\n  getippt</pre>Gru&szlig;";
+        assert_eq!(
+            html_to_lines(html),
+            "Hallo Anna,\n\nder Plan\nsteht hier.\n\n- eins\n- zwei\n\n\
+             ________________________________\nVon: Bernd\nAn: Anna\n\n\
+             so  <wie>\n  getippt\n\nGruß"
+        );
+    }
+
+    #[test]
+    fn a_link_names_its_address_unless_it_shows_it() {
+        for (html, expected) in [
+            (
+                "<a class=x href=\"https://a.example/?b=1&amp;c=2\">Zum Plan</a>.",
+                "Zum Plan <https://a.example/?b=1&c=2>.",
+            ),
+            (
+                "<A HREF='https://a.example'>https://a.example</A>",
+                "https://a.example",
+            ),
+            ("<a href=https://a.example><img src=x></a>", ""),
+            ("<a href=\"mailto:a@b.example\">Anna</a>", "Anna"),
+            ("<a href=>leer</a><a href=\"offen", "leer"),
+        ] {
+            assert_eq!(html_to_lines(html), expected, "{html}");
+        }
     }
 
     #[test]

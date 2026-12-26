@@ -3,6 +3,7 @@
 
 use super::ImapError;
 use super::fetch;
+use super::header;
 use super::line::Talk;
 use super::structure::Part;
 use crate::model::{MessageBody, RemoteAttachment};
@@ -70,6 +71,23 @@ impl Mail {
             .iter()
             .map(|part| part.attachment())
             .collect()
+    }
+
+    /// Eigene Message-ID und die Verweise der Mail, siehe [`header::conversation`].
+    pub async fn conversation(
+        &self,
+        talk: &mut Talk<'_>,
+    ) -> Result<(Option<String>, Vec<String>), ImapError> {
+        if let Some(whole) = &self.whole {
+            return Ok(header::conversation(whole));
+        }
+        let items = format!(
+            "(UID BODY.PEEK[HEADER.FIELDS ({})])",
+            header::CONVERSATION_FIELDS
+        );
+        let mut batch = fetch::fetch(talk, &[self.uid], &items).await?;
+        let header = batch.mails.remove(&self.uid).and_then(|mail| mail.header);
+        Ok(header::conversation(&header.unwrap_or_default()))
     }
 
     /// Inhalt eines Anhangs; `None`, wenn die Mail ihn nicht hat.
