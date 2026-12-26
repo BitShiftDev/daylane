@@ -215,6 +215,43 @@ impl ImapMailbox {
         Ok(number)
     }
 
+    /// Löscht eine Mail endgültig. Sie liegt in `folder`, und der ist zum Ändern geöffnet;
+    /// danach kann es ein anderer sein.
+    ///
+    /// Gmail nimmt eine gelöschte Mail sonst nur aus dem Ordner und behält sie unter „Alle
+    /// Nachrichten“. Ganz weg ist sie dort erst, wenn sie aus dem Papierkorb gelöscht wird.
+    pub(super) async fn erase(
+        &self,
+        talk: &mut Talk<'_>,
+        folder: &ImapFolder,
+        uid: u32,
+    ) -> Result<(), ProviderError> {
+        let is_final = matches!(folder.role.as_deref(), Some("deleteditems" | "junkemail"));
+        if !is_final
+            && folders::is_gmail(talk)
+            && let Some(trash) = self.trash().await?
+        {
+            let moved = changes::transfer(talk, Transfer::Move, uid, &trash.name).await?;
+            // Ohne neue Nummer gab es die Mail nicht mehr.
+            let Some(number) = moved else {
+                return Ok(());
+            };
+            let opened = messages::open(talk, &trash.name, Purpose::Change).await?;
+            if opened.validity == number.validity {
+                changes::remove(talk, &trash.name, number.validity, number.uid).await?;
+            }
+            return Ok(());
+        }
+        let validity = folder.uid_validity.unwrap_or_default();
+        Ok(changes::remove(talk, &folder.name, validity, uid).await?)
+    }
+
+    async fn trash(&self) -> Result<Option<ImapFolder>, ProviderError> {
+        let folders = db::imap_folders(&self.db, &self.account_id);
+        let mut folders = folders.await.map_err(stored)?.into_iter();
+        Ok(folders.find(|folder| folder.role.as_deref() == Some("deleteditems")))
+    }
+
     fn copying(&self) -> MutexGuard<'_, HashSet<(String, String)>> {
         self.copying.lock().expect("Sperre nicht vergiftet")
     }
@@ -402,8 +439,7 @@ impl MailProvider for ImapMailbox {
         let mut talk = self.line.talk().await;
         let place = self.locate(&mut talk, message_id, Purpose::Change).await?;
         if let Some(Place { folder, uid, .. }) = place {
-            let validity = folder.uid_validity.unwrap_or_default();
-            changes::remove(&mut talk, &folder.name, validity, uid).await?;
+            self.erase(&mut talk, &folder, uid).await?;
         }
         db::forget_imap_message(&self.db, &self.account_id, message_id)
             .await

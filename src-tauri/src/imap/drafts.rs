@@ -155,8 +155,7 @@ impl ImapMailbox {
                 if folder.uid_validity != Some(validity) {
                     return Err(ProviderError::Reset.into());
                 }
-                let removed = changes::remove(&mut talk, &folder.name, validity, uid).await;
-                removed.map_err(ProviderError::from)?;
+                self.erase(&mut talk, &folder, uid).await?;
             }
         }
         Ok(())
@@ -239,8 +238,7 @@ impl ImapMailbox {
         if kept.is_some_and(|kept| (&kept.folder.id, kept.uid) == (&old.folder.id, old.uid)) {
             return Ok(());
         }
-        let validity = old.folder.uid_validity.unwrap_or_default();
-        Ok(changes::remove(talk, &old.folder.name, validity, old.uid).await?)
+        self.erase(talk, &old.folder, old.uid).await
     }
 }
 
