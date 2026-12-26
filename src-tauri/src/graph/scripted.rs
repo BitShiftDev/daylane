@@ -11,6 +11,7 @@ use std::future::{Future, ready};
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 
+use super::drafts::{self, DraftCalls};
 use super::json;
 use crate::model::{
     AttachmentKind, BodyType, Calendar, Change, ComposeKind, Contact, ContactFields, ContactFolder,
@@ -18,7 +19,10 @@ use crate::model::{
     MessageBody, MessageFlags, Page, Recipient, Recurrence, RemoteAttachment, RemoteDraft,
     RemoteDraftContent, Schedule, TimeWindow, UploadProgress, ZonedTime,
 };
-use crate::provider::{CalendarProvider, ContactsProvider, MailProvider, Provider, ProviderError};
+use crate::provider::{
+    CalendarProvider, ContactsProvider, DeliveryError, MailProvider, OutgoingMail, Provider,
+    ProviderError,
+};
 
 pub enum Step {
     /// Graph-JSON einer Delta-Seite.
@@ -644,83 +648,12 @@ impl MailProvider for ScriptedProvider {
         })
     }
 
-    fn create_draft(
-        &self,
-        kind: ComposeKind,
-        source_id: Option<&str>,
-        marker: &str,
-    ) -> impl Future<Output = Result<String, ProviderError>> + Send {
-        ready(self.outbox_call("create_draft", |mailbox| {
-            let id = (1..)
-                .map(|n| format!("draft-{n}"))
-                .find(|id| !mailbox.contains_key(id))
-                .expect("freie ID");
-            let body_html = source_id.map(server_quote).unwrap_or_default();
-            mailbox.insert(
-                id.clone(),
-                RemoteMail {
-                    kind,
-                    source_id: source_id.map(str::to_owned),
-                    marker: (kind == ComposeKind::New).then(|| marker.to_owned()),
-                    content: None,
-                    body_html,
-                    is_draft: true,
-                    attachments: Vec::new(),
-                    content_ids: HashMap::new(),
-                },
-            );
-            id
-        }))
+    async fn send_mail(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
+        drafts::send(self, mail).await
     }
 
-    fn find_by_marker(
-        &self,
-        marker: &str,
-    ) -> impl Future<Output = Result<Vec<RemoteDraft>, ProviderError>> + Send {
-        ready(self.outbox_call("find_by_marker", |mailbox| {
-            mailbox
-                .iter()
-                .filter(|(_, m)| m.marker.as_deref() == Some(marker))
-                .map(|(id, m)| RemoteDraft {
-                    id: id.clone(),
-                    is_draft: m.is_draft,
-                })
-                .collect()
-        }))
-    }
-
-    fn update_draft(
-        &self,
-        draft_id: &str,
-        content: &DraftContent,
-        marker: &str,
-    ) -> impl Future<Output = Result<bool, ProviderError>> + Send {
-        ready(self.outbox_call("update_draft", |mailbox| {
-            match mailbox.get_mut(draft_id).filter(|m| m.is_draft) {
-                Some(mail) => {
-                    mail.body_html = content.body_html.clone();
-                    mail.content = Some(content.clone());
-                    mail.marker = Some(marker.to_owned());
-                    true
-                }
-                None => false,
-            }
-        }))
-    }
-
-    fn send_draft(
-        &self,
-        draft_id: &str,
-    ) -> impl Future<Output = Result<bool, ProviderError>> + Send {
-        ready(self.outbox_call("send_draft", |mailbox| {
-            match mailbox.get_mut(draft_id).filter(|m| m.is_draft) {
-                Some(mail) => {
-                    mail.is_draft = false;
-                    true
-                }
-                None => false,
-            }
-        }))
+    async fn save_draft(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
+        drafts::save(self, mail).await
     }
 
     fn delete_message(
@@ -924,6 +857,101 @@ impl MailProvider for ScriptedProvider {
         }))
     }
 
+    fn search_messages(
+        &self,
+        query: &str,
+    ) -> impl Future<Output = Result<Vec<Message>, ProviderError>> + Send {
+        self.record(format!("search:{query}"), None);
+        ready(
+            self.searches
+                .lock()
+                .unwrap()
+                .pop_front()
+                .expect("keine Suchantwort vorgesehen"),
+        )
+    }
+}
+
+impl DraftCalls for ScriptedProvider {
+    fn create_draft(
+        &self,
+        kind: ComposeKind,
+        source_id: Option<&str>,
+        marker: &str,
+    ) -> impl Future<Output = Result<String, ProviderError>> + Send {
+        ready(self.outbox_call("create_draft", |mailbox| {
+            let id = (1..)
+                .map(|n| format!("draft-{n}"))
+                .find(|id| !mailbox.contains_key(id))
+                .expect("freie ID");
+            let body_html = source_id.map(server_quote).unwrap_or_default();
+            mailbox.insert(
+                id.clone(),
+                RemoteMail {
+                    kind,
+                    source_id: source_id.map(str::to_owned),
+                    marker: (kind == ComposeKind::New).then(|| marker.to_owned()),
+                    content: None,
+                    body_html,
+                    is_draft: true,
+                    attachments: Vec::new(),
+                    content_ids: HashMap::new(),
+                },
+            );
+            id
+        }))
+    }
+
+    fn find_by_marker(
+        &self,
+        marker: &str,
+    ) -> impl Future<Output = Result<Vec<RemoteDraft>, ProviderError>> + Send {
+        ready(self.outbox_call("find_by_marker", |mailbox| {
+            mailbox
+                .iter()
+                .filter(|(_, m)| m.marker.as_deref() == Some(marker))
+                .map(|(id, m)| RemoteDraft {
+                    id: id.clone(),
+                    is_draft: m.is_draft,
+                })
+                .collect()
+        }))
+    }
+
+    fn update_draft(
+        &self,
+        draft_id: &str,
+        content: &DraftContent,
+        marker: &str,
+    ) -> impl Future<Output = Result<bool, ProviderError>> + Send {
+        ready(self.outbox_call("update_draft", |mailbox| {
+            match mailbox.get_mut(draft_id).filter(|m| m.is_draft) {
+                Some(mail) => {
+                    mail.body_html = content.body_html.clone();
+                    mail.content = Some(content.clone());
+                    mail.marker = Some(marker.to_owned());
+                    true
+                }
+                None => false,
+            }
+        }))
+    }
+
+    fn send_draft(
+        &self,
+        draft_id: &str,
+    ) -> impl Future<Output = Result<bool, ProviderError>> + Send {
+        ready(self.outbox_call("send_draft", |mailbox| {
+            match mailbox.get_mut(draft_id).filter(|m| m.is_draft) {
+                Some(mail) => {
+                    mail.is_draft = false;
+                    true
+                }
+                None => false,
+            }
+        }))
+    }
+
     fn add_attachment(
         &self,
         draft_id: &str,
@@ -1013,20 +1041,6 @@ impl MailProvider for ScriptedProvider {
                 m.attachments.retain(|(id, _, _)| id != attachment_id);
             }
         }))
-    }
-
-    fn search_messages(
-        &self,
-        query: &str,
-    ) -> impl Future<Output = Result<Vec<Message>, ProviderError>> + Send {
-        self.record(format!("search:{query}"), None);
-        ready(
-            self.searches
-                .lock()
-                .unwrap()
-                .pop_front()
-                .expect("keine Suchantwort vorgesehen"),
-        )
     }
 }
 

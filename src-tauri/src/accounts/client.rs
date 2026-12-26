@@ -3,10 +3,9 @@
 use crate::graph::account::MicrosoftClient;
 use crate::imap::ImapMailbox;
 use crate::model::{
-    ComposeKind, DraftContent, FileInfo, MailFolder, Message, MessageBody, MessageFlags, Page,
-    RemoteAttachment, RemoteDraft, RemoteDraftContent, UploadProgress,
+    MailFolder, Message, MessageBody, MessageFlags, Page, RemoteAttachment, RemoteDraftContent,
 };
-use crate::provider::{MailProvider, Provider, ProviderError};
+use crate::provider::{DeliveryError, MailProvider, OutgoingMail, Provider, ProviderError};
 
 /// Ein Enum, denn als `dyn` gehen die Traits mit ihren `async`-Methoden nicht.
 pub(crate) enum AccountClient {
@@ -71,30 +70,12 @@ impl MailProvider for AccountClient {
         either!(self, client => client.message_body(message_id).await)
     }
 
-    async fn create_draft(
-        &self,
-        kind: ComposeKind,
-        source_id: Option<&str>,
-        marker: &str,
-    ) -> Result<String, ProviderError> {
-        either!(self, client => client.create_draft(kind, source_id, marker).await)
+    async fn send_mail(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
+        either!(self, client => client.send_mail(mail).await)
     }
 
-    async fn find_by_marker(&self, marker: &str) -> Result<Vec<RemoteDraft>, ProviderError> {
-        either!(self, client => client.find_by_marker(marker).await)
-    }
-
-    async fn update_draft(
-        &self,
-        draft_id: &str,
-        content: &DraftContent,
-        marker: &str,
-    ) -> Result<bool, ProviderError> {
-        either!(self, client => client.update_draft(draft_id, content, marker).await)
-    }
-
-    async fn send_draft(&self, draft_id: &str) -> Result<bool, ProviderError> {
-        either!(self, client => client.send_draft(draft_id).await)
+    async fn save_draft(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
+        either!(self, client => client.save_draft(mail).await)
     }
 
     async fn delete_message(&self, message_id: &str) -> Result<(), ProviderError> {
@@ -169,42 +150,6 @@ impl MailProvider for AccountClient {
         attachment_id: &str,
     ) -> Result<Option<Vec<u8>>, ProviderError> {
         either!(self, client => client.attachment_content(message_id, attachment_id).await)
-    }
-
-    async fn add_attachment(
-        &self,
-        draft_id: &str,
-        file: FileInfo<'_>,
-        content: &[u8],
-    ) -> Result<Option<String>, ProviderError> {
-        either!(self, client => client.add_attachment(draft_id, file, content).await)
-    }
-
-    async fn create_upload_session(
-        &self,
-        draft_id: &str,
-        file: FileInfo<'_>,
-        size: u64,
-    ) -> Result<Option<String>, ProviderError> {
-        either!(self, client => client.create_upload_session(draft_id, file, size).await)
-    }
-
-    async fn upload_chunk(
-        &self,
-        upload_url: &str,
-        offset: u64,
-        total: u64,
-        chunk: &[u8],
-    ) -> Result<UploadProgress, ProviderError> {
-        either!(self, client => client.upload_chunk(upload_url, offset, total, chunk).await)
-    }
-
-    async fn delete_attachment(
-        &self,
-        draft_id: &str,
-        attachment_id: &str,
-    ) -> Result<(), ProviderError> {
-        either!(self, client => client.delete_attachment(draft_id, attachment_id).await)
     }
 
     async fn search_messages(&self, query: &str) -> Result<Vec<Message>, ProviderError> {

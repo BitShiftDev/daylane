@@ -117,7 +117,9 @@ sie selbst eingetragen hat (`account.own_registration`).
 das ist `microsoft` oder `imap`. Der Zustand des Kontos (`AccountState`) wählt
 danach Anmeldung und Client (`AccountClient`) aus, sonst niemand. Was ein Anbieter nicht
 hat, etwa IMAP einen Kalender, meldet er über `Capabilities`; die Oberfläche blendet es
-dann aus. HTTP-Status und Graph-Codes
+dann aus. Zum Senden und zum Speichern eines Entwurfs bekommt der Anbieter die
+vollständige Mail (`OutgoingMail`); wie sie hinausgeht, weiß nur er. Bei Microsoft geht das
+in Schritten über einen Entwurf (`graph/drafts.rs`). HTTP-Status und Graph-Codes
 bleiben in `graph` und `auth`; nach außen gibt es nur `ProviderError`.
 
 **IMAP.** Die Antworten eines Mailservers liest `imap-proto`, Verbindung und Befehle

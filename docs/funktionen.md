@@ -247,7 +247,8 @@ oder Programme.
 
 Senden legt die Mail zuerst lokal in die Outbox (Tabelle `outbox`). Von dort
 geht sie im Hintergrund an Graph, nach der Bedenkzeit oder zum gewählten
-Zeitpunkt und danach mit jedem Abruf, bis der Anbieter sie angenommen hat (`src-tauri/src/sync/outbox.rs`):
+Zeitpunkt und danach mit jedem Abruf, bis der Anbieter sie angenommen hat (`src-tauri/src/sync/outbox.rs`).
+An Graph geht sie in Schritten (`src-tauri/src/graph/drafts.rs`):
 
 1. Entwurf anlegen: neue Mails mit `POST /me/messages`, Antworten und
    Weiterleitungen mit `createReply`, `createReplyAll` bzw. `createForward`.

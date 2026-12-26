@@ -11,10 +11,9 @@ use super::messages::{self, Opened, Purpose, Trace};
 use super::{fetch, folder_changes, search};
 use crate::db::{self, Db, ImapFolder, ImapLocation};
 use crate::model::{
-    ComposeKind, DraftContent, FileInfo, MailFolder, Message, MessageBody, MessageFlags, Page,
-    RemoteAttachment, RemoteDraft, RemoteDraftContent, UploadProgress,
+    MailFolder, Message, MessageBody, MessageFlags, Page, RemoteAttachment, RemoteDraftContent,
 };
-use crate::provider::{MailProvider, ProviderError};
+use crate::provider::{DeliveryError, MailProvider, OutgoingMail, ProviderError};
 use crate::texts;
 
 /// Kopien teilen sich die Verbindung zum Server. Wo eine Mail oder ein Ordner liegt, liest
@@ -467,72 +466,18 @@ impl MailProvider for ImapMailbox {
 
     // ---------- Noch nicht möglich ----------
 
-    async fn create_draft(
-        &self,
-        _kind: ComposeKind,
-        _source_id: Option<&str>,
-        _marker: &str,
-    ) -> Result<String, ProviderError> {
-        Err(ProviderError::Unsupported)
+    async fn send_mail(&self, _mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
+        Err(ProviderError::Unsupported.into())
     }
 
-    async fn find_by_marker(&self, _marker: &str) -> Result<Vec<RemoteDraft>, ProviderError> {
-        Err(ProviderError::Unsupported)
-    }
-
-    async fn update_draft(
-        &self,
-        _draft_id: &str,
-        _content: &DraftContent,
-        _marker: &str,
-    ) -> Result<bool, ProviderError> {
-        Err(ProviderError::Unsupported)
-    }
-
-    async fn send_draft(&self, _draft_id: &str) -> Result<bool, ProviderError> {
-        Err(ProviderError::Unsupported)
+    async fn save_draft(&self, _mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
+        Err(ProviderError::Unsupported.into())
     }
 
     async fn draft_content(
         &self,
         _message_id: &str,
     ) -> Result<Option<RemoteDraftContent>, ProviderError> {
-        Err(ProviderError::Unsupported)
-    }
-
-    async fn add_attachment(
-        &self,
-        _draft_id: &str,
-        _file: FileInfo<'_>,
-        _content: &[u8],
-    ) -> Result<Option<String>, ProviderError> {
-        Err(ProviderError::Unsupported)
-    }
-
-    async fn create_upload_session(
-        &self,
-        _draft_id: &str,
-        _file: FileInfo<'_>,
-        _size: u64,
-    ) -> Result<Option<String>, ProviderError> {
-        Err(ProviderError::Unsupported)
-    }
-
-    async fn upload_chunk(
-        &self,
-        _upload_url: &str,
-        _offset: u64,
-        _total: u64,
-        _chunk: &[u8],
-    ) -> Result<UploadProgress, ProviderError> {
-        Err(ProviderError::Unsupported)
-    }
-
-    async fn delete_attachment(
-        &self,
-        _draft_id: &str,
-        _attachment_id: &str,
-    ) -> Result<(), ProviderError> {
         Err(ProviderError::Unsupported)
     }
 }

@@ -2,10 +2,9 @@
 
 use std::future::Future;
 
-use super::ProviderError;
+use super::{DeliveryError, OutgoingMail, ProviderError};
 use crate::model::{
-    ComposeKind, DraftContent, FileInfo, MailFolder, Message, MessageBody, MessageFlags, Page,
-    RemoteAttachment, RemoteDraft, RemoteDraftContent, UploadProgress,
+    MailFolder, Message, MessageBody, MessageFlags, Page, RemoteAttachment, RemoteDraftContent,
 };
 
 /// Zugang zu einem Postfach.
@@ -41,38 +40,20 @@ pub trait MailProvider: Sync {
         message_id: &str,
     ) -> impl Future<Output = Result<Option<MessageBody>, ProviderError>> + Send;
 
-    /// Legt einen Entwurf an: neu oder als Antwort bzw. Weiterleitung zu
-    /// `source_id`. Bei Antworten setzt der Anbieter Betreff, Empfänger und Zitat.
-    /// `marker` kennzeichnet neue Entwürfe, damit `find_by_marker` sie nach
-    /// einem Abbruch wiederfindet. Gibt die ID des Entwurfs zurück.
-    fn create_draft(
+    /// Verschickt eine Mail aus der Outbox. Blieb ein Versuch ohne Ausgang, kommt
+    /// dieselbe Mail wieder: Der Anbieter macht weiter, wo er war, und darf sie
+    /// nicht doppelt verschicken.
+    fn send_mail(
         &self,
-        kind: ComposeKind,
-        source_id: Option<&str>,
-        marker: &str,
-    ) -> impl Future<Output = Result<String, ProviderError>> + Send;
+        mail: &OutgoingMail<'_>,
+    ) -> impl Future<Output = Result<(), DeliveryError>> + Send;
 
-    /// Entwürfe und verschickte Mails mit der Markierung `marker`.
-    fn find_by_marker(
+    /// Speichert einen Entwurf aus der Outbox beim Anbieter, beim zweiten Mal
+    /// über den vorigen Stand.
+    fn save_draft(
         &self,
-        marker: &str,
-    ) -> impl Future<Output = Result<Vec<RemoteDraft>, ProviderError>> + Send;
-
-    /// Setzt Betreff, Empfänger, Text und Markierung eines Entwurfs. Dasselbe
-    /// zweimal zu schicken ergibt denselben Entwurf. `false`, wenn es den
-    /// Entwurf nicht mehr gibt.
-    fn update_draft(
-        &self,
-        draft_id: &str,
-        content: &DraftContent,
-        marker: &str,
-    ) -> impl Future<Output = Result<bool, ProviderError>> + Send;
-
-    /// Verschickt einen Entwurf. `false`, wenn es den Entwurf nicht (mehr) gibt.
-    fn send_draft(
-        &self,
-        draft_id: &str,
-    ) -> impl Future<Output = Result<bool, ProviderError>> + Send;
+        mail: &OutgoingMail<'_>,
+    ) -> impl Future<Output = Result<(), DeliveryError>> + Send;
 
     /// Löscht eine Mail oder einen Entwurf; fehlt sie schon, ist das kein Fehler.
     fn delete_message(
@@ -156,41 +137,6 @@ pub trait MailProvider: Sync {
         message_id: &str,
         attachment_id: &str,
     ) -> impl Future<Output = Result<Option<Vec<u8>>, ProviderError>> + Send;
-
-    /// Hängt eine kleine Datei (unter `SMALL_ATTACHMENT_LIMIT`) in einem Aufruf
-    /// an einen Entwurf. Gibt die ID des Anhangs zurück; `None`, wenn es den
-    /// Entwurf nicht mehr gibt.
-    fn add_attachment(
-        &self,
-        draft_id: &str,
-        file: FileInfo<'_>,
-        content: &[u8],
-    ) -> impl Future<Output = Result<Option<String>, ProviderError>> + Send;
-
-    /// Beginnt den Upload einer großen Datei in Teilen und gibt die Adresse
-    /// für die Teile zurück; `None`, wenn es den Entwurf nicht mehr gibt.
-    fn create_upload_session(
-        &self,
-        draft_id: &str,
-        file: FileInfo<'_>,
-        size: u64,
-    ) -> impl Future<Output = Result<Option<String>, ProviderError>> + Send;
-
-    /// Schickt den Teil ab `offset` an die Adresse aus `create_upload_session`.
-    fn upload_chunk(
-        &self,
-        upload_url: &str,
-        offset: u64,
-        total: u64,
-        chunk: &[u8],
-    ) -> impl Future<Output = Result<UploadProgress, ProviderError>> + Send;
-
-    /// Entfernt einen Anhang von einem Entwurf; fehlt er schon, ist das kein Fehler.
-    fn delete_attachment(
-        &self,
-        draft_id: &str,
-        attachment_id: &str,
-    ) -> impl Future<Output = Result<(), ProviderError>> + Send;
 
     /// Sucht im ganzen Postfach. Die Mails tragen den Ordner, in dem sie liegen.
     fn search_messages(

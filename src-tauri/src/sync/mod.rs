@@ -60,6 +60,8 @@ use std::future::Future;
 use sqlx::SqliteConnection;
 
 use crate::db::{self, Db};
+#[cfg(test)]
+use crate::graph::drafts::DraftCalls;
 use crate::model::{Change, MailFolder, Message, MessageBody, Next, Page};
 use crate::provider::{MailProvider, ProviderError};
 

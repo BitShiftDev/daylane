@@ -11,6 +11,7 @@
 mod calendar;
 mod contacts;
 mod mail;
+mod outgoing;
 
 use std::future::Future;
 use std::time::Duration;
@@ -20,6 +21,7 @@ use serde::Serialize;
 pub use calendar::CalendarProvider;
 pub use contacts::ContactsProvider;
 pub use mail::MailProvider;
+pub use outgoing::{DeliveryError, OutgoingMail};
 
 use crate::model::AutoReply;
 use crate::texts;
