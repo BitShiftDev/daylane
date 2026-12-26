@@ -41,17 +41,20 @@ impl Mail {
             return Ok(None);
         }
         let mut batch = fetch::fetch(talk, &[uid], "(UID BODY.PEEK[])").await?;
-        let content = batch.mails.remove(&uid);
-        let Some(whole) = content.and_then(|mut mail| mail.contents.remove("")) else {
-            return Ok(None);
-        };
-        Self::of_whole(uid, whole).map(Some)
+        match batch.mails.remove(&uid) {
+            Some(mut mail) => {
+                let whole = mail.contents.remove("").ok_or_else(unreadable)?;
+                Self::of_whole(uid, whole).map(Some)
+            }
+            // Fehlt sie nur in der Antwort, darf sie nicht als gelöscht gelten.
+            None if batch.has_unreadable => Err(unreadable()),
+            None => Ok(None),
+        }
     }
 
     /// Eine Mail, die Daylane schon ganz geholt hat.
     pub fn of_whole(uid: u32, whole: Vec<u8>) -> Result<Self, ImapError> {
-        let root = Part::of_mail(&whole)
-            .ok_or_else(|| ImapError::Unexpected(texts::imap::unreadable_mail().to_owned()))?;
+        let root = Part::of_mail(&whole).ok_or_else(unreadable)?;
         Ok(Self {
             uid,
             root,
@@ -124,6 +127,10 @@ impl Mail {
         let content = batch.mails.remove(&self.uid);
         content
             .and_then(|mut mail| mail.contents.remove(section))
-            .ok_or_else(|| ImapError::Unexpected(texts::imap::unreadable_mail().to_owned()))
+            .ok_or_else(unreadable)
     }
+}
+
+fn unreadable() -> ImapError {
+    ImapError::Unexpected(texts::imap::unreadable_mail().to_owned())
 }

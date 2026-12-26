@@ -475,6 +475,42 @@ async fn a_mail_the_answer_of_which_is_unreadable_still_arrives() {
     assert!(body.unwrap().unwrap().content.starts_with("Tief unten"));
 }
 
+/// Auch dann gilt sie nicht als gelöscht, und die übrigen Texte kommen trotzdem.
+#[tokio::test]
+async fn a_mail_that_cannot_be_read_at_all_stays_in_the_list() {
+    let Some(mut setup) = Setup::new("").await else {
+        return;
+    };
+    setup.server.deliver("", &mail(1, &[]));
+    setup.server.deliver("", &mail(2, &[]));
+    setup.folders().await;
+    setup.sync("INBOX").await;
+    let quirks = Quirks {
+        change: |line| {
+            let broken = line
+                .replace("UID 2 BODYSTRUCTURE (", "UID 2 BODYSTRUCTURE ((")
+                .replace("UID 2 BODY[] {", "UID 2 BODY[ {");
+            Some(broken)
+        },
+        ..Quirks::default()
+    };
+    setup.with(quirks).await;
+    let inbox = setup.folder_id("INBOX").await;
+    let id = setup.mails("INBOX").await["Mail 2"].id.clone();
+
+    let body = sync::message_body(&setup.db, &setup.mailbox, ACCOUNT, &id).await;
+    assert!(
+        matches!(
+            body,
+            Err(SyncError::Provider(ProviderError::InvalidResponse(_)))
+        ),
+        "{body:?}"
+    );
+    let stored = sync::prefetch_bodies(&setup.db, &setup.mailbox, ACCOUNT, &inbox, 10).await;
+    assert_eq!(stored.unwrap(), 1);
+    assert_eq!(setup.subjects("INBOX").await, ["Mail 1", "Mail 2"]);
+}
+
 #[tokio::test]
 async fn an_attached_mail_comes_as_a_file() {
     let Some(setup) = Setup::new("").await else {

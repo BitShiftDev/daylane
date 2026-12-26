@@ -665,6 +665,50 @@ async fn a_name_can_pass_to_another_folder() {
     assert_eq!(setup.folders().await, NOTHING);
 }
 
+#[tokio::test]
+async fn a_mail_moved_into_a_folder_that_is_still_loading_stays_there() {
+    let Some(mut setup) = Setup::with_mails("", 1).await else {
+        return;
+    };
+    // Mehr als eine Seite.
+    setup
+        .server
+        .fill("Projekte", (100..400).map(|n| mail(n, &[])));
+    let message = setup.message("INBOX", 1).await;
+    sync::message_body(&setup.db, &setup.mailbox, ACCOUNT, &message.id)
+        .await
+        .unwrap();
+    let quirks = Quirks {
+        delay: Duration::from_millis(100),
+        ..Quirks::default()
+    };
+    setup.with(quirks).await;
+
+    let moving = async {
+        while setup.subjects("Projekte").await.is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(setup.subjects("Projekte").await.len() < 300);
+        setup.move_to(&message, "Projekte").await;
+    };
+    let (report, ()) = tokio::join!(setup.sync("Projekte"), moving);
+    assert!(report.full);
+    for _ in 0..2 {
+        let mails = setup.mails("Projekte").await;
+        assert_eq!(mails.len(), 301);
+        assert_eq!(mails["Mail 1"].id, message.id);
+        let body = db::message_body(&setup.db, ACCOUNT, &message.id).await;
+        assert!(body.unwrap().is_some());
+        setup.sync("Projekte").await;
+    }
+
+    // Verschwindet sie danach wieder, merkt es der nächste Abgleich.
+    let gone = ["SELECT Projekte", "STORE 301 +FLAGS (\\Deleted)", "EXPUNGE"];
+    setup.elsewhere(&gone).await;
+    assert_eq!(setup.sync("Projekte").await.removed, 1);
+    assert_eq!(setup.subjects("Projekte").await.len(), 300);
+}
+
 /// „System Error“ schreibt Gmail auch, wenn es einen Moment später wieder geht.
 #[tokio::test]
 async fn a_refusal_without_a_reason_is_tried_again() {
