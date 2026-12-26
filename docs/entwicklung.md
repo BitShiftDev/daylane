@@ -6,8 +6,9 @@
 - Rust (stable) mit `clippy` und `rustfmt`
 - Unter Debian/Ubuntu: `libwebkit2gtk-4.1-dev libxdo-dev libssl-dev
   libayatana-appindicator3-dev librsvg2-dev`
-- Für die Tests gegen einen Mailserver zusätzlich `dovecot-imapd` (Dovecot 2.3,
-  Debian 12 und Ubuntu 24.04). Fehlt es, überspringen sie sich
+- Für die Tests gegen einen Mailserver zusätzlich `dovecot-imapd` und
+  `dovecot-submissiond` (Dovecot 2.3, Debian 12 und Ubuntu 24.04). Fehlt eines, überspringen
+  sich die Tests, die es brauchen
 
 ## Entwickeln
 
@@ -21,8 +22,9 @@ Für die echte App braucht es eine Client-ID (siehe
 
 ### IMAP-Konto ausprobieren
 
-Konten über IMAP lassen sich nur in Entwicklungs-Builds hinzufügen, denn senden kann
-Daylane darüber noch nicht (`MAIL_ACCOUNTS_ALLOWED` in `commands/mail_accounts.rs`). Eine
+Konten über IMAP lassen sich nur in Entwicklungs-Builds hinzufügen, denn Entwürfe
+fehlen noch, und erprobt ist das alles bisher nur gegen Testserver
+(`MAIL_ACCOUNTS_ALLOWED` in `commands/mail_accounts.rs`). Eine
 Client-ID braucht es dafür nicht. `npm run tauri dev` benutzt sonst dieselben Daten wie ein
 installiertes Daylane; ein eigenes Profil hält beides auseinander:
 
@@ -31,7 +33,9 @@ XDG_DATA_HOME=/tmp/daylane-test/data XDG_CONFIG_HOME=/tmp/daylane-test/config np
 ```
 
 Vorher ein laufendes Daylane beenden, sonst kommt nur dessen Fenster nach vorn. Am besten
-taugt ein Testpostfach: Verschieben und Löschen sind bisher nur gegen Dovecot geprüft.
+taugt ein Testpostfach: Verschieben, Löschen und Senden sind bisher nur gegen
+Testserver geprüft. Ein Konto aus der Zeit vor dem Senden kennt seinen SMTP-Server noch
+nicht; noch einmal hinzugefügt, bekommt es ihn und behält seine Mails.
 Welcher Anbieter vorher eine Einstellung oder ein App-Passwort verlangt, steht unter
 [Mailserver prüfen](#mailserver-prüfen); die App zeigt es im Fenster ebenfalls an. Danach
 das Konto in der App abmelden, das entfernt auch das Passwort aus dem Schlüsselbund.
@@ -59,6 +63,8 @@ hinzufügen“ bringt ein drittes. Schreiben, Antworten und Weiterleiten funktio
 - Eine Empfängeradresse, die `abgelehnt` enthält (etwa
   `test@abgelehnt.example.org`), lehnt die Demo ab wie Graph. So lassen sich
   „Erneut versuchen“ und „Verwerfen“ prüfen.
+- Bei einer Adresse mit `unklar` (etwa `test@unklar.example.org`) bleibt offen, ob die Mail
+  hinausging, wie nach einem Abbruch bei SMTP. Der Postausgang fragt dann nach.
 - Unter „Entwürfe“ liegt ein Entwurf, der „in Outlook angefangen“ wurde; ein
   Klick übernimmt ihn ins Formular. Eigene Entwürfe erscheinen dort ebenfalls.
 - „Rechnung Dezember“ und „Abstimmung Projektplan Q1“ haben Anhänge;
@@ -275,6 +281,12 @@ Server nach, auch ohne `MOVE`, ohne `UIDPLUS` und nach verlorenen Antworten.
 
 `imap/compose_tests.rs` beantwortet Mails, leitet sie weiter und liest danach nach, was
 hinausginge: Verweise, Zitat, Bilder und Anhänge.
+
+Zum Senden steht in `smtp/test_server.rs` ein nachgebauter SMTP-Server. Er merkt sich, was
+ankommt, und lehnt auf Wunsch ab, legt auf oder nennt eine kleine Größengrenze.
+`imap/sending_tests.rs` sendet darüber aus der Outbox und zählt nach, dass nichts verloren
+geht oder doppelt ankommt. Für `smtp/tests.rs` nimmt außerdem ein echtes Dovecot die Mails
+an und reicht sie an den nachgebauten Server weiter (`dovecot-submissiond`).
 
 ### Tempo mit einem großen Postfach
 
@@ -705,7 +717,7 @@ Dependency Review.
   `src/app/features/finder` das Suchfeld für alles
 - `src/app/shared/icons`: eigenes Icon-Set (`icons.ts`) und `<dl-icon name="…" />`;
   im Entwicklungsmodus zeigt `/dev/icons` alle Icons in allen Größen
-- `src-tauri/src/{auth,graph,imap,sync,db,commands}`: Rust-Kern (Anmeldung, Graph-Client, IMAP, Sync, SQLite, Tauri-Kommandos)
+- `src-tauri/src/{auth,graph,imap,smtp,sync,db,commands}`: Rust-Kern (Anmeldung, Graph-Client, IMAP, SMTP, Sync, SQLite, Tauri-Kommandos)
 - `src-tauri/examples/imap-probe`: Prüfprogramm für Mailserver, siehe [oben](#mailserver-prüfen)
 - `src-tauri/icons`: App-Symbol; Vorlage ist `icon.svg`. Nach einer Änderung als
   PNG mit 1024 × 1024 Pixeln ausgeben und mit `npm run tauri icon <PNG>` die
