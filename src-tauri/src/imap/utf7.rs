@@ -37,6 +37,28 @@ pub fn decode(name: &str) -> String {
     decoded
 }
 
+/// Ein Name, wie ihn der Server erwartet; der Rückweg zu [`decode`].
+pub fn encode(name: &str) -> String {
+    let mut encoded = String::with_capacity(name.len());
+    let is_plain = |c: char| (' '..='~').contains(&c);
+    let mut rest = name;
+    while let Some(first) = rest.chars().next() {
+        let same = |c: char| is_plain(c) == is_plain(first);
+        let end = rest.find(|c| !same(c)).unwrap_or(rest.len());
+        let (run, after) = rest.split_at(end);
+        if is_plain(first) {
+            encoded.push_str(&run.replace('&', "&-"));
+        } else {
+            let units: Vec<u8> = run.encode_utf16().flat_map(u16::to_be_bytes).collect();
+            encoded.push('&');
+            encoded.push_str(&ENGINE.encode(units));
+            encoded.push('-');
+        }
+        rest = after;
+    }
+    encoded
+}
+
 fn decode_shifted(text: &str) -> Option<String> {
     let bytes = ENGINE.decode(text).ok()?;
     let (units, []) = bytes.as_chunks::<2>() else {
@@ -48,10 +70,10 @@ fn decode_shifted(text: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::decode;
+    use super::{decode, encode};
 
     #[test]
-    fn reads_folder_names() {
+    fn reads_and_writes_folder_names() {
         for (name, expected) in [
             ("INBOX", "INBOX"),
             ("Entw&APw-rfe", "Entwürfe"),
@@ -61,6 +83,7 @@ mod tests {
             ("&2D3eAA-", "😀"),
         ] {
             assert_eq!(decode(name), expected);
+            assert_eq!(encode(expected), name);
         }
     }
 

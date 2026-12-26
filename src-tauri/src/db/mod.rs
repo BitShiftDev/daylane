@@ -1257,13 +1257,20 @@ pub async fn backfill_search_text(db: &Db) -> sqlx::Result<usize> {
 
 // ---------- Suche ----------
 
-/// Abfrage für die Volltextsuche aus einer Eingabe: Jedes Wort muss
-/// vorkommen, auch als Wortanfang. `None`, wenn nichts zu suchen bleibt.
-pub fn fts_query(input: &str) -> Option<String> {
-    let terms: Vec<String> = input
+/// Die Wörter einer Eingabe, nach denen sich suchen lässt.
+pub fn search_words(input: &str) -> Vec<String> {
+    input
         .split_whitespace()
         .map(|word| word.replace('"', ""))
         .filter(|word| word.chars().any(char::is_alphanumeric))
+        .collect()
+}
+
+/// Abfrage für die Volltextsuche aus einer Eingabe: Jedes Wort muss
+/// vorkommen, auch als Wortanfang. `None`, wenn nichts zu suchen bleibt.
+pub fn fts_query(input: &str) -> Option<String> {
+    let terms: Vec<String> = search_words(input)
+        .iter()
         .map(|word| format!("\"{word}\"*"))
         .collect();
     (!terms.is_empty()).then(|| terms.join(" "))

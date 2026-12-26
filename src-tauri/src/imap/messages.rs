@@ -90,15 +90,31 @@ pub(super) struct Opened {
     pub validity: u32,
     next: u32,
     change: Option<u64>,
+    /// Der Server lässt hier nichts ändern.
+    pub is_read_only: bool,
 }
 
-/// Öffnet den Ordner nur zum Lesen: Dabei ändert der Server nichts, auch nicht, welche
-/// Mails als gelesen gelten.
-pub(super) async fn open(talk: &mut Talk<'_>, name: &str) -> Result<Opened, ImapError> {
+/// Wozu ein Ordner geöffnet wird.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Purpose {
+    /// Der Server ändert dabei nichts, auch nicht, welche Mails als gelesen gelten.
+    Read,
+    Change,
+}
+
+pub(super) async fn open(
+    talk: &mut Talk<'_>,
+    name: &str,
+    purpose: Purpose,
+) -> Result<Opened, ImapError> {
     let has_changes = |offered: &Capabilities| offered.has("CONDSTORE") || offered.has("QRESYNC");
     let reply = talk
         .start(|offered| {
-            let command = Command::new("EXAMINE").string(name);
+            let command = Command::new(match purpose {
+                Purpose::Read => "EXAMINE",
+                Purpose::Change => "SELECT",
+            });
+            let command = command.string(name);
             if has_changes(offered) {
                 command.raw("(CONDSTORE)")
             } else {
@@ -116,6 +132,7 @@ pub(super) async fn open(talk: &mut Talk<'_>, name: &str) -> Result<Opened, Imap
             ResponseCode::UidValidity(n) => opened.validity = *n,
             ResponseCode::UidNext(n) => opened.next = *n,
             ResponseCode::HighestModSeq(n) => opened.change = Some(*n).filter(|n| *n > 0),
+            ResponseCode::ReadOnly => opened.is_read_only = true,
             _ => {}
         }
     }
@@ -134,6 +151,76 @@ pub(super) async fn open(talk: &mut Talk<'_>, name: &str) -> Result<Opened, Imap
         opened.next = last.last().map_or(1, |uid| uid.saturating_add(1));
     }
     Ok(opened)
+}
+
+/// Alle Mails, die es im geöffneten Ordner gibt.
+async fn live(talk: &mut Talk<'_>, opened: &Opened) -> Result<Vec<u32>, ImapError> {
+    let mut live = fetch::search(talk, "UNDELETED").await?;
+    if live.is_none() && opened.exists > 0 {
+        // Heißt das „keine“, oder fehlt die Antwort? Dann gälte alles als gelöscht.
+        fetch::search(talk, "ALL")
+            .await?
+            .ok_or_else(|| ImapError::Unexpected(texts::imap::unreadable_search().to_owned()))?;
+        live = Some(Vec::new());
+    }
+    let mut live = live.unwrap_or_default();
+    live.retain(|uid| *uid < opened.next);
+    Ok(live)
+}
+
+// ---------- Mails wiederfinden ----------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Trace {
+    Found(u32),
+    /// Im Ordner liegt sie nicht.
+    Gone,
+    /// Nicht alles ließ sich ansehen; der nächste Abgleich weiß mehr.
+    Unclear,
+}
+
+/// Sucht im geöffneten Ordner eine Mail, deren Nummer nicht bekannt ist, unter denen, die
+/// Daylane dort noch nicht kennt. Meist ist sie gerade erst verschoben und damit die neueste.
+pub(super) async fn trace(
+    db: &Db,
+    account_id: &str,
+    folder_id: &str,
+    talk: &mut Talk<'_>,
+    opened: &Opened,
+    match_key: i64,
+) -> Result<Trace, ProviderError> {
+    // Ohne jede Angabe gleicht eine Mail der anderen.
+    if match_key == Header::default().match_key() {
+        return Ok(Trace::Unclear);
+    }
+    let known = db::known_imap_messages(db, account_id, folder_id, None)
+        .await
+        .map_err(stored)?;
+    let mut open = live(talk, opened).await?;
+    open.retain(|uid| !known.contains_key(uid));
+    let mut is_complete = open.len() <= WHOLE_PAGE;
+    open.drain(..open.len().saturating_sub(WHOLE_PAGE));
+
+    let items = format!("(UID BODY.PEEK[HEADER.FIELDS ({})])", header::FIELDS);
+    let mut limit = RETRY;
+    while !open.is_empty() {
+        let part = open.split_off(open.len().saturating_sub(limit));
+        let batch = fetch_most(talk, &part, &items).await?;
+        is_complete &= !batch.has_unreadable;
+        let is_wanted = |mail: &Fetched| {
+            let header = mail.header.as_deref();
+            header.is_some_and(|raw| Header::read(raw).match_key() == match_key)
+        };
+        if let Some((uid, _)) = batch.mails.iter().rev().find(|(_, mail)| is_wanted(mail)) {
+            return Ok(Trace::Found(*uid));
+        }
+        limit = LATER_PAGE;
+    }
+    Ok(if is_complete {
+        Trace::Gone
+    } else {
+        Trace::Unclear
+    })
 }
 
 // ---------- Abgleich ----------
@@ -155,7 +242,7 @@ pub(super) async fn delta(
     talk: &mut Talk<'_>,
     cursor: Option<&str>,
 ) -> Result<Page<Message>, ProviderError> {
-    let opened = open(talk, &folder.name).await?;
+    let opened = open(talk, &folder.name, Purpose::Read).await?;
     let run = Run {
         db,
         account_id,
@@ -188,6 +275,7 @@ impl Run<'_, '_> {
             validity,
             next,
             change,
+            ..
         } = self.opened;
         if self.folder.uid_validity != Some(validity) {
             db::renumber_imap_folder(self.db, self.account_id, &self.folder.id, validity)
@@ -263,17 +351,7 @@ impl Run<'_, '_> {
 
     /// Alle Mails, die es im Ordner gibt.
     async fn live(&mut self) -> Result<Vec<u32>, ProviderError> {
-        let mut live = fetch::search(self.talk, "UNDELETED").await?;
-        if live.is_none() && self.opened.exists > 0 {
-            // Heißt das „keine“, oder fehlt die Antwort? Dann gälte alles als gelöscht.
-            fetch::search(self.talk, "ALL").await?.ok_or_else(|| {
-                ImapError::Unexpected(texts::imap::unreadable_search().to_owned())
-            })?;
-            live = Some(Vec::new());
-        }
-        let mut live = live.unwrap_or_default();
-        live.retain(|uid| *uid < self.opened.next);
-        Ok(live)
+        Ok(live(self.talk, &self.opened).await?)
     }
 
     /// Vergleicht, welche Mails es gibt. Meldet verschwundene als entfernt und gibt
@@ -419,15 +497,18 @@ impl Run<'_, '_> {
             }
         }
         if !new.is_empty() {
-            let mut mails = describe(self.talk, &new).await?;
-            mails.retain(|_, mail| !mail.flags.is_some_and(|f| f.is_deleted));
-            let previews = if is_first {
-                previews(self.talk, &structures(&mails)).await?
-            } else {
+            if !is_first {
                 state.previews = state.previews.max(new[new.len() - 1].saturating_add(1));
-                HashMap::new()
-            };
-            let mails = store(self.db, self.account_id, self.folder, mails, previews).await?;
+            }
+            let mails = read(
+                self.db,
+                self.account_id,
+                self.folder,
+                self.talk,
+                &new,
+                is_first,
+            )
+            .await?;
             self.changes.extend(mails.into_iter().map(Change::Upsert));
         }
 
@@ -443,6 +524,15 @@ impl Run<'_, '_> {
     /// Schließt den Lauf ab. War nichts Neues dabei, ist Zeit für Vorschauen, die noch
     /// fehlen.
     async fn finish(mut self, mut state: State) -> Result<Page<Message>, ProviderError> {
+        // Jetzt haben alle Mails im Ordner ihre Nummer. Wer noch ohne ist, den gibt es nicht
+        // mehr, außer er kam gerade erst an, während dieser Lauf schon über mehrere Seiten ging.
+        if self.opened.next <= state.next {
+            let gone = db::unnumbered_imap_messages(self.db, self.account_id, &self.folder.id)
+                .await
+                .map_err(stored)?;
+            let gone = gone.into_iter().map(|id| Change::Removed { id });
+            self.changes.extend(gone);
+        }
         if self.changes.is_empty() && state.previews > 0 {
             let missing = db::imap_messages_without_preview(
                 self.db,
@@ -474,7 +564,7 @@ impl Run<'_, '_> {
     }
 }
 
-fn flag_status(is_flagged: bool) -> String {
+pub(super) fn flag_status(is_flagged: bool) -> String {
     if is_flagged { "flagged" } else { "notFlagged" }.to_owned()
 }
 
@@ -593,9 +683,28 @@ pub(super) async fn get(
     talk: &mut Talk<'_>,
     uid: u32,
 ) -> Result<Option<Message>, ProviderError> {
-    let mails = describe(talk, &[uid]).await?;
-    let mails = store(db, account_id, folder, mails, HashMap::new()).await?;
+    let mails = read(db, account_id, folder, talk, &[uid], false).await?;
     Ok(mails.into_iter().next())
+}
+
+/// Mails aus dem geöffneten Ordner, die Daylane noch nicht kennt. Zum Löschen vorgemerkte
+/// fehlen im Ergebnis.
+pub(super) async fn read(
+    db: &Db,
+    account_id: &str,
+    folder: &ImapFolder,
+    talk: &mut Talk<'_>,
+    uids: &[u32],
+    with_previews: bool,
+) -> Result<Vec<Message>, ProviderError> {
+    let mut mails = describe(talk, uids).await?;
+    mails.retain(|_, mail| !mail.flags.is_some_and(|f| f.is_deleted));
+    let previews = if with_previews {
+        previews(talk, &structures(&mails)).await?
+    } else {
+        HashMap::new()
+    };
+    store(db, account_id, folder, mails, previews).await
 }
 
 /// Gibt den Mails ihre IDs und Unterhaltungen. Die Mails selbst speichert der Aufrufer.

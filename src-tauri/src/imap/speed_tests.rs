@@ -50,7 +50,7 @@ fn mail(n: usize) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "dauert etwa eine Minute; Aufruf siehe docs/entwicklung.md"]
+#[ignore = "dauert etwa drei Minuten; Aufruf siehe docs/entwicklung.md"]
 async fn a_large_mailbox() {
     let count = std::env::var("MAILS").map_or(50_000, |n| n.parse().expect("Zahl der Mails"));
     let server = TestServer::start().expect("Dovecot");
@@ -142,6 +142,37 @@ async fn a_large_mailbox() {
         .unwrap()
         .unwrap();
     report("Text einer Mail", start);
+
+    // Das erste Wort steht in jeder Mail, die Zahl nur in den vier Mails ihrer Unterhaltung.
+    let newest = (count / 4 - 1) * 4;
+    let start = Instant::now();
+    let found = mailbox
+        .search_messages(&format!("Gespräch {newest}"))
+        .await
+        .unwrap();
+    report("Suche nach einer Unterhaltung", start);
+    assert_eq!(found.len(), 4);
+    let start = Instant::now();
+    let found = mailbox.search_messages("gibtesnicht").await.unwrap();
+    report("Suche ohne Treffer", start);
+    assert!(found.is_empty());
+
+    let start = Instant::now();
+    let trash = mailbox
+        .well_known_folder_id("deleteditems")
+        .await
+        .unwrap()
+        .unwrap();
+    for mail in &mails[..100] {
+        let moved = mailbox.move_message(&mail.id, &trash).await.unwrap();
+        assert_eq!(moved.unwrap().id, mail.id);
+    }
+    report("100 Mails löschen", start);
+    for mail in &mails[..100] {
+        let moved = mailbox.move_message(&mail.id, &inbox).await.unwrap();
+        assert_eq!(moved.unwrap().id, mail.id);
+    }
+    sync("Abgleich danach").await;
 
     // Ohne den Stand vom letzten Mal, etwa nach einer neuen Nummerierung.
     let resource = db::messages_resource(&inbox);

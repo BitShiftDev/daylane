@@ -110,6 +110,11 @@ impl Talk<'_> {
         Some(self.state.connection.as_ref()?.capabilities())
     }
 
+    /// Ob der Server eine Erweiterung anbietet; vor dem ersten Befehl noch nicht bekannt.
+    pub fn offers(&self, name: &str) -> bool {
+        self.offered().is_some_and(|offered| offered.has(name))
+    }
+
     async fn sign_in(&mut self) -> Result<&Capabilities, ImapError> {
         if let Some((at, text)) = &self.state.refused
             && within(*at, REFUSED)

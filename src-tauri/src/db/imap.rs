@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use sqlx::{Row, SqliteConnection};
 
-use super::{Db, begin_write};
+use super::{Db, begin_write, delete_message_anywhere, retarget_ops};
 
 // ---------- Ordner ----------
 
@@ -129,6 +129,31 @@ pub async fn renumber_imap_folder(
     tx.commit().await
 }
 
+/// Trägt ein, wie Ordner nach dem Umbenennen heißen, als ID und Name. Hieß lokal schon ein
+/// anderer so, gibt es ihn auf dem Server nicht mehr; der nächste Abgleich entfernt ihn.
+pub async fn rename_imap_folders(
+    db: &Db,
+    account_id: &str,
+    renamed: &[(String, String)],
+) -> sqlx::Result<()> {
+    let mut tx = begin_write(db).await?;
+    for (id, name) in renamed {
+        sqlx::query("DELETE FROM imap_folder WHERE account_id = ? AND name = ? AND id <> ?")
+            .bind(account_id)
+            .bind(name)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE imap_folder SET name = ? WHERE account_id = ? AND id = ?")
+            .bind(name)
+            .bind(account_id)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await
+}
+
 // ---------- Mails ----------
 
 /// Wo eine Mail auf dem Server liegt.
@@ -137,6 +162,8 @@ pub struct ImapLocation {
     pub folder: ImapFolder,
     /// `None`, solange die Nummer nicht bekannt ist.
     pub uid: Option<u32>,
+    /// Woran die Mail ohne Nummer wiederzuerkennen ist.
+    pub match_key: i64,
 }
 
 pub async fn imap_location(
@@ -145,7 +172,7 @@ pub async fn imap_location(
     message_id: &str,
 ) -> sqlx::Result<Option<ImapLocation>> {
     let row = sqlx::query(
-        "SELECT f.id, f.name, f.role, f.uid_validity, m.uid
+        "SELECT f.id, f.name, f.role, f.uid_validity, m.uid, m.match_key
          FROM imap_message m
          JOIN imap_folder f ON f.account_id = m.account_id AND f.id = m.folder_id
          WHERE m.account_id = ? AND m.id = ?",
@@ -158,9 +185,104 @@ pub async fn imap_location(
         Ok(ImapLocation {
             folder: folder_from_row(&r)?,
             uid: r.try_get("uid")?,
+            match_key: r.try_get("match_key")?,
         })
     })
     .transpose()
+}
+
+/// Die Mail liegt auf dem Server jetzt in `folder_id`, unter der Nummer `uid`; `None`,
+/// solange die nicht bekannt ist.
+///
+/// Führt Daylane unter dieser Nummer schon eine andere, ist es dieselbe Mail: Bei Gmail
+/// etwa liegt eine archivierte längst in „Alle Nachrichten“. Dann bleibt die verschobene,
+/// denn an ihr hängen Text, Planung und „Rückgängig“.
+pub async fn place_imap_message(
+    db: &Db,
+    account_id: &str,
+    message_id: &str,
+    folder_id: &str,
+    uid: Option<u32>,
+) -> sqlx::Result<()> {
+    let mut tx = begin_write(db).await?;
+    let twin: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM imap_message
+         WHERE account_id = ? AND folder_id = ? AND uid = ? AND id <> ?",
+    )
+    .bind(account_id)
+    .bind(folder_id)
+    .bind(uid)
+    .bind(message_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(twin) = twin {
+        retarget_ops(&mut tx, account_id, &twin, message_id).await?;
+        delete_message_anywhere(&mut tx, account_id, &twin).await?;
+        sqlx::query("DELETE FROM imap_message WHERE account_id = ? AND id = ?")
+            .bind(account_id)
+            .bind(&twin)
+            .execute(&mut *tx)
+            .await?;
+    }
+    sqlx::query("UPDATE imap_message SET folder_id = ?, uid = ? WHERE account_id = ? AND id = ?")
+        .bind(folder_id)
+        .bind(uid)
+        .bind(account_id)
+        .bind(message_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await
+}
+
+/// Vergisst eine Mail, die Daylane auf dem Server gelöscht hat.
+pub async fn forget_imap_message(db: &Db, account_id: &str, message_id: &str) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM imap_message WHERE account_id = ? AND id = ?")
+        .bind(account_id)
+        .bind(message_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Gespeicherte Mails im Ordner, deren Nummer noch nicht bekannt ist. Wartet noch eine
+/// Änderung an einer, fehlt sie hier: Die Änderung sucht die Mail selbst.
+pub async fn unnumbered_imap_messages(
+    db: &Db,
+    account_id: &str,
+    folder_id: &str,
+) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar(
+        "SELECT i.id FROM imap_message i
+         JOIN message m ON m.account_id = i.account_id AND m.id = i.id
+         WHERE i.account_id = ? AND i.folder_id = ? AND i.uid IS NULL
+           AND NOT EXISTS (SELECT 1 FROM pending_op p
+                           WHERE p.account_id = i.account_id AND p.entity = 'mail'
+                             AND p.target_id = i.id)",
+    )
+    .bind(account_id)
+    .bind(folder_id)
+    .fetch_all(db)
+    .await
+}
+
+/// Welche der Message-IDs auch eine Mail in einem anderen Ordner als `folder_id` trägt.
+pub async fn message_ids_elsewhere(
+    db: &Db,
+    account_id: &str,
+    folder_id: &str,
+    internet_message_ids: &[&str],
+) -> sqlx::Result<HashSet<String>> {
+    let found: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT internet_message_id FROM message
+         WHERE account_id = ? AND folder_id <> ?
+           AND internet_message_id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(account_id)
+    .bind(folder_id)
+    .bind(serde_json::json!(internet_message_ids).to_string())
+    .fetch_all(db)
+    .await?;
+    Ok(found.into_iter().collect())
 }
 
 /// Eine Mail, die der Abgleich schon kennt, und ihr lokaler Stand.
@@ -536,8 +658,8 @@ mod tests {
     use super::*;
     use crate::db::{
         begin_write, conversation_messages, conversation_messages_with_copies, delete_message,
-        list_conversations, message_exists, open_in_memory, set_well_known_folder, upsert_account,
-        upsert_folder, upsert_messages,
+        get_message, list_conversations, list_pending_ops, message_exists, open_in_memory,
+        set_well_known_folder, upsert_account, upsert_folder, upsert_messages,
     };
     use crate::model::{MailAction, MailFolder, Message};
     use crate::sync::mail_ops::queue_action;
@@ -680,6 +802,38 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(known.len(), 1);
+    }
+
+    /// Wie bei Gmail, wo eine archivierte Mail schon vorher in „Alle Nachrichten“ lag.
+    #[tokio::test]
+    async fn a_moved_mail_takes_the_place_of_its_copy() {
+        let db = with_folders().await;
+        number(&db, "m", &[(1, 1), (2, 2)]).await;
+        let mails = [
+            mail("m1", "inbox", "<1@x>", "c"),
+            mail("m2", "other", "<1@x>", "c"),
+        ];
+        upsert_messages(&db, ACCOUNT, &mails).await.unwrap();
+        place_imap_message(&db, ACCOUNT, "m2", "other", Some(7))
+            .await
+            .unwrap();
+        queue_action(&db, ACCOUNT, &mails[1..], &MailAction::Flag, || "op".into())
+            .await
+            .unwrap();
+
+        place_imap_message(&db, ACCOUNT, "m1", "other", Some(7))
+            .await
+            .unwrap();
+        assert_eq!(imap_location(&db, ACCOUNT, "m2").await.unwrap(), None);
+        let location = imap_location(&db, ACCOUNT, "m1").await.unwrap().unwrap();
+        assert_eq!(
+            (location.folder.id.as_str(), location.uid),
+            ("other", Some(7))
+        );
+        assert_eq!(get_message(&db, ACCOUNT, "m2").await.unwrap(), None);
+        // Was an der Kopie noch ausstand, gilt der Mail, die bleibt.
+        let ops = list_pending_ops(&db, ACCOUNT).await.unwrap();
+        assert_eq!(ops[0].target_id, "m1");
     }
 
     async fn join(db: &Db, mails: &[&[i64]]) -> Vec<Option<String>> {

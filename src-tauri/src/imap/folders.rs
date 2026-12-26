@@ -4,7 +4,7 @@
 //! ganz und meldet, was sich gegenüber dem letzten unterscheidet; den letzten
 //! Stand trägt der Cursor.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -18,7 +18,7 @@ use crate::texts;
 
 /// Als Elternordner aller Ordner auf oberster Ebene, wie bei Microsoft. Leer lassen
 /// geht nicht: Das hieße „nicht geliefert“, und ein Ordner käme nie wieder nach oben.
-const ROOT: &str = "msgfolderroot";
+pub(super) const ROOT: &str = "msgfolderroot";
 
 /// Ohne LIST-STATUS kostet der Stand jedes Ordners einen eigenen Befehl. Dann sind
 /// neben Posteingang und Gesendet je Abgleich nur so viele an der Reihe.
@@ -75,12 +75,12 @@ const ROLE_NAMES: &[(&str, &[&str])] = &[
 // ---------- Was der Server nennt ----------
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct Listed {
+pub(super) struct Listed {
     /// Wie auf dem Server geschrieben.
-    name: String,
-    delimiter: Option<String>,
+    pub name: String,
+    pub delimiter: Option<String>,
     /// Nur eine Ebene der Hierarchie; Mails kann der Ordner nicht enthalten.
-    container: bool,
+    pub container: bool,
     /// Zeigt Mails, die in anderen Ordnern liegen, etwa „Alle Nachrichten“ bei Gmail.
     is_virtual: bool,
     /// „Alle Nachrichten“.
@@ -98,7 +98,7 @@ struct Status {
 }
 
 impl Listed {
-    fn new(name: &str, delimiter: Option<&str>, attributes: &[NameAttribute<'_>]) -> Self {
+    pub fn new(name: &str, delimiter: Option<&str>, attributes: &[NameAttribute<'_>]) -> Self {
         let mut folder = Self {
             name: name.to_owned(),
             delimiter: delimiter.filter(|d| !d.is_empty()).map(str::to_owned),
@@ -149,7 +149,7 @@ fn list_options(offered: &Capabilities) -> Option<&'static str> {
 }
 
 /// Fragt nach allen Ordnern, wenn möglich gleich mit ihrem Stand. `true`, wenn der dabei ist.
-async fn list(talk: &mut Talk<'_>) -> Result<(Reply, bool), ImapError> {
+pub(super) async fn list(talk: &mut Talk<'_>) -> Result<(Reply, bool), ImapError> {
     let plain = || Command::new("LIST").string("").string("*");
     let first = talk
         .start(|offered| match list_options(offered) {
@@ -189,7 +189,7 @@ fn read_status(reply: &Reply) -> HashMap<&str, Status> {
     found
 }
 
-fn read_list(reply: &Reply) -> Vec<Listed> {
+pub(super) fn read_list(reply: &Reply) -> Vec<Listed> {
     let status = read_status(reply);
     let mut folders: BTreeMap<String, Listed> = BTreeMap::new();
     for response in &reply.responses {
@@ -210,12 +210,12 @@ fn read_list(reply: &Reply) -> Vec<Listed> {
 
 /// Ein Ordner für die Oberfläche; `parent` ist der Name auf dem Server.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Shown<'a> {
-    name: &'a str,
-    label: String,
-    parent: Option<&'a str>,
-    role: Option<&'static str>,
-    hidden: bool,
+pub(super) struct Shown<'a> {
+    pub name: &'a str,
+    pub label: String,
+    pub parent: Option<&'a str>,
+    pub role: Option<&'static str>,
+    pub hidden: bool,
 }
 
 /// Ordnet jeder Rolle höchstens einen Ordner zu: den, für den der Server sie nennt,
@@ -268,18 +268,23 @@ fn assign_roles(folders: &[Listed], gmail: bool) -> HashMap<&str, &'static str> 
     roles
 }
 
-/// Baut aus den Namen die Hierarchie. Standardordner stehen immer oben, denn wo sie
-/// auf dem Server hängen (`[Gmail]/Gesendet`, `INBOX.Sent`), sagt niemandem etwas.
-fn arrange(folders: &[Listed], gmail: bool) -> Vec<Shown<'_>> {
-    let roles = assign_roles(folders, gmail);
-    let by_name: HashMap<&str, &Listed> = folders.iter().map(|f| (f.name.as_str(), f)).collect();
-    // Manche Server legen alles unter den Posteingang; dann ist das keine Hierarchie.
-    let below_inbox = |f: &Listed| {
-        let levels = f.levels();
+/// Ob alle Ordner unter dem Posteingang liegen. So legen manche Server sie an; dann ist
+/// das keine Hierarchie.
+pub(super) fn inbox_is_prefix(folders: &[Listed]) -> bool {
+    let below_inbox = |folder: &Listed| {
+        let levels = folder.levels();
         levels.len() > 1 && levels[0].eq_ignore_ascii_case(INBOX_NAME)
     };
     let mut others = folders.iter().filter(|f| f.name != INBOX_NAME).peekable();
-    let inbox_is_prefix = others.peek().is_some() && others.all(below_inbox);
+    others.peek().is_some() && others.all(below_inbox)
+}
+
+/// Baut aus den Namen die Hierarchie. Standardordner stehen immer oben, denn wo sie
+/// auf dem Server hängen (`[Gmail]/Gesendet`, `INBOX.Sent`), sagt niemandem etwas.
+pub(super) fn arrange(folders: &[Listed], gmail: bool) -> Vec<Shown<'_>> {
+    let roles = assign_roles(folders, gmail);
+    let by_name: HashMap<&str, &Listed> = folders.iter().map(|f| (f.name.as_str(), f)).collect();
+    let inbox_is_prefix = inbox_is_prefix(folders);
 
     let mut shown = Vec::new();
     for folder in folders {
@@ -361,6 +366,10 @@ struct Cursor {
     next: usize,
 }
 
+pub(super) fn is_gmail(talk: &Talk<'_>) -> bool {
+    talk.offers("X-GM-EXT-1")
+}
+
 pub(super) async fn delta(
     db: &Db,
     account_id: &str,
@@ -389,7 +398,7 @@ pub(super) async fn delta(
         next = ask_status(talk, &mut folders, &known, last.next).await?;
     }
     let ids = identify(&folders, &known);
-    let gmail = talk.offered().is_some_and(|o| o.has("X-GM-EXT-1"));
+    let gmail = is_gmail(talk);
     let shown = arrange(&folders, gmail);
 
     let mut now = Cursor {
@@ -424,18 +433,24 @@ pub(super) async fn delta(
         });
     }
 
+    // Auch gemeldete, deren Eintrag inzwischen fehlt: Dann heißt jetzt ein anderer so.
+    let before: BTreeSet<&String> = known
+        .iter()
+        .map(|folder| &folder.id)
+        .chain(last.folders.keys())
+        .collect();
     let mut gone = Vec::new();
-    for folder in &known {
-        if now.folders.contains_key(&folder.id) {
+    for id in before {
+        if now.folders.contains_key(id) {
             continue;
         }
-        match last.folders.get(&folder.id) {
+        match last.folders.get(id) {
             // Vielleicht steht er in der Zeile, die sich nicht lesen ließ.
             Some(before) if incomplete => {
-                now.folders.insert(folder.id.clone(), before.clone());
+                now.folders.insert(id.clone(), before.clone());
             }
             _ if incomplete => {}
-            _ => gone.push(folder.id.clone()),
+            _ => gone.push(id.clone()),
         }
     }
     db::store_imap_folders(db, account_id, &stored_folders, &gone)
