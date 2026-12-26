@@ -6,7 +6,7 @@
 use mail_parser::{AddressList, DateTime, MessageParser};
 use sha2::{Digest, Sha256};
 
-use crate::model::{Message, Recipient};
+use crate::model::{Answers, Message, Recipient};
 
 /// Kopfzeilen, die Daylane für die Liste holt.
 pub(super) const FIELDS: &str = "DATE FROM SENDER TO CC SUBJECT MESSAGE-ID IN-REPLY-TO \
@@ -27,6 +27,8 @@ pub(super) struct Header {
     from: Option<Recipient>,
     to: Vec<Recipient>,
     cc: Vec<Recipient>,
+    /// Nur, wenn die ganze Mail da ist; in [`FIELDS`] steht `BCC` nicht.
+    pub bcc: Vec<Recipient>,
     sent_at: Option<String>,
     importance: &'static str,
     /// Eigene Message-ID und alle, auf die sich die Mail bezieht, die älteste zuerst.
@@ -91,6 +93,10 @@ impl Header {
                 .all_cc()
                 .flat_map(|list| recipients(&list))
                 .collect(),
+            bcc: message
+                .all_bcc()
+                .flat_map(|list| recipients(&list))
+                .collect(),
             sent_at: message.date().and_then(utc),
             importance: importance(field("Importance"), field("X-Priority")),
             references,
@@ -103,7 +109,7 @@ impl Header {
     /// Woran die Mail wiederzuerkennen ist, wenn ihre Nummer nicht mehr gilt.
     pub fn match_key(&self) -> i64 {
         match &self.message_id {
-            Some(id) => checksum(&[id]),
+            Some(id) => match_key(id),
             None => {
                 let from = self.from.as_ref().and_then(|f| f.address.as_deref());
                 checksum(&[
@@ -128,6 +134,11 @@ impl Header {
     }
 }
 
+/// Woran die Mail mit dieser Message-ID (mit spitzen Klammern) wiederzuerkennen ist.
+pub(super) fn match_key(message_id: &str) -> i64 {
+    checksum(&[message_id])
+}
+
 /// Message-ID einer Mail und worauf sie sich bezieht, die älteste zuerst, ohne spitze Klammern.
 pub(super) fn conversation(raw: &[u8]) -> (Option<String>, Vec<String>) {
     let Some(message) = MessageParser::new().parse_headers(raw) else {
@@ -146,6 +157,19 @@ pub(super) fn conversation(raw: &[u8]) -> (Option<String>, Vec<String>) {
         }
     }
     (own.filter(|id| !id.is_empty()), references)
+}
+
+/// Welche Mail diese beantwortet und die Mails der Unterhaltung davor.
+pub(super) fn answers(raw: &[u8]) -> Answers {
+    let answered = MessageParser::new().parse_headers(raw).and_then(|message| {
+        let list = message.in_reply_to()?;
+        let mut ids = list.iter().map(str::trim);
+        ids.find(|id| !id.is_empty()).map(str::to_owned)
+    });
+    Answers {
+        in_reply_to: answered,
+        references: conversation(raw).1,
+    }
 }
 
 /// Die ersten 64 Bit von SHA-256; genug, damit sich keine zwei Mails zufällig gleichen.

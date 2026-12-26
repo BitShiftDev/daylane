@@ -3,8 +3,8 @@
 
 use sqlx::Row;
 
-use super::{Db, begin_write, from_json, to_json};
-use crate::model::{ComposeKind, DraftContent, FileInfo, Recipient};
+use super::{Db, begin_write, from_json, to_json, upsert_synced_message};
+use crate::model::{Answers, ComposeKind, DraftContent, DraftRest, FileInfo, Message, Recipient};
 use crate::texts;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +51,10 @@ pub struct OutboxEntry {
     pub revision: i64,
     /// Stand, den der Entwurf beim Anbieter zuletzt bekommen hat.
     pub uploaded_revision: i64,
+    /// Stand, bei dem offen ist, ob er schon auf dem Mailserver liegt; nur bei IMAP.
+    pub draft_attempt: Option<i64>,
+    /// Nur bei einem übernommenen Entwurf, dessen Verweise nicht beim Anbieter bleiben.
+    pub answers: Option<Answers>,
     pub updated_at: String,
 }
 
@@ -58,7 +62,8 @@ macro_rules! outbox_columns {
     () => {
         "id, kind, source_message_id, subject, to_recipients, cc_recipients, bcc_recipients, \
          body_html, quoted_html, remote_draft_id, send_attempted, accepted, status, attempts, \
-         last_error, created_at, next_attempt_at, revision, uploaded_revision, updated_at"
+         last_error, created_at, next_attempt_at, revision, uploaded_revision, \
+         draft_attempt, answers, updated_at"
     };
 }
 
@@ -259,6 +264,16 @@ pub async fn sent_copy(db: &Db, account_id: &str, id: &str) -> sqlx::Result<Opti
         })
     })
     .transpose()
+}
+
+/// Die Kopie liegt in „Gesendet“.
+pub async fn forget_sent_copy(db: &Db, account_id: &str, id: &str) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM outbox_copy WHERE account_id = ? AND outbox_id = ?")
+        .bind(account_id)
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 /// Plant den nächsten Versuch in `delay_secs` Sekunden.
@@ -477,9 +492,9 @@ pub async fn move_draft(db: &Db, account_id: &str, id: &str, to: &str) -> sqlx::
     let mut tx = begin_write(db).await?;
     let moved = sqlx::query(
         "INSERT INTO outbox (account_id, id, kind, subject, to_recipients, cc_recipients,
-             bcc_recipients, body_html, status, revision, created_at, updated_at)
+             bcc_recipients, body_html, answers, status, revision, created_at, updated_at)
          SELECT ?3, id, kind, subject, to_recipients, cc_recipients,
-             bcc_recipients, body_html, status, revision + 1, created_at,
+             bcc_recipients, body_html, answers, status, revision + 1, created_at,
              strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
          FROM outbox WHERE account_id = ?1 AND id = ?2 AND status = 'draft'",
     )
@@ -583,11 +598,56 @@ pub async fn adopt_draft(
     remote_draft_id: &str,
     content: &DraftContent,
 ) -> sqlx::Result<()> {
+    let conn = &mut *db.acquire().await?;
+    insert_adopted(conn, account_id, id, remote_draft_id, content, None).await
+}
+
+/// Wie [`adopt_draft`], samt Anhängen und Verweisen. Der Anbieter behält davon nichts: Schon
+/// der nächste Stand ersetzt dort die ganze Mail.
+pub async fn adopt_whole_draft(
+    db: &Db,
+    account_id: &str,
+    id: &str,
+    remote_draft_id: &str,
+    content: &DraftContent,
+    rest: &DraftRest,
+) -> sqlx::Result<()> {
+    let mut tx = begin_write(db).await?;
+    let answers = Some(&rest.answers).filter(|answers| **answers != Answers::default());
+    insert_adopted(&mut tx, account_id, id, remote_draft_id, content, answers).await?;
+    for (n, file) in rest.files.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO outbox_attachment (account_id, outbox_id, id, name, content_type,
+                 content_id, size, content)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(account_id)
+        .bind(id)
+        .bind(format!("{id}-{n}"))
+        .bind(&file.name)
+        .bind(&file.media_type)
+        .bind(&file.content_id)
+        .bind(file.content.len() as i64)
+        .bind(&file.content)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await
+}
+
+async fn insert_adopted(
+    conn: &mut sqlx::SqliteConnection,
+    account_id: &str,
+    id: &str,
+    remote_draft_id: &str,
+    content: &DraftContent,
+    answers: Option<&Answers>,
+) -> sqlx::Result<()> {
     sqlx::query(
         "INSERT INTO outbox (account_id, id, kind, subject, to_recipients, cc_recipients,
-             bcc_recipients, body_html, remote_draft_id, status, revision, uploaded_revision,
-             updated_at)
-         VALUES (?, ?, 'new', ?, ?, ?, ?, ?, ?, 'draft', 0, 0,
+             bcc_recipients, body_html, remote_draft_id, answers, status, revision,
+             uploaded_revision, updated_at)
+         VALUES (?, ?, 'new', ?, ?, ?, ?, ?, ?, ?, 'draft', 0, 0,
                  strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
     )
     .bind(account_id)
@@ -598,7 +658,8 @@ pub async fn adopt_draft(
     .bind(to_json(&Some(&content.bcc)))
     .bind(&content.body_html)
     .bind(remote_draft_id)
-    .execute(db)
+    .bind(to_json(&answers))
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
@@ -621,12 +682,37 @@ pub async fn draft_by_remote_id(
     row.as_ref().map(entry_from_row).transpose()
 }
 
-/// Alle Entwürfe, zuletzt bearbeitete zuerst.
+/// Ob ein Entwurf nur noch lokal liegt, obwohl der Mailserver ihn unverändert hatte: Ein
+/// anderes Programm hat ihn gesendet, gelöscht oder geändert, und das Geänderte ist bei IMAP
+/// eine neue Mail. Der lokale Stand ist dann überholt. Bei Microsoft behält der Entwurf seine ID.
+macro_rules! overtaken_draft {
+    () => {
+        "(status = 'draft' AND revision = uploaded_revision AND last_error IS NULL
+          AND remote_draft_id IS NOT NULL
+          AND EXISTS (SELECT 1 FROM account a
+                      WHERE a.id = outbox.account_id AND a.provider = 'imap')
+          AND NOT EXISTS (SELECT 1 FROM message m
+                          WHERE m.account_id = outbox.account_id AND m.id = remote_draft_id))"
+    };
+}
+
+/// Löscht überholte Entwürfe. Nur beim Start, denn bis dahin kann einer noch offen sein; wer
+/// ihn dort ändert, behält ihn.
+pub async fn delete_overtaken_drafts(db: &Db) -> sqlx::Result<()> {
+    sqlx::query(concat!("DELETE FROM outbox WHERE ", overtaken_draft!()))
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Alle Entwürfe außer überholten, zuletzt bearbeitete zuerst.
 pub async fn list_drafts(db: &Db, account_id: &str) -> sqlx::Result<Vec<OutboxEntry>> {
     let rows = sqlx::query(concat!(
         "SELECT ",
         outbox_columns!(),
-        " FROM outbox WHERE account_id = ? AND status = 'draft' ORDER BY updated_at DESC, id"
+        " FROM outbox WHERE account_id = ? AND status = 'draft' AND NOT ",
+        overtaken_draft!(),
+        " ORDER BY updated_at DESC, id"
     ))
     .bind(account_id)
     .fetch_all(db)
@@ -669,6 +755,47 @@ pub async fn set_draft_uploaded(
     .execute(db)
     .await?;
     Ok(())
+}
+
+/// Gleich legt Daylane den Stand `revision` auf den Mailserver.
+pub async fn begin_draft(db: &Db, account_id: &str, id: &str, revision: i64) -> sqlx::Result<()> {
+    sqlx::query("UPDATE outbox SET draft_attempt = ? WHERE account_id = ? AND id = ?")
+        .bind(revision)
+        .bind(account_id)
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Der begonnene Stand liegt auf dem Mailserver, als `message`; `None`, wenn er dort nicht
+/// wiederzufinden ist.
+pub async fn finish_draft(
+    db: &Db,
+    account_id: &str,
+    id: &str,
+    message: Option<&Message>,
+) -> sqlx::Result<()> {
+    let mut tx = begin_write(db).await?;
+    if let Some(message) = message {
+        upsert_synced_message(&mut tx, account_id, message).await?;
+        // Der gespeicherte Text ist der vom Stand davor.
+        sqlx::query("DELETE FROM message_body WHERE account_id = ? AND message_id = ?")
+            .bind(account_id)
+            .bind(&message.id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    sqlx::query(
+        "UPDATE outbox SET remote_draft_id = ?, draft_attempt = NULL
+         WHERE account_id = ? AND id = ?",
+    )
+    .bind(message.map(|m| &m.id))
+    .bind(account_id)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await
 }
 
 /// Zählt eine Änderung an den Anhängen als Änderung des Entwurfs.
@@ -947,6 +1074,8 @@ fn entry_from_row(r: &sqlx::sqlite::SqliteRow) -> sqlx::Result<OutboxEntry> {
         next_attempt_at: r.try_get("next_attempt_at")?,
         revision: r.try_get("revision")?,
         uploaded_revision: r.try_get("uploaded_revision")?,
+        draft_attempt: r.try_get("draft_attempt")?,
+        answers: from_json(r.try_get("answers")?)?,
         updated_at: r.try_get("updated_at")?,
     })
 }

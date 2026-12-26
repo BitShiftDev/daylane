@@ -10,13 +10,13 @@
 //!    Steht sie nicht darin, bleibt es offen ([`DeliveryError::Unclear`]).
 //! 3. `accepted`: Der Server hat sie angenommen. Ab jetzt fehlt nur noch die Kopie, und nur
 //!    die wird wiederholt.
-
-use jiff::Timestamp;
+//! 4. Ganz zum Schluss verschwindet der Entwurf, aus dem sie entstand.
 
 use super::compose::{ReadyMail, outgoing_id};
+use super::filing::{self, moved_away};
 use super::line::Talk;
 use super::messages::{self, Purpose};
-use super::{Command, ImapError, ImapMailbox, Server, fetch, folder_changes};
+use super::{Command, ImapMailbox, Server, fetch};
 use crate::auth::AuthError;
 use crate::civil::now_seconds;
 use crate::db::{self, ImapFolder, SENT_ITEMS, SentCopy};
@@ -28,22 +28,30 @@ use crate::texts;
 impl ImapMailbox {
     pub(super) async fn deliver(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
         if mail.entry.accepted {
-            return self.file_copy(mail).await;
-        }
-        if mail.entry.send_attempted {
-            return match self.is_in_sent(mail).await {
-                Ok(true) => Ok(()),
-                Ok(false) => Err(DeliveryError::Unclear),
+            self.file_copy(mail).await?;
+        } else if mail.entry.send_attempted {
+            match self.is_in_sent(mail).await {
+                Ok(true) => {
+                    db::accept_outbox(mail.db, mail.account_id, &mail.entry.id).await?;
+                    db::forget_sent_copy(mail.db, mail.account_id, &mail.entry.id).await?;
+                }
+                Ok(false) => return Err(DeliveryError::Unclear),
                 // Wer jetzt nicht nachsehen kann, sieht später nach. Geht es nie, bleibt es
                 // offen; „fehlgeschlagen“ hieße, dass die Mail nicht hinausging.
                 Err(DeliveryError::Provider(e)) if matches!(classify(&e), Retry::Never) => {
-                    Err(DeliveryError::Unclear)
+                    return Err(DeliveryError::Unclear);
                 }
-                Err(e) => Err(e),
-            };
+                Err(e) => return Err(e),
+            }
+        } else {
+            self.submit(mail).await?;
+            self.file_copy(mail).await?;
         }
-        self.submit(mail).await?;
-        self.file_copy(mail).await
+        match self.remove_draft(mail).await {
+            // Die Mail ist gesendet; ein Entwurf, der sich nicht löschen lässt, ändert das nicht.
+            Err(DeliveryError::Provider(e)) if matches!(classify(&e), Retry::Never) => Ok(()),
+            result => result,
+        }
     }
 
     /// Übergibt die Mail dem Server zum Senden. Danach ist sie unterwegs.
@@ -100,64 +108,23 @@ impl ImapMailbox {
         };
         let id = own_id(mail).await?;
         let mut talk = self.talk().await;
-        let folder = match self.sent_folder(mail).await? {
-            Some(folder) => folder,
-            None => self.create_sent_folder(mail, &mut talk).await?,
-        };
+        let name = texts::folders::sent_items();
+        let folder = self.role_folder_or_new(mail, &mut talk, SENT_ITEMS, name);
+        let folder = folder.await?;
         // Ein früherer Versuch kam vielleicht an, oder der Server legt selbst eine Kopie ab.
-        if holds(&mut talk, &folder, &id).await? {
-            return Ok(());
+        if !holds(&mut talk, &folder, &id).await? {
+            filing::append(&mut talk, &folder, "(\\Seen)", sent_at, content).await?;
         }
-        let received = Timestamp::from_second(sent_at)
-            .unwrap_or_default()
-            .strftime("\"%d-%b-%Y %H:%M:%S +0000\"");
-        let append = Command::new("APPEND")
-            .string(&folder.name)
-            .raw("(\\Seen)")
-            .raw(&received.to_string())
-            .literal(content);
-        match talk.ask(append).await {
-            Ok(_) => Ok(()),
-            // Sonst ginge die ganze Mail immer wieder umsonst zum Server.
-            Err(e @ ImapError::NotUnderstood(_)) => {
-                Err(ProviderError::Rejected(e.to_string()).into())
-            }
-            Err(e) => Err(moved_away(e).into()),
-        }
+        Ok(db::forget_sent_copy(mail.db, mail.account_id, &mail.entry.id).await?)
     }
 
     async fn is_in_sent(&self, mail: &OutgoingMail<'_>) -> Result<bool, DeliveryError> {
         let id = own_id(mail).await?;
         let mut talk = self.talk().await;
-        match self.sent_folder(mail).await? {
+        match self.role_folder(mail, SENT_ITEMS).await? {
             Some(folder) => Ok(holds(&mut talk, &folder, &id).await?),
             None => Ok(false),
         }
-    }
-
-    async fn sent_folder(
-        &self,
-        mail: &OutgoingMail<'_>,
-    ) -> Result<Option<ImapFolder>, DeliveryError> {
-        let folders = db::imap_folders(mail.db, mail.account_id).await?;
-        if folders.is_empty() {
-            // Vor dem ersten Abgleich ist noch keiner bekannt.
-            return Err(ProviderError::Reset.into());
-        }
-        let is_sent = |folder: &ImapFolder| folder.role.as_deref() == Some(SENT_ITEMS);
-        Ok(folders.into_iter().find(is_sent))
-    }
-
-    async fn create_sent_folder(
-        &self,
-        mail: &OutgoingMail<'_>,
-        talk: &mut Talk<'_>,
-    ) -> Result<ImapFolder, DeliveryError> {
-        let name = texts::folders::sent_items();
-        folder_changes::create(mail.db, mail.account_id, talk, None, name).await?;
-        let created = self.sent_folder(mail).await?;
-        // Unter diesem Namen hat ihn der Abgleich erkannt; sonst weiß es der nächste.
-        Ok(created.ok_or(ProviderError::Reset)?)
     }
 }
 
@@ -183,15 +150,6 @@ async fn holds(talk: &mut Talk<'_>, folder: &ImapFolder, id: &str) -> Result<boo
         .string(id);
     let found = fetch::search_with(talk, command).await?;
     Ok(found.is_some_and(|uids| !uids.is_empty()))
-}
-
-/// Gibt es den Ordner nicht mehr, hat ihn vielleicht ein anderes Programm umbenannt. Das
-/// zeigt der nächste Abgleich der Ordner; bis dahin wartet die Kopie.
-fn moved_away(error: ImapError) -> ProviderError {
-    match error.into() {
-        ProviderError::NotFound(_) => ProviderError::Reset,
-        other => other,
-    }
 }
 
 fn refused(error: SmtpError) -> DeliveryError {

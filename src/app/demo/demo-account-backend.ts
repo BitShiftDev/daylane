@@ -584,7 +584,7 @@ export class DemoAccountBackend {
     };
   }
 
-  /** Übernimmt den Entwurf „aus Outlook“ als lokalen Entwurf. */
+  /** Übernimmt einen Entwurf aus einem anderen Programm als lokalen Entwurf. */
   private adoptDraft(messageId: string): DraftDetail | Promise<never> {
     const existing = [...this.drafts.values()].find((d) => d.remoteDraftId === messageId);
     if (existing) {
@@ -615,7 +615,7 @@ export class DemoAccountBackend {
       },
       updatedAt: message.receivedAt ?? new Date().toISOString(),
       remoteDraftId: messageId,
-      attachments: [],
+      attachments: [...(remote.attachments ?? [])],
       images: [],
     });
     return this.draftDetail(id);

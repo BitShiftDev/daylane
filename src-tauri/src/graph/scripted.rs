@@ -814,6 +814,7 @@ impl MailProvider for ScriptedProvider {
                         content: m.body_html.clone(),
                     },
                     is_draft: m.is_draft,
+                    rest: None,
                 }
             })
         }))

@@ -3,6 +3,7 @@
 use std::future::Future;
 
 use super::{DeliveryError, OutgoingMail, ProviderError};
+use crate::db;
 use crate::model::{
     MailFolder, Message, MessageBody, MessageFlags, Page, RemoteAttachment, RemoteDraftContent,
 };
@@ -54,6 +55,29 @@ pub trait MailProvider: Sync {
         &self,
         mail: &OutgoingMail<'_>,
     ) -> impl Future<Output = Result<(), DeliveryError>> + Send;
+
+    /// Ob am Entwurf beim Anbieter Dateien hängen können, die Daylane nicht hat. Sonst
+    /// bringt [`Self::draft_content`] sie alle mit.
+    fn keeps_draft_files(&self) -> bool {
+        true
+    }
+
+    /// Löscht beim Anbieter den Entwurf zu einer Mail der Outbox, die Daylane verwirft.
+    /// Wird der Entwurf beim Senden selbst zur gesendeten Mail, bleibt er ab dann liegen.
+    fn discard_draft(
+        &self,
+        mail: &OutgoingMail<'_>,
+    ) -> impl Future<Output = Result<(), DeliveryError>> + Send {
+        async move {
+            if let Some(id) = &mail.entry.remote_draft_id
+                && !mail.entry.send_attempted
+            {
+                self.delete_message(id).await?;
+                db::delete_message(mail.db, mail.account_id, id).await?;
+            }
+            Ok(())
+        }
+    }
 
     /// Löscht eine Mail oder einen Entwurf; fehlt sie schon, ist das kein Fehler.
     fn delete_message(
@@ -117,8 +141,8 @@ pub trait MailProvider: Sync {
         folder_id: &str,
     ) -> impl Future<Output = Result<(), ProviderError>> + Send;
 
-    /// Betreff, Empfänger und Text eines Entwurfs, etwa um einen in Outlook
-    /// angefangenen weiterzubearbeiten. `None`, wenn es ihn nicht mehr gibt.
+    /// Inhalt eines Entwurfs, um einen in einem anderen Programm angefangenen
+    /// weiterzubearbeiten. `None`, wenn es ihn nicht mehr gibt.
     fn draft_content(
         &self,
         message_id: &str,

@@ -12,7 +12,7 @@ use crate::db::{self, OutboxEntry, OutboxStatus};
 use crate::model::{ComposeKind, DraftContent, Recipient};
 use crate::provider::OutgoingMail;
 use crate::smtp::test_server::{Accepted, END, FakeSmtp, HANG_UP, Manners};
-use crate::sync::outbox::{OutboxReport, process_outbox};
+use crate::sync::outbox::{OutboxReport, discard, process_outbox};
 use crate::texts;
 
 struct Sending {
@@ -79,6 +79,31 @@ impl Sending {
         db::insert_outbox(db, ACCOUNT, id, ComposeKind::New, None, &content, None)
             .await
             .unwrap();
+    }
+
+    /// Ein Entwurf, der schon auf dem Server liegt und jetzt hinausgehen soll.
+    async fn queue_saved_draft(&self, id: &str) {
+        let content = DraftContent {
+            subject: format!("Über {id}"),
+            to: person("bernd@example.org"),
+            cc: Vec::new(),
+            bcc: Vec::new(),
+            body_html: "<p>Hallo Bernd</p>".into(),
+        };
+        let db = &self.setup.db;
+        db::save_draft(db, ACCOUNT, id, ComposeKind::New, None, &content)
+            .await
+            .unwrap();
+        assert_eq!(self.process().await.drafts_uploaded, 1);
+        assert_eq!(self.drafts().await, (1, 1));
+        let queued = db::queue_draft(db, ACCOUNT, id, &content, None).await;
+        assert!(queued.unwrap());
+    }
+
+    /// Wie viele Entwürfe auf dem Server und in der Liste stehen.
+    async fn drafts(&self) -> (usize, usize) {
+        let there = self.setup.on_server("Drafts", "UNDELETED").await.len();
+        (there, self.setup.subjects("Drafts").await.len())
     }
 
     async fn process(&self) -> OutboxReport {
@@ -450,4 +475,80 @@ async fn where_the_server_files_itself_there_is_no_copy() {
     assert_eq!(sending.process().await, SENT);
     assert!(sending.copies().await.is_empty());
     assert!(sending.smtp.mails().is_empty());
+}
+
+#[tokio::test]
+async fn the_draft_goes_when_the_mail_is_sent() {
+    static BUSY: AtomicBool = AtomicBool::new(true);
+    for settings in ["", PLAIN] {
+        BUSY.store(true, Ordering::Relaxed);
+        let Some(mut sending) = Sending::new(settings).await else {
+            return;
+        };
+        sending.queue_saved_draft("eins").await;
+        let _proxy = sending
+            .through(|command| {
+                let refused = command.starts_with("UID STORE") && BUSY.load(Ordering::Relaxed);
+                refused.then_some("NO [UNAVAILABLE] Später")
+            })
+            .await;
+        assert_eq!(sending.process().await, DEFERRED);
+        assert!(sending.entry("eins").await.accepted);
+        assert_eq!(sending.drafts().await, (1, 1));
+        BUSY.store(false, Ordering::Relaxed);
+        // Nur der Entwurf fehlte noch; Mail und Kopie gibt es weiter genau einmal.
+        assert_eq!(sending.retry("eins").await, SENT);
+        assert_eq!(sending.drafts().await, (0, 0));
+        assert_eq!(sending.smtp.mails().len(), 1);
+        assert_eq!(sending.setup.on_server("Sent", "ALL").await, [1]);
+        assert!(sending.is_done().await);
+    }
+}
+
+#[tokio::test]
+async fn a_draft_that_cannot_go_does_not_undo_the_sending() {
+    let Some(mut sending) = Sending::new("").await else {
+        return;
+    };
+    sending.queue_saved_draft("eins").await;
+    let _proxy = sending
+        .through(|command| {
+            let refused = command.starts_with("UID STORE");
+            refused.then_some("NO [NOPERM] Nicht erlaubt")
+        })
+        .await;
+    assert_eq!(sending.process().await, SENT);
+    assert!(sending.is_done().await);
+    assert_eq!(sending.drafts().await, (1, 1));
+}
+
+#[tokio::test]
+async fn the_draft_goes_when_the_mail_turns_up_in_sent() {
+    let Some(sending) = Sending::new("").await else {
+        return;
+    };
+    sending.queue_saved_draft("eins").await;
+    sending.smtp.answer(silent_at_the_end);
+    assert_eq!(sending.process().await, DEFERRED);
+    // Solange offen ist, ob die Mail hinausging, bleibt der Entwurf.
+    assert_eq!(sending.drafts().await, (1, 1));
+    sending.keep(&sending.entry("eins").await).await;
+    assert_eq!(sending.retry("eins").await, SENT);
+    assert_eq!(sending.drafts().await, (0, 0));
+}
+
+#[tokio::test]
+async fn discarding_an_unclear_mail_takes_its_draft_along() {
+    let Some(sending) = Sending::new("").await else {
+        return;
+    };
+    sending.queue_saved_draft("eins").await;
+    sending.smtp.answer(silent_at_the_end);
+    sending.process().await;
+    assert_eq!(sending.retry("eins").await, UNCLEAR);
+    let entry = sending.entry("eins").await;
+    let Setup { db, mailbox, .. } = &sending.setup;
+    discard(db, mailbox, ACCOUNT, &entry).await.unwrap();
+    assert_eq!(sending.drafts().await, (0, 0));
+    assert!(sending.is_done().await);
 }

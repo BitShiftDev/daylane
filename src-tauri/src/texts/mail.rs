@@ -109,6 +109,13 @@ pub fn draft_sent() -> &'static str {
     }
 }
 
+pub fn draft_encrypted() -> &'static str {
+    match language() {
+        De => "Dieser Entwurf ist verschlüsselt. Daylane kann ihn nicht fortsetzen.",
+        En => "This draft is encrypted. Daylane can't continue it.",
+    }
+}
+
 pub fn files_at_provider() -> &'static str {
     match language() {
         De => {

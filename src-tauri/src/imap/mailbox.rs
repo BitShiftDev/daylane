@@ -1,5 +1,5 @@
-//! Ein Postfach über IMAP als [`MailProvider`]. Gesendet wird in [`super::sending`];
-//! Entwürfe kommen noch.
+//! Ein Postfach über IMAP als [`MailProvider`]. Gesendet wird in [`super::sending`],
+//! um Entwürfe kümmert sich [`super::drafts`].
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -30,9 +30,9 @@ pub struct ImapMailbox {
 }
 
 /// Eine Mail in dem Ordner, der gerade geöffnet ist.
-struct Place {
-    folder: ImapFolder,
-    uid: u32,
+pub(super) struct Place {
+    pub folder: ImapFolder,
+    pub uid: u32,
     match_key: i64,
 }
 
@@ -59,6 +59,11 @@ impl ImapMailbox {
         }
     }
 
+    /// Die Datenbank und das Konto darin.
+    pub(super) fn stored_in(&self) -> (&Db, &str) {
+        (&self.db, &self.account_id)
+    }
+
     pub(super) async fn talk(&self) -> Talk<'_> {
         self.line.talk().await
     }
@@ -71,7 +76,7 @@ impl ImapMailbox {
 
     /// Öffnet den Ordner, in dem die Mail liegt, und nennt ihre Nummer darin. `None`,
     /// wenn es die Mail nicht mehr gibt.
-    async fn locate(
+    pub(super) async fn locate(
         &self,
         talk: &mut Talk<'_>,
         message_id: &str,
@@ -123,7 +128,7 @@ impl ImapMailbox {
     }
 
     /// Sucht eine Mail ohne bekannte Nummer im Ordner, der gerade geöffnet ist.
-    async fn trace(
+    pub(super) async fn trace(
         &self,
         talk: &mut Talk<'_>,
         folder: &ImapFolder,
@@ -143,7 +148,11 @@ impl ImapMailbox {
     }
 
     /// Ab jetzt gelten im Ordner die Nummern zu `validity`, ältere nicht mehr.
-    async fn use_numbers(&self, folder: &ImapFolder, validity: u32) -> Result<(), ProviderError> {
+    pub(super) async fn use_numbers(
+        &self,
+        folder: &ImapFolder,
+        validity: u32,
+    ) -> Result<(), ProviderError> {
         if folder.uid_validity == Some(validity) {
             return Ok(());
         }
@@ -158,7 +167,7 @@ impl ImapMailbox {
         folder_id: &str,
         uid: Option<u32>,
     ) -> Result<(), ProviderError> {
-        db::place_imap_message(&self.db, &self.account_id, message_id, folder_id, uid)
+        db::place_imap_message(&self.db, &self.account_id, message_id, folder_id, uid, None)
             .await
             .map_err(stored)
     }
@@ -473,16 +482,22 @@ impl MailProvider for ImapMailbox {
         self.deliver(mail).await
     }
 
-    // ---------- Noch nicht möglich ----------
+    async fn save_draft(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
+        self.store_draft(mail).await
+    }
 
-    async fn save_draft(&self, _mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
-        Err(ProviderError::Unsupported.into())
+    async fn discard_draft(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
+        self.remove_draft(mail).await
+    }
+
+    fn keeps_draft_files(&self) -> bool {
+        false
     }
 
     async fn draft_content(
         &self,
-        _message_id: &str,
+        message_id: &str,
     ) -> Result<Option<RemoteDraftContent>, ProviderError> {
-        Err(ProviderError::Unsupported)
+        self.read_draft(message_id).await
     }
 }

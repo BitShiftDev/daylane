@@ -23,8 +23,12 @@ mod connection;
 #[cfg(test)]
 mod connection_tests;
 mod content;
+mod drafts;
+#[cfg(test)]
+mod drafts_tests;
 mod error;
 mod fetch;
+mod filing;
 mod folder_changes;
 mod folders;
 mod header;

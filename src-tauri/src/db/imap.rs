@@ -285,12 +285,15 @@ pub async fn imap_location(
 /// Führt Daylane unter dieser Nummer schon eine andere, ist es dieselbe Mail: Bei Gmail
 /// etwa liegt eine archivierte längst in „Alle Nachrichten“. Dann bleibt die verschobene,
 /// denn an ihr hängen Text, Planung und „Rückgängig“.
+///
+/// `match_key` ist nur anzugeben, wenn dort eine andere Fassung der Mail liegt.
 pub async fn place_imap_message(
     db: &Db,
     account_id: &str,
     message_id: &str,
     folder_id: &str,
     uid: Option<u32>,
+    match_key: Option<i64>,
 ) -> sqlx::Result<()> {
     let mut tx = begin_write(db).await?;
     let twin: Option<String> = sqlx::query_scalar(
@@ -312,14 +315,36 @@ pub async fn place_imap_message(
             .execute(&mut *tx)
             .await?;
     }
-    sqlx::query("UPDATE imap_message SET folder_id = ?, uid = ? WHERE account_id = ? AND id = ?")
-        .bind(folder_id)
-        .bind(uid)
-        .bind(account_id)
-        .bind(message_id)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "UPDATE imap_message SET folder_id = ?, uid = ?, match_key = COALESCE(?, match_key)
+         WHERE account_id = ? AND id = ?",
+    )
+    .bind(folder_id)
+    .bind(uid)
+    .bind(match_key)
+    .bind(account_id)
+    .bind(message_id)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await
+}
+
+/// Die neueste Nummer im Ordner, unter der eine Mail mit diesem `match_key` bekannt ist.
+pub async fn imap_message_with_key(
+    db: &Db,
+    account_id: &str,
+    folder_id: &str,
+    match_key: i64,
+) -> sqlx::Result<Option<u32>> {
+    sqlx::query_scalar(
+        "SELECT MAX(uid) FROM imap_message
+         WHERE account_id = ? AND folder_id = ? AND match_key = ?",
+    )
+    .bind(account_id)
+    .bind(folder_id)
+    .bind(match_key)
+    .fetch_one(db)
+    .await
 }
 
 /// Vergisst eine Mail, die Daylane auf dem Server gelöscht hat.
@@ -902,14 +927,14 @@ mod tests {
             mail("m2", "other", "<1@x>", "c"),
         ];
         upsert_messages(&db, ACCOUNT, &mails).await.unwrap();
-        place_imap_message(&db, ACCOUNT, "m2", "other", Some(7))
+        place_imap_message(&db, ACCOUNT, "m2", "other", Some(7), None)
             .await
             .unwrap();
         queue_action(&db, ACCOUNT, &mails[1..], &MailAction::Flag, || "op".into())
             .await
             .unwrap();
 
-        place_imap_message(&db, ACCOUNT, "m1", "other", Some(7))
+        place_imap_message(&db, ACCOUNT, "m1", "other", Some(7), None)
             .await
             .unwrap();
         assert_eq!(imap_location(&db, ACCOUNT, "m2").await.unwrap(), None);

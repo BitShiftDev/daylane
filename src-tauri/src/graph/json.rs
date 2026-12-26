@@ -252,6 +252,7 @@ pub fn parse_draft_content(body: &str) -> Result<RemoteDraftContent, ProviderErr
         bcc: list(draft.bcc_recipients),
         body: message_body(draft.body)?,
         is_draft: draft.is_draft,
+        rest: None,
     })
 }
 

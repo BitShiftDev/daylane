@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use super::line::Talk;
 use super::proto::{MailboxDatum, NameAttribute, Response, StatusAttribute};
 use super::{Capabilities, Command, ImapError, Reply, new_id, utf7};
-use crate::db::{self, Db, INBOX, ImapFolder, SENT_ITEMS};
+use crate::db::{self, DRAFTS, Db, INBOX, ImapFolder, SENT_ITEMS};
 use crate::model::{Change, MailFolder, Next, Page};
 use crate::provider::ProviderError;
 use crate::texts;
@@ -31,7 +31,7 @@ pub(super) const INBOX_NAME: &str = "INBOX";
 /// nicht nennen.
 // check:texts aus: Wörter zum Erkennen, in jeder Sprache dieselben
 const ROLE_NAMES: &[(&str, &[&str])] = &[
-    ("drafts", &["drafts", "draft", "entwürfe", "entwurf"]),
+    (DRAFTS, &["drafts", "draft", "entwürfe", "entwurf"]),
     (
         SENT_ITEMS,
         &[
@@ -115,7 +115,7 @@ impl Listed {
                 NameAttribute::All => (folder.all, folder.is_virtual) = (true, true),
                 NameAttribute::Flagged => folder.is_virtual = true,
                 NameAttribute::Archive => folder.role = Some("archive"),
-                NameAttribute::Drafts => folder.role = Some("drafts"),
+                NameAttribute::Drafts => folder.role = Some(DRAFTS),
                 NameAttribute::Junk => folder.role = Some("junkemail"),
                 NameAttribute::Sent => folder.role = Some(SENT_ITEMS),
                 NameAttribute::Trash => folder.role = Some("deleteditems"),

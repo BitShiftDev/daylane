@@ -29,9 +29,9 @@ use super::ImapMailbox;
 use super::source::{self, Source};
 use crate::auth::AuthError;
 use crate::db::{self, OutboxEntry};
-use crate::model::{Account, ComposeKind, Recipient};
+use crate::model::{Account, AttachedFile, ComposeKind, Recipient};
 use crate::provider::{DeliveryError, OutgoingMail, ProviderError};
-use crate::sync::outbox::insert_above_quote;
+use crate::sync::outbox::{after_body_tag, insert_above_quote};
 use crate::text::html_to_lines;
 use crate::texts;
 
@@ -70,14 +70,12 @@ impl ReadyMail {
     }
 }
 
-/// Eine Datei, die mitgeht.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct File {
-    pub name: String,
-    pub media_type: String,
-    /// Bei einem Bild, das der Text mit `cid:` zeigt.
-    pub content_id: Option<String>,
-    pub content: Vec<u8>,
+/// Wofür eine Mail entsteht.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Form {
+    Outgoing,
+    /// Ein Stand (`revision`) des Entwurfs. Unfertiges ist erlaubt.
+    Draft(i64),
 }
 
 impl ImapMailbox {
@@ -88,19 +86,43 @@ impl ImapMailbox {
         mail: &OutgoingMail<'_>,
         sent_at: i64,
     ) -> Result<ReadyMail, DeliveryError> {
+        self.compose_as(mail, Form::Outgoing, sent_at).await
+    }
+
+    /// Wie [`Self::compose`], aber für „Entwürfe“ statt zum Senden.
+    pub(super) async fn compose_draft(
+        &self,
+        mail: &OutgoingMail<'_>,
+        written_at: i64,
+    ) -> Result<ReadyMail, DeliveryError> {
+        let form = Form::Draft(mail.entry.revision);
+        self.compose_as(mail, form, written_at).await
+    }
+
+    async fn compose_as(
+        &self,
+        mail: &OutgoingMail<'_>,
+        form: Form,
+        sent_at: i64,
+    ) -> Result<ReadyMail, DeliveryError> {
         let account = db::get_account(mail.db, mail.account_id)
             .await?
             .ok_or(ProviderError::Auth(AuthError::ReauthRequired))?;
         let source = match mail.entry.kind {
-            ComposeKind::New => Source::default(),
+            ComposeKind::New => mail
+                .entry
+                .answers
+                .as_ref()
+                .map(Source::of)
+                .unwrap_or_default(),
             _ => source::load(self, mail).await?,
         };
         let own = own_files(mail).await?;
-        Ok(build(&account, mail.entry, own, source, sent_at)?)
+        Ok(build(&account, mail.entry, form, own, source, sent_at)?)
     }
 }
 
-async fn own_files(mail: &OutgoingMail<'_>) -> sqlx::Result<Vec<File>> {
+async fn own_files(mail: &OutgoingMail<'_>) -> sqlx::Result<Vec<AttachedFile>> {
     let OutgoingMail {
         db,
         account_id,
@@ -115,7 +137,7 @@ async fn own_files(mail: &OutgoingMail<'_>) -> sqlx::Result<Vec<File>> {
         let size = attachment.size as u64;
         let content =
             db::attachment_chunk(db, account_id, &entry.id, &attachment.id, 0, size).await?;
-        files.push(File {
+        files.push(AttachedFile {
             name: attachment.name,
             media_type: attachment.content_type,
             content_id: attachment.content_id,
@@ -128,13 +150,14 @@ async fn own_files(mail: &OutgoingMail<'_>) -> sqlx::Result<Vec<File>> {
 fn build(
     account: &Account,
     entry: &OutboxEntry,
-    own: Vec<File>,
+    form: Form,
+    own: Vec<AttachedFile>,
     source: Source,
     sent_at: i64,
 ) -> Result<ReadyMail, ProviderError> {
     let content = &entry.content;
     let from = Person::new(account.display_name.as_deref(), &account.email)?;
-    let [to, cc, bcc] = [&content.to, &content.cc, &content.bcc].map(|list| people(list));
+    let [to, cc, bcc] = [&content.to, &content.cc, &content.bcc].map(|list| people(list, form));
     let (to, cc, bcc) = (to?, cc?, bcc?);
 
     let mut seen = HashSet::new();
@@ -144,7 +167,7 @@ fn build(
         .filter(|address| seen.insert(address.to_lowercase()))
         .collect();
 
-    let message_id = message_id(entry, &from.address);
+    let message_id = message_id(entry, form, &from.address);
     let mut mail = MessageBuilder::new()
         .message_id(message_id.clone())
         .date(Date::new(sent_at))
@@ -152,7 +175,7 @@ fn build(
         .subject(one_line(&content.subject));
     if !to.is_empty() {
         mail = mail.to(list(&to));
-    } else if cc.is_empty() && !bcc.is_empty() {
+    } else if form == Form::Outgoing && cc.is_empty() && !bcc.is_empty() {
         // Ganz ohne Empfänger halten manche Server eine Mail für kaputt oder für Spam.
         let nobody = Address::new_group(Some("undisclosed-recipients"), Vec::new());
         mail = mail.to(nobody);
@@ -178,8 +201,12 @@ fn build(
         mail = mail.references(MessageId::from(references));
     }
 
-    let quoted = source.quoted_html.as_deref().unwrap_or(EMPTY_PAGE);
-    let html = insert_above_quote(&content.body_html, quoted);
+    let html = match &source.quoted_html {
+        Some(quoted) => insert_above_quote(&content.body_html, quoted),
+        // Ein Entwurf aus einem anderen Programm, an dessen Text niemand etwas geändert hat.
+        None if after_body_tag(&content.body_html).is_some() => content.body_html.clone(),
+        None => insert_above_quote(&content.body_html, EMPTY_PAGE),
+    };
     let files = own.into_iter().chain(source.files);
     let mut output = Vec::new();
     mail.body(body(&html, files)).serialize(&mut output);
@@ -196,15 +223,34 @@ fn build(
 
 /// Die Message-ID, unter der die Mail hinausgeht oder schon hinausging, mit spitzen Klammern.
 pub(super) fn outgoing_id(account: &Account, entry: &OutboxEntry) -> Result<String, ProviderError> {
+    any_id(account, entry, Form::Outgoing)
+}
+
+/// Die Message-ID, unter der der Stand `revision` in „Entwürfe“ liegt. Jeder hat eine eigene,
+/// und die Mail, die hinausgeht, noch eine andere: Manche Server, etwa Gmail, halten zwei Mails
+/// mit derselben für eine und behielten den alten Stand.
+pub(super) fn draft_id(
+    account: &Account,
+    entry: &OutboxEntry,
+    revision: i64,
+) -> Result<String, ProviderError> {
+    any_id(account, entry, Form::Draft(revision))
+}
+
+fn any_id(account: &Account, entry: &OutboxEntry, form: Form) -> Result<String, ProviderError> {
     let sender = ascii_address(account.email.trim())?;
-    Ok(format!("<{}>", message_id(entry, &sender)))
+    Ok(format!("<{}>", message_id(entry, form, &sender)))
 }
 
 /// Bleibt für einen Eintrag der Outbox gleich, ohne ihn zu verraten. `created_at` gehört
 /// dazu, falls unter derselben ID später noch einmal eine Mail entsteht: Zwei Mails mit
 /// derselben Message-ID gelten vielen Servern als eine.
-fn message_id(entry: &OutboxEntry, sender: &str) -> String {
-    let digest = Sha256::digest(format!("{}\n{}", entry.id, entry.created_at));
+fn message_id(entry: &OutboxEntry, form: Form, sender: &str) -> String {
+    let mut about = format!("{}\n{}", entry.id, entry.created_at);
+    if let Form::Draft(revision) = form {
+        about.push_str(&format!("\n{revision}"));
+    }
+    let digest = Sha256::digest(about);
     let domain = sender.rsplit('@').next().unwrap_or_default();
     format!("{}@{domain}", URL_SAFE_NO_PAD.encode(&digest[..18]))
 }
@@ -228,11 +274,16 @@ impl Person {
     }
 }
 
-fn people(recipients: &[Recipient]) -> Result<Vec<Person>, ProviderError> {
-    recipients
+fn people(recipients: &[Recipient], form: Form) -> Result<Vec<Person>, ProviderError> {
+    let people = recipients
         .iter()
-        .map(|r| Person::new(r.name.as_deref(), r.address.as_deref().unwrap_or_default()))
-        .collect()
+        .map(|r| Person::new(r.name.as_deref(), r.address.as_deref().unwrap_or_default()));
+    match form {
+        Form::Outgoing => people.collect(),
+        // Eine Adresse, die sich nicht schreiben lässt, steht vorerst nur im lokalen Entwurf.
+        // Beim Senden erfährt der Nutzer davon.
+        Form::Draft(_) => Ok(people.filter_map(Result::ok).collect()),
+    }
 }
 
 fn list(people: &[Person]) -> Address<'static> {
@@ -282,13 +333,13 @@ fn references(earlier: Vec<String>, own_id: Option<String>) -> Vec<String> {
 
 // ---------- Text und Dateien ----------
 
-fn body(html: &str, files: impl Iterator<Item = File>) -> MimePart<'static> {
+fn body(html: &str, files: impl Iterator<Item = AttachedFile>) -> MimePart<'static> {
     // Nullzeichen und einzelne Wagenrückläufe darf ein Text nicht enthalten.
     let html = html
         .replace("\r\n", "\n")
         .replace('\r', "\n")
         .replace('\0', "");
-    let (images, attachments): (Vec<File>, Vec<File>) =
+    let (images, attachments): (Vec<AttachedFile>, Vec<AttachedFile>) =
         files.partition(|file| file.content_id.is_some());
 
     let text = MimePart::new("text/plain", html_to_lines(&html));
@@ -308,16 +359,16 @@ fn body(html: &str, files: impl Iterator<Item = File>) -> MimePart<'static> {
 fn with_files(
     content_type: ContentType<'static>,
     first: MimePart<'static>,
-    files: Vec<File>,
+    files: Vec<AttachedFile>,
 ) -> MimePart<'static> {
     let parts: Vec<_> = [first]
         .into_iter()
-        .chain(files.into_iter().map(File::write))
+        .chain(files.into_iter().map(AttachedFile::write))
         .collect();
     MimePart::new(content_type, parts)
 }
 
-impl File {
+impl AttachedFile {
     fn write(self) -> MimePart<'static> {
         let mut media_type = media_type(&self.media_type);
         // Eine angehängte Mail muss unverändert in der Mail stehen (RFC 2046). Lässt sie
@@ -430,6 +481,8 @@ mod tests {
             next_attempt_at: String::new(),
             revision: 0,
             uploaded_revision: 0,
+            draft_attempt: None,
+            answers: None,
             updated_at: String::new(),
         }
     }
@@ -442,8 +495,8 @@ mod tests {
         }
     }
 
-    fn file(name: &str, media_type: &str, content: &[u8]) -> File {
-        File {
+    fn file(name: &str, media_type: &str, content: &[u8]) -> AttachedFile {
+        AttachedFile {
             name: name.into(),
             media_type: media_type.into(),
             content_id: None,
@@ -451,15 +504,15 @@ mod tests {
         }
     }
 
-    fn image(id: &str) -> File {
-        File {
+    fn image(id: &str) -> AttachedFile {
+        AttachedFile {
             content_id: Some(id.into()),
             ..file("bild.png", "image/png", b"\x89PNG\0\r\n")
         }
     }
 
-    fn built(entry: &OutboxEntry, own: Vec<File>, source: Source) -> ReadyMail {
-        build(&account(), entry, own, source, SENT_AT).unwrap()
+    fn built(entry: &OutboxEntry, own: Vec<AttachedFile>, source: Source) -> ReadyMail {
+        build(&account(), entry, Form::Outgoing, own, source, SENT_AT).unwrap()
     }
 
     /// Die Mail, wie Daylane sie beim Empfänger läse: Kopf, Text und Anhänge mit Inhalt.
@@ -545,6 +598,31 @@ mod tests {
         };
         assert_ne!(id(&first), id(&other));
         assert_ne!(id(&first), id(&again));
+    }
+
+    #[test]
+    fn a_draft_may_be_unfinished_and_every_version_has_its_own_id() {
+        let mut entry = entry(ComposeKind::New, "Hallo");
+        entry.content.to = vec![
+            person("Jörg", "jörg@example.org"),
+            person("", "bernd@example.org"),
+        ];
+        entry.content.bcc = vec![person("", "doris@example.org")];
+        let draft = |entry: &OutboxEntry, revision| {
+            let form = Form::Draft(revision);
+            build(&account(), entry, form, vec![], Source::default(), SENT_AT).unwrap()
+        };
+        let first = draft(&entry, 1);
+        assert_eq!(first.recipients, ["bernd@example.org", "doris@example.org"]);
+        assert_eq!(first.message_id, draft(&entry, 1).message_id);
+        assert_eq!(first.message_id, draft_id(&account(), &entry, 1).unwrap());
+
+        entry.content.to.clear();
+        let second = draft(&entry, 2);
+        assert!(!text(&second).contains("undisclosed"));
+        let outgoing = outgoing_id(&account(), &entry).unwrap();
+        let ids = HashSet::from([first.message_id, second.message_id, outgoing]);
+        assert_eq!(ids.len(), 3);
     }
 
     #[test]
@@ -690,7 +768,7 @@ mod tests {
         let mut entry = entry(ComposeKind::Reply, evil);
         entry.content.subject = evil.into();
         entry.content.to[0].name = Some(evil.into());
-        let own = vec![File {
+        let own = vec![AttachedFile {
             content_id: Some("a@b".into()),
             ..file(evil, evil, b"")
         }];

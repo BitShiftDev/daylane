@@ -22,9 +22,8 @@ Für die echte App braucht es eine Client-ID (siehe
 
 ### IMAP-Konto ausprobieren
 
-Konten über IMAP lassen sich nur in Entwicklungs-Builds hinzufügen, denn Entwürfe
-fehlen noch, und erprobt ist das alles bisher nur gegen Testserver
-(`MAIL_ACCOUNTS_ALLOWED` in `commands/mail_accounts.rs`). Eine
+Konten über IMAP lassen sich nur in Entwicklungs-Builds hinzufügen, denn erprobt sind sie
+bisher nur gegen Testserver (`MAIL_ACCOUNTS_ALLOWED` in `commands/mail_accounts.rs`). Eine
 Client-ID braucht es dafür nicht. `npm run tauri dev` benutzt sonst dieselben Daten wie ein
 installiertes Daylane; ein eigenes Profil hält beides auseinander:
 
@@ -66,7 +65,8 @@ hinzufügen“ bringt ein drittes. Schreiben, Antworten und Weiterleiten funktio
 - Bei einer Adresse mit `unklar` (etwa `test@unklar.example.org`) bleibt offen, ob die Mail
   hinausging, wie nach einem Abbruch bei SMTP. Der Postausgang fragt dann nach.
 - Unter „Entwürfe“ liegt ein Entwurf, der „in Outlook angefangen“ wurde; ein
-  Klick übernimmt ihn ins Formular. Eigene Entwürfe erscheinen dort ebenfalls.
+  Klick übernimmt ihn ins Formular. Eigene Entwürfe erscheinen dort ebenfalls. Der im
+  privaten Konto bringt einen Anhang mit, wie bei IMAP.
 - „Rechnung Dezember“ und „Abstimmung Projektplan Q1“ haben Anhänge;
   „Speichern“ lädt in der Demo eine kleine Textdatei herunter.
 - Die Suche findet Betreff, Absender und Vorschau; die Suche „beim Anbieter“
@@ -287,6 +287,10 @@ ankommt, und lehnt auf Wunsch ab, legt auf oder nennt eine kleine Größengrenze
 `imap/sending_tests.rs` sendet darüber aus der Outbox und zählt nach, dass nichts verloren
 geht oder doppelt ankommt. Für `smtp/tests.rs` nimmt außerdem ein echtes Dovecot die Mails
 an und reicht sie an den nachgebauten Server weiter (`dovecot-submissiond`).
+
+`imap/drafts_tests.rs` speichert, ändert und verwirft Entwürfe und zählt auf dem Server nach,
+dass immer genau einer daliegt, auch nach einem Abbruch mittendrin. Es übernimmt außerdem
+Entwürfe, wie andere Programme sie ablegen.
 
 ### Tempo mit einem großen Postfach
 

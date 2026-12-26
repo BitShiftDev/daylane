@@ -1,5 +1,6 @@
 import type { Account } from "../features/account/account-api";
 import type {
+  AttachmentItem,
   FolderSummary,
   InlineImage,
   MessageDetail,
@@ -343,11 +344,14 @@ export const DEMO_ATTACHMENTS: Record<string, RemoteAttachment[]> = {
   ],
 };
 
-/** Ein in Outlook angefangener Entwurf, wie ihn der Anbieter liefert. */
-export const DEMO_REMOTE_DRAFTS: Record<
-  string,
-  { to: { name: string | null; address: string | null }[]; bodyHtml: string }
-> = {
+/** Ein in einem anderen Programm angefangener Entwurf, wie ihn der Anbieter liefert. */
+interface RemoteDraft {
+  to: { name: string | null; address: string | null }[];
+  bodyHtml: string;
+  attachments?: AttachmentItem[];
+}
+
+export const DEMO_REMOTE_DRAFTS: Record<string, RemoteDraft> = {
   "draft-outlook": {
     to: [JOERG],
     bodyHtml: say({
@@ -358,5 +362,30 @@ export const DEMO_REMOTE_DRAFTS: Record<
         "<p>Hello Mr Cramer,</p><p>thank you for the quote. Before we order, " +
         "I have one more question about the delivery time of the desks.</p>",
     }),
+  },
+  "privat-entwurf": {
+    to: [
+      {
+        name: say({ de: "Tomasz Lindner", en: "Thomas Lindley" }),
+        address: say({ de: "t.lindner@schule.example", en: "t.lindley@school.example" }),
+      },
+    ],
+    bodyHtml: say({
+      de:
+        "<p>Hallo Herr Lindner,</p><p>zum Elternabend bringe ich den ausgefüllten Bogen mit. " +
+        "Vorab hängt er schon hier an.</p>",
+      en:
+        "<p>Hello Mr Lindley,</p><p>I’ll bring the completed form to the parents’ evening. " +
+        "It’s attached here in advance.</p>",
+    }),
+    attachments: [
+      {
+        id: "privat-entwurf-a",
+        name: say({ de: "Elternbogen.pdf", en: "Parents’ form.pdf" }),
+        contentType: "application/pdf",
+        size: 61_440,
+        contentId: null,
+      },
+    ],
   },
 };
