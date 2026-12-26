@@ -149,6 +149,22 @@
           </p>
         }
 
+        @if (!account()) {
+          <div class="field">
+            <label for="mail-sign-in-name">{{ t.name }}</label>
+            <input
+              id="mail-sign-in-name"
+              data-field="name"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              aria-describedby="mail-sign-in-name-hint"
+              [formField]="f.name"
+            />
+            <p id="mail-sign-in-name-hint" class="hint">{{ t.nameHint }}</p>
+          </div>
+        }
+
         <div class="field">
           <label for="mail-sign-in-password">{{ t.password }}</label>
           <input

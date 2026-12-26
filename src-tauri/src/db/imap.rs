@@ -27,21 +27,25 @@ pub(super) fn stored_server(row: &sqlx::sqlite::SqliteRow) -> sqlx::Result<Optio
     }))
 }
 
-/// Wie `upsert_account` für ein Konto über IMAP, samt seinem Server.
+/// Wie `upsert_account` für ein Konto über IMAP, samt seinem Server. `name` steht
+/// bei Empfängern als Absender.
 pub async fn upsert_imap_account(
     db: &Db,
     id: &str,
     email: &str,
+    name: Option<&str>,
     server: &MailServer,
 ) -> sqlx::Result<()> {
     let mut tx = begin_write(db).await?;
     sqlx::query(
-        "INSERT INTO account (id, email, provider, signed_in_at)
-         VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-         ON CONFLICT (id) DO UPDATE SET email = excluded.email",
+        "INSERT INTO account (id, email, display_name, provider, signed_in_at)
+         VALUES (?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+         ON CONFLICT (id) DO UPDATE SET
+             email = excluded.email, display_name = excluded.display_name",
     )
     .bind(id)
     .bind(email)
+    .bind(name)
     .bind(ProviderKind::Imap.name())
     .execute(&mut *tx)
     .await?;

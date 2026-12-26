@@ -99,7 +99,7 @@ export class MailSignInDialog {
     { submission: { action: async () => this.search() } },
   );
 
-  protected readonly model = signal({ password: "", host: "", port: IMAPS, user: "" });
+  protected readonly model = signal({ name: "", password: "", host: "", port: IMAPS, user: "" });
   protected readonly f = form(
     this.model,
     (p) => {
@@ -146,7 +146,7 @@ export class MailSignInDialog {
         port: IMAPS,
         user: this.address(),
       };
-      this.model.set({ password: "", host, port: String(port), user });
+      this.model.update(({ name }) => ({ name, password: "", host, port: String(port), user }));
       this.f().reset();
       this.editsServer.set(!found.server);
       this.found.set(found);
@@ -160,7 +160,7 @@ export class MailSignInDialog {
   }
 
   private async connect(): Promise<undefined> {
-    const { password, host, port, user } = this.model();
+    const { name, password, host, port, user } = this.model();
     const account = this.account();
     this.error.set(null);
     try {
@@ -168,7 +168,7 @@ export class MailSignInDialog {
         await this.session.renewMailPassword(account.id, password);
       } else {
         const server = { host: host.trim(), port: Number(port), user: user.trim() };
-        await this.session.addMailAccount(this.address(), password, server);
+        await this.session.addMailAccount(this.address(), name.trim(), password, server);
       }
       this.close();
     } catch (error) {

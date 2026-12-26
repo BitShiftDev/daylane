@@ -199,9 +199,14 @@ export class SessionStore {
   }
 
   /** Fügt ein Konto über IMAP hinzu und zeigt es. Fehler gehen an den Aufrufer. */
-  async addMailAccount(address: string, password: string, server: MailServer): Promise<void> {
+  async addMailAccount(
+    address: string,
+    name: string,
+    password: string,
+    server: MailServer,
+  ): Promise<void> {
     await this.connect(async () => {
-      const { id } = await this.api.addMailAccount(address, password, server);
+      const { id } = await this.api.addMailAccount(address, name, password, server);
       this.countSignIn(id);
       await this.readStatus();
       this.reveal(id);

@@ -122,9 +122,17 @@ export class AccountApi {
     return invoke("find_mail_server", { address });
   }
 
-  /** Fügt ein Konto über IMAP hinzu; `denied`, wenn der Server Name oder Passwort ablehnt. */
-  addMailAccount(address: string, password: string, server: MailServer): Promise<Account> {
-    return invoke("add_mail_account", { address, password, server });
+  /**
+   * Fügt ein Konto über IMAP hinzu; `denied`, wenn der Server Benutzername oder Passwort
+   * ablehnt. `name` steht bei Empfängern als Absender und darf leer sein.
+   */
+  addMailAccount(
+    address: string,
+    name: string,
+    password: string,
+    server: MailServer,
+  ): Promise<Account> {
+    return invoke("add_mail_account", { address, name, password, server });
   }
 
   /** Meldet ein IMAP-Konto mit einem neuen Passwort an. */

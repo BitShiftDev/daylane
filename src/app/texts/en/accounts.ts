@@ -66,6 +66,8 @@ export const accounts: AccountsTexts = {
     },
     hintLink: "Open instructions in the browser",
 
+    name: "Your name",
+    nameHint: "Recipients see this as the sender. Without a name, they only see the address.",
     password: "Password",
     passwordMissing: "Please enter the password.",
     passwordHint:
