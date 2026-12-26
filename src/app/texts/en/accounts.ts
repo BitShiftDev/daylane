@@ -71,11 +71,13 @@ export const accounts: AccountsTexts = {
     password: "Password",
     passwordMissing: "Please enter the password.",
     passwordHint:
-      "The password is only sent to this server. Daylane keeps it in your system’s keyring.",
+      "The password is only sent to your mail provider. Daylane keeps it in your system’s keyring.",
     server: "Server",
     changeServer: "Change server",
     unknownServer:
-      "Daylane couldn’t find a server for this address. Your provider’s help pages list it under “IMAP” or “incoming mail server”. School and work accounts are often hosted by Microsoft; add those as a Microsoft account.",
+      "Daylane couldn’t find the servers for this address. Your provider’s help pages list them under “IMAP” and “SMTP” or under “incoming mail server” and “outgoing mail server”. School and work accounts are often hosted by Microsoft; add those as a Microsoft account.",
+    unknownOutgoing:
+      "Daylane couldn’t find the server for sending. Your provider’s help pages list it under “SMTP” or “outgoing mail server”.",
     host: "IMAP server",
     hostExample: "imap.provider.example",
     hostMissing: "Please enter the server.",
@@ -84,6 +86,17 @@ export const accounts: AccountsTexts = {
     user: "User name",
     userMissing: "Please enter the user name.",
     encrypted: "The connection is always encrypted with TLS.",
+    sending: "Outgoing server",
+    outgoingHost: "SMTP server",
+    outgoingHostExample: "smtp.provider.example",
+    outgoingHostMissing: "Please enter the outgoing server.",
+    portForSending: "for sending",
+    outgoingPortInvalid:
+      "The port is a number from 1 to 65535, usually 465 or 587 for sending.",
+    encryption: "Encryption",
+    encryptions: { tls: "SSL/TLS", startTls: "STARTTLS" },
+    outgoingUser: "User name for sending",
+    outgoingUserHint: "Only needed if it differs from the user name above.",
     submit: "Sign in",
     connecting: "Signing in…",
 

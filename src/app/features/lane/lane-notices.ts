@@ -23,6 +23,7 @@ import { SendUndo } from "../mail/send-undo";
         [items]="stuckOutbox()"
         (retried)="outbox.retry($event)"
         (discarded)="outbox.discard($event)"
+        (confirmed)="outbox.confirm($event)"
         (recalled)="sending.recall($event)"
       />
     }
@@ -45,12 +46,12 @@ export class LaneNotices {
   private readonly clock = inject(Clock);
   protected readonly describeError = describeError;
 
-  /** Was gleich gesendet ist, steht nicht erst da; nur was geplant ist, hängt oder abgelehnt wurde. */
+  /** Was gleich gesendet ist, steht nicht erst da; nur was geplant ist oder hängt. */
   protected readonly stuckOutbox = computed(() => {
     // Zur vollen Minute neu: Dann ist eine geplante Mail fällig.
     this.clock.now();
     return this.sending
       .otherOutbox()
-      .filter((item) => item.status === "failed" || item.attempts > 0 || isScheduled(item));
+      .filter((item) => item.status !== "queued" || item.attempts > 0 || isScheduled(item));
   });
 }

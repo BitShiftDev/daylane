@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime};
 use tokio::sync::{Mutex, MutexGuard};
 
 use crate::auth::{AuthError, SecretStore, blocking};
+use crate::smtp::Outgoing;
 
 use super::{Capabilities, Command, Connection, Connector, ImapError, Reply, Server};
 
@@ -25,17 +26,23 @@ pub struct Access {
     pub connector: Connector,
     pub server: Server,
     pub user: String,
+    /// Worüber das Konto sendet; `None`, wenn das nicht bekannt ist.
+    pub outgoing: Option<Outgoing>,
     /// Unter dieser ID steht das Passwort in `secrets`.
     pub account_id: String,
     pub secrets: Arc<dyn SecretStore>,
 }
 
 impl Access {
-    async fn sign_in(&self) -> Result<Connection, ImapError> {
+    pub(super) async fn password(&self) -> Result<String, AuthError> {
         let (secrets, id) = (self.secrets.clone(), self.account_id.clone());
-        let password = blocking(move || secrets.load(&id))
+        blocking(move || secrets.load(&id))
             .await?
-            .ok_or(AuthError::ReauthRequired)?;
+            .ok_or(AuthError::ReauthRequired)
+    }
+
+    async fn sign_in(&self) -> Result<Connection, ImapError> {
+        let password = self.password().await?;
         self.connector
             .sign_in(&self.server, &self.user, &password)
             .await

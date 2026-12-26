@@ -26,6 +26,7 @@ form,
 }
 
 h2,
+h3,
 p {
   margin: 0;
   overflow-wrap: anywhere;
@@ -33,6 +34,11 @@ p {
 
 h2 {
   font-size: 1.25rem;
+}
+
+h3 {
+  margin-top: 0.4rem;
+  font-size: 1rem;
 }
 
 p {
@@ -50,7 +56,8 @@ label {
   font-weight: 600;
 }
 
-input {
+input,
+select {
   width: 100%;
   min-width: 0;
   padding: 0.45rem 0.6rem;
@@ -61,7 +68,7 @@ input {
   font: inherit;
 }
 
-input:focus-visible {
+:is(input, select):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }

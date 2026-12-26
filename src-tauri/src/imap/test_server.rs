@@ -83,6 +83,12 @@ impl TestServer {
         &self.password
     }
 
+    /// Ein Passwort, das der Server ablehnt. Fest im Code hielte es CodeQL für ein echtes.
+    #[allow(dead_code, reason = "das Prüfprogramm braucht es nicht")]
+    pub fn wrong_password(&self) -> &str {
+        &self.password()[1..]
+    }
+
     /// Die Stelle, die das Zertifikat des Servers ausgestellt hat: er selbst.
     pub fn roots(&self) -> RootCertStore {
         let mut roots = RootCertStore::empty();

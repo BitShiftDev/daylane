@@ -2,7 +2,8 @@
 //! Format von Thunderbird (`draft-ietf-mailmaint-autoconfig`).
 //!
 //! Gefragt wird nur verschlüsselt: Wer eine Antwort unterwegs austauscht, bekäme
-//! sonst das Passwort. Zählen nur Server mit TLS ab dem ersten Byte und Passwort.
+//! sonst das Passwort. Aus demselben Grund zählen nur verschlüsselte Server; zum Lesen
+//! muss es TLS ab dem ersten Byte sein, zum Senden genügt STARTTLS.
 
 use std::time::Duration;
 
@@ -11,9 +12,9 @@ use quick_xml::events::Event;
 use reqwest::Client;
 use reqwest::redirect::Policy;
 
-use super::Address;
+use super::{Address, Lookup};
 use crate::imap::Server;
-use crate::model::MailServer;
+use crate::model::{Encryption, MailServer, OutgoingServer};
 
 /// Für alle Adressen zusammen; danach geht es von Hand weiter.
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -21,7 +22,7 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 /// Solche Dateien haben wenige Kilobyte.
 const MAX_SIZE: usize = 256 * 1024;
 
-pub(super) async fn find(address: Address<'_>) -> Option<MailServer> {
+pub(super) async fn find(address: Address<'_>) -> Option<Lookup> {
     let client = Client::builder()
         .https_only(true)
         .redirect(Policy::limited(3))
@@ -45,7 +46,7 @@ async fn first_of(
     address: Address<'_>,
     preferred: url::Url,
     other: url::Url,
-) -> Option<MailServer> {
+) -> Option<Lookup> {
     let (preferred, other) = tokio::join!(
         fetch(client, address, preferred),
         fetch(client, address, other)
@@ -53,7 +54,7 @@ async fn first_of(
     preferred.or(other)
 }
 
-async fn fetch(client: &Client, address: Address<'_>, url: url::Url) -> Option<MailServer> {
+async fn fetch(client: &Client, address: Address<'_>, url: url::Url) -> Option<Lookup> {
     let mut response = client.get(url).send().await.ok()?;
     if !response.status().is_success() {
         return None;
@@ -68,9 +69,9 @@ async fn fetch(client: &Client, address: Address<'_>, url: url::Url) -> Option<M
     read(std::str::from_utf8(&body).ok()?, address)
 }
 
-/// Ein `<incomingServer>`, wie er in der Datei steht.
+/// Ein `<incomingServer>` oder `<outgoingServer>`, wie er in der Datei steht.
 #[derive(Default)]
-struct Incoming {
+struct Entry {
     host: String,
     port: String,
     socket: String,
@@ -78,70 +79,105 @@ struct Incoming {
     sign_ins: Vec<String>,
 }
 
-/// Der erste Server, mit dem Daylane etwas anfangen kann; die Datei nennt den besten zuerst.
-fn read(xml: &str, address: Address<'_>) -> Option<MailServer> {
+/// Je der erste Server zum Lesen und zum Senden, mit dem Daylane etwas anfangen kann; die
+/// Datei nennt den besten zuerst. `None`, wenn keiner zum Lesen dabei ist.
+fn read(xml: &str, address: Address<'_>) -> Option<Lookup> {
     let mut reader = Reader::from_str(xml);
-    let mut server: Option<Incoming> = None;
+    let mut found = Lookup::default();
+    let mut entry: Option<Entry> = None;
     let mut text = String::new();
-    loop {
-        match reader.read_event().ok()? {
+    // Bricht die Datei ab, zählt, was bis dahin darin stand.
+    while let Ok(event) = reader.read_event() {
+        match event {
             Event::Start(tag) => {
                 text.clear();
-                if tag.name().as_ref() == "incomingServer" {
-                    let kind = tag.try_get_attribute("type").ok()??;
-                    server = (kind.value.as_ref() == "imap").then(Incoming::default);
-                }
+                let wanted = match tag.name().as_ref() {
+                    "incomingServer" => "imap",
+                    "outgoingServer" => "smtp",
+                    _ => continue,
+                };
+                let kind = tag.try_get_attribute("type").ok().flatten();
+                let is_wanted = kind.is_some_and(|kind| kind.value.as_ref() == wanted);
+                entry = is_wanted.then(Entry::default);
             }
             Event::Text(part) => text.push_str(&part.xml10_content()),
             Event::End(tag) => {
                 let value = std::mem::take(&mut text).trim().to_owned();
-                match (tag.name().as_ref(), &mut server) {
+                match (tag.name().as_ref(), &mut entry) {
                     ("incomingServer", _) => {
-                        if let Some(found) = server.take().and_then(|s| s.usable(address)) {
-                            return Some(found);
-                        }
+                        let server = entry.take().and_then(|e| e.incoming(address));
+                        found.server = found.server.or(server);
                     }
-                    ("hostname", Some(server)) => server.host = value,
-                    ("port", Some(server)) => server.port = value,
-                    ("socketType", Some(server)) => server.socket = value,
-                    ("username", Some(server)) => server.user = value,
-                    ("authentication", Some(server)) => server.sign_ins.push(value),
+                    ("outgoingServer", _) => {
+                        let server = entry.take().and_then(|e| e.outgoing(address));
+                        found.outgoing = found.outgoing.or(server);
+                    }
+                    ("hostname", Some(entry)) => entry.host = value,
+                    ("port", Some(entry)) => entry.port = value,
+                    ("socketType", Some(entry)) => entry.socket = value,
+                    ("username", Some(entry)) => entry.user = value,
+                    ("authentication", Some(entry)) => entry.sign_ins.push(value),
                     _ => {}
                 }
             }
-            Event::Eof => return None,
+            Event::Eof => break,
             _ => {}
         }
     }
+    found.server.is_some().then_some(found)
 }
 
-impl Incoming {
-    fn usable(self, address: Address<'_>) -> Option<MailServer> {
+impl Entry {
+    fn incoming(self, address: Address<'_>) -> Option<MailServer> {
+        if self.socket != "SSL" {
+            return None;
+        }
+        let (server, user) = self.usable(address)?;
+        Some(MailServer {
+            host: server.host().to_owned(),
+            port: server.port(),
+            user,
+        })
+    }
+
+    fn outgoing(self, address: Address<'_>) -> Option<OutgoingServer> {
+        let encryption = match self.socket.as_str() {
+            "SSL" => Encryption::Tls,
+            "STARTTLS" => Encryption::StartTls,
+            _ => return None,
+        };
+        let (server, user) = self.usable(address)?;
+        Some(OutgoingServer {
+            host: server.host().to_owned(),
+            port: server.port(),
+            encryption,
+            user,
+        })
+    }
+
+    /// Adresse des Servers und Benutzername, wenn eine Anmeldung mit Passwort möglich ist.
+    fn usable(self, address: Address<'_>) -> Option<(Server, String)> {
         let with_password = self.sign_ins.is_empty()
             || self
                 .sign_ins
                 .iter()
                 // `plain` steht in älteren Dateien.
                 .any(|s| s == "password-cleartext" || s == "plain");
+        if !with_password {
+            return None;
+        }
         let fill = |value: &str| {
             value
                 .replace("%EMAILADDRESS%", address.whole)
                 .replace("%EMAILLOCALPART%", address.local)
                 .replace("%EMAILDOMAIN%", address.domain)
         };
-        if self.socket != "SSL" || !with_password {
-            return None;
-        }
         let server = Server::new(&fill(&self.host), self.port.parse().ok()?).ok()?;
         let user = match fill(&self.user) {
             user if user.is_empty() => address.whole.to_owned(),
             user => user,
         };
-        Some(MailServer {
-            host: server.host().to_owned(),
-            port: server.port(),
-            user,
-        })
+        Some((server, user))
     }
 }
 
@@ -170,20 +206,24 @@ mod tests {
         )
     }
 
+    /// Wie `server`, zum Senden.
+    fn outgoing(host: &str, socket: &str, sign_in: &str) -> String {
+        server("smtp", host, socket, sign_in).replace("incomingServer", "outgoingServer")
+    }
+
     fn config(servers: &[String]) -> String {
         format!(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
              <clientConfig version=\"1.1\"><emailProvider id=\"example.org\">
                <domain>example.org</domain><!-- Kommentar -->
                {}
-               <outgoingServer type=\"smtp\"><hostname>smtp.example.org</hostname></outgoingServer>
              </emailProvider></clientConfig>",
             servers.concat()
         )
     }
 
     fn host(xml: &str) -> Option<String> {
-        read(xml, ANNA).map(|s| s.host)
+        read(xml, ANNA)?.server.map(|s| s.host)
     }
 
     #[test]
@@ -205,7 +245,35 @@ mod tests {
             port: 993,
             user: "anna".into(),
         };
-        assert_eq!(read(&xml, ANNA), Some(expected));
+        let found = read(&xml, ANNA).unwrap();
+        // Ohne Server zum Senden fragt das Fenster nur noch nach dem.
+        assert_eq!((found.server, found.outgoing), (Some(expected), None));
+    }
+
+    #[test]
+    fn takes_an_encrypted_server_for_sending() {
+        let incoming = server("imap", "imap.example.org", "SSL", "password-cleartext");
+        let xml = config(&[
+            outgoing("offen.example.org", "plain", "password-cleartext"),
+            outgoing("oauth.example.org", "SSL", "OAuth2"),
+            outgoing("smtp.%EMAILDOMAIN%", "STARTTLS", "password-cleartext"),
+            incoming.clone(),
+            outgoing("zweiter.example.org", "SSL", "password-cleartext"),
+        ]);
+        let expected = OutgoingServer {
+            host: "smtp.example.org".into(),
+            port: 993,
+            encryption: Encryption::StartTls,
+            user: "anna".into(),
+        };
+        assert_eq!(read(&xml, ANNA).unwrap().outgoing, Some(expected));
+
+        let tls = config(&[incoming, outgoing("s.example.org", "SSL", "plain")]);
+        let found = read(&tls, ANNA).unwrap().outgoing.unwrap();
+        assert_eq!(found.encryption, Encryption::Tls);
+        // Senden allein genügt nicht für ein Postfach.
+        let alone = config(&[outgoing("s.example.org", "SSL", "plain")]);
+        assert_eq!(read(&alone, ANNA), None);
     }
 
     #[test]
@@ -248,7 +316,7 @@ mod tests {
             let client = client.clone();
             async move {
                 let found = first_of(&client, ANNA, first, second).await;
-                found.map(|s| s.host)
+                found?.server.map(|s| s.host)
             }
         };
         let a = "/a?emailaddress=anna%40example.org";

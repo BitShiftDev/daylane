@@ -1,4 +1,4 @@
-//! Findet zu einer Mailadresse den Server, auf dem das Postfach liegt.
+//! Findet zu einer Mailadresse den Server, auf dem das Postfach liegt, und den zum Senden.
 //!
 //! Zuerst zählt die eingebaute Liste verbreiteter Anbieter (`known`), dann, was
 //! der Anbieter unter seiner eigenen Domain veröffentlicht (`autoconfig`). Eine
@@ -10,7 +10,7 @@ mod known;
 
 use serde::Serialize;
 
-use crate::model::MailServer;
+use crate::model::{MailServer, OutgoingServer};
 
 /// Was bei einem Anbieter vor der ersten Anmeldung zu tun ist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -38,6 +38,8 @@ pub struct Hint {
 pub struct Lookup {
     /// `None`: Der Server muss von Hand eingetragen werden.
     pub server: Option<MailServer>,
+    /// Server zum Senden; wie bei `server`.
+    pub outgoing: Option<OutgoingServer>,
     pub hint: Option<Hint>,
     /// Das Postfach liegt bei Microsoft und meldet sich dort im Browser an.
     pub microsoft: bool,
@@ -51,7 +53,7 @@ struct Address<'a> {
     domain: &'a str,
 }
 
-/// Sucht den Server zu `address`. Nur bei unbekannten Anbietern geht dafür etwas
+/// Sucht die Server zu `address`. Nur bei unbekannten Anbietern geht dafür etwas
 /// ins Netz, und zwar nur an die Domain der Adresse.
 pub async fn find(address: &str) -> Lookup {
     let Some((local, domain)) = address.rsplit_once('@') else {
@@ -69,10 +71,7 @@ pub async fn find(address: &str) -> Lookup {
     if let Some(lookup) = known::find(address) {
         return lookup;
     }
-    Lookup {
-        server: autoconfig::find(address).await,
-        ..Lookup::default()
-    }
+    autoconfig::find(address).await.unwrap_or_default()
 }
 
 #[cfg(test)]

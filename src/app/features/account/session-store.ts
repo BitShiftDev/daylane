@@ -8,6 +8,7 @@ import {
   AccountApi,
   MailServer,
   MailboxOptions,
+  OutgoingServer,
   SignInRequest,
   SignedInAccount,
 } from "./account-api";
@@ -204,9 +205,10 @@ export class SessionStore {
     name: string,
     password: string,
     server: MailServer,
+    outgoing: OutgoingServer,
   ): Promise<void> {
     await this.connect(async () => {
-      const { id } = await this.api.addMailAccount(address, name, password, server);
+      const { id } = await this.api.addMailAccount(address, name, password, server, outgoing);
       this.countSignIn(id);
       await this.readStatus();
       this.reveal(id);

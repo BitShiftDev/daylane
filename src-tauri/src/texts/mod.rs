@@ -34,6 +34,7 @@ pub mod mailboxes;
 pub mod notify;
 pub mod provider;
 pub mod rules;
+pub mod smtp;
 
 use std::sync::RwLock;
 

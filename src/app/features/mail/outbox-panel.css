@@ -47,12 +47,13 @@ li + li {
   color: var(--muted);
 }
 
-.failed .status {
+.stuck .status {
   color: var(--error-fg);
 }
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.25rem;
 }
 

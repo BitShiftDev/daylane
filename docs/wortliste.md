@@ -77,6 +77,8 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | Konversation, Unterhaltung | conversation | |
 | Posteingang | inbox | Ordnernamen aus dem Postfach werden nie übersetzt |
 | Postausgang | outbox | |
+| Server zum Senden | outgoing server | der SMTP-Server eines IMAP-Kontos |
+| als gesendet ablegen | file as sent | im Postausgang, wenn offen ist, ob eine Mail hinausging |
 | Ordner, Unterordner | folder, subfolder | |
 | Gelöschte Elemente | Deleted Items | nur, solange der Ordner nicht abgeglichen ist; sonst sein Name aus dem Postfach (`trashName`) |
 | Eintrag (Zeile der Liste) | item | eine Mail oder Konversation, „3 items selected“ |

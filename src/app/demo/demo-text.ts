@@ -13,3 +13,8 @@ export function say<T = string>(texts: Record<Language, T>): T {
 export function isRejected(text: string | null | undefined): boolean {
   return /abgelehnt|rejected/.test(text ?? "");
 }
+
+/** An diesem Wort in der Adresse erkennt die Demo, wo offen bleiben soll, ob eine Mail hinausging. */
+export function isUnclear(address: string | null | undefined): boolean {
+  return /unklar|unclear/.test(address ?? "");
+}

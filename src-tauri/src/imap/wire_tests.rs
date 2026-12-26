@@ -205,16 +205,17 @@ async fn announced_sizes_are_limited() {
 
 #[tokio::test]
 async fn texts_travel_as_quotes_or_with_their_length() {
-    let (mut wire, server) = scripted(b"+ Los\r\n+ Los\r\nD1 OK Fertig\r\n");
+    let (mut wire, server) = scripted(b"+ Los\r\n+ Los\r\n+ Los\r\nD1 OK Fertig\r\n");
     let command = Command::new("X")
         .string(r#"a"b\c"#)
         .string("ü")
         .string("a\r\nb")
-        .raw("(UID)");
+        .raw("(UID)")
+        .literal(b"Mail\r\n".to_vec());
     wire.command(command).await.unwrap();
     assert_eq!(
         sent(wire, server).await,
-        "D1 X \"a\\\"b\\\\c\" {2}\r\nü {4}\r\na\r\nb (UID)\r\n"
+        "D1 X \"a\\\"b\\\\c\" {2}\r\nü {4}\r\na\r\nb (UID) {6}\r\nMail\r\n\r\n"
     );
 }
 
@@ -233,6 +234,7 @@ async fn nobody_smuggles_a_second_command() {
         Command::new("NOOP\r\nD2 DELETE x"),
         Command::new("X").raw("1\r\nD2 DELETE x"),
         Command::new("X").string("a\0"),
+        Command::new("X").literal(b"a\0".to_vec()),
     ] {
         let (mut wire, server) = scripted(b"");
         assert!(wire.command(command).await.is_err());

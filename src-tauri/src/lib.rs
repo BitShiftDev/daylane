@@ -23,6 +23,7 @@ pub mod rule_file;
 pub mod rules;
 pub mod senders;
 pub mod settings;
+pub mod smtp;
 pub mod sync;
 pub mod text;
 pub mod texts;
@@ -113,6 +114,7 @@ pub fn run() {
             commands::queue_mail,
             commands::outbox_items,
             commands::retry_outbox_item,
+            commands::confirm_outbox_item,
             commands::discard_outbox_item,
             commands::recall_outbox_item,
             commands::save_draft,

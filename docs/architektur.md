@@ -49,8 +49,9 @@ flowchart LR
 | Anbieter | `src-tauri/src/provider/` | Schnittstelle für Mail, Kalender, Kontakte und Abwesenheitsnotiz; Fehlerarten und Fähigkeiten, ohne HTTP |
 | Anmeldung | `src-tauri/src/auth/` | OAuth 2.0 mit PKCE, Loopback-Empfänger, Token-Erneuerung, Schlüsselbund |
 | Graph-Client | `src-tauri/src/graph/` | Anbieter Microsoft: HTTP-Aufrufe an Graph, Parser, Wiederholung bei `429`/Offline; übersetzt Statuscodes in die Fehlerarten von `provider` |
-| IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest, sucht, verschiebt und löscht Mails, verwaltet Ordner und erzeugt eigene Mails. Senden fehlt noch; deshalb lässt sich ein Konto bisher nur in Entwicklungs-Builds hinzufügen |
-| Serversuche | `src-tauri/src/mail_servers/` | Findet zu einer Mailadresse den IMAP-Server: eingebaute Liste, dann die Angaben unter der Domain des Anbieters |
+| IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest, sucht, verschiebt und löscht Mails, verwaltet Ordner, erzeugt eigene Mails und legt gesendete ab. Entwürfe fehlen noch; ein Konto lässt sich bisher nur in Entwicklungs-Builds hinzufügen |
+| Senden über SMTP | `src-tauri/src/smtp/` | Verschlüsselte Verbindung zum Server, über den ein IMAP-Konto sendet; übergibt ihm fertige Mails |
+| Serversuche | `src-tauri/src/mail_servers/` | Findet zu einer Mailadresse die Server zum Lesen (IMAP) und Senden (SMTP): eingebaute Liste, dann die Angaben unter der Domain des Anbieters |
 | Abgleich | `src-tauri/src/sync/` | Delta-Abgleich von Mails, Kalendern, Kontakten; Outbox für eigene Änderungen; wendet Mail-Regeln auf neue Mails an |
 | Mail-Regeln | `src-tauri/src/rules.rs` | Bedingungen und Aktionen, reine Auswertung ohne Datenbank und Netz |
 | Regeln als Datei | `src-tauri/src/rule_file.rs` | Format zum Sichern und Laden, Ordner als Pfad |
@@ -73,11 +74,11 @@ den Schlüsselbund, das Access-Token bleibt im Speicher. Der Empfänger
 schließt danach, spätestens nach fünf Minuten.
 
 Ein IMAP-Konto meldet sich mit Adresse und Passwort an, in einem Fenster der App
-(`features/account/mail-sign-in.ts`). Der Kern probiert das Passwort am Server aus, bevor
-er sich etwas merkt; danach steht es nur im Schlüsselbund, unter der ID des Kontos. Den
-Server kennt er bei verbreiteten Anbietern selbst. Sonst fragt er über HTTPS unter der
+(`features/account/mail-sign-in.ts`). Der Kern probiert das Passwort an beiden Servern aus,
+dem zum Lesen und dem zum Senden, bevor er sich etwas merkt; danach steht es nur im
+Schlüsselbund, unter der ID des Kontos. Die Server kennt er bei verbreiteten Anbietern selbst. Sonst fragt er über HTTPS unter der
 Domain der Adresse (`autoconfig.…` und `/.well-known/autoconfig/…`), nirgends sonst: Eine
-zentrale Datenbank erführe die Domain jedes Kontos. Findet sich nichts, trägt man ihn von
+zentrale Datenbank erführe die Domain jedes Kontos. Findet sich nichts, trägt man sie von
 Hand ein. Lehnt der Server das Passwort später ab, gilt die Anmeldung als abgelaufen, und
 dasselbe Fenster fragt nach dem neuen. Wie jemand als Absender heißt, weiß ein Mailserver
 nicht; danach fragt das Fenster beim Hinzufügen (`account.display_name`).
@@ -186,6 +187,28 @@ nur fertige an. Die Schreibweise nach MIME übernimmt `mail-builder`, vom selben
   auf dem Server, geht eine Antwort trotzdem hinaus, wenn ihr Text lokal liegt, dann ohne
   Bilder im Zitat. Eine Weiterleitung scheitert, statt ohne Anhänge zu gehen.
 - *Text ohne Gestaltung* liegt jeder Mail bei, für Programme, die kein HTML zeigen.
+
+Hinaus geht sie über SMTP (`smtp`), verschlüsselt ab dem ersten Byte oder per STARTTLS.
+Bietet der Server das nicht an oder gilt sein Zertifikat nicht, endet das Gespräch, bevor er
+Passwort oder Adressen erfährt. SMTP spricht Daylane selbst: `lettre` verrät weder die
+Größengrenze des Servers noch, in welchem Schritt eine Verbindung abbrach. Auf beides kommt
+es hier an. Ist eine Mail zu groß, steht die Grenze in der Meldung, und lehnt der Server
+einen Empfänger ab, geht sie an niemanden.
+
+Keine Mail darf verloren gehen oder ungefragt doppelt ankommen. Jeder Schritt steht deshalb
+am Eintrag der Outbox, bevor der nächste beginnt (`imap/sending.rs`):
+
+1. *Übergeben:* Daylane überträgt die Mail bis auf ihr Ende. Bricht es hier ab, ist nichts
+   hinausgegangen, und der nächste Versuch beginnt von vorn.
+2. *Abschließen* (`send_attempted`): Mit dem Ende entscheidet der Server. Geht seine Antwort
+   verloren, sucht der nächste Versuch die Message-ID in „Gesendet“. Steht sie dort, ging die
+   Mail hinaus. Sonst bleibt es offen (`status = 'unclear'`), und der Postausgang fragt:
+   erneut senden, als gesendet ablegen oder verwerfen. Von selbst sendet Daylane nicht noch
+   einmal.
+3. *Kopie ablegen* (`accepted`): Hat der Server die Mail angenommen, kommt sie mit den
+   Blindkopien in „Gesendet“. Scheitert das, wird nur die Kopie wiederholt; so lange liegt
+   sie in `outbox_copy`. Fehlt der Ordner, legt Daylane ihn an. Bei Gmail entfällt der
+   Schritt, denn dessen Server legt Gesendetes selbst ab.
 
 **Fähigkeiten.** Jedes Konto meldet, was es kann (`provider::Capabilities`):
 Kalender, Kontakte, Kategorien, geteilte Postfächer, Abwesenheitsnotiz. Mail

@@ -245,6 +245,7 @@
       [items]="waiting"
       (retried)="outbox.retry($event)"
       (discarded)="outbox.discard($event)"
+      (confirmed)="outbox.confirm($event)"
       (recalled)="sending.recall($event)"
     />
   }

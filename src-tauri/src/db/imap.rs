@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use sqlx::{Row, SqliteConnection};
 
-use crate::model::MailServer;
+use crate::model::{Encryption, MailServer, OutgoingServer};
 use crate::provider::ProviderKind;
 
 use super::{Db, begin_write, delete_message_anywhere, retarget_ops};
@@ -27,7 +27,28 @@ pub(super) fn stored_server(row: &sqlx::sqlite::SqliteRow) -> sqlx::Result<Optio
     }))
 }
 
-/// Wie `upsert_account` für ein Konto über IMAP, samt seinem Server. `name` steht
+/// `None` ohne IMAP und bei Konten, zu denen noch keiner gespeichert ist.
+pub(super) fn stored_outgoing_server(
+    row: &sqlx::sqlite::SqliteRow,
+) -> sqlx::Result<Option<OutgoingServer>> {
+    let host: Option<String> = row.try_get("smtp_host")?;
+    let Some(host) = host else {
+        return Ok(None);
+    };
+    let encryption: String = row.try_get("smtp_encryption")?;
+    Ok(Some(OutgoingServer {
+        host,
+        port: row.try_get("smtp_port")?,
+        encryption: match encryption.as_str() {
+            "tls" => Encryption::Tls,
+            "starttls" => Encryption::StartTls,
+            other => return Err(sqlx::Error::Decode(format!("Encryption {other}").into())),
+        },
+        user: row.try_get("smtp_user_name")?,
+    }))
+}
+
+/// Wie `upsert_account` für ein Konto über IMAP, samt seinen Servern. `name` steht
 /// bei Empfängern als Absender.
 pub async fn upsert_imap_account(
     db: &Db,
@@ -35,6 +56,7 @@ pub async fn upsert_imap_account(
     email: &str,
     name: Option<&str>,
     server: &MailServer,
+    outgoing: &OutgoingServer,
 ) -> sqlx::Result<()> {
     let mut tx = begin_write(db).await?;
     sqlx::query(
@@ -50,14 +72,26 @@ pub async fn upsert_imap_account(
     .execute(&mut *tx)
     .await?;
     sqlx::query(
-        "INSERT INTO imap_account (account_id, host, port, user_name) VALUES (?, ?, ?, ?)
+        "INSERT INTO imap_account (account_id, host, port, user_name,
+             smtp_host, smtp_port, smtp_encryption, smtp_user_name)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (account_id) DO UPDATE SET
-             host = excluded.host, port = excluded.port, user_name = excluded.user_name",
+             host = excluded.host, port = excluded.port, user_name = excluded.user_name,
+             smtp_host = excluded.smtp_host, smtp_port = excluded.smtp_port,
+             smtp_encryption = excluded.smtp_encryption,
+             smtp_user_name = excluded.smtp_user_name",
     )
     .bind(id)
     .bind(&server.host)
     .bind(server.port)
     .bind(&server.user)
+    .bind(&outgoing.host)
+    .bind(outgoing.port)
+    .bind(match outgoing.encryption {
+        Encryption::Tls => "tls",
+        Encryption::StartTls => "starttls",
+    })
+    .bind(&outgoing.user)
     .execute(&mut *tx)
     .await?;
     tx.commit().await

@@ -5,6 +5,7 @@ import type {
   AuthStatus,
   MailServer,
   MailServerLookup,
+  OutgoingServer,
   MailboxOptions,
   OwnRegistration,
   SharedMailbox,
@@ -169,6 +170,7 @@ export class DemoBackend {
           args["name"] as string,
           args["password"] as string,
           args["server"] as MailServer,
+          args["outgoing"] as OutgoingServer,
         );
       case "joint_messages":
         return newestFirst(
@@ -276,13 +278,14 @@ export class DemoBackend {
     await delay(MAIL_SERVER_DELAY_MS);
     const domain = address.slice(address.lastIndexOf("@") + 1).toLowerCase();
     if (/^(outlook|hotmail)\./.test(domain)) {
-      return { server: null, hint: null, microsoft: true };
+      return { server: null, outgoing: null, hint: null, microsoft: true };
     }
     if (/unbekannt|unknown/.test(address)) {
-      return { server: null, hint: null, microsoft: false };
+      return { server: null, outgoing: null, hint: null, microsoft: false };
     }
     return {
       server: { host: `imap.${domain}`, port: 993, user: address },
+      outgoing: { host: `smtp.${domain}`, port: 465, encryption: "tls", user: address },
       hint: domain === "gmail.com"
         ? {
             kind: "appPassword",
@@ -322,8 +325,9 @@ export class DemoBackend {
     name: string,
     password: string,
     server: MailServer,
+    outgoing: OutgoingServer,
   ): Promise<Account> {
-    await this.signInToMailServer(password, server.host);
+    await this.signInToMailServer(password, `${server.host} ${outgoing.host}`);
     const email = address.toLowerCase();
     const known = this.accounts.find(({ account, mailServer }) => mailServer && account.email === email);
     if (known) {

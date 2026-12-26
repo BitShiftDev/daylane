@@ -66,6 +66,15 @@ impl Command {
         self
     }
 
+    /// Beliebige Daten mit Längenangabe vorweg, etwa eine ganze Mail.
+    pub fn literal(mut self, content: Vec<u8>) -> Self {
+        // In einem gewöhnlichen Literal erlaubt IMAP keine Nullzeichen.
+        self.sendable &= !content.contains(&0);
+        self.push(format!(" {{{}}}\r\n", content.len()).as_bytes());
+        self.pieces.push(content);
+        self
+    }
+
     /// Eine Zeile, die der Server erst nach dem Befehl selbst erwartet.
     pub(super) fn answer(mut self, line: &str) -> Self {
         self.sendable &= is_plain(line);

@@ -267,6 +267,10 @@ die Mail mit wachsendem Abstand (30 s bis 30 min), bei `429` so lange wie
 `Retry-After` sagt. Lehnt Graph die Mail ab (4xx), steht sie im Postausgang
 der Seitenleiste mit der Meldung, bis man sie erneut versucht oder verwirft.
 
+Ein IMAP-Konto sendet über SMTP und legt die Kopie selbst in „Gesendet“. Was dabei
+passiert, wenn die Verbindung abbricht, steht in
+[architektur.md](architektur.md#datenflüsse) unter „IMAP“.
+
 ## Mail-Aktionen
 
 Über dem Lesebereich stehen in einer Leiste Antworten, Archivieren und

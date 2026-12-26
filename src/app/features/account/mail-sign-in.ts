@@ -17,15 +17,17 @@ import { Icon } from "../../shared/icons/icon";
 import { texts } from "../../texts/texts";
 import { MailApi } from "../mail/mail-api";
 import { isPlausibleAddress } from "../mail/recipients";
-import { AccountApi, MailServerLookup } from "./account-api";
+import { AccountApi, Encryption, MailServerLookup } from "./account-api";
 import { type MailSignIn, SessionStore } from "./session-store";
 
 /** Port für IMAP mit TLS von Anfang an. */
 const IMAPS = "993";
+/** Übliche Ports zum Senden. */
+const SMTP_PORTS: Record<Encryption, string> = { tls: "465", startTls: "587" };
 
 /**
  * Fenster, in dem sich ein Konto über IMAP anmeldet: erst die Adresse, dann das
- * Passwort und, wenn Daylane ihn nicht kennt, der Server. Braucht ein Konto nur
+ * Passwort und, wenn Daylane sie nicht kennt, die Server. Braucht ein Konto nur
  * ein neues Passwort, beginnt es dort.
  */
 @Component({
@@ -61,7 +63,7 @@ export class MailSignInDialog {
     return found ? (found.microsoft ? "microsoft" : "password") : "address";
   });
   protected readonly searching = signal(false);
-  /** Die Felder zum Server sind offen. */
+  /** Die Felder zu den Servern sind offen. */
   protected readonly editsServer = signal(false);
   protected readonly connecting = computed(() => this.session.busy() === "connecting");
   protected readonly error = signal<CommandError | null>(null);
@@ -82,6 +84,13 @@ export class MailSignInDialog {
     return hint ? this.t.hints[hint.kind](hint.provider) : null;
   });
 
+  /** Wohin das Passwort geht, solange die Felder dazu geschlossen sind. */
+  protected readonly serverNames = computed(() => {
+    const found = this.found();
+    const hosts = [this.account()?.mailServer?.host, found?.server?.host, found?.outgoing?.host];
+    return [...new Set(hosts.filter(Boolean))].join(", ");
+  });
+
   private readonly addressModel = signal({ address: "" });
   protected readonly address = computed(
     () => this.account()?.email ?? this.addressModel().address.trim(),
@@ -99,18 +108,40 @@ export class MailSignInDialog {
     { submission: { action: async () => this.search() } },
   );
 
-  protected readonly model = signal({ name: "", password: "", host: "", port: IMAPS, user: "" });
+  protected readonly model = signal({
+    name: "",
+    password: "",
+    host: "",
+    port: IMAPS,
+    user: "",
+    outgoingHost: "",
+    outgoingPort: SMTP_PORTS.tls,
+    encryption: "tls" as Encryption,
+    outgoingUser: "",
+  });
   protected readonly f = form(
     this.model,
     (p) => {
       required(p.password, { message: this.t.passwordMissing });
-      hidden(p.host, { when: () => !this.editsServer() });
-      hidden(p.port, { when: () => !this.editsServer() });
-      hidden(p.user, { when: () => !this.editsServer() });
+      for (const field of [
+        p.host,
+        p.port,
+        p.user,
+        p.outgoingHost,
+        p.outgoingPort,
+        p.encryption,
+        p.outgoingUser,
+      ]) {
+        hidden(field, { when: () => !this.editsServer() });
+      }
       required(p.host, { message: this.t.hostMissing });
       required(p.user, { message: this.t.userMissing });
       validate(p.port, ({ value }) =>
         isPort(value()) ? null : { kind: "port", message: this.t.portInvalid },
+      );
+      required(p.outgoingHost, { message: this.t.outgoingHostMissing });
+      validate(p.outgoingPort, ({ value }) =>
+        isPort(value()) ? null : { kind: "port", message: this.t.outgoingPortInvalid },
       );
     },
     { submission: { action: async () => this.connect() } },
@@ -146,9 +177,21 @@ export class MailSignInDialog {
         port: IMAPS,
         user: this.address(),
       };
-      this.model.update(({ name }) => ({ name, password: "", host, port: String(port), user }));
+      const { outgoing } = found;
+      const encryption = outgoing?.encryption ?? "tls";
+      this.model.update(({ name }) => ({
+        name,
+        password: "",
+        host,
+        port: String(port),
+        user,
+        outgoingHost: outgoing?.host ?? "",
+        outgoingPort: outgoing ? String(outgoing.port) : SMTP_PORTS[encryption],
+        encryption,
+        outgoingUser: outgoing && outgoing.user !== user ? outgoing.user : "",
+      }));
       this.f().reset();
-      this.editsServer.set(!found.server);
+      this.editsServer.set(!found.server || !outgoing);
       this.found.set(found);
     } catch (error) {
       this.error.set(toCommandError(error));
@@ -160,7 +203,7 @@ export class MailSignInDialog {
   }
 
   private async connect(): Promise<undefined> {
-    const { name, password, host, port, user } = this.model();
+    const { name, password, host, port, user, encryption, ...m } = this.model();
     const account = this.account();
     this.error.set(null);
     try {
@@ -168,7 +211,13 @@ export class MailSignInDialog {
         await this.session.renewMailPassword(account.id, password);
       } else {
         const server = { host: host.trim(), port: Number(port), user: user.trim() };
-        await this.session.addMailAccount(this.address(), name.trim(), password, server);
+        const outgoing = {
+          host: m.outgoingHost.trim(),
+          port: Number(m.outgoingPort),
+          encryption,
+          user: m.outgoingUser.trim(),
+        };
+        await this.session.addMailAccount(this.address(), name.trim(), password, server, outgoing);
       }
       this.close();
     } catch (error) {
@@ -186,6 +235,15 @@ export class MailSignInDialog {
   protected editServer(): void {
     this.editsServer.set(true);
     this.focusInput("host");
+  }
+
+  /** Wer beim üblichen Port war, ist es nach dem Wechsel wieder. */
+  protected switchPort(): void {
+    this.model.update((m) => {
+      const other = SMTP_PORTS[m.encryption === "tls" ? "startTls" : "tls"];
+      const isUsual = m.outgoingPort.trim() === other;
+      return isUsual ? { ...m, outgoingPort: SMTP_PORTS[m.encryption] } : m;
+    });
   }
 
   /** Zurück zur Adresse; das Passwort dazu gilt für die nächste nicht mehr. */

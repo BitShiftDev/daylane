@@ -194,6 +194,12 @@ fn build(
 
 // ---------- Kopf ----------
 
+/// Die Message-ID, unter der die Mail hinausgeht oder schon hinausging, mit spitzen Klammern.
+pub(super) fn outgoing_id(account: &Account, entry: &OutboxEntry) -> Result<String, ProviderError> {
+    let sender = ascii_address(account.email.trim())?;
+    Ok(format!("<{}>", message_id(entry, &sender)))
+}
+
 /// Bleibt für einen Eintrag der Outbox gleich, ohne ihn zu verraten. `created_at` gehört
 /// dazu, falls unter derselben ID später noch einmal eine Mail entsteht: Zwei Mails mit
 /// derselben Message-ID gelten vielen Servern als eine.
@@ -416,6 +422,7 @@ mod tests {
             quoted_html: None,
             remote_draft_id: None,
             send_attempted: false,
+            accepted: false,
             status: OutboxStatus::Queued,
             attempts: 0,
             last_error: None,

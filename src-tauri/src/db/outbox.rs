@@ -13,6 +13,8 @@ pub enum OutboxStatus {
     Queued,
     /// Der Anbieter hat die Mail abgelehnt; erst ein erneuter Versuch von Hand schickt sie wieder.
     Failed,
+    /// Ob die Mail hinausging, ließ sich nicht klären; von selbst geht sie nicht noch einmal.
+    Unclear,
     /// Entwurf: wird beim Anbieter gespeichert, aber erst nach „Senden“ verschickt.
     Draft,
 }
@@ -21,6 +23,7 @@ impl OutboxStatus {
     fn parse(value: &str) -> Self {
         match value {
             "failed" => OutboxStatus::Failed,
+            "unclear" => OutboxStatus::Unclear,
             "draft" => OutboxStatus::Draft,
             _ => OutboxStatus::Queued,
         }
@@ -37,6 +40,8 @@ pub struct OutboxEntry {
     pub quoted_html: Option<String>,
     pub remote_draft_id: Option<String>,
     pub send_attempted: bool,
+    /// Der Anbieter hat die Mail angenommen; nur ihre Kopie in „Gesendet“ fehlt noch.
+    pub accepted: bool,
     pub status: OutboxStatus,
     pub attempts: i64,
     pub last_error: Option<String>,
@@ -52,8 +57,8 @@ pub struct OutboxEntry {
 macro_rules! outbox_columns {
     () => {
         "id, kind, source_message_id, subject, to_recipients, cc_recipients, bcc_recipients, \
-         body_html, quoted_html, remote_draft_id, send_attempted, status, attempts, last_error, \
-         created_at, next_attempt_at, revision, uploaded_revision, updated_at"
+         body_html, quoted_html, remote_draft_id, send_attempted, accepted, status, attempts, \
+         last_error, created_at, next_attempt_at, revision, uploaded_revision, updated_at"
     };
 }
 
@@ -186,6 +191,76 @@ pub async fn set_outbox_send_attempted(
     Ok(())
 }
 
+/// Eine Mail, wie sie in „Gesendet“ liegen soll.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SentCopy {
+    /// Sekunden seit 1970
+    pub sent_at: i64,
+    pub content: Vec<u8>,
+}
+
+/// Gleich entscheidet der Mailserver über die Mail: Ab jetzt ist offen, ob sie hinausging.
+/// `copy` fehlt, wenn der Server sie selbst in „Gesendet“ legt.
+pub async fn begin_delivery(
+    db: &Db,
+    account_id: &str,
+    id: &str,
+    copy: Option<&SentCopy>,
+) -> sqlx::Result<()> {
+    let mut tx = begin_write(db).await?;
+    sqlx::query("DELETE FROM outbox_copy WHERE account_id = ? AND outbox_id = ?")
+        .bind(account_id)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    if let Some(copy) = copy {
+        sqlx::query(
+            "INSERT INTO outbox_copy (account_id, outbox_id, sent_at, content)
+             VALUES (?, ?, ?, ?)",
+        )
+        .bind(account_id)
+        .bind(id)
+        .bind(copy.sent_at)
+        .bind(&copy.content)
+        .execute(&mut *tx)
+        .await?;
+    }
+    sqlx::query("UPDATE outbox SET send_attempted = 1 WHERE account_id = ? AND id = ?")
+        .bind(account_id)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await
+}
+
+/// Der Mailserver hat die Mail angenommen; sie geht nie wieder hinaus.
+pub async fn accept_outbox(db: &Db, account_id: &str, id: &str) -> sqlx::Result<()> {
+    sqlx::query("UPDATE outbox SET accepted = 1 WHERE account_id = ? AND id = ?")
+        .bind(account_id)
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Die Kopie, die noch in „Gesendet“ gehört.
+pub async fn sent_copy(db: &Db, account_id: &str, id: &str) -> sqlx::Result<Option<SentCopy>> {
+    let row = sqlx::query(
+        "SELECT sent_at, content FROM outbox_copy WHERE account_id = ? AND outbox_id = ?",
+    )
+    .bind(account_id)
+    .bind(id)
+    .fetch_optional(db)
+    .await?;
+    row.map(|r| {
+        Ok(SentCopy {
+            sent_at: r.try_get("sent_at")?,
+            content: r.try_get("content")?,
+        })
+    })
+    .transpose()
+}
+
 /// Plant den nächsten Versuch in `delay_secs` Sekunden.
 pub async fn retry_outbox_later(
     db: &Db,
@@ -222,13 +297,42 @@ pub async fn fail_outbox(db: &Db, account_id: &str, id: &str, error: &str) -> sq
     Ok(())
 }
 
-/// Macht eine Mail sofort wieder fällig. Gibt `false` zurück, wenn es sie
-/// nicht gibt oder sie ein Entwurf ist.
+/// Hält eine Mail an, bei der offen ist, ob sie hinausging.
+pub async fn doubt_outbox(db: &Db, account_id: &str, id: &str) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE outbox SET status = 'unclear', last_error = NULL
+         WHERE account_id = ? AND id = ?",
+    )
+    .bind(account_id)
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Macht eine Mail sofort wieder fällig. Eine mit offenem Ausgang geht damit noch einmal
+/// hinaus. Gibt `false` zurück, wenn es sie nicht gibt oder sie ein Entwurf ist.
 pub async fn requeue_outbox(db: &Db, account_id: &str, id: &str) -> sqlx::Result<bool> {
     let result = sqlx::query(
         "UPDATE outbox SET status = 'queued',
+             send_attempted = CASE WHEN status = 'unclear' THEN 0 ELSE send_attempted END,
              next_attempt_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
          WHERE account_id = ? AND id = ? AND status <> 'draft'",
+    )
+    .bind(account_id)
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Eine Mail mit offenem Ausgang gilt als gesendet; es fehlt nur noch ihre Kopie. `false`,
+/// wenn ihr Ausgang nicht (mehr) offen ist.
+pub async fn confirm_outbox(db: &Db, account_id: &str, id: &str) -> sqlx::Result<bool> {
+    let result = sqlx::query(
+        "UPDATE outbox SET status = 'queued', accepted = 1,
+             next_attempt_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE account_id = ? AND id = ? AND status = 'unclear'",
     )
     .bind(account_id)
     .bind(id)
@@ -257,6 +361,7 @@ pub async fn recall_outbox(db: &Db, account_id: &str, id: &str) -> sqlx::Result<
         "UPDATE outbox SET status = 'draft', attempts = 0, last_error = NULL,
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
          WHERE account_id = ? AND id = ? AND status = 'queued' AND send_attempted = 0
+           AND accepted = 0
            AND next_attempt_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
     )
     .bind(account_id)
@@ -834,6 +939,7 @@ fn entry_from_row(r: &sqlx::sqlite::SqliteRow) -> sqlx::Result<OutboxEntry> {
         quoted_html: r.try_get("quoted_html")?,
         remote_draft_id: r.try_get("remote_draft_id")?,
         send_attempted: r.try_get("send_attempted")?,
+        accepted: r.try_get("accepted")?,
         status: OutboxStatus::parse(&status),
         attempts: r.try_get("attempts")?,
         last_error: r.try_get("last_error")?,
