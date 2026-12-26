@@ -380,6 +380,8 @@ const RUNS = {
         "display",
         "flex",
       ]);
+      await page.open("Anderes Mailkonto");
+      await page.view("Anderes Mailkonto", "#mail-sign-in-address");
     },
   },
   klassisch: {

@@ -27,8 +27,6 @@ export const accounts = {
   addTitle: "Weiteres Konto",
   addHint:
     "Privat, Schule oder Arbeit, auch aus verschiedenen Organisationen. Jedes Konto behält seine eigenen Mails, Termine, Kontakte und Regeln.",
-  add: "Konto hinzufügen",
-  /** Statt `add`, wenn es daneben auch Konten über IMAP gibt. */
   addMicrosoft: "Microsoft-Konto",
 
   signOut: {

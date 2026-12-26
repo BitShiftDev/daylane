@@ -42,8 +42,6 @@ pub struct AuthStatus {
     problem: Option<String>,
     /// Wo die Konfigurationsdatei erwartet wird.
     config_path: String,
-    /// Konten über IMAP lassen sich hinzufügen.
-    mail_accounts_allowed: bool,
     /// Ein Konto darf eine eigene App-Registrierung mitbringen.
     own_registration_allowed: bool,
     /// Der Tenant, auf den die Einrichtung alle Konten festlegt.
@@ -109,7 +107,6 @@ pub async fn auth_status(state: State<'_, AppState>) -> CommandResult<AuthStatus
         configured: state.config.is_ok(),
         problem,
         config_path: state.config_path.display().to_string(),
-        mail_accounts_allowed: MAIL_ACCOUNTS_ALLOWED,
         own_registration_allowed: config.is_some_and(AuthConfig::allows_own_registration),
         fixed_tenant: config.and_then(AuthConfig::fixed_tenant).map(str::to_owned),
         set_aside: state

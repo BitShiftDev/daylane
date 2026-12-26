@@ -23,10 +23,6 @@ use crate::smtp::{self, SmtpError};
 use crate::sync::outbox::is_plausible_address;
 use crate::texts;
 
-/// Solange Entwürfe fehlen und Daylane noch nicht mit echten Postfächern erprobt ist,
-/// lässt sich in den Paketen kein Konto hinzufügen. Vorhandene laufen dort trotzdem.
-pub(super) const MAIL_ACCOUNTS_ALLOWED: bool = cfg!(debug_assertions);
-
 fn invalid(message: impl Into<String>) -> CommandError {
     CommandError::new(ErrorKind::Invalid, message)
 }
@@ -207,9 +203,6 @@ pub async fn add_mail_account(
     server: MailServer,
     outgoing: OutgoingServer,
 ) -> CommandResult<Account> {
-    if !MAIL_ACCOUNTS_ALLOWED {
-        return Err(invalid(texts::provider::unsupported()));
-    }
     let (id, added) = state
         .add_imap_account(&address, &name, password, &server, &outgoing)
         .await?;

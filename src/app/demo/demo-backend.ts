@@ -334,7 +334,9 @@ export class DemoBackend {
       return known.account;
     }
     const first = !this.accounts.some(({ account }) => account.id.startsWith("demo-imap-"));
-    const data = email === PRIVATE_ACCOUNT.email ? mailAccount() : furtherMailAccount(email, name || null, first);
+    // Sonst ist das private Konto eines bei Microsoft und hätte dieselbe ID.
+    const isPrivate = this.withMailAccounts && email === PRIVATE_ACCOUNT.email;
+    const data = isPrivate ? mailAccount() : furtherMailAccount(email, name || null, first);
     this.keepMailAccount(data, server.host);
     return data.account;
   }
@@ -386,7 +388,6 @@ export class DemoBackend {
         this.variant === "alte-datenbank"
           ? "~/.local/share/io.github.BitShiftDev.daylane/daylane-alt-20261223-091500.sqlite"
           : null,
-      mailAccountsAllowed: this.withMailAccounts,
       ownRegistrationAllowed: true,
       fixedTenant: null,
     };

@@ -22,9 +22,8 @@ Für die echte App braucht es eine Client-ID (siehe
 
 ### IMAP-Konto ausprobieren
 
-Konten über IMAP lassen sich nur in Entwicklungs-Builds hinzufügen, denn erprobt sind sie
-bisher nur gegen Testserver (`MAIL_ACCOUNTS_ALLOWED` in `commands/mail_accounts.rs`). Eine
-Client-ID braucht es dafür nicht. `npm run tauri dev` benutzt sonst dieselben Daten wie ein
+Für ein Konto über IMAP braucht es keine Client-ID; „Anderes Mailkonto“ steht auch unter
+dem Hinweis auf die fehlende. `npm run tauri dev` benutzt sonst dieselben Daten wie ein
 installiertes Daylane; ein eigenes Profil hält beides auseinander:
 
 ```bash
@@ -32,9 +31,8 @@ XDG_DATA_HOME=/tmp/daylane-test/data XDG_CONFIG_HOME=/tmp/daylane-test/config np
 ```
 
 Vorher ein laufendes Daylane beenden, sonst kommt nur dessen Fenster nach vorn. Am besten
-taugt ein Testpostfach: Verschieben, Löschen und Senden sind bisher nur gegen
-Testserver geprüft. Ein Konto aus der Zeit vor dem Senden kennt seinen SMTP-Server noch
-nicht; noch einmal hinzugefügt, bekommt es ihn und behält seine Mails.
+taugt ein Testpostfach, denn Verschieben, Löschen und Senden wirken wirklich. Die
+automatischen Tests laufen nur gegen Testserver, echte Anbieter prüft man von Hand.
 Welcher Anbieter vorher eine Einstellung oder ein App-Passwort verlangt, steht unter
 [Mailserver prüfen](#mailserver-prüfen); die App zeigt es im Fenster ebenfalls an. Danach
 das Konto in der App abmelden, das entfernt auch das Passwort aus dem Schlüsselbund.
@@ -51,8 +49,9 @@ npm run start:demo
 
 Dann <http://localhost:1420> im Browser öffnen. Ordner, Mails und
 Konversationen sind erfunden; nach einem Neuladen ist alles wieder im
-Ausgangszustand. Angemeldet sind zwei Konten, Arbeit und privat; „Konto
-hinzufügen“ bringt ein drittes. Schreiben, Antworten und Weiterleiten funktionieren:
+Ausgangszustand. Angemeldet sind zwei Konten, Arbeit und privat; „Microsoft-Konto“
+bringt ein drittes, „Anderes Mailkonto“ eines über IMAP. Schreiben, Antworten und
+Weiterleiten funktionieren:
 
 - Gesendete Mails warten die Bedenkzeit ab (so lange geht „Rückgängig“) und
   landen etwa zwei Sekunden danach in „Gesendete Elemente“ bzw. in ihrer Konversation.
@@ -143,7 +142,7 @@ Weitere Zustände über den Parameter `demo`:
 | Adresse | Zeigt |
 | --- | --- |
 | `http://localhost:1420/?demo=abgemeldet` | Anmeldeseite |
-| `http://localhost:1420/?demo=ein-konto` | Nur ein Konto, ohne Umschalter; „Konto hinzufügen“ bringt weitere, das erste geteilte Postfach fragt nach der Zustimmung |
+| `http://localhost:1420/?demo=ein-konto` | Nur ein Konto, ohne Umschalter; „Microsoft-Konto“ bringt weitere, das erste geteilte Postfach fragt nach der Zustimmung |
 | `http://localhost:1420/?demo=entzogen` | Auf das geteilte Postfach fehlt der Zugriff |
 | `http://localhost:1420/?demo=abgelaufen` | Die Anmeldung des privaten Kontos läuft gleich nach dem Start ab |
 | `http://localhost:1420/?demo=freigabe` | Anmeldeseite; Anmelden scheitert an der fehlenden Freigabe durch die IT, mit eigener App-Registrierung klappt es |
@@ -365,8 +364,8 @@ Die CSP und die Startskripte von Tauri gelten so nur im gebauten Paket, nicht in
 startet deshalb das Paket in einem echten Fenster auf einem virtuellen
 Bildschirm und steuert es über WebDriver:
 
-- Anmeldeseite, klassische Oberfläche (Kalender, Mail, Kontakte,
-  Einstellungen) und Zeitspur (Kalender, Mail) erscheinen.
+- Anmeldeseite samt dem Fenster „Mailkonto hinzufügen“, klassische Oberfläche
+  (Kalender, Mail, Kontakte, Einstellungen) und Zeitspur (Kalender, Mail) erscheinen.
 - In jeder Ansicht wirken alle Stylesheets.
 - Beide Kalender zeigen einen Testtermin, der klassische dazu sieben Tage.
 - Ein Auswahlfeld klappt mit der Liste von Daylane auf, in den Farben der App.
