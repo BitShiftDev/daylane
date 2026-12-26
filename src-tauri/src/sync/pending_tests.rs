@@ -375,6 +375,28 @@ async fn later_change_does_not_overtake_one_still_waiting() {
 }
 
 #[tokio::test]
+async fn a_change_declined_without_a_reason_fails_after_some_tries() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    let a = existing(&db, &provider, "evt-a", "A").await;
+    queue_delete(&db, ACCOUNT, "op-1", &a, EditScope::Occurrence)
+        .await
+        .unwrap();
+    for left in (0..5).rev() {
+        provider.fault(
+            "delete_event",
+            Fault::Fail(ProviderError::Declined("Nein".into())),
+        );
+        let report = process_pending_ops(&db, &provider, ACCOUNT).await.unwrap();
+        let expected = if left > 0 { (1, 0) } else { (0, 1) };
+        assert_eq!((report.deferred, report.failed), expected, "noch {left}");
+        if left > 0 {
+            db::requeue_op(&db, ACCOUNT, "op-1").await.unwrap();
+        }
+    }
+}
+
+#[tokio::test]
 async fn rejected_change_blocks_only_its_event() {
     let db = setup().await;
     let provider = ScriptedProvider::default();

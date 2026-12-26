@@ -3,8 +3,9 @@
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::Duration;
 
-use super::mailbox_tests::{ACCOUNT, NOTHING, PLAIN, Setup, mail};
+use super::mailbox_tests::{ACCOUNT, NOTHING, PLAIN, Setup, mail, mailbox};
 use super::test_proxy::Quirks;
 use super::test_server::USER;
 use super::{Command, ImapMailbox, proto};
@@ -664,15 +665,89 @@ async fn a_name_can_pass_to_another_folder() {
     assert_eq!(setup.folders().await, NOTHING);
 }
 
+#[tokio::test]
+async fn a_mail_moved_into_a_folder_that_is_still_loading_stays_there() {
+    let Some(mut setup) = Setup::with_mails("", 1).await else {
+        return;
+    };
+    // Mehr als eine Seite.
+    setup
+        .server
+        .fill("Projekte", (100..400).map(|n| mail(n, &[])));
+    let message = setup.message("INBOX", 1).await;
+    sync::message_body(&setup.db, &setup.mailbox, ACCOUNT, &message.id)
+        .await
+        .unwrap();
+    let quirks = Quirks {
+        delay: Duration::from_millis(100),
+        ..Quirks::default()
+    };
+    setup.with(quirks).await;
+
+    let moving = async {
+        while setup.subjects("Projekte").await.is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(setup.subjects("Projekte").await.len() < 300);
+        setup.move_to(&message, "Projekte").await;
+    };
+    let (report, ()) = tokio::join!(setup.sync("Projekte"), moving);
+    assert!(report.full);
+    for _ in 0..2 {
+        let mails = setup.mails("Projekte").await;
+        assert_eq!(mails.len(), 301);
+        assert_eq!(mails["Mail 1"].id, message.id);
+        let body = db::message_body(&setup.db, ACCOUNT, &message.id).await;
+        assert!(body.unwrap().is_some());
+        setup.sync("Projekte").await;
+    }
+
+    // Verschwindet sie danach wieder, merkt es der nächste Abgleich.
+    let gone = ["SELECT Projekte", "STORE 301 +FLAGS (\\Deleted)", "EXPUNGE"];
+    setup.elsewhere(&gone).await;
+    assert_eq!(setup.sync("Projekte").await.removed, 1);
+    assert_eq!(setup.subjects("Projekte").await.len(), 300);
+}
+
+/// „System Error“ schreibt Gmail auch, wenn es einen Moment später wieder geht.
+#[tokio::test]
+async fn a_refusal_without_a_reason_is_tried_again() {
+    let Some(mut setup) = Setup::with_mails("", 1).await else {
+        return;
+    };
+    let port = setup.server.port;
+    let quirks = Quirks {
+        answer: |command| {
+            let changes = command.starts_with("UID STORE");
+            changes.then_some("NO System Error (Failure)")
+        },
+        ..Quirks::default()
+    };
+    setup.with(quirks).await;
+    let message = setup.message("INBOX", 1).await;
+    setup.queue(&[message], MailAction::MarkRead).await;
+    let report = setup.process().await;
+    assert_eq!((report.deferred, report.failed), (1, 0));
+
+    setup.mailbox = mailbox(&setup.server, port, &setup.db);
+    let waiting = db::list_pending_ops(&setup.db, ACCOUNT).await.unwrap();
+    db::requeue_op(&setup.db, ACCOUNT, &waiting[0].id)
+        .await
+        .unwrap();
+    assert_eq!(setup.process().await.done, 1);
+    assert_eq!(setup.on_server("INBOX", "SEEN").await, [1]);
+}
+
 // ---------- Suche ----------
 
 impl Setup {
     async fn search(&self, query: &str) -> Vec<String> {
         let found = self.mailbox.search_messages(query).await.unwrap();
-        db::upsert_messages(&self.db, ACCOUNT, &found)
+        let stored = db::store_found_messages(&self.db, ACCOUNT, &found)
             .await
             .unwrap();
-        let mut subjects: Vec<String> = found.into_iter().filter_map(|m| m.subject).collect();
+        assert_eq!(stored.len(), found.len());
+        let mut subjects: Vec<String> = stored.into_iter().filter_map(|m| m.subject).collect();
         subjects.sort();
         subjects
     }
@@ -769,6 +844,74 @@ async fn a_folder_the_server_cannot_search_does_not_stop_the_search() {
         .await;
     let error = setup.mailbox.search_messages("Text").await.unwrap_err();
     assert!(matches!(error, ProviderError::Rejected(_)), "{error:?}");
+}
+
+/// Zwischen den Treffern und dem Speichern liegen bei vielen Ordnern Sekunden.
+#[tokio::test]
+async fn a_search_does_not_undo_what_happened_meanwhile() {
+    let Some(setup) = Setup::with_mails("", 4).await else {
+        return;
+    };
+    let before = setup.mails("INBOX").await;
+    let projects = setup.folder_id("Projekte").await;
+    let found = setup.mailbox.search_messages("Text").await.unwrap();
+    assert_eq!(found.len(), 4);
+
+    setup.move_to(&before["Mail 1"], "Projekte").await;
+    setup
+        .act(&[before["Mail 2"].clone()], MailAction::MarkRead)
+        .await;
+    setup
+        .queue(&[before["Mail 3"].clone()], MailAction::Delete)
+        .await;
+    let stored = db::store_found_messages(&setup.db, ACCOUNT, &found)
+        .await
+        .unwrap();
+
+    let place = |id: &str| {
+        stored
+            .iter()
+            .find(|m| m.id == id)
+            .unwrap()
+            .folder_id
+            .clone()
+    };
+    assert_eq!(place(&before["Mail 1"].id), projects);
+    assert_eq!(setup.subjects("Projekte").await, ["Mail 1"]);
+    let inbox = setup.mails("INBOX").await;
+    assert_eq!(inbox.keys().collect::<Vec<_>>(), ["Mail 2", "Mail 4"]);
+    assert_eq!(inbox["Mail 2"].is_read, Some(true));
+}
+
+/// Der Server hat neu nummeriert, und der Abgleich merkt es, während die Suche noch in einem
+/// anderen Ordner ist.
+#[tokio::test]
+async fn a_search_keeps_the_numbers_the_sync_learns_meanwhile() {
+    let Some(mut setup) = Setup::with_mails("", 1).await else {
+        return;
+    };
+    setup.server.deliver("Projekte", &mail(2, &[]));
+    setup.server.deliver("Projekte", &mail(3, &[]));
+    setup.sync("Projekte").await;
+    let projects = setup.folder_id("Projekte").await;
+    db::renumber_imap_folder(&setup.db, ACCOUNT, &projects, 1)
+        .await
+        .unwrap();
+    // So kommt der Abgleich mit einem Mal durch, statt erst den alten Stand zu verwerfen.
+    db::clear_delta_link(&setup.db, ACCOUNT, &db::messages_resource(&projects))
+        .await
+        .unwrap();
+    let quirks = Quirks {
+        delay: Duration::from_millis(50),
+        ..Quirks::default()
+    };
+    setup.with(quirks).await;
+
+    let (found, report) = tokio::join!(setup.mailbox.search_messages("3"), setup.sync("Projekte"));
+    assert_eq!(found.unwrap().len(), 1);
+    assert!(report.full);
+    assert_eq!(setup.sync("Projekte").await, NOTHING);
+    assert_eq!(setup.subjects("Projekte").await, ["Mail 2", "Mail 3"]);
 }
 
 // ---------- Regeln ----------

@@ -211,7 +211,8 @@ pub async fn message_body<P: MailProvider>(
 }
 
 /// Lädt die Texte der neuesten `limit` Mails eines Ordners vorab, damit sie
-/// auch offline lesbar sind. Bricht beim ersten Fehler ab; der nächste Lauf
+/// auch offline lesbar sind. Eine Mail, die sich nicht lesen lässt, hält die
+/// übrigen nicht auf; bei anderen Fehlern bricht es ab, und der nächste Lauf
 /// macht dort weiter. Gibt die Zahl der neu gespeicherten Texte zurück.
 pub async fn prefetch_bodies<P: MailProvider>(
     db: &Db,
@@ -222,8 +223,10 @@ pub async fn prefetch_bodies<P: MailProvider>(
 ) -> Result<usize, SyncError> {
     let mut stored = 0;
     for id in db::messages_without_body(db, account_id, folder_id, limit).await? {
-        if message_body(db, provider, account_id, &id).await?.is_some() {
-            stored += 1;
+        match message_body(db, provider, account_id, &id).await {
+            Ok(body) => stored += usize::from(body.is_some()),
+            Err(SyncError::Provider(ProviderError::InvalidResponse(_))) => {}
+            Err(e) => return Err(e),
         }
     }
     Ok(stored)
@@ -340,7 +343,9 @@ async fn run<T: Target>(db: &Db, target: &T) -> Result<SyncReport, SyncError> {
 }
 
 /// Holt alle Seiten eines Laufs. Ohne Startcursor ist es ein Vollabgleich:
-/// Danach wird alles entfernt, was lokal liegt, aber nicht mehr geliefert wurde.
+/// Danach wird alles entfernt, was schon vorher lokal lag, aber nicht mehr geliefert
+/// wurde. Was während des Laufs dazukam, etwa eine hierher verschobene Mail, kann darin
+/// fehlen; ob es sie noch gibt, zeigt der nächste Lauf.
 async fn pull<T: Target>(
     db: &Db,
     target: &T,
@@ -350,6 +355,11 @@ async fn pull<T: Target>(
     let mut report = SyncReport {
         full,
         ..SyncReport::default()
+    };
+    let known = if full {
+        target.known_ids(&mut *db.acquire().await?).await?
+    } else {
+        HashSet::new()
     };
     let mut seen = HashSet::new();
     let mut cursor = start;
@@ -382,7 +392,8 @@ async fn pull<T: Target>(
             }
             Next::Done(delta_link) => {
                 if full {
-                    for stale in target.known_ids(&mut tx).await?.difference(&seen) {
+                    let left = target.known_ids(&mut tx).await?;
+                    for stale in left.difference(&seen).filter(|id| known.contains(*id)) {
                         target.remove(&mut tx, stale).await?;
                         report.removed += 1;
                     }

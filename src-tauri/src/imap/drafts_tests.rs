@@ -2,11 +2,12 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::mailbox_tests::{ACCOUNT, NOTHING, PLAIN, Setup, mail};
+use super::mailbox_tests::{ACCOUNT, NOTHING, PLAIN, Setup, mail, mailbox};
 use super::test_proxy::{Proxy, Quirks};
 use crate::db::{self, DRAFTS, OutboxEntry};
 use crate::model::{ComposeKind, DraftContent, Message, Recipient};
 use crate::provider::MailProvider;
+use crate::sync;
 use crate::sync::outbox::{
     Adoption, OutboxReport, SenderChange, adopt_draft, change_sender, discard, process_outbox,
 };
@@ -224,7 +225,7 @@ async fn gmail_loses_old_drafts_through_the_trash() {
     assert_eq!(deleted_in(proxy.commands()), [&*trash.name]);
 
     let entry = setup.draft("d-1").await;
-    discard(&setup.db, &setup.mailbox, ACCOUNT, &entry)
+    discard(&setup.db, &setup.mailbox, ACCOUNT, &entry, "weg-1")
         .await
         .unwrap();
     assert_eq!(setup.drafts_on_server().await, 0);
@@ -546,7 +547,7 @@ async fn a_continued_draft_takes_its_files_to_another_account() {
     db::upsert_account(&setup.db, other, "berta@example.org", None)
         .await
         .unwrap();
-    let changed = change_sender(&setup.db, &setup.mailbox, ACCOUNT, "d-1", other).await;
+    let changed = change_sender(&setup.db, &setup.mailbox, ACCOUNT, "d-1", other, "weg-1").await;
     assert_eq!(changed.unwrap(), SenderChange::Changed);
     let entry = db::get_outbox(&setup.db, other, "d-1").await.unwrap();
     let answers = entry.unwrap().answers.unwrap();
@@ -573,10 +574,50 @@ async fn an_unsettled_save_goes_with_the_draft() {
     setup.refusing(|_| None).await;
     let entry = setup.draft("d-1").await;
     assert_eq!(entry.remote_draft_id, None);
-    discard(&setup.db, &setup.mailbox, ACCOUNT, &entry)
+    discard(&setup.db, &setup.mailbox, ACCOUNT, &entry, "weg-1")
         .await
         .unwrap();
     assert_eq!(setup.drafts_on_server().await, 0);
+}
+
+/// Ohne Netz verschwindet ein Entwurf gleich aus der Liste und später vom Server.
+#[tokio::test]
+async fn a_draft_discarded_offline_goes_as_soon_as_the_server_is_back() {
+    let Some(mut setup) = Setup::with_folders("").await else {
+        return;
+    };
+    let port = setup.server.port;
+    setup.write("d-1", "Verworfen").await;
+    setup.write("d-2", "Bleibt").await;
+    setup.upload().await;
+    let other = "acc-other";
+    db::upsert_account(&setup.db, other, "berta@example.org", None)
+        .await
+        .unwrap();
+    setup.write("d-3", "Zieht um").await;
+    setup.upload().await;
+
+    setup.mailbox = mailbox(&setup.server, 1, &setup.db);
+    let entry = setup.draft("d-1").await;
+    discard(&setup.db, &setup.mailbox, ACCOUNT, &entry, "weg-1")
+        .await
+        .unwrap();
+    let changed = change_sender(&setup.db, &setup.mailbox, ACCOUNT, "d-3", other, "weg-3");
+    assert_eq!(changed.await.unwrap(), SenderChange::Changed);
+    assert_eq!(setup.subjects("Drafts").await, ["Bleibt"]);
+
+    // Auch wenn der Abgleich ihnen zuvorkommt, kommen sie nicht zurück.
+    setup.mailbox = mailbox(&setup.server, port, &setup.db);
+    setup.server.deliver("Drafts", &mail(1, &[]));
+    setup.sync("Drafts").await;
+    assert_eq!(setup.subjects("Drafts").await, ["Bleibt", "Mail 1"]);
+    assert_eq!(setup.drafts_on_server().await, 4);
+
+    let report = sync::process_pending_ops(&setup.db, &setup.mailbox, ACCOUNT).await;
+    assert_eq!(report.unwrap().done, 2);
+    assert_eq!(setup.drafts_on_server().await, 2);
+    setup.sync("Drafts").await;
+    assert_eq!(setup.subjects("Drafts").await, ["Bleibt", "Mail 1"]);
 }
 
 #[tokio::test]

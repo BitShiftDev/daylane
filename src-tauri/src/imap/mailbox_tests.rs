@@ -475,6 +475,42 @@ async fn a_mail_the_answer_of_which_is_unreadable_still_arrives() {
     assert!(body.unwrap().unwrap().content.starts_with("Tief unten"));
 }
 
+/// Auch dann gilt sie nicht als gelöscht, und die übrigen Texte kommen trotzdem.
+#[tokio::test]
+async fn a_mail_that_cannot_be_read_at_all_stays_in_the_list() {
+    let Some(mut setup) = Setup::new("").await else {
+        return;
+    };
+    setup.server.deliver("", &mail(1, &[]));
+    setup.server.deliver("", &mail(2, &[]));
+    setup.folders().await;
+    setup.sync("INBOX").await;
+    let quirks = Quirks {
+        change: |line| {
+            let broken = line
+                .replace("UID 2 BODYSTRUCTURE (", "UID 2 BODYSTRUCTURE ((")
+                .replace("UID 2 BODY[] {", "UID 2 BODY[ {");
+            Some(broken)
+        },
+        ..Quirks::default()
+    };
+    setup.with(quirks).await;
+    let inbox = setup.folder_id("INBOX").await;
+    let id = setup.mails("INBOX").await["Mail 2"].id.clone();
+
+    let body = sync::message_body(&setup.db, &setup.mailbox, ACCOUNT, &id).await;
+    assert!(
+        matches!(
+            body,
+            Err(SyncError::Provider(ProviderError::InvalidResponse(_)))
+        ),
+        "{body:?}"
+    );
+    let stored = sync::prefetch_bodies(&setup.db, &setup.mailbox, ACCOUNT, &inbox, 10).await;
+    assert_eq!(stored.unwrap(), 1);
+    assert_eq!(setup.subjects("INBOX").await, ["Mail 1", "Mail 2"]);
+}
+
 #[tokio::test]
 async fn an_attached_mail_comes_as_a_file() {
     let Some(setup) = Setup::new("").await else {
@@ -744,4 +780,41 @@ async fn a_refused_password_is_tried_only_once() {
     );
     let error = setup.mailbox.check_access().await.unwrap_err();
     assert!(matches!(error, ProviderError::Network(_)), "{error:?}");
+}
+
+/// Sonst fragte Daylane nach einem neuen Passwort, obwohl das alte stimmt.
+#[tokio::test]
+async fn a_server_that_is_too_busy_to_sign_in_does_not_doubt_the_password() {
+    let answers: [fn(&str) -> Option<&'static str>; 3] = [
+        |command| {
+            let signs_in = command.starts_with("AUTHENTICATE");
+            signs_in.then_some("NO [ALERT] Too many simultaneous connections. (Failure)")
+        },
+        |command| {
+            let signs_in = command.starts_with("AUTHENTICATE");
+            signs_in.then_some("NO [OVERQUOTA] Account exceeded command or bandwidth limits.")
+        },
+        |command| {
+            let signs_in = command.starts_with("AUTHENTICATE");
+            signs_in.then_some("NO [LIMIT] Later")
+        },
+    ];
+    let Some(mut setup) = Setup::new("").await else {
+        return;
+    };
+    for answer in answers {
+        let quirks = Quirks {
+            answer,
+            ..Quirks::default()
+        };
+        let proxy = setup.with(quirks).await;
+        for _ in 0..2 {
+            let error = setup.mailbox.check_access().await.unwrap_err();
+            assert!(matches!(error, ProviderError::Unavailable(_)), "{error:?}");
+        }
+        // Anders als bei einem falschen Passwort versucht es Daylane gleich wieder.
+        let commands = proxy.commands();
+        let tries = commands.iter().filter(|c| c.starts_with("AUTHENTICATE"));
+        assert_eq!(tries.count(), 2);
+    }
 }

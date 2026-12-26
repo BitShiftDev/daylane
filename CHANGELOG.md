@@ -12,6 +12,13 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
   Anbieter vor; bestehende Konten laufen ohne neue Anmeldung weiter
 - In großen Postfächern erscheinen die Mailliste und geöffnete Unterhaltungen schneller
 
+### Behoben
+
+- Wer während einer Suche eine Mail verschiebt, löscht oder als gelesen markiert, sieht sie
+  danach nicht mehr im alten Stand
+- Ein ohne Internet verworfener Entwurf verschwindet auch beim Anbieter, sobald die
+  Verbindung wieder da ist
+
 ## [0.4.0] – 2026-12-25
 
 Daylane gibt es jetzt auch auf Englisch, und mit Dayli zieht ein Maskottchen ein.

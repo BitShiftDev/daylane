@@ -36,6 +36,7 @@ pub(super) async fn search(
         return Ok(Vec::new());
     }
     let mut found: Vec<Message> = Vec::new();
+    let mut known = HashSet::new();
     let mut has_answer = false;
     let mut refusal = None;
     for Searched { folder, has_copies } in searched(db, account_id).await? {
@@ -53,7 +54,7 @@ pub(super) async fn search(
         if hits.uids.is_empty() {
             continue;
         }
-        let mut mails = read(db, account_id, &folder, &mut talk, &mut hits).await?;
+        let mut mails = read(db, account_id, &folder, &mut talk, &mut hits, &mut known).await?;
         drop(talk);
         if has_copies {
             drop_copies(db, account_id, &folder, &found, &mut mails).await?;
@@ -62,8 +63,29 @@ pub(super) async fn search(
     }
     match refusal {
         Some(e) if !has_answer => Err(e.into()),
-        _ => Ok(found),
+        _ => refresh(db, account_id, found, &known).await,
     }
+}
+
+/// Die Suche dauert Sekunden, und nach jedem Ordner kann der Nutzer weiterarbeiten. Was es
+/// von `known` nicht mehr gibt, ist deshalb kein Treffer mehr, und der Rest steht da, wo er
+/// inzwischen liegt.
+async fn refresh(
+    db: &Db,
+    account_id: &str,
+    found: Vec<Message>,
+    known: &HashSet<String>,
+) -> Result<Vec<Message>, ProviderError> {
+    let mut fresh = Vec::with_capacity(found.len());
+    for mail in found {
+        if known.contains(&mail.id) {
+            let mail = db::get_message(db, account_id, &mail.id).await;
+            fresh.extend(mail.map_err(stored)?);
+        } else {
+            fresh.push(mail);
+        }
+    }
+    Ok(fresh)
 }
 
 /// Posteingang und Gesendet zuerst. „Markiert“ und „Wichtig“ bei Gmail enthalten nur, was
@@ -137,14 +159,21 @@ fn command(words: &[String]) -> Command {
 }
 
 /// Die Treffer aus dem geöffneten Ordner; vom Server kommen nur die, die Daylane noch
-/// nicht kennt.
+/// nicht kennt. Die IDs der übrigen kommen zu `known_ids`.
 async fn read(
     db: &Db,
     account_id: &str,
     folder: &ImapFolder,
     talk: &mut Talk<'_>,
     hits: &mut Hits,
+    known_ids: &mut HashSet<String>,
 ) -> Result<Vec<Message>, ProviderError> {
+    // Seit die Suche begann, hat vielleicht schon der Abgleich gemerkt, dass der Server neu
+    // nummeriert hat. Solange die Verbindung belegt ist, kommt er nicht dazwischen.
+    let folder = db::imap_folder(db, account_id, &folder.id).await;
+    let Some(folder) = &folder.map_err(stored)? else {
+        return Ok(Vec::new());
+    };
     if folder.uid_validity != Some(hits.validity) {
         db::renumber_imap_folder(db, account_id, &folder.id, hits.validity)
             .await
@@ -159,6 +188,7 @@ async fn read(
         let mail = db::get_message(db, account_id, &mail.id).await;
         mails.extend(mail.map_err(stored)?);
     }
+    known_ids.extend(mails.iter().map(|mail| mail.id.clone()));
     hits.uids.retain(|uid| !known.contains_key(uid));
     if !hits.uids.is_empty() {
         let new = messages::read(db, account_id, folder, talk, &hits.uids, true).await?;

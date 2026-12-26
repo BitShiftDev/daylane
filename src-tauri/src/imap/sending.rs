@@ -27,6 +27,7 @@ use crate::texts;
 
 impl ImapMailbox {
     pub(super) async fn deliver(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
+        let is_final = |e: &ProviderError| matches!(classify(e, mail.entry.attempts), Retry::Never);
         if mail.entry.accepted {
             self.file_copy(mail).await?;
         } else if mail.entry.send_attempted {
@@ -38,7 +39,7 @@ impl ImapMailbox {
                 Ok(false) => return Err(DeliveryError::Unclear),
                 // Wer jetzt nicht nachsehen kann, sieht später nach. Geht es nie, bleibt es
                 // offen; „fehlgeschlagen“ hieße, dass die Mail nicht hinausging.
-                Err(DeliveryError::Provider(e)) if matches!(classify(&e), Retry::Never) => {
+                Err(DeliveryError::Provider(e)) if is_final(&e) => {
                     return Err(DeliveryError::Unclear);
                 }
                 Err(e) => return Err(e),
@@ -49,7 +50,7 @@ impl ImapMailbox {
         }
         match self.remove_draft(mail).await {
             // Die Mail ist gesendet; ein Entwurf, der sich nicht löschen lässt, ändert das nicht.
-            Err(DeliveryError::Provider(e)) if matches!(classify(&e), Retry::Never) => Ok(()),
+            Err(DeliveryError::Provider(e)) if is_final(&e) => Ok(()),
             result => result,
         }
     }

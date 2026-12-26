@@ -1358,9 +1358,31 @@ pub async fn person_messages(
     rows.iter().map(message_from_row).collect()
 }
 
-/// Speichert Mails, etwa Suchtreffer vom Anbieter, in einer Transaktion;
-/// ausstehende eigene Änderungen bleiben (siehe `upsert_synced_message`).
+/// Speichert von den Suchtreffern `found` die, die es lokal noch nicht gibt, und nennt
+/// alle, wie sie jetzt lokal stehen. An den übrigen ändert sich nichts: Der Anbieter
+/// hat sie vor einem Moment gelesen, und seither kann sie der Nutzer verschoben haben.
 /// Kennt die Suche eine neue Mail vor dem Abgleich, warten die Regeln auch auf sie.
+pub async fn store_found_messages(
+    db: &Db,
+    account_id: &str,
+    found: &[Message],
+) -> sqlx::Result<Vec<Message>> {
+    let mut stored = Vec::with_capacity(found.len());
+    let mut tx = begin_write(db).await?;
+    for message in found {
+        if !message_exists(&mut tx, account_id, &message.id).await? {
+            upsert_synced_message(&mut tx, account_id, message).await?;
+            mark_for_rules(&mut tx, account_id, &message.id).await?;
+        }
+        // Wird sie gerade endgültig gelöscht, gibt es sie lokal nicht mehr.
+        stored.extend(find_message(&mut tx, account_id, &message.id).await?);
+    }
+    tx.commit().await?;
+    Ok(stored)
+}
+
+/// Legt Mails für Tests ab, als kämen sie vom Abgleich.
+#[cfg(test)]
 pub async fn upsert_messages(db: &Db, account_id: &str, messages: &[Message]) -> sqlx::Result<()> {
     let mut tx = begin_write(db).await?;
     for message in messages {

@@ -1,5 +1,6 @@
 //! Zugang eines Kontos zu seinem Anbieter, gleich welchem.
 
+use crate::db::OutboxEntry;
 use crate::graph::account::MicrosoftClient;
 use crate::imap::ImapMailbox;
 use crate::model::{
@@ -132,6 +133,10 @@ impl MailProvider for AccountClient {
 
     async fn discard_draft(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
         either!(self, client => client.discard_draft(mail).await)
+    }
+
+    fn draft_to_discard<'a>(&self, entry: &'a OutboxEntry) -> Option<&'a str> {
+        either!(self, client => client.draft_to_discard(entry))
     }
 
     fn keeps_draft_files(&self) -> bool {

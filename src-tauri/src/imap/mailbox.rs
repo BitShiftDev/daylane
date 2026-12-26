@@ -10,7 +10,7 @@ use super::folders::{self, stored};
 use super::line::{Access, Line, Talk};
 use super::messages::{self, Opened, Purpose, Trace};
 use super::{fetch, folder_changes, search};
-use crate::db::{self, Db, ImapFolder, ImapLocation};
+use crate::db::{self, Db, ImapFolder, ImapLocation, OutboxEntry};
 use crate::model::{
     MailFolder, Message, MessageBody, MessageFlags, Page, RemoteAttachment, RemoteDraftContent,
 };
@@ -99,7 +99,9 @@ impl ImapMailbox {
                 return Err(match e.into() {
                     // Vielleicht hat ihn ein anderes Programm umbenannt oder gelöscht. Das
                     // zeigt der nächste Abgleich der Ordner; bis dahin ist nichts entschieden.
-                    ProviderError::NotFound(_) | ProviderError::Rejected(_) => ProviderError::Reset,
+                    ProviderError::NotFound(_)
+                    | ProviderError::Rejected(_)
+                    | ProviderError::Declined(_) => ProviderError::Reset,
                     other => other,
                 });
             }
@@ -524,6 +526,10 @@ impl MailProvider for ImapMailbox {
 
     async fn discard_draft(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
         self.remove_draft(mail).await
+    }
+
+    fn draft_to_discard<'a>(&self, entry: &'a OutboxEntry) -> Option<&'a str> {
+        entry.remote_draft_id.as_deref()
     }
 
     fn keeps_draft_files(&self) -> bool {

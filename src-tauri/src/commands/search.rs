@@ -16,8 +16,8 @@ const SEARCH_LIMIT: i64 = 200;
 ///
 /// Lokal durchsucht werden Betreff, Absender, Empfänger, Vorschau und die
 /// gespeicherten Texte. Mit `include_server` fragt die Suche auch den Anbieter,
-/// der das ganze Postfach samt aller Texte kennt; seine Treffer werden
-/// gespeichert und mit den lokalen zusammengeführt. Offline schlägt das mit
+/// der das ganze Postfach samt aller Texte kennt; neue Mails darunter werden
+/// gespeichert und alle Treffer mit den lokalen zusammengeführt. Offline schlägt das mit
 /// `network` fehl, die lokale Suche (ohne `include_server`) geht immer.
 #[tauri::command]
 pub async fn search_messages(
@@ -33,8 +33,7 @@ pub async fn search_messages(
     };
     let server = if include_server {
         let found = account.client()?.search_messages(&query).await?;
-        db::upsert_messages(&state.db, account_id, &found).await?;
-        found
+        db::store_found_messages(&state.db, account_id, &found).await?
     } else {
         Vec::new()
     };
@@ -45,8 +44,7 @@ pub async fn search_messages(
         .collect())
 }
 
-/// Lokale und entfernte Treffer ohne Doppelte, neueste zuerst. Entfernte
-/// Treffer tragen nur die Felder der Suche; die lokale Fassung ist vollständiger.
+/// Lokale und entfernte Treffer ohne Doppelte, neueste zuerst.
 fn merge(local: Vec<Message>, server: Vec<Message>) -> Vec<Message> {
     let mut seen: HashSet<String> = local.iter().map(|m| m.id.clone()).collect();
     let mut all = local;

@@ -72,7 +72,11 @@ impl From<ImapError> for ProviderError {
                     Self::Auth(AuthError::ReauthRequired)
                 }
                 "UNAVAILABLE" | "INUSE" | "SERVERBUG" => Self::Unavailable(text),
-                _ => Self::Rejected(text),
+                "CANNOT" | "OVERQUOTA" | "TOOBIG" | "BADCHARSET" | "CLIENTBUG" => {
+                    Self::Rejected(text)
+                }
+                // Viele Server nennen keinen Grund, auch wenn sie nur gerade nicht können.
+                _ => Self::Declined(text),
             },
             ImapError::NotUnderstood(_) => Self::Broken(text),
             ImapError::Unexpected(reason) => Self::InvalidResponse(reason),

@@ -51,6 +51,9 @@ pub enum ProviderError {
     /// Aus einem anderen Grund abgelehnt; dasselbe noch einmal zu schicken hilft nicht.
     #[error("{0}")]
     Rejected(String),
+    /// Abgelehnt, ohne zu sagen, ob auf Dauer. Einige Versuche später steht es fest.
+    #[error("{0}")]
+    Declined(String),
     /// Der Anbieter scheiterte an dieser einen Anfrage; andere können gelingen,
     /// und sie selbst vielleicht später.
     #[error("{0}")]
