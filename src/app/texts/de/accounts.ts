@@ -74,6 +74,8 @@ export const accounts = {
     },
     hintLink: "Anleitung im Browser öffnen",
 
+    name: "Dein Name",
+    nameHint: "Steht bei Empfängern als Absender. Ohne Namen sehen sie nur die Adresse.",
     password: "Passwort",
     passwordMissing: "Bitte das Passwort eintragen.",
     passwordHint:

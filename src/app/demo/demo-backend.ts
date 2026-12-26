@@ -166,6 +166,7 @@ export class DemoBackend {
       case "add_mail_account":
         return this.addMailAccount(
           args["address"] as string,
+          args["name"] as string,
           args["password"] as string,
           args["server"] as MailServer,
         );
@@ -318,6 +319,7 @@ export class DemoBackend {
 
   private async addMailAccount(
     address: string,
+    name: string,
     password: string,
     server: MailServer,
   ): Promise<Account> {
@@ -328,7 +330,7 @@ export class DemoBackend {
       return known.account;
     }
     const first = !this.accounts.some(({ account }) => account.id.startsWith("demo-imap-"));
-    const data = email === PRIVATE_ACCOUNT.email ? mailAccount() : furtherMailAccount(email, first);
+    const data = email === PRIVATE_ACCOUNT.email ? mailAccount() : furtherMailAccount(email, name || null, first);
     this.keepMailAccount(data, server.host);
     return data.account;
   }

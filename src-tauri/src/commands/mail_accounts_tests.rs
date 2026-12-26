@@ -55,7 +55,7 @@ impl Setup {
     async fn try_add(&self, password: &str) -> CommandResult<String> {
         let server = self.mail_server();
         let state = self.state();
-        let added = state.add_imap_account(&self.address, password.into(), &server);
+        let added = state.add_imap_account(&self.address, "", password.into(), &server);
         let added = added.await;
         added.map(|(id, _)| id)
     }
@@ -109,13 +109,14 @@ async fn a_mail_account_joins_and_survives_a_restart() {
     let typed = format!(" {} ", setup.address.to_uppercase());
     let (id, added) = setup
         .state()
-        .add_imap_account(&typed, password.clone(), &server)
+        .add_imap_account(&typed, " Anna\nBerger ", password.clone(), &server)
         .await
         .unwrap();
     let account = added.expect("neu dazugekommen");
     assert!(id.starts_with("imap-") && !id.contains("dazu"), "{id}");
     let profile = setup.state().profile(&id).await.unwrap();
     assert_eq!(profile.email, setup.address);
+    assert_eq!(profile.display_name.as_deref(), Some("Anna Berger"));
     assert_eq!(account.mail_server(), Some(server.clone()));
 
     // Weder Kalender noch Kontakte, und nichts, was bei Microsoft liegt.
@@ -135,13 +136,15 @@ async fn a_mail_account_joins_and_survives_a_restart() {
     let stored = snapshot(&setup.state().db, &id).await;
     assert!(!format!("{stored:?}").contains(&password));
 
-    // Dasselbe Postfach noch einmal ist dasselbe Konto.
+    // Dasselbe Postfach noch einmal ist dasselbe Konto, jetzt unter anderem Namen.
     let again = setup
         .state()
-        .add_imap_account(&setup.address, password, &server)
+        .add_imap_account(&setup.address, "Anna Sommer", password, &server)
         .await;
     let (same, added) = again.unwrap();
     assert!(same == id && added.is_none());
+    let renamed = setup.state().profile(&id).await.unwrap();
+    assert_eq!(renamed.display_name.as_deref(), Some("Anna Sommer"));
 
     setup.restart().await;
     let accounts = setup.state().accounts.all();
@@ -173,7 +176,9 @@ async fn what_the_server_refuses_leaves_nothing_behind() {
         port: 1,
         ..setup.mail_server()
     };
-    let unreachable = state.add_imap_account(USER, "geheim".into(), &nobody).await;
+    let unreachable = state
+        .add_imap_account(USER, "", "geheim".into(), &nobody)
+        .await;
     assert_eq!(unreachable.err().unwrap().kind, ErrorKind::Other);
 
     let no_user = MailServer {
@@ -190,7 +195,7 @@ async fn what_the_server_refuses_leaves_nothing_behind() {
         (USER, "geheim", no_user),
         (USER, "geheim", no_host),
     ] {
-        let added = state.add_imap_account(address, password.into(), &server);
+        let added = state.add_imap_account(address, "", password.into(), &server);
         assert_eq!(added.await.err().unwrap().kind, ErrorKind::Invalid);
     }
     assert_eq!(db::list_accounts(&state.db).await.unwrap().len(), 2);

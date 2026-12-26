@@ -77,8 +77,12 @@ export function mailAccount(): DemoAccount {
 }
 
 /** Kommt über das Fenster für IMAP-Konten dazu; das erste bringt Mails mit. */
-export function furtherMailAccount(email: string, first: boolean): DemoAccount {
-  const account = { id: `demo-imap-${email}`, email, displayName: null };
+export function furtherMailAccount(
+  email: string,
+  displayName: string | null,
+  first: boolean,
+): DemoAccount {
+  const account = { id: `demo-imap-${email}`, email, displayName };
   return mailOnly(account, first ? CLUB_MESSAGES : []);
 }
 

@@ -82,15 +82,18 @@ async fn remember(access: &Access, password: String) -> CommandResult<()> {
 
 impl AppState {
     /// Nimmt das Postfach auf, wenn der Server das Passwort annimmt. War es schon
-    /// da, gilt ab jetzt das neue Passwort. Gibt den Zustand zurück, wenn es neu
-    /// dazukam.
+    /// da, gelten ab jetzt der neue Name und das neue Passwort. Gibt den Zustand
+    /// zurück, wenn es neu dazukam.
     pub(super) async fn add_imap_account(
         &self,
         address: &str,
+        name: &str,
         password: String,
         server: &MailServer,
     ) -> CommandResult<(String, Option<Arc<AccountState>>)> {
         let address = checked_address(address)?.to_lowercase();
+        let name = name.replace(char::is_control, " ");
+        let name = Some(name.trim()).filter(|name| !name.is_empty());
         let user = server.user.trim();
         if user.is_empty() || password.is_empty() {
             return Err(invalid(texts::imap::incomplete()));
@@ -107,7 +110,7 @@ impl AppState {
 
         let _changing = self.accounts.changing.lock().await;
         remember(&access, password).await?;
-        db::upsert_imap_account(&self.db, &id, &address, &server).await?;
+        db::upsert_imap_account(&self.db, &id, &address, name, &server).await?;
         if let Some(known) = self.accounts.get(&id) {
             known.imap_session()?.reconnect(access);
             return Ok((id, None));
@@ -154,19 +157,23 @@ pub async fn find_mail_server(address: String) -> CommandResult<Lookup> {
 }
 
 /// Fügt ein Konto über IMAP hinzu; sein Abruf im Hintergrund beginnt. `Denied`,
-/// wenn der Server Name oder Passwort ablehnt.
+/// wenn der Server Benutzername oder Passwort ablehnt. `name` steht bei Empfängern
+/// als Absender und darf leer sein.
 #[tauri::command]
 pub async fn add_mail_account(
     app: AppHandle,
     state: State<'_, AppState>,
     address: String,
+    name: String,
     password: String,
     server: MailServer,
 ) -> CommandResult<Account> {
     if !MAIL_ACCOUNTS_ALLOWED {
         return Err(invalid(texts::provider::unsupported()));
     }
-    let (id, added) = state.add_imap_account(&address, password, &server).await?;
+    let (id, added) = state
+        .add_imap_account(&address, &name, password, &server)
+        .await?;
     if let Some(added) = added {
         // Den ersten Abgleich beginnt die Oberfläche, denn sie zeigt das Konto gleich.
         run_in_background(&app, &added, FirstSync::ByInterface);

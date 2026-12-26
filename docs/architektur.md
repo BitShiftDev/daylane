@@ -49,7 +49,7 @@ flowchart LR
 | Anbieter | `src-tauri/src/provider/` | Schnittstelle für Mail, Kalender, Kontakte und Abwesenheitsnotiz; Fehlerarten und Fähigkeiten, ohne HTTP |
 | Anmeldung | `src-tauri/src/auth/` | OAuth 2.0 mit PKCE, Loopback-Empfänger, Token-Erneuerung, Schlüsselbund |
 | Graph-Client | `src-tauri/src/graph/` | Anbieter Microsoft: HTTP-Aufrufe an Graph, Parser, Wiederholung bei `429`/Offline; übersetzt Statuscodes in die Fehlerarten von `provider` |
-| IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest, sucht, verschiebt und löscht Mails, verwaltet Ordner. Senden fehlt noch; deshalb lässt sich ein Konto bisher nur in Entwicklungs-Builds hinzufügen |
+| IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest, sucht, verschiebt und löscht Mails, verwaltet Ordner und erzeugt eigene Mails. Senden fehlt noch; deshalb lässt sich ein Konto bisher nur in Entwicklungs-Builds hinzufügen |
 | Serversuche | `src-tauri/src/mail_servers/` | Findet zu einer Mailadresse den IMAP-Server: eingebaute Liste, dann die Angaben unter der Domain des Anbieters |
 | Abgleich | `src-tauri/src/sync/` | Delta-Abgleich von Mails, Kalendern, Kontakten; Outbox für eigene Änderungen; wendet Mail-Regeln auf neue Mails an |
 | Mail-Regeln | `src-tauri/src/rules.rs` | Bedingungen und Aktionen, reine Auswertung ohne Datenbank und Netz |
@@ -79,7 +79,8 @@ Server kennt er bei verbreiteten Anbietern selbst. Sonst fragt er über HTTPS un
 Domain der Adresse (`autoconfig.…` und `/.well-known/autoconfig/…`), nirgends sonst: Eine
 zentrale Datenbank erführe die Domain jedes Kontos. Findet sich nichts, trägt man ihn von
 Hand ein. Lehnt der Server das Passwort später ab, gilt die Anmeldung als abgelaufen, und
-dasselbe Fenster fragt nach dem neuen.
+dasselbe Fenster fragt nach dem neuen. Wie jemand als Absender heißt, weiß ein Mailserver
+nicht; danach fragt das Fenster beim Hinzufügen (`account.display_name`).
 
 **Konten.** Der Kern führt jedes angemeldete Konto für sich: eigene
 Sitzung, eigener Abgleich, eigene Sperren (`src-tauri/src/accounts/`). Ist eines
@@ -170,6 +171,21 @@ Eigene Änderungen kommen wie bei Microsoft aus der Outbox:
 - *Gesucht* wird Ordner für Ordner in Betreff, Absender, Empfänger und Text, je Ordner
   zählen die neuesten 50 Treffer. „Alle Nachrichten“ bei Gmail kommt zuletzt und liefert
   nur, was sonst nirgends liegt.
+
+Eine Mail zum Senden baut Daylane selbst (`imap/compose.rs`), denn ein Mailserver nimmt
+nur fertige an. Die Schreibweise nach MIME übernimmt `mail-builder`, vom selben Projekt wie
+`mail-parser`:
+
+- *Message-ID* und Outbox-Eintrag gehören fest zusammen. Jeder Versuch trägt also dieselbe,
+  und eine Mail, deren Antwort verloren ging, lässt sich wiedererkennen. Hinter dem `@`
+  steht die Domain der Absenderadresse, nie der Name des Rechners.
+- *Blindkopien* stehen nur in der Kopie für das eigene Postfach (`ReadyMail::own_copy`).
+  Was hinausgeht, nennt sie nicht; der Server erfährt sie beim Senden als Empfänger.
+- *Zitat*, Verweise, Bilder im Zitat und weitergeleitete Anhänge kommen aus der Bezugsmail
+  (`imap/source.rs`). Das Zitat bleibt danach am Eintrag der Outbox. Fehlt die Bezugsmail
+  auf dem Server, geht eine Antwort trotzdem hinaus, wenn ihr Text lokal liegt, dann ohne
+  Bilder im Zitat. Eine Weiterleitung scheitert, statt ohne Anhänge zu gehen.
+- *Text ohne Gestaltung* liegt jeder Mail bei, für Programme, die kein HTML zeigen.
 
 **Fähigkeiten.** Jedes Konto meldet, was es kann (`provider::Capabilities`):
 Kalender, Kontakte, Kategorien, geteilte Postfächer, Abwesenheitsnotiz. Mail

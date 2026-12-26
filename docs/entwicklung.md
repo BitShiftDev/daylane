@@ -273,6 +273,9 @@ welche Befehle Daylane schickt.
 `imap/changes_tests.rs` schickt eigene Änderungen durch die Outbox und zählt danach auf dem
 Server nach, auch ohne `MOVE`, ohne `UIDPLUS` und nach verlorenen Antworten.
 
+`imap/compose_tests.rs` beantwortet Mails, leitet sie weiter und liest danach nach, was
+hinausginge: Verweise, Zitat, Bilder und Anhänge.
+
 ### Tempo mit einem großen Postfach
 
 `imap/speed_tests.rs` gleicht ein Postfach mit 50.000 Mails ab, über eine Leitung mit

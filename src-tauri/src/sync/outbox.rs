@@ -268,7 +268,7 @@ pub fn as_html(body: &MessageBody) -> String {
     }
 }
 
-fn escape_html(text: &str) -> String {
+pub(crate) fn escape_html(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
@@ -282,19 +282,11 @@ fn escape_html(text: &str) -> String {
     out
 }
 
-/// Setzt den eigenen Text an den Anfang des vom Anbieter erzeugten Entwurfs,
-/// also über Trennlinie und Zitat. Ohne `<body>` steht er ganz vorn.
+/// Setzt den eigenen Text an den Anfang des Entwurfs mit dem Zitat, also über
+/// Trennlinie und Zitat. Ohne `<body>` steht er ganz vorn.
 pub fn insert_above_quote(own_html: &str, draft_html: &str) -> String {
     let own = format!("<div>{own_html}</div>");
-    let lower = draft_html.to_ascii_lowercase();
-    let body_start = lower.match_indices("<body").map(|(i, _)| i).find(|&i| {
-        // `<body` gefolgt von `>` oder Leerraum, nicht etwa `<bodyx`.
-        matches!(
-            lower.as_bytes().get(i + 5),
-            Some(b'>' | b' ' | b'\t' | b'\n' | b'\r')
-        )
-    });
-    match body_start.and_then(|start| draft_html[start..].find('>').map(|end| start + end + 1)) {
+    match after_body_tag(draft_html) {
         Some(insert_at) => {
             let mut merged = String::with_capacity(draft_html.len() + own.len());
             merged.push_str(&draft_html[..insert_at]);
@@ -304,4 +296,17 @@ pub fn insert_above_quote(own_html: &str, draft_html: &str) -> String {
         }
         None => format!("{own}{draft_html}"),
     }
+}
+
+/// Wo in einem HTML-Dokument der Inhalt von `<body>` beginnt.
+pub fn after_body_tag(html: &str) -> Option<usize> {
+    let lower = html.to_ascii_lowercase();
+    let start = lower.match_indices("<body").map(|(i, _)| i).find(|&i| {
+        // `<body` gefolgt von `>` oder Leerraum, nicht etwa `<bodyx`.
+        matches!(
+            lower.as_bytes().get(i + 5),
+            Some(b'>' | b' ' | b'\t' | b'\n' | b'\r')
+        )
+    })?;
+    html[start..].find('>').map(|end| start + end + 1)
 }

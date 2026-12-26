@@ -1,4 +1,5 @@
-//! Ein Postfach über IMAP als [`MailProvider`]. Entwürfe und Senden kommen noch.
+//! Ein Postfach über IMAP als [`MailProvider`]. Entwürfe und Senden kommen noch; die Mail
+//! dafür erzeugt [`super::compose`] schon.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -56,6 +57,10 @@ impl ImapMailbox {
             line: Line::new(access),
             ..self.clone()
         }
+    }
+
+    pub(super) async fn talk(&self) -> Talk<'_> {
+        self.line.talk().await
     }
 
     async fn folder(&self, folder_id: &str) -> Result<Option<ImapFolder>, ProviderError> {
@@ -213,7 +218,7 @@ impl ImapMailbox {
         messages::get(&self.db, &self.account_id, &at.folder, talk, at.uid).await
     }
 
-    async fn mail(
+    pub(super) async fn mail(
         &self,
         talk: &mut Talk<'_>,
         message_id: &str,

@@ -47,6 +47,8 @@ tauri-plugin-single-instance = "2"
 imap-proto = "0.17"
 # Kopfzeilen, Kodierungen und Aufbau von Mails, auch mit alten Zeichensätzen.
 mail-parser = { version = "1.1", features = ["full_encoding"] }
+# Eigene Mails erzeugen, vom selben Projekt. Ohne `gethostname`: Der Name des Rechners geht niemanden etwas an.
+mail-builder = { version = "2.0.2", default-features = false }
 # Serverangaben eines Anbieters (src/mail_servers); schon über Tauri dabei.
 quick-xml = "0.42"
 # TLS dafür wie bei reqwest: rustls mit den Zertifikaten des Systems.

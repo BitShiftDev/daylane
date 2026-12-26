@@ -84,15 +84,16 @@ describe("MailSignInDialog", () => {
     expect(sent("find_mail_server")).toEqual([{ address: ADDRESS }]);
     expect(screen.getByText(/imap\.example\.net/)).toBeTruthy();
     expect(screen.queryByLabelText("IMAP-Server")).toBeNull();
-    expect(document.activeElement).toBe(screen.getByLabelText("Passwort"));
+    expect(document.activeElement).toBe(screen.getByLabelText("Dein Name"));
 
     commands.returns("auth_status", status({ accounts: [ACCOUNT, MAIL_ACCOUNT] }));
+    type("Dein Name", " Anna Berger ");
     type("Passwort", " geheim ");
     await press(opened, "Anmelden");
 
     expect(sent("add_mail_account")).toEqual([
       // Leerzeichen können zum Passwort gehören.
-      { address: ADDRESS, password: " geheim ", server: SERVER },
+      { address: ADDRESS, name: "Anna Berger", password: " geheim ", server: SERVER },
     ]);
     expect(opened.session.mailSignIn()).toBeNull();
     expect(opened.session.account()?.id).toBe(MAIL_ACCOUNT.id);
@@ -209,6 +210,7 @@ describe("MailSignInDialog", () => {
     const opened = await open(MAIL_ACCOUNT.id);
     expect(screen.getByRole("heading").textContent).toBe("Passwort erneuern");
     expect(screen.queryByRole("button", { name: "Server ändern" })).toBeNull();
+    expect(screen.queryByLabelText("Dein Name")).toBeNull();
 
     type("Passwort", "neu");
     await press(opened, "Anmelden");

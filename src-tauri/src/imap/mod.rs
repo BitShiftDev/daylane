@@ -9,11 +9,15 @@
 //!   die Verbindung bleibt benutzbar.
 //! - [`ImapMailbox`] macht daraus ein Postfach. Nur auf eigenen Wunsch ändert es etwas
 //!   auf dem Server, und endgültig löscht es nur Mails, die es einzeln nennt.
+//! - [`ImapMailbox::compose`] erzeugt eine eigene Mail, fertig zum Senden.
 
 mod account;
 mod changes;
 #[cfg(test)]
 mod changes_tests;
+mod compose;
+#[cfg(test)]
+mod compose_tests;
 mod connection;
 #[cfg(test)]
 mod connection_tests;
@@ -29,6 +33,7 @@ mod mailbox;
 mod mailbox_tests;
 mod messages;
 mod search;
+mod source;
 #[cfg(test)]
 mod speed_tests;
 mod structure;
@@ -45,6 +50,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
 pub use account::ImapSession;
+pub use compose::ReadyMail;
 pub use connection::{Capabilities, Connection, Connector, Server, SignIn};
 pub use error::ImapError;
 /// Was in den Antworten steht.

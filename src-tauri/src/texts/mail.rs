@@ -1,6 +1,8 @@
 //! Texte rund um Mails: Aktionen, Schreiben, Postausgang und Abwesenheitsnotiz.
 
-use super::language;
+use jiff::civil::DateTime;
+
+use super::{format, language};
 use crate::language::Language::{De, En};
 
 pub fn gone() -> &'static str {
@@ -166,6 +168,62 @@ pub fn draft_recreated() -> &'static str {
     match language() {
         De => "Entwurf neu angelegt",
         En => "Draft created again",
+    }
+}
+
+// ---------- Zitat unter einer Antwort oder Weiterleitung ----------
+
+/// Was im Kopf des Zitats vor Absender, Zeitpunkt, Empfängern, Kopien und Betreff steht.
+pub fn quote_labels() -> [&'static str; 5] {
+    match language() {
+        De => ["Von", "Gesendet", "An", "Cc", "Betreff"],
+        En => ["From", "Sent", "To", "Cc", "Subject"],
+    }
+}
+
+/// `Freitag, 25. Dezember 2026 10:00` oder `Friday, 25 December 2026 10:00`.
+pub fn quoted_time(at: DateTime) -> String {
+    let date = at.date();
+    match language() {
+        De => {
+            const DAYS: [&str; 7] = [
+                "Montag",
+                "Dienstag",
+                "Mittwoch",
+                "Donnerstag",
+                "Freitag",
+                "Samstag",
+                "Sonntag",
+            ];
+            const MONTHS: [&str; 12] = [
+                "Januar",
+                "Februar",
+                "März",
+                "April",
+                "Mai",
+                "Juni",
+                "Juli",
+                "August",
+                "September",
+                "Oktober",
+                "November",
+                "Dezember",
+            ];
+            format!(
+                "{}, {}. {} {} {:02}:{:02}",
+                DAYS[date.weekday().to_monday_zero_offset() as usize],
+                date.day(),
+                MONTHS[date.month() as usize - 1],
+                date.year(),
+                at.hour(),
+                at.minute(),
+            )
+        }
+        En => format!(
+            "{} {}",
+            format::long_date(date),
+            format::clock(at.hour(), at.minute())
+        ),
     }
 }
 

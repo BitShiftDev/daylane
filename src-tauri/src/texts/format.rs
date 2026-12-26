@@ -60,15 +60,7 @@ pub fn clock(hour: i8, minute: i8) -> String {
 pub fn short_date(date: Date) -> String {
     let region = region();
     let region = region.as_str();
-    let weekday = match date.weekday() {
-        Weekday::Monday => "Mon",
-        Weekday::Tuesday => "Tue",
-        Weekday::Wednesday => "Wed",
-        Weekday::Thursday => "Thu",
-        Weekday::Friday => "Fri",
-        Weekday::Saturday => "Sat",
-        Weekday::Sunday => "Sun",
-    };
+    let weekday = &weekday(date)[..3];
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
@@ -86,6 +78,45 @@ pub fn short_date(date: Date) -> String {
         "GB" => format!("{weekday} {day} {month}"),
         _ if british(region) || region == "AE" => format!("{weekday}, {day} {month}"),
         _ => format!("{weekday}, {month} {day}"),
+    }
+}
+
+fn weekday(date: Date) -> &'static str {
+    match date.weekday() {
+        Weekday::Monday => "Monday",
+        Weekday::Tuesday => "Tuesday",
+        Weekday::Wednesday => "Wednesday",
+        Weekday::Thursday => "Thursday",
+        Weekday::Friday => "Friday",
+        Weekday::Saturday => "Saturday",
+        Weekday::Sunday => "Sunday",
+    }
+}
+
+/// Ausgeschriebenes Datum: `Thursday, 17 December 2026` oder `Thursday, December 17, 2026`.
+pub fn long_date(date: Date) -> String {
+    let region = region();
+    let region = region.as_str();
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    let month = MONTHS[date.month() as usize - 1];
+    let (weekday, day, year) = (weekday(date), date.day(), date.year());
+    match region {
+        "AU" | "IE" | "MV" => format!("{weekday} {day} {month} {year}"),
+        _ if british(region) || region == "AE" => format!("{weekday}, {day} {month} {year}"),
+        _ => format!("{weekday}, {month} {day}, {year}"),
     }
 }
 
@@ -139,6 +170,21 @@ mod tests {
             let _english = in_english_of(region);
             assert_eq!(short_date(december), in_december, "{region}");
             assert_eq!(short_date(september), in_september, "{region}");
+        }
+    }
+
+    #[test]
+    fn long_dates_follow_the_region() {
+        let september = Date::constant(2026, 9, 6);
+        for (region, expected) in [
+            ("GB", "Sunday, 6 September 2026"),
+            ("AE", "Sunday, 6 September 2026"),
+            ("IE", "Sunday 6 September 2026"),
+            ("US", "Sunday, September 6, 2026"),
+            ("JP", "Sunday, September 6, 2026"),
+        ] {
+            let _english = in_english_of(region);
+            assert_eq!(long_date(september), expected, "{region}");
         }
     }
 
