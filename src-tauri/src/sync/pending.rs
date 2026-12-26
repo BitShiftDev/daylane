@@ -145,7 +145,7 @@ pub async fn process_pending_ops<P: Provider>(
             Err(Step::Db(e)) => return Err(e),
             Err(Step::Provider(error)) => {
                 let message = error.to_string();
-                match classify(&error) {
+                match classify(&error, op.attempts) {
                     Retry::Later(delay) => {
                         let delay = delay.unwrap_or_else(|| backoff(op.attempts));
                         db::retry_op_later(db, account_id, &op.id, delay.as_secs(), &message)

@@ -745,3 +745,40 @@ async fn a_refused_password_is_tried_only_once() {
     let error = setup.mailbox.check_access().await.unwrap_err();
     assert!(matches!(error, ProviderError::Network(_)), "{error:?}");
 }
+
+/// Sonst fragte Daylane nach einem neuen Passwort, obwohl das alte stimmt.
+#[tokio::test]
+async fn a_server_that_is_too_busy_to_sign_in_does_not_doubt_the_password() {
+    let answers: [fn(&str) -> Option<&'static str>; 3] = [
+        |command| {
+            let signs_in = command.starts_with("AUTHENTICATE");
+            signs_in.then_some("NO [ALERT] Too many simultaneous connections. (Failure)")
+        },
+        |command| {
+            let signs_in = command.starts_with("AUTHENTICATE");
+            signs_in.then_some("NO [OVERQUOTA] Account exceeded command or bandwidth limits.")
+        },
+        |command| {
+            let signs_in = command.starts_with("AUTHENTICATE");
+            signs_in.then_some("NO [LIMIT] Later")
+        },
+    ];
+    let Some(mut setup) = Setup::new("").await else {
+        return;
+    };
+    for answer in answers {
+        let quirks = Quirks {
+            answer,
+            ..Quirks::default()
+        };
+        let proxy = setup.with(quirks).await;
+        for _ in 0..2 {
+            let error = setup.mailbox.check_access().await.unwrap_err();
+            assert!(matches!(error, ProviderError::Unavailable(_)), "{error:?}");
+        }
+        // Anders als bei einem falschen Passwort versucht es Daylane gleich wieder.
+        let commands = proxy.commands();
+        let tries = commands.iter().filter(|c| c.starts_with("AUTHENTICATE"));
+        assert_eq!(tries.count(), 2);
+    }
+}

@@ -222,14 +222,39 @@ fn plain(offered: &Capabilities, user: &str, password: &str) -> Command {
 }
 
 /// Ein `NO` auf die Anmeldung heißt fast immer: Adresse oder Passwort stimmen
-/// nicht. Ausnahmen nennt der Server in der Klammer davor.
+/// nicht. Bei allem anderen gilt der Server als gerade nicht erreichbar.
 fn credentials(e: ImapError) -> ImapError {
     match e {
-        ImapError::Refused { code, text } => match code.as_str() {
-            "UNAVAILABLE" | "INUSE" | "SERVERBUG" | "LIMIT" => ImapError::Refused { code, text },
-            _ => ImapError::Credentials(text),
+        ImapError::Refused { code, text } if is_temporary(&code, &text) => ImapError::Refused {
+            code: "UNAVAILABLE".to_owned(),
+            text,
         },
+        ImapError::Refused { text, .. } => ImapError::Credentials(text),
         other => other,
+    }
+}
+
+/// Ob der Server gerade niemanden anmeldet, etwa weil zu viele Programme verbunden sind.
+/// Den Grund nennt er in der Klammer davor (`code`) oder wie Gmail nur im Text, und der ist
+/// dort immer englisch.
+fn is_temporary(code: &str, text: &str) -> bool {
+    match code {
+        "UNAVAILABLE" | "INUSE" | "SERVERBUG" | "LIMIT" | "OVERQUOTA" | "THROTTLED" => true,
+        "AUTHENTICATIONFAILED" | "AUTHORIZATIONFAILED" | "EXPIRED" => false,
+        _ => {
+            let text = text.to_ascii_lowercase();
+            [
+                "simultaneous connections",
+                "too many connections",
+                "number of connections",
+                "bandwidth limits",
+                "try again later",
+                "temporary",
+                "temporarily",
+            ]
+            .iter()
+            .any(|reason| text.contains(reason))
+        }
     }
 }
 

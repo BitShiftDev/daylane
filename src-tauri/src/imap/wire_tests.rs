@@ -159,8 +159,10 @@ async fn refusals_name_their_reason() {
     assert!(matches!(error.into(), ProviderError::NotFound(_)));
     let error = error_for("D1 NO [INUSE] Later\r\n").await;
     assert!(matches!(error.into(), ProviderError::Unavailable(_)));
-    let error = error_for("D1 NO Nein\r\n").await;
+    let error = error_for("D1 NO [OVERQUOTA] Voll\r\n").await;
     assert!(matches!(error.into(), ProviderError::Rejected(_)));
+    let error = error_for("D1 NO Nein\r\n").await;
+    assert!(matches!(error.into(), ProviderError::Declined(_)));
     let error = error_for("D1 BAD Was?\r\n").await;
     assert!(matches!(error.into(), ProviderError::Broken(_)));
 }

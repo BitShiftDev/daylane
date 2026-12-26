@@ -33,6 +33,9 @@ use crate::texts;
 const FIRST_BACKOFF: Duration = Duration::from_secs(30);
 /// Längste Wartezeit zwischen zwei Versuchen.
 const MAX_BACKOFF: Duration = Duration::from_secs(30 * 60);
+/// So oft kommt wieder, was der Anbieter ohne klaren Grund ablehnt; das dauert knapp acht
+/// Minuten.
+const DECLINED_RETRIES: i64 = 4;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct OutboxReport {
@@ -99,7 +102,7 @@ pub async fn process_outbox<P: MailProvider>(
         };
 
         let message = error.to_string();
-        match classify(&error) {
+        match classify(&error, entry.attempts) {
             Retry::Later(delay) => {
                 let delay = delay.unwrap_or_else(|| backoff(entry.attempts));
                 db::retry_outbox_later(db, account_id, &entry.id, delay.as_secs(), &message)
@@ -138,7 +141,8 @@ pub async fn process_outbox<P: MailProvider>(
             Err(DeliveryError::DraftVanished) => lose_draft(db, account_id, &entry.id).await?,
             // Das gibt es nur beim Senden.
             Err(DeliveryError::Unclear) => {}
-            Err(DeliveryError::Provider(error)) => match classify(&error) {
+            // Entwürfe zählen ihre Versuche nicht; die nächste Änderung ist der nächste.
+            Err(DeliveryError::Provider(error)) => match classify(&error, DECLINED_RETRIES) {
                 // Der Entwurf bleibt geändert und wird beim nächsten Lauf erneut gespeichert.
                 Retry::Later(_) => break,
                 // Erst die nächste Änderung versucht es wieder; gesendet wird ohnehin neu.
@@ -324,8 +328,10 @@ pub(crate) enum Retry {
     Never,
 }
 
-pub(crate) fn classify(error: &ProviderError) -> Retry {
+/// Ob sich nach `attempts` gescheiterten Versuchen noch einer lohnt.
+pub(crate) fn classify(error: &ProviderError, attempts: i64) -> Retry {
     match error {
+        ProviderError::Declined(_) if attempts < DECLINED_RETRIES => Retry::Later(None),
         ProviderError::Throttled { retry_after } => Retry::Later(Some(*retry_after)),
         // Ohne Zugriff aufs Postfach ist nichts abgelehnt; es wartet, bis er wieder da ist.
         ProviderError::Network(_)
@@ -339,6 +345,7 @@ pub(crate) fn classify(error: &ProviderError) -> Retry {
         | ProviderError::NotFound(_)
         | ProviderError::Conflict(_)
         | ProviderError::Rejected(_)
+        | ProviderError::Declined(_)
         | ProviderError::Unsupported
         | ProviderError::SendAsDenied
         | ProviderError::InvalidResponse(_) => Retry::Never,

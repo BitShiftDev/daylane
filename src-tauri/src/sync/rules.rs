@@ -296,6 +296,7 @@ pub fn is_outage(error: &ProviderError) -> bool {
         | ProviderError::NotFound(_)
         | ProviderError::Conflict(_)
         | ProviderError::Rejected(_)
+        | ProviderError::Declined(_)
         | ProviderError::Broken(_)
         | ProviderError::Unsupported
         | ProviderError::SendAsDenied

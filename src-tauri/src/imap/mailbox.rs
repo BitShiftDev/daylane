@@ -99,7 +99,9 @@ impl ImapMailbox {
                 return Err(match e.into() {
                     // Vielleicht hat ihn ein anderes Programm umbenannt oder gelöscht. Das
                     // zeigt der nächste Abgleich der Ordner; bis dahin ist nichts entschieden.
-                    ProviderError::NotFound(_) | ProviderError::Rejected(_) => ProviderError::Reset,
+                    ProviderError::NotFound(_)
+                    | ProviderError::Rejected(_)
+                    | ProviderError::Declined(_) => ProviderError::Reset,
                     other => other,
                 });
             }

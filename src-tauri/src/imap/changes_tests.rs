@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
-use super::mailbox_tests::{ACCOUNT, NOTHING, PLAIN, Setup, mail};
+use super::mailbox_tests::{ACCOUNT, NOTHING, PLAIN, Setup, mail, mailbox};
 use super::test_proxy::Quirks;
 use super::test_server::USER;
 use super::{Command, ImapMailbox, proto};
@@ -665,6 +665,35 @@ async fn a_name_can_pass_to_another_folder() {
     assert_eq!(setup.folders().await, NOTHING);
 }
 
+/// „System Error“ schreibt Gmail auch, wenn es einen Moment später wieder geht.
+#[tokio::test]
+async fn a_refusal_without_a_reason_is_tried_again() {
+    let Some(mut setup) = Setup::with_mails("", 1).await else {
+        return;
+    };
+    let port = setup.server.port;
+    let quirks = Quirks {
+        answer: |command| {
+            let changes = command.starts_with("UID STORE");
+            changes.then_some("NO System Error (Failure)")
+        },
+        ..Quirks::default()
+    };
+    setup.with(quirks).await;
+    let message = setup.message("INBOX", 1).await;
+    setup.queue(&[message], MailAction::MarkRead).await;
+    let report = setup.process().await;
+    assert_eq!((report.deferred, report.failed), (1, 0));
+
+    setup.mailbox = mailbox(&setup.server, port, &setup.db);
+    let waiting = db::list_pending_ops(&setup.db, ACCOUNT).await.unwrap();
+    db::requeue_op(&setup.db, ACCOUNT, &waiting[0].id)
+        .await
+        .unwrap();
+    assert_eq!(setup.process().await.done, 1);
+    assert_eq!(setup.on_server("INBOX", "SEEN").await, [1]);
+}
+
 // ---------- Suche ----------
 
 impl Setup {
@@ -834,10 +863,7 @@ async fn a_search_keeps_the_numbers_the_sync_learns_meanwhile() {
     };
     setup.with(quirks).await;
 
-    let (found, report) = tokio::join!(
-        setup.mailbox.search_messages("3"),
-        setup.sync("Projekte")
-    );
+    let (found, report) = tokio::join!(setup.mailbox.search_messages("3"), setup.sync("Projekte"));
     assert_eq!(found.unwrap().len(), 1);
     assert!(report.full);
     assert_eq!(setup.sync("Projekte").await, NOTHING);
