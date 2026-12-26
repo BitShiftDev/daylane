@@ -45,6 +45,7 @@ fn main() {
             "queue_mail",
             "outbox_items",
             "retry_outbox_item",
+            "confirm_outbox_item",
             "discard_outbox_item",
             "recall_outbox_item",
             "save_draft",

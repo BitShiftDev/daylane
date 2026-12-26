@@ -13,6 +13,15 @@ pub fn deleted_items() -> &'static str {
     }
 }
 
+/// So heißt der Ordner für Gesendetes, wenn Daylane ihn selbst anlegt. An seinem Namen
+/// erkennt es ihn wieder.
+pub fn sent_items() -> &'static str {
+    match language() {
+        De => "Gesendet",
+        En => "Sent",
+    }
+}
+
 /// Name des Posteingangs, wo der Anbieter keinen eigenen nennt.
 pub fn inbox() -> &'static str {
     match language() {

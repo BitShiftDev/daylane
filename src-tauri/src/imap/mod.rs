@@ -9,7 +9,8 @@
 //!   die Verbindung bleibt benutzbar.
 //! - [`ImapMailbox`] macht daraus ein Postfach. Nur auf eigenen Wunsch ändert es etwas
 //!   auf dem Server, und endgültig löscht es nur Mails, die es einzeln nennt.
-//! - [`ImapMailbox::compose`] erzeugt eine eigene Mail, fertig zum Senden.
+//! - [`ImapMailbox::compose`] erzeugt eine eigene Mail, fertig zum Senden. Hinaus geht sie
+//!   über [`crate::smtp`], ihre Kopie legt `sending` in „Gesendet“.
 
 mod account;
 mod changes;
@@ -33,6 +34,9 @@ mod mailbox;
 mod mailbox_tests;
 mod messages;
 mod search;
+mod sending;
+#[cfg(test)]
+mod sending_tests;
 mod source;
 #[cfg(test)]
 mod speed_tests;

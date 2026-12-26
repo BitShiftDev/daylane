@@ -562,6 +562,9 @@ pub enum OutboxItemStatus {
     Queued,
     /// Vom Anbieter abgelehnt; wartet auf „Erneut versuchen“ oder „Verwerfen“.
     Failed,
+    /// Offen, ob sie hinausging; wartet auf „Erneut senden“, „Als gesendet ablegen“ oder
+    /// „Verwerfen“.
+    Unclear,
 }
 
 #[derive(Debug, Serialize)]
@@ -572,6 +575,8 @@ pub struct OutboxItem {
     subject: String,
     to: Vec<Recipient>,
     status: OutboxItemStatus,
+    /// Schon gesendet; nur die Kopie in „Gesendet“ fehlt noch.
+    accepted: bool,
     attempts: i64,
     last_error: Option<String>,
     created_at: String,
@@ -590,7 +595,9 @@ impl From<db::OutboxEntry> for OutboxItem {
             status: match e.status {
                 db::OutboxStatus::Queued | db::OutboxStatus::Draft => OutboxItemStatus::Queued,
                 db::OutboxStatus::Failed => OutboxItemStatus::Failed,
+                db::OutboxStatus::Unclear => OutboxItemStatus::Unclear,
             },
+            accepted: e.accepted,
             attempts: e.attempts,
             last_error: e.last_error,
             created_at: e.created_at,
@@ -672,7 +679,8 @@ pub async fn outbox_items(
     Ok(entries.into_iter().map(OutboxItem::from).collect())
 }
 
-/// Versucht eine wartende oder abgelehnte Mail sofort erneut.
+/// Versucht eine wartende oder abgelehnte Mail sofort erneut. Eine mit offenem Ausgang geht
+/// damit noch einmal hinaus.
 #[tauri::command]
 pub async fn retry_outbox_item(
     app: AppHandle,
@@ -682,6 +690,26 @@ pub async fn retry_outbox_item(
 ) -> CommandResult<()> {
     let account = state.account(&account_id)?;
     if !db::requeue_outbox(&state.db, account.id(), &id).await? {
+        return Err(CommandError::new(
+            ErrorKind::NotFound,
+            texts::mail::not_in_outbox(),
+        ));
+    }
+    spawn_outbox(app, account);
+    Ok(())
+}
+
+/// Eine Mail mit offenem Ausgang gilt als gesendet; sie bekommt nur noch ihre Kopie in
+/// „Gesendet“.
+#[tauri::command]
+pub async fn confirm_outbox_item(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    account_id: String,
+    id: String,
+) -> CommandResult<()> {
+    let account = state.account(&account_id)?;
+    if !db::confirm_outbox(&state.db, account.id(), &id).await? {
         return Err(CommandError::new(
             ErrorKind::NotFound,
             texts::mail::not_in_outbox(),

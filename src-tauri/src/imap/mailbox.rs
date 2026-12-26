@@ -1,5 +1,5 @@
-//! Ein Postfach über IMAP als [`MailProvider`]. Entwürfe und Senden kommen noch; die Mail
-//! dafür erzeugt [`super::compose`] schon.
+//! Ein Postfach über IMAP als [`MailProvider`]. Gesendet wird in [`super::sending`];
+//! Entwürfe kommen noch.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -469,11 +469,11 @@ impl MailProvider for ImapMailbox {
         folder_changes::delete(&mut talk, &folder).await
     }
 
-    // ---------- Noch nicht möglich ----------
-
-    async fn send_mail(&self, _mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
-        Err(ProviderError::Unsupported.into())
+    async fn send_mail(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
+        self.deliver(mail).await
     }
+
+    // ---------- Noch nicht möglich ----------
 
     async fn save_draft(&self, _mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
         Err(ProviderError::Unsupported.into())

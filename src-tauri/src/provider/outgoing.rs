@@ -44,6 +44,8 @@ pub enum DeliveryError {
     Db(sqlx::Error),
     /// Der Entwurf wurde beim Anbieter gelöscht; der nächste Lauf legt ihn neu an.
     DraftVanished,
+    /// Ob die Mail hinausging, lässt sich nicht klären; das entscheidet der Nutzer.
+    Unclear,
 }
 
 impl From<ProviderError> for DeliveryError {

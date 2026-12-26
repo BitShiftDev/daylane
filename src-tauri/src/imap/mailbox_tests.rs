@@ -139,15 +139,18 @@ fn secrets(password: &str) -> Arc<MemoryStore> {
 
 /// Das Postfach, wie es unter `port` zu erreichen ist.
 pub(super) fn mailbox(server: &TestServer, port: u16, db: &Db) -> ImapMailbox {
-    let access = Access {
+    ImapMailbox::new(db.clone(), access(server, port))
+}
+
+pub(super) fn access(server: &TestServer, port: u16) -> Access {
+    Access {
         connector: Connector::trusting(server.roots()).unwrap(),
         server: Server::new("localhost", port).unwrap(),
         user: USER.to_owned(),
         account_id: ACCOUNT.to_owned(),
         secrets: secrets(server.password()),
         outgoing: None,
-    };
-    ImapMailbox::new(db.clone(), access)
+    }
 }
 
 pub(super) const NOTHING: SyncReport = SyncReport {

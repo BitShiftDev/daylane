@@ -4,6 +4,10 @@
 //! hinausgeht, ohne nach einem Abbruch doppelt anzukommen, weiß er selbst; bei
 //! Microsoft steht das in [`crate::graph::drafts`].
 //!
+//! Bei einem Mailserver (SMTP) kann offen bleiben, ob eine Mail hinausging. Dann bleibt sie
+//! als „unklar“ liegen, denn ein weiterer Versuch von selbst stellte sie womöglich doppelt
+//! zu. Wie es dazu kommt, steht in `imap/sending.rs`.
+//!
 //! Lehnt der Anbieter eine Mail ab, bleibt sie als „fehlgeschlagen“
 //! liegen, bis jemand sie erneut versucht oder verwirft.
 //!
@@ -38,6 +42,8 @@ pub struct OutboxReport {
     pub deferred: usize,
     /// Vom Anbieter abgelehnte Mails.
     pub failed: usize,
+    /// Mails, bei denen offen ist, ob sie hinausgingen.
+    pub unclear: usize,
     /// Entwürfe, die beim Anbieter gespeichert wurden.
     pub drafts_uploaded: usize,
 }
@@ -45,7 +51,7 @@ pub struct OutboxReport {
 impl OutboxReport {
     /// Etwas an den Mails im Postausgang hat sich geändert.
     pub fn changed(&self) -> bool {
-        self.sent + self.deferred + self.failed > 0
+        self.sent + self.deferred + self.failed + self.unclear > 0
     }
 }
 
@@ -82,6 +88,11 @@ pub async fn process_outbox<P: MailProvider>(
                 )
                 .await?;
                 report.deferred += 1;
+                continue;
+            }
+            Err(DeliveryError::Unclear) => {
+                db::doubt_outbox(db, account_id, &entry.id).await?;
+                report.unclear += 1;
                 continue;
             }
             Err(DeliveryError::Provider(e)) => e,
@@ -125,6 +136,8 @@ pub async fn process_outbox<P: MailProvider>(
             Err(DeliveryError::Db(e)) => return Err(e),
             // Beim nächsten Lauf neu anlegen; der Entwurf bleibt geändert.
             Err(DeliveryError::DraftVanished) => lose_draft(db, account_id, &entry.id).await?,
+            // Das gibt es nur beim Senden.
+            Err(DeliveryError::Unclear) => {}
             Err(DeliveryError::Provider(error)) => match classify(&error) {
                 // Der Entwurf bleibt geändert und wird beim nächsten Lauf erneut gespeichert.
                 Retry::Later(_) => break,
@@ -225,13 +238,13 @@ pub fn is_plausible_address(address: Option<&str>) -> bool {
     }
 }
 
-pub(super) enum Retry {
+pub(crate) enum Retry {
     /// Später erneut versuchen; ohne Angabe mit wachsender Wartezeit.
     Later(Option<Duration>),
     Never,
 }
 
-pub(super) fn classify(error: &ProviderError) -> Retry {
+pub(crate) fn classify(error: &ProviderError) -> Retry {
     match error {
         ProviderError::Throttled { retry_after } => Retry::Later(Some(*retry_after)),
         // Ohne Zugriff aufs Postfach ist nichts abgelehnt; es wartet, bis er wieder da ist.

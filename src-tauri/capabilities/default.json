@@ -38,6 +38,7 @@
     "allow-queue-mail",
     "allow-outbox-items",
     "allow-retry-outbox-item",
+    "allow-confirm-outbox-item",
     "allow-discard-outbox-item",
     "allow-recall-outbox-item",
     "allow-save-draft",
