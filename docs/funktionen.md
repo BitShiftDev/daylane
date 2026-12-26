@@ -200,18 +200,22 @@ Adressen bleiben lokal erhalten und gehen erst mit, wenn sie gültig sind.
 
 Der Ordner „Entwürfe“ zeigt zuerst die lokalen Entwürfe, dann die beim
 Anbieter; ein schon hochgeladener steht nur einmal da. Ein Klick öffnet den
-Entwurf im Formular. Ein in Outlook angefangener Entwurf wird dabei beim
+Entwurf im Formular. Ein in einem anderen Programm angefangener wird dabei beim
 Anbieter geholt und als lokaler übernommen; sein Text kommt ganz in den
 Editor, der nur einfache Formatierungen kennt, und Anhänge, die schon am
-Entwurf hängen, gehen beim Senden mit. Was im Postausgang wartet, steht nicht
+Entwurf hängen, gehen beim Senden mit. Bei Microsoft bleiben sie bis dahin
+dort und stehen nur als Hinweis im Formular, bei IMAP lassen sie sich hier
+auch entfernen. Ändert, sendet oder löscht ein anderes Programm bei IMAP einen
+Entwurf, den Daylane schon gespeichert hat, zeigt der Ordner danach nur noch,
+was auf dem Server liegt; hier noch nicht gespeicherte Änderungen bleiben. Was im Postausgang wartet, steht nicht
 unter „Entwürfe“, auch wenn es beim Anbieter noch einer ist.
 
 ### Anhänge
 
 „Datei anhängen“ oder Dateien auf das Formular ziehen. Die Datei kommt roh
 (ohne JSON) über IPC in den Rust-Kern und liegt bis zum Senden als BLOB in der
-Tabelle `outbox_attachment`; Abmelden löscht sie mit allem anderen. Vor dem
-Senden gehen die Anhänge an den Entwurf beim Anbieter: unter 3 MB in einem
+Tabelle `outbox_attachment`; Abmelden löscht sie mit allem anderen. Bei
+Microsoft gehen die Anhänge vor dem Senden an den Entwurf beim Anbieter: unter 3 MB in einem
 Aufruf, größere in Teilen von 3,75 MB über eine Upload-Sitzung (höchstens
 150 MB je Datei). Die Upload-Adresse liegt außerhalb von Graph und bekommt
 kein Token. Ging die Antwort auf einen Upload verloren, ordnet der nächste
@@ -267,8 +271,8 @@ die Mail mit wachsendem Abstand (30 s bis 30 min), bei `429` so lange wie
 `Retry-After` sagt. Lehnt Graph die Mail ab (4xx), steht sie im Postausgang
 der Seitenleiste mit der Meldung, bis man sie erneut versucht oder verwirft.
 
-Ein IMAP-Konto sendet über SMTP und legt die Kopie selbst in „Gesendet“. Was dabei
-passiert, wenn die Verbindung abbricht, steht in
+Ein IMAP-Konto sendet über SMTP, legt die Kopie selbst in „Gesendet“ und löscht danach den
+Entwurf. Was dabei passiert, wenn die Verbindung abbricht, steht in
 [architektur.md](architektur.md#datenflüsse) unter „IMAP“.
 
 ## Mail-Aktionen

@@ -70,7 +70,7 @@ impl Setup {
     }
 
     /// Legt einen Entwurf aus einem anderen Programm ab und nennt seine ID.
-    async fn from_elsewhere(&self, draft: &str) -> String {
+    async fn foreign_draft(&self, draft: &str) -> String {
         self.server.deliver("Drafts", draft);
         self.sync("Drafts").await;
         let mails = self.mails("Drafts").await;
@@ -370,7 +370,7 @@ async fn a_draft_from_another_program_goes_on_with_everything_it_has() {
     let Some(setup) = Setup::with_folders("").await else {
         return;
     };
-    let id = setup.from_elsewhere(FOREIGN).await;
+    let id = setup.foreign_draft(FOREIGN).await;
     assert_eq!(setup.adopt(&id).await, ADOPTED);
     let entry = setup.draft("d-1").await;
     assert_eq!(entry.remote_draft_id.as_deref(), Some(&id[..]));
@@ -435,7 +435,7 @@ async fn an_unchanged_draft_is_sent_as_it_was_written() {
     let Some(setup) = Setup::with_folders("").await else {
         return;
     };
-    let id = setup.from_elsewhere(FOREIGN).await;
+    let id = setup.foreign_draft(FOREIGN).await;
     setup.adopt(&id).await;
     let entry = setup.draft("d-1").await;
     let mail = crate::provider::OutgoingMail {
@@ -455,7 +455,7 @@ async fn plain_text_keeps_its_lines() {
         return;
     };
     let draft = "Subject: Notiz\nMessage-ID: <n@example.org>\n\nHallo <Anna>,\n\nbis bald\n";
-    let id = setup.from_elsewhere(draft).await;
+    let id = setup.foreign_draft(draft).await;
     assert_eq!(setup.adopt(&id).await, ADOPTED);
     let entry = setup.draft("d-1").await;
     let expected = "<p>Hallo &lt;Anna&gt;,<br><br>bis bald</p>";
@@ -472,7 +472,7 @@ async fn only_what_daylane_can_replace_is_continued() {
                   Content-Type: multipart/encrypted; boundary=a\n\n--a\n\
                   Content-Type: application/pgp-encrypted\n\nVersion: 1\n--a\n\
                   Content-Type: application/octet-stream\n\n???\n--a--\n";
-    let id = setup.from_elsewhere(secret).await;
+    let id = setup.foreign_draft(secret).await;
     let refused = adopt_draft(&setup.db, &setup.mailbox, ACCOUNT, &id, "d-1").await;
     let expected = crate::texts::mail::draft_encrypted();
     assert!(refused.unwrap_err().to_string().contains(expected));
@@ -496,7 +496,7 @@ async fn a_continued_draft_takes_its_files_to_another_account() {
     let Some(setup) = Setup::with_folders("").await else {
         return;
     };
-    let id = setup.from_elsewhere(FOREIGN).await;
+    let id = setup.foreign_draft(FOREIGN).await;
     setup.adopt(&id).await;
     let other = "acc-other";
     db::upsert_account(&setup.db, other, "berta@example.org", None)

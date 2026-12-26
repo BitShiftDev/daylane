@@ -86,6 +86,21 @@ export const PRIVATE_MESSAGES: MessageSummary[] = [
       en: "Outbound on Friday afternoon, return on Sunday evening.",
     }),
   }),
+  // Auf dem Handy angefangen, siehe DEMO_REMOTE_DRAFTS.
+  message({
+    id: "privat-entwurf",
+    folderId: "privat-drafts",
+    conversationId: "conv-schule",
+    subject: say({ de: "Re: Elternabend am 14. Januar", en: "Re: Parents’ evening on 14 January" }),
+    fromName: PRIVATE_ACCOUNT.displayName,
+    fromAddress: PRIVATE_ACCOUNT.email,
+    receivedAt: ago(2),
+    hasAttachments: true,
+    preview: say({
+      de: "Hallo Herr Lindner, zum Elternabend bringe ich den ausgefüllten Bogen mit.",
+      en: "Hello Mr Lindley, I’ll bring the completed form to the parents’ evening.",
+    }),
+  }),
 ];
 
 export const CLUB_MESSAGES: MessageSummary[] = [

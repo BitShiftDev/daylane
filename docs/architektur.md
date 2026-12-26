@@ -49,7 +49,7 @@ flowchart LR
 | Anbieter | `src-tauri/src/provider/` | Schnittstelle für Mail, Kalender, Kontakte und Abwesenheitsnotiz; Fehlerarten und Fähigkeiten, ohne HTTP |
 | Anmeldung | `src-tauri/src/auth/` | OAuth 2.0 mit PKCE, Loopback-Empfänger, Token-Erneuerung, Schlüsselbund |
 | Graph-Client | `src-tauri/src/graph/` | Anbieter Microsoft: HTTP-Aufrufe an Graph, Parser, Wiederholung bei `429`/Offline; übersetzt Statuscodes in die Fehlerarten von `provider` |
-| IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest, sucht, verschiebt und löscht Mails, verwaltet Ordner, erzeugt eigene Mails und legt gesendete ab. Entwürfe fehlen noch; ein Konto lässt sich bisher nur in Entwicklungs-Builds hinzufügen |
+| IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest, sucht, verschiebt und löscht Mails, verwaltet Ordner, erzeugt eigene Mails, legt gesendete und Entwürfe ab. Ein Konto lässt sich bisher nur in Entwicklungs-Builds hinzufügen |
 | Senden über SMTP | `src-tauri/src/smtp/` | Verschlüsselte Verbindung zum Server, über den ein IMAP-Konto sendet; übergibt ihm fertige Mails |
 | Serversuche | `src-tauri/src/mail_servers/` | Findet zu einer Mailadresse die Server zum Lesen (IMAP) und Senden (SMTP): eingebaute Liste, dann die Angaben unter der Domain des Anbieters |
 | Abgleich | `src-tauri/src/sync/` | Delta-Abgleich von Mails, Kalendern, Kontakten; Outbox für eigene Änderungen; wendet Mail-Regeln auf neue Mails an |
@@ -121,7 +121,7 @@ danach Anmeldung und Client (`AccountClient`) aus, sonst niemand. Was ein Anbiet
 hat, etwa IMAP einen Kalender, meldet er über `Capabilities`; die Oberfläche blendet es
 dann aus. Zum Senden und zum Speichern eines Entwurfs bekommt der Anbieter die
 vollständige Mail (`OutgoingMail`); wie sie hinausgeht, weiß nur er. Bei Microsoft geht das
-in Schritten über einen Entwurf (`graph/drafts.rs`). HTTP-Status und Graph-Codes
+in Schritten über einen Entwurf (`graph/drafts.rs`), bei IMAP über SMTP. HTTP-Status und Graph-Codes
 bleiben in `graph` und `auth`; nach außen gibt es nur `ProviderError`.
 
 **IMAP.** Die Antworten eines Mailservers liest `imap-proto`, Verbindung und Befehle
@@ -209,6 +209,22 @@ am Eintrag der Outbox, bevor der nächste beginnt (`imap/sending.rs`):
    Blindkopien in „Gesendet“. Scheitert das, wird nur die Kopie wiederholt; so lange liegt
    sie in `outbox_copy`. Fehlt der Ordner, legt Daylane ihn an. Bei Gmail entfällt der
    Schritt, denn dessen Server legt Gesendetes selbst ab.
+4. *Entwurf löschen:* Lag die Mail als Entwurf auf dem Server, verschwindet er jetzt. Auch
+   das wird für sich wiederholt; die Mail geht deshalb nicht noch einmal hinaus.
+
+*Entwürfe* (`imap/drafts.rs`) lassen sich auf einem Mailserver nicht ändern. Jeder Stand
+kommt als neue, ganze Mail in den Ordner, und erst danach löscht Daylane die alte. Bricht es
+dazwischen ab, liegen kurz zwei da, aber nie keiner. Welcher Stand gerade unterwegs ist,
+steht vorher in `outbox.draft_attempt`; der nächste Lauf sucht ihn erst, statt ihn noch
+einmal abzulegen. Für Daylane bleibt es über alle Stände dieselbe Mail. Auf dem Server hat
+jeder eine eigene Message-ID, denn Gmail etwa hält zwei Mails mit derselben für eine.
+
+Wer einen Entwurf aus einem anderen Programm fortsetzt, bekommt ihn ganz: Anhänge und Bilder
+kommen in `outbox_attachment`, die Verweise auf die Unterhaltung in `outbox.answers`. Was dort
+fehlte, ginge mit dem nächsten Stand verloren. Verschlüsselte Entwürfe lehnt Daylane deshalb
+ab. Umgekehrt legt ein anderes Programm, das einen Entwurf ändert, eine neue Mail ab. Fehlt
+die bisherige auf dem Server und hat sich hier nichts geändert, ist der lokale Entwurf
+überholt: Die Liste zeigt ihn nicht mehr, und der nächste Start löscht ihn.
 
 **Fähigkeiten.** Jedes Konto meldet, was es kann (`provider::Capabilities`):
 Kalender, Kontakte, Kategorien, geteilte Postfächer, Abwesenheitsnotiz. Mail
