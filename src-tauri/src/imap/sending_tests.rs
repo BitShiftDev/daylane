@@ -548,7 +548,9 @@ async fn discarding_an_unclear_mail_takes_its_draft_along() {
     assert_eq!(sending.retry("eins").await, UNCLEAR);
     let entry = sending.entry("eins").await;
     let Setup { db, mailbox, .. } = &sending.setup;
-    discard(db, mailbox, ACCOUNT, &entry).await.unwrap();
+    discard(db, mailbox, ACCOUNT, &entry, "weg-1")
+        .await
+        .unwrap();
     assert_eq!(sending.drafts().await, (0, 0));
     assert!(sending.is_done().await);
 }

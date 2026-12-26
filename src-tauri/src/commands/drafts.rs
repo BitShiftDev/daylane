@@ -248,6 +248,7 @@ pub async fn change_draft_sender(
         account.id(),
         &id,
         sender.id(),
+        &auth::pkce::random_token(),
     )
     .await?;
     match changed {

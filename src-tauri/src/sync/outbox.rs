@@ -23,9 +23,11 @@
 
 use std::time::Duration;
 
-use super::SyncError;
+use super::{SyncError, mail_ops};
 use crate::db::{self, Db, OutboxAttachment, OutboxEntry, OutboxStatus};
-use crate::model::{BodyType, ComposeKind, DraftContent, MessageBody, RemoteAttachment};
+use crate::model::{
+    BodyType, ComposeKind, DraftContent, MailOp, Message, MessageBody, RemoteAttachment,
+};
 use crate::provider::{DeliveryError, MailProvider, OutgoingMail, ProviderError};
 use crate::texts;
 
@@ -228,13 +230,14 @@ pub enum SenderChange {
 }
 
 /// Legt den Entwurf `id` von einem Konto zu einem anderen. `provider` gehört
-/// zum bisherigen; dort verschwindet der Entwurf danach.
+/// zum bisherigen; dort verschwindet der Entwurf danach, siehe [`remove_at_provider`].
 pub async fn change_sender<P: MailProvider>(
     db: &Db,
     provider: &P,
     from: &str,
     id: &str,
     to: &str,
+    op_id: &str,
 ) -> Result<SenderChange, SyncError> {
     let entry = db::get_outbox(db, from, id).await?;
     let Some(entry) =
@@ -254,35 +257,23 @@ pub async fn change_sender<P: MailProvider>(
     if !db::move_draft(db, from, id, to).await? {
         return Ok(SenderChange::NotPossible);
     }
-    // Fehler hier lassen nur einen Entwurf zurück; der Wechsel gilt trotzdem.
-    let _ = provider
-        .discard_draft(&OutgoingMail {
-            db,
-            account_id: from,
-            entry: &entry,
-        })
-        .await;
+    remove_at_provider(db, provider, from, &entry, op_id).await?;
     if let Some(draft_id) = &entry.remote_draft_id {
         db::delete_message(db, from, draft_id).await?;
     }
     Ok(SenderChange::Changed)
 }
 
-/// Verwirft eine Mail oder einen Entwurf der Outbox, samt dem Entwurf beim Anbieter.
+/// Verwirft eine Mail oder einen Entwurf der Outbox, samt dem Entwurf beim Anbieter, siehe
+/// [`remove_at_provider`].
 pub async fn discard<P: MailProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
     entry: &OutboxEntry,
+    op_id: &str,
 ) -> sqlx::Result<()> {
-    // Fehler hier lassen nur einen Entwurf zurück; das Verwerfen gilt trotzdem.
-    let _ = provider
-        .discard_draft(&OutgoingMail {
-            db,
-            account_id,
-            entry,
-        })
-        .await;
+    remove_at_provider(db, provider, account_id, entry, op_id).await?;
     db::delete_outbox(db, account_id, &entry.id).await?;
     if entry.status == OutboxStatus::Draft
         && let Some(draft_id) = &entry.remote_draft_id
@@ -291,6 +282,39 @@ pub async fn discard<P: MailProvider>(
         db::delete_message(db, account_id, draft_id).await?;
     }
     Ok(())
+}
+
+/// Löscht den Entwurf beim Anbieter. Geht das gerade nicht, etwa offline, holt es Daylane
+/// als Änderung `op_id` nach; bis dahin bringt ihn auch der Abgleich nicht zurück. Nur ein
+/// Stand, von dem noch offen ist, ob er beim Anbieter ankam, kann dann liegen bleiben.
+async fn remove_at_provider<P: MailProvider>(
+    db: &Db,
+    provider: &P,
+    account_id: &str,
+    entry: &OutboxEntry,
+    op_id: &str,
+) -> sqlx::Result<()> {
+    let mail = OutgoingMail {
+        db,
+        account_id,
+        entry,
+    };
+    if provider.discard_draft(&mail).await.is_ok() {
+        return Ok(());
+    }
+    let Some(draft_id) = provider.draft_to_discard(entry) else {
+        return Ok(());
+    };
+    let mut tx = db::begin_write(db).await?;
+    // Den Abgleich mit ihm gab es vielleicht noch nicht.
+    let draft = db::find_message(&mut tx, account_id, draft_id).await?;
+    let draft = draft.unwrap_or_else(|| Message {
+        id: draft_id.to_owned(),
+        subject: Some(entry.content.subject.clone()),
+        ..Message::default()
+    });
+    mail_ops::queue_one(&mut tx, account_id, op_id, &draft, MailOp::Delete).await?;
+    tx.commit().await
 }
 
 /// Ob der Anhang beim Anbieter eine Kopie eines lokalen ist. Bei einem Upload

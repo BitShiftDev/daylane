@@ -720,8 +720,8 @@ pub async fn confirm_outbox_item(
 }
 
 /// Nimmt eine Mail oder einen Entwurf aus der Outbox. Der Entwurf beim
-/// Anbieter wird gelöscht, solange noch nicht gesendet wurde; offline bleibt
-/// er im Entwurfsordner.
+/// Anbieter wird gelöscht, solange noch nicht gesendet wurde; offline holt
+/// Daylane das nach.
 #[tauri::command]
 pub async fn discard_outbox_item(
     state: State<'_, AppState>,
@@ -740,7 +740,8 @@ pub async fn discard_outbox_item(
         return Ok(());
     }
     let client = account.client()?;
-    outbox::discard(&state.db, &client, account_id, &entry).await?;
+    let op_id = auth::pkce::random_token();
+    outbox::discard(&state.db, &client, account_id, &entry, &op_id).await?;
     Ok(())
 }
 

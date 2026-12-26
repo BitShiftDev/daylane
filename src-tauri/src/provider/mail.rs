@@ -3,7 +3,7 @@
 use std::future::Future;
 
 use super::{DeliveryError, OutgoingMail, ProviderError};
-use crate::db;
+use crate::db::{self, OutboxEntry};
 use crate::model::{
     MailFolder, Message, MessageBody, MessageFlags, Page, RemoteAttachment, RemoteDraftContent,
 };
@@ -62,16 +62,20 @@ pub trait MailProvider: Sync {
         true
     }
 
+    /// ID des Entwurfs beim Anbieter, der mit dieser Mail der Outbox verschwinden soll. Wird
+    /// er beim Senden selbst zur gesendeten Mail, bleibt er ab dann liegen.
+    fn draft_to_discard<'a>(&self, entry: &'a OutboxEntry) -> Option<&'a str> {
+        let id = entry.remote_draft_id.as_deref();
+        id.filter(|_| !entry.send_attempted)
+    }
+
     /// Löscht beim Anbieter den Entwurf zu einer Mail der Outbox, die Daylane verwirft.
-    /// Wird der Entwurf beim Senden selbst zur gesendeten Mail, bleibt er ab dann liegen.
     fn discard_draft(
         &self,
         mail: &OutgoingMail<'_>,
     ) -> impl Future<Output = Result<(), DeliveryError>> + Send {
         async move {
-            if let Some(id) = &mail.entry.remote_draft_id
-                && !mail.entry.send_attempted
-            {
+            if let Some(id) = self.draft_to_discard(mail.entry) {
                 self.delete_message(id).await?;
                 db::delete_message(mail.db, mail.account_id, id).await?;
             }

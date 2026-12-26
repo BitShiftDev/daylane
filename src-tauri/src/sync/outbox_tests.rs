@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use super::outbox::{SenderChange, change_sender, insert_above_quote};
+use super::outbox::{SenderChange, change_sender, discard, insert_above_quote};
 use super::*;
 use crate::db::{OutboxEntry, OutboxStatus};
 use crate::graph::scripted::{Fault, RemoteMail, ScriptedProvider, server_quote};
@@ -823,6 +823,44 @@ async fn closing_the_app_hurries_only_what_is_about_to_go() {
     assert_eq!(entry(&db, "morgen").await.attempts, 0);
 }
 
+#[tokio::test]
+async fn a_draft_discarded_offline_is_deleted_later() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    save(&db, "out-1", ComposeKind::New, None, &content("Entwurf")).await;
+    process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+    // Der Abgleich kennt ihn noch nicht.
+    let saved = entry(&db, "out-1").await;
+    provider.fault("delete_message", Fault::Fail(network()));
+    discard(&db, &provider, ACCOUNT, &saved, "op-1")
+        .await
+        .unwrap();
+    assert_eq!(db::get_outbox(&db, ACCOUNT, "out-1").await.unwrap(), None);
+    assert_eq!(provider.drafts().len(), 1);
+
+    let report = process_pending_ops(&db, &provider, ACCOUNT).await.unwrap();
+    assert_eq!(report.done, 1);
+    assert!(provider.drafts().is_empty());
+}
+
+/// Bei Microsoft ist der Entwurf dann vielleicht schon die gesendete Mail.
+#[tokio::test]
+async fn discarding_a_mail_that_may_be_sent_deletes_nothing() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    provider.fault("send_draft", Fault::Fail(network()));
+    queue(&db, "out-1", ComposeKind::New, None).await;
+    process_outbox(&db, &provider, ACCOUNT).await.unwrap();
+    let uncertain = entry(&db, "out-1").await;
+    assert!(uncertain.send_attempted && uncertain.remote_draft_id.is_some());
+    discard(&db, &provider, ACCOUNT, &uncertain, "op-1")
+        .await
+        .unwrap();
+    let waiting = db::list_pending_ops(&db, ACCOUNT).await.unwrap();
+    assert!(waiting.is_empty());
+    assert_eq!(provider.count("delete_message"), 0);
+}
+
 const OTHER: &str = "acc-2";
 
 /// Ein neuer Entwurf mit einer Datei, wie er beim Anbieter von `ACCOUNT` liegt.
@@ -842,7 +880,7 @@ async fn draft_with_another_sender_leaves_the_old_mailbox() {
     let provider = ScriptedProvider::default();
     uploaded_draft(&db, &provider).await;
 
-    let changed = change_sender(&db, &provider, ACCOUNT, "out-1", OTHER)
+    let changed = change_sender(&db, &provider, ACCOUNT, "out-1", OTHER, "weg-1")
         .await
         .unwrap();
     assert_eq!(changed, SenderChange::Changed);
@@ -868,7 +906,7 @@ async fn draft_keeps_its_sender_when_files_would_get_lost() {
         .add_attachment(&draft_id, file("Outlook.pdf", None), b"PDF")
         .await
         .unwrap();
-    let change = || change_sender(&db, &provider, ACCOUNT, "out-1", OTHER);
+    let change = || change_sender(&db, &provider, ACCOUNT, "out-1", OTHER, "weg-1");
     assert_eq!(change().await.unwrap(), SenderChange::FilesAtProvider);
 
     // Offline lässt sich das nicht prüfen; dann bleibt er auch.

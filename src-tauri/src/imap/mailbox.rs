@@ -10,7 +10,7 @@ use super::folders::{self, stored};
 use super::line::{Access, Line, Talk};
 use super::messages::{self, Opened, Purpose, Trace};
 use super::{fetch, folder_changes, search};
-use crate::db::{self, Db, ImapFolder, ImapLocation};
+use crate::db::{self, Db, ImapFolder, ImapLocation, OutboxEntry};
 use crate::model::{
     MailFolder, Message, MessageBody, MessageFlags, Page, RemoteAttachment, RemoteDraftContent,
 };
@@ -526,6 +526,10 @@ impl MailProvider for ImapMailbox {
 
     async fn discard_draft(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
         self.remove_draft(mail).await
+    }
+
+    fn draft_to_discard<'a>(&self, entry: &'a OutboxEntry) -> Option<&'a str> {
+        entry.remote_draft_id.as_deref()
     }
 
     fn keeps_draft_files(&self) -> bool {

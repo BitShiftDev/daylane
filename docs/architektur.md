@@ -131,6 +131,11 @@ Abgleich hielte das für ein leeres Postfach oder bliebe an derselben Mail häng
 ist jede Ablehnung ein Fehler, und Unlesbares steht einzeln in `Reply::unreadable`.
 Unverschlüsselt oder mit ungültigem Zertifikat verbindet sich Daylane nicht.
 
+Warum ein Server ablehnt, sagt er oft ungenau. Eine abgelehnte Anmeldung gilt als falsches
+Passwort, außer Code oder Text nennen einen vorübergehenden Grund wie zu viele
+Verbindungen. Eine Änderung, die er ohne klaren Grund ablehnt, kommt noch viermal wieder,
+bevor sie als abgelehnt dasteht (`ProviderError::Declined`).
+
 Ein Mailserver kennt weder dauerhafte IDs noch Änderungen seit einem Stand. Beides
 ergänzt `imap`, der Abgleich in `sync` merkt davon nichts:
 
@@ -171,7 +176,8 @@ Eigene Änderungen kommen wie bei Microsoft aus der Outbox:
   darunter bekommen dabei auch lokal ihren neuen Namen und behalten ihre ID.
 - *Gesucht* wird Ordner für Ordner in Betreff, Absender, Empfänger und Text, je Ordner
   zählen die neuesten 50 Treffer. „Alle Nachrichten“ bei Gmail kommt zuletzt und liefert
-  nur, was sonst nirgends liegt.
+  nur, was sonst nirgends liegt. Das dauert Sekunden; gespeichert werden deshalb nur Mails,
+  die Daylane noch nicht kennt, sonst stünde Verschobenes wieder am alten Platz.
 
 Eine Mail zum Senden baut Daylane selbst (`imap/compose.rs`), denn ein Mailserver nimmt
 nur fertige an. Die Schreibweise nach MIME übernimmt `mail-builder`, vom selben Projekt wie
@@ -220,6 +226,9 @@ einmal abzulegen. Für Daylane bleibt es über alle Stände dieselbe Mail. Auf d
 jeder eine eigene Message-ID, denn Gmail etwa hält zwei Mails mit derselben für eine.
 Bei Gmail gehen alte Stände über den Papierkorb und werden erst dort gelöscht: Aus einem
 anderen Ordner gelöscht, blieben sie unter „Alle Nachrichten“ (`ImapMailbox::erase`).
+
+Verwirft jemand einen Entwurf und ist der Anbieter nicht erreichbar, wird das Löschen zu
+einer eigenen Änderung in `pending_op` und holt sich nach, auch bei Microsoft.
 
 Wer einen Entwurf aus einem anderen Programm fortsetzt, bekommt ihn ganz: Anhänge und Bilder
 kommen in `outbox_attachment`, die Verweise auf die Unterhaltung in `outbox.answers`. Was dort
