@@ -14,6 +14,7 @@ use serde::Deserialize;
 use serde_json::json;
 use url::Url;
 
+use super::drafts::{self, DraftCalls};
 use super::{classify_error, json};
 use crate::auth::AccessTokens;
 use crate::civil::is_time_zone_name;
@@ -24,7 +25,8 @@ use crate::model::{
     RemoteDraftContent, Schedule, TimeWindow, UploadProgress, ZonedTime,
 };
 use crate::provider::{
-    AutoReplyProvider, CalendarProvider, ContactsProvider, MailProvider, Provider, ProviderError,
+    AutoReplyProvider, CalendarProvider, ContactsProvider, DeliveryError, MailProvider,
+    OutgoingMail, Provider, ProviderError,
 };
 use crate::texts;
 
@@ -350,76 +352,12 @@ impl<T: AccessTokens> MailProvider for GraphClient<T> {
         }
     }
 
-    async fn create_draft(
-        &self,
-        kind: ComposeKind,
-        source_id: Option<&str>,
-        marker: &str,
-    ) -> Result<String, ProviderError> {
-        let (url, payload) = match (kind, source_id) {
-            (ComposeKind::New, _) => (
-                self.url(&["messages"]),
-                json!({ "singleValueExtendedProperties": [marker_property(marker)] }),
-            ),
-            (kind, Some(source)) => {
-                let action = match kind {
-                    ComposeKind::Reply => "createReply",
-                    ComposeKind::ReplyAll => "createReplyAll",
-                    _ => "createForward",
-                };
-                // Die Markierung folgt mit `update_draft`; hier bleibt der
-                // Entwurf so, wie ihn der Anbieter samt Zitat anlegt.
-                (self.url(&["messages", source, action]), json!({}))
-            }
-            (_, None) => {
-                return Err(ProviderError::InvalidResponse(
-                    texts::provider::reply_without_source().into(),
-                ));
-            }
-        };
-        #[derive(Deserialize)]
-        struct Created {
-            id: String,
-        }
-        let body = self.request(Method::POST, url, Some(&payload)).await?;
-        serde_json::from_str::<Created>(&body)
-            .map(|c| c.id)
-            .map_err(|e| ProviderError::InvalidResponse(e.to_string()))
+    async fn send_mail(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
+        drafts::send(self, mail).await
     }
 
-    async fn find_by_marker(&self, marker: &str) -> Result<Vec<RemoteDraft>, ProviderError> {
-        let mut url = self.url(&["messages"]);
-        url.query_pairs_mut()
-            .append_pair("$filter", &marker_filter(marker))
-            .append_pair("$select", "id,isDraft");
-        json::parse_remote_drafts(&self.get(url).await?)
-    }
-
-    async fn update_draft(
-        &self,
-        draft_id: &str,
-        content: &DraftContent,
-        marker: &str,
-    ) -> Result<bool, ProviderError> {
-        let url = self.url(&["messages", draft_id]);
-        let mut payload = json::draft_payload(content, &marker_property(marker));
-        if let Some(address) = &self.mailbox {
-            payload["from"] = json!({ "emailAddress": { "address": address } });
-        }
-        match self.request(Method::PATCH, url, Some(&payload)).await {
-            Ok(_) => Ok(true),
-            Err(ProviderError::NotFound(_)) => Ok(false),
-            Err(e) => Err(e),
-        }
-    }
-
-    async fn send_draft(&self, draft_id: &str) -> Result<bool, ProviderError> {
-        let url = self.url(&["messages", draft_id, "send"]);
-        match self.request(Method::POST, url, None).await {
-            Ok(_) => Ok(true),
-            Err(ProviderError::NotFound(_)) => Ok(false),
-            Err(e) => Err(e),
-        }
+    async fn save_draft(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
+        drafts::save(self, mail).await
     }
 
     async fn delete_message(&self, message_id: &str) -> Result<(), ProviderError> {
@@ -557,6 +495,89 @@ impl<T: AccessTokens> MailProvider for GraphClient<T> {
         unless_missing(self.request_bytes(url).await)
     }
 
+    async fn search_messages(&self, query: &str) -> Result<Vec<Message>, ProviderError> {
+        let mut url = self.url(&["messages"]);
+        url.query_pairs_mut()
+            .append_pair("$search", &search_term(query))
+            .append_pair("$select", SEARCH_FIELDS)
+            .append_pair("$top", SEARCH_LIMIT);
+        json::parse_search_results(&self.get(url).await?)
+    }
+}
+
+impl<T: AccessTokens> DraftCalls for GraphClient<T> {
+    async fn create_draft(
+        &self,
+        kind: ComposeKind,
+        source_id: Option<&str>,
+        marker: &str,
+    ) -> Result<String, ProviderError> {
+        let (url, payload) = match (kind, source_id) {
+            (ComposeKind::New, _) => (
+                self.url(&["messages"]),
+                json!({ "singleValueExtendedProperties": [marker_property(marker)] }),
+            ),
+            (kind, Some(source)) => {
+                let action = match kind {
+                    ComposeKind::Reply => "createReply",
+                    ComposeKind::ReplyAll => "createReplyAll",
+                    _ => "createForward",
+                };
+                // Die Markierung folgt mit `update_draft`; hier bleibt der
+                // Entwurf so, wie ihn der Anbieter samt Zitat anlegt.
+                (self.url(&["messages", source, action]), json!({}))
+            }
+            (_, None) => {
+                return Err(ProviderError::InvalidResponse(
+                    texts::provider::reply_without_source().into(),
+                ));
+            }
+        };
+        #[derive(Deserialize)]
+        struct Created {
+            id: String,
+        }
+        let body = self.request(Method::POST, url, Some(&payload)).await?;
+        serde_json::from_str::<Created>(&body)
+            .map(|c| c.id)
+            .map_err(|e| ProviderError::InvalidResponse(e.to_string()))
+    }
+
+    async fn find_by_marker(&self, marker: &str) -> Result<Vec<RemoteDraft>, ProviderError> {
+        let mut url = self.url(&["messages"]);
+        url.query_pairs_mut()
+            .append_pair("$filter", &marker_filter(marker))
+            .append_pair("$select", "id,isDraft");
+        json::parse_remote_drafts(&self.get(url).await?)
+    }
+
+    async fn update_draft(
+        &self,
+        draft_id: &str,
+        content: &DraftContent,
+        marker: &str,
+    ) -> Result<bool, ProviderError> {
+        let url = self.url(&["messages", draft_id]);
+        let mut payload = json::draft_payload(content, &marker_property(marker));
+        if let Some(address) = &self.mailbox {
+            payload["from"] = json!({ "emailAddress": { "address": address } });
+        }
+        match self.request(Method::PATCH, url, Some(&payload)).await {
+            Ok(_) => Ok(true),
+            Err(ProviderError::NotFound(_)) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    async fn send_draft(&self, draft_id: &str) -> Result<bool, ProviderError> {
+        let url = self.url(&["messages", draft_id, "send"]);
+        match self.request(Method::POST, url, None).await {
+            Ok(_) => Ok(true),
+            Err(ProviderError::NotFound(_)) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
     async fn add_attachment(
         &self,
         draft_id: &str,
@@ -649,15 +670,6 @@ impl<T: AccessTokens> MailProvider for GraphClient<T> {
             Ok(_) | Err(ProviderError::NotFound(_)) => Ok(()),
             Err(e) => Err(e),
         }
-    }
-
-    async fn search_messages(&self, query: &str) -> Result<Vec<Message>, ProviderError> {
-        let mut url = self.url(&["messages"]);
-        url.query_pairs_mut()
-            .append_pair("$search", &search_term(query))
-            .append_pair("$select", SEARCH_FIELDS)
-            .append_pair("$top", SEARCH_LIMIT);
-        json::parse_search_results(&self.get(url).await?)
     }
 }
 
