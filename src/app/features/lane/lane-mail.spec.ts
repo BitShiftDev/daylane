@@ -311,6 +311,16 @@ describe("LaneMail", () => {
     expect(screen.queryByText("Antwort gesendet, Mail erledigt") !== null).toBe(archived);
   });
 
+  it("zeigt auch ohne weiteren Versuch, dass eine Mail vielleicht nicht hinausging", async () => {
+    commands.returns("outbox_items", [
+      outboxItem({ id: "a", subject: "Gleich weg" }),
+      outboxItem({ id: "b", subject: "Offen", status: "unclear" }),
+    ]);
+    await open();
+    const outbox = await screen.findByRole("list", { name: "Postausgang (1)" });
+    expect(outbox.textContent).toContain("Offen");
+  });
+
   it("holt mit Z erst die gesendete Antwort zurück, dann die erledigte Mail", async () => {
     commands
       .handles("queue_mail", () =>

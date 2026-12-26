@@ -95,8 +95,11 @@ export interface OutgoingMail {
   sendAt: string | null;
 }
 
-/** `queued`: wartet auf den (nächsten) Versuch; `failed`: vom Anbieter abgelehnt. */
-export type OutboxStatus = "queued" | "failed";
+/**
+ * `queued`: wartet auf den (nächsten) Versuch; `failed`: vom Anbieter abgelehnt;
+ * `unclear`: Offen, ob die Mail hinausging, das entscheidet der Nutzer.
+ */
+export type OutboxStatus = "queued" | "failed" | "unclear";
 
 /** Eine Mail, die noch nicht beim Anbieter angekommen ist. */
 export interface OutboxItem {
@@ -105,6 +108,8 @@ export interface OutboxItem {
   subject: string;
   to: Recipient[];
   status: OutboxStatus;
+  /** Schon gesendet; nur die Kopie in „Gesendet“ fehlt noch. */
+  accepted: boolean;
   attempts: number;
   lastError: string | null;
   createdAt: string;
@@ -349,6 +354,11 @@ export class MailApi {
 
   retryOutboxItem(accountId: string, id: string): Promise<void> {
     return invoke("retry_outbox_item", { accountId, id });
+  }
+
+  /** Eine Mail mit offenem Ausgang gilt als gesendet und kommt nur noch in „Gesendet“. */
+  confirmOutboxItem(accountId: string, id: string): Promise<void> {
+    return invoke("confirm_outbox_item", { accountId, id });
   }
 
   /** Holt eine Mail zurück, die noch auf ihren Zeitpunkt wartet; sie ist dann wieder ein Entwurf. */

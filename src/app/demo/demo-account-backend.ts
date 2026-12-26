@@ -49,7 +49,7 @@ import { exportRules, readRules } from "./demo-rule-file";
 import { DemoRuleHabits } from "./demo-rule-habits";
 import { DemoRules, coversSender } from "./demo-rules";
 import { demoPeople, demoSuggestions } from "./demo-suggestions";
-import { isRejected, say } from "./demo-text";
+import { isRejected, isUnclear, say } from "./demo-text";
 
 /** So lange „sendet“ die Demo eine Mail, sobald sie an der Reihe ist. */
 const SEND_DELAY_MS = 2500;
@@ -79,6 +79,8 @@ interface DemoChanges {
 interface DemoOutgoing {
   item: OutboxItem;
   draft: DemoDraft;
+  /** Der nächste Versuch lässt offen, ob die Mail hinausging. */
+  unclear: boolean;
 }
 
 /**
@@ -186,6 +188,8 @@ export class DemoAccountBackend {
         return this.outbox.map(({ item }) => item);
       case "retry_outbox_item":
         return this.retry(args["id"] as string);
+      case "confirm_outbox_item":
+        return this.confirm(args["id"] as string);
       case "recall_outbox_item":
         return this.recall(args["id"] as string);
       case "discard_outbox_item":
@@ -497,13 +501,15 @@ export class DemoAccountBackend {
       subject: mail.subject,
       to: mail.to,
       status: "queued",
+      accepted: false,
       attempts: 0,
       lastError: null,
       createdAt: now.toISOString(),
       nextAttemptAt: mail.sendAt ?? new Date(now.getTime() + sendDelaySecs * 1000).toISOString(),
       remoteDraftId: null,
     };
-    this.outbox.push({ item, draft: { ...draft, remoteDraftId: null } });
+    const unclear = recipients.some((r) => isUnclear(r.address));
+    this.outbox.push({ item, draft: { ...draft, remoteDraftId: null }, unclear });
     this.scheduleSend(item);
     return { ...item };
   }
@@ -759,6 +765,16 @@ export class DemoAccountBackend {
     return null;
   }
 
+  private confirm(id: string): null {
+    const item = this.outbox.find((o) => o.item.id === id)?.item;
+    if (item) {
+      item.status = "queued";
+      item.accepted = true;
+      this.scheduleSend(item);
+    }
+    return null;
+  }
+
   /** Kurz nach ihrem Zeitpunkt gesendet oder abgelehnt, wie es der Rust-Kern meldet. */
   private scheduleSend(item: OutboxItem): void {
     const planned = item.nextAttemptAt;
@@ -785,6 +801,11 @@ export class DemoAccountBackend {
           de: "Ungültiger Empfänger (Demo: Adresse enthält „abgelehnt“)",
           en: "Invalid recipient (demo: the address contains “rejected”)",
         });
+      } else if (waiting.unclear) {
+        // Nur beim ersten Mal; „Erneut senden“ gelingt.
+        waiting.unclear = false;
+        item.status = "unclear";
+        item.attempts += 1;
       } else {
         this.removeFromOutbox(item.id);
         this.messages.push(this.sentCopy(draft));

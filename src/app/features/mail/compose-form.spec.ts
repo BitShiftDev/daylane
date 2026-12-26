@@ -206,6 +206,47 @@ describe("Mail schreiben", () => {
     );
   });
 
+  it("fragt nach, wenn unklar ist, ob eine Mail hinausging", async () => {
+    commands
+      .returns("outbox_items", [outboxItem({ status: "unclear", attempts: 1 })])
+      .returns("confirm_outbox_item", null);
+    const { fixture } = await renderShell();
+
+    const outbox = screen.getByRole("list", { name: /Postausgang/ });
+    expect(outbox.textContent).toContain("Unklar, ob diese Mail hinausging");
+    const names = within(outbox).getAllByRole("button").map((b) => b.textContent?.trim());
+    expect(names).toEqual(["Erneut senden", "Als gesendet ablegen", "Verwerfen"]);
+
+    commands.returns("outbox_items", []);
+    within(outbox).getByRole("button", { name: "Als gesendet ablegen" }).click();
+    await fixture.whenStable();
+    expect(commands.calls.find((c) => c.cmd === "confirm_outbox_item")?.args).toEqual({
+      id: "out-1",
+    });
+    expect(commands.count("retry_outbox_item")).toBe(0);
+    expect(screen.queryByRole("list", { name: /Postausgang/ })).toBeNull();
+  });
+
+  it("sagt bei einer gesendeten Mail, dass nur die Kopie fehlt", async () => {
+    const sent = { accepted: true, attempts: 1, lastError: "Postfach voll" };
+    commands.returns("outbox_items", [
+      outboxItem({ id: "a", ...sent }),
+      outboxItem({ id: "b", ...sent, status: "failed" }),
+    ]);
+    await renderShell();
+    const [waiting, failed] = within(
+      screen.getByRole("list", { name: /Postausgang/ }),
+    ).getAllByRole("listitem");
+    expect(waiting.textContent).toContain("Gesendet. Die Kopie in „Gesendet“ fehlt noch.");
+    expect(within(waiting).getByTitle("Postfach voll")).toBeTruthy();
+    expect(failed.textContent).toContain("Gesendet, aber ohne Kopie in „Gesendet“: Postfach voll");
+    // „Verwerfen“ klänge, als ließe sich die Mail noch aufhalten.
+    for (const row of [waiting, failed]) {
+      expect(within(row).queryByRole("button", { name: "Verwerfen" })).toBeNull();
+      expect(within(row).getByRole("button", { name: "Auf Kopie verzichten" })).toBeTruthy();
+    }
+  });
+
   it("aktualisiert den Postausgang, wenn der Kern eine Mail gesendet hat", async () => {
     commands.returns("outbox_items", [outboxItem()]);
     const { fixture } = await renderShell();

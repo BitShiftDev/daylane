@@ -336,6 +336,7 @@ export function outboxItem(overrides: Partial<OutboxItem> = {}): OutboxItem {
     subject: "Termin am Dienstag",
     to: [{ name: "Anna Berger", address: "anna.berger@example.org" }],
     status: "queued",
+    accepted: false,
     attempts: 0,
     lastError: null,
     createdAt: "2026-12-10T09:00:00.000Z",

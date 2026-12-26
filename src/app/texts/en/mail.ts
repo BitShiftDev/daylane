@@ -235,6 +235,13 @@ export const mail: MailTexts = {
     scheduled: (when) => `Will be sent ${when}`,
     sending: "Sending…",
     waiting: "Waiting for a connection",
+    unclear:
+      "It’s unclear whether this message was sent: the connection dropped before the mail server replied. If you send it again, it may arrive twice.",
+    sendAgain: "Send again",
+    fileAsSent: "File as sent",
+    copyWaits: "Sent. The copy in “Sent” is still missing.",
+    sentWithoutCopy: (reason) => `Sent, but without a copy in “Sent”: ${reason}`,
+    skipCopy: "Do without a copy",
     sendNow: "Send now",
     edit: "Edit",
   },

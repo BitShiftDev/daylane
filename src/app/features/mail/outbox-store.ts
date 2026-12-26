@@ -24,7 +24,7 @@ export class OutboxStore {
   readonly list = computed(() => (this.items.hasValue() ? this.items.value() : []));
 
   private readonly errors = new AccountErrors();
-  /** Fehler beim Erneut-Versuchen oder Verwerfen. */
+  /** Fehler beim Erneut-Versuchen, Ablegen oder Verwerfen. */
   readonly error = this.errors.shown;
 
   constructor() {
@@ -40,6 +40,12 @@ export class OutboxStore {
 
   async retry({ accountId, id }: OwnedId): Promise<void> {
     await this.errors.attempt(() => this.api.retryOutboxItem(accountId, id), accountId);
+    this.items.reload();
+  }
+
+  /** Legt eine Mail, bei der offen ist, ob sie hinausging, als gesendet ab. */
+  async confirm({ accountId, id }: OwnedId): Promise<void> {
+    await this.errors.attempt(() => this.api.confirmOutboxItem(accountId, id), accountId);
     this.items.reload();
   }
 

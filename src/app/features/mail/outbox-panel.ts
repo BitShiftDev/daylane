@@ -15,7 +15,8 @@ interface OutboxRow {
   subject: string;
   to: string;
   status: string;
-  failed: boolean;
+  /** Ohne den Nutzer geht es nicht weiter. */
+  stuck: boolean;
   /** Wartet auf ihren Zeitpunkt und lässt sich noch bearbeiten. */
   scheduled: boolean;
   /** Letzte Fehlermeldung, als Tooltip bei wartenden Mails. */
@@ -31,26 +32,36 @@ export function isScheduled(item: OutboxItem): boolean {
   );
 }
 
-function row(item: OutboxItem & Owned, account: string | null, now: Date): OutboxRow {
-  const failed = item.status === "failed";
-  const scheduled = isScheduled(item);
+function statusText(item: OutboxItem, scheduled: boolean, now: Date): string {
   const t = texts.mail.outbox;
-  const status = failed
-    ? t.rejected(item.lastError ?? texts.changes.unknownError)
-    : scheduled
-      ? t.scheduled(planLabel(new Date(item.nextAttemptAt), now))
-      : item.attempts === 0
-        ? t.sending
-        : t.waiting;
+  if (item.status === "unclear") {
+    return t.unclear;
+  }
+  if (item.status === "failed") {
+    const reason = item.lastError ?? texts.changes.unknownError;
+    return item.accepted ? t.sentWithoutCopy(reason) : t.rejected(reason);
+  }
+  if (scheduled) {
+    return t.scheduled(planLabel(new Date(item.nextAttemptAt), now));
+  }
+  if (item.attempts === 0) {
+    return t.sending;
+  }
+  return item.accepted ? t.copyWaits : t.waiting;
+}
+
+function row(item: OutboxItem & Owned, account: string | null, now: Date): OutboxRow {
+  const stuck = item.status !== "queued";
+  const scheduled = isScheduled(item);
   return {
     item,
     account,
     subject: item.subject || texts.common.noSubject,
     to: item.to.map((r) => r.name || r.address).join(", "),
-    status,
-    failed,
+    status: statusText(item, scheduled, now),
+    stuck,
     scheduled,
-    detail: failed ? null : item.lastError,
+    detail: stuck ? null : item.lastError,
   };
 }
 
@@ -65,7 +76,7 @@ function row(item: OutboxItem & Owned, account: string | null, now: Date): Outbo
     </h3>
     <ul aria-labelledby="outbox-title">
       @for (r of rows(); track r.item) {
-        <li [class.failed]="r.failed">
+        <li [class.stuck]="r.stuck">
           <span class="subject">{{ r.subject }}</span>
           <span class="muted to">{{ t.to(r.to) }}</span>
           @if (r.account) {
@@ -74,12 +85,17 @@ function row(item: OutboxItem & Owned, account: string | null, now: Date): Outbo
           <span class="status" [attr.title]="r.detail">{{ r.status }}</span>
           <span class="actions">
             <button type="button" class="quiet" (click)="retried.emit(r.item)">
-              {{ r.scheduled ? t.sendNow : common.retry }}
+              {{ r.scheduled ? t.sendNow : r.item.status === "unclear" ? t.sendAgain : common.retry }}
             </button>
+            @if (r.item.status === "unclear") {
+              <button type="button" class="quiet" (click)="confirmed.emit(r.item)">{{ t.fileAsSent }}</button>
+            }
             @if (r.scheduled) {
               <button type="button" class="quiet" (click)="recalled.emit(r.item)">{{ t.edit }}</button>
             } @else {
-              <button type="button" class="quiet" (click)="discarded.emit(r.item)">{{ common.discard }}</button>
+              <button type="button" class="quiet" (click)="discarded.emit(r.item)">
+                {{ r.item.accepted ? t.skipCopy : common.discard }}
+              </button>
             }
           </span>
         </li>
@@ -95,6 +111,8 @@ export class OutboxPanel {
   readonly items = input.required<(OutboxItem & Owned)[]>();
   readonly retried = output<OwnedId>();
   readonly discarded = output<OwnedId>();
+  /** Eine Mail mit offenem Ausgang gilt als gesendet. */
+  readonly confirmed = output<OwnedId>();
   /** Eine geplante Mail soll zurück ins Formular. */
   readonly recalled = output<OwnedId>();
 

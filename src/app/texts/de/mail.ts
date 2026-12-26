@@ -264,6 +264,13 @@ export const mail = {
     scheduled: (when: string) => `Wird ${when} gesendet`,
     sending: "Wird gesendet …",
     waiting: "Wartet auf Verbindung",
+    unclear:
+      "Unklar, ob diese Mail hinausging: Die Verbindung brach ab, bevor der Mailserver antwortete. Sendest du sie erneut, kommt sie vielleicht doppelt an.",
+    sendAgain: "Erneut senden",
+    fileAsSent: "Als gesendet ablegen",
+    copyWaits: "Gesendet. Die Kopie in „Gesendet“ fehlt noch.",
+    sentWithoutCopy: (reason: string) => `Gesendet, aber ohne Kopie in „Gesendet“: ${reason}`,
+    skipCopy: "Auf Kopie verzichten",
     sendNow: "Jetzt senden",
     edit: "Bearbeiten",
   },
