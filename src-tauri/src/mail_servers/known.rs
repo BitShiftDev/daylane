@@ -4,7 +4,7 @@
 //! Datenbank von Thunderbird (Stand Dezember 2026).
 
 use super::{Address, Hint, HintKind, Lookup};
-use crate::model::MailServer;
+use crate::model::{Encryption, MailServer, OutgoingServer};
 
 /// Womit sich jemand beim Server anmeldet.
 #[derive(Clone, Copy)]
@@ -19,11 +19,19 @@ struct Provider {
     name: &'static str,
     domains: &'static [&'static str],
     host: &'static str,
+    /// Server zum Senden.
+    smtp: &'static str,
     user: User,
     hint: Option<(HintKind, &'static str)>,
 }
 
 const PORT: u16 = 993;
+const SMTP_PORT: u16 = 465;
+
+/// Verschlüsselt beim Senden nur über STARTTLS und will dort die ganze Adresse, anders als
+/// beim Lesen.
+const ICLOUD_SMTP: &str = "smtp.mail.me.com";
+const STARTTLS_PORT: u16 = 587;
 
 // check:texts aus: Namen von Anbietern, in jeder Sprache dieselben
 const PROVIDERS: &[Provider] = &[
@@ -43,6 +51,7 @@ const PROVIDERS: &[Provider] = &[
             "email.gmx",
         ],
         host: "imap.gmx.net",
+        smtp: "mail.gmx.net",
         user: User::Address,
         hint: Some((
             HintKind::EnableImap,
@@ -60,6 +69,7 @@ const PROVIDERS: &[Provider] = &[
             "gmx.it",
         ],
         host: "imap.gmx.com",
+        smtp: "mail.gmx.com",
         user: User::Address,
         hint: Some((
             HintKind::EnableImap,
@@ -70,6 +80,7 @@ const PROVIDERS: &[Provider] = &[
         name: "WEB.DE",
         domains: &["web.de"],
         host: "imap.web.de",
+        smtp: "smtp.web.de",
         user: User::LocalPart,
         hint: Some((
             HintKind::EnableImap,
@@ -80,6 +91,7 @@ const PROVIDERS: &[Provider] = &[
         name: "freenet",
         domains: &["freenet.de"],
         host: "mx.freenet.de",
+        smtp: "mx.freenet.de",
         user: User::Address,
         hint: Some((
             HintKind::EnableImap,
@@ -90,6 +102,7 @@ const PROVIDERS: &[Provider] = &[
         name: "T-Online",
         domains: &["t-online.de", "magenta.de"],
         host: "secureimap.t-online.de",
+        smtp: "securesmtp.t-online.de",
         user: User::Address,
         hint: Some((
             HintKind::MailPassword,
@@ -100,6 +113,7 @@ const PROVIDERS: &[Provider] = &[
         name: "Vodafone",
         domains: &["vodafonemail.de", "vodafone.de", "arcor.de", "kabelmail.de"],
         host: "imap.vodafonemail.de",
+        smtp: "smtp.vodafonemail.de",
         user: User::Address,
         hint: None,
     },
@@ -107,6 +121,7 @@ const PROVIDERS: &[Provider] = &[
         name: "Gmail",
         domains: &["gmail.com", "googlemail.com"],
         host: "imap.gmail.com",
+        smtp: "smtp.gmail.com",
         user: User::Address,
         hint: Some((
             HintKind::AppPassword,
@@ -117,6 +132,7 @@ const PROVIDERS: &[Provider] = &[
         name: "iCloud",
         domains: &["icloud.com", "me.com", "mac.com"],
         host: "imap.mail.me.com",
+        smtp: ICLOUD_SMTP,
         user: User::LocalPart,
         hint: Some((HintKind::AppPassword, "https://support.apple.com/102654")),
     },
@@ -139,6 +155,7 @@ const PROVIDERS: &[Provider] = &[
             "rocketmail.com",
         ],
         host: "imap.mail.yahoo.com",
+        smtp: "smtp.mail.yahoo.com",
         user: User::Address,
         hint: Some((
             HintKind::AppPassword,
@@ -156,6 +173,7 @@ const PROVIDERS: &[Provider] = &[
             "aim.com",
         ],
         host: "imap.aol.com",
+        smtp: "smtp.aol.com",
         user: User::Address,
         hint: Some((
             HintKind::AppPassword,
@@ -166,6 +184,7 @@ const PROVIDERS: &[Provider] = &[
         name: "Fastmail",
         domains: &["fastmail.com", "fastmail.fm"],
         host: "imap.fastmail.com",
+        smtp: "smtp.fastmail.com",
         user: User::Address,
         hint: Some((
             HintKind::AppPassword,
@@ -176,6 +195,7 @@ const PROVIDERS: &[Provider] = &[
         name: "mailbox.org",
         domains: &["mailbox.org"],
         host: "imap.mailbox.org",
+        smtp: "smtp.mailbox.org",
         user: User::Address,
         hint: None,
     },
@@ -183,6 +203,7 @@ const PROVIDERS: &[Provider] = &[
         name: "Posteo",
         domains: &["posteo.de", "posteo.net", "posteo.org", "posteo.eu"],
         host: "posteo.de",
+        smtp: "posteo.de",
         user: User::Address,
         hint: None,
     },
@@ -190,6 +211,7 @@ const PROVIDERS: &[Provider] = &[
         name: "Bluewin",
         domains: &["bluewin.ch", "bluemail.ch"],
         host: "imaps.bluewin.ch",
+        smtp: "smtpauths.bluewin.ch",
         user: User::Address,
         hint: None,
     },
@@ -232,15 +254,25 @@ pub(super) fn find(address: Address<'_>) -> Option<Lookup> {
     let provider = PROVIDERS
         .iter()
         .find(|p| p.domains.contains(&address.domain))?;
+    let user = match provider.user {
+        User::Address => address.whole,
+        User::LocalPart => address.local,
+    };
+    let (port, encryption, smtp_user) = match provider.smtp {
+        ICLOUD_SMTP => (STARTTLS_PORT, Encryption::StartTls, address.whole),
+        _ => (SMTP_PORT, Encryption::Tls, user),
+    };
     Some(Lookup {
         server: Some(MailServer {
             host: provider.host.to_owned(),
             port: PORT,
-            user: match provider.user {
-                User::Address => address.whole,
-                User::LocalPart => address.local,
-            }
-            .to_owned(),
+            user: user.to_owned(),
+        }),
+        outgoing: Some(OutgoingServer {
+            host: provider.smtp.to_owned(),
+            port,
+            encryption,
+            user: smtp_user.to_owned(),
         }),
         hint: provider.hint.map(|(kind, url)| Hint {
             kind,
@@ -286,10 +318,23 @@ mod tests {
         let server = gmx.server.unwrap();
         assert_eq!((server.host.as_str(), server.port), ("imap.gmx.net", 993));
         assert_eq!(server.user, "Anna.Berger@gmx.de");
+        let outgoing = OutgoingServer {
+            host: "mail.gmx.net".into(),
+            port: 465,
+            encryption: Encryption::Tls,
+            user: "Anna.Berger@gmx.de".into(),
+        };
+        assert_eq!(gmx.outgoing, Some(outgoing));
         assert_eq!(gmx.hint.unwrap().kind, HintKind::EnableImap);
-        // Apple nennt als Benutzernamen nur den Teil vor dem @.
+        // Apple nennt als Benutzernamen nur den Teil vor dem @, zum Senden aber alles.
         let icloud = lookup("anna@icloud.com").unwrap();
         assert_eq!(icloud.server.unwrap().user, "anna");
+        let outgoing = icloud.outgoing.unwrap();
+        assert_eq!(outgoing.user, "anna@icloud.com");
+        assert_eq!(
+            (outgoing.port, outgoing.encryption),
+            (587, Encryption::StartTls)
+        );
         assert_eq!(lookup("anna@example.org"), None);
     }
 
@@ -309,6 +354,7 @@ mod tests {
         let mut domains = HashSet::new();
         for provider in PROVIDERS {
             Server::new(provider.host, PORT).unwrap();
+            Server::new(provider.smtp, SMTP_PORT).unwrap();
             for domain in provider.domains {
                 assert!(domains.insert(domain), "doppelt: {domain}");
                 assert_eq!(*domain, domain.to_lowercase());

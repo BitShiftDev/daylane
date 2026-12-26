@@ -79,11 +79,13 @@ export const accounts = {
     password: "Passwort",
     passwordMissing: "Bitte das Passwort eintragen.",
     passwordHint:
-      "Das Passwort geht nur an diesen Server. Daylane bewahrt es im Schlüsselbund deines Systems auf.",
+      "Das Passwort geht nur an deinen Mailanbieter. Daylane bewahrt es im Schlüsselbund deines Systems auf.",
     server: "Server",
     changeServer: "Server ändern",
     unknownServer:
-      "Zu dieser Adresse hat Daylane keinen Server gefunden. Er steht in den Hilfeseiten deines Anbieters unter „IMAP“ oder „Posteingangsserver“. Konten von Schule oder Arbeit liegen oft bei Microsoft; die meldest du als Microsoft-Konto an.",
+      "Zu dieser Adresse hat Daylane keine Server gefunden. Sie stehen in den Hilfeseiten deines Anbieters unter „IMAP“ und „SMTP“ oder unter „Posteingangsserver“ und „Postausgangsserver“. Konten von Schule oder Arbeit liegen oft bei Microsoft; die meldest du als Microsoft-Konto an.",
+    unknownOutgoing:
+      "Den Server zum Senden hat Daylane nicht gefunden. Er steht in den Hilfeseiten deines Anbieters unter „SMTP“ oder „Postausgangsserver“.",
     host: "IMAP-Server",
     hostExample: "imap.anbieter.example",
     hostMissing: "Bitte den Server eintragen.",
@@ -92,6 +94,16 @@ export const accounts = {
     user: "Benutzername",
     userMissing: "Bitte den Benutzernamen eintragen.",
     encrypted: "Die Verbindung ist immer mit TLS verschlüsselt.",
+    sending: "Server zum Senden",
+    outgoingHost: "SMTP-Server",
+    outgoingHostExample: "smtp.anbieter.example",
+    outgoingHostMissing: "Bitte den Server zum Senden eintragen.",
+    portForSending: "zum Senden",
+    outgoingPortInvalid: "Der Port ist eine Zahl von 1 bis 65535, zum Senden meist 465 oder 587.",
+    encryption: "Verschlüsselung",
+    encryptions: { tls: "SSL/TLS", startTls: "STARTTLS" },
+    outgoingUser: "Benutzername zum Senden",
+    outgoingUserHint: "Nur nötig, wenn er sich vom Benutzernamen oben unterscheidet.",
     submit: "Anmelden",
     connecting: "Wird angemeldet …",
 

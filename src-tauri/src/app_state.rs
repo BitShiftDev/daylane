@@ -14,9 +14,10 @@ use crate::db::{self, Db, StoredAccount};
 use crate::error::{CommandError, CommandResult, ErrorKind};
 use crate::imap::{Access, Connector, ImapError, Server};
 use crate::language;
-use crate::model::{Account, MailServer};
+use crate::model::{Account, MailServer, OutgoingServer};
 use crate::provider::{Capabilities, ProviderError, ProviderKind};
 use crate::settings::{Loaded, Problem, Settings};
+use crate::smtp::Outgoing;
 use crate::texts;
 
 pub struct AppState {
@@ -236,7 +237,9 @@ impl AppState {
             ProviderKind::Microsoft => self.restore_microsoft(stored),
             ProviderKind::Imap => {
                 let server = stored.mail_server.as_ref()?;
-                let access = self.mail_access(&stored.account.id, server).ok()?;
+                let access = self
+                    .mail_access(&stored.account.id, server, stored.outgoing_server.as_ref())
+                    .ok()?;
                 Some(Arc::new(AccountState::imap(self.db.clone(), access)))
             }
         }
@@ -257,11 +260,21 @@ impl AppState {
         &self,
         account_id: &str,
         server: &MailServer,
+        outgoing: Option<&OutgoingServer>,
     ) -> CommandResult<Access> {
+        let outgoing = match outgoing {
+            Some(outgoing) => Some(Outgoing {
+                server: Server::new(&outgoing.host, outgoing.port).map_err(ProviderError::from)?,
+                encryption: outgoing.encryption,
+                user: outgoing.user.clone(),
+            }),
+            None => None,
+        };
         Ok(Access {
             connector: self.connector().map_err(ProviderError::from)?,
             server: Server::new(&server.host, server.port).map_err(ProviderError::from)?,
             user: server.user.clone(),
+            outgoing,
             account_id: account_id.to_owned(),
             secrets: self.keyring()?,
         })

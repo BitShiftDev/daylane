@@ -12,7 +12,9 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePo
 use sqlx::{Row, Sqlite, SqliteConnection, Transaction};
 
 use crate::auth::Registration;
-use crate::model::{Account, BodyType, MailFolder, MailServer, Message, MessageBody, Recipient};
+use crate::model::{
+    Account, BodyType, MailFolder, MailServer, Message, MessageBody, OutgoingServer, Recipient,
+};
 use crate::provider::ProviderKind;
 
 mod arrived;
@@ -156,6 +158,8 @@ pub struct StoredAccount {
     pub mailbox: Option<StoredMailbox>,
     /// Nur bei IMAP.
     pub mail_server: Option<MailServer>,
+    /// Nur bei IMAP, und auch dort nicht bei jedem alten Konto.
+    pub outgoing_server: Option<OutgoingServer>,
 }
 
 pub async fn upsert_account(
@@ -198,7 +202,8 @@ pub async fn list_accounts(db: &Db) -> sqlx::Result<Vec<StoredAccount>> {
     let rows = sqlx::query(
         "SELECT id, email, display_name, provider, client_id, tenant, own_registration,
                 shared_via, mailbox_notify, mailbox_mark_read, mailbox_rules,
-                mailbox_joint, host, port, user_name
+                mailbox_joint, host, port, user_name,
+                smtp_host, smtp_port, smtp_encryption, smtp_user_name
          FROM account LEFT JOIN imap_account ON account_id = id
          ORDER BY signed_in_at IS NOT NULL, signed_in_at, account.rowid",
     )
@@ -228,6 +233,7 @@ pub async fn list_accounts(db: &Db) -> sqlx::Result<Vec<StoredAccount>> {
                     }),
                 mailbox: mailboxes::stored_mailbox(r)?,
                 mail_server: imap::stored_server(r)?,
+                outgoing_server: imap::stored_outgoing_server(r)?,
             })
         })
         .collect()

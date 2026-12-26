@@ -10,13 +10,19 @@ import {
   signedIn,
   status,
 } from "../../testing/mock-commands";
-import type { MailServerLookup } from "./account-api";
+import type { MailServerLookup, OutgoingServer } from "./account-api";
 import { MailSignInDialog } from "./mail-sign-in";
 import { SessionStore } from "./session-store";
 
 const ADDRESS = "nur-mail@example.net";
 const SERVER = { host: "imap.example.net", port: 993, user: ADDRESS };
-const KNOWN: MailServerLookup = { server: SERVER, hint: null, microsoft: false };
+const OUTGOING: OutgoingServer = {
+  host: "smtp.example.net",
+  port: 465,
+  encryption: "tls",
+  user: ADDRESS,
+};
+const KNOWN: MailServerLookup = { server: SERVER, outgoing: OUTGOING, hint: null, microsoft: false };
 
 /** Zeigt das Fenster wie `AccountHome`. */
 @Component({
@@ -68,6 +74,7 @@ describe("MailSignInDialog", () => {
     const input = screen.getByLabelText<HTMLInputElement>(label);
     input.value = value;
     input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(new Event("change"));
     input.dispatchEvent(new Event("blur"));
   }
 
@@ -82,7 +89,7 @@ describe("MailSignInDialog", () => {
     const opened = await open();
     await search(opened, ` ${ADDRESS} `);
     expect(sent("find_mail_server")).toEqual([{ address: ADDRESS }]);
-    expect(screen.getByText(/imap\.example\.net/)).toBeTruthy();
+    expect(screen.getByText("Server: imap.example.net, smtp.example.net")).toBeTruthy();
     expect(screen.queryByLabelText("IMAP-Server")).toBeNull();
     expect(document.activeElement).toBe(screen.getByLabelText("Dein Name"));
 
@@ -93,7 +100,13 @@ describe("MailSignInDialog", () => {
 
     expect(sent("add_mail_account")).toEqual([
       // Leerzeichen können zum Passwort gehören.
-      { address: ADDRESS, name: "Anna Berger", password: " geheim ", server: SERVER },
+      {
+        address: ADDRESS,
+        name: "Anna Berger",
+        password: " geheim ",
+        server: SERVER,
+        outgoing: { ...OUTGOING, user: "" },
+      },
     ]);
     expect(opened.session.mailSignIn()).toBeNull();
     expect(opened.session.account()?.id).toBe(MAIL_ACCOUNT.id);
@@ -106,8 +119,13 @@ describe("MailSignInDialog", () => {
     expect(commands.count("find_mail_server")).toBe(0);
   });
 
-  it("fragt nach dem Server, wenn sich keiner findet", async () => {
-    commands.returns("find_mail_server", { server: null, hint: null, microsoft: false });
+  it("fragt nach den Servern, wenn sich keiner findet", async () => {
+    commands.returns("find_mail_server", {
+      server: null,
+      outgoing: null,
+      hint: null,
+      microsoft: false,
+    });
     const opened = await open();
     await search(opened);
     expect(screen.getByLabelText<HTMLInputElement>("Benutzername").value).toBe(ADDRESS);
@@ -115,23 +133,68 @@ describe("MailSignInDialog", () => {
 
     type("Passwort", "geheim");
     type("Port", "99300");
+    type("Port zum Senden", "smtp");
     await press(opened, "Anmelden");
     expect(screen.getByText("Bitte den Server eintragen.").hidden).toBe(false);
-    expect(screen.getByText(/Der Port ist eine Zahl/).hidden).toBe(false);
+    expect(screen.getByText(/Der Port ist eine Zahl.*993/).hidden).toBe(false);
+    expect(screen.getByText("Bitte den Server zum Senden eintragen.").hidden).toBe(false);
+    expect(screen.getByText(/zum Senden meist 465 oder 587/).hidden).toBe(false);
     expect(commands.count("add_mail_account")).toBe(0);
 
     type("IMAP-Server", " mail.example.net ");
     type("Port", "1993");
     type("Benutzername", "anna");
+    type("SMTP-Server", " mail.example.net ");
+    type("Port zum Senden", "465");
+    type("Verschlüsselung", "startTls");
+    type("Benutzername zum Senden", ` ${ADDRESS} `);
     await press(opened, "Anmelden");
     expect(sent("add_mail_account")).toMatchObject([
-      { server: { host: "mail.example.net", port: 1993, user: "anna" } },
+      {
+        server: { host: "mail.example.net", port: 1993, user: "anna" },
+        // Der übliche Port wechselt mit der Verschlüsselung.
+        outgoing: { host: "mail.example.net", port: 587, encryption: "startTls", user: ADDRESS },
+      },
     ]);
+  });
+
+  it("fragt nur nach dem Server zum Senden, wenn allein der fehlt", async () => {
+    commands.returns("find_mail_server", { ...KNOWN, outgoing: null });
+    const opened = await open();
+    await search(opened);
+    expect(screen.getByText(/Den Server zum Senden hat Daylane nicht gefunden/)).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>("IMAP-Server").value).toBe(SERVER.host);
+    expect(document.activeElement).toBe(screen.getByLabelText("SMTP-Server"));
+
+    type("SMTP-Server", "smtp.example.net");
+    type("Port zum Senden", "2465");
+    type("Verschlüsselung", "startTls");
+    type("Passwort", "geheim");
+    await press(opened, "Anmelden");
+    // Einen eigenen Port lässt die Verschlüsselung in Ruhe.
+    expect(sent("add_mail_account")).toMatchObject([
+      { server: SERVER, outgoing: { port: 2465, encryption: "startTls", user: "" } },
+    ]);
+  });
+
+  it("übernimmt einen abweichenden Benutzernamen zum Senden", async () => {
+    const server = { ...SERVER, user: "nur-mail" };
+    commands.returns("find_mail_server", { ...KNOWN, server });
+    const opened = await open();
+    await search(opened);
+    type("Passwort", "geheim");
+    await press(opened, "Anmelden");
+    expect(sent("add_mail_account")).toMatchObject([{ server, outgoing: OUTGOING }]);
   });
 
   it("schickt Adressen bei Microsoft in den Browser", async () => {
     commands
-      .returns("find_mail_server", { server: null, hint: null, microsoft: true })
+      .returns("find_mail_server", {
+        server: null,
+        outgoing: null,
+        hint: null,
+        microsoft: true,
+      })
       .returns("sign_in", ACCOUNT);
     const opened = await open();
     await search(opened, "anna@outlook.com");

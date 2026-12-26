@@ -50,6 +50,18 @@ export interface MailServer {
   user: string;
 }
 
+/** `tls`: verschlüsselt ab dem ersten Byte; `startTls`: gleich nach der Begrüßung. */
+export type Encryption = "tls" | "startTls";
+
+/** Der Server, über den ein IMAP-Konto sendet (SMTP). */
+export interface OutgoingServer {
+  host: string;
+  port: number;
+  encryption: Encryption;
+  /** Leer: wie beim Server zum Lesen. */
+  user: string;
+}
+
 /** Was bei einem Anbieter vor der ersten Anmeldung zu tun ist. */
 export interface MailServerHint {
   kind: "enableImap" | "appPassword" | "mailPassword";
@@ -63,6 +75,8 @@ export interface MailServerHint {
 export interface MailServerLookup {
   /** `null`: Der Server muss von Hand eingetragen werden. */
   server: MailServer | null;
+  /** Ebenso für den Server zum Senden. */
+  outgoing: OutgoingServer | null;
   hint: MailServerHint | null;
   /** Das Postfach liegt bei Microsoft und meldet sich dort im Browser an. */
   microsoft: boolean;
@@ -117,13 +131,13 @@ export class AccountApi {
     return invoke("cancel_sign_in");
   }
 
-  /** Sucht den Mailserver zu einer Adresse. */
+  /** Sucht die Mailserver zu einer Adresse. */
   findMailServer(address: string): Promise<MailServerLookup> {
     return invoke("find_mail_server", { address });
   }
 
   /**
-   * Fügt ein Konto über IMAP hinzu; `denied`, wenn der Server Benutzername oder Passwort
+   * Fügt ein Konto über IMAP hinzu; `denied`, wenn ein Server Benutzername oder Passwort
    * ablehnt. `name` steht bei Empfängern als Absender und darf leer sein.
    */
   addMailAccount(
@@ -131,8 +145,9 @@ export class AccountApi {
     name: string,
     password: string,
     server: MailServer,
+    outgoing: OutgoingServer,
   ): Promise<Account> {
-    return invoke("add_mail_account", { address, name, password, server });
+    return invoke("add_mail_account", { address, name, password, server, outgoing });
   }
 
   /** Meldet ein IMAP-Konto mit einem neuen Passwort an. */

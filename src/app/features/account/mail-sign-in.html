@@ -86,6 +86,8 @@
         @if (editsServer()) {
           @if (!found()?.server) {
             <p>{{ t.unknownServer }}</p>
+          } @else if (!found()?.outgoing) {
+            <p>{{ t.unknownOutgoing }}</p>
           }
           <div class="server">
             <div class="field">
@@ -136,11 +138,78 @@
               {{ f.user().errors()[0]?.message }}
             </p>
           </div>
+
+          <h3>{{ t.sending }}</h3>
+          <div class="server">
+            <div class="field">
+              <label for="mail-sign-in-outgoing-host">{{ t.outgoingHost }}</label>
+              <input
+                id="mail-sign-in-outgoing-host"
+                data-field="outgoingHost"
+                type="text"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                [placeholder]="t.outgoingHostExample"
+                aria-describedby="mail-sign-in-outgoing-host-error"
+                [formField]="f.outgoingHost"
+              />
+            </div>
+            <div class="field">
+              <label for="mail-sign-in-outgoing-port">
+                {{ t.port }}<span class="visually-hidden"> {{ t.portForSending }}</span>
+              </label>
+              <input
+                id="mail-sign-in-outgoing-port"
+                type="text"
+                inputmode="numeric"
+                autocomplete="off"
+                aria-describedby="mail-sign-in-outgoing-port-error"
+                [formField]="f.outgoingPort"
+              />
+            </div>
+          </div>
+          <p
+            id="mail-sign-in-outgoing-host-error"
+            class="problem"
+            [hidden]="!shows(f.outgoingHost())"
+          >
+            {{ f.outgoingHost().errors()[0]?.message }}
+          </p>
+          <p
+            id="mail-sign-in-outgoing-port-error"
+            class="problem"
+            [hidden]="!shows(f.outgoingPort())"
+          >
+            {{ f.outgoingPort().errors()[0]?.message }}
+          </p>
+          <div class="field">
+            <label for="mail-sign-in-encryption">{{ t.encryption }}</label>
+            <select
+              id="mail-sign-in-encryption"
+              [formField]="f.encryption"
+              (change)="switchPort()"
+            >
+              <option value="tls">{{ t.encryptions.tls }}</option>
+              <option value="startTls">{{ t.encryptions.startTls }}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="mail-sign-in-outgoing-user">{{ t.outgoingUser }}</label>
+            <input
+              id="mail-sign-in-outgoing-user"
+              type="text"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              aria-describedby="mail-sign-in-outgoing-user-hint"
+              [formField]="f.outgoingUser"
+            />
+            <p id="mail-sign-in-outgoing-user-hint" class="hint">{{ t.outgoingUserHint }}</p>
+          </div>
         } @else {
           <p class="line">
-            <span>
-              {{ t.server }}: {{ account()?.mailServer?.host ?? found()?.server?.host }}
-            </span>
+            <span>{{ t.server }}: {{ serverNames() }}</span>
             @if (!account()) {
               <button type="button" class="link" [disabled]="connecting()" (click)="editServer()">
                 {{ t.changeServer }}

@@ -1,5 +1,6 @@
 //! Ein Konto über IMAP neben zwei bei Microsoft: anlegen, neu starten, Passwort
-//! erneuern, abmelden. Der Mailserver ist ein echter Dovecot (`imap::test_server`).
+//! erneuern, abmelden. Der Mailserver ist ein echter Dovecot (`imap::test_server`), der
+//! zum Senden ein nachgebauter (`smtp::test_server`).
 
 use std::sync::OnceLock;
 
@@ -10,13 +11,15 @@ use super::*;
 use crate::auth::SecretStore;
 use crate::imap::Connector;
 use crate::imap::test_server::{TestServer, USER};
-use crate::model::MailAction;
+use crate::model::{Encryption, MailAction, OutgoingServer};
 use crate::provider::{MailProvider, Provider};
+use crate::smtp::test_server::{FakeSmtp, Manners};
 use crate::sync::mail_ops;
 
 struct Setup {
     pair: Pair,
     server: TestServer,
+    smtp: FakeSmtp,
     /// Je Test eine andere, denn der Schlüsselbund gilt für alle zugleich.
     address: String,
 }
@@ -32,8 +35,10 @@ impl Setup {
         let server = TestServer::start_with(settings)?;
         let mut pair = Pair::new(test, |_, _| ResponseTemplate::new(500)).await;
         pair.state.connector = connector(&server);
+        let smtp = FakeSmtp::start(&server, Manners::default()).await;
         Some(Self {
             pair,
+            smtp,
             server,
             address: format!("{test}@example.org"),
         })
@@ -52,12 +57,37 @@ impl Setup {
         }
     }
 
+    /// Ohne eigenen Benutzernamen: Dann gilt der zum Lesen.
+    fn outgoing_server(&self) -> OutgoingServer {
+        OutgoingServer {
+            host: "localhost".into(),
+            port: self.smtp.port,
+            encryption: Encryption::Tls,
+            user: " ".into(),
+        }
+    }
+
     async fn try_add(&self, password: &str) -> CommandResult<String> {
+        self.try_add_sending(password, &self.outgoing_server())
+            .await
+    }
+
+    async fn try_add_sending(
+        &self,
+        password: &str,
+        outgoing: &OutgoingServer,
+    ) -> CommandResult<String> {
         let server = self.mail_server();
         let state = self.state();
-        let added = state.add_imap_account(&self.address, "", password.into(), &server);
+        let added = state.add_imap_account(&self.address, "", password.into(), &server, outgoing);
         let added = added.await;
         added.map(|(id, _)| id)
+    }
+
+    async fn stored_outgoing(&self, id: &str) -> Option<OutgoingServer> {
+        let accounts = db::list_accounts(&self.state().db).await.unwrap();
+        let account = accounts.into_iter().find(|a| a.account.id == id).unwrap();
+        account.outgoing_server
     }
 
     async fn add(&self) -> String {
@@ -105,11 +135,18 @@ async fn a_mail_account_joins_and_survives_a_restart() {
     let before = snapshot(&setup.state().db, &a).await;
 
     let server = setup.mail_server();
+    let outgoing = setup.outgoing_server();
     let password = setup.server.password().to_owned();
     let typed = format!(" {} ", setup.address.to_uppercase());
     let (id, added) = setup
         .state()
-        .add_imap_account(&typed, " Anna\nBerger ", password.clone(), &server)
+        .add_imap_account(
+            &typed,
+            " Anna\nBerger ",
+            password.clone(),
+            &server,
+            &outgoing,
+        )
         .await
         .unwrap();
     let account = added.expect("neu dazugekommen");
@@ -118,6 +155,8 @@ async fn a_mail_account_joins_and_survives_a_restart() {
     assert_eq!(profile.email, setup.address);
     assert_eq!(profile.display_name.as_deref(), Some("Anna Berger"));
     assert_eq!(account.mail_server(), Some(server.clone()));
+    let stored = setup.stored_outgoing(&id).await.unwrap();
+    assert_eq!((stored.port, &*stored.user), (setup.smtp.port, USER));
 
     // Weder Kalender noch Kontakte, und nichts, was bei Microsoft liegt.
     assert_eq!(account.capabilities(), Capabilities::default());
@@ -139,7 +178,7 @@ async fn a_mail_account_joins_and_survives_a_restart() {
     // Dasselbe Postfach noch einmal ist dasselbe Konto, jetzt unter anderem Namen.
     let again = setup
         .state()
-        .add_imap_account(&setup.address, "Anna Sommer", password, &server)
+        .add_imap_account(&setup.address, "Anna Sommer", password, &server, &outgoing)
         .await;
     let (same, added) = again.unwrap();
     assert!(same == id && added.is_none());
@@ -177,7 +216,7 @@ async fn what_the_server_refuses_leaves_nothing_behind() {
         ..setup.mail_server()
     };
     let unreachable = state
-        .add_imap_account(USER, "", "geheim".into(), &nobody)
+        .add_imap_account(USER, "", "geheim".into(), &nobody, &setup.outgoing_server())
         .await;
     assert_eq!(unreachable.err().unwrap().kind, ErrorKind::Other);
 
@@ -195,11 +234,56 @@ async fn what_the_server_refuses_leaves_nothing_behind() {
         (USER, "geheim", no_user),
         (USER, "geheim", no_host),
     ] {
-        let added = state.add_imap_account(address, "", password.into(), &server);
+        let outgoing = setup.outgoing_server();
+        let added = state.add_imap_account(address, "", password.into(), &server, &outgoing);
         assert_eq!(added.await.err().unwrap().kind, ErrorKind::Invalid);
     }
     assert_eq!(db::list_accounts(&state.db).await.unwrap().len(), 2);
     assert_eq!(state.accounts.all().len(), 2);
+    setup.pair.close().await;
+}
+
+#[tokio::test]
+async fn both_servers_must_accept_the_account() {
+    let Some(setup) = Setup::new("imap-senden").await else {
+        return;
+    };
+    let password = setup.server.password();
+    let refuses = |line: &str| line.starts_with("AUTH").then_some("535 5.7.8 Nein");
+    setup.smtp.answer(refuses);
+    let error = setup.try_add(password).await.unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Denied, "{error:?}");
+    assert!(error.message.contains("zum Senden"), "{error:?}");
+
+    setup.smtp.answer(|_| None);
+    let nobody = OutgoingServer {
+        port: 1,
+        ..setup.outgoing_server()
+    };
+    let error = setup.try_add_sending(password, &nobody).await.unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Other, "{error:?}");
+    assert!(
+        error.message.starts_with("Server zum Senden: "),
+        "{error:?}"
+    );
+    let no_host = OutgoingServer {
+        host: String::new(),
+        ..nobody
+    };
+    let error = setup.try_add_sending(password, &no_host).await.unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Invalid, "{error:?}");
+    let accounts = db::list_accounts(&setup.state().db).await.unwrap();
+    assert_eq!(accounts.len(), 2);
+
+    // Ein Konto von früher kennt noch keinen; noch einmal hinzugefügt, bekommt es ihn.
+    let id = setup.add().await;
+    sqlx::query("UPDATE imap_account SET smtp_host = NULL, smtp_port = NULL")
+        .execute(&setup.state().db)
+        .await
+        .unwrap();
+    assert_eq!(setup.stored_outgoing(&id).await, None);
+    assert_eq!(setup.add().await, id);
+    assert!(setup.stored_outgoing(&id).await.is_some());
     setup.pair.close().await;
 }
 

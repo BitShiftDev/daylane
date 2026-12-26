@@ -1,5 +1,5 @@
-//! Konten über IMAP: den Server zur Adresse finden, mit Passwort anmelden und
-//! das Passwort erneuern. Es geht nur an diesen Server und steht danach nur im
+//! Konten über IMAP: die Server zur Adresse finden, mit Passwort anmelden und
+//! das Passwort erneuern. Es geht nur an diese Server und steht danach nur im
 //! Schlüsselbund.
 
 use std::sync::Arc;
@@ -18,12 +18,13 @@ use crate::background::{FirstSync, run_in_background};
 use crate::db;
 use crate::imap::{Access, ImapError, Server};
 use crate::mail_servers::{self, Lookup};
-use crate::model::{Account, MailServer};
+use crate::model::{Account, MailServer, OutgoingServer};
+use crate::smtp::{self, SmtpError};
 use crate::sync::outbox::is_plausible_address;
 use crate::texts;
 
-/// Solange Daylane über IMAP nicht senden kann, lässt sich in den Paketen kein
-/// Konto hinzufügen. Vorhandene laufen dort trotzdem.
+/// Solange Entwürfe fehlen und Daylane noch nicht mit echten Postfächern erprobt ist,
+/// lässt sich in den Paketen kein Konto hinzufügen. Vorhandene laufen dort trotzdem.
 pub(super) const MAIL_ACCOUNTS_ALLOWED: bool = cfg!(debug_assertions);
 
 fn invalid(message: impl Into<String>) -> CommandError {
@@ -75,21 +76,46 @@ async fn try_sign_in(access: &Access, password: &str) -> CommandResult<()> {
     Ok(())
 }
 
+/// Wie [`try_sign_in`] für den Server zum Senden. Stimmt dort etwas nicht, soll sich das
+/// jetzt zeigen und nicht erst mit der ersten Mail.
+async fn try_outgoing(access: &Access, password: &str) -> CommandResult<()> {
+    let Some(outgoing) = &access.outgoing else {
+        return Ok(());
+    };
+    let sign_in = smtp::sign_in(&access.connector, outgoing, password);
+    let connection = timeout(PATIENCE, sign_in)
+        .await
+        .unwrap_or_else(|_| {
+            let reason = texts::imap::timed_out();
+            Err(ImapError::Unreachable(reason.to_owned()).into())
+        })
+        .map_err(|e| match e {
+            SmtpError::Credentials(_) => CommandError::new(ErrorKind::Denied, e.to_string()),
+            _ => {
+                let message = texts::smtp::outgoing_server(&e.to_string());
+                CommandError::new(ErrorKind::Other, message)
+            }
+        })?;
+    connection.sign_out();
+    Ok(())
+}
+
 async fn remember(access: &Access, password: String) -> CommandResult<()> {
     let access = access.clone();
     Ok(blocking(move || access.secrets.save(&access.account_id, &password)).await?)
 }
 
 impl AppState {
-    /// Nimmt das Postfach auf, wenn der Server das Passwort annimmt. War es schon
-    /// da, gelten ab jetzt der neue Name und das neue Passwort. Gibt den Zustand
-    /// zurück, wenn es neu dazukam.
+    /// Nimmt das Postfach auf, wenn beide Server das Passwort annehmen. War es schon
+    /// da, gelten ab jetzt der neue Name, das neue Passwort und der neue Server zum
+    /// Senden. Gibt den Zustand zurück, wenn es neu dazukam.
     pub(super) async fn add_imap_account(
         &self,
         address: &str,
         name: &str,
         password: String,
         server: &MailServer,
+        outgoing: &OutgoingServer,
     ) -> CommandResult<(String, Option<Arc<AccountState>>)> {
         let address = checked_address(address)?.to_lowercase();
         let name = name.replace(char::is_control, " ");
@@ -105,12 +131,24 @@ impl AppState {
             port: host.port(),
             user: user.to_owned(),
         };
-        let access = self.mail_access(&id, &server)?;
+        let sending = Server::new(&outgoing.host, outgoing.port)
+            .map_err(|e| invalid(texts::smtp::outgoing_server(&e.to_string())))?;
+        let outgoing = OutgoingServer {
+            host: sending.host().to_owned(),
+            port: sending.port(),
+            encryption: outgoing.encryption,
+            user: match outgoing.user.trim() {
+                "" => user.to_owned(),
+                user => user.to_owned(),
+            },
+        };
+        let access = self.mail_access(&id, &server, Some(&outgoing))?;
         try_sign_in(&access, &password).await?;
+        try_outgoing(&access, &password).await?;
 
         let _changing = self.accounts.changing.lock().await;
         remember(&access, password).await?;
-        db::upsert_imap_account(&self.db, &id, &address, name, &server).await?;
+        db::upsert_imap_account(&self.db, &id, &address, name, &server, &outgoing).await?;
         if let Some(known) = self.accounts.get(&id) {
             known.imap_session()?.reconnect(access);
             return Ok((id, None));
@@ -149,7 +187,7 @@ impl AppState {
     }
 }
 
-/// Sucht den Mailserver zu einer Adresse. Bei Anbietern, die Daylane nicht kennt,
+/// Sucht die Mailserver zu einer Adresse. Bei Anbietern, die Daylane nicht kennt,
 /// fragt es dafür unter der Domain der Adresse nach.
 #[tauri::command]
 pub async fn find_mail_server(address: String) -> CommandResult<Lookup> {
@@ -157,8 +195,8 @@ pub async fn find_mail_server(address: String) -> CommandResult<Lookup> {
 }
 
 /// Fügt ein Konto über IMAP hinzu; sein Abruf im Hintergrund beginnt. `Denied`,
-/// wenn der Server Benutzername oder Passwort ablehnt. `name` steht bei Empfängern
-/// als Absender und darf leer sein.
+/// wenn ein Server Benutzername oder Passwort ablehnt. `name` steht bei Empfängern
+/// als Absender und darf leer sein. Ohne Benutzernamen in `outgoing` gilt der aus `server`.
 #[tauri::command]
 pub async fn add_mail_account(
     app: AppHandle,
@@ -167,12 +205,13 @@ pub async fn add_mail_account(
     name: String,
     password: String,
     server: MailServer,
+    outgoing: OutgoingServer,
 ) -> CommandResult<Account> {
     if !MAIL_ACCOUNTS_ALLOWED {
         return Err(invalid(texts::provider::unsupported()));
     }
     let (id, added) = state
-        .add_imap_account(&address, &name, password, &server)
+        .add_imap_account(&address, &name, password, &server, &outgoing)
         .await?;
     if let Some(added) = added {
         // Den ersten Abgleich beginnt die Oberfläche, denn sie zeigt das Konto gleich.

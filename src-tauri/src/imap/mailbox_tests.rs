@@ -145,6 +145,7 @@ pub(super) fn mailbox(server: &TestServer, port: u16, db: &Db) -> ImapMailbox {
         user: USER.to_owned(),
         account_id: ACCOUNT.to_owned(),
         secrets: secrets(server.password()),
+        outgoing: None,
     };
     ImapMailbox::new(db.clone(), access)
 }
@@ -723,6 +724,7 @@ async fn a_refused_password_is_tried_only_once() {
         user: USER.to_owned(),
         account_id: ACCOUNT.to_owned(),
         secrets: secrets("falsch"),
+        outgoing: None,
     };
     let mailbox = ImapMailbox::new(setup.db.clone(), access);
     let error = mailbox.check_access().await.unwrap_err();
