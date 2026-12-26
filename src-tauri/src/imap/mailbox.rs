@@ -486,6 +486,10 @@ impl MailProvider for ImapMailbox {
         self.store_draft(mail).await
     }
 
+    async fn discard_draft(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
+        self.remove_draft(mail).await
+    }
+
     fn keeps_draft_files(&self) -> bool {
         false
     }

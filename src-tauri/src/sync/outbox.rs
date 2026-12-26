@@ -24,7 +24,7 @@
 use std::time::Duration;
 
 use super::SyncError;
-use crate::db::{self, Db, OutboxAttachment, OutboxStatus};
+use crate::db::{self, Db, OutboxAttachment, OutboxEntry, OutboxStatus};
 use crate::model::{BodyType, ComposeKind, DraftContent, MessageBody, RemoteAttachment};
 use crate::provider::{DeliveryError, MailProvider, OutgoingMail, ProviderError};
 use crate::texts;
@@ -250,12 +250,43 @@ pub async fn change_sender<P: MailProvider>(
     if !db::move_draft(db, from, id, to).await? {
         return Ok(SenderChange::NotPossible);
     }
+    // Fehler hier lassen nur einen Entwurf zurück; der Wechsel gilt trotzdem.
+    let _ = provider
+        .discard_draft(&OutgoingMail {
+            db,
+            account_id: from,
+            entry: &entry,
+        })
+        .await;
     if let Some(draft_id) = &entry.remote_draft_id {
-        // Fehler hier lassen nur einen Entwurf zurück; der Wechsel gilt trotzdem.
-        let _ = provider.delete_message(draft_id).await;
         db::delete_message(db, from, draft_id).await?;
     }
     Ok(SenderChange::Changed)
+}
+
+/// Verwirft eine Mail oder einen Entwurf der Outbox, samt dem Entwurf beim Anbieter.
+pub async fn discard<P: MailProvider>(
+    db: &Db,
+    provider: &P,
+    account_id: &str,
+    entry: &OutboxEntry,
+) -> sqlx::Result<()> {
+    // Fehler hier lassen nur einen Entwurf zurück; das Verwerfen gilt trotzdem.
+    let _ = provider
+        .discard_draft(&OutgoingMail {
+            db,
+            account_id,
+            entry,
+        })
+        .await;
+    db::delete_outbox(db, account_id, &entry.id).await?;
+    if entry.status == OutboxStatus::Draft
+        && let Some(draft_id) = &entry.remote_draft_id
+    {
+        // Sonst stünde der Entwurf bis zum nächsten Abgleich noch im Ordner.
+        db::delete_message(db, account_id, draft_id).await?;
+    }
+    Ok(())
 }
 
 /// Ob der Anhang beim Anbieter eine Kopie eines lokalen ist. Bei einem Upload

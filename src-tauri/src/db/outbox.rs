@@ -266,6 +266,16 @@ pub async fn sent_copy(db: &Db, account_id: &str, id: &str) -> sqlx::Result<Opti
     .transpose()
 }
 
+/// Die Kopie liegt in „Gesendet“.
+pub async fn forget_sent_copy(db: &Db, account_id: &str, id: &str) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM outbox_copy WHERE account_id = ? AND outbox_id = ?")
+        .bind(account_id)
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// Plant den nächsten Versuch in `delay_secs` Sekunden.
 pub async fn retry_outbox_later(
     db: &Db,
@@ -672,12 +682,37 @@ pub async fn draft_by_remote_id(
     row.as_ref().map(entry_from_row).transpose()
 }
 
-/// Alle Entwürfe, zuletzt bearbeitete zuerst.
+/// Ob ein Entwurf nur noch lokal liegt, obwohl der Mailserver ihn unverändert hatte: Ein
+/// anderes Programm hat ihn gesendet, gelöscht oder geändert, und das Geänderte ist bei IMAP
+/// eine neue Mail. Der lokale Stand ist dann überholt. Bei Microsoft behält der Entwurf seine ID.
+macro_rules! overtaken_draft {
+    () => {
+        "(status = 'draft' AND revision = uploaded_revision AND last_error IS NULL
+          AND remote_draft_id IS NOT NULL
+          AND EXISTS (SELECT 1 FROM account a
+                      WHERE a.id = outbox.account_id AND a.provider = 'imap')
+          AND NOT EXISTS (SELECT 1 FROM message m
+                          WHERE m.account_id = outbox.account_id AND m.id = remote_draft_id))"
+    };
+}
+
+/// Löscht überholte Entwürfe. Nur beim Start, denn bis dahin kann einer noch offen sein; wer
+/// ihn dort ändert, behält ihn.
+pub async fn delete_overtaken_drafts(db: &Db) -> sqlx::Result<()> {
+    sqlx::query(concat!("DELETE FROM outbox WHERE ", overtaken_draft!()))
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Alle Entwürfe außer überholten, zuletzt bearbeitete zuerst.
 pub async fn list_drafts(db: &Db, account_id: &str) -> sqlx::Result<Vec<OutboxEntry>> {
     let rows = sqlx::query(concat!(
         "SELECT ",
         outbox_columns!(),
-        " FROM outbox WHERE account_id = ? AND status = 'draft' ORDER BY updated_at DESC, id"
+        " FROM outbox WHERE account_id = ? AND status = 'draft' AND NOT ",
+        overtaken_draft!(),
+        " ORDER BY updated_at DESC, id"
     ))
     .bind(account_id)
     .fetch_all(db)

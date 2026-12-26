@@ -8,7 +8,7 @@ use crate::db::{self, DRAFTS, OutboxEntry};
 use crate::model::{ComposeKind, DraftContent, Message, Recipient};
 use crate::provider::MailProvider;
 use crate::sync::outbox::{
-    Adoption, OutboxReport, SenderChange, adopt_draft, change_sender, process_outbox,
+    Adoption, OutboxReport, SenderChange, adopt_draft, change_sender, discard, process_outbox,
 };
 
 const SAVED: OutboxReport = OutboxReport {
@@ -510,4 +510,79 @@ async fn a_continued_draft_takes_its_files_to_another_account() {
     let files = db::outbox_attachments(&setup.db, other, "d-1").await;
     assert_eq!(files.unwrap().len(), 3);
     assert_eq!(setup.drafts_on_server().await, 0);
+}
+
+#[tokio::test]
+async fn an_unsettled_save_goes_with_the_draft() {
+    let Some(mut setup) = Setup::with_folders("").await else {
+        return;
+    };
+    let proxy = setup
+        .refusing(|command| {
+            let refused = command.starts_with("UID FETCH");
+            refused.then_some("NO [UNAVAILABLE] Später")
+        })
+        .await;
+    setup.write("d-1", "Erster Stand").await;
+    setup.upload().await;
+    assert_eq!((appends(&proxy), setup.drafts_on_server().await), (1, 1));
+    setup.refusing(|_| None).await;
+    let entry = setup.draft("d-1").await;
+    assert_eq!(entry.remote_draft_id, None);
+    discard(&setup.db, &setup.mailbox, ACCOUNT, &entry)
+        .await
+        .unwrap();
+    assert_eq!(setup.drafts_on_server().await, 0);
+}
+
+#[tokio::test]
+async fn a_draft_finished_elsewhere_is_no_longer_listed() {
+    let Some(setup) = Setup::with_folders("").await else {
+        return;
+    };
+    sqlx::query("UPDATE account SET provider = 'imap'")
+        .execute(&setup.db)
+        .await
+        .unwrap();
+    let listed = async || {
+        let drafts = db::list_drafts(&setup.db, ACCOUNT).await.unwrap();
+        drafts.into_iter().map(|d| d.id).collect::<Vec<_>>()
+    };
+    for id in ["d-1", "d-2"] {
+        setup.write(id, id).await;
+    }
+    setup.upload().await;
+    db::delete_overtaken_drafts(&setup.db).await.unwrap();
+    assert_eq!(listed().await.len(), 2);
+
+    // Wer dort weiterschreibt, legt eine neue Mail ab und löscht die alte.
+    setup.server.deliver("Drafts", &mail(3, &[]));
+    setup
+        .elsewhere(&["SELECT Drafts", "STORE 1:2 +FLAGS (\\Deleted)", "EXPUNGE"])
+        .await;
+    // Hier änderte sich inzwischen auch etwas: Davon darf nichts verloren gehen.
+    setup.write("d-2", "Hier geändert").await;
+    setup.sync("Drafts").await;
+    assert_eq!(listed().await, ["d-2"]);
+    assert_eq!(setup.subjects("Drafts").await, ["Mail 3"]);
+
+    // Der Editor war noch offen: Mit der nächsten Änderung gilt der Entwurf wieder.
+    setup.write("d-1", "Doch weiter").await;
+    assert_eq!(listed().await.len(), 2);
+    assert_eq!(setup.upload().await.drafts_uploaded, 2);
+    let subjects = setup.subjects("Drafts").await;
+    assert_eq!(subjects, ["Doch weiter", "Hier geändert", "Mail 3"]);
+
+    setup
+        .elsewhere(&["SELECT Drafts", "STORE 1:* +FLAGS (\\Deleted)", "EXPUNGE"])
+        .await;
+    setup.sync("Drafts").await;
+    assert!(listed().await.is_empty());
+    assert!(!setup.draft("d-1").await.id.is_empty());
+    db::delete_overtaken_drafts(&setup.db).await.unwrap();
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM outbox")
+        .fetch_one(&setup.db)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
 }

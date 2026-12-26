@@ -21,7 +21,7 @@ use crate::auth::AuthError;
 use crate::civil::now_seconds;
 use crate::db::{self, DRAFTS, ImapFolder};
 use crate::model::{BodyType, DraftRest, Message, MessageBody, RemoteDraftContent};
-use crate::provider::{DeliveryError, OutgoingMail, ProviderError};
+use crate::provider::{DeliveryError, MailProvider, OutgoingMail, ProviderError};
 use crate::sync::outbox::escape_html;
 use crate::texts;
 
@@ -134,6 +134,32 @@ impl ImapMailbox {
             is_draft: flags.is_draft || place.folder.role.as_deref() == Some(DRAFTS),
             rest: Some(DraftRest { files, answers }),
         }))
+    }
+
+    /// Entfernt den Entwurf vom Server, auch einen Stand, von dem noch offen ist, ob er dort
+    /// ankam.
+    pub(super) async fn remove_draft(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
+        let entry = mail.entry;
+        if let Some(id) = &entry.remote_draft_id {
+            self.delete_message(id).await?;
+            db::delete_message(mail.db, mail.account_id, id).await?;
+        }
+        if let Some(revision) = entry.draft_attempt
+            && let Some(mut folder) = self.role_folder(mail, DRAFTS).await?
+        {
+            let key = version_key(mail, revision).await?;
+            let mut talk = self.talk().await;
+            if let Trace::Found(uid) = self.find_version(&mut talk, &mut folder, key).await? {
+                let opened = messages::open(&mut talk, &folder.name, Purpose::Change).await;
+                let validity = opened.map_err(moved_away)?.validity;
+                if folder.uid_validity != Some(validity) {
+                    return Err(ProviderError::Reset.into());
+                }
+                let removed = changes::remove(&mut talk, &folder.name, validity, uid).await;
+                removed.map_err(ProviderError::from)?;
+            }
+        }
+        Ok(())
     }
 
     async fn open_drafts(

@@ -22,10 +22,10 @@ use crate::error::{CommandError, CommandResult, ErrorKind};
 use crate::model::{
     Account, ComposeKind, DraftContent, MailServer, Message, MessageBody, Recipient,
 };
-use crate::provider::{Capabilities, MailProvider};
+use crate::provider::Capabilities;
 use crate::senders::looks_like_person;
 use crate::sync;
-use crate::sync::outbox::is_plausible_address;
+use crate::sync::outbox::{self, is_plausible_address};
 use crate::texts;
 
 // ---------- Anmeldung ----------
@@ -734,19 +734,13 @@ pub async fn discard_outbox_item(
     let Some(entry) = db::get_outbox(&state.db, account_id, &id).await? else {
         return Ok(());
     };
-    if let Some(draft_id) = entry.remote_draft_id.as_deref()
-        && !entry.send_attempted
-    {
-        // Fehler hier lassen nur einen Entwurf zurück; das Verwerfen gilt trotzdem.
-        let _ = account.client()?.delete_message(draft_id).await;
+    if entry.remote_draft_id.is_none() && entry.draft_attempt.is_none() {
+        // Der Anbieter kennt sie nicht; das geht auch ohne Anmeldung.
+        db::delete_outbox(&state.db, account_id, &id).await?;
+        return Ok(());
     }
-    db::delete_outbox(&state.db, account_id, &id).await?;
-    if entry.status == db::OutboxStatus::Draft
-        && let Some(draft_id) = entry.remote_draft_id.as_deref()
-    {
-        // Sonst stünde der Entwurf bis zum nächsten Abgleich noch im Ordner.
-        db::delete_message(&state.db, account_id, draft_id).await?;
-    }
+    let client = account.client()?;
+    outbox::discard(&state.db, &client, account_id, &entry).await?;
     Ok(())
 }
 

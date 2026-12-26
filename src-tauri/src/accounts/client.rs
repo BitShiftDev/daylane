@@ -130,6 +130,10 @@ impl MailProvider for AccountClient {
         either!(self, client => client.delete_mail_folder(folder_id).await)
     }
 
+    async fn discard_draft(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
+        either!(self, client => client.discard_draft(mail).await)
+    }
+
     fn keeps_draft_files(&self) -> bool {
         either!(self, client => client.keeps_draft_files())
     }

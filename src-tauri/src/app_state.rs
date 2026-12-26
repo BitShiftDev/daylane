@@ -68,6 +68,7 @@ impl AppState {
             settings_path,
             settings_changed: watch::Sender::new(()),
         };
+        db::delete_overtaken_drafts(&state.db).await?;
         state.restore_accounts().await?;
         Ok(state)
     }
