@@ -19,6 +19,23 @@ npm run tauri dev
 Für die echte App braucht es eine Client-ID (siehe
 [betrieb.md](betrieb.md#entra-app-registrierung)).
 
+### IMAP-Konto ausprobieren
+
+Konten über IMAP lassen sich nur in Entwicklungs-Builds hinzufügen, denn senden kann
+Daylane darüber noch nicht (`MAIL_ACCOUNTS_ALLOWED` in `commands/mail_accounts.rs`). Eine
+Client-ID braucht es dafür nicht. `npm run tauri dev` benutzt sonst dieselben Daten wie ein
+installiertes Daylane; ein eigenes Profil hält beides auseinander:
+
+```bash
+XDG_DATA_HOME=/tmp/daylane-test/data XDG_CONFIG_HOME=/tmp/daylane-test/config npm run tauri dev
+```
+
+Vorher ein laufendes Daylane beenden, sonst kommt nur dessen Fenster nach vorn. Am besten
+taugt ein Testpostfach: Verschieben und Löschen sind bisher nur gegen Dovecot geprüft.
+Welcher Anbieter vorher eine Einstellung oder ein App-Passwort verlangt, steht unter
+[Mailserver prüfen](#mailserver-prüfen); die App zeigt es im Fenster ebenfalls an. Danach
+das Konto in der App abmelden, das entfernt auch das Passwort aus dem Schlüsselbund.
+
 ## Demo-Modus: Oberfläche ohne Client-ID prüfen
 
 Für die Oberfläche allein braucht es weder Client-ID noch Microsoft-Konto:
@@ -128,6 +145,12 @@ Weitere Zustände über den Parameter `demo`:
 | `http://localhost:1420/?demo=alte-datenbank` | Anmeldeseite mit dem Hinweis auf eine beiseitegelegte Datenbank |
 | `http://localhost:1420/?demo=voller-tag` | Überladener heutiger Tag: viele gleichzeitige, sehr kurze, frühe, späte und über Mitternacht laufende Termine |
 | `http://localhost:1420/?demo=offline` | Abruf ohne Verbindung; gesendete Mails warten im Postausgang |
+| `http://localhost:1420/?demo=imap` | Ein IMAP-Konto als einziges, ohne Kalender und Kontakte; weitere kommen unter Einstellungen → Konten dazu, das Microsoft-Konto ist das der Arbeit |
+| `http://localhost:1420/?demo=imap-passwort` | Wie `imap`, der Server nimmt das Passwort gleich nach dem Start nicht mehr an |
+
+Der Mailserver der Demo nimmt jedes Passwort an außer `falsch`. Zu Adressen mit
+`unbekannt` findet sich kein Server, und Server mit `unbekannt` im Namen antworten nicht.
+Adressen bei `outlook.…` und `hotmail.…` verweisen auf die Anmeldung bei Microsoft.
 
 Mit `?lang=en` startet die Demo auf Englisch, mit `?lang=en-US` samt den
 Formaten dieser Region; beides geht zusammen mit `demo`, etwa
@@ -135,7 +158,8 @@ Formaten dieser Region; beides geht zusammen mit `demo`, etwa
 Einstellungen und auf der Anmeldeseite wirkt; „Wie das System“ meint in der Demo den Browser. Beispieldaten
 und Meldungen der Demo stehen in beiden Sprachen nebeneinander (`say` in
 `src/app/demo/demo-text.ts`), Personen in `demo-people.ts`. Statt `abgelehnt` und
-`gesperrt` erkennt die Demo auch `rejected` und `locked`.
+`gesperrt` erkennt die Demo auch `rejected` und `locked`, statt `falsch` und `unbekannt`
+auch `wrong` und `unknown`.
 
 Der Demo-Modus steckt nur in diesem Build (`demo` in `angular.json` ersetzt
 `src/app/demo/demo-mode.ts` durch `demo-mode.enabled.ts`); `npm run tauri dev`

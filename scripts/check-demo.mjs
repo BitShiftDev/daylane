@@ -448,6 +448,52 @@ const RUNS = {
       },
     ]),
   ),
+  imap: {
+    layout: "lane",
+    introSeen: false,
+    variant: "imap",
+    async steps(page) {
+      const address = "#mail-sign-in-address";
+      const password = "#mail-sign-in-password";
+      const search = async (text) => {
+        await page.type(address, text);
+        await page.click("Next");
+      };
+      await page.view("Angekommen");
+      await page.click("Settings");
+      await page.view("Konten");
+      await page.click("Other mail account", "Next");
+      await page.view("Ohne Adresse");
+      await search("anna@gmail.com");
+      await page.until(visible, password);
+      await page.view("App-Passwort");
+      await page.click("Cancel", "Other mail account");
+      await search("anna@outlook.com");
+      await page.until(visible, "app-mail-sign-in .content");
+      await page.view("Bei Microsoft");
+      await page.click("Cancel", "Other mail account");
+      await search("anna@unknown.example");
+      await page.until(visible, password);
+      await page.click("Sign in");
+      await page.view("Server von Hand");
+      await page.click("Cancel", "Other mail account");
+      await search("committee@rowingclub.example");
+      await page.type(password, "wrong");
+      await page.click("Sign in");
+      await page.until(visible, "app-mail-sign-in [role=alert]");
+      await page.view("Falsches Passwort");
+    },
+  },
+  "imap-passwort": {
+    layout: "classic",
+    variant: "imap-passwort",
+    async steps(page) {
+      await sleep(1800);
+      await page.click("Sign in again");
+      await page.until(visible, "#mail-sign-in-password");
+      await page.view("Passwort erneuern");
+    },
+  },
   freigabe: {
     layout: "lane",
     variant: "freigabe",

@@ -49,7 +49,8 @@ flowchart LR
 | Anbieter | `src-tauri/src/provider/` | Schnittstelle für Mail, Kalender, Kontakte und Abwesenheitsnotiz; Fehlerarten und Fähigkeiten, ohne HTTP |
 | Anmeldung | `src-tauri/src/auth/` | OAuth 2.0 mit PKCE, Loopback-Empfänger, Token-Erneuerung, Schlüsselbund |
 | Graph-Client | `src-tauri/src/graph/` | Anbieter Microsoft: HTTP-Aufrufe an Graph, Parser, Wiederholung bei `429`/Offline; übersetzt Statuscodes in die Fehlerarten von `provider` |
-| IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest, sucht, verschiebt und löscht Mails, verwaltet Ordner. Senden fehlt noch. Noch ohne Konto dahinter: Die App benutzt es bisher nicht |
+| IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest, sucht, verschiebt und löscht Mails, verwaltet Ordner. Senden fehlt noch; deshalb lässt sich ein Konto bisher nur in Entwicklungs-Builds hinzufügen |
+| Serversuche | `src-tauri/src/mail_servers/` | Findet zu einer Mailadresse den IMAP-Server: eingebaute Liste, dann die Angaben unter der Domain des Anbieters |
 | Abgleich | `src-tauri/src/sync/` | Delta-Abgleich von Mails, Kalendern, Kontakten; Outbox für eigene Änderungen; wendet Mail-Regeln auf neue Mails an |
 | Mail-Regeln | `src-tauri/src/rules.rs` | Bedingungen und Aktionen, reine Auswertung ohne Datenbank und Netz |
 | Regeln als Datei | `src-tauri/src/rule_file.rs` | Format zum Sichern und Laden, Ordner als Pfad |
@@ -70,6 +71,15 @@ zurück; nur eine Anfrage mit passendem `state` wird angenommen. Der Kern
 tauscht den Code mit dem Verifier gegen Tokens. Das Refresh-Token kommt in
 den Schlüsselbund, das Access-Token bleibt im Speicher. Der Empfänger
 schließt danach, spätestens nach fünf Minuten.
+
+Ein IMAP-Konto meldet sich mit Adresse und Passwort an, in einem Fenster der App
+(`features/account/mail-sign-in.ts`). Der Kern probiert das Passwort am Server aus, bevor
+er sich etwas merkt; danach steht es nur im Schlüsselbund, unter der ID des Kontos. Den
+Server kennt er bei verbreiteten Anbietern selbst. Sonst fragt er über HTTPS unter der
+Domain der Adresse (`autoconfig.…` und `/.well-known/autoconfig/…`), nirgends sonst: Eine
+zentrale Datenbank erführe die Domain jedes Kontos. Findet sich nichts, trägt man ihn von
+Hand ein. Lehnt der Server das Passwort später ab, gilt die Anmeldung als abgelaufen, und
+dasselbe Fenster fragt nach dem neuen.
 
 **Konten.** Der Kern führt jedes angemeldete Konto für sich: eigene
 Sitzung, eigener Abgleich, eigene Sperren (`src-tauri/src/accounts/`). Ist eines
@@ -104,8 +114,10 @@ sie selbst eingetragen hat (`account.own_registration`).
 
 **Anbieter.** Abgleich, Outbox und Kommandos kennen nur die Schnittstellen aus
 `provider`. Welcher Anbieter hinter einem Konto steht, sagt `account.provider`;
-bisher ist das immer `microsoft`. Der Zustand des Kontos (`AccountState`) wählt
-danach Anmeldung und Client aus, sonst niemand. HTTP-Status und Graph-Codes
+das ist `microsoft` oder `imap`. Der Zustand des Kontos (`AccountState`) wählt
+danach Anmeldung und Client (`AccountClient`) aus, sonst niemand. Was ein Anbieter nicht
+hat, etwa IMAP einen Kalender, meldet er über `Capabilities`; die Oberfläche blendet es
+dann aus. HTTP-Status und Graph-Codes
 bleiben in `graph` und `auth`; nach außen gibt es nur `ProviderError`.
 
 **IMAP.** Die Antworten eines Mailservers liest `imap-proto`, Verbindung und Befehle
@@ -217,8 +229,9 @@ Details zu Abruf, Outbox, Kalender und Kontakten stehen in
 | Mailinhalt → Oberfläche | Fremdes HTML vom Absender | DOMPurify, iframe-Sandbox ohne `allow-scripts`, eigene CSP `default-src 'none'`, externe Inhalte erst auf Klick |
 | Oberfläche → Kern | WebView-Code und Rust-Kern | Nur die in `capabilities/default.json` freigegebenen Kommandos; Prüfung der Argumente im Kern (Link-Schemata, Pfade nur im Download-Ordner, Dateitypen) |
 | Kern → Netz | Rechner und Microsoft | Nur HTTPS mit rustls; Bearer-Token nur an die Graph-Basisadresse, Folge-Links (`nextLink`, `deltaLink`) nur vom selben Ursprung; Upload-Adressen bekommen kein Token |
+| Kern → Mailserver | Rechner und Anbieter des Postfachs | Nur TLS mit gültigem Zertifikat; das Passwort geht nur an den Server, der im Fenster steht. Angaben unter der Domain der Adresse gelten nur über HTTPS und nur für Server mit TLS |
 | Browser → Kern (Anmeldung) | Andere Prozesse auf dem Rechner | Empfänger nur auf Loopback, nur während der Anmeldung, `state` und PKCE |
-| Kern → Festplatte | Andere Benutzer, Laufwerk, Sicherungen | Datenbank verschlüsselt (SQLCipher), Schlüssel und Refresh-Token im Schlüsselbund statt in Dateien, Datenordner `0700` |
+| Kern → Festplatte | Andere Benutzer, Laufwerk, Sicherungen | Datenbank verschlüsselt (SQLCipher), Schlüssel, Refresh-Token und IMAP-Passwörter im Schlüsselbund statt in Dateien, Datenordner `0700` |
 
 Die Maßnahmen im Einzelnen und die Restrisiken beschreibt
 [sicherheitskonzept.md](sicherheitskonzept.md).

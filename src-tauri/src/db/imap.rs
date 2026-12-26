@@ -1,13 +1,63 @@
-//! Wo Ordner und Mails eines IMAP-Kontos auf dem Server liegen, und welche Mails
-//! dort zu einer Unterhaltung gehören. Nur `imap/` liest und schreibt das; alle
-//! anderen kennen die IDs, die hier vergeben werden, aber nicht die Nummern
-//! dahinter.
+//! Der Server eines IMAP-Kontos, wo Ordner und Mails darauf liegen, und welche
+//! Mails dort zu einer Unterhaltung gehören. Ordner und Mails liest und schreibt
+//! hier nur `imap/`; alle anderen kennen die IDs, die hier vergeben werden, aber
+//! nicht die Nummern dahinter.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use sqlx::{Row, SqliteConnection};
 
+use crate::model::MailServer;
+use crate::provider::ProviderKind;
+
 use super::{Db, begin_write, delete_message_anywhere, retarget_ops};
+
+// ---------- Konto ----------
+
+/// `None` bei Konten ohne IMAP.
+pub(super) fn stored_server(row: &sqlx::sqlite::SqliteRow) -> sqlx::Result<Option<MailServer>> {
+    let host: Option<String> = row.try_get("host")?;
+    let Some(host) = host else {
+        return Ok(None);
+    };
+    Ok(Some(MailServer {
+        host,
+        port: row.try_get("port")?,
+        user: row.try_get("user_name")?,
+    }))
+}
+
+/// Wie `upsert_account` für ein Konto über IMAP, samt seinem Server.
+pub async fn upsert_imap_account(
+    db: &Db,
+    id: &str,
+    email: &str,
+    server: &MailServer,
+) -> sqlx::Result<()> {
+    let mut tx = begin_write(db).await?;
+    sqlx::query(
+        "INSERT INTO account (id, email, provider, signed_in_at)
+         VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+         ON CONFLICT (id) DO UPDATE SET email = excluded.email",
+    )
+    .bind(id)
+    .bind(email)
+    .bind(ProviderKind::Imap.name())
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO imap_account (account_id, host, port, user_name) VALUES (?, ?, ?, ?)
+         ON CONFLICT (account_id) DO UPDATE SET
+             host = excluded.host, port = excluded.port, user_name = excluded.user_name",
+    )
+    .bind(id)
+    .bind(&server.host)
+    .bind(server.port)
+    .bind(&server.user)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await
+}
 
 // ---------- Ordner ----------
 

@@ -1,0 +1,248 @@
+import {
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+  viewChild,
+} from "@angular/core";
+import { FormField, FormRoot, form, hidden, required, validate } from "@angular/forms/signals";
+
+import { CommandError, describeError, toCommandError } from "../../shared/command-error";
+import { Icon } from "../../shared/icons/icon";
+import { texts } from "../../texts/texts";
+import { MailApi } from "../mail/mail-api";
+import { isPlausibleAddress } from "../mail/recipients";
+import { AccountApi, MailServerLookup } from "./account-api";
+import { type MailSignIn, SessionStore } from "./session-store";
+
+/** Port für IMAP mit TLS von Anfang an. */
+const IMAPS = "993";
+
+/**
+ * Fenster, in dem sich ein Konto über IMAP anmeldet: erst die Adresse, dann das
+ * Passwort und, wenn Daylane ihn nicht kennt, der Server. Braucht ein Konto nur
+ * ein neues Passwort, beginnt es dort.
+ */
+@Component({
+  selector: "app-mail-sign-in",
+  imports: [FormField, FormRoot, Icon],
+  templateUrl: "./mail-sign-in.html",
+  styleUrl: "./mail-sign-in.css",
+})
+export class MailSignInDialog {
+  protected readonly t = texts.accounts.mailSignIn;
+  protected readonly cancelLabel = texts.common.cancel;
+  protected readonly describeError = describeError;
+
+  protected readonly session = inject(SessionStore);
+  private readonly api = inject(AccountApi);
+  private readonly mailApi = inject(MailApi);
+  private readonly injector = inject(Injector);
+
+  readonly request = input.required<MailSignIn>();
+
+  private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>("dialog");
+
+  /** Das Konto, das ein neues Passwort braucht. */
+  protected readonly account = computed(() => this.request().account);
+
+  /** Was zur Adresse bekannt ist; `null`, solange sie noch nicht feststeht. */
+  protected readonly found = signal<MailServerLookup | null>(null);
+  protected readonly step = computed(() => {
+    if (this.account()) {
+      return "password";
+    }
+    const found = this.found();
+    return found ? (found.microsoft ? "microsoft" : "password") : "address";
+  });
+  protected readonly searching = signal(false);
+  /** Die Felder zum Server sind offen. */
+  protected readonly editsServer = signal(false);
+  protected readonly connecting = computed(() => this.session.busy() === "connecting");
+  protected readonly error = signal<CommandError | null>(null);
+
+  protected readonly title = computed(() => {
+    if (this.account()) {
+      return this.t.renewTitle;
+    }
+    return this.step() === "microsoft" ? this.t.microsoftTitle : this.t.title;
+  });
+  /** Die Anmeldung bei Microsoft ist auf diesem Rechner eingerichtet. */
+  protected readonly microsoftReady = computed(() => {
+    const status = this.session.status.hasValue() ? this.session.status.value() : null;
+    return status !== null && status.configured && status.problem === null;
+  });
+  protected readonly hintText = computed(() => {
+    const hint = this.found()?.hint;
+    return hint ? this.t.hints[hint.kind](hint.provider) : null;
+  });
+
+  private readonly addressModel = signal({ address: "" });
+  protected readonly address = computed(
+    () => this.account()?.email ?? this.addressModel().address.trim(),
+  );
+  protected readonly addressForm = form(
+    this.addressModel,
+    (p) => {
+      required(p.address, { message: this.t.addressMissing });
+      validate(p.address, ({ value }) =>
+        !value().trim() || isPlausibleAddress(value().trim())
+          ? null
+          : { kind: "address", message: this.t.addressInvalid },
+      );
+    },
+    { submission: { action: async () => this.search() } },
+  );
+
+  protected readonly model = signal({ password: "", host: "", port: IMAPS, user: "" });
+  protected readonly f = form(
+    this.model,
+    (p) => {
+      required(p.password, { message: this.t.passwordMissing });
+      hidden(p.host, { when: () => !this.editsServer() });
+      hidden(p.port, { when: () => !this.editsServer() });
+      hidden(p.user, { when: () => !this.editsServer() });
+      required(p.host, { message: this.t.hostMissing });
+      required(p.user, { message: this.t.userMissing });
+      validate(p.port, ({ value }) =>
+        isPort(value()) ? null : { kind: "port", message: this.t.portInvalid },
+      );
+    },
+    { submission: { action: async () => this.connect() } },
+  );
+
+  constructor() {
+    effect(() => {
+      const dialog = this.dialog().nativeElement;
+      if (dialog.open) {
+        return;
+      }
+      // jsdom kennt `showModal` nicht; dort genügt das Attribut.
+      if (typeof dialog.showModal === "function") {
+        dialog.showModal();
+      } else {
+        dialog.setAttribute("open", "");
+      }
+      this.focusInput();
+    });
+  }
+
+  protected shows(field: { touched(): boolean; invalid(): boolean }): boolean {
+    return field.touched() && field.invalid();
+  }
+
+  private async search(): Promise<undefined> {
+    this.error.set(null);
+    this.searching.set(true);
+    try {
+      const found = await this.api.findMailServer(this.address());
+      const { host, port, user } = found.server ?? {
+        host: "",
+        port: IMAPS,
+        user: this.address(),
+      };
+      this.model.set({ password: "", host, port: String(port), user });
+      this.f().reset();
+      this.editsServer.set(!found.server);
+      this.found.set(found);
+    } catch (error) {
+      this.error.set(toCommandError(error));
+    } finally {
+      this.searching.set(false);
+    }
+    this.focusInput();
+    return undefined;
+  }
+
+  private async connect(): Promise<undefined> {
+    const { password, host, port, user } = this.model();
+    const account = this.account();
+    this.error.set(null);
+    try {
+      if (account) {
+        await this.session.renewMailPassword(account.id, password);
+      } else {
+        const server = { host: host.trim(), port: Number(port), user: user.trim() };
+        await this.session.addMailAccount(this.address(), password, server);
+      }
+      this.close();
+    } catch (error) {
+      const refused = toCommandError(error);
+      this.error.set(refused);
+      // Lehnt der Server nicht ab, sondern antwortet er gar nicht richtig, liegt es an ihm.
+      if (refused.kind !== "denied" && !account) {
+        this.editsServer.set(true);
+      }
+      this.focusInput(refused.kind === "denied" || account ? "password" : "host");
+    }
+    return undefined;
+  }
+
+  protected editServer(): void {
+    this.editsServer.set(true);
+    this.focusInput("host");
+  }
+
+  /** Zurück zur Adresse; das Passwort dazu gilt für die nächste nicht mehr. */
+  protected changeAddress(): void {
+    this.found.set(null);
+    this.error.set(null);
+    this.model.update((m) => ({ ...m, password: "" }));
+    this.focusInput();
+  }
+
+  protected signInAtMicrosoft(): void {
+    this.close();
+    void this.session.signIn();
+  }
+
+  protected async openHint(url: string): Promise<void> {
+    try {
+      await this.mailApi.openLink(url);
+    } catch (error) {
+      this.error.set(toCommandError(error));
+    }
+  }
+
+  protected cancel(event: Event): void {
+    event.preventDefault();
+    // Was der Server gerade prüft, lässt sich nicht zurückholen; das Konto käme trotzdem dazu.
+    if (!this.connecting()) {
+      this.close();
+    }
+  }
+
+  private close(): void {
+    // Vor dem Entfernen: So gibt der Browser den Fokus dorthin zurück, wo er war.
+    this.dialog().nativeElement.close?.();
+    this.session.closeMailSignIn();
+  }
+
+  /** Setzt den Fokus in das Feld `name`, sonst auf das erste, das etwas braucht. */
+  private focusInput(name?: string): void {
+    afterNextRender(
+      () => {
+        const dialog = this.dialog().nativeElement;
+        const wanted = name
+          ? dialog.querySelector<HTMLInputElement>(`[data-field="${name}"]`)
+          : (dialog.querySelector<HTMLInputElement>("[data-field]:placeholder-shown") ??
+            dialog.querySelector<HTMLElement>("[data-field], .primary"));
+        wanted?.focus();
+        if (name === "password") {
+          (wanted as HTMLInputElement).select();
+        }
+      },
+      { injector: this.injector },
+    );
+  }
+}
+
+function isPort(value: string): boolean {
+  const port = Number(value);
+  return /^\s*\d+\s*$/.test(value) && port >= 1 && port <= 65535;
+}

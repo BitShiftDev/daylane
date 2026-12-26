@@ -15,9 +15,11 @@ use serde::Serialize;
 use crate::db::{self, Db, FolderEntry};
 use crate::model::{MailFolder, MailOp, PendingChange};
 use crate::provider::{MailProvider, ProviderError};
+use crate::sync::{self, SyncError};
 use crate::texts;
 
-const TRASH: &str = "deleteditems";
+/// Rolle des Ordners für Gelöschtes.
+pub const TRASH: &str = "deleteditems";
 /// Oberste Ebene des Postfachs, als Ziel beim Verschieben.
 const ROOT: &str = "msgfolderroot";
 const MAX_NAME_LENGTH: usize = 255;
@@ -42,6 +44,15 @@ impl From<ProviderError> for FolderError {
             ProviderError::Conflict(_) => name_taken(),
             ProviderError::Forbidden(_) => invalid(texts::folders::not_allowed()),
             _ => Self::Provider(e),
+        }
+    }
+}
+
+impl From<SyncError> for FolderError {
+    fn from(e: SyncError) -> Self {
+        match e {
+            SyncError::Provider(e) => e.into(),
+            SyncError::Db(e) => e.into(),
         }
     }
 }
@@ -169,6 +180,29 @@ fn clean_name(name: &str) -> Result<&str, FolderError> {
 async fn save(db: &Db, account_id: &str, folder: &MailFolder) -> sqlx::Result<()> {
     let mut conn = db.acquire().await?;
     db::upsert_folder(&mut conn, account_id, folder).await
+}
+
+/// Legt den Ordner für Gelöschtes an, wenn er auch nach einem Abgleich noch fehlt.
+pub async fn create_trash<P: MailProvider>(
+    db: &Db,
+    provider: &P,
+    account_id: &str,
+) -> Result<(), FolderError> {
+    sync::sync_mail_folders(db, provider, account_id).await?;
+    sync::sync_folder_roles(db, provider, account_id).await?;
+    if Folders::load(db, account_id).await?.trash().is_none() {
+        // An seinem Namen erkennt Daylane ihn wieder.
+        create(
+            db,
+            provider,
+            account_id,
+            None,
+            texts::folders::deleted_items(),
+        )
+        .await?;
+        sync::sync_folder_roles(db, provider, account_id).await?;
+    }
+    Ok(())
 }
 
 /// Legt einen Ordner an, unter `parent_id` oder auf oberster Ebene.

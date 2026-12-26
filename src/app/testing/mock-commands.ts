@@ -159,6 +159,7 @@ export const ACCOUNT: SignedInAccount = {
   email: "alex.neumann@example.org",
   displayName: "Alex Neumann",
   ownRegistration: null,
+  mailServer: null,
   mailbox: null,
   capabilities: ALL_CAPABILITIES,
 };
@@ -169,6 +170,7 @@ export const OTHER_ACCOUNT: SignedInAccount = {
   email: "post@example.com",
   displayName: null,
   ownRegistration: null,
+  mailServer: null,
   mailbox: null,
   capabilities: { ...ALL_CAPABILITIES, sharedMailboxes: false },
 };
@@ -179,6 +181,7 @@ export const MAILBOX: SignedInAccount = {
   email: "info@example.org",
   displayName: null,
   ownRegistration: null,
+  mailServer: null,
   mailbox: { ownerId: ACCOUNT.id, notify: false, markRead: false, rules: false, joint: false },
   capabilities: { ...MAIL_ONLY, categories: true },
 };
@@ -189,6 +192,7 @@ export const MAIL_ACCOUNT: SignedInAccount = {
   email: "nur-mail@example.net",
   displayName: null,
   ownRegistration: null,
+  mailServer: { host: "imap.example.net", port: 993, user: "nur-mail@example.net" },
   mailbox: null,
   capabilities: MAIL_ONLY,
 };
@@ -206,6 +210,7 @@ export function status(overrides: Partial<AuthStatus> = {}): AuthStatus {
     problem: null,
     configPath: "/home/test/.config/io.github.BitShiftDev.daylane/config.json",
     setAside: null,
+    mailAccountsAllowed: true,
     ownRegistrationAllowed: true,
     fixedTenant: null,
     ...overrides,

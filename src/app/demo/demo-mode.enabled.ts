@@ -11,6 +11,6 @@ export async function installDemoMode(): Promise<void> {
   const { DemoBackend } = await import("./demo-backend");
   DemoBackend.install(params.get("demo"));
   console.info(
-    "Daylane-Demo: Beispieldaten statt Rust-Kern. Varianten: ?demo=abgemeldet, ?demo=ohne-client-id, ?demo=alte-datenbank, ?demo=offline, ?demo=voller-tag, ?demo=ein-konto, ?demo=abgelaufen, ?demo=entzogen, ?demo=freigabe; Englisch: in den Einstellungen, ?lang=en oder ?lang=en-US",
+    "Daylane-Demo: Beispieldaten statt Rust-Kern. Varianten: ?demo=abgemeldet, ?demo=ohne-client-id, ?demo=alte-datenbank, ?demo=offline, ?demo=voller-tag, ?demo=ein-konto, ?demo=abgelaufen, ?demo=entzogen, ?demo=freigabe, ?demo=imap, ?demo=imap-passwort; Englisch: in den Einstellungen, ?lang=en oder ?lang=en-US",
   );
 }

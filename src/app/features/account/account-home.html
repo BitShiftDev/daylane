@@ -1,6 +1,9 @@
 <app-session-notice />
 <!-- Auch ohne Konto: Vor einem Wechsel der Sprache fragt sie auf der Anmeldeseite nach. -->
 <app-unsaved-question />
+@if (store.mailSignIn(); as request) {
+  <app-mail-sign-in [request]="request" />
+}
 
 @if (store.status.hasValue()) {
   @let status = store.status.value();

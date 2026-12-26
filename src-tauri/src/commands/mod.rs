@@ -19,7 +19,9 @@ use crate::background::{FirstSync, run_in_background};
 use crate::civil::now_seconds;
 use crate::db;
 use crate::error::{CommandError, CommandResult, ErrorKind};
-use crate::model::{Account, ComposeKind, DraftContent, Message, MessageBody, Recipient};
+use crate::model::{
+    Account, ComposeKind, DraftContent, MailServer, Message, MessageBody, Recipient,
+};
 use crate::provider::{Capabilities, MailProvider};
 use crate::senders::looks_like_person;
 use crate::sync;
@@ -40,6 +42,8 @@ pub struct AuthStatus {
     problem: Option<String>,
     /// Wo die Konfigurationsdatei erwartet wird.
     config_path: String,
+    /// Konten über IMAP lassen sich hinzufügen.
+    mail_accounts_allowed: bool,
     /// Ein Konto darf eine eigene App-Registrierung mitbringen.
     own_registration_allowed: bool,
     /// Der Tenant, auf den die Einrichtung alle Konten festlegt.
@@ -56,6 +60,8 @@ pub struct SignedInAccount {
     account: Account,
     /// Die App-Registrierung, die jemand für dieses Konto eingetragen hat.
     own_registration: Option<OwnRegistration>,
+    /// Nur bei einem IMAP-Konto; alle anderen melden sich bei Microsoft an.
+    mail_server: Option<MailServer>,
     /// `None` beim Konto selbst.
     mailbox: Option<MailboxInfo>,
     capabilities: Capabilities,
@@ -77,15 +83,17 @@ pub async fn auth_status(state: State<'_, AppState>) -> CommandResult<AuthStatus
         let Some(profile) = db::get_account(&state.db, account.id()).await? else {
             continue;
         };
-        let registration = account.registration();
         // Ein geteiltes Postfach hat keine Anmeldung, also auch keine Registrierung.
-        let own = registration.own && account.mailbox.is_none();
+        let own = account
+            .registration()
+            .filter(|registration| registration.own && account.mailbox.is_none());
         accounts.push(SignedInAccount {
             account: profile,
-            own_registration: own.then_some(OwnRegistration {
+            own_registration: own.map(|registration| OwnRegistration {
                 client_id: registration.client_id,
                 tenant: Some(registration.tenant),
             }),
+            mail_server: account.mail_server(),
             mailbox: account.mailbox.as_ref().map(MailboxInfo::from),
             capabilities: account.capabilities(),
         });
@@ -101,6 +109,7 @@ pub async fn auth_status(state: State<'_, AppState>) -> CommandResult<AuthStatus
         configured: state.config.is_ok(),
         problem,
         config_path: state.config_path.display().to_string(),
+        mail_accounts_allowed: MAIL_ACCOUNTS_ALLOWED,
         own_registration_allowed: config.is_some_and(AuthConfig::allows_own_registration),
         fixed_tenant: config.and_then(AuthConfig::fixed_tenant).map(str::to_owned),
         set_aside: state
@@ -136,7 +145,7 @@ impl AppState {
                 .with_own_registration(&own.client_id, own.tenant.as_deref())
                 .map_err(|e| CommandError::new(ErrorKind::Invalid, e.to_string()));
         }
-        Ok(match account.map(AccountState::registration) {
+        Ok(match account.and_then(AccountState::registration) {
             Some(registration) if registration.own => config.for_account(&registration),
             _ => config.clone(),
         })
@@ -155,6 +164,10 @@ pub async fn sign_in(
     registration: Option<OwnRegistration>,
 ) -> CommandResult<Account> {
     let known = account_id.map(|id| state.person(&id)).transpose()?;
+    if let Some(account) = &known {
+        // Ein IMAP-Konto hat im Browser nichts zu suchen.
+        account.microsoft_session()?;
+    }
     let config = state.sign_in_config(known.as_deref(), registration.as_ref())?;
     let expected = match &known {
         Some(account) => Some(
@@ -164,10 +177,7 @@ pub async fn sign_in(
         ),
         None => None,
     };
-    let store = state
-        .store
-        .clone()
-        .map_err(|e| CommandError::new(ErrorKind::Other, texts::auth::keyring(&e)))?;
+    let store = state.keyring()?;
     let http = state.http.clone();
 
     let open = browser(app.clone());
@@ -454,6 +464,9 @@ mod folders;
 mod joint;
 #[cfg(test)]
 mod joint_tests;
+mod mail_accounts;
+#[cfg(test)]
+mod mail_accounts_tests;
 mod mail_actions;
 mod mailboxes;
 #[cfg(test)]
@@ -481,6 +494,7 @@ pub use contacts::*;
 pub use drafts::*;
 pub use folders::*;
 pub use joint::*;
+pub use mail_accounts::*;
 pub use mail_actions::*;
 pub use mailboxes::*;
 pub use pending_changes::*;

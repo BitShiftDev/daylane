@@ -4,6 +4,7 @@
 
 use tauri::{AppHandle, State};
 
+use super::folders::prepare_trash;
 use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::accounts::AccountState;
 use crate::auth;
@@ -49,6 +50,9 @@ pub async fn apply_mail_action(
     .await?;
     if messages.is_empty() && !message_ids.is_empty() {
         return Err(CommandError::new(ErrorKind::NotFound, texts::mail::gone()));
+    }
+    if action == MailAction::Delete {
+        prepare_trash(&app, &account).await?;
     }
     let changed = mail_ops::queue_action(
         &state.db,

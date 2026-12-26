@@ -7,7 +7,10 @@ use tauri::{AppHandle, State};
 
 use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::accounts::{AccountClient, AccountState};
+use crate::background::emit_for;
+use crate::background::mail::{MAIL_SYNCED_EVENT, SyncSummary};
 use crate::background::pending::process_pending_changes;
+use crate::db;
 use crate::sync::folder_ops::{self, FolderError, Trashed};
 use crate::texts;
 
@@ -45,6 +48,33 @@ impl AccountState {
             })
             .await
     }
+
+    /// Sorgt vor dem Löschen dafür, dass das Postfach einen Ordner für Gelöschtes
+    /// hat. Über IMAP kann er fehlen; dann legt Daylane ihn an, wie andere
+    /// Programme auch. Gibt zurück, ob sich die Ordner geändert haben.
+    pub(super) async fn ensure_trash(&self) -> CommandResult<bool> {
+        let known = db::well_known_folder(&self.db, self.id(), folder_ops::TRASH).await?;
+        if known.is_some() || self.mail_server().is_none() {
+            return Ok(false);
+        }
+        self.change_folders(|client| async move {
+            folder_ops::create_trash(&self.db, &client, self.id()).await
+        })
+        .await?;
+        Ok(true)
+    }
+}
+
+/// Wie `ensure_trash`; die Oberfläche erfährt vom neuen Ordner.
+pub(super) async fn prepare_trash(app: &AppHandle, account: &AccountState) -> CommandResult<()> {
+    if account.ensure_trash().await? {
+        let summary = SyncSummary {
+            folders_changed: 1,
+            messages_changed: 0,
+        };
+        emit_for(app, account, MAIL_SYNCED_EVENT, summary);
+    }
+    Ok(())
 }
 
 /// Legt einen Ordner an und gibt seine ID zurück.
@@ -86,11 +116,13 @@ pub async fn rename_mail_folder(
 /// er kam, damit `restore_mail_folder` ihn wieder dorthin bringt.
 #[tauri::command]
 pub async fn trash_mail_folder(
+    app: AppHandle,
     state: State<'_, AppState>,
     account_id: String,
     folder_id: String,
 ) -> CommandResult<Trashed> {
     let account = state.account(&account_id)?;
+    prepare_trash(&app, &account).await?;
     let (db, account_id) = (&state.db, account.id());
     account
         .change_folders(|client| async move {

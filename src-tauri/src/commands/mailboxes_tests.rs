@@ -274,8 +274,8 @@ async fn goes_with_its_account_but_not_the_other_way_round() {
         .with_own_registration("11111111-2222-3333-4444-555555555555", None)
         .unwrap();
     admit(state, &pair.a, own).await;
-    assert!(first.registration().own);
-    assert!(!of_b.registration().own);
+    assert!(first.registration().unwrap().own);
+    assert!(!of_b.registration().unwrap().own);
 
     // Entfernt jemand nur das Postfach, bleibt das Konto angemeldet.
     state.dismiss(first.id()).await.unwrap();

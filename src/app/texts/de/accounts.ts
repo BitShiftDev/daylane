@@ -28,13 +28,15 @@ export const accounts = {
   addHint:
     "Privat, Schule oder Arbeit, auch aus verschiedenen Organisationen. Jedes Konto behält seine eigenen Mails, Termine, Kontakte und Regeln.",
   add: "Konto hinzufügen",
+  /** Statt `add`, wenn es daneben auch Konten über IMAP gibt. */
+  addMicrosoft: "Microsoft-Konto",
 
   signOut: {
     button: "Abmelden",
     confirm: "Abmelden bestätigen",
     /** Ohne Adresse, wenn es nur ein Konto gibt. */
-    removes: (address: string | null) =>
-      `Abmelden entfernt ${address ?? "das Konto"} und alle auf diesem Rechner davon gespeicherten Mails, Termine und Kontakte, auch noch nicht gesendete Mails und Änderungen, dazu die Regeln des Kontos.`,
+    removes: (address: string | null, mailOnly: boolean) =>
+      `Abmelden entfernt ${address ?? "das Konto"} und alle auf diesem Rechner davon gespeicherten ${mailOnly ? "Mails" : "Mails, Termine und Kontakte"}, auch noch nicht gesendete Mails und Änderungen, dazu die Regeln des Kontos.`,
     removesMailboxes:
       "Seine geteilten Postfächer verschwinden samt ihren Regeln ebenso aus Daylane.",
     providerKeeps: "Beim Anbieter bleibt alles erhalten.",
@@ -42,6 +44,59 @@ export const accounts = {
     keepsSettings: "Die Einstellungen bleiben auch.",
   },
   backUpRules: "Regeln vorher als Datei sichern",
+
+  /** Fenster für ein Konto über IMAP: Adresse, dann Passwort und Server. */
+  mailSignIn: {
+    open: "Anderes Mailkonto",
+    title: "Mailkonto hinzufügen",
+    address: "Mailadresse",
+    addressExample: "name@anbieter.example",
+    addressHint:
+      "Für Postfächer, die kein Microsoft-Konto sind. Daylane lädt daraus nur Mails, keinen Kalender und keine Kontakte.",
+    addressMissing: "Bitte die Mailadresse eintragen.",
+    addressInvalid: "Das ist keine vollständige Mailadresse.",
+    next: "Weiter",
+    searching: "Server wird gesucht …",
+    otherAddress: "Andere Adresse",
+
+    microsoftTitle: "Dieses Postfach liegt bei Microsoft",
+    microsoftText: (address: string) =>
+      `${address} meldest du im Browser bei Microsoft an. Dann sind auch Kalender und Kontakte dabei.`,
+    microsoftButton: "Mit Microsoft anmelden",
+
+    hints: {
+      enableImap: (provider: string) =>
+        `${provider} lässt Mailprogramme erst zu, wenn du das in den Einstellungen deines Postfachs einschaltest.`,
+      appPassword: (provider: string) =>
+        `${provider} verlangt hier ein App-Passwort statt deines normalen Passworts. Du erstellst es in deinem Konto beim Anbieter.`,
+      mailPassword: (provider: string) =>
+        `Bei ${provider} gilt für Mailprogramme ein eigenes Passwort. Du legst es in deinem Konto beim Anbieter fest.`,
+    },
+    hintLink: "Anleitung im Browser öffnen",
+
+    password: "Passwort",
+    passwordMissing: "Bitte das Passwort eintragen.",
+    passwordHint:
+      "Das Passwort geht nur an diesen Server. Daylane bewahrt es im Schlüsselbund deines Systems auf.",
+    server: "Server",
+    changeServer: "Server ändern",
+    unknownServer:
+      "Zu dieser Adresse hat Daylane keinen Server gefunden. Er steht in den Hilfeseiten deines Anbieters unter „IMAP“ oder „Posteingangsserver“. Konten von Schule oder Arbeit liegen oft bei Microsoft; die meldest du als Microsoft-Konto an.",
+    host: "IMAP-Server",
+    hostExample: "imap.anbieter.example",
+    hostMissing: "Bitte den Server eintragen.",
+    port: "Port",
+    portInvalid: "Der Port ist eine Zahl von 1 bis 65535, meist 993.",
+    user: "Benutzername",
+    userMissing: "Bitte den Benutzernamen eintragen.",
+    encrypted: "Die Verbindung ist immer mit TLS verschlüsselt.",
+    submit: "Anmelden",
+    connecting: "Wird angemeldet …",
+
+    renewTitle: "Passwort erneuern",
+    renewText: (address: string) =>
+      `Der Mailserver nimmt das gespeicherte Passwort für ${address} nicht mehr an. Hast du es geändert, trag hier das neue ein.`,
+  },
 
   mailboxes: {
     list: "Geteilte Postfächer",

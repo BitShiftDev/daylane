@@ -11,10 +11,11 @@ dazu, damit auch Postfächer anderer Anbieter in Zeitspur, Suche und „Alle Kon
 stehen.
 
 - [x] Kern für weitere Anbieter vorbereiten
-- [ ] Konto einrichten, Mails lesen, verschieben und kennzeichnen
+- [x] Konto einrichten, Mails lesen, verschieben und kennzeichnen
 - [ ] Schreiben, Antworten und Senden
 
-IMAP-Konten bringen zunächst nur Mail mit, keinen Kalender und keine Kontakte.
+In den Paketen erscheinen IMAP-Konten erst, wenn auch das Senden geht. Sie bringen
+zunächst nur Mail mit, keinen Kalender und keine Kontakte.
 
 ## Später
 

@@ -6,6 +6,8 @@ use std::time::{Duration, SystemTime};
 
 use tokio::sync::{Mutex, MutexGuard};
 
+use crate::auth::{AuthError, SecretStore, blocking};
+
 use super::{Capabilities, Command, Connection, Connector, ImapError, Reply, Server};
 
 /// Länger unbenutzt gilt eine Verbindung als verloren. Nach dem Ruhezustand des
@@ -16,13 +18,28 @@ const IDLE: Duration = Duration::from_secs(3 * 60);
 /// Abruf mit einem falschen Passwort zu kommen sperrt bei manchem Anbieter das Konto.
 const REFUSED: Duration = Duration::from_secs(15 * 60);
 
-/// Womit sich Daylane bei einem Postfach anmeldet. Absichtlich ohne `Debug`: Darin
-/// steht das Passwort.
+/// Womit sich Daylane bei einem Postfach anmeldet. Das Passwort bleibt in `secrets`
+/// und kommt von dort erst zu jeder Anmeldung.
+#[derive(Clone)]
 pub struct Access {
     pub connector: Connector,
     pub server: Server,
     pub user: String,
-    pub password: String,
+    /// Unter dieser ID steht das Passwort in `secrets`.
+    pub account_id: String,
+    pub secrets: Arc<dyn SecretStore>,
+}
+
+impl Access {
+    async fn sign_in(&self) -> Result<Connection, ImapError> {
+        let (secrets, id) = (self.secrets.clone(), self.account_id.clone());
+        let password = blocking(move || secrets.load(&id))
+            .await?
+            .ok_or(AuthError::ReauthRequired)?;
+        self.connector
+            .sign_in(&self.server, &self.user, &password)
+            .await
+    }
 }
 
 /// Kopien teilen sich die Verbindung; wer sie gerade nicht hat, wartet.
@@ -53,6 +70,10 @@ impl Line {
             access,
             state: Mutex::default(),
         }))
+    }
+
+    pub fn access(&self) -> &Access {
+        &self.0.access
     }
 
     /// Belegt die Verbindung für zusammengehörende Befehle.
@@ -121,13 +142,7 @@ impl Talk<'_> {
         {
             return Err(ImapError::Credentials(text.clone()));
         }
-        let Access {
-            connector,
-            server,
-            user,
-            password,
-        } = self.access;
-        match connector.sign_in(server, user, password).await {
+        match self.access.sign_in().await {
             Ok(connection) => {
                 self.state.refused = None;
                 Ok(self.state.connection.insert(connection).capabilities())

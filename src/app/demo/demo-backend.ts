@@ -3,6 +3,8 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import type {
   Account,
   AuthStatus,
+  MailServer,
+  MailServerLookup,
   MailboxOptions,
   OwnRegistration,
   SharedMailbox,
@@ -17,6 +19,8 @@ import { DemoAccountBackend } from "./demo-account-backend";
 import {
   type DemoAccount,
   clubAccount,
+  furtherMailAccount,
+  mailAccount,
   privateAccount,
   sharedMailbox,
   workAccount,
@@ -45,10 +49,16 @@ const NO_ACCESS: CommandError = {
   }),
 };
 
+/** Die Demo mit einem Konto über IMAP; mit `imap-passwort` braucht es gleich ein neues Passwort. */
+const IMAP_VARIANTS = ["imap", "imap-passwort"];
+/** So lange „antwortet“ der Mailserver der Demo nicht. */
+const MAIL_SERVER_DELAY_MS = 700;
+
 interface SignedIn {
   account: Account;
   data: DemoAccount;
   ownRegistration: OwnRegistration | null;
+  mailServer: MailServer | null;
   mailbox: SharedMailbox | null;
   backend: DemoAccountBackend;
 }
@@ -73,6 +83,14 @@ export class DemoBackend {
   private constructor(private readonly variant: string | null) {
     this.settings = new DemoSettings(this.configured);
     this.waiting = [workAccount(variant === "voller-tag"), privateAccount(), clubAccount()];
+    if (this.withMailAccounts) {
+      this.waiting.length = 1;
+      this.keepMailAccount(mailAccount(), "imap.privat.example");
+      if (variant === "imap-passwort") {
+        setTimeout(() => this.expire(PRIVATE_ACCOUNT.id), EXPIRY_DELAY_MS);
+      }
+      return;
+    }
     const signedOut = ["abgemeldet", "ohne-client-id", "alte-datenbank", "freigabe"];
     if (!signedOut.includes(variant ?? "")) {
       this.admit(null);
@@ -101,6 +119,10 @@ export class DemoBackend {
     return this.variant !== "ohne-client-id";
   }
 
+  private get withMailAccounts(): boolean {
+    return IMAP_VARIANTS.includes(this.variant ?? "");
+  }
+
   private handle(cmd: string, args: Record<string, unknown>): unknown {
     if (needsAccount(cmd)) {
       const signedIn = this.find(namedAccount(args));
@@ -113,6 +135,8 @@ export class DemoBackend {
           return null;
         case "allow_shared_mailboxes":
           return this.allowSharing(signedIn);
+        case "renew_mail_password":
+          return this.renewMailPassword(signedIn, args["password"] as string);
         case "add_shared_mailbox":
           return this.addMailbox(signedIn, args["address"] as string);
         case "set_mailbox_options":
@@ -137,6 +161,14 @@ export class DemoBackend {
         return this.authStatus();
       case "sign_in":
         return this.signIn(args as SignInRequest);
+      case "find_mail_server":
+        return this.findMailServer(args["address"] as string);
+      case "add_mail_account":
+        return this.addMailAccount(
+          args["address"] as string,
+          args["password"] as string,
+          args["server"] as MailServer,
+        );
       case "joint_messages":
         return newestFirst(
           this.joint().flatMap(({ backend }) => backend.inboxMessages()),
@@ -238,6 +270,79 @@ export class DemoBackend {
     return /gesperrt|locked/.test(address) ? reject(NO_ACCESS) : this.share(owner, address);
   }
 
+  /** Kennt jede Adresse außer einer mit „unbekannt“. */
+  private async findMailServer(address: string): Promise<MailServerLookup> {
+    await delay(MAIL_SERVER_DELAY_MS);
+    const domain = address.slice(address.lastIndexOf("@") + 1).toLowerCase();
+    if (/^(outlook|hotmail)\./.test(domain)) {
+      return { server: null, hint: null, microsoft: true };
+    }
+    if (/unbekannt|unknown/.test(address)) {
+      return { server: null, hint: null, microsoft: false };
+    }
+    return {
+      server: { host: `imap.${domain}`, port: 993, user: address },
+      hint: domain === "gmail.com"
+        ? {
+            kind: "appPassword",
+            provider: "Gmail",
+            url: "https://support.google.com/accounts/answer/185833",
+          }
+        : null,
+      microsoft: false,
+    };
+  }
+
+  /** Der Mailserver der Demo nimmt jedes Passwort außer „falsch“. */
+  private async signInToMailServer(password: string, host: string): Promise<void> {
+    await delay(MAIL_SERVER_DELAY_MS);
+    if (/^(falsch|wrong)$/.test(password)) {
+      await reject({
+        kind: "denied",
+        message: say({
+          de: "Der Mailserver lehnt Adresse oder Passwort ab: Authentication failed.",
+          en: "The mail server rejects the address or password: Authentication failed.",
+        }),
+      });
+    }
+    if (this.variant === "offline" || /unbekannt|unknown/.test(host)) {
+      await reject({
+        kind: "other",
+        message: say({
+          de: "Mailserver nicht erreichbar: zu diesem Namen gibt es keine Adresse",
+          en: "Mail server can’t be reached: there is no address for this name",
+        }),
+      });
+    }
+  }
+
+  private async addMailAccount(
+    address: string,
+    password: string,
+    server: MailServer,
+  ): Promise<Account> {
+    await this.signInToMailServer(password, server.host);
+    const email = address.toLowerCase();
+    const known = this.accounts.find(({ account, mailServer }) => mailServer && account.email === email);
+    if (known) {
+      return known.account;
+    }
+    const first = !this.accounts.some(({ account }) => account.id.startsWith("demo-imap-"));
+    const data = email === PRIVATE_ACCOUNT.email ? mailAccount() : furtherMailAccount(email, first);
+    this.keepMailAccount(data, server.host);
+    return data.account;
+  }
+
+  private async renewMailPassword(signedIn: SignedIn, password: string): Promise<null> {
+    await this.signInToMailServer(password, signedIn.mailServer!.host);
+    this.expiredId = null;
+    return null;
+  }
+
+  private keepMailAccount(data: DemoAccount, host: string): void {
+    this.keep(data, null, null, { host, port: 993, user: data.account.email });
+  }
+
   private share(owner: SignedIn, address?: string): string {
     this.sharing.add(owner.account.id);
     const data = sharedMailbox(owner.data, address);
@@ -252,16 +357,17 @@ export class DemoBackend {
 
   private authStatus(): AuthStatus {
     return {
-      accounts: this.accounts.map(({ account, ownRegistration, mailbox }) => ({
+      accounts: this.accounts.map(({ account, ownRegistration, mailServer, mailbox }) => ({
         ...account,
         ownRegistration,
+        mailServer,
         mailbox: mailbox && { ...mailbox },
         capabilities: {
-          calendar: !mailbox,
-          contacts: !mailbox,
-          categories: true,
-          sharedMailboxes: !mailbox && account.id !== PRIVATE_ACCOUNT.id,
-          autoReply: !mailbox,
+          calendar: !mailbox && !mailServer,
+          contacts: !mailbox && !mailServer,
+          categories: !mailServer,
+          sharedMailboxes: !mailbox && !mailServer && account.id !== PRIVATE_ACCOUNT.id,
+          autoReply: !mailbox && !mailServer,
         },
       })),
       configured: this.configured,
@@ -274,6 +380,7 @@ export class DemoBackend {
         this.variant === "alte-datenbank"
           ? "~/.local/share/io.github.BitShiftDev.daylane/daylane-alt-20261223-091500.sqlite"
           : null,
+      mailAccountsAllowed: this.withMailAccounts,
       ownRegistrationAllowed: true,
       fixedTenant: null,
     };
@@ -329,11 +436,12 @@ export class DemoBackend {
     data: DemoAccount,
     ownRegistration: OwnRegistration | null,
     mailbox: SharedMailbox | null,
+    mailServer: MailServer | null = null,
   ): void {
     const { account } = data;
     const offline = this.variant === "offline";
     const backend = new DemoAccountBackend(data, offline, () => this.settings.state().settings.mail);
-    this.accounts.push({ account, data, ownRegistration, mailbox, backend });
+    this.accounts.push({ account, data, ownRegistration, mailServer, mailbox, backend });
   }
 
   private changeSender(from: SignedIn, id: string, senderId: string): null | Promise<never> {
@@ -352,6 +460,10 @@ export class DemoBackend {
 
 function newestFirst<T>(items: T[], at: (item: T) => string | null): T[] {
   return items.sort((a, b) => (at(b) ?? "").localeCompare(at(a) ?? ""));
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function reject(error: CommandError): Promise<never> {

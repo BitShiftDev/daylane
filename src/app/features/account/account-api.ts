@@ -42,10 +42,38 @@ export interface Capabilities {
   autoReply: boolean;
 }
 
+/** Der Server eines IMAP-Kontos; die Verbindung ist immer mit TLS verschlüsselt. */
+export interface MailServer {
+  host: string;
+  port: number;
+  /** Benutzername; meist die Adresse. */
+  user: string;
+}
+
+/** Was bei einem Anbieter vor der ersten Anmeldung zu tun ist. */
+export interface MailServerHint {
+  kind: "enableImap" | "appPassword" | "mailPassword";
+  /** Name des Anbieters. */
+  provider: string;
+  /** Seite des Anbieters, die erklärt, wie es geht. */
+  url: string;
+}
+
+/** Was zu einer Mailadresse bekannt ist. */
+export interface MailServerLookup {
+  /** `null`: Der Server muss von Hand eingetragen werden. */
+  server: MailServer | null;
+  hint: MailServerHint | null;
+  /** Das Postfach liegt bei Microsoft und meldet sich dort im Browser an. */
+  microsoft: boolean;
+}
+
 /** Ein angemeldetes Konto oder ein geteiltes Postfach; beide stehen im Umschalter. */
 export interface SignedInAccount extends Account {
   /** Die eigene App-Registrierung des Kontos; `null`, wenn die von Daylane gilt. */
   ownRegistration: OwnRegistration | null;
+  /** Nur bei einem Konto über IMAP; alle anderen melden sich bei Microsoft an. */
+  mailServer: MailServer | null;
   /** `null` beim Konto selbst. */
   mailbox: SharedMailbox | null;
   capabilities: Capabilities;
@@ -66,6 +94,8 @@ export interface AuthStatus {
   configPath: string;
   /** Hier liegt die bisherige Datenbank, falls sie sich beim Start nicht öffnen ließ; sonst `null`. */
   setAside: string | null;
+  /** Ob sich Konten über IMAP hinzufügen lassen. */
+  mailAccountsAllowed: boolean;
   /** Ob sich ein Konto mit einer eigenen App-Registrierung anmelden darf. */
   ownRegistrationAllowed: boolean;
   /** Mandant, auf den `config.json` alle Konten festlegt; sonst `null`. */
@@ -85,6 +115,21 @@ export class AccountApi {
 
   cancelSignIn(): Promise<void> {
     return invoke("cancel_sign_in");
+  }
+
+  /** Sucht den Mailserver zu einer Adresse. */
+  findMailServer(address: string): Promise<MailServerLookup> {
+    return invoke("find_mail_server", { address });
+  }
+
+  /** Fügt ein Konto über IMAP hinzu; `denied`, wenn der Server Name oder Passwort ablehnt. */
+  addMailAccount(address: string, password: string, server: MailServer): Promise<Account> {
+    return invoke("add_mail_account", { address, password, server });
+  }
+
+  /** Meldet ein IMAP-Konto mit einem neuen Passwort an. */
+  renewMailPassword(accountId: string, password: string): Promise<void> {
+    return invoke("renew_mail_password", { accountId, password });
   }
 
   /** Meldet ein Konto samt seinen geteilten Postfächern ab oder entfernt ein geteiltes Postfach. */

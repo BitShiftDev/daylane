@@ -38,12 +38,24 @@ struct Place {
 
 impl ImapMailbox {
     /// Verbunden wird erst beim ersten Abruf.
-    pub fn new(db: Db, account_id: &str, access: Access) -> Self {
+    pub fn new(db: Db, access: Access) -> Self {
         Self {
             db,
-            account_id: account_id.to_owned(),
+            account_id: access.account_id.clone(),
             line: Line::new(access),
             copying: Arc::default(),
+        }
+    }
+
+    pub(super) fn access(&self) -> &Access {
+        self.line.access()
+    }
+
+    /// Dasselbe Postfach mit einer neuen Verbindung, etwa nach einem neuen Passwort.
+    pub(super) fn with_access(&self, access: Access) -> Self {
+        Self {
+            line: Line::new(access),
+            ..self.clone()
         }
     }
 

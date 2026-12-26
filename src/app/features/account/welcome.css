@@ -99,6 +99,25 @@ h2 {
   letter-spacing: normal;
 }
 
+.other {
+  width: 100%;
+  max-width: 26rem;
+  margin: 1.5rem 0 auto;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+
+.other h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.other p {
+  margin: 0.3rem 0 0.8rem;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
 .set-aside p {
   margin: 0;
 }

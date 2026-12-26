@@ -1,0 +1,182 @@
+<dialog
+  #dialog
+  aria-labelledby="mail-sign-in-title"
+  (cancel)="cancel($event)"
+  (keydown)="$event.stopPropagation()"
+>
+  <h2 id="mail-sign-in-title">{{ title() }}</h2>
+  @switch (step()) {
+    @case ("address") {
+      <form [formRoot]="addressForm">
+        <p>{{ t.addressHint }}</p>
+        <div class="field">
+          <label for="mail-sign-in-address">{{ t.address }}</label>
+          <input
+            id="mail-sign-in-address"
+            data-field="address"
+            type="email"
+            autocomplete="off"
+            spellcheck="false"
+            [placeholder]="t.addressExample"
+            aria-describedby="mail-sign-in-address-error"
+            [formField]="addressForm.address"
+          />
+          <p
+            id="mail-sign-in-address-error"
+            class="problem"
+            [hidden]="!shows(addressForm.address())"
+          >
+            {{ addressForm.address().errors()[0]?.message }}
+          </p>
+        </div>
+        @if (error(); as error) {
+          <p class="error" role="alert">{{ describeError(error) }}</p>
+        }
+        <div class="buttons">
+          <button type="submit" class="primary" [disabled]="searching()">
+            {{ searching() ? t.searching : t.next }}
+          </button>
+          <button type="button" (click)="cancel($event)">{{ cancelLabel }}</button>
+        </div>
+      </form>
+    }
+    @case ("microsoft") {
+      <div class="content">
+        <p>{{ t.microsoftText(address()) }}</p>
+        <div class="buttons">
+          <button
+            type="button"
+            class="primary"
+            [disabled]="!microsoftReady()"
+            (click)="signInAtMicrosoft()"
+          >
+            {{ t.microsoftButton }}
+          </button>
+          <button type="button" (click)="changeAddress()">{{ t.otherAddress }}</button>
+          <button type="button" (click)="cancel($event)">{{ cancelLabel }}</button>
+        </div>
+      </div>
+    }
+    @case ("password") {
+      <form [formRoot]="f">
+        @if (account()) {
+          <p>{{ t.renewText(address()) }}</p>
+        } @else {
+          <p class="line">
+            <strong>{{ address() }}</strong>
+            <button
+              type="button"
+              class="link"
+              [disabled]="connecting()"
+              (click)="changeAddress()"
+            >
+              {{ t.otherAddress }}
+            </button>
+          </p>
+        }
+        @if (hintText(); as hint) {
+          <div class="hint-box">
+            <p>{{ hint }}</p>
+            <button type="button" class="link" (click)="openHint(found()!.hint!.url)">
+              {{ t.hintLink }}
+              <dl-icon name="globe" [size]="14" />
+            </button>
+          </div>
+        }
+        @if (editsServer()) {
+          @if (!found()?.server) {
+            <p>{{ t.unknownServer }}</p>
+          }
+          <div class="server">
+            <div class="field">
+              <label for="mail-sign-in-host">{{ t.host }}</label>
+              <input
+                id="mail-sign-in-host"
+                data-field="host"
+                type="text"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                [placeholder]="t.hostExample"
+                aria-describedby="mail-sign-in-host-error mail-sign-in-encrypted"
+                [formField]="f.host"
+              />
+            </div>
+            <div class="field">
+              <label for="mail-sign-in-port">{{ t.port }}</label>
+              <input
+                id="mail-sign-in-port"
+                type="text"
+                inputmode="numeric"
+                autocomplete="off"
+                aria-describedby="mail-sign-in-port-error"
+                [formField]="f.port"
+              />
+            </div>
+          </div>
+          <p id="mail-sign-in-host-error" class="problem" [hidden]="!shows(f.host())">
+            {{ f.host().errors()[0]?.message }}
+          </p>
+          <p id="mail-sign-in-port-error" class="problem" [hidden]="!shows(f.port())">
+            {{ f.port().errors()[0]?.message }}
+          </p>
+          <p id="mail-sign-in-encrypted" class="hint">{{ t.encrypted }}</p>
+          <div class="field">
+            <label for="mail-sign-in-user">{{ t.user }}</label>
+            <input
+              id="mail-sign-in-user"
+              type="text"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              aria-describedby="mail-sign-in-user-error"
+              [formField]="f.user"
+            />
+            <p id="mail-sign-in-user-error" class="problem" [hidden]="!shows(f.user())">
+              {{ f.user().errors()[0]?.message }}
+            </p>
+          </div>
+        } @else {
+          <p class="line">
+            <span>
+              {{ t.server }}: {{ account()?.mailServer?.host ?? found()?.server?.host }}
+            </span>
+            @if (!account()) {
+              <button type="button" class="link" [disabled]="connecting()" (click)="editServer()">
+                {{ t.changeServer }}
+              </button>
+            }
+          </p>
+        }
+
+        <div class="field">
+          <label for="mail-sign-in-password">{{ t.password }}</label>
+          <input
+            id="mail-sign-in-password"
+            data-field="password"
+            type="password"
+            autocomplete="off"
+            aria-describedby="mail-sign-in-password-error mail-sign-in-password-hint"
+            [formField]="f.password"
+          />
+          <p id="mail-sign-in-password-error" class="problem" [hidden]="!shows(f.password())">
+            {{ f.password().errors()[0]?.message }}
+          </p>
+          <p id="mail-sign-in-password-hint" class="hint">{{ t.passwordHint }}</p>
+        </div>
+
+        @if (error(); as error) {
+          <p class="error" role="alert">{{ describeError(error) }}</p>
+        }
+        <div class="buttons">
+          <button type="submit" class="primary" [disabled]="session.busy() !== 'idle'">
+            {{ connecting() ? t.connecting : t.submit }}
+          </button>
+          <button type="button" [disabled]="connecting()" (click)="cancel($event)">
+            {{ cancelLabel }}
+          </button>
+        </div>
+      </form>
+    }
+  }
+</dialog>

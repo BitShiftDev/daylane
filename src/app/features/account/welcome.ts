@@ -18,6 +18,7 @@ import { WelcomeLanguage } from "./welcome-language";
 })
 export class Welcome {
   protected readonly t = texts.signIn;
+  protected readonly mailSignIn = texts.accounts.mailSignIn;
   protected readonly cancel = texts.common.cancel;
   protected readonly store = inject(SessionStore);
   protected readonly mascot = inject(MascotSwitch);

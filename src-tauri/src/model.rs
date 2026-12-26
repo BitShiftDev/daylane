@@ -17,6 +17,14 @@ pub struct Account {
     pub display_name: Option<String>,
 }
 
+/// Wo das Postfach eines IMAP-Kontos liegt und mit welchem Namen es sich anmeldet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MailServer {
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Recipient {
     pub name: Option<String>,

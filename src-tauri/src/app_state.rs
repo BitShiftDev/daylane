@@ -3,7 +3,7 @@
 
 use std::future::Future;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use tokio::sync::watch;
 
@@ -12,9 +12,10 @@ use crate::accounts::{AccountState, Accounts, KeyringSession, signed_out};
 use crate::auth::{self, AuthConfig, AuthError, ConfigError, KeyringStore, Session};
 use crate::db::{self, Db, StoredAccount};
 use crate::error::{CommandError, CommandResult, ErrorKind};
+use crate::imap::{Access, Connector, ImapError, Server};
 use crate::language;
-use crate::model::Account;
-use crate::provider::{Capabilities, ProviderKind};
+use crate::model::{Account, MailServer};
+use crate::provider::{Capabilities, ProviderError, ProviderKind};
 use crate::settings::{Loaded, Problem, Settings};
 use crate::texts;
 
@@ -26,6 +27,8 @@ pub struct AppState {
     pub(crate) config_path: PathBuf,
     pub(crate) store: Result<Arc<KeyringStore>, String>,
     pub(crate) http: reqwest::Client,
+    /// Für Mailserver; entsteht mit dem ersten IMAP-Konto, siehe `connector`.
+    pub(crate) connector: OnceLock<Connector>,
     /// Die angemeldeten Konten, jedes mit eigener Sitzung; siehe `accounts`.
     pub(crate) accounts: Accounts,
     /// Laufende Anmeldung, damit ein zweiter Versuch oder „Abbrechen“ sie beenden kann.
@@ -57,6 +60,7 @@ impl AppState {
             config_path: config_dir.join(auth::config::CONFIG_FILE),
             store,
             http,
+            connector: OnceLock::new(),
             accounts: Accounts::default(),
             browser_round: std::sync::Mutex::new(None),
             settings: std::sync::RwLock::new(settings),
@@ -202,8 +206,9 @@ impl AppState {
             stored.into_iter().partition(|s| s.mailbox.is_some());
         for stored in own {
             if let Some(account) = self.restore(&stored) {
-                if stored.registration.is_none() {
-                    let registration = account.registration();
+                if stored.registration.is_none()
+                    && let Some(registration) = account.registration()
+                {
                     db::set_registration(&self.db, account.id(), &registration).await?;
                 }
                 self.accounts.push(account);
@@ -229,7 +234,44 @@ impl AppState {
     fn restore(&self, stored: &StoredAccount) -> Option<Arc<AccountState>> {
         match stored.provider {
             ProviderKind::Microsoft => self.restore_microsoft(stored),
+            ProviderKind::Imap => {
+                let server = stored.mail_server.as_ref()?;
+                let access = self.mail_access(&stored.account.id, server).ok()?;
+                Some(Arc::new(AccountState::imap(self.db.clone(), access)))
+            }
         }
+    }
+
+    /// Baut Verbindungen zu Mailservern auf. Die Zertifikate des Systems zu lesen
+    /// kostet Zeit; das geschieht einmal, und nur, wenn es ein IMAP-Konto gibt.
+    pub(crate) fn connector(&self) -> Result<Connector, ImapError> {
+        if let Some(connector) = self.connector.get() {
+            return Ok(connector.clone());
+        }
+        let connector = Connector::system()?;
+        Ok(self.connector.get_or_init(|| connector).clone())
+    }
+
+    /// Womit sich das IMAP-Konto `account_id` anmeldet, sobald es etwas braucht.
+    pub(crate) fn mail_access(
+        &self,
+        account_id: &str,
+        server: &MailServer,
+    ) -> CommandResult<Access> {
+        Ok(Access {
+            connector: self.connector().map_err(ProviderError::from)?,
+            server: Server::new(&server.host, server.port).map_err(ProviderError::from)?,
+            user: server.user.clone(),
+            account_id: account_id.to_owned(),
+            secrets: self.keyring()?,
+        })
+    }
+
+    /// Der Schlüsselbund, oder warum er fehlt.
+    pub(crate) fn keyring(&self) -> CommandResult<Arc<KeyringStore>> {
+        self.store
+            .clone()
+            .map_err(|e| CommandError::new(ErrorKind::Other, texts::auth::keyring(&e)))
     }
 
     fn restore_microsoft(&self, stored: &StoredAccount) -> Option<Arc<AccountState>> {
@@ -265,7 +307,7 @@ impl AppState {
         db::set_registration(&self.db, &account.id, &registration).await?;
 
         if let Some(known) = self.accounts.get(&account.id) {
-            known.renew(session);
+            known.renew(session)?;
             return Ok(None);
         }
         let added = Arc::new(AccountState::microsoft(self.db.clone(), session));

@@ -4,18 +4,30 @@ import { CommandError, toCommandError } from "../../shared/command-error";
 import { keepOverReload } from "../../shared/reload-memory";
 import { texts } from "../../texts/texts";
 import { SettingsStore } from "../settings/settings-store";
-import { AccountApi, MailboxOptions, SignInRequest, SignedInAccount } from "./account-api";
+import {
+  AccountApi,
+  MailServer,
+  MailboxOptions,
+  SignInRequest,
+  SignedInAccount,
+} from "./account-api";
 import { OwnedId, ownedKey } from "./owned";
 
 /** Wert von `SessionStore.view` für „Alle Konten“; Konto-IDs sehen anders aus. */
 export const JOINT_VIEW = "all";
 
-type Busy = "idle" | "signingIn" | "allowing" | "adding" | "signingOut";
+type Busy = "idle" | "signingIn" | "allowing" | "adding" | "connecting" | "signingOut";
 
 /** Worum es bei einem Weg über den Browser geht. */
 export interface BrowserRequest extends SignInRequest {
   /** Zustimmung zu geteilten Postfächern statt einer Anmeldung. */
   sharing?: boolean;
+}
+
+/** Wofür das Fenster fragt, in dem sich Konten über IMAP anmelden. */
+export interface MailSignIn {
+  /** Dieses Konto braucht ein neues Passwort; `null`, wenn eins dazukommt. */
+  account: SignedInAccount | null;
 }
 
 /** Eine gescheiterte Anmeldung: worum es ging und warum. */
@@ -109,6 +121,14 @@ export class SessionStore {
   private readonly errorState = signal<CommandError | null>(this.failed?.error ?? null);
   readonly error = this.errorState.asReadonly();
 
+  /** Konten über IMAP lassen sich hinzufügen. */
+  readonly mailAccountsAllowed = computed(
+    () => this.status.hasValue() && this.status.value().mailAccountsAllowed,
+  );
+  private readonly mailSignInState = signal<MailSignIn | null>(null);
+  /** Das offene Fenster für ein IMAP-Konto; seine Fehler zeigt es selbst. */
+  readonly mailSignIn = this.mailSignInState.asReadonly();
+
   /** Zeigt ab jetzt dieses Konto; ein unbekanntes ändert nichts. */
   show(accountId: string): void {
     if (this.knows(accountId)) {
@@ -157,10 +177,53 @@ export class SessionStore {
 
   /**
    * Meldet das Konto erneut an, wenn seine Anmeldung abgelaufen ist; bei
-   * einem geteilten Postfach das Konto dahinter.
+   * einem geteilten Postfach das Konto dahinter. Ein IMAP-Konto fragt in
+   * seinem Fenster nach dem neuen Passwort.
    */
   async renew(accountId = this.requireAccountId()): Promise<void> {
+    const account = this.find(accountId);
+    if (account?.mailServer) {
+      this.mailSignInState.set({ account });
+      return;
+    }
     await this.signIn({ accountId: this.ownerOf(accountId) });
+  }
+
+  /** Öffnet das Fenster, in dem ein Konto über IMAP dazukommt. */
+  openMailSignIn(): void {
+    this.mailSignInState.set({ account: null });
+  }
+
+  closeMailSignIn(): void {
+    this.mailSignInState.set(null);
+  }
+
+  /** Fügt ein Konto über IMAP hinzu und zeigt es. Fehler gehen an den Aufrufer. */
+  async addMailAccount(address: string, password: string, server: MailServer): Promise<void> {
+    await this.connect(async () => {
+      const { id } = await this.api.addMailAccount(address, password, server);
+      this.countSignIn(id);
+      await this.readStatus();
+      this.reveal(id);
+    });
+  }
+
+  /** Meldet ein IMAP-Konto mit einem neuen Passwort an. Fehler gehen an den Aufrufer. */
+  async renewMailPassword(accountId: string, password: string): Promise<void> {
+    await this.connect(async () => {
+      await this.api.renewMailPassword(accountId, password);
+      this.countSignIn(accountId);
+    });
+  }
+
+  private async connect(action: () => Promise<void>): Promise<void> {
+    this.busyState.set("connecting");
+    this.errorState.set(null);
+    try {
+      await action();
+    } finally {
+      this.busyState.set("idle");
+    }
   }
 
   /**

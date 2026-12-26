@@ -165,6 +165,7 @@ export const lane = {
     title: "So funktioniert Daylane",
     day: "Oben läuft dein Tag.",
     dayText: "Termine und eingeplante Mails liegen auf derselben Spur.",
+    dayTextMailOnly: "Mails, die du einplanst, liegen auf dieser Spur.",
     open: "Darunter wartet, was noch offen ist.",
     /** Hinter der Taste E, samt Leerzeichen. */
     openText:

@@ -138,6 +138,7 @@ export const lane: LaneTexts = {
     title: "How Daylane works",
     day: "Your day runs along the top.",
     dayText: "Events and scheduled messages share the same timeline.",
+    dayTextMailOnly: "Messages you schedule sit on this timeline.",
     open: "Below it is whatever’s still open.",
     openText:
       " marks a message as done. While you’re reading one, free slots are offered where you can put it.",
