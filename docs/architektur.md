@@ -13,7 +13,7 @@ flowchart LR
   subgraph Rechner des Benutzers
     subgraph App[Daylane-Prozess]
       UI[Angular-Oberfläche<br/>WebView, CSP, keine Netzrechte]
-      Core[Rust-Kern<br/>commands · background · accounts<br/>sync · provider · graph · auth<br/>db · notify]
+      Core[Rust-Kern<br/>commands · background · accounts<br/>sync · provider · graph · auth<br/>imap · smtp · db · notify]
       UI -- IPC-Kommandos<br/>nur freigegebene --> Core
       Core -- Ereignisse --> UI
     end
@@ -28,6 +28,10 @@ flowchart LR
     Core -- öffnet Anmeldeseite --> BR
     BR -- Redirect mit Code --> LB --> Core
   end
+  subgraph Mailanbieter
+    MAIL[Mailserver<br/>IMAP, SMTP]
+    AUTO[Domain der Adresse<br/>autoconfig, nur beim Hinzufügen]
+  end
   subgraph Microsoft
     ENTRA[Entra ID<br/>login.microsoftonline.com]
     GRAPH[Microsoft Graph<br/>graph.microsoft.com]
@@ -35,6 +39,8 @@ flowchart LR
   BR -- Anmeldung, MFA --> ENTRA
   Core -- Token-Tausch, HTTPS --> ENTRA
   Core -- REST, HTTPS, Bearer-Token --> GRAPH
+  Core -- TLS, Passwort --> MAIL
+  Core -- HTTPS --> AUTO
 ```
 
 ## Komponenten
@@ -49,7 +55,7 @@ flowchart LR
 | Anbieter | `src-tauri/src/provider/` | Schnittstelle für Mail, Kalender, Kontakte und Abwesenheitsnotiz; Fehlerarten und Fähigkeiten, ohne HTTP |
 | Anmeldung | `src-tauri/src/auth/` | OAuth 2.0 mit PKCE, Loopback-Empfänger, Token-Erneuerung, Schlüsselbund |
 | Graph-Client | `src-tauri/src/graph/` | Anbieter Microsoft: HTTP-Aufrufe an Graph, Parser, Wiederholung bei `429`/Offline; übersetzt Statuscodes in die Fehlerarten von `provider` |
-| IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest, sucht, verschiebt und löscht Mails, verwaltet Ordner, erzeugt eigene Mails, legt gesendete und Entwürfe ab. Ein Konto lässt sich bisher nur in Entwicklungs-Builds hinzufügen |
+| IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest, sucht, verschiebt und löscht Mails, verwaltet Ordner, erzeugt eigene Mails, legt gesendete und Entwürfe ab |
 | Senden über SMTP | `src-tauri/src/smtp/` | Verschlüsselte Verbindung zum Server, über den ein IMAP-Konto sendet; übergibt ihm fertige Mails |
 | Serversuche | `src-tauri/src/mail_servers/` | Findet zu einer Mailadresse die Server zum Lesen (IMAP) und Senden (SMTP): eingebaute Liste, dann die Angaben unter der Domain des Anbieters |
 | Abgleich | `src-tauri/src/sync/` | Delta-Abgleich von Mails, Kalendern, Kontakten; Outbox für eigene Änderungen; wendet Mail-Regeln auf neue Mails an |

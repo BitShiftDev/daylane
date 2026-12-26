@@ -108,8 +108,6 @@ export interface AuthStatus {
   configPath: string;
   /** Hier liegt die bisherige Datenbank, falls sie sich beim Start nicht öffnen ließ; sonst `null`. */
   setAside: string | null;
-  /** Ob sich Konten über IMAP hinzufügen lassen. */
-  mailAccountsAllowed: boolean;
   /** Ob sich ein Konto mit einer eigenen App-Registrierung anmelden darf. */
   ownRegistrationAllowed: boolean;
   /** Mandant, auf den `config.json` alle Konten festlegt; sonst `null`. */

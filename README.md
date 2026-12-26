@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Your messages and events in one shared lane.</strong><br>
-  Desktop client for Microsoft 365 on Linux: readable offline, encrypted locally, no telemetry.
+  Desktop client for Microsoft 365 and IMAP mailboxes on Linux: readable offline, encrypted locally, no telemetry.
 </p>
 
 <p align="center">
@@ -24,11 +24,11 @@ usually lives in another view. In Daylane, your day runs along the top across th
 full width, with the messages no one has dealt with yet below it. Drag a message
 into a free slot, and it has its place in the day.
 
-**A good fit** if you work on Linux, have one or more Microsoft 365 accounts and
-want to plan your messages as part of your day.
+**A good fit** if you work on Linux and want to plan your messages as part of your
+day, with Microsoft 365 accounts, mailboxes with other providers, or both.
 
-**Not a fit yet** if your mailbox is with another provider or you use Windows or
-macOS.
+**Not a fit yet** if you need calendar and contacts from a provider other than
+Microsoft, or use Windows or macOS.
 
 The interface is available in English and German; you can switch in the settings.
 
@@ -50,6 +50,9 @@ The interface is available in English and German; you can switch in the settings
   replying, forwarding, drafts, attachments, images in the text, signature, undo
   send or send later, local search and search with the provider, archiving,
   moving, flagging, automatic replies
+- **Mailboxes over IMAP:** GMX, WEB.DE, Gmail, iCloud, your own web host and others,
+  with reading, filing, writing, drafts, rules and search. There is no calendar, no
+  contacts and no categories for these
 - **Several accounts:** Personal accounts and those of any number of
   organisations side by side, each with its own signature. Switch between them at
   the top of the window, or see them all together in one inbox, one calendar and
@@ -70,9 +73,9 @@ The interface is available in English and German; you can switch in the settings
 - **Offline:** Synced data stays readable; changes wait in an outbox and go out as
   soon as the connection is back
 - **Encrypted:** The local copy is stored in a database encrypted with SQLCipher,
-  with the key and tokens in the keyring
+  with the key, tokens and passwords in the keyring
 - **No server of its own, no telemetry:** Daylane only talks to Microsoft Entra ID
-  (sign-in) and Microsoft Graph
+  (sign-in) and Microsoft Graph and, for IMAP accounts, to your mail provider
 
 ## Installation
 
@@ -101,8 +104,8 @@ configuration and storage locations are described in
 
 ## Roadmap
 
-Mailboxes over IMAP come next, later Gmail and CalDAV. More on this in
-[ROADMAP.md](ROADMAP.md) (in German).
+Planned are Gmail and Google Calendar with Google sign-in, as well as calendars and
+contacts over CalDAV and CardDAV. More on this in [ROADMAP.md](ROADMAP.md) (in German).
 
 ## Quick start for developers
 

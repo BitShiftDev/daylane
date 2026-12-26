@@ -8,7 +8,7 @@ export const signIn: SignInTexts = {
   hero: {
     claim: "Mail, calendar and contacts.",
     claimAccent: "All in one lane.",
-    sub: "A fast desktop client for your Microsoft account – cached locally and usable offline.",
+    sub: "A fast desktop client for Microsoft accounts and mailboxes with other providers – cached locally and usable offline.",
     mail: "Mail",
     mailText: "Conversations, drafts and search",
     calendar: "Calendar",
@@ -27,7 +27,7 @@ export const signIn: SignInTexts = {
   setup: {
     eyebrow: "Setup",
     title: "Client ID missing",
-    lead: "Daylane needs the client ID of an app registration in Microsoft Entra. Here’s how to set it up:",
+    lead: "For Microsoft accounts, Daylane needs the client ID of an app registration in Microsoft Entra. Here’s how to set it up:",
     copyId: "Copy the client ID from the app registration in Microsoft Entra.",
     enterId: "Add it to this file:",
     restart: "Restart Daylane.",
@@ -41,7 +41,7 @@ export const signIn: SignInTexts = {
   button: "Sign in with Microsoft",
   inBrowser: "Signing in happens in your browser, directly with Microsoft.",
   passwordSafe:
-    "Daylane never sees your password. Access keys are stored in your system’s keyring.",
+    "Daylane never sees your Microsoft password. Access keys are stored in your system’s keyring.",
 
   other: {
     title: "No Microsoft account?",

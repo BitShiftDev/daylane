@@ -122,10 +122,6 @@ export class SessionStore {
   private readonly errorState = signal<CommandError | null>(this.failed?.error ?? null);
   readonly error = this.errorState.asReadonly();
 
-  /** Konten über IMAP lassen sich hinzufügen. */
-  readonly mailAccountsAllowed = computed(
-    () => this.status.hasValue() && this.status.value().mailAccountsAllowed,
-  );
   private readonly mailSignInState = signal<MailSignIn | null>(null);
   /** Das offene Fenster für ein IMAP-Konto; seine Fehler zeigt es selbst. */
   readonly mailSignIn = this.mailSignInState.asReadonly();

@@ -72,13 +72,6 @@ describe("AccountList", () => {
     expect(commands.count("sign_in")).toBe(1);
   });
 
-  it("bietet nur Microsoft an, solange es Konten über IMAP noch nicht gibt", async () => {
-    commands.returns("auth_status", status({ accounts: [ACCOUNT], mailAccountsAllowed: false }));
-    await renderList();
-    expect(screen.getByRole("button", { name: "Konto hinzufügen" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Anderes Mailkonto" })).toBeNull();
-  });
-
   it("fragt bei einem abgelaufenen IMAP-Konto nach dem Passwort und nennt beim Abmelden nur Mails", async () => {
     commands.returns("auth_status", status({ accounts: [ACCOUNT, MAIL_ACCOUNT] }));
     const fixture = await renderList();

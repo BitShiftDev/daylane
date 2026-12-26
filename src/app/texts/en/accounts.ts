@@ -23,7 +23,6 @@ export const accounts: AccountsTexts = {
   addTitle: "Another account",
   addHint:
     "Personal, school or work, even from different organisations. Each account keeps its own messages, events, contacts and rules.",
-  add: "Add account",
   addMicrosoft: "Microsoft account",
 
   signOut: {

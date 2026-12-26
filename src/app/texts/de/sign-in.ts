@@ -11,7 +11,7 @@ export const signIn = {
   hero: {
     claim: "Mail, Kalender und Kontakte.",
     claimAccent: "Auf einer Spur.",
-    sub: "Ein schneller Desktop-Client für dein Microsoft-Konto – lokal zwischengespeichert und auch offline nutzbar.",
+    sub: "Ein schneller Desktop-Client für Microsoft-Konten und Postfächer anderer Anbieter – lokal zwischengespeichert und auch offline nutzbar.",
     mail: "Mail",
     mailText: "Unterhaltungen, Entwürfe und Suche",
     calendar: "Kalender",
@@ -30,7 +30,7 @@ export const signIn = {
   setup: {
     eyebrow: "Einrichtung",
     title: "Client-ID fehlt",
-    lead: "Daylane braucht die Client-ID einer App-Registrierung in Microsoft Entra. So richtest du sie ein:",
+    lead: "Für Microsoft-Konten braucht Daylane die Client-ID einer App-Registrierung in Microsoft Entra. So richtest du sie ein:",
     copyId: "Client-ID aus der App-Registrierung in Microsoft Entra kopieren.",
     enterId: "In diese Datei eintragen:",
     restart: "Daylane neu starten.",
@@ -45,7 +45,7 @@ export const signIn = {
   button: "Mit Microsoft anmelden",
   inBrowser: "Die Anmeldung läuft in deinem Browser, direkt bei Microsoft.",
   passwordSafe:
-    "Daylane sieht dein Passwort nie. Zugangsschlüssel liegen im Schlüsselbund deines Systems.",
+    "Dein Microsoft-Passwort sieht Daylane nie. Zugangsschlüssel liegen im Schlüsselbund deines Systems.",
 
   /** Unter der Karte, für Postfächer bei anderen Anbietern. */
   other: {

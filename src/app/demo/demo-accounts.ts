@@ -66,7 +66,7 @@ export function privateAccount(): DemoAccount {
   };
 }
 
-/** Kommt mit „Konto hinzufügen“ dazu: ein Konto einer weiteren Organisation. */
+/** Kommt mit „Microsoft-Konto“ dazu: ein Konto einer weiteren Organisation. */
 export function clubAccount(): DemoAccount {
   return { ...emptyAccount(CLUB_ACCOUNT), messages: [...CLUB_MESSAGES] };
 }

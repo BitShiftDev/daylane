@@ -5,11 +5,36 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
+## [0.5.0] – 2026-12-26
+
+Daylane zeigt jetzt auch Postfächer anderer Anbieter: Über IMAP und SMTP kommen GMX,
+WEB.DE, Gmail, iCloud, der eigene Webhoster und andere neben die Microsoft-Konten.
+
+Beim ersten Start erweitert Daylane die lokale Datenbank. Danach lässt sie sich
+mit 0.4.0 nicht mehr öffnen. Die Anmeldung und alle Daten bleiben.
+
+### Hinzugefügt
+
+- Mailkonten über IMAP: „Anderes Mailkonto“ auf der Anmeldeseite oder unter
+  Einstellungen → Konten. Sie stehen in Zeitspur, klassischer Oberfläche, Suche und „Alle
+  Konten“ und gehen auch als einziges Konto, ohne Microsoft und ohne Client-ID
+- Bei verbreiteten Anbietern kennt Daylane die Server, sonst fragt es unter der Domain
+  der Adresse danach, oder man trägt sie von Hand ein. Verlangt ein Anbieter vorher ein
+  App-Passwort oder eine Einstellung, sagt das Fenster es und verlinkt die Anleitung
+- In diesen Postfächern gibt es Unterhaltungen, Anhänge, Verschieben, Archivieren,
+  Löschen, Ordner, Regeln, Einplanen und die Suche auf dem Server, dazu Schreiben,
+  Antworten, Weiterleiten und Entwürfe, die auch auf dem Handy weitergehen. Kalender,
+  Kontakte, Kategorien und Abwesenheitsnotiz fehlen dort und sind ausgeblendet
+- Bricht die Verbindung beim Senden ab und ist unklar, ob die Mail hinausging, fragt der
+  Postausgang nach, statt sie von selbst noch einmal zu senden
+- Das Passwort steht nur im Schlüsselbund und geht nur verschlüsselt an die Server des
+  Anbieters. Ohne TLS oder mit ungültigem Zertifikat verbindet sich Daylane nicht
+
 ### Geändert
 
 - Hinweise und Fehlermeldungen sprechen vom „Anbieter“ statt von Microsoft oder Outlook,
-  wo es nicht um die Anmeldung, die Zustimmung oder Teams geht. Das bereitet weitere
-  Anbieter vor; bestehende Konten laufen ohne neue Anmeldung weiter
+  wo es nicht um die Anmeldung, die Zustimmung oder Teams geht. Bestehende Konten laufen
+  ohne neue Anmeldung weiter
 - In großen Postfächern erscheinen die Mailliste und geöffnete Unterhaltungen schneller
 
 ### Behoben
@@ -364,7 +389,8 @@ Offline-Kopie, Outbox, Suche, Benachrichtigungen und Einstellungen.
   `docs/funktionen.md`, Projektplan und Mockup nach `docs/planung/`
 - Alle GitHub Actions auf Commit-SHA gepinnt
 
-[Unveröffentlicht]: https://github.com/BitShiftDev/daylane/compare/v0.4.0...HEAD
+[Unveröffentlicht]: https://github.com/BitShiftDev/daylane/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/BitShiftDev/daylane/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/BitShiftDev/daylane/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/BitShiftDev/daylane/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/BitShiftDev/daylane/compare/v0.2.0...v0.3.0

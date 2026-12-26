@@ -210,7 +210,6 @@ export function status(overrides: Partial<AuthStatus> = {}): AuthStatus {
     problem: null,
     configPath: "/home/test/.config/io.github.BitShiftDev.daylane/config.json",
     setAside: null,
-    mailAccountsAllowed: true,
     ownRegistrationAllowed: true,
     fixedTenant: null,
     ...overrides,

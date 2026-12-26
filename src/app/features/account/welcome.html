@@ -115,7 +115,7 @@
       }
     </section>
   }
-  @if (s.mailAccountsAllowed && store.busy() !== "signingIn") {
+  @if (store.busy() !== "signingIn") {
     <section class="other" aria-labelledby="other-title">
       <h2 id="other-title">{{ t.other.title }}</h2>
       <p>{{ t.other.text }}</p>

@@ -1,7 +1,9 @@
 # Funktionen im Detail
 
 Diese Seite beschreibt, wie Daylane abruft, anzeigt, schreibt und mit
-Microsoft Graph abgleicht. Einrichtung und Betrieb stehen in
+dem Anbieter abgleicht. Wo Graph steht, geht es um Microsoft-Konten; was bei
+Postfächern anderer Anbieter anders ist, steht unter
+[Mailkonten über IMAP](#mailkonten-über-imap). Einrichtung und Betrieb stehen in
 [betrieb.md](betrieb.md), der Aufbau in [architektur.md](architektur.md).
 Pfade in Backticks beziehen sich auf das Repository.
 
@@ -27,8 +29,9 @@ lädt beim Scrollen je 2000 ältere dazu, in der Zeitspur mit „Weitere anzeige
 
 ## Mehrere Konten
 
-Daylane hält beliebig viele Microsoft-Konten nebeneinander, private und solche
-aus verschiedenen Organisationen (`src/app/features/account/`, im Kern
+Daylane hält beliebig viele Konten nebeneinander: Microsoft-Konten, private und
+solche aus verschiedenen Organisationen, und [Mailkonten über
+IMAP](#mailkonten-über-imap) (`src/app/features/account/`, im Kern
 `src-tauri/src/accounts/`).
 
 - **Hinzufügen und abmelden:** unter Einstellungen → Konten. Eine weitere
@@ -82,6 +85,39 @@ zeigen“. Daylane merkt sich auch diese Wahl.
   dabei nicht.
 - **Geteilte Postfächer** stehen erst dabei, wenn man es beim Postfach einschaltet
   (Einstellungen → Konten).
+
+## Mailkonten über IMAP
+
+Postfächer bei anderen Anbietern stehen neben den Microsoft-Konten, in Zeitspur und
+klassischer Oberfläche, Suche und „Alle Konten“ (im Kern `src-tauri/src/imap/` und
+`smtp/`). Auch als einziges Konto geht das.
+
+- **Hinzufügen:** „Anderes Mailkonto“ auf der Anmeldeseite oder unter Einstellungen →
+  Konten. Nach der Adresse sucht Daylane die Server; findet es sie nicht, trägt man sie
+  von Hand ein. Es probiert das Passwort an beiden Servern aus, bevor es sich etwas
+  merkt. Was der Anbieter vorher verlangt, sagt das Fenster, siehe
+  [betrieb.md](betrieb.md#mailkonten-über-imap).
+- **Was es kann:** Lesen, Unterhaltungen, Anhänge, Verschieben, Archivieren, Löschen,
+  Kennzeichnen, Ordner verwalten, Schreiben, Antworten, Weiterleiten, Entwürfe,
+  „Später senden“, Einplanen, Regeln und Suche.
+- **Was fehlt:** Kalender, Kontakte, Kategorien, Abwesenheitsnotiz und geteilte
+  Postfächer. Daylane blendet sie aus, statt sie leer zu zeigen. Einladungen erscheinen
+  als Anhang. Adressvorschläge kommen aus den Mails dieses Kontos.
+- **Passwort abgelaufen:** Lehnt der Server es ab, steht „Anmeldung abgelaufen“ beim
+  Konto, und „Erneut anmelden“ fragt nach dem neuen. Wartende Änderungen bleiben.
+- **Neue Mails** kommen mit dem eingestellten Abstand der Abrufe, nicht sofort.
+- **Unterhaltungen** bildet Daylane aus den Verweisen in den Mails. Gleicher Betreff
+  allein reicht nicht.
+- **Suche beim Anbieter** geht Ordner für Ordner und dauert deshalb länger; je Ordner
+  zählen die neuesten 50 Treffer.
+- **Unklar, ob eine Mail hinausging:** Bricht die Verbindung genau beim Abschließen ab
+  und liegt die Mail nicht in „Gesendet“, fragt der Postausgang nach. Von selbst sendet
+  Daylane sie nicht noch einmal.
+- **Gmail:** Labels erscheinen als Ordner, „Alle Nachrichten“ ist ausgeblendet und dient
+  als Archiv.
+
+Wie Abgleich, Senden und Entwürfe im Einzelnen ablaufen, steht in
+[architektur.md](architektur.md#datenflüsse) unter „IMAP“.
 
 ## Geteilte Postfächer
 
@@ -252,7 +288,7 @@ oder Programme.
 Senden legt die Mail zuerst lokal in die Outbox (Tabelle `outbox`). Von dort
 geht sie im Hintergrund an Graph, nach der Bedenkzeit oder zum gewählten
 Zeitpunkt und danach mit jedem Abruf, bis der Anbieter sie angenommen hat (`src-tauri/src/sync/outbox.rs`).
-An Graph geht sie in Schritten (`src-tauri/src/graph/drafts.rs`):
+Bei einem Microsoft-Konto geht das in Schritten (`src-tauri/src/graph/drafts.rs`):
 
 1. Entwurf anlegen: neue Mails mit `POST /me/messages`, Antworten und
    Weiterleitungen mit `createReply`, `createReplyAll` bzw. `createForward`.
@@ -699,7 +735,7 @@ damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
 
 | Abschnitt | Was sich einstellen lässt |
 | --- | --- |
-| Konten | [Angemeldete Konten](#mehrere-konten), jedes einzeln abmelden (mit Rückfrage) oder erneut anmelden, weitere hinzufügen, auch mit eigener App-Registrierung; [geteilte Postfächer](#geteilte-postfächer) hinzufügen, entfernen und einstellen, was Daylane darin von selbst tut; eingeklappt unter „Technische Angaben“: Client-ID, Tenant, Vorschläge vom Anbieter und die Pfade der beiden Dateien |
+| Konten | [Angemeldete Konten](#mehrere-konten), jedes einzeln abmelden (mit Rückfrage) oder erneut anmelden, weitere hinzufügen, auch mit eigener App-Registrierung oder [über IMAP](#mailkonten-über-imap); [geteilte Postfächer](#geteilte-postfächer) hinzufügen, entfernen und einstellen, was Daylane darin von selbst tut; eingeklappt unter „Technische Angaben“: Client-ID, Tenant, Vorschläge vom Anbieter und die Pfade der beiden Dateien |
 | Allgemein | [Sprache](#sprache), Oberfläche (Zeitspur oder klassisch), Design (wie im System, hell, dunkel), [Dayli](#dayli) anzeigen, Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte) |
 | Farben | [Eigene Farben](#eigene-farben) je Farbrolle, getrennt für hell und dunkel |
 | Mail | Nach Konversationen gruppieren, ungelesene Mails beim Öffnen als gelesen markieren (geteilte Postfächer haben dafür einen eigenen Schalter), Bedenkzeit nach „Senden“, Signatur des gezeigten Kontos |

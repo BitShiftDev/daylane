@@ -93,20 +93,18 @@
         (click)="session.signIn()"
       >
         <dl-icon name="plus" [size]="16" />
-        {{ session.mailAccountsAllowed() ? t.addMicrosoft : t.add }}
+        {{ t.addMicrosoft }}
       </button>
-      @if (session.mailAccountsAllowed()) {
-        <button
-          type="button"
-          class="add"
-          aria-describedby="add-account-hint"
-          [disabled]="session.busy() !== 'idle'"
-          (click)="session.openMailSignIn()"
-        >
-          <dl-icon name="plus" [size]="16" />
-          {{ t.mailSignIn.open }}
-        </button>
-      }
+      <button
+        type="button"
+        class="add"
+        aria-describedby="add-account-hint"
+        [disabled]="session.busy() !== 'idle'"
+        (click)="session.openMailSignIn()"
+      >
+        <dl-icon name="plus" [size]="16" />
+        {{ t.mailSignIn.open }}
+      </button>
     </div>
   </div>
   <app-own-registration />
