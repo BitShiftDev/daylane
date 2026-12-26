@@ -1,6 +1,10 @@
 # Ein Satz je Release für die Website, das neueste zuerst. bitshiftdev.de liest die Datei am Tag des
 # Releases, der Eintrag gehört also vor den Tag. Texte in Anführungszeichen, auf Deutsch und Englisch.
 
+- version: "0.5.0"
+  de: "Postfächer anderer Anbieter kommen über IMAP dazu, etwa von GMX, WEB.DE, Gmail, iCloud oder dem eigenen Webhoster."
+  en: "Mailboxes from other providers join in over IMAP, such as GMX, WEB.DE, Gmail, iCloud or your own web host."
+
 - version: "0.4.0"
   de: "Daylane gibt es jetzt auch auf Englisch, und das Maskottchen Dayli zeigt, ob etwas leer ist, noch lädt oder alles erledigt ist."
   en: "Daylane now speaks English, and Dayli the mascot shows whether something is empty, still loading or all done."

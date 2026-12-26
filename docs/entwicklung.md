@@ -661,7 +661,7 @@ Ersatz („unmaintained“) stehen dort mit Begründung als Ausnahme.
 2. Die Version setzen:
 
    ```bash
-   npm run version:set -- 0.5.0
+   npm run version:set -- 0.6.0
    ```
 
    Der Befehl ändert `package.json`, `Cargo.toml`, `tauri.conf.json` und beide
@@ -680,7 +680,7 @@ Ersatz („unmaintained“) stehen dort mit Begründung als Ausnahme.
    ebenso:
 
    ```bash
-   git tag v0.5.0 && git push origin v0.5.0
+   git tag v0.6.0 && git push origin v0.6.0
    ```
 
 `release.yml` prüft, dass der Tag zur Version in `package.json`,
@@ -700,7 +700,7 @@ Der Entwurf wird erst nach Durchsicht von Hand veröffentlicht. Danach öffnet d
 Repository der Website von selbst einen Pull Request mit Version, Neuigkeit und
 neu gebauter Demo, spätestens am nächsten Morgen.
 
-Tags mit Bindestrich (`v0.5.0-beta.1`) werden Vorabversionen. Die Client-ID kommt
+Tags mit Bindestrich (`v0.6.0-beta.1`) werden Vorabversionen. Die Client-ID kommt
 aus der Repository-Variable `DAYLANE_CLIENT_ID`; sie ist kein Geheimnis (siehe
 [sicherheitskonzept.md](sicherheitskonzept.md)).
 

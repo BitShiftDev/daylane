@@ -1,6 +1,6 @@
 # Datenschutz
 
-Stand: Version 0.4.0, Dezember 2026. Diese Seite beschreibt, welche
+Stand: Version 0.5.0, Dezember 2026. Diese Seite beschreibt, welche
 personenbezogenen Daten Daylane verarbeitet, wo sie liegen, an wen sie gehen
 und wie sie gelöscht werden. Sie dient als Grundlage für das
 Verzeichnis von Verarbeitungstätigkeiten (Art. 30 DSGVO) einer Organisation,
