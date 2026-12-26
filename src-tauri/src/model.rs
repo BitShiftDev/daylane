@@ -25,6 +25,25 @@ pub struct MailServer {
     pub user: String,
 }
 
+/// Wie eine Verbindung zum Senden verschlüsselt wird. Ohne geht es nicht.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Encryption {
+    /// Ab dem ersten Byte, üblich auf Port 465.
+    Tls,
+    /// Nach einer unverschlüsselten Begrüßung, üblich auf Port 587.
+    StartTls,
+}
+
+/// Worüber ein IMAP-Konto sendet (SMTP). Das Passwort ist dasselbe wie beim Postfach.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutgoingServer {
+    pub host: String,
+    pub port: u16,
+    pub encryption: Encryption,
+    pub user: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Recipient {
     pub name: Option<String>,

@@ -25,8 +25,8 @@ use crate::texts;
 /// Frist für jede Adresse des Servers und für den Aufbau der Verschlüsselung.
 const CONNECT: Duration = Duration::from_secs(15);
 
-/// Wo der Mailserver zu finden ist. Verschlüsselt wird ab dem ersten Byte; den
-/// Umweg über eine offene Verbindung (STARTTLS, Port 143) geht Daylane nicht.
+/// Wo ein Mailserver zu finden ist. Zum Lesen wird ab dem ersten Byte verschlüsselt; den
+/// Umweg über eine offene Verbindung (STARTTLS, Port 143) geht Daylane dafür nicht.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Server {
     host: String,
@@ -95,16 +95,8 @@ impl Connector {
         user: &str,
         password: &str,
     ) -> Result<Connection, ImapError> {
-        let name = ServerName::try_from(server.host.clone())
-            .map_err(|_| ImapError::Unreachable(texts::imap::invalid_host(&server.host)))?;
         let tcp = connect(server).await?;
-        let stream = match timeout(CONNECT, self.tls.connect(name, tcp)).await {
-            Ok(connected) => connected.map_err(tls_error)?,
-            Err(_) => {
-                let reason = texts::imap::timed_out();
-                return Err(ImapError::Unreachable(reason.to_owned()));
-            }
-        };
+        let stream = self.encrypt(server, tcp).await?;
         let mut wire = Wire::new(stream);
         let greeting = wire.greeting().await?;
         let offered = capabilities(&mut wire, greeting).await?;
@@ -117,6 +109,20 @@ impl Connector {
             method,
         })
     }
+
+    /// Verschlüsselt eine offene Verbindung, wenn das Zertifikat zu `server` passt.
+    pub(crate) async fn encrypt(
+        &self,
+        server: &Server,
+        tcp: TcpStream,
+    ) -> Result<TlsStream<TcpStream>, ImapError> {
+        let name = ServerName::try_from(server.host.clone())
+            .map_err(|_| ImapError::Unreachable(texts::imap::invalid_host(&server.host)))?;
+        match timeout(CONNECT, self.tls.connect(name, tcp)).await {
+            Ok(connected) => connected.map_err(tls_error),
+            Err(_) => Err(ImapError::Unreachable(texts::imap::timed_out().to_owned())),
+        }
+    }
 }
 
 fn client_config() -> Result<rustls::ConfigBuilder<ClientConfig, rustls::WantsVerifier>, ImapError>
@@ -126,7 +132,8 @@ fn client_config() -> Result<rustls::ConfigBuilder<ClientConfig, rustls::WantsVe
         .map_err(|e| ImapError::Encryption(e.to_string()))
 }
 
-async fn connect(server: &Server) -> Result<TcpStream, ImapError> {
+/// Eine Verbindung, über die noch nichts Vertrauliches gehen darf; siehe [`Connector::encrypt`].
+pub(crate) async fn connect(server: &Server) -> Result<TcpStream, ImapError> {
     let unknown = || ImapError::Unreachable(texts::imap::unknown_host().to_owned());
     let addresses: Vec<SocketAddr> = match timeout(
         CONNECT,

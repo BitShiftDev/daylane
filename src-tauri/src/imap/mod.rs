@@ -51,6 +51,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
 pub use account::ImapSession;
 pub use compose::ReadyMail;
+pub(crate) use connection::connect;
 pub use connection::{Capabilities, Connection, Connector, Server, SignIn};
 pub use error::ImapError;
 /// Was in den Antworten steht.

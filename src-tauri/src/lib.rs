@@ -23,6 +23,7 @@ pub mod rule_file;
 pub mod rules;
 pub mod senders;
 pub mod settings;
+pub mod smtp;
 pub mod sync;
 pub mod text;
 pub mod texts;
