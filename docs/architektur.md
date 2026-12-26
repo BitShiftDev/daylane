@@ -13,7 +13,7 @@ flowchart LR
   subgraph Rechner des Benutzers
     subgraph App[Daylane-Prozess]
       UI[Angular-Oberfläche<br/>WebView, CSP, keine Netzrechte]
-      Core[Rust-Kern<br/>commands · background · accounts<br/>sync · provider · graph · auth<br/>db · notify]
+      Core[Rust-Kern<br/>commands · background · accounts<br/>sync · provider · graph · auth<br/>imap · smtp · db · notify]
       UI -- IPC-Kommandos<br/>nur freigegebene --> Core
       Core -- Ereignisse --> UI
     end
@@ -28,6 +28,10 @@ flowchart LR
     Core -- öffnet Anmeldeseite --> BR
     BR -- Redirect mit Code --> LB --> Core
   end
+  subgraph Mailanbieter
+    MAIL[Mailserver<br/>IMAP, SMTP]
+    AUTO[Domain der Adresse<br/>autoconfig, nur beim Hinzufügen]
+  end
   subgraph Microsoft
     ENTRA[Entra ID<br/>login.microsoftonline.com]
     GRAPH[Microsoft Graph<br/>graph.microsoft.com]
@@ -35,6 +39,8 @@ flowchart LR
   BR -- Anmeldung, MFA --> ENTRA
   Core -- Token-Tausch, HTTPS --> ENTRA
   Core -- REST, HTTPS, Bearer-Token --> GRAPH
+  Core -- TLS, Passwort --> MAIL
+  Core -- HTTPS --> AUTO
 ```
 
 ## Komponenten

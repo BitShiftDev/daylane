@@ -33,12 +33,13 @@ Zum Beispiel:
 
 - Ausführung von Skripten oder Kommandos über Mail- oder Terminbeschreibungen
 - Umgehung der Sperre für externe Bilder oder Links mit unerlaubten Schemata
-- Abfluss von Tokens oder Postfachdaten an Dritte
+- Abfluss von Tokens, Passwörtern oder Postfachdaten an Dritte
+- Verbindungen zu Mailservern ohne Verschlüsselung oder mit ungültigem Zertifikat
 - Umgehung von PKCE oder `state` bei der Anmeldung
 - Lücken in Abhängigkeiten, die in Daylane tatsächlich ausnutzbar sind
 
-Nicht dazu gehören Lücken in Microsoft 365, Entra ID, WebKitGTK oder dem
-Betriebssystem selbst; bitte melde sie dem jeweiligen Hersteller.
+Nicht dazu gehören Lücken in Microsoft 365, Entra ID, den Servern anderer
+Mailanbieter, WebKitGTK oder dem Betriebssystem selbst; bitte melde sie dem jeweiligen Hersteller.
 
 ## Wie Daylane geprüft wird
 

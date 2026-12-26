@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Mails und Termine in einer gemeinsamen Spur.</strong><br>
-  Desktop-Client für Microsoft 365 unter Linux: offline lesbar, lokal verschlüsselt, ohne Telemetrie.
+  Desktop-Client für Microsoft 365 und IMAP-Postfächer unter Linux: offline lesbar, lokal verschlüsselt, ohne Telemetrie.
 </p>
 
 <p align="center">
@@ -24,11 +24,11 @@ steht, liegt meist in einer anderen Ansicht. In Daylane läuft der Tag oben übe
 die ganze Breite, darunter liegen die Mails, um die sich noch niemand gekümmert
 hat. Zieh eine Mail in eine freie Lücke, und sie hat ihren Platz im Tag.
 
-**Passt zu dir,** wenn du unter Linux arbeitest, ein oder mehrere Konten bei
-Microsoft 365 hast und deine Mails als Teil des Tages planen willst.
+**Passt zu dir,** wenn du unter Linux arbeitest und deine Mails als Teil des Tages
+planen willst, mit Konten bei Microsoft 365, Postfächern anderer Anbieter oder beidem.
 
-**Passt noch nicht,** wenn dein Postfach bei einem anderen Anbieter liegt oder du
-Windows oder macOS nutzt.
+**Passt noch nicht,** wenn du Kalender und Kontakte von einem anderen Anbieter als
+Microsoft brauchst oder Windows oder macOS nutzt.
 
 Die Oberfläche gibt es auf Deutsch und Englisch, umschaltbar in den Einstellungen.
 
@@ -52,6 +52,9 @@ Die Oberfläche gibt es auf Deutsch und Englisch, umschaltbar in den Einstellung
   Signatur, Senden rückgängig machen oder später senden, lokale Suche und
   Suche beim Anbieter, Archivieren, Verschieben, Kennzeichnen,
   Abwesenheitsnotiz
+- **Postfächer über IMAP:** GMX, WEB.DE, Gmail, iCloud, der eigene Webhoster und
+  andere, mit Lesen, Ordnen, Schreiben, Entwürfen, Regeln und Suche. Kalender,
+  Kontakte und Kategorien gibt es dort nicht
 - **Mehrere Konten:** Private und Konten beliebig vieler Organisationen
   nebeneinander, mit eigener Signatur, oben im Fenster umschaltbar oder alle
   zusammen in einem Posteingang, einem Kalender und einer Suche
@@ -73,9 +76,10 @@ Die Oberfläche gibt es auf Deutsch und Englisch, umschaltbar in den Einstellung
 - **Offline:** Abgeglichene Daten bleiben lesbar; Änderungen warten in einer
   Outbox und gehen nach, sobald die Verbindung zurück ist
 - **Verschlüsselt:** Die lokale Kopie liegt in einer mit SQLCipher
-  verschlüsselten Datenbank, Schlüssel und Tokens im Schlüsselbund
+  verschlüsselten Datenbank, Schlüssel, Tokens und Passwörter im Schlüsselbund
 - **Kein eigener Server, keine Telemetrie:** Daylane spricht nur mit
-  Microsoft Entra ID (Anmeldung) und Microsoft Graph
+  Microsoft Entra ID (Anmeldung) und Microsoft Graph und bei Konten über IMAP mit
+  deinem Mailanbieter
 
 ## Installation
 
@@ -103,7 +107,8 @@ Konfiguration und Speicherorte beschreibt [docs/betrieb.md](docs/betrieb.md).
 
 ## Roadmap
 
-Als Nächstes kommen Postfächer über IMAP, später Gmail und CalDAV. Mehr dazu in [ROADMAP.md](ROADMAP.md).
+Geplant sind Gmail und Google Kalender mit Anmeldung bei Google sowie Kalender und
+Kontakte über CalDAV und CardDAV. Mehr dazu in [ROADMAP.md](ROADMAP.md).
 
 ## Schnellstart für Entwickler
 
