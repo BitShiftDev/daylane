@@ -1,4 +1,4 @@
-//! Entwürfe auf dem Mailserver speichern.
+//! Entwürfe auf dem Mailserver speichern und von dort übernehmen.
 //!
 //! Dort lässt sich eine Mail nicht ändern. Jeder Stand eines Entwurfs kommt deshalb als neue
 //! Mail in „Entwürfe“, und erst danach verschwindet die alte: Bricht es dazwischen ab, liegen
@@ -6,17 +6,23 @@
 //!
 //! `draft_attempt` steht am Eintrag der Outbox, bevor der neue Stand hinausgeht. Der nächste
 //! Lauf sucht ihn dann zuerst, statt ihn ein zweites Mal abzulegen.
+//!
+//! Wer einen Entwurf aus einem anderen Programm fortsetzt, bekommt ihn ganz, mit Anhängen und
+//! Verweisen: Der nächste Stand ersetzt die Mail, und was Daylane nicht kennt, ginge verloren.
 
-use super::changes;
 use super::compose::draft_id;
+use super::content::Mail;
 use super::filing::{append, moved_away};
+use super::header::{self, Header};
 use super::line::Talk;
 use super::messages::{self, Purpose, Trace};
-use super::{ImapMailbox, fetch, header};
+use super::{ImapError, ImapMailbox, changes, fetch, source};
 use crate::auth::AuthError;
 use crate::civil::now_seconds;
 use crate::db::{self, DRAFTS, ImapFolder};
+use crate::model::{BodyType, DraftRest, Message, MessageBody, RemoteDraftContent};
 use crate::provider::{DeliveryError, OutgoingMail, ProviderError};
+use crate::sync::outbox::escape_html;
 use crate::texts;
 
 impl ImapMailbox {
@@ -78,6 +84,56 @@ impl ImapMailbox {
             Trace::Unclear => return Err(ProviderError::Reset.into()),
         }
         Ok(())
+    }
+
+    /// Den Entwurf `id`, um ihn fortzusetzen; `None`, wenn es ihn nicht mehr gibt.
+    pub(super) async fn read_draft(
+        &self,
+        id: &str,
+    ) -> Result<Option<RemoteDraftContent>, ProviderError> {
+        let mut talk = self.talk().await;
+        let Some(place) = self.locate(&mut talk, id, Purpose::Read).await? else {
+            return Ok(None);
+        };
+        let uid = place.uid;
+        let mut batch = fetch::fetch(&mut talk, &[uid], "(UID FLAGS BODY.PEEK[])").await?;
+        let unreadable = || ImapError::Unexpected(texts::imap::unreadable_mail().to_owned());
+        let Some(mut found) = batch.mails.remove(&uid) else {
+            return match batch.has_unreadable {
+                true => Err(unreadable().into()),
+                false => Ok(None),
+            };
+        };
+        let flags = found.flags.unwrap_or_default();
+        if flags.is_deleted {
+            return Ok(None);
+        }
+        let whole = found.contents.remove("").ok_or_else(unreadable)?;
+        let mut header = Header::read(&whole);
+        let answers = header::answers(&whole);
+        let mail = Mail::of_whole(uid, whole)?;
+        if mail.is_encrypted() {
+            let reason = texts::mail::draft_encrypted();
+            return Err(ProviderError::Rejected(reason.to_owned()));
+        }
+        let html = editable(&mail.body(&mut talk).await?);
+        let files = source::files(&mut talk, &mail, &html, true).await?;
+
+        let bcc = std::mem::take(&mut header.bcc);
+        let mut message = Message::default();
+        header.fill(&mut message);
+        Ok(Some(RemoteDraftContent {
+            subject: message.subject,
+            to: message.to_recipients.unwrap_or_default(),
+            cc: message.cc_recipients.unwrap_or_default(),
+            bcc,
+            body: MessageBody {
+                content_type: BodyType::Html,
+                content: html,
+            },
+            is_draft: flags.is_draft || place.folder.role.as_deref() == Some(DRAFTS),
+            rest: Some(DraftRest { files, answers }),
+        }))
     }
 
     async fn open_drafts(
@@ -168,6 +224,20 @@ struct Version {
     uid: u32,
     /// Woran die Mail wiederzuerkennen ist, siehe [`header::match_key`].
     key: i64,
+}
+
+/// Der Text für den Editor. Reiner Text behält seine Zeilen; als `<pre>` wäre er dort Code.
+fn editable(body: &MessageBody) -> String {
+    match body.content_type {
+        BodyType::Html => source::without_charset(&body.content),
+        BodyType::Text => {
+            let lines: Vec<String> = body.content.trim_end().lines().map(escape_html).collect();
+            match lines.is_empty() {
+                true => String::new(),
+                false => format!("<p>{}</p>", lines.join("<br>")),
+            }
+        }
+    }
 }
 
 async fn version_key(mail: &OutgoingMail<'_>, revision: i64) -> Result<i64, DeliveryError> {

@@ -201,6 +201,15 @@ impl Part {
         self.media_type == "text/html"
     }
 
+    /// Unterschriebene Mails nach S/MIME, deren Text im selben Umschlag steckt, zählen dazu:
+    /// Auch in sie kann Daylane nicht hineinsehen.
+    pub fn is_encrypted(&self) -> bool {
+        matches!(
+            self.media_type.as_str(),
+            "multipart/encrypted" | "application/pkcs7-mime" | "application/x-pkcs7-mime"
+        )
+    }
+
     fn is_multipart(&self) -> bool {
         self.media_type.starts_with("multipart/")
     }

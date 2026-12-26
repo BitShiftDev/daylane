@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use super::SyncError;
 use crate::db::{self, Db, OutboxAttachment, OutboxStatus};
-use crate::model::{BodyType, ComposeKind, MessageBody, RemoteAttachment};
+use crate::model::{BodyType, ComposeKind, DraftContent, MessageBody, RemoteAttachment};
 use crate::provider::{DeliveryError, MailProvider, OutgoingMail, ProviderError};
 use crate::texts;
 
@@ -164,6 +164,54 @@ async fn lose_draft(db: &Db, account_id: &str, outbox_id: &str) -> sqlx::Result<
     db::forget_remote_attachments(db, account_id, outbox_id).await
 }
 
+/// Was aus dem Wunsch wurde, einen Entwurf aus dem Postfach fortzusetzen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Adoption {
+    Adopted {
+        /// Am Entwurf beim Anbieter hängen Dateien, die nicht lokal liegen.
+        has_remote_files: bool,
+    },
+    Gone,
+    /// Es ist kein Entwurf mehr.
+    Sent,
+}
+
+/// Übernimmt den Entwurf `message_id`, der nur beim Anbieter liegt, als lokalen Entwurf `id`.
+pub async fn adopt_draft<P: MailProvider>(
+    db: &Db,
+    provider: &P,
+    account_id: &str,
+    message_id: &str,
+    id: &str,
+) -> Result<Adoption, SyncError> {
+    let listed = db::get_message(db, account_id, message_id).await?;
+    let Some(remote) = provider.draft_content(message_id).await? else {
+        db::delete_message(db, account_id, message_id).await?;
+        return Ok(Adoption::Gone);
+    };
+    if !remote.is_draft {
+        return Ok(Adoption::Sent);
+    }
+    let content = DraftContent {
+        subject: remote.subject.unwrap_or_default(),
+        to: remote.to,
+        cc: remote.cc,
+        bcc: remote.bcc,
+        body_html: as_html(&remote.body),
+    };
+    let has_remote_files = match &remote.rest {
+        Some(rest) => {
+            db::adopt_whole_draft(db, account_id, id, message_id, &content, rest).await?;
+            false
+        }
+        None => {
+            db::adopt_draft(db, account_id, id, message_id, &content).await?;
+            listed.and_then(|m| m.has_attachments).unwrap_or(false)
+        }
+    };
+    Ok(Adoption::Adopted { has_remote_files })
+}
+
 /// Was aus dem Wunsch wurde, einen Entwurf von einem anderen Konto zu senden.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SenderChange {
@@ -191,6 +239,7 @@ pub async fn change_sender<P: MailProvider>(
         return Ok(SenderChange::NotPossible);
     };
     if let Some(draft_id) = &entry.remote_draft_id
+        && provider.keeps_draft_files()
         && let Some(remote) = provider.list_attachments(draft_id).await?
     {
         let local = db::outbox_attachments(db, from, id).await?;

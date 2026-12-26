@@ -4,7 +4,7 @@
 use sqlx::Row;
 
 use super::{Db, begin_write, from_json, to_json, upsert_synced_message};
-use crate::model::{ComposeKind, DraftContent, FileInfo, Message, Recipient};
+use crate::model::{Answers, ComposeKind, DraftContent, DraftRest, FileInfo, Message, Recipient};
 use crate::texts;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +53,8 @@ pub struct OutboxEntry {
     pub uploaded_revision: i64,
     /// Stand, bei dem offen ist, ob er schon auf dem Mailserver liegt; nur bei IMAP.
     pub draft_attempt: Option<i64>,
+    /// Nur bei einem übernommenen Entwurf, dessen Verweise nicht beim Anbieter bleiben.
+    pub answers: Option<Answers>,
     pub updated_at: String,
 }
 
@@ -61,7 +63,7 @@ macro_rules! outbox_columns {
         "id, kind, source_message_id, subject, to_recipients, cc_recipients, bcc_recipients, \
          body_html, quoted_html, remote_draft_id, send_attempted, accepted, status, attempts, \
          last_error, created_at, next_attempt_at, revision, uploaded_revision, \
-         draft_attempt, updated_at"
+         draft_attempt, answers, updated_at"
     };
 }
 
@@ -480,9 +482,9 @@ pub async fn move_draft(db: &Db, account_id: &str, id: &str, to: &str) -> sqlx::
     let mut tx = begin_write(db).await?;
     let moved = sqlx::query(
         "INSERT INTO outbox (account_id, id, kind, subject, to_recipients, cc_recipients,
-             bcc_recipients, body_html, status, revision, created_at, updated_at)
+             bcc_recipients, body_html, answers, status, revision, created_at, updated_at)
          SELECT ?3, id, kind, subject, to_recipients, cc_recipients,
-             bcc_recipients, body_html, status, revision + 1, created_at,
+             bcc_recipients, body_html, answers, status, revision + 1, created_at,
              strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
          FROM outbox WHERE account_id = ?1 AND id = ?2 AND status = 'draft'",
     )
@@ -586,11 +588,56 @@ pub async fn adopt_draft(
     remote_draft_id: &str,
     content: &DraftContent,
 ) -> sqlx::Result<()> {
+    let conn = &mut *db.acquire().await?;
+    insert_adopted(conn, account_id, id, remote_draft_id, content, None).await
+}
+
+/// Wie [`adopt_draft`], samt Anhängen und Verweisen. Der Anbieter behält davon nichts: Schon
+/// der nächste Stand ersetzt dort die ganze Mail.
+pub async fn adopt_whole_draft(
+    db: &Db,
+    account_id: &str,
+    id: &str,
+    remote_draft_id: &str,
+    content: &DraftContent,
+    rest: &DraftRest,
+) -> sqlx::Result<()> {
+    let mut tx = begin_write(db).await?;
+    let answers = Some(&rest.answers).filter(|answers| **answers != Answers::default());
+    insert_adopted(&mut tx, account_id, id, remote_draft_id, content, answers).await?;
+    for (n, file) in rest.files.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO outbox_attachment (account_id, outbox_id, id, name, content_type,
+                 content_id, size, content)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(account_id)
+        .bind(id)
+        .bind(format!("{id}-{n}"))
+        .bind(&file.name)
+        .bind(&file.media_type)
+        .bind(&file.content_id)
+        .bind(file.content.len() as i64)
+        .bind(&file.content)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await
+}
+
+async fn insert_adopted(
+    conn: &mut sqlx::SqliteConnection,
+    account_id: &str,
+    id: &str,
+    remote_draft_id: &str,
+    content: &DraftContent,
+    answers: Option<&Answers>,
+) -> sqlx::Result<()> {
     sqlx::query(
         "INSERT INTO outbox (account_id, id, kind, subject, to_recipients, cc_recipients,
-             bcc_recipients, body_html, remote_draft_id, status, revision, uploaded_revision,
-             updated_at)
-         VALUES (?, ?, 'new', ?, ?, ?, ?, ?, ?, 'draft', 0, 0,
+             bcc_recipients, body_html, remote_draft_id, answers, status, revision,
+             uploaded_revision, updated_at)
+         VALUES (?, ?, 'new', ?, ?, ?, ?, ?, ?, ?, 'draft', 0, 0,
                  strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
     )
     .bind(account_id)
@@ -601,7 +648,8 @@ pub async fn adopt_draft(
     .bind(to_json(&Some(&content.bcc)))
     .bind(&content.body_html)
     .bind(remote_draft_id)
-    .execute(db)
+    .bind(to_json(&answers))
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
@@ -992,6 +1040,7 @@ fn entry_from_row(r: &sqlx::sqlite::SqliteRow) -> sqlx::Result<OutboxEntry> {
         revision: r.try_get("revision")?,
         uploaded_revision: r.try_get("uploaded_revision")?,
         draft_attempt: r.try_get("draft_attempt")?,
+        answers: from_json(r.try_get("answers")?)?,
         updated_at: r.try_get("updated_at")?,
     })
 }

@@ -55,6 +55,12 @@ pub trait MailProvider: Sync {
         mail: &OutgoingMail<'_>,
     ) -> impl Future<Output = Result<(), DeliveryError>> + Send;
 
+    /// Ob am Entwurf beim Anbieter Dateien hängen können, die Daylane nicht hat. Sonst
+    /// bringt [`Self::draft_content`] sie alle mit.
+    fn keeps_draft_files(&self) -> bool {
+        true
+    }
+
     /// Löscht eine Mail oder einen Entwurf; fehlt sie schon, ist das kein Fehler.
     fn delete_message(
         &self,
@@ -117,8 +123,8 @@ pub trait MailProvider: Sync {
         folder_id: &str,
     ) -> impl Future<Output = Result<(), ProviderError>> + Send;
 
-    /// Betreff, Empfänger und Text eines Entwurfs, etwa um einen in Outlook
-    /// angefangenen weiterzubearbeiten. `None`, wenn es ihn nicht mehr gibt.
+    /// Inhalt eines Entwurfs, um einen in einem anderen Programm angefangenen
+    /// weiterzubearbeiten. `None`, wenn es ihn nicht mehr gibt.
     fn draft_content(
         &self,
         message_id: &str,

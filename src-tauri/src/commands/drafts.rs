@@ -1,8 +1,8 @@
-//! Entwürfe: lokal speichern, wieder öffnen, in Outlook angefangene übernehmen.
+//! Entwürfe: lokal speichern, wieder öffnen, in anderen Programmen angefangene übernehmen.
 //!
 //! Ein Entwurf ist eine Mail in der Outbox mit Status `draft`. Gespeichert
 //! wird lokal; der Abgleich legt ihn im Hintergrund auch beim Anbieter ab
-//! (siehe `sync::outbox`), damit er in Outlook im Web erscheint.
+//! (siehe `sync::outbox`), damit er auch in anderen Programmen erscheint.
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
@@ -12,8 +12,9 @@ use crate::auth;
 use crate::background::mail::spawn_outbox;
 use crate::db::{self, DraftSaved, OutboxEntry};
 use crate::model::{ComposeKind, DraftContent, Recipient};
-use crate::provider::MailProvider;
-use crate::sync::outbox::{SenderChange, as_html, change_sender};
+use crate::sync::outbox::{
+    Adoption, SenderChange, adopt_draft as adopt_draft_locally, change_sender,
+};
 use crate::text;
 use crate::texts;
 
@@ -185,7 +186,7 @@ pub async fn open_draft(
 }
 
 /// Öffnet einen Entwurf aus dem Entwurfsordner. Liegt er lokal, wird der
-/// lokale geöffnet; sonst (etwa in Outlook angefangen) wird er beim Anbieter
+/// lokale geöffnet; sonst (in einem anderen Programm angefangen) wird er beim Anbieter
 /// geholt und als lokaler Entwurf übernommen. Sein Text kommt dabei ganz in
 /// den Editor, der nur einfache Formatierungen kennt.
 #[tauri::command]
@@ -206,31 +207,23 @@ pub async fn adopt_draft(
         ));
     }
     let not_found = || CommandError::new(ErrorKind::NotFound, texts::mail::draft_gone());
-    let local = db::get_message(&state.db, account_id, &message_id).await?;
-    let Some(remote) = account.client()?.draft_content(&message_id).await? else {
-        db::delete_message(&state.db, account_id, &message_id).await?;
-        return Err(not_found());
-    };
-    if !remote.is_draft {
-        return Err(CommandError::new(
-            ErrorKind::Invalid,
-            texts::mail::draft_sent(),
-        ));
-    }
     let id = auth::pkce::random_token();
-    let content = DraftContent {
-        subject: remote.subject.unwrap_or_default(),
-        to: remote.to,
-        cc: remote.cc,
-        bcc: remote.bcc,
-        body_html: as_html(&remote.body),
+    let client = account.client()?;
+    let adoption = adopt_draft_locally(&state.db, &client, account_id, &message_id, &id).await?;
+    let has_remote_files = match adoption {
+        Adoption::Adopted { has_remote_files } => has_remote_files,
+        Adoption::Gone => return Err(not_found()),
+        Adoption::Sent => {
+            return Err(CommandError::new(
+                ErrorKind::Invalid,
+                texts::mail::draft_sent(),
+            ));
+        }
     };
-    db::adopt_draft(&state.db, account_id, &id, &message_id, &content).await?;
     let entry = db::get_outbox(&state.db, account_id, &id)
         .await?
         .ok_or_else(not_found)?;
-    let has_remote_attachments = local.and_then(|m| m.has_attachments).unwrap_or(false);
-    detail(&state, account_id, entry, has_remote_attachments).await
+    detail(&state, account_id, entry, has_remote_files).await
 }
 
 /// Sendet einen neuen Entwurf von einem anderen Konto: Er zieht samt Anhängen

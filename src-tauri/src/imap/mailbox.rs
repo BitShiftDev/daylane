@@ -1,5 +1,5 @@
 //! Ein Postfach über IMAP als [`MailProvider`]. Gesendet wird in [`super::sending`],
-//! Entwürfe speichert [`super::drafts`].
+//! um Entwürfe kümmert sich [`super::drafts`].
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -486,12 +486,14 @@ impl MailProvider for ImapMailbox {
         self.store_draft(mail).await
     }
 
-    // ---------- Noch nicht möglich ----------
+    fn keeps_draft_files(&self) -> bool {
+        false
+    }
 
     async fn draft_content(
         &self,
-        _message_id: &str,
+        message_id: &str,
     ) -> Result<Option<RemoteDraftContent>, ProviderError> {
-        Err(ProviderError::Unsupported)
+        self.read_draft(message_id).await
     }
 }

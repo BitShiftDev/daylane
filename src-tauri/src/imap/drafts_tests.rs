@@ -7,7 +7,9 @@ use super::test_proxy::{Proxy, Quirks};
 use crate::db::{self, DRAFTS, OutboxEntry};
 use crate::model::{ComposeKind, DraftContent, Message, Recipient};
 use crate::provider::MailProvider;
-use crate::sync::outbox::{OutboxReport, process_outbox};
+use crate::sync::outbox::{
+    Adoption, OutboxReport, SenderChange, adopt_draft, change_sender, process_outbox,
+};
 
 const SAVED: OutboxReport = OutboxReport {
     sent: 0,
@@ -67,6 +69,20 @@ impl Setup {
         message.unwrap().expect("in der Liste")
     }
 
+    /// Legt einen Entwurf aus einem anderen Programm ab und nennt seine ID.
+    async fn from_elsewhere(&self, draft: &str) -> String {
+        self.server.deliver("Drafts", draft);
+        self.sync("Drafts").await;
+        let mails = self.mails("Drafts").await;
+        mails.into_values().next().expect("in der Liste").id
+    }
+
+    async fn adopt(&self, message_id: &str) -> Adoption {
+        adopt_draft(&self.db, &self.mailbox, ACCOUNT, message_id, "d-1")
+            .await
+            .unwrap()
+    }
+
     async fn drafts_on_server(&self) -> usize {
         self.on_server("Drafts", "UNDELETED").await.len()
     }
@@ -79,6 +95,27 @@ impl Setup {
         self.with(quirks).await
     }
 }
+
+const ADOPTED: Adoption = Adoption::Adopted {
+    has_remote_files: false,
+};
+
+/// Eine angefangene Antwort mit Bild im Text, Datei und angehängter Mail.
+const FOREIGN: &str = "From: anna@example.org\nTo: Bernd <bernd@example.org>\n\
+    Cc: carla@example.org\nBcc: chefin@example.org\nSubject: =?utf-8?q?Gr=C3=BC=C3=9Fe?=\n\
+    Message-ID: <entwurf@example.org>\nIn-Reply-To: <2@example.org>\n\
+    References: <1@example.org> <2@example.org>\nMIME-Version: 1.0\n\
+    Content-Type: multipart/mixed; boundary=a\n\n--a\n\
+    Content-Type: multipart/related; boundary=b\n\n--b\n\
+    Content-Type: text/html; charset=utf-8\n\n\
+    <html><head><style>p { margin: 0 }</style></head>\
+    <body><p>Hallo Bernd</p><img src=\"cid:logo@example.org\"></body></html>\n--b\n\
+    Content-Type: image/png; name=logo.png\nContent-ID: <logo@example.org>\n\
+    Content-Disposition: inline\nContent-Transfer-Encoding: base64\n\niVBORw0KGgo=\n--b--\n--a\n\
+    Content-Type: application/pdf; name=Plan.pdf\nContent-Disposition: attachment\n\
+    Content-Transfer-Encoding: base64\n\nUERG\n--a\n\
+    Content-Type: message/rfc822\n\n\
+    From: bernd@example.org\nSubject: Alt\n\nVon damals\n--a--\n";
 
 /// Lässt `APPENDUID` weg. Dovecot nennt es auch, wenn es UIDPLUS gar nicht anbietet.
 fn without_number(line: String) -> Option<String> {
@@ -326,4 +363,151 @@ async fn an_answer_is_saved_with_its_quote() {
     assert!(answer < html.find("Text 1").unwrap(), "{html}");
     let search = "HEADER In-Reply-To <1@example.org>";
     assert_eq!(setup.on_server("Drafts", search).await, [1]);
+}
+
+#[tokio::test]
+async fn a_draft_from_another_program_goes_on_with_everything_it_has() {
+    let Some(setup) = Setup::with_folders("").await else {
+        return;
+    };
+    let id = setup.from_elsewhere(FOREIGN).await;
+    assert_eq!(setup.adopt(&id).await, ADOPTED);
+    let entry = setup.draft("d-1").await;
+    assert_eq!(entry.remote_draft_id.as_deref(), Some(&id[..]));
+    let DraftContent {
+        subject,
+        to,
+        cc,
+        bcc,
+        body_html,
+    } = entry.content;
+    assert_eq!(subject, "Grüße");
+    assert_eq!(to[0].name.as_deref(), Some("Bernd"));
+    assert_eq!(cc, [person("carla@example.org")]);
+    assert_eq!(bcc, [person("chefin@example.org")]);
+    assert!(body_html.contains("<p>Hallo Bernd</p>"), "{body_html}");
+    let files = db::outbox_attachments(&setup.db, ACCOUNT, "d-1").await;
+    let files: Vec<_> = files
+        .unwrap()
+        .into_iter()
+        .map(|f| (f.name, f.content_type, f.content_id))
+        .collect();
+    let file = |name: &str, media_type: &str, id: Option<&str>| {
+        (
+            name.to_owned(),
+            media_type.to_owned(),
+            id.map(str::to_owned),
+        )
+    };
+    assert_eq!(
+        files,
+        [
+            file("logo.png", "image/png", Some("logo@example.org")),
+            file("Plan.pdf", "application/pdf", None),
+            file("Alt.eml", "message/rfc822", None),
+        ]
+    );
+    // Allein vom Öffnen ändert sich auf dem Server nichts.
+    assert_eq!(setup.upload().await, OutboxReport::default());
+
+    let mut content = content("Fast fertig");
+    content.body_html = "<p>Hallo Bernd,</p><img src=\"cid:logo@example.org\">".into();
+    db::save_draft(&setup.db, ACCOUNT, "d-1", ComposeKind::New, None, &content)
+        .await
+        .unwrap();
+    assert_eq!(setup.upload().await, SAVED);
+    assert_eq!(setup.drafts_on_server().await, 1);
+    assert_eq!(setup.stored("d-1").await.id, id);
+    let search = "HEADER In-Reply-To <2@example.org> HEADER References <1@example.org>";
+    assert_eq!(setup.on_server("Drafts", search).await.len(), 1);
+    let again = setup.mailbox.draft_content(&id).await.unwrap().unwrap();
+    assert!(again.body.content.contains("Hallo Bernd,"));
+    let rest = again.rest.unwrap();
+    assert_eq!(rest.answers.in_reply_to.as_deref(), Some("2@example.org"));
+    let contents: Vec<_> = rest.files.iter().map(|f| &f.content[..]).collect();
+    assert_eq!(contents[..2], [&b"\x89PNG\r\n\x1a\n"[..], b"PDF"]);
+    let attached = String::from_utf8(contents[2].to_vec()).unwrap();
+    assert!(attached.contains("Von damals"), "{attached}");
+}
+
+#[tokio::test]
+async fn an_unchanged_draft_is_sent_as_it_was_written() {
+    let Some(setup) = Setup::with_folders("").await else {
+        return;
+    };
+    let id = setup.from_elsewhere(FOREIGN).await;
+    setup.adopt(&id).await;
+    let entry = setup.draft("d-1").await;
+    let mail = crate::provider::OutgoingMail {
+        db: &setup.db,
+        account_id: ACCOUNT,
+        entry: &entry,
+    };
+    let ready = setup.mailbox.compose(&mail, 0).await.unwrap();
+    let content = String::from_utf8(ready.content).unwrap();
+    assert_eq!(content.matches("<body>").count(), 1, "{content}");
+    assert!(content.contains("margin"), "{content}");
+}
+
+#[tokio::test]
+async fn plain_text_keeps_its_lines() {
+    let Some(setup) = Setup::with_folders("").await else {
+        return;
+    };
+    let draft = "Subject: Notiz\nMessage-ID: <n@example.org>\n\nHallo <Anna>,\n\nbis bald\n";
+    let id = setup.from_elsewhere(draft).await;
+    assert_eq!(setup.adopt(&id).await, ADOPTED);
+    let entry = setup.draft("d-1").await;
+    let expected = "<p>Hallo &lt;Anna&gt;,<br><br>bis bald</p>";
+    assert_eq!(entry.content.body_html, expected);
+    assert_eq!(entry.answers, None);
+}
+
+#[tokio::test]
+async fn only_what_daylane_can_replace_is_continued() {
+    let Some(setup) = Setup::with_folders("").await else {
+        return;
+    };
+    let secret = "Subject: Geheim\nMessage-ID: <g@example.org>\n\
+                  Content-Type: multipart/encrypted; boundary=a\n\n--a\n\
+                  Content-Type: application/pgp-encrypted\n\nVersion: 1\n--a\n\
+                  Content-Type: application/octet-stream\n\n???\n--a--\n";
+    let id = setup.from_elsewhere(secret).await;
+    let refused = adopt_draft(&setup.db, &setup.mailbox, ACCOUNT, &id, "d-1").await;
+    let expected = crate::texts::mail::draft_encrypted();
+    assert!(refused.unwrap_err().to_string().contains(expected));
+
+    setup
+        .elsewhere(&["SELECT Drafts", "STORE 1 +FLAGS (\\Deleted)", "EXPUNGE"])
+        .await;
+    assert_eq!(setup.adopt(&id).await, Adoption::Gone);
+    assert!(setup.subjects("Drafts").await.is_empty());
+
+    setup.server.deliver("", &mail(1, &[]));
+    setup.sync("INBOX").await;
+    let received = &setup.mails("INBOX").await["Mail 1"].id;
+    assert_eq!(setup.adopt(received).await, Adoption::Sent);
+    let entry = db::get_outbox(&setup.db, ACCOUNT, "d-1").await;
+    assert!(entry.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_continued_draft_takes_its_files_to_another_account() {
+    let Some(setup) = Setup::with_folders("").await else {
+        return;
+    };
+    let id = setup.from_elsewhere(FOREIGN).await;
+    setup.adopt(&id).await;
+    let other = "acc-other";
+    db::upsert_account(&setup.db, other, "berta@example.org", None)
+        .await
+        .unwrap();
+    let changed = change_sender(&setup.db, &setup.mailbox, ACCOUNT, "d-1", other).await;
+    assert_eq!(changed.unwrap(), SenderChange::Changed);
+    let entry = db::get_outbox(&setup.db, other, "d-1").await.unwrap();
+    let answers = entry.unwrap().answers.unwrap();
+    assert_eq!(answers.references, ["1@example.org", "2@example.org"]);
+    let files = db::outbox_attachments(&setup.db, other, "d-1").await;
+    assert_eq!(files.unwrap().len(), 3);
+    assert_eq!(setup.drafts_on_server().await, 0);
 }

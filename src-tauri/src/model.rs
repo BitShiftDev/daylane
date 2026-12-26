@@ -241,6 +241,16 @@ pub struct FileInfo<'a> {
     pub content_id: Option<&'a str>,
 }
 
+/// Eine Datei samt Inhalt, wie sie an einer Mail hängt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttachedFile {
+    pub name: String,
+    pub media_type: String,
+    /// Bei einem Bild, das der Text mit `cid:` zeigt.
+    pub content_id: Option<String>,
+    pub content: Vec<u8>,
+}
+
 /// Ein Anhang einer Mail beim Anbieter, ohne Inhalt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -276,6 +286,25 @@ pub struct RemoteDraftContent {
     pub bcc: Vec<Recipient>,
     pub body: MessageBody,
     pub is_draft: bool,
+    /// Alles Übrige, wenn der Anbieter jeden Stand als neue Mail bekommt. `None`: Anhänge
+    /// und Verweise bleiben am Entwurf beim Anbieter.
+    pub rest: Option<DraftRest>,
+}
+
+/// Was außer Kopf und Text zu einem Entwurf gehört.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DraftRest {
+    pub files: Vec<AttachedFile>,
+    pub answers: Answers,
+}
+
+/// Worauf eine Mail antwortet. Message-IDs ohne spitze Klammern.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Answers {
+    pub in_reply_to: Option<String>,
+    /// Die Mails der Unterhaltung, die älteste zuerst.
+    pub references: Vec<String>,
 }
 
 // ---------- Kalender ----------

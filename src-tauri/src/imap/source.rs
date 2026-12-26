@@ -4,11 +4,15 @@
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
-use super::compose::{File, is_plain_id};
+use super::compose::is_plain_id;
+use super::content::Mail;
+use super::line::Talk;
 use super::{ImapError, ImapMailbox};
 use crate::db;
 use crate::inline::{embedded_image_type, referenced_ids};
-use crate::model::{AttachmentKind, BodyType, ComposeKind, Message, MessageBody, Recipient};
+use crate::model::{
+    Answers, AttachedFile, AttachmentKind, BodyType, ComposeKind, Message, MessageBody, Recipient,
+};
 use crate::provider::{DeliveryError, OutgoingMail, ProviderError};
 use crate::sync::outbox::{after_body_tag, as_html, escape_html, insert_above_quote};
 use crate::texts;
@@ -22,7 +26,18 @@ pub(super) struct Source {
     pub references: Vec<String>,
     pub quoted_html: Option<String>,
     /// Bilder im Zitat und weitergeleitete Anhänge.
-    pub files: Vec<File>,
+    pub files: Vec<AttachedFile>,
+}
+
+impl Source {
+    /// Für einen übernommenen Entwurf, der sein Zitat schon im Text hat.
+    pub fn of(answers: &Answers) -> Self {
+        Self {
+            message_id: answers.in_reply_to.clone(),
+            references: answers.references.clone(),
+            ..Self::default()
+        }
+    }
 }
 
 /// Holt alles vom Server, was nicht schon lokal liegt. Das Zitat entsteht nur einmal und
@@ -36,7 +51,6 @@ pub(super) async fn load(
         account_id,
         entry,
     } = *mail;
-    let gone = || ProviderError::NotFound(texts::mail::gone().to_owned());
     let is_forward = entry.kind == ComposeKind::Forward;
     let Some(id) = entry.source_message_id.as_deref() else {
         let reason = texts::provider::reply_without_source();
@@ -81,33 +95,49 @@ pub(super) async fn load(
     };
 
     if let Some(found) = &found {
-        let shown = referenced_ids(&MessageBody {
-            content_type: BodyType::Html,
-            content: quoted.clone(),
-        });
-        for attachment in found.attachments() {
-            let image_type = embedded_image_type(&attachment, &shown);
-            let content_id = attachment.content_id.filter(|id| is_plain_id(id));
-            let (media_type, content_id) = match (image_type, content_id) {
-                (Some(image_type), Some(id)) => (Some(image_type.to_owned()), Some(id)),
-                _ if is_forward => (attachment.content_type, None),
-                _ => continue,
-            };
-            let content = found.attachment(&mut talk, &attachment.id).await;
-            let mut name = attachment.name;
-            if attachment.kind == AttachmentKind::Item && !name.ends_with(".eml") {
-                name.push_str(".eml");
-            }
-            source.files.push(File {
-                name,
-                media_type: media_type.unwrap_or_default(),
-                content_id,
-                content: content.map_err(provider)?.ok_or_else(gone)?,
-            });
-        }
+        source.files = files(&mut talk, found, &quoted, is_forward).await?;
     }
     source.quoted_html = Some(quoted);
     Ok(source)
+}
+
+/// Die Bilder, die `html` zeigt, und auf Wunsch auch alle übrigen Anhänge der Mail.
+pub(super) async fn files(
+    talk: &mut Talk<'_>,
+    mail: &Mail,
+    html: &str,
+    with_others: bool,
+) -> Result<Vec<AttachedFile>, ProviderError> {
+    let shown = referenced_ids(&MessageBody {
+        content_type: BodyType::Html,
+        content: html.to_owned(),
+    });
+    let mut files = Vec::new();
+    for attachment in mail.attachments() {
+        let image_type = embedded_image_type(&attachment, &shown);
+        let content_id = attachment.content_id.filter(|id| is_plain_id(id));
+        let (media_type, content_id) = match (image_type, content_id) {
+            (Some(image_type), Some(id)) => (Some(image_type.to_owned()), Some(id)),
+            _ if with_others => (attachment.content_type, None),
+            _ => continue,
+        };
+        let content = mail.attachment(talk, &attachment.id).await?;
+        let mut name = attachment.name;
+        if attachment.kind == AttachmentKind::Item && !name.ends_with(".eml") {
+            name.push_str(".eml");
+        }
+        files.push(AttachedFile {
+            name,
+            media_type: media_type.unwrap_or_default(),
+            content_id,
+            content: content.ok_or_else(gone)?,
+        });
+    }
+    Ok(files)
+}
+
+fn gone() -> ProviderError {
+    ProviderError::NotFound(texts::mail::gone().to_owned())
 }
 
 fn provider(e: ImapError) -> DeliveryError {
@@ -156,7 +186,7 @@ fn person(person: &Recipient) -> String {
 
 /// Die eigene Mail ist immer UTF-8; nennt die zitierte Seite in `<meta>` etwas anderes,
 /// zeigten manche Programme falsche Umlaute.
-fn without_charset(html: &str) -> String {
+pub(super) fn without_charset(html: &str) -> String {
     let lower = html.to_ascii_lowercase();
     let mut kept = String::with_capacity(html.len());
     let mut from = 0;

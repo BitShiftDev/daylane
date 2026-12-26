@@ -29,9 +29,9 @@ use super::ImapMailbox;
 use super::source::{self, Source};
 use crate::auth::AuthError;
 use crate::db::{self, OutboxEntry};
-use crate::model::{Account, ComposeKind, Recipient};
+use crate::model::{Account, AttachedFile, ComposeKind, Recipient};
 use crate::provider::{DeliveryError, OutgoingMail, ProviderError};
-use crate::sync::outbox::insert_above_quote;
+use crate::sync::outbox::{after_body_tag, insert_above_quote};
 use crate::text::html_to_lines;
 use crate::texts;
 
@@ -78,16 +78,6 @@ enum Form {
     Draft(i64),
 }
 
-/// Eine Datei, die mitgeht.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct File {
-    pub name: String,
-    pub media_type: String,
-    /// Bei einem Bild, das der Text mit `cid:` zeigt.
-    pub content_id: Option<String>,
-    pub content: Vec<u8>,
-}
-
 impl ImapMailbox {
     /// Erzeugt die Mail aus der Outbox, mit `sent_at` (Sekunden seit 1970) als Datum. Bei
     /// Antworten und Weiterleitungen holt Daylane dafür die Bezugsmail vom Server.
@@ -119,7 +109,12 @@ impl ImapMailbox {
             .await?
             .ok_or(ProviderError::Auth(AuthError::ReauthRequired))?;
         let source = match mail.entry.kind {
-            ComposeKind::New => Source::default(),
+            ComposeKind::New => mail
+                .entry
+                .answers
+                .as_ref()
+                .map(Source::of)
+                .unwrap_or_default(),
             _ => source::load(self, mail).await?,
         };
         let own = own_files(mail).await?;
@@ -127,7 +122,7 @@ impl ImapMailbox {
     }
 }
 
-async fn own_files(mail: &OutgoingMail<'_>) -> sqlx::Result<Vec<File>> {
+async fn own_files(mail: &OutgoingMail<'_>) -> sqlx::Result<Vec<AttachedFile>> {
     let OutgoingMail {
         db,
         account_id,
@@ -142,7 +137,7 @@ async fn own_files(mail: &OutgoingMail<'_>) -> sqlx::Result<Vec<File>> {
         let size = attachment.size as u64;
         let content =
             db::attachment_chunk(db, account_id, &entry.id, &attachment.id, 0, size).await?;
-        files.push(File {
+        files.push(AttachedFile {
             name: attachment.name,
             media_type: attachment.content_type,
             content_id: attachment.content_id,
@@ -156,7 +151,7 @@ fn build(
     account: &Account,
     entry: &OutboxEntry,
     form: Form,
-    own: Vec<File>,
+    own: Vec<AttachedFile>,
     source: Source,
     sent_at: i64,
 ) -> Result<ReadyMail, ProviderError> {
@@ -206,8 +201,12 @@ fn build(
         mail = mail.references(MessageId::from(references));
     }
 
-    let quoted = source.quoted_html.as_deref().unwrap_or(EMPTY_PAGE);
-    let html = insert_above_quote(&content.body_html, quoted);
+    let html = match &source.quoted_html {
+        Some(quoted) => insert_above_quote(&content.body_html, quoted),
+        // Ein Entwurf aus einem anderen Programm, an dessen Text niemand etwas geändert hat.
+        None if after_body_tag(&content.body_html).is_some() => content.body_html.clone(),
+        None => insert_above_quote(&content.body_html, EMPTY_PAGE),
+    };
     let files = own.into_iter().chain(source.files);
     let mut output = Vec::new();
     mail.body(body(&html, files)).serialize(&mut output);
@@ -334,13 +333,13 @@ fn references(earlier: Vec<String>, own_id: Option<String>) -> Vec<String> {
 
 // ---------- Text und Dateien ----------
 
-fn body(html: &str, files: impl Iterator<Item = File>) -> MimePart<'static> {
+fn body(html: &str, files: impl Iterator<Item = AttachedFile>) -> MimePart<'static> {
     // Nullzeichen und einzelne Wagenrückläufe darf ein Text nicht enthalten.
     let html = html
         .replace("\r\n", "\n")
         .replace('\r', "\n")
         .replace('\0', "");
-    let (images, attachments): (Vec<File>, Vec<File>) =
+    let (images, attachments): (Vec<AttachedFile>, Vec<AttachedFile>) =
         files.partition(|file| file.content_id.is_some());
 
     let text = MimePart::new("text/plain", html_to_lines(&html));
@@ -360,16 +359,16 @@ fn body(html: &str, files: impl Iterator<Item = File>) -> MimePart<'static> {
 fn with_files(
     content_type: ContentType<'static>,
     first: MimePart<'static>,
-    files: Vec<File>,
+    files: Vec<AttachedFile>,
 ) -> MimePart<'static> {
     let parts: Vec<_> = [first]
         .into_iter()
-        .chain(files.into_iter().map(File::write))
+        .chain(files.into_iter().map(AttachedFile::write))
         .collect();
     MimePart::new(content_type, parts)
 }
 
-impl File {
+impl AttachedFile {
     fn write(self) -> MimePart<'static> {
         let mut media_type = media_type(&self.media_type);
         // Eine angehängte Mail muss unverändert in der Mail stehen (RFC 2046). Lässt sie
@@ -483,6 +482,7 @@ mod tests {
             revision: 0,
             uploaded_revision: 0,
             draft_attempt: None,
+            answers: None,
             updated_at: String::new(),
         }
     }
@@ -495,8 +495,8 @@ mod tests {
         }
     }
 
-    fn file(name: &str, media_type: &str, content: &[u8]) -> File {
-        File {
+    fn file(name: &str, media_type: &str, content: &[u8]) -> AttachedFile {
+        AttachedFile {
             name: name.into(),
             media_type: media_type.into(),
             content_id: None,
@@ -504,14 +504,14 @@ mod tests {
         }
     }
 
-    fn image(id: &str) -> File {
-        File {
+    fn image(id: &str) -> AttachedFile {
+        AttachedFile {
             content_id: Some(id.into()),
             ..file("bild.png", "image/png", b"\x89PNG\0\r\n")
         }
     }
 
-    fn built(entry: &OutboxEntry, own: Vec<File>, source: Source) -> ReadyMail {
+    fn built(entry: &OutboxEntry, own: Vec<AttachedFile>, source: Source) -> ReadyMail {
         build(&account(), entry, Form::Outgoing, own, source, SENT_AT).unwrap()
     }
 
@@ -768,7 +768,7 @@ mod tests {
         let mut entry = entry(ComposeKind::Reply, evil);
         entry.content.subject = evil.into();
         entry.content.to[0].name = Some(evil.into());
-        let own = vec![File {
+        let own = vec![AttachedFile {
             content_id: Some("a@b".into()),
             ..file(evil, evil, b"")
         }];
