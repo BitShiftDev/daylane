@@ -380,7 +380,8 @@ const RUNS = {
         "display",
         "flex",
       ]);
-      await page.open("Anderes Mailkonto");
+      // Ohne gewählte Sprache und mit LANG=C.UTF-8 ist die Seite englisch.
+      await page.open("Other mail account");
       await page.view("Anderes Mailkonto", "#mail-sign-in-address");
     },
   },

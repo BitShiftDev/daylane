@@ -45,7 +45,7 @@ export const signIn = {
   button: "Mit Microsoft anmelden",
   inBrowser: "Die Anmeldung läuft in deinem Browser, direkt bei Microsoft.",
   passwordSafe:
-    "Daylane sieht dein Passwort nie. Zugangsschlüssel liegen im Schlüsselbund deines Systems.",
+    "Dein Microsoft-Passwort sieht Daylane nie. Zugangsschlüssel liegen im Schlüsselbund deines Systems.",
 
   /** Unter der Karte, für Postfächer bei anderen Anbietern. */
   other: {

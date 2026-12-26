@@ -41,7 +41,7 @@ export const signIn: SignInTexts = {
   button: "Sign in with Microsoft",
   inBrowser: "Signing in happens in your browser, directly with Microsoft.",
   passwordSafe:
-    "Daylane never sees your password. Access keys are stored in your system’s keyring.",
+    "Daylane never sees your Microsoft password. Access keys are stored in your system’s keyring.",
 
   other: {
     title: "No Microsoft account?",
