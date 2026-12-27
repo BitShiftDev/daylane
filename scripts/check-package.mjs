@@ -277,6 +277,14 @@ function speaks(language) {
   return lang === language ? null : `Seite ist auf „${lang}“ statt „${language}“`;
 }
 
+/** `below` folgt auf `above`, ohne dass freier Platz im Fenster dazwischen landet. */
+function follows(above, below) {
+  const [upper, lower] = [above, below].map((s) => document.querySelector(s)?.getBoundingClientRect());
+  if (!upper || !lower) return `${upper ? below : above} fehlt`;
+  const gap = lower.top - upper.bottom;
+  return gap >= 0 && gap < 40 ? null : `${gap} px zwischen ${above} und ${below}`;
+}
+
 function showsText(selector, text) {
   return document.querySelector(selector)?.textContent.includes(text)
     ? null
@@ -373,13 +381,12 @@ const RUNS = {
   anmeldung: {
     layout: null,
     async check(page) {
-      await page.view("Anmeldeseite", "app-welcome", [
-        "Knopf zum Anmelden",
-        hasStyle,
-        "app-welcome .ms-button",
-        "display",
-        "flex",
-      ]);
+      await page.view(
+        "Anmeldeseite",
+        "app-welcome",
+        ["Knopf zum Anmelden", hasStyle, "app-welcome .ms-button", "display", "flex"],
+        ["Abstand", follows, "app-welcome .card", "app-welcome .other"],
+      );
       // Ohne gewählte Sprache und mit LANG=C.UTF-8 ist die Seite englisch.
       await page.open("Other mail account");
       await page.view("Anderes Mailkonto", "#mail-sign-in-address");
