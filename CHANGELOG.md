@@ -5,6 +5,12 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
+### Behoben
+
+- Anmeldeseite: In großen Fenstern klafft keine Lücke mehr zwischen der Anmeldung bei
+  Microsoft und „Kein Microsoft-Konto?“, und die Karte „Kontakte“ ist unten nicht mehr
+  abgeschnitten
+
 ## [0.5.0] – 2026-12-26
 
 Daylane zeigt jetzt auch Postfächer anderer Anbieter: Über IMAP und SMTP kommen GMX,

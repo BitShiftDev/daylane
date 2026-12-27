@@ -76,7 +76,6 @@ h1 {
   border: 1px solid color-mix(in srgb, var(--hero-text) 8%, transparent);
   border-radius: 12px;
   background: color-mix(in srgb, var(--hero-text) 5%, transparent);
-  backdrop-filter: blur(8px);
   color: var(--hero-soft);
 }
 
