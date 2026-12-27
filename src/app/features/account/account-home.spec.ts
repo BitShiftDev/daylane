@@ -125,9 +125,10 @@ describe("AccountHome", () => {
       await vi.waitFor(() => expect(poses()).toEqual([WAVES]));
     });
 
-    it("erscheint in der klassischen Oberfläche nur beim Warten", async () => {
+    it("winkt auch, wenn die klassische Oberfläche gewählt ist", async () => {
       const { container, click, poses } = await open("classic");
-      expect(poses()).toEqual([]);
+      expect(poses()).toEqual([WAVES]);
+      expect(screen.getByText("Kontakte")).toBeTruthy();
 
       commands.waits("sign_in");
       await click("Mit Microsoft anmelden");

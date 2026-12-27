@@ -5,6 +5,10 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
+### Geändert
+
+- Die Anmeldeseite zeigt Tagesspur und Dayli auch, wenn die klassische Oberfläche gewählt ist
+
 ### Behoben
 
 - Anmeldeseite: In großen Fenstern klafft keine Lücke mehr zwischen der Anmeldung bei

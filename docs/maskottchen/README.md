@@ -41,7 +41,7 @@ Leere Bereiche in Mail und Kontakten zeigen Dayli über `EmptyState`: Steht in d
 `pose`, ersetzt sie das Symbol. Welche Lage welche Pose bekommt, steht in `mail-empty.ts` und
 `contacts-empty.ts`. „Angekommen“ (`arrived-empty.ts`) feiert mit `variant: "large"`, in niedrigen
 Fenstern steht der Text dann neben ihr. In der Einführung (`lane-intro.ts`) winkt sie, ebenso groß
-auf der Tagesspur der Anmeldeseite (`welcome-hero.html`, nur Zeitspur). Läuft die Anmeldung,
+auf der Tagesspur der Anmeldeseite (`welcome-hero.html`, in beiden Oberflächen). Läuft die Anmeldung,
 verlässt sie die Spur und denkt neben „Warte auf Microsoft …“ (`welcome.html`). Anderswo zeigt sie
 die Direktive `img[dlMascot]` aus `src/app/shared/mascot.ts`:
 

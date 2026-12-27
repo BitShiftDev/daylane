@@ -7,8 +7,8 @@ import { SettingsStore } from "../settings/settings-store";
 import { SessionStore } from "./session-store";
 
 /**
- * Markenbereich der Startseite: Logo, Claim und was Daylane kann, in den Farben
- * der gewählten Oberfläche.
+ * Markenbereich der Startseite: Logo, Claim, die Tagesspur mit Dayli und was
+ * Daylane kann. Von der gewählten Oberfläche hängt nur ab, ob es „Personen“ oder „Kontakte“ heißt.
  */
 @Component({
   selector: "app-welcome-hero",
