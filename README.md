@@ -17,6 +17,10 @@
   · <a href="README.de.md">Deutsch</a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/BitShiftDev/daylane/releases"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fbitshiftdev.de%2Fdownloads%2Fdaylane.json" alt="Downloads"></a>
+</p>
+
 ![A message is dragged from “Arrived” into the free slot at 10:30 and then hangs as a note below the day’s events](docs/screenshots/en/einplanen.gif)
 
 A message is often a task that takes time. The calendar that holds this time
