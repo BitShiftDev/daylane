@@ -106,35 +106,36 @@ impl Folders {
         self.find(parent).ok().map(|e| e.folder.id.as_str())
     }
 
-    fn trash(&self) -> Option<&MailFolder> {
+    fn trash(&self) -> Option<&FolderEntry> {
         self.entries
             .iter()
             .find(|e| e.well_known_name.as_deref() == Some(TRASH))
-            .map(|e| &e.folder)
     }
 
     fn trash_id(&self) -> Result<&str, FolderError> {
         self.trash()
-            .map(|folder| folder.id.as_str())
+            .map(|e| e.folder.id.as_str())
             .ok_or_else(|| invalid(texts::folders::trash_not_synced(self.trash_name())))
     }
 
-    /// Wie der Ordner für Gelöschtes im Postfach heißt; so steht er auch in der Ordnerliste.
+    /// Wie der Ordner für Gelöschtes in der Ordnerliste heißt.
     fn trash_name(&self) -> &str {
         self.trash()
-            .and_then(|folder| folder.display_name.as_deref())
+            .and_then(FolderEntry::shown_name)
             .unwrap_or_else(|| texts::folders::deleted_items())
     }
 
+    /// Vergeben ist auch der Name, unter dem die Oberfläche einen Standardordner zeigt;
+    /// sonst stünden dort zwei gleiche.
     fn name_is_taken(&self, parent_id: Option<&str>, name: &str, except: Option<&str>) -> bool {
         let name = name.to_lowercase();
         self.entries.iter().any(|e| {
             Some(e.folder.id.as_str()) != except
                 && self.parent_of(&e.folder) == parent_id
-                && e.folder
-                    .display_name
-                    .as_ref()
-                    .is_some_and(|n| n.to_lowercase() == name)
+                && [e.folder.display_name.as_deref(), e.shown_name()]
+                    .into_iter()
+                    .flatten()
+                    .any(|n| n.to_lowercase() == name)
         })
     }
 

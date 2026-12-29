@@ -122,7 +122,7 @@ describe("Mail auf Englisch", () => {
     expect(screen.getByRole("button", { name: "Undo" }).title).toBe("Undo (Z)");
   });
 
-  it("nennt beim Löschen eines Ordners den Namen aus dem Postfach", async () => {
+  it("nennt beim Löschen eines Ordners den Namen aus der Ordnerliste", async () => {
     commands.returns("mail_folders", [
       ...FOLDERS.slice(0, 3),
       folder({ id: "trash-id", name: "Papierkorb", role: "deleteditems" }),

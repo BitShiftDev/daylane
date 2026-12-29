@@ -160,7 +160,7 @@ describe("Regeln als englische Sätze", () => {
     ).toBe("mark the message as read, add the categories “A” and “B”, and archive it");
   });
 
-  it("nennen den Papierkorb, wie er im Postfach heißt", () => {
+  it("nennen den Papierkorb, wie er in der Ordnerliste heißt", () => {
     const german = [folder({ id: "t", name: "Gelöschte Elemente", role: "deleteditems" })];
     expect(describeThen(rule(all(HIGH), { actions: [{ action: "trash" }] }), german)).toBe(
       "move the message to “Gelöschte Elemente”",

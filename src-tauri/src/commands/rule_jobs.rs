@@ -120,7 +120,10 @@ pub async fn preview_rule_run(
     let names: HashMap<String, String> = db::list_folder_entries(&state.db, account_id)
         .await?
         .into_iter()
-        .map(|e| (e.folder.id, e.folder.display_name.unwrap_or_default()))
+        .map(|e| {
+            let name = e.shown_name().unwrap_or_default().to_owned();
+            (e.folder.id, name)
+        })
         .collect();
     Ok(TidyPreview {
         checked: candidates.checked,

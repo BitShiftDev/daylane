@@ -1,11 +1,32 @@
-//! Texte zu Ordnern. `trash` ist immer der Name des Ordners für Gelöschtes aus
-//! dem Postfach, sonst [`deleted_items`].
+//! Texte zu Ordnern. `trash` ist immer der Name des Ordners für Gelöschtes, wie
+//! ihn die Oberfläche zeigt.
 
 use super::language;
 use crate::language::Language::{De, En};
 
-/// So nennt Microsoft den Ordner für Gelöschtes. Gilt nur, solange sein Name
-/// aus dem Postfach nicht bekannt ist.
+/// Name eines Standardordners in der Sprache der Oberfläche, wie Outlook ihn nennt;
+/// `None`, wenn `role` keine Standardrolle ist.
+///
+/// Nur für die Anzeige: Auf dem Server und in der Datenbank behält der Ordner seinen
+/// Namen, denn in einem Postfach kann er in jeder Sprache stehen.
+pub fn role_name(role: &str) -> Option<&'static str> {
+    Some(match (role, language()) {
+        ("inbox", _) => inbox(),
+        ("drafts", _) => drafts(),
+        ("sentitems", De) => "Gesendete Elemente",
+        ("sentitems", En) => "Sent Items",
+        ("outbox", De) => "Postausgang",
+        ("outbox", En) => "Outbox",
+        ("archive", De) => "Archiv",
+        ("archive", En) => "Archive",
+        ("junkemail", De) => "Junk-E-Mail",
+        ("junkemail", En) => "Junk Email",
+        ("deleteditems", _) => deleted_items(),
+        _ => return None,
+    })
+}
+
+/// Der Ordner für Gelöschtes; so heißt er auch, wenn Daylane ihn selbst anlegt.
 pub fn deleted_items() -> &'static str {
     match language() {
         De => "Gelöschte Elemente",
@@ -30,7 +51,7 @@ pub fn drafts() -> &'static str {
     }
 }
 
-/// Name des Posteingangs, wo der Anbieter keinen eigenen nennt.
+/// Der Posteingang. IMAP kennt ihn nur als `INBOX`.
 pub fn inbox() -> &'static str {
     match language() {
         De => "Posteingang",

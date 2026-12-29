@@ -307,8 +307,8 @@ die Mail mit wachsendem Abstand (30 s bis 30 min), bei `429` so lange wie
 `Retry-After` sagt. Lehnt Graph die Mail ab (4xx), steht sie im Postausgang
 der Seitenleiste mit der Meldung, bis man sie erneut versucht oder verwirft.
 
-Ein IMAP-Konto sendet über SMTP, legt die Kopie selbst in „Gesendet“ und löscht danach den
-Entwurf. Was dabei passiert, wenn die Verbindung abbricht, steht in
+Ein IMAP-Konto sendet über SMTP, legt die Kopie selbst in „Gesendete Elemente“ und löscht danach
+den Entwurf. Was dabei passiert, wenn die Verbindung abbricht, steht in
 [architektur.md](architektur.md#datenflüsse) unter „IMAP“.
 
 ## Mail-Aktionen
@@ -386,7 +386,10 @@ oberster Ebene an. Das gilt in beiden Oberflächen.
   (`src-tauri/src/sync/folder_ops.rs`). Ohne Verbindung bleibt alles, wie es ist,
   und das Fenster sagt warum.
 - **Standardordner** wie Posteingang und Archiv lassen sich weder umbenennen
-  noch löschen, auch nicht zusammen mit einem Ordner darüber.
+  noch löschen, auch nicht zusammen mit einem Ordner darüber. Sie heißen in der
+  [Sprache](#sprache) der Oberfläche, auch wenn das Postfach sie anders nennt
+  („Trash“ etwa steht als „Gelöschte Elemente“ da). Auf dem Server ändert sich
+  nichts, und eigene Ordner behalten ihren Namen.
 - **Löschen** verschiebt den Ordner samt Inhalt nach „Gelöschte Elemente“. Ist der
   Name dort vergeben, bekommt er eine Zahl dahinter. „Rückgängig“ bringt ihn an
   seinen Platz und zu seinem Namen zurück, „Wiederherstellen“ später auf die
