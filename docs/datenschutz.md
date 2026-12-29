@@ -18,7 +18,8 @@ Vertrag, den der Benutzer oder die Organisation mit ihm hat. Daylane ändert dar
 nichts.
 
 Daylane kennt zwei Arten von Konten: Microsoft-Konten mit Mail, Kalender und
-Kontakten und Mailkonten bei anderen Anbietern über IMAP und SMTP, nur mit Mail.
+Kontakten und Mailkonten bei anderen Anbietern über IMAP und SMTP, nur mit Mail und
+auf Wunsch mit einem Kalender, der den Rechner nicht verlässt.
 Wo es Unterschiede gibt, steht es dabei.
 
 ## Verarbeitete Daten
@@ -31,6 +32,7 @@ Wo es Unterschiede gibt, steht es dabei.
 | Mails | Absender, Empfänger, Betreff, Text, Zeitpunkte, Kennzeichen, Ordner; bei IMAP dazu Nummern auf dem Server und Prüfsummen der Verweise zwischen Mails | Benutzer und Korrespondenten | Microsoft Graph oder Mailserver | Lesen, Schreiben, Offline-Zugriff, Suche |
 | Anhänge | Dateien und Bilder im Text ausgehender Mails bis zum Senden; empfangene Anhänge nur auf Abruf | Benutzer und Korrespondenten | Benutzer bzw. Anbieter | Senden; Speichern auf ausdrücklichen Wunsch |
 | Termine | Titel, Zeit, Ort, Teilnehmende und ihre Antworten, Beschreibung, Besprechungslink | Benutzer und Teilnehmende | Microsoft Graph | Kalenderanzeige, Termine bearbeiten, Erinnerungen |
+| Termine im lokalen Kalender (IMAP, nur wenn eingeschaltet) | Titel, Zeit, Ort, Beschreibung | Benutzer und im Termin Genannte | Benutzer | Kalenderanzeige, Erinnerungen; bleiben lokal, der Anbieter erfährt davon nichts |
 | Zeiten der Teilnehmenden | Wann Eingeladene belegt, abwesend oder unter Vorbehalt verplant sind, ohne Titel und Ort | Teilnehmende | Microsoft Graph, soweit sie es freigeben | Freie Zeiten beim Einladen; werden nicht gespeichert |
 | Kontakte | Namen, Mailadressen, Telefonnummern, Anschriften, Firma, Geburtstag, Notizen | Kontakte des Benutzers | Microsoft Graph | Anzeige, Bearbeiten, Adressvorschläge |
 | Personenvorschläge (optional) | Namen und Adressen häufiger Kontakte aus `/me/people` | Kontakte des Benutzers | Microsoft Graph, nur mit Schalter `people` | Adressvorschläge; werden nicht gespeichert |
@@ -47,7 +49,7 @@ Fügt jemand ein geteiltes Postfach hinzu, gelten die Zeilen zu Mails, Anhängen
 und Mail-Regeln auch dafür: Auf dem Rechner liegt dann eine Kopie von Mails, die
 an mehrere gerichtet sind. Kalender und Kontakte des Postfachs lädt Daylane nicht.
 
-Bei einem IMAP-Konto entfallen Termine, Zeiten der Teilnehmenden, Kontakte,
+Bei einem IMAP-Konto entfallen Termine beim Anbieter, Zeiten der Teilnehmenden, Kontakte,
 Personenvorschläge, geteilte Postfächer und Kategorien.
 
 Besondere Kategorien (Art. 9 DSGVO) können in Mails und Terminen enthalten
@@ -108,6 +110,9 @@ oder verschoben wird, verschwindet beim nächsten Abgleich auch lokal.
 Aufbewahrungs- und Löschrichtlinien der Organisation in Microsoft 365 wirken
 dadurch auch auf die Kopie.
 
+Termine im lokalen Kalender eines IMAP-Kontos haben keine Kopie beim Anbieter. Es gibt
+sie nur in dieser Datenbank, ohne zeitliche Grenze.
+
 Bei einem IMAP-Konto legt Daylane Entwürfe und die Kopie gesendeter Mails auf dem
 Mailserver ab. Die Kopie nennt auch die Blindkopien, die verschickte Mail nicht. Gmail
 legt gesendete Mails selbst ab.
@@ -116,11 +121,12 @@ legt gesendete Mails selbst ab.
 
 | Anlass | Was gelöscht wird |
 | --- | --- |
-| Abmelden eines Kontos | Nur seine Daten, die anderer Konten bleiben: Refresh-Token bzw. Passwort im Schlüsselbund, Access-Token im Speicher, alle Daten des Kontos in der Datenbank samt Outbox, Entwürfen, Anhängen und Mail-Regeln samt Verlauf und Vorschlägen. Als Datei gesicherte Regeln bleiben im Download-Ordner |
+| Abmelden eines Kontos | Nur seine Daten, die anderer Konten bleiben: Refresh-Token bzw. Passwort im Schlüsselbund, Access-Token im Speicher, alle Daten des Kontos in der Datenbank samt Outbox, Entwürfen, Anhängen, lokalem Kalender und Mail-Regeln samt Verlauf und Vorschlägen. Als Datei gesicherte Regeln bleiben im Download-Ordner |
 | Entfernen eines geteilten Postfachs, auch durch Abmelden des Kontos dahinter | Alle lokalen Daten des Postfachs samt Outbox, Entwürfen, Anhängen und Mail-Regeln; bei Microsoft bleibt es, wie es ist |
 | Entzogener Zugriff auf ein geteiltes Postfach | Nichts von selbst: Die lokale Kopie bleibt, bis jemand das Postfach entfernt |
 | Löschung beim Anbieter | Entsprechende lokale Mail, Termin oder Kontakt beim nächsten Abgleich |
-| Termine außerhalb des Zeitraums | Werden beim Verschieben des Zeitraums (Monatswechsel) entfernt |
+| Ausschalten des lokalen Kalenders | Nichts: Er ist nur ausgeblendet. Endgültig löschen ihn einzelnes Löschen der Termine oder Abmelden |
+| Termine außerhalb des Zeitraums | Bei Microsoft-Konten: Werden beim Verschieben des Zeitraums (Monatswechsel) entfernt |
 | Deinstallation | Paket entfernen und die Ordner aus [betrieb.md](betrieb.md#speicherorte) löschen |
 
 Nicht automatisch gelöscht werden Anhänge und PDFs, die der Benutzer selbst in

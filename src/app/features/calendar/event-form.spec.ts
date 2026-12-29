@@ -9,9 +9,9 @@ import { CalendarStore, EventEditor } from "./calendar-store";
 import { EventForm } from "./event-form";
 
 const CALENDARS: CalendarSummary[] = [
-  { id: "cal-default", name: "Kalender", color: "auto", hexColor: null, isDefault: true, canEdit: true, teamsMeetings: true },
-  { id: "cal-team", name: "Team", color: "lightGreen", hexColor: null, isDefault: false, canEdit: true, teamsMeetings: false },
-  { id: "cal-birthdays", name: "Geburtstage", color: "auto", hexColor: null, isDefault: false, canEdit: false, teamsMeetings: false },
+  { id: "cal-default", name: "Kalender", color: "auto", hexColor: null, isDefault: true, canEdit: true, teamsMeetings: true, isLocal: false },
+  { id: "cal-team", name: "Team", color: "lightGreen", hexColor: null, isDefault: false, canEdit: true, teamsMeetings: false, isLocal: false },
+  { id: "cal-birthdays", name: "Geburtstage", color: "auto", hexColor: null, isDefault: false, canEdit: false, teamsMeetings: false, isLocal: false },
 ];
 
 const CREATE: EventEditor = {
@@ -116,6 +116,24 @@ describe("EventForm", () => {
       { name: "Jana Köhler", address: "jana.koehler@example.org", optional: false },
     ]);
     expect(TestBed.inject(CalendarStore).editor()).toBeNull();
+  });
+
+  it("lädt aus dem lokalen Kalender niemanden ein", async () => {
+    const local = { ...CALENDARS[1], id: "local-calendar:1", name: "Lokaler Kalender", isLocal: true };
+    commands.returns("calendars", [CALENDARS[0], local]);
+    const { fixture } = await renderForm(CREATE);
+    type(input("Titel"), "Zahnarzt");
+    type(input("Teilnehmende"), "Jana Köhler <jana.koehler@example.org>");
+    type(screen.getByLabelText("Kalender") as HTMLSelectElement, "local-calendar:1");
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(screen.queryByLabelText("Teilnehmende")).toBeNull();
+    expect(screen.queryByText("Die Teilnehmenden bekommen eine Einladung.")).toBeNull();
+
+    screen.getByRole("button", { name: "Speichern" }).click();
+    await fixture.whenStable();
+    const event = sent("create_event")["event"] as EventInput;
+    expect(event).toMatchObject({ calendarId: "local-calendar:1", attendees: [], isOnlineMeeting: false });
   });
 
   it("schlägt beim Eintippen von Teilnehmenden Adressen vor", async () => {

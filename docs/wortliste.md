@@ -114,6 +114,7 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | Deutsch | Englisch | Anmerkung |
 | --- | --- | --- |
 | Termin | event | |
+| lokaler Kalender | local calendar | Kalender eines IMAP-Kontos, nur auf diesem Rechner |
 | Besprechung (Teams) | meeting | nur mit Teams |
 | ganztägig | all day | |
 | mehrtägig | several days | |

@@ -46,7 +46,7 @@ const CALENDAR: CalendarSummary = {
   hexColor: null,
   isDefault: true,
   canEdit: true,
-  teamsMeetings: false,
+  teamsMeetings: false, isLocal: false,
 };
 const DETAIL = {
   organizer: null,

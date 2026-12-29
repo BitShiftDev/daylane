@@ -51,8 +51,9 @@ The interface is available in English and German; you can switch in the settings
   send or send later, local search and search with the provider, archiving,
   moving, flagging, automatic replies
 - **Mailboxes over IMAP:** GMX, WEB.DE, Gmail, iCloud, your own web host and others,
-  with reading, filing, writing, drafts, rules and search. There is no calendar, no
-  contacts and no categories for these
+  with reading, filing, writing, drafts, rules and search. There are no
+  contacts and no categories for these; a calendar that stays on your computer can be
+  turned on for each account
 - **Several accounts:** Personal accounts and those of any number of
   organisations side by side, each with its own signature. Switch between them at
   the top of the window, or see them all together in one inbox, one calendar and

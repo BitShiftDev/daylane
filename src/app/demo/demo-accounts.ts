@@ -3,7 +3,7 @@ import type { CalendarSummary, EventSummary } from "../features/calendar/calenda
 import type { ContactDetail } from "../features/contacts/contacts-api";
 import type { FolderSummary, MessageSummary } from "../features/mail/mail-api";
 import type { MailRule } from "../features/rules/rules-api";
-import { DEMO_CALENDARS, demoBusyDay, demoEvents } from "./demo-calendar";
+import { DEMO_CALENDARS, demoBusyDay, demoEvents, localCalendar } from "./demo-calendar";
 import { DEMO_CONTACTS } from "./demo-contacts";
 import { DEMO_FOLDERS, DEMO_MESSAGES, WORK_ACCOUNT } from "./demo-data";
 import {
@@ -71,7 +71,7 @@ export function clubAccount(): DemoAccount {
   return { ...emptyAccount(CLUB_ACCOUNT), messages: [...CLUB_MESSAGES] };
 }
 
-/** Konto über IMAP: Es hat nur Mail und keine Kategorien. */
+/** Konto über IMAP: Es hat nur Mail, keine Kategorien und auf Wunsch einen lokalen Kalender. */
 export function mailAccount(): DemoAccount {
   return mailOnly(PRIVATE_ACCOUNT, PRIVATE_MESSAGES);
 }
@@ -90,7 +90,7 @@ function mailOnly(account: Account, messages: readonly MessageSummary[]): DemoAc
   return {
     ...emptyAccount(account),
     messages: messages.map((m) => ({ ...m, categories: [] })),
-    calendars: [],
+    calendars: [localCalendar(account.id)],
   };
 }
 

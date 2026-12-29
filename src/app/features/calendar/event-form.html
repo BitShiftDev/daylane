@@ -202,52 +202,54 @@
       }
     }
 
-    <label for="event-required">{{ t.attendees }}</label>
-    <app-recipient-field
-      inputId="event-required"
-      [accountId]="accountId()"
-      describedBy="event-required-error"
-      [placeholder]="t.attendeesHint"
-      [formField]="f.required"
-    />
-    <p
-      id="event-required-error"
-      class="field-error"
-      [hidden]="!(f.required().touched() && f.required().invalid())"
-    >
-      @for (error of f.required().errors(); track error.kind) {
-        {{ error.message }}
-      }
-    </p>
+    @if (canInvite()) {
+      <label for="event-required">{{ t.attendees }}</label>
+      <app-recipient-field
+        inputId="event-required"
+        [accountId]="accountId()"
+        describedBy="event-required-error"
+        [placeholder]="t.attendeesHint"
+        [formField]="f.required"
+      />
+      <p
+        id="event-required-error"
+        class="field-error"
+        [hidden]="!(f.required().touched() && f.required().invalid())"
+      >
+        @for (error of f.required().errors(); track error.kind) {
+          {{ error.message }}
+        }
+      </p>
 
-    <label for="event-optional">{{ t.optional }}</label>
-    <app-recipient-field
-      inputId="event-optional"
-      [accountId]="accountId()"
-      describedBy="event-optional-error"
-      [formField]="f.optional"
-    />
-    <p
-      id="event-optional-error"
-      class="field-error"
-      [hidden]="!(f.optional().touched() && f.optional().invalid())"
-    >
-      @for (error of f.optional().errors(); track error.kind) {
-        {{ error.message }}
-      }
-    </p>
+      <label for="event-optional">{{ t.optional }}</label>
+      <app-recipient-field
+        inputId="event-optional"
+        [accountId]="accountId()"
+        describedBy="event-optional-error"
+        [formField]="f.optional"
+      />
+      <p
+        id="event-optional-error"
+        class="field-error"
+        [hidden]="!(f.optional().touched() && f.optional().invalid())"
+      >
+        @for (error of f.optional().errors(); track error.kind) {
+          {{ error.message }}
+        }
+      </p>
 
-    <app-attendee-times
-      [accountId]="accountId()"
-      [required]="model().required"
-      [optional]="model().optional"
-      [event]="eventSpan()"
-      [timeZone]="timeZone()"
-      [original]="original()"
-      [suggest]="!isSeries()"
-      [repeats]="isSeries() || repeats()"
-      (picked)="moveTo($event.start)"
-    />
+      <app-attendee-times
+        [accountId]="accountId()"
+        [required]="model().required"
+        [optional]="model().optional"
+        [event]="eventSpan()"
+        [timeZone]="timeZone()"
+        [original]="original()"
+        [suggest]="!isSeries()"
+        [repeats]="isSeries() || repeats()"
+        (picked)="moveTo($event.start)"
+      />
+    }
 
     <label for="event-show-as">{{ t.showAs }}</label>
     <select id="event-show-as" [formField]="f.showAs">

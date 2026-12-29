@@ -15,6 +15,8 @@ export interface CalendarSummary {
   canEdit: boolean;
   /** Teams-Besprechungen lassen sich darin anlegen. */
   teamsMeetings: boolean;
+  /** Liegt nur auf diesem Rechner; einladen lässt sich daraus niemand. */
+  isLocal: boolean;
 }
 
 /** Antwort auf eine Einladung, wie Graph sie nennt. */

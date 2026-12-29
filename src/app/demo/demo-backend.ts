@@ -61,6 +61,8 @@ interface SignedIn {
   ownRegistration: OwnRegistration | null;
   mailServer: MailServer | null;
   mailbox: SharedMailbox | null;
+  /** Der lokale Kalender ist eingeschaltet; nur bei IMAP. */
+  localCalendar: boolean;
   backend: DemoAccountBackend;
 }
 
@@ -142,6 +144,9 @@ export class DemoBackend {
           return this.addMailbox(signedIn, args["address"] as string);
         case "set_mailbox_options":
           Object.assign(signedIn.mailbox!, args["options"] as MailboxOptions);
+          return null;
+        case "set_local_calendar":
+          signedIn.localCalendar = args["on"] as boolean;
           return null;
         case "change_draft_sender":
           return this.changeSender(signedIn, args["id"] as string, args["senderId"] as string);
@@ -365,13 +370,14 @@ export class DemoBackend {
 
   private authStatus(): AuthStatus {
     return {
-      accounts: this.accounts.map(({ account, ownRegistration, mailServer, mailbox }) => ({
+      accounts: this.accounts.map(({ account, ownRegistration, mailServer, mailbox, localCalendar, backend }) => ({
         ...account,
         ownRegistration,
         mailServer,
         mailbox: mailbox && { ...mailbox },
+        localCalendar: mailServer && { on: localCalendar, hasEvents: backend.hasEvents() },
         capabilities: {
-          calendar: !mailbox && !mailServer,
+          calendar: mailServer ? localCalendar : !mailbox,
           contacts: !mailbox && !mailServer,
           categories: !mailServer,
           sharedMailboxes: !mailbox && !mailServer && account.id !== PRIVATE_ACCOUNT.id,
@@ -448,7 +454,15 @@ export class DemoBackend {
     const { account } = data;
     const offline = this.variant === "offline";
     const backend = new DemoAccountBackend(data, offline, () => this.settings.state().settings.mail);
-    this.accounts.push({ account, data, ownRegistration, mailServer, mailbox, backend });
+    this.accounts.push({
+      account,
+      data,
+      ownRegistration,
+      mailServer,
+      mailbox,
+      localCalendar: false,
+      backend,
+    });
   }
 
   private changeSender(from: SignedIn, id: string, senderId: string): null | Promise<never> {

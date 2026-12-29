@@ -6,10 +6,11 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
 use super::{AppState, CommandError, CommandResult, ErrorKind};
+use crate::accounts::AccountState;
 use crate::auth;
 use crate::background::calendar::CalendarSyncSummary;
 use crate::background::pending::spawn_pending_changes;
-use crate::civil::{is_time_zone_name, now_seconds, parse_date, parse_utc, parse_wall, weekday};
+use crate::civil::{is_time_zone_name, parse_date, parse_utc, parse_wall, weekday};
 use crate::db;
 use crate::meeting;
 use crate::model::{
@@ -18,7 +19,6 @@ use crate::model::{
 };
 use crate::sync::outbox::is_plausible_address;
 use crate::sync::pending::{self as pending, LocalChange};
-use crate::sync::{self};
 use crate::texts;
 
 /// Gleicht alle Kalender und ihre Termine ab.
@@ -45,6 +45,8 @@ pub struct CalendarSummary {
     /// Teams-Besprechungen lassen sich darin anlegen; solange das nicht
     /// bekannt ist, gilt es als möglich.
     teams_meetings: bool,
+    /// Liegt nur auf diesem Rechner, siehe `crate::local_calendar`; niemand lässt sich einladen.
+    is_local: bool,
 }
 
 impl From<Calendar> for CalendarSummary {
@@ -57,6 +59,7 @@ impl From<Calendar> for CalendarSummary {
             is_default: c.is_default,
             can_edit: c.can_edit.unwrap_or(false),
             teams_meetings: c.teams_meetings.unwrap_or(true),
+            is_local: false,
         }
     }
 }
@@ -73,7 +76,14 @@ pub async fn calendars(
 ) -> CommandResult<Vec<CalendarSummary>> {
     let account = state.capable(&account_id, |c| c.calendar)?;
     let calendars = db::list_calendars(&state.db, account.id()).await?;
-    Ok(calendars.into_iter().map(CalendarSummary::from).collect())
+    let is_local = account.has_local_calendar();
+    Ok(calendars
+        .into_iter()
+        .map(|calendar| CalendarSummary {
+            is_local,
+            ..CalendarSummary::from(calendar)
+        })
+        .collect())
 }
 
 #[derive(Debug, Serialize)]
@@ -156,7 +166,7 @@ pub async fn calendar_events(
         let mut conn = state.db.acquire().await?;
         db::pending_targets(&mut conn, account.id()).await?
     };
-    let window = sync::window_around(now_seconds());
+    let window = account.calendar_window();
     Ok(CalendarEvents {
         events: events
             .into_iter()
@@ -450,6 +460,13 @@ fn check_teams(calendar: &Calendar) -> CommandResult<()> {
     Ok(())
 }
 
+fn check_invitations(account: &AccountState, event: &EventInput) -> CommandResult<()> {
+    if account.has_local_calendar() && !event.attendees.is_empty() {
+        return Err(invalid(texts::calendar::no_invitations()));
+    }
+    Ok(())
+}
+
 fn check_scope(event: &Event, scope: EditScope) -> CommandResult<()> {
     if scope == EditScope::Series && event.series_master_id.is_none() {
         return Err(invalid(texts::calendar::not_a_series()));
@@ -457,8 +474,8 @@ fn check_scope(event: &Event, scope: EditScope) -> CommandResult<()> {
     Ok(())
 }
 
-/// Legt einen Termin an. Er steht sofort im Kalender und geht im
-/// Hintergrund an den Anbieter; mit Teilnehmenden verschickt dieser die
+/// Legt einen Termin an. Er steht sofort im Kalender und geht, außer im lokalen,
+/// im Hintergrund an den Anbieter; mit Teilnehmenden verschickt dieser die
 /// Einladungen. Gibt die lokale ID des Termins zurück.
 #[tauri::command]
 pub async fn create_event(
@@ -469,6 +486,7 @@ pub async fn create_event(
 ) -> CommandResult<String> {
     let times = event.validate()?;
     let account = state.capable(&account_id, |c| c.calendar)?;
+    check_invitations(&account, &event)?;
     let account_id = account.id();
     let calendars = db::list_calendars(&state.db, account_id).await?;
     let calendar = match &event.calendar_id {
@@ -501,6 +519,9 @@ pub async fn create_event(
         reminder_minutes: event.reminder_minutes,
         is_online_meeting: event.is_online_meeting.then_some(true),
     };
+    if account.has_local_calendar() {
+        return account.create_local_event(fields, event.recurrence).await;
+    }
     let local = Event {
         event_type: Some("singleInstance".into()),
         subject: Some(subject),
@@ -713,6 +734,7 @@ pub async fn update_event(
 ) -> CommandResult<()> {
     let times = event.validate()?;
     let account = state.capable(&account_id, |c| c.calendar)?;
+    check_invitations(&account, &event)?;
     let account_id = account.id();
     let (stored, calendar) = editable_event(&state, account_id, &event_id).await?;
     check_scope(&stored, scope)?;
@@ -725,6 +747,11 @@ pub async fn update_event(
     }
     if fields.is_empty() && series_time.is_none() {
         return Ok(());
+    }
+    if account.has_local_calendar() {
+        return account
+            .update_local_event(&stored, scope, &fields, series_time.as_ref())
+            .await;
     }
     pending::queue_update(
         &state.db,
@@ -755,6 +782,9 @@ pub async fn delete_event(
     let account_id = account.id();
     let (stored, _) = editable_event(&state, account_id, &event_id).await?;
     check_scope(&stored, scope)?;
+    if account.has_local_calendar() {
+        return account.delete_local_event(&stored, scope).await;
+    }
     pending::queue_delete(
         &state.db,
         account_id,

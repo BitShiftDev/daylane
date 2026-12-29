@@ -15,6 +15,7 @@
     "allow-allow-shared-mailboxes",
     "allow-add-shared-mailbox",
     "allow-set-mailbox-options",
+    "allow-set-local-calendar",
     "allow-auto-reply",
     "allow-save-auto-reply",
     "allow-allow-auto-reply",

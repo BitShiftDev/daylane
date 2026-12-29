@@ -13,8 +13,8 @@ import {
 } from "./calendar-store";
 
 const CALENDARS: CalendarSummary[] = [
-  { id: "cal-default", name: "Kalender", color: "auto", hexColor: null, isDefault: true, canEdit: true, teamsMeetings: true },
-  { id: "cal-birthdays", name: "Geburtstage", color: "lightOrange", hexColor: "#e07a1f", isDefault: false, canEdit: false, teamsMeetings: false },
+  { id: "cal-default", name: "Kalender", color: "auto", hexColor: null, isDefault: true, canEdit: true, teamsMeetings: true, isLocal: false },
+  { id: "cal-birthdays", name: "Geburtstage", color: "lightOrange", hexColor: "#e07a1f", isDefault: false, canEdit: false, teamsMeetings: false, isLocal: false },
 ];
 
 function event(overrides: Partial<EventSummary> = {}): EventSummary {
@@ -189,6 +189,14 @@ describe("CalendarStore", () => {
     });
     await settle();
     expect(store.outsideSyncWindow()).toBe(true);
+  });
+
+  it("nennt bei einem lokalen Kalender dessen eigene Grenze", async () => {
+    commands.returns("calendars", [{ ...CALENDARS[0], isLocal: true }]);
+    const store = await createStore();
+    store.setRange({ ...WEEK, end: new Date("2028-02-01T00:00:00Z") });
+    await settle();
+    expect(store.hint()).toContain("fünf Jahre");
   });
 
   it("gleicht von Hand ab und lädt danach neu", async () => {

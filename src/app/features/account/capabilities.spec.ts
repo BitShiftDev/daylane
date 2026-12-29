@@ -5,6 +5,7 @@ import { render, screen, waitFor, within } from "@testing-library/angular";
 import {
   ACCOUNT,
   FOLDERS,
+  LOCAL_CALENDAR_ACCOUNT,
   MAIL_ACCOUNT,
   MockCommands,
   conversation,
@@ -101,6 +102,16 @@ describe("Konto, das nur Mail hat", () => {
     await fixture.whenStable();
     expect(screen.getByRole("navigation", { name: "Ordner" })).toBeTruthy();
     expect(asked()).toEqual([]);
+  });
+
+  it("zeigt mit einem lokalen Kalender auch den Bereich Kalender, aber keine Kontakte", async () => {
+    has([LOCAL_CALENDAR_ACCOUNT], { layout: "classic" });
+    await render(Workspace, { deferBlockBehavior: DeferBlockBehavior.Playthrough });
+    await start();
+
+    expect(await screen.findByRole("button", { name: "Kalender" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Kontakte" })).toBeNull();
+    expect(TestBed.inject(CalendarAccount).account()?.id).toBe(MAIL_ACCOUNT.id);
   });
 
   it("bringt den Kalender zurück, sobald ein Konto mit Kalender zu sehen ist", async () => {

@@ -53,8 +53,9 @@ Die Oberfläche gibt es auf Deutsch und Englisch, umschaltbar in den Einstellung
   Suche beim Anbieter, Archivieren, Verschieben, Kennzeichnen,
   Abwesenheitsnotiz
 - **Postfächer über IMAP:** GMX, WEB.DE, Gmail, iCloud, der eigene Webhoster und
-  andere, mit Lesen, Ordnen, Schreiben, Entwürfen, Regeln und Suche. Kalender,
-  Kontakte und Kategorien gibt es dort nicht
+  andere, mit Lesen, Ordnen, Schreiben, Entwürfen, Regeln und Suche. Kontakte
+  und Kategorien gibt es dort nicht; ein Kalender, der nur auf dem Rechner liegt, lässt
+  sich je Konto einschalten
 - **Mehrere Konten:** Private und Konten beliebig vieler Organisationen
   nebeneinander, mit eigener Signatur, oben im Fenster umschaltbar oder alle
   zusammen in einem Posteingang, einem Kalender und einer Suche

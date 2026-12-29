@@ -21,7 +21,7 @@ export const signIn: SignInTexts = {
 
   setAside: {
     title: "Daylane is starting with an empty database",
-    text: "The previous local database could not be opened: it doesn’t match the key in the keyring, or it is damaged. Daylane will download your messages, events and contacts again after you sign in. Unsent messages and your mail rules exist only in the old file. It has not been deleted; you can find it here:",
+    text: "The previous local database could not be opened: it doesn’t match the key in the keyring, or it is damaged. Daylane will download your messages, events and contacts again after you sign in. Unsent messages, your mail rules and events in local calendars exist only in the old file. It has not been deleted; you can find it here:",
   },
 
   setup: {

@@ -5,7 +5,7 @@ bewusst keine, und die Reihenfolge kann sich ändern. Was schon fertig ist, steh
 im [CHANGELOG](CHANGELOG.md).
 
 Postfächer anderer Anbieter über IMAP sind mit Version 0.5.0 dazugekommen, zunächst
-nur mit Mail.
+nur mit Mail und einem Kalender, der auf dem Rechner bleibt.
 
 ## Geplant
 

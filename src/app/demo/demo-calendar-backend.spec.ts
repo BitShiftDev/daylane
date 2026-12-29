@@ -1,8 +1,8 @@
 import type { EventInput, Recurrence } from "../features/calendar/calendar-api";
-import { workAccount } from "./demo-accounts";
+import { mailAccount, workAccount } from "./demo-accounts";
 import { DemoCalendarBackend } from "./demo-calendar-backend";
 
-function input(recurrence: Recurrence): EventInput {
+function input(recurrence: Recurrence | null): EventInput {
   return {
     calendarId: null,
     subject: "Serie",
@@ -61,5 +61,16 @@ describe("Serien in der Demo", () => {
       "2028-03-17",
     ]);
     expect(days({ kind: "yearly", interval: 2, count: 2 })).toEqual(["2027-03-17", "2029-03-17"]);
+  });
+});
+
+describe("Lokaler Kalender in der Demo", () => {
+  it("behält Termine sofort, ohne dass etwas auf den Abgleich wartet", () => {
+    const backend = new DemoCalendarBackend(mailAccount(), true);
+    expect(backend.hasEvents()).toBe(false);
+    backend.createEvent(input(null));
+    const { events } = backend.calendarEvents("2027-03-01T00:00:00Z", "2027-04-01T00:00:00Z");
+    expect(events).toMatchObject([{ subject: "Serie", isPending: false }]);
+    expect(backend.list()).toEqual([]);
   });
 });

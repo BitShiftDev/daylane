@@ -54,11 +54,14 @@ export class DemoCalendarBackend {
   private readonly series = new Map<string, string>();
   private readonly changes: (PendingChange & { snapshot: Snapshot; eventIds: string[] })[] = [];
   private nextId = 1;
+  /** Der lokale Kalender eines IMAP-Kontos: Änderungen gelten sofort, ohne Anbieter. */
+  private readonly local: boolean;
 
   constructor(
     private readonly data: DemoAccount,
     private readonly offline: boolean,
   ) {
+    this.local = data.calendars.some((c) => c.isLocal);
     this.events = [...data.events];
     for (const e of this.events) {
       if (e.isRecurring) {
@@ -87,9 +90,13 @@ export class DemoCalendarBackend {
         .filter(touches)
         .sort((a, b) => a.start.localeCompare(b.start))
         .map((e) => ({ ...e })),
-      syncedFrom: first(-3),
-      syncedUntil: first(13),
+      syncedFrom: first(this.local ? -60 : -3),
+      syncedUntil: first(this.local ? 61 : 13),
     };
+  }
+
+  hasEvents(): boolean {
+    return this.events.length > 0;
   }
 
   /** Termine, an denen jemand teilnimmt, auf den `known` passt. */
@@ -146,7 +153,7 @@ export class DemoCalendarBackend {
       isOnlineMeeting: input.isOnlineMeeting,
       isOrganizer: true,
       isPrivate: input.isPrivate,
-      isPending: true,
+      isPending: !this.local,
     };
     const created = input.recurrence ? this.occurrences(base, input) : [base];
     this.events.push(...created);
@@ -188,7 +195,7 @@ export class DemoCalendarBackend {
         showAs: input.showAs,
         isPrivate: input.isPrivate,
         isOnlineMeeting: e.isOnlineMeeting || input.isOnlineMeeting,
-        isPending: true,
+        isPending: !this.local,
       });
       if (scope === "series") {
         const start = new Date(new Date(e.start).getTime() + delta);
@@ -313,6 +320,9 @@ export class DemoCalendarBackend {
     eventIds: string[],
     snapshot: Snapshot,
   ): void {
+    if (this.local) {
+      return;
+    }
     const now = new Date().toISOString();
     const change = {
       id: `demo-event-change-${this.nextId++}`,

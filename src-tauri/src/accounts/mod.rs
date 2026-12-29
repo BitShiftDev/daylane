@@ -66,6 +66,9 @@ pub struct AccountState {
     pub(crate) outbox_lock: Mutex<()>,
     /// Eine Mail mit eigenem Zeitpunkt kam in die Outbox; siehe `background/send_later.rs`.
     pub(crate) outbox_scheduled: Notify,
+    /// Ob der lokale Kalender eingeschaltet ist; `None`, wo es ihn nicht gibt. Siehe
+    /// `crate::local_calendar`.
+    pub(crate) local_calendar: Option<AtomicBool>,
     /// Verhindert, dass zwei Kalenderabgleiche gleichzeitig laufen.
     pub(crate) calendar_lock: Mutex<()>,
     /// Verhindert, dass die allgemeine Outbox doppelt abgearbeitet wird.
@@ -90,11 +93,14 @@ impl AccountState {
         Self::build(db, id, session, None)
     }
 
-    /// Ein Konto über IMAP.
-    pub(crate) fn imap(db: Db, access: Access) -> Self {
+    /// Ein Konto über IMAP; `local_calendar`: mit eingeschaltetem lokalem Kalender.
+    pub(crate) fn imap(db: Db, access: Access, local_calendar: bool) -> Self {
         let id = access.account_id.clone();
         let session = AccountSession::Imap(ImapSession::new(db.clone(), access));
-        Self::build(db, id, session, None)
+        Self {
+            local_calendar: Some(AtomicBool::new(local_calendar)),
+            ..Self::build(db, id, session, None)
+        }
     }
 
     /// Ein geteiltes Postfach, das über die Anmeldung von `owner` läuft.
@@ -113,6 +119,7 @@ impl AccountState {
             prefetch_lock: Mutex::new(()),
             outbox_lock: Mutex::new(()),
             outbox_scheduled: Notify::new(),
+            local_calendar: None,
             calendar_lock: Mutex::new(()),
             pending_lock: Mutex::new(()),
             other_calendars_interval: Interval::new(OTHER_CALENDARS_INTERVAL),
@@ -184,7 +191,10 @@ impl AccountState {
     pub(crate) fn capabilities(&self) -> Capabilities {
         let own = match &self.session {
             AccountSession::Microsoft(session) => session.capabilities(),
-            AccountSession::Imap(_) => Capabilities::default(),
+            AccountSession::Imap(_) => Capabilities {
+                calendar: self.has_local_calendar(),
+                ..Capabilities::default()
+            },
         };
         if self.mailbox.is_none() {
             return own;

@@ -50,6 +50,14 @@ export interface MailServer {
   user: string;
 }
 
+/** Kalender eines IMAP-Kontos, dessen Termine nur auf diesem Rechner liegen. */
+export interface LocalCalendar {
+  /** Eingeschaltet; erst dann hat das Konto einen Kalender. */
+  on: boolean;
+  /** Er enthält Termine, auch wenn er ausgeschaltet ist. */
+  hasEvents: boolean;
+}
+
 /** `tls`: verschlüsselt ab dem ersten Byte; `startTls`: gleich nach der Begrüßung. */
 export type Encryption = "tls" | "startTls";
 
@@ -90,6 +98,8 @@ export interface SignedInAccount extends Account {
   mailServer: MailServer | null;
   /** `null` beim Konto selbst. */
   mailbox: SharedMailbox | null;
+  /** `null`, wenn das Konto keinen lokalen Kalender haben kann; nur IMAP-Konten können es. */
+  localCalendar: LocalCalendar | null;
   capabilities: Capabilities;
 }
 
@@ -170,5 +180,10 @@ export class AccountApi {
 
   setMailboxOptions(accountId: string, options: MailboxOptions): Promise<void> {
     return invoke("set_mailbox_options", { accountId, options });
+  }
+
+  /** Schaltet den lokalen Kalender eines IMAP-Kontos ein oder aus; seine Termine bleiben. */
+  setLocalCalendar(accountId: string, on: boolean): Promise<void> {
+    return invoke("set_local_calendar", { accountId, on });
   }
 }

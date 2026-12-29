@@ -233,10 +233,16 @@ export class CalendarStore {
     }
     return range.start < new Date(loaded.syncedFrom) || range.end > new Date(loaded.syncedUntil);
   });
+  private readonly onlyLocal = computed(() => {
+    const calendars = this.calendarList();
+    return calendars.length > 0 && calendars.every((c) => c.isLocal);
+  });
   /** Dasselbe als Satz für die Meldungsleiste. */
   readonly hint = computed(() =>
     this.outsideSyncWindow()
-      ? texts.calendar.outsideSync
+      ? this.onlyLocal()
+        ? texts.calendar.outsideLocal
+        : texts.calendar.outsideSync
       : null,
   );
 

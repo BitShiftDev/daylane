@@ -12,6 +12,7 @@ pub mod graph;
 pub mod imap;
 pub mod inline;
 pub mod language;
+pub mod local_calendar;
 pub mod mail_servers;
 pub mod meeting;
 pub mod model;
@@ -91,6 +92,7 @@ pub fn run() {
             commands::allow_shared_mailboxes,
             commands::add_shared_mailbox,
             commands::set_mailbox_options,
+            commands::set_local_calendar,
             commands::auto_reply,
             commands::save_auto_reply,
             commands::allow_auto_reply,

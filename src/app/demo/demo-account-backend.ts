@@ -136,6 +136,11 @@ export class DemoAccountBackend {
     this.autoReply = new DemoAutoReply(offline);
   }
 
+  /** Ob es eigene Termine gibt, die beim Abmelden verloren gingen. */
+  hasEvents(): boolean {
+    return this.calendar.hasEvents();
+  }
+
   cancelAllow(): void {
     this.autoReply.cancel();
   }

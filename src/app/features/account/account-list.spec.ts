@@ -4,6 +4,7 @@ import { render, screen, within } from "@testing-library/angular";
 import {
   ACCOUNT,
   FOLDERS,
+  LOCAL_CALENDAR_ACCOUNT,
   MAIL_ACCOUNT,
   MockCommands,
   OTHER_ACCOUNT,
@@ -87,6 +88,30 @@ describe("AccountList", () => {
     await fixture.whenStable();
     const question = screen.getByRole("group", { name: "Abmelden bestätigen" });
     expect(question.textContent).toContain("gespeicherten Mails, auch");
+  });
+
+  it("schaltet den lokalen Kalender nur an einem IMAP-Konto und warnt vor dem Verlust der Termine", async () => {
+    commands
+      .returns("auth_status", status({ accounts: [ACCOUNT, MAIL_ACCOUNT] }))
+      .returns("set_local_calendar", null);
+    const fixture = await renderList();
+    const own = within(row(MAIL_ACCOUNT.email));
+    const toggle = own.getByRole<HTMLInputElement>("switch", { name: "Lokaler Kalender" });
+    expect(toggle.checked).toBe(false);
+    expect(within(row(ACCOUNT.email)).queryByRole("switch")).toBeNull();
+
+    own.getByRole("button", { name: "Abmelden" }).click();
+    await fixture.whenStable();
+    const question = () => screen.getByRole("group", { name: "Abmelden bestätigen" }).textContent;
+    expect(question()).not.toContain("lokalen Kalender");
+
+    commands.returns("auth_status", status({ accounts: [ACCOUNT, LOCAL_CALENDAR_ACCOUNT] }));
+    toggle.click();
+    await fixture.whenStable();
+    const call = commands.calls.find((c) => c.cmd === "set_local_calendar");
+    expect(call).toMatchObject({ accountId: MAIL_ACCOUNT.id, args: { on: true } });
+    expect(toggle.checked).toBe(true);
+    expect(question()).toContain("Sie gehen dabei endgültig verloren.");
   });
 
   it("meldet ein abgelaufenes Konto erneut an", async () => {

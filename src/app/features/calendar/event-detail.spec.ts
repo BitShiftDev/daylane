@@ -45,7 +45,7 @@ describe("EventDetailPanel", () => {
     await render(EventDetailPanel, {
       inputs: {
         event: event(),
-        calendar: { id: "cal-default", name: "Kalender", color: "auto", hexColor: null, isDefault: true, canEdit: true, teamsMeetings: true },
+        calendar: { id: "cal-default", name: "Kalender", color: "auto", hexColor: null, isDefault: true, canEdit: true, teamsMeetings: true, isLocal: false },
         detail: DETAIL,
       },
     });

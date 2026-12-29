@@ -92,12 +92,20 @@ app-mailbox-row {
   padding: 0 1rem 0.6rem;
 }
 
+.step + .switches {
+  padding-top: 0.6rem;
+}
+
 .switches label {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
   min-height: 2.25rem;
+}
+
+.switches .hint {
+  display: block;
 }
 
 .step {

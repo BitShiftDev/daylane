@@ -38,8 +38,15 @@ export const accounts = {
     removesMailboxes:
       "Seine geteilten Postfächer verschwinden samt ihren Regeln ebenso aus Daylane.",
     providerKeeps: "Beim Anbieter bleibt alles erhalten.",
+    losesLocalCalendar:
+      "Die Termine im lokalen Kalender gibt es nur hier. Sie gehen dabei endgültig verloren.",
     keepsOthers: "Die anderen Konten und die Einstellungen bleiben auch.",
     keepsSettings: "Die Einstellungen bleiben auch.",
+  },
+  /** Schalter an einem IMAP-Konto. */
+  localCalendar: {
+    label: "Lokaler Kalender",
+    hint: "Seine Termine liegen nur auf diesem Rechner. Andere Geräte sehen sie nicht, und einladen lässt sich niemand. Ausschalten blendet ihn nur aus.",
   },
   backUpRules: "Regeln vorher als Datei sichern",
 
@@ -50,7 +57,7 @@ export const accounts = {
     address: "Mailadresse",
     addressExample: "name@anbieter.example",
     addressHint:
-      "Für Postfächer, die kein Microsoft-Konto sind. Daylane lädt daraus nur Mails, keinen Kalender und keine Kontakte.",
+      "Für Postfächer, die kein Microsoft-Konto sind. Daylane lädt daraus nur Mails, keinen Kalender und keine Kontakte. Einen lokalen Kalender schaltest du danach unter Einstellungen → Konten ein.",
     addressMissing: "Bitte die Mailadresse eintragen.",
     addressInvalid: "Das ist keine vollständige Mailadresse.",
     next: "Weiter",
