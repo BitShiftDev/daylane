@@ -7,6 +7,8 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Geändert
 
+- Die Titelleiste des Fensters hat Farbe und Schrift der App, in hell, dunkel und mit
+  eigenen Farben, statt der grauen des Desktops
 - Die Anmeldeseite zeigt Tagesspur und Dayli auch, wenn die klassische Oberfläche gewählt ist
 
 ### Behoben

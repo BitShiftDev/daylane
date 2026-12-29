@@ -19,6 +19,13 @@ export const workspace = {
   searchEverything: "Alles durchsuchen",
   shortcuts: "Tastenkürzel",
   calendarLoading: "Kalender wird geladen …",
+  /** Knöpfe der Titelleiste. */
+  window: {
+    minimize: "Minimieren",
+    maximize: "Maximieren",
+    restore: "Wiederherstellen",
+    close: "Schließen",
+  },
 };
 
 export type WorkspaceTexts = TextsLike<typeof workspace>;

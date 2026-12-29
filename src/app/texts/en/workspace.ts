@@ -16,4 +16,10 @@ export const workspace: WorkspaceTexts = {
   searchEverything: "Search everything",
   shortcuts: "Keyboard shortcuts",
   calendarLoading: "Loading calendar…",
+  window: {
+    minimize: "Minimize",
+    maximize: "Maximize",
+    restore: "Restore",
+    close: "Close",
+  },
 };

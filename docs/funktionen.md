@@ -841,6 +841,23 @@ alles, was nicht `#rrggbb` ist.
 - Client-ID, Tenant und `people` bleiben in `config.json` (siehe
   [betrieb.md](betrieb.md#konfiguration)); die Seite zeigt sie nur an.
 
+### Titelleiste
+
+Die Titelleiste zeichnet Daylane selbst (`src/app/features/window/title-bar.ts`), die des
+Desktops ist aus (`decorations` in `tauri.conf.json`). Sie hat den Grund der Ansicht
+darunter: `--bg` in der Zeitspur, `--ground` in der klassischen Oberfläche. Auf der
+Anmeldeseite ist sie durchsichtig. Eigene Farben gelten dort also auch.
+
+- **Bedienung:** Ziehen bewegt das Fenster, ein Doppelklick maximiert es, Ziehen am Rand
+  ändert die Größe. Die Knöpfe stehen rechts, unabhängig von der Einstellung des Desktops.
+  Schließen wirkt wie unter [Benachrichtigungen](#benachrichtigungen) („Weiterlaufen“)
+  beschrieben.
+- **Dialoge:** Auch wenn einer offen ist, lässt sich das Fenster bewegen und schließen.
+- **Rahmen:** Eine Linie in `--line` trennt das Fenster von denen darunter. Maximiert
+  entfällt sie.
+- **Höhe:** `--title-bar` in `src/styles.css`. Popups, deren Höhe sich nach dem Fenster
+  richtet, ziehen sie ab. Die Demo im Browser hat keine Titelleiste, dort ist sie 0.
+
 ### Klassische Oberfläche
 
 ![Kalenderwoche in der klassischen Oberfläche mit Seitenleiste und Monatsübersicht](screenshots/classic-calendar.png)

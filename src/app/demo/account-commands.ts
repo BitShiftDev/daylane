@@ -20,7 +20,8 @@ const WITHOUT_ACCOUNT: ReadonlySet<string> = new Set([
 ]);
 
 export function needsAccount(cmd: string): boolean {
-  return !WITHOUT_ACCOUNT.has(cmd);
+  // Kommandos von Tauri selbst, etwa für das Fenster, kennen keine Konten.
+  return !cmd.startsWith("plugin:") && !WITHOUT_ACCOUNT.has(cmd);
 }
 
 /** Konto, das der Aufruf nennt; Anhänge kommen als Bytes und tragen es in ihrem Kopf. */

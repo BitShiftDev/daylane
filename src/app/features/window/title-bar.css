@@ -1,0 +1,56 @@
+.bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: var(--title-bar);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* In der Mitte des Fensters, nicht in der des Platzes neben den Knöpfen. */
+.title {
+  position: absolute;
+  inset-inline: 0;
+  color: var(--muted);
+  font-size: 0.93rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.buttons {
+  z-index: 1;
+  display: flex;
+  gap: 2px;
+  padding-inline: 6px;
+}
+
+button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+button:hover {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--text);
+}
+
+.close:hover {
+  background: var(--error-bg);
+  color: var(--error-fg);
+}
+
+/* Ohne den Rahmen des Desktops ginge das Fenster in gleichfarbige darunter über. */
+.frame {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  border: 1px solid var(--line);
+  pointer-events: none;
+}
