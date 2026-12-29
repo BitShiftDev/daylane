@@ -13,20 +13,15 @@ nur mit Mail.
   Kontakten. Für den Zugriff auf Gmail verlangt Google vorher eine Prüfung der App.
 - **CalDAV und CardDAV:** Kalender und Kontakte von Anbietern außerhalb von
   Microsoft und Google.
-- **Alias-Adressen:** beliebig viele zusätzliche Mailadressen zu einem bestehenden Konto,
-  ohne eigenes Postfach für jede Adresse. Die Hauptadresse bleibt privat, und Privates,
-  Geschäftliches und einzelne Dienste lassen sich trennen.
-  - **Anlegen:** jederzeit eine neue Adresse, etwa für Registrierungen, Einkäufe,
-    Newsletter oder einen Geschäftsbereich.
-  - **Empfangen:** Mails an einen Alias landen automatisch im Hauptpostfach. Daylane zeigt,
-    an welche Adresse sie gingen und damit, welcher Dienst oder Kontakt sie benutzt.
-  - **Senden:** beim Schreiben und Antworten einen Alias als Absender wählen. Der Empfänger
-    sieht dann den Alias statt der Hauptadresse, soweit der Anbieter das zulässt.
-  - **Verwalten:** alle Aliase in einer Übersicht anlegen, bearbeiten, aktivieren,
-    deaktivieren und löschen. Kommt über einen Alias Spam, schaltet man nur diesen ab.
-  - **Noch offen:** Daylane hat keinen eigenen Server. Anlegen, Weiterleiten und Abschalten
-    muss deshalb der Mailanbieter oder ein Alias-Dienst übernehmen. Welche Daylane
-    anbindet, ist noch nicht entschieden.
+- **Alias-Adressen:** vorhandene Aliasse eines Kontos als weitere Absender nutzen, ohne
+  eigenes Postfach für jede Adresse.
+  - **Eintragen:** beliebig viele Adressen je Konto in den Einstellungen, jede mit eigenem
+    Namen und eigener Signatur, dazu eine als Standard.
+  - **Senden:** beim Schreiben die Adresse unter „Von“ wählen. Der Mailanbieter muss das
+    Senden unter dem Alias erlauben.
+  - **Antworten:** Daylane nimmt nach Möglichkeit die Adresse, an die die Mail ging.
+  - Angelegt, weitergeleitet und abgeschaltet werden Aliasse beim Mailanbieter, nicht in
+    Daylane.
 
 ## Nicht geplant
 
