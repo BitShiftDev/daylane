@@ -17,6 +17,10 @@
   · <a href="README.md">English</a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/BitShiftDev/daylane/releases"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fbitshiftdev.de%2Fdownloads%2Fdaylane.json" alt="Downloads"></a>
+</p>
+
 ![Eine Mail wird aus „Angekommen“ in die freie Lücke um 10:30 Uhr gezogen und hängt dann als Zettel unter den Terminen des Tages](docs/screenshots/einplanen.gif)
 
 Eine Mail ist oft eine Aufgabe, die Zeit braucht. Der Kalender, in dem diese Zeit
