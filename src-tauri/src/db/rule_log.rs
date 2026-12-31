@@ -3,7 +3,7 @@
 
 use sqlx::{Row, SqliteConnection};
 
-use super::{Db, message_columns, message_from_row};
+use super::{Db, message_columns, message_from_row, shown_folder_name};
 use crate::model::Message;
 use crate::rules::Step;
 
@@ -69,7 +69,8 @@ macro_rules! log_rows {
     () => {
         "SELECT m.*, l.id AS log_id, l.at AS log_at, l.run_id, l.steps,
                 l.from_folder, l.to_folder, l.marked_read, l.flagged, l.added_categories,
-                ff.display_name AS from_folder_name, tf.display_name AS to_folder_name,
+                ff.display_name AS from_folder_name, ff.well_known_name AS from_folder_role,
+                tf.display_name AS to_folder_name, tf.well_known_name AS to_folder_role,
                 l.undone_at IS NOT NULL AS undone,
                 l.undone_at IS NULL AND CASE
                     WHEN l.to_folder IS NOT NULL
@@ -96,6 +97,12 @@ macro_rules! by_rule {
     };
 }
 
+/// Wie die Oberfläche den Ordner nennt, dessen Name und Rolle in diesen Spalten stehen.
+fn shown_name(r: &sqlx::sqlite::SqliteRow, name: &str, role: &str) -> sqlx::Result<Option<String>> {
+    let (name, role) = (r.try_get(name)?, r.try_get(role)?);
+    Ok(shown_folder_name(role, name).map(str::to_owned))
+}
+
 fn entry_from_row(r: &sqlx::sqlite::SqliteRow) -> sqlx::Result<RuleLogEntry> {
     Ok(RuleLogEntry {
         id: r.try_get("log_id")?,
@@ -103,8 +110,8 @@ fn entry_from_row(r: &sqlx::sqlite::SqliteRow) -> sqlx::Result<RuleLogEntry> {
         at: r.try_get("log_at")?,
         // Ein unlesbarer Eintrag soll nicht den ganzen Verlauf verdecken.
         steps: serde_json::from_str(r.try_get("steps")?).unwrap_or_default(),
-        from_folder: r.try_get("from_folder_name")?,
-        to_folder: r.try_get("to_folder_name")?,
+        from_folder: shown_name(r, "from_folder_name", "from_folder_role")?,
+        to_folder: shown_name(r, "to_folder_name", "to_folder_role")?,
         undone: r.try_get("undone")?,
         undoable: r.try_get("undoable")?,
     })
@@ -121,7 +128,8 @@ pub async fn arrival_rule_log(
     let rows = sqlx::query(concat!(
         "SELECT ",
         message_columns!(),
-        ", log_id, log_at, steps, from_folder_name, to_folder_name, undone, undoable
+        ", log_id, log_at, steps, from_folder_name, from_folder_role,
+                to_folder_name, to_folder_role, undone, undoable
          FROM (",
         log_rows!(),
         ") e WHERE run_id IS NULL AND ",
@@ -146,7 +154,8 @@ pub async fn run_rule_log(
     let rows = sqlx::query(concat!(
         "SELECT ",
         message_columns!(),
-        ", log_id, log_at, steps, from_folder_name, to_folder_name, undone, undoable
+        ", log_id, log_at, steps, from_folder_name, from_folder_role,
+                to_folder_name, to_folder_role, undone, undoable
          FROM (",
         log_rows!(),
         ") e WHERE run_id = ?2 ORDER BY received_at DESC, log_id DESC LIMIT ?3"
@@ -168,7 +177,7 @@ pub async fn rule_runs(
     limit: i64,
 ) -> sqlx::Result<Vec<RuleRunSummary>> {
     let rows = sqlx::query(concat!(
-        "SELECT r.id, r.at, r.rule_name, f.display_name AS folder,
+        "SELECT r.id, r.at, r.rule_name, f.display_name AS folder, f.well_known_name AS folder_role,
                 COUNT(*) AS total, SUM(e.undone) AS undone, SUM(e.undoable) AS undoable
          FROM rule_run r
          JOIN (",
@@ -192,7 +201,7 @@ pub async fn rule_runs(
                 id: r.try_get("id")?,
                 at: r.try_get("at")?,
                 rule_name: r.try_get("rule_name")?,
-                folder: r.try_get("folder")?,
+                folder: shown_name(r, "folder", "folder_role")?,
                 total: r.try_get("total")?,
                 undone: r.try_get("undone")?,
                 undoable: r.try_get("undoable")?,
@@ -210,7 +219,8 @@ pub async fn rule_log_of_message(
     let row = sqlx::query(concat!(
         "SELECT ",
         message_columns!(),
-        ", log_id, log_at, steps, from_folder_name, to_folder_name, undone, undoable
+        ", log_id, log_at, steps, from_folder_name, from_folder_role,
+                to_folder_name, to_folder_role, undone, undoable
          FROM (",
         log_rows!(),
         " AND l.message_id = ?2) e WHERE undoable ORDER BY log_id DESC LIMIT 1"

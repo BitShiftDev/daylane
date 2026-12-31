@@ -79,7 +79,7 @@ impl WaitingChange {
         Self {
             area: ChangeArea::of(&op.op),
             action,
-            folder_name: folder.and_then(|f| f.folder.display_name.clone()),
+            folder_name: folder.and_then(|f| f.shown_name()).map(str::to_owned),
             folder_role: folder.and_then(|f| f.well_known_name.clone()),
             id: op.id,
             subject: op.label,
@@ -277,7 +277,7 @@ mod tests {
                 "area": "mail",
                 "action": "move",
                 "subject": format!("Mail von {}", pair.a),
-                "folderName": "archive",
+                "folderName": "Archiv",
                 "folderRole": "archive",
                 "status": "queued",
                 "attempts": 0,

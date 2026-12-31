@@ -11,6 +11,9 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Behoben
 
+- Standardordner wie „Entwürfe“ und „Gelöschte Elemente“ heißen in der Sprache der
+  Oberfläche, auch wenn das Postfach sie anders nennt, etwa „Drafts“ und „Trash“. Auf dem
+  Server bleiben die Namen, wie sie sind
 - Anmeldeseite: In großen Fenstern klafft keine Lücke mehr zwischen der Anmeldung bei
   Microsoft und „Kein Microsoft-Konto?“, und die Karte „Kontakte“ ist unten nicht mehr
   abgeschnitten

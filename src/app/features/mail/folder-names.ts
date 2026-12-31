@@ -3,9 +3,9 @@ import { texts } from "../../texts/texts";
 import type { FolderSummary } from "./mail-api";
 
 /**
- * Der Ordner für Gelöschtes, wie er im Postfach heißt, für einen Satz und samt
- * Anführungszeichen: „Gelöschte Elemente“. So passt die Meldung zur Ordnerliste,
- * auch wenn Postfach und Oberfläche verschiedene Sprachen haben.
+ * Der Ordner für Gelöschtes, wie er in der Ordnerliste heißt, für einen Satz und samt
+ * Anführungszeichen: „Gelöschte Elemente“. Den Namen in der Sprache der Oberfläche
+ * gibt der Kern vor.
  *
  * `folders` sind die Ordner aller Konten, um die es geht. Heißt er dort
  * verschieden, stehen alle Namen da („Gelöschte Elemente“ und „Deleted Items“).

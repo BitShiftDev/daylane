@@ -218,7 +218,7 @@ async fn standard_folders_stay_as_they_are() {
 }
 
 #[tokio::test]
-async fn messages_name_the_trash_as_the_mailbox_does() {
+async fn messages_name_the_trash_as_the_folder_list_does() {
     let (db, provider) = setup().await;
     let german = trash(&db, &provider, ACCOUNT, "projects").await;
     german.unwrap();
@@ -227,16 +227,36 @@ async fn messages_name_the_trash_as_the_mailbox_does() {
     // Das Postfach ist deutsch, die Oberfläche englisch.
     check_invalid(
         trash(&db, &provider, ACCOUNT, "projects").await,
-        "The folder is already in “Gelöschte Elemente”.",
+        "The folder is already in “Deleted Items”.",
     );
     check_invalid(
         create(&db, &provider, ACCOUNT, Some("trash"), "Neu").await,
-        "A folder can’t be created in “Gelöschte Elemente”.",
+        "A folder can’t be created in “Deleted Items”.",
     );
     assert_eq!(
         rule_problem(&db, "projects").await.unwrap(),
-        "The target folder is in “Gelöschte Elemente”."
+        "The target folder is in “Deleted Items”."
     );
+}
+
+#[tokio::test]
+async fn the_shown_name_of_a_standard_folder_is_taken_too() {
+    let (db, provider) = setup().await;
+    let english = folder("sent", "root", "Sent");
+    db::upsert_folder(&mut db.acquire().await.unwrap(), ACCOUNT, &english)
+        .await
+        .unwrap();
+    db::set_well_known_folder(&db, ACCOUNT, "sentitems", "sent")
+        .await
+        .unwrap();
+
+    for name in ["Sent", "gesendete elemente"] {
+        check_invalid(
+            create(&db, &provider, ACCOUNT, None, name).await,
+            "schon einen Ordner",
+        );
+    }
+    assert_eq!(provider.count("create_mail_folder"), 0);
 }
 
 #[tokio::test]

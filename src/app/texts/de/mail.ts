@@ -210,7 +210,7 @@ export const mail = {
     listWidth: "Breite der Mailliste",
     /**
      * Name des Ordners für Gelöschtes, solange er nicht abgeglichen ist, wie
-     * Microsoft ihn in dieser Sprache nennt. Sonst gilt der Name aus dem Postfach.
+     * Microsoft ihn in dieser Sprache nennt. Sonst gilt der Name aus der Ordnerliste.
      */
     deletedItems: "Gelöschte Elemente",
 

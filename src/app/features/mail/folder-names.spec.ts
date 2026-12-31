@@ -6,7 +6,7 @@ const GERMAN = folder({ id: "a", name: "Gelöschte Elemente", role: "deleteditem
 const ENGLISH = folder({ id: "b", name: "Deleted Items", role: "deleteditems" });
 
 describe("trashName", () => {
-  it("nennt den Ordner, wie er im Postfach heißt", () => {
+  it("nennt den Ordner, wie er in der Ordnerliste heißt", () => {
     expect(trashName([folder(), GERMAN])).toBe("„Gelöschte Elemente“");
     expect(trashName([ENGLISH])).toBe("„Deleted Items“");
   });
@@ -23,7 +23,7 @@ describe("trashName", () => {
   describe("auf Englisch", () => {
     inEnglish();
 
-    it("bleibt beim Namen aus dem Postfach", () => {
+    it("bleibt beim Namen aus der Ordnerliste", () => {
       expect(trashName([GERMAN])).toBe("“Gelöschte Elemente”");
       expect(trashName([GERMAN, ENGLISH])).toBe("“Gelöschte Elemente” and “Deleted Items”");
       expect(trashName([])).toBe("“Deleted Items”");

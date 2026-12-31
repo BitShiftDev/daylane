@@ -75,12 +75,13 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | Mail (der Bereich) | Mail | |
 | Mailliste, Lesebereich | message list, reading pane | |
 | Konversation, Unterhaltung | conversation | |
-| Posteingang | inbox | Ordnernamen aus dem Postfach werden nie übersetzt |
+| Posteingang | inbox | als Ordner „Inbox“; Namen eigener Ordner werden nie übersetzt |
+| Entwürfe, Gesendete Elemente, Archiv, Junk-E-Mail (Ordner) | Drafts, Sent Items, Archive, Junk Email | Standardordner heißen in der Sprache der Oberfläche, wie in Outlook (`role_name`) |
 | Postausgang | outbox | |
 | Server zum Senden | outgoing server | der SMTP-Server eines IMAP-Kontos |
 | als gesendet ablegen | file as sent | im Postausgang, wenn offen ist, ob eine Mail hinausging |
 | Ordner, Unterordner | folder, subfolder | |
-| Gelöschte Elemente | Deleted Items | nur, solange der Ordner nicht abgeglichen ist; sonst sein Name aus dem Postfach (`trashName`) |
+| Gelöschte Elemente | Deleted Items | Standardordner, siehe oben; in Sätzen über `trashName` |
 | Eintrag (Zeile der Liste) | item | eine Mail oder Konversation, „3 items selected“ |
 | Absender, Empfänger | sender, recipient | |
 | Von, An, Datum | From, To, Date | Cc und Bcc bleiben |
@@ -168,7 +169,7 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | Wartezeit | delay | im Satz „wait 7 days“ |
 | Absender, Empfänger, Mailtext (als Feld) | sender, recipient, message text | im Satz mit Artikel |
 | Mensch, automatisch verschickt | a person, automated | Art des Absenders |
-| in den Papierkorb | move to “Deleted Items” | Name des Ordners aus dem Postfach (`trashName`) |
+| in den Papierkorb | move to “Deleted Items” | Name des Ordners aus der Ordnerliste (`trashName`) |
 | Kategorie vergeben | add a category | |
 | Vorschau | preview | |
 | Verlauf | history | |

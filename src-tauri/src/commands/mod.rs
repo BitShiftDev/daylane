@@ -272,7 +272,7 @@ pub async fn mail_folders(
         .into_iter()
         .filter(|e| e.folder.is_hidden != Some(true))
         .map(|e| FolderSummary {
-            name: e.folder.display_name.unwrap_or_default(),
+            name: e.shown_name().unwrap_or_default().to_owned(),
             id: e.folder.id,
             parent_id: e.folder.parent_id,
             role: e.well_known_name,

@@ -414,7 +414,7 @@ async fn log_tells_what_a_rule_did_and_undo_reverts_it() {
     assert_eq!(run(&db).await, 1);
 
     let entry = why(&db, "m").await.expect("protokolliert");
-    assert_eq!(entry.from_folder.as_deref(), Some("inbox"));
+    assert_eq!(entry.from_folder.as_deref(), Some("Posteingang"));
     assert_eq!(entry.to_folder.as_deref(), Some("f-it"));
     assert_eq!(entry.steps.len(), 1);
     assert_eq!(entry.steps[0].rule_name, "it");

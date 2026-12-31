@@ -46,7 +46,9 @@ pub async fn rule_targets(db: &Db, account_id: &str) -> sqlx::Result<Targets> {
     Ok(Targets {
         archive: role("archive"),
         trash: role("deleteditems"),
-        trash_name: entry("deleteditems").and_then(|e| e.folder.display_name.clone()),
+        trash_name: entry("deleteditems")
+            .and_then(|e| e.shown_name())
+            .map(str::to_owned),
         forbidden: FORBIDDEN_ROLES.iter().filter_map(|r| role(r)).collect(),
         folders: entries
             .iter()

@@ -16,6 +16,7 @@ use crate::model::{
     Account, BodyType, MailFolder, MailServer, Message, MessageBody, OutgoingServer, Recipient,
 };
 use crate::provider::ProviderKind;
+use crate::texts;
 
 mod arrived;
 mod calendar;
@@ -467,6 +468,21 @@ pub async fn clear_well_known_folder(db: &Db, account_id: &str, name: &str) -> s
 pub struct FolderEntry {
     pub folder: MailFolder,
     pub well_known_name: Option<String>,
+}
+
+impl FolderEntry {
+    /// Name für die Oberfläche: Standardordner heißen in ihrer Sprache, alle anderen wie
+    /// im Postfach.
+    pub fn shown_name(&self) -> Option<&str> {
+        shown_folder_name(
+            self.well_known_name.as_deref(),
+            self.folder.display_name.as_deref(),
+        )
+    }
+}
+
+fn shown_folder_name<'a>(role: Option<&str>, name: Option<&'a str>) -> Option<&'a str> {
+    role.and_then(texts::folders::role_name).or(name)
 }
 
 /// Alle Ordner eines Kontos samt Rolle, sortiert nach Name.
@@ -1524,6 +1540,46 @@ mod tests {
         );
         assert!(folder_exists(&db, "acc-1", "f-1").await.unwrap());
         assert!(!folder_exists(&db, "acc-1", "fehlt").await.unwrap());
+    }
+
+    #[test]
+    fn standard_folders_are_shown_in_the_language_of_the_app() {
+        let shown = |role: Option<&str>, name: &str| {
+            let entry = FolderEntry {
+                folder: MailFolder {
+                    display_name: Some(name.into()),
+                    ..MailFolder::default()
+                },
+                well_known_name: role.map(str::to_owned),
+            };
+            entry.shown_name().unwrap().to_owned()
+        };
+        let folders = [
+            (Some("inbox"), "Inbox"),
+            (Some("drafts"), "Drafts"),
+            (Some("sentitems"), "Sent"),
+            (Some("outbox"), "Outbox"),
+            (Some("archive"), "Archives"),
+            (Some("junkemail"), "Spam"),
+            (Some("deleteditems"), "Trash"),
+            // Ein eigener Ordner heißt, wie ihn jemand genannt hat.
+            (None, "Sent"),
+        ];
+        assert_eq!(
+            folders.map(|(role, name)| shown(role, name)),
+            [
+                "Posteingang",
+                "Entwürfe",
+                "Gesendete Elemente",
+                "Postausgang",
+                "Archiv",
+                "Junk-E-Mail",
+                "Gelöschte Elemente",
+                "Sent",
+            ]
+        );
+        let _english = crate::texts::tests_support::in_english();
+        assert_eq!(shown(Some("deleteditems"), "Papierkorb"), "Deleted Items");
     }
 
     /// Posteingang, Gesendete und Gelöschte mit drei Konversationen:
