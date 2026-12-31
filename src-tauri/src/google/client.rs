@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use super::account::Login;
 use super::budget::Budget;
 use super::changes;
+use super::comparison::{self, Comparison};
 use super::messages::{self, FolderList};
 use super::places::{self, Place};
 use crate::db::Db;
@@ -21,6 +22,7 @@ use crate::provider::{DeliveryError, MailProvider, OutgoingMail, ProviderError};
 pub(super) struct Progress {
     /// Listen, die noch nicht zu Ende gelesen sind.
     pub lists: HashMap<Place, FolderList>,
+    pub comparison: Option<Comparison>,
 }
 
 /// Kopien teilen sich, was das Konto Google noch fragen darf und wie weit es ist.
@@ -54,6 +56,10 @@ impl MailProvider for GoogleClient {
 
     async fn follow_changes(&self) -> Result<MailboxChanges, ProviderError> {
         changes::follow(self).await
+    }
+
+    async fn compare_mailbox(&self) -> Result<Option<MailboxChanges>, ProviderError> {
+        comparison::compare(self).await
     }
 
     async fn messages_delta(

@@ -52,6 +52,13 @@ pub fn no_labels() -> &'static str {
     }
 }
 
+pub fn no_mail_listed() -> &'static str {
+    match language() {
+        De => "Leere Liste, obwohl das Postfach Mails enthält",
+        En => "Empty list although the mailbox contains messages",
+    }
+}
+
 pub fn message_without_folder() -> &'static str {
     match language() {
         De => "Mail ohne Ordner",

@@ -151,12 +151,8 @@ impl From<Label> for GmailLabel {
 /// geändert hat, kann man Gmail bei Labels nicht fragen.
 const SYNCED: &str = "gmail";
 
-/// Gleicht die Labels ab und liefert die Ordner, an denen sich etwas geändert hat, beim ersten
-/// Mal alle.
-pub(super) async fn delta(
-    client: &GoogleClient,
-    cursor: Option<&str>,
-) -> Result<Page<MailFolder>, ProviderError> {
+/// Holt und speichert die Labels.
+pub(super) async fn fetch_labels(client: &GoogleClient) -> Result<Vec<GmailLabel>, ProviderError> {
     let list: LabelList = client.get(cost::LABELS, &["labels"], &[]).await?;
     if list.labels.is_empty() {
         // Die von Gmail selbst gibt es immer. Ohne sie gälten sonst alle als gelöscht.
@@ -167,7 +163,16 @@ pub(super) async fn delta(
     db::set_gmail_labels(&client.db, &client.account_id, &labels)
         .await
         .map_err(stored)?;
+    Ok(labels)
+}
 
+/// Gleicht die Labels ab und liefert die Ordner, an denen sich etwas geändert hat, beim ersten
+/// Mal alle.
+pub(super) async fn delta(
+    client: &GoogleClient,
+    cursor: Option<&str>,
+) -> Result<Page<MailFolder>, ProviderError> {
+    fetch_labels(client).await?;
     let (trash, spam, drafts, inbox, sent) = tokio::try_join!(
         counted(client, Place::Trash),
         counted(client, Place::Spam),

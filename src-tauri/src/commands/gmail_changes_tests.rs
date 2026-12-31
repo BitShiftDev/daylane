@@ -13,7 +13,7 @@ use crate::background::mail::MailSync;
 use crate::google::test_server::refusal;
 
 /// Der Stand, bis zu dem Daylane die Änderungen kennt.
-async fn state(setup: &Setup) -> String {
+pub(super) async fn state(setup: &Setup) -> String {
     let state = db::gmail_history_id(setup.db(), &setup.id).await.unwrap();
     state.unwrap()
 }
@@ -27,7 +27,7 @@ async fn rewind(setup: &Setup, state: &str) {
 }
 
 /// Platz, gelesen, Kennzeichnung und Labels einer Mail.
-async fn shown(setup: &Setup, id: &str) -> Option<String> {
+pub(super) async fn shown(setup: &Setup, id: &str) -> Option<String> {
     let mail = db::get_message(setup.db(), &setup.id, id).await.unwrap()?;
     let labels = db::message_labels(setup.db(), &setup.id, id).await;
     let read = if mail.is_read.unwrap() {
@@ -43,7 +43,7 @@ async fn shown(setup: &Setup, id: &str) -> Option<String> {
     ))
 }
 
-async fn changed(account: &AccountState) -> usize {
+pub(super) async fn changed(account: &AccountState) -> usize {
     let sync = account.sync_mail_now().await.unwrap();
     assert!(new(&sync).is_empty());
     sync.summary.messages_changed
@@ -54,11 +54,11 @@ async fn changed_and_new(account: &AccountState) -> (usize, Vec<String>) {
     (sync.summary.messages_changed, new(&sync).to_vec())
 }
 
-fn new(sync: &MailSync) -> &[String] {
+pub(super) fn new(sync: &MailSync) -> &[String] {
     sync.new_in_inbox.as_ref().map_or(&[], |(_, ids)| ids)
 }
 
-async fn marked_for_rules(setup: &Setup) -> Vec<String> {
+pub(super) async fn marked_for_rules(setup: &Setup) -> Vec<String> {
     sqlx::query_scalar("SELECT message_id FROM rule_pending WHERE account_id = ? ORDER BY 1")
         .bind(&setup.id)
         .fetch_all(setup.db())
@@ -67,7 +67,7 @@ async fn marked_for_rules(setup: &Setup) -> Vec<String> {
 }
 
 /// Als gälten Regeln schon.
-async fn with_rules(setup: &Setup) {
+pub(super) async fn with_rules(setup: &Setup) {
     sqlx::query("UPDATE account SET rules_since = '2020-01-01T00:00:00Z' WHERE id = ?")
         .bind(&setup.id)
         .execute(setup.db())
@@ -379,7 +379,7 @@ async fn unknown_mail_that_moves_to_a_known_folder_is_fetched_but_not_new() {
 }
 
 #[tokio::test]
-async fn an_expired_state_deletes_nothing_and_starts_over() {
+async fn after_an_expired_state_new_mail_comes_at_once_and_nothing_goes() {
     let setup = Setup::new("gmail-verfallen").await;
     let gmail = &setup.gmail;
     gmail.fill("m", 3, &["INBOX", "UNREAD"]);
@@ -406,6 +406,7 @@ async fn an_expired_state_deletes_nothing_and_starts_over() {
     assert_eq!(state(&setup).await, gmail.mailbox().history_id.to_string());
 
     // Von hier an gilt wieder jede Änderung.
+    assert_eq!(setup.compare(&account).await, 1);
     gmail.unlabel("m-2", &["UNREAD"]);
     gmail.add("neu-3", &["INBOX", "UNREAD"]);
     let sync = account.sync_mail_now().await.unwrap();

@@ -30,6 +30,15 @@ pub trait MailProvider: Sync {
         async { Ok(MailboxChanges::default()) }
     }
 
+    /// Reichten die Änderungen in [`Self::follow_changes`] nicht weit genug zurück, vergleicht
+    /// das hier das ganze Postfach, bei jedem Aufruf ein Stück weiter, und speichert, was sich
+    /// dabei zeigt. Dazwischen kann anderes geschehen. `None`, wenn nichts zu vergleichen ist.
+    fn compare_mailbox(
+        &self,
+    ) -> impl Future<Output = Result<Option<MailboxChanges>, ProviderError>> + Send {
+        async { Ok(None) }
+    }
+
     fn messages_delta(
         &self,
         folder_id: &str,
@@ -42,8 +51,8 @@ pub trait MailProvider: Sync {
         true
     }
 
-    /// Wartet, bis der Anbieter den nächsten Abschnitt älterer Mails (`Next::Later`) hergibt,
-    /// ohne dass alles andere warten muss.
+    /// Wartet, bis der Anbieter den nächsten Abschnitt älterer Mails (`Next::Later`) oder des
+    /// Vergleichs hergibt, ohne dass alles andere warten muss.
     fn ready_for_older_messages(&self) -> impl Future<Output = ()> + Send {
         async {}
     }

@@ -63,6 +63,10 @@ impl MailProvider for AccountClient {
         either!(self, client => client.follow_changes().await)
     }
 
+    async fn compare_mailbox(&self) -> Result<Option<MailboxChanges>, ProviderError> {
+        either!(self, client => client.compare_mailbox().await)
+    }
+
     async fn messages_delta(
         &self,
         folder_id: &str,

@@ -6,7 +6,10 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use serde_json::json;
 use sqlx::SqliteConnection;
 
-use super::{Db, begin_write, message_exists, messages_resource, upsert_synced_message};
+use super::{
+    Db, begin_write, clear_delta_link, delta_link, message_exists, messages_resource,
+    set_partial_delta_link, upsert_synced_message,
+};
 use crate::model::Message;
 
 /// Ein Label, wie Gmail es liefert.
@@ -165,9 +168,12 @@ pub async fn set_gmail_history_id(
     Ok(())
 }
 
+/// Unter diesem Namen steht in `sync_state`, dass ein Vergleich des ganzen Postfachs aussteht.
+const COMPARISON: &str = "gmail_comparison";
+
 /// Der gemerkte Stand gilt nicht mehr. Ab jetzt gilt `history_id`, und jeder schon einmal
 /// abgeglichene Ordner liest seine Liste noch einmal; `state` steht dort für „noch nicht zu
-/// Ende gelesen“. Mails bleiben, wie sie sind.
+/// Ende gelesen“. Mails bleiben, wie sie sind, bis ein Vergleich zeigt, was mit ihnen geschah.
 pub async fn restart_gmail_lists(
     db: &Db,
     account_id: &str,
@@ -185,7 +191,17 @@ pub async fn restart_gmail_lists(
     .bind(messages_resource("*"))
     .execute(&mut *tx)
     .await?;
+    set_partial_delta_link(&mut tx, account_id, COMPARISON, "").await?;
     tx.commit().await
+}
+
+/// Ob noch ein Vergleich des ganzen Postfachs aussteht.
+pub async fn comparison_is_due(db: &Db, account_id: &str) -> sqlx::Result<bool> {
+    Ok(delta_link(db, account_id, COMPARISON).await?.is_some())
+}
+
+pub async fn finish_comparison(db: &Db, account_id: &str) -> sqlx::Result<()> {
+    clear_delta_link(db, account_id, COMPARISON).await
 }
 
 /// Überträgt neue Labels samt dem, was aus ihnen folgt, auf eine Mail, die es lokal gibt. Fehlt
@@ -201,6 +217,14 @@ pub async fn relabel_message(
         upsert_synced_message(conn, account_id, message).await?;
     }
     Ok(is_known)
+}
+
+/// Alle Mails eines Kontos.
+pub async fn message_ids(db: &Db, account_id: &str) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar("SELECT id FROM message WHERE account_id = ?")
+        .bind(account_id)
+        .fetch_all(db)
+        .await
 }
 
 /// Die Labels der Mails unter `ids`, die es lokal gibt.

@@ -34,7 +34,7 @@ pub(crate) struct MailSync {
     pub(crate) new_in_inbox: Option<(String, Vec<String>)>,
     /// So viele neue Mails haben die Regeln verändert.
     pub(crate) sorted: usize,
-    /// In mindestens einem Ordner fehlen noch ältere Mails.
+    /// In mindestens einem Ordner fehlen noch ältere Mails, oder ein Vergleich steht aus.
     pub(crate) is_partial: bool,
     /// Es kann sich auch etwas in anderen Ordnern geändert haben als in den abgeglichenen.
     pub(crate) reaches_beyond: bool,
@@ -141,7 +141,7 @@ impl AccountState {
 
     async fn lacks_older_mail(&self) -> sqlx::Result<bool> {
         let folders = db::partly_synced_folders(&self.db, self.id()).await?;
-        Ok(!folders.is_empty())
+        Ok(!folders.is_empty() || db::comparison_is_due(&self.db, self.id()).await?)
     }
 
     /// Nach einem Abgleich des Posteingangs: lässt die Regeln über die neuen

@@ -41,6 +41,16 @@ impl Setup {
         query.fetch_one(self.db()).await.unwrap()
     }
 
+    /// Vergleicht, was zu vergleichen ist, und gibt zurück, was sich dabei änderte.
+    pub(super) async fn compare(&self, account: &AccountState) -> usize {
+        let mut changed = 0;
+        while let Some(section) = account.next_comparison_section().await.unwrap() {
+            assert!(section.new_in_inbox.is_none());
+            changed += section.summary.messages_changed;
+        }
+        changed
+    }
+
     /// Holt nach, was fehlt, und gibt zurück, was dabei als neu galt.
     pub(super) async fn load_older(&self, account: &AccountState) -> Vec<String> {
         let (mut turn, mut new) = (Vec::new(), Vec::new());

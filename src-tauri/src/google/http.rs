@@ -16,6 +16,8 @@ pub(super) mod cost {
     pub const LIST: u32 = 5;
     /// Nur Kopfzeilen; die ganze Mail kostet das Dreifache.
     pub const METADATA: u32 = 20;
+    /// Nur ID und Labels; billiger als mit Kopfzeilen ist das nicht.
+    pub const MINIMAL: u32 = 20;
 }
 
 impl GoogleClient {

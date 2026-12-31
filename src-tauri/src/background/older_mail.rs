@@ -4,6 +4,9 @@
 //! Jeder Abschnitt nimmt sich die Sperre des Abgleichs neu. Dazwischen kommen der Abruf und
 //! geöffnete Ordner an die Reihe, und die Oberfläche zeigt, was schon da ist. Auf den
 //! Anbieter gewartet wird vor der Sperre.
+//!
+//! Auf dieselbe Weise läuft vorher der Vergleich des ganzen Postfachs, wenn der Anbieter nicht
+//! mehr weiß, was sich seit dem letzten Mal geändert hat (`MailProvider::compare_mailbox`).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,7 +14,7 @@ use std::time::Duration;
 use tauri::AppHandle;
 
 use super::emit_for;
-use super::mail::{MAIL_SYNCED_EVENT, MailSync};
+use super::mail::{MAIL_SYNCED_EVENT, MailSync, SyncSummary};
 use crate::accounts::AccountState;
 use crate::db;
 use crate::error::{CommandResult, ErrorKind};
@@ -68,15 +71,16 @@ pub(crate) async fn load_older_mail(app: AppHandle, account: Arc<AccountState>) 
 }
 
 impl AccountState {
-    /// Wartet, bis ein Abgleich ältere Mails vermisst (`older_mail`), und holt sie dann bis
-    /// zum Ende. Ohne Verbindung versucht es das nach `first_pause` von selbst wieder, nach
-    /// Serverfehlern in wachsendem Abstand.
+    /// Wartet, bis ein Abgleich ältere Mails vermisst (`older_mail`), vergleicht dann, was zu
+    /// vergleichen ist, und holt sie bis zum Ende. Ohne Verbindung versucht es das nach
+    /// `first_pause` von selbst wieder, nach Serverfehlern in wachsendem Abstand.
     pub(crate) async fn follow_older_mail<F: Future<Output = ()>>(
         &self,
         first_pause: Duration,
         report: impl Fn(MailSync) -> F,
     ) {
-        let mut pause = Pause::new(first_pause);
+        let mut before_comparing = Pause::new(first_pause);
+        let mut before_loading = Pause::new(first_pause);
         let mut wait = None;
         loop {
             tokio::select! {
@@ -84,18 +88,66 @@ impl AccountState {
                 () = self.older_mail.notified() => {}
                 () = tokio::time::sleep(wait.unwrap_or_default()), if wait.is_some() => {}
             }
+            let compared = loop {
+                match self.next_comparison_section().await {
+                    Ok(Some(section)) => {
+                        before_comparing.worked();
+                        if section.summary.messages_changed > 0 {
+                            report(section).await;
+                        }
+                    }
+                    Ok(None) => break None,
+                    Err(e) => {
+                        let pause = before_comparing.after(e.kind);
+                        if pause.is_none() && e.kind != ErrorKind::SignedOut {
+                            eprintln!(
+                                "Daylane: Vergleich des Postfachs abgebrochen: {}",
+                                e.message
+                            );
+                        }
+                        break pause;
+                    }
+                }
+            };
+            // Auch wenn der Vergleich nicht weiterkommt: Ältere Mails hängen nicht davon ab.
             let mut turn = Vec::new();
-            wait = loop {
+            let loaded = loop {
                 match self.next_older_section(&mut turn).await {
                     Ok(Some(section)) => {
-                        pause.worked();
+                        before_loading.worked();
                         report(section).await;
                     }
                     Ok(None) => break None,
-                    Err(e) => break pause.after(e.kind),
+                    Err(e) => break before_loading.after(e.kind),
                 }
             };
+            wait = compared.into_iter().chain(loaded).min();
         }
+    }
+
+    /// Vergleicht den nächsten Abschnitt des Postfachs; `None`, wenn kein Vergleich aussteht.
+    pub(crate) async fn next_comparison_section(&self) -> CommandResult<Option<MailSync>> {
+        self.sign_out_signal
+            .run(async {
+                if !db::comparison_is_due(&self.db, self.id()).await? {
+                    return Ok(None);
+                }
+                let client = self.client()?;
+                client.ready_for_older_messages().await;
+                let _sync = self.sync_lock.lock().await;
+                let changes = client.compare_mailbox().await?;
+                Ok(changes.map(|changes| MailSync {
+                    summary: SyncSummary {
+                        folders_changed: 0,
+                        messages_changed: changes.changed,
+                    },
+                    new_in_inbox: None,
+                    sorted: 0,
+                    is_partial: true,
+                    reaches_beyond: true,
+                }))
+            })
+            .await
     }
 
     /// Holt den nächsten Abschnitt; `None`, wenn nichts mehr fehlt. Die Ordner wechseln sich

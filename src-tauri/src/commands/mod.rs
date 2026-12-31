@@ -546,6 +546,8 @@ mod folders;
 #[cfg(test)]
 mod gmail_changes_tests;
 #[cfg(test)]
+mod gmail_comparison_tests;
+#[cfg(test)]
 mod gmail_tests;
 #[cfg(test)]
 mod google_tests;

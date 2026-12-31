@@ -40,7 +40,7 @@ pub(super) const SECTION: u32 = 50;
 pub(super) const LIST_PAGE: &str = "500";
 pub(super) const LIST_PAGE_SIZE: usize = 500;
 /// So viele Anfragen laufen gleichzeitig; zu viele bremst Google.
-const PARALLEL: usize = 5;
+pub(super) const PARALLEL: usize = 5;
 
 /// Kosten eines Abschnitts: die Änderungen, eine Seite der Liste, mit und ohne Anhang, und
 /// die Mails.
@@ -136,10 +136,10 @@ pub(super) struct FolderList {
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ListPage {
+pub(super) struct ListPage {
     #[serde(default)]
-    messages: Vec<Listed>,
-    next_page_token: Option<String>,
+    pub messages: Vec<Listed>,
+    pub next_page_token: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -225,7 +225,7 @@ pub(super) async fn with_attachments(
     Ok(found)
 }
 
-async fn list_page(
+pub(super) async fn list_page(
     client: &GoogleClient,
     query: &[(&str, &str)],
     only_with_attachments: bool,

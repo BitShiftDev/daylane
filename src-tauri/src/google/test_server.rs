@@ -165,6 +165,7 @@ impl Mailbox {
         let body = match path.split_once('/') {
             None if path == "profile" => Some(json!({
                 "emailAddress": "jana@example.org",
+                "messagesTotal": self.mails.len(),
                 "historyId": self.history_id.to_string(),
             })),
             None if path == "labels" => Some(self.label_list()),
@@ -270,8 +271,12 @@ impl Mailbox {
     }
 
     fn metadata(&self, id: &str, query: &[(String, String)]) -> Option<Value> {
-        assert!(query.contains(&("format".into(), "metadata".into())));
         let mail = self.mails.iter().find(|m| m.id == id)?;
+        if query.contains(&("format".into(), "minimal".into())) {
+            let thread_id = format!("t-{id}");
+            return Some(json!({ "id": id, "threadId": thread_id, "labelIds": mail.labels }));
+        }
+        assert!(query.contains(&("format".into(), "metadata".into())));
         Some(json!({
             "id": id,
             "threadId": format!("t-{id}"),
