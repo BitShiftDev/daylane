@@ -78,7 +78,7 @@ export class ClassicNavigator implements FinderTargets {
   /** Öffnet eine Mail in ihrem Ordner, einen Entwurf im Formular. */
   openMail(message: MessageSummary, query: string): void {
     this.arrive("detail");
-    if (this.mail.roleOf(message) === "drafts") {
+    if (this.mail.isDraft(message)) {
       this.mail.openFolder(message.folderId, message.accountId);
       this.workspace.select("mail");
       void this.compose.adoptDraft(message.id);

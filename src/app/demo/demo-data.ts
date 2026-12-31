@@ -34,7 +34,7 @@ export function folder(
   role: FolderSummary["role"],
   parentId = "root",
 ): FolderSummary {
-  return { id, parentId, name, role, unreadCount: 0, totalCount: 0 };
+  return { id, parentId, name, role, unreadCount: 0, totalCount: 0, olderMissing: false };
 }
 
 export const DEMO_FOLDERS: FolderSummary[] = [

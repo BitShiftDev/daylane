@@ -8,6 +8,7 @@ import { AccountTag } from "../account/account-tag";
 import { avatarHue, initials } from "../contacts/contact-format";
 import { MailCategories } from "../mail/mail-categories";
 import type { MessageSummary } from "../mail/mail-api";
+import { MailActionsStore } from "../mail/mail-actions-store";
 import { MailListEntry } from "../mail/mail-store";
 import { receivedFull, receivedLabel } from "../mail/received-label";
 import { entrySubject } from "./mail-undo";
@@ -29,7 +30,7 @@ import { PlanStore } from "./plan-store";
     <ul [attr.aria-labelledby]="labelledBy()">
       @for (row of rows(); track row.key) {
         <li
-          [attr.draggable]="plain() ? null : true"
+          [attr.draggable]="!plain() && row.canChange ? true : null"
           (dragstart)="drag($event, row.plan)"
           [class.unread]="row.unread"
           [class.checked]="checked().has(row.key)"
@@ -107,15 +108,17 @@ import { PlanStore } from "./plan-store";
                   [label]="small() ? t.toPeople(row.from) : t.toAutomatic(row.from)"
                 />
               </button>
-              <button
-                type="button"
-                class="quiet"
-                tabindex="-1"
-                [title]="doneHint"
-                (click)="done.emit(row.key)"
-              >
-                <dl-icon name="check" [size]="20" [label]="t.done(row.subject)" />
-              </button>
+              @if (row.canChange) {
+                <button
+                  type="button"
+                  class="quiet"
+                  tabindex="-1"
+                  [title]="doneHint"
+                  (click)="done.emit(row.key)"
+                >
+                  <dl-icon name="check" [size]="20" [label]="t.done(row.subject)" />
+                </button>
+              }
             </span>
           }
         </li>
@@ -132,6 +135,7 @@ export class ArrivedGroup {
 
   private readonly clock = inject(Clock);
   private readonly plans = inject(PlanStore);
+  private readonly actions = inject(MailActionsStore);
 
   readonly entries = input.required<readonly MailListEntry[]>();
   readonly checked = input<ReadonlySet<string>>(new Set());
@@ -160,6 +164,7 @@ export class ArrivedGroup {
         key: entry.key,
         accountId: latest.accountId,
         plan: this.plans.keyOf(latest),
+        canChange: this.actions.canChange(latest),
         subject: entrySubject(entry),
         from,
         initials: initials(from),

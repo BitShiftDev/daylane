@@ -61,7 +61,7 @@ export class MailDesk {
   });
 
   /**
-   * Wendet eine Aktion an (Entwürfe ausgenommen). Verschwindet dabei die
+   * Wendet eine Aktion an, auf Entwürfe und Mails zum bloßen Ansehen nicht. Verschwindet dabei die
    * offene Zeile, öffnet sich mit `advance` die nächste, sonst keine.
    */
   async act(
@@ -69,7 +69,9 @@ export class MailDesk {
     action: MailAction,
     { advance }: { advance: boolean },
   ): Promise<void> {
-    const mails = entries.filter((e) => !e.draft && !this.leaving.has(e.key));
+    const mails = this.actions
+      .changeable(entries)
+      .filter((e) => !e.draft && !this.leaving.has(e.key));
     if (mails.length === 0) {
       return;
     }
@@ -143,7 +145,7 @@ export class MailDesk {
   }
 
   startDrag(entries: readonly MailListEntry[]): void {
-    this.draggedState.set(entries.filter((e) => !e.draft));
+    this.draggedState.set(this.actions.changeable(entries).filter((e) => !e.draft));
   }
 
   endDrag(): void {

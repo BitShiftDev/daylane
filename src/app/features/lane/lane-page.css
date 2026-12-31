@@ -90,6 +90,14 @@
   color: var(--muted);
 }
 
+/* Am Ende einer Liste, der noch ältere Mails fehlen. */
+.older {
+  margin-block: 0;
+  padding-block: 0.8rem 1.5rem;
+  color: var(--muted);
+  text-align: center;
+}
+
 /* ---------- Lesen ---------- */
 
 .sheet {
@@ -151,6 +159,11 @@ aside {
 .card p {
   margin: 0;
   font-weight: 600;
+}
+
+.card .read-only {
+  color: var(--muted);
+  font-weight: 400;
 }
 
 .card select {

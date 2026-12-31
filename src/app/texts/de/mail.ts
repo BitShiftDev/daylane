@@ -105,6 +105,10 @@ export const mail = {
       plural(n, { one: "1 Eintrag ausgewählt", other: `${n} Einträge ausgewählt` }),
     clearSelection: "Auswahl aufheben",
     dragged: (n: number) => `${n} Einträge`,
+    /** Neben einer Auswahl mit Mails, an denen sich nichts ändern lässt. */
+    readOnly: "Mails von Gmail kann Daylane bisher nur anzeigen.",
+    /** Am Ende der Liste, solange der erste Abgleich noch nicht ganz fertig ist. */
+    olderMissing: "Ältere Mails werden noch geladen …",
 
     today: "Heute",
     yesterday: "Gestern",
@@ -140,10 +144,13 @@ export const mail = {
   empty: {
     selection: "Keine Mail ausgewählt",
     selectionHint: "Wähle links eine Mail aus oder schreibe mit N eine neue.",
+    /** Ohne Konto, aus dem sich senden lässt. */
+    selectionHintReadOnly: "Wähle links eine Mail aus.",
     search: "Keine Treffer",
     searchHint: "Versuche es mit anderen oder weniger Wörtern. Esc beendet die Suche.",
     searching: "Noch keine Treffer",
     loading: "Mails werden abgerufen …",
+    nothingYet: "Noch keine Mails abgerufen",
     folder: "Keine Mails in diesem Ordner",
     inbox: "Keine Mails im Posteingang",
     inboxHint: "Neue Mails erscheinen hier von selbst.",
@@ -167,6 +174,8 @@ export const mail = {
     /** Tooltip an einem Namen, der zur Seite der Person führt. */
     person: "Was war, was offen ist und was kommt",
     offline: "Der Text dieser Mail ist offline noch nicht verfügbar.",
+    /** Über der Vorschau einer Mail von Gmail. */
+    notYet: "Texte und Anhänge von Gmail zeigt Daylane noch nicht.",
     text: "Mailtext",
     showLight: "Mailtext hell anzeigen",
     imagesBlocked:

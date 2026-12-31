@@ -72,7 +72,7 @@ export function clubAccount(): DemoAccount {
   return { ...emptyAccount(CLUB_ACCOUNT), messages: [...CLUB_MESSAGES] };
 }
 
-/** Google-Konto: Wie im Kern hat es noch nur ein leeres Postfach, auch ohne Ordner. */
+/** Google-Konto: Bis zum ersten Abruf ist es leer, Ordner und Mails bringt `DemoGmailBackend`. */
 export function googleAccount(): DemoAccount {
   return { ...emptyAccount(GOOGLE_ACCOUNT), folders: [], calendars: [] };
 }

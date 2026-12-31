@@ -21,7 +21,8 @@ import { ComposeForm } from "../mail/compose-form";
 import { ComposeStore } from "../mail/compose-store";
 import { moveTargets } from "../mail/folder-tree";
 import { ComposeKind, MailAction } from "../mail/mail-api";
-import { UNREADABLE_LIST } from "../mail/mail-empty";
+import { UNREADABLE_LIST, emptyListOf } from "../mail/mail-empty";
+import { MailActionsStore } from "../mail/mail-actions-store";
 import { MailListEntry, MailStore } from "../mail/mail-store";
 import { SendUndo } from "../mail/send-undo";
 import { SettingsStore } from "../settings/settings-store";
@@ -79,6 +80,7 @@ export class Arrived {
   private readonly session = inject(SessionStore);
   protected readonly store = inject(ArrivedStore);
   protected readonly mail = inject(MailStore);
+  protected readonly actions = inject(MailActionsStore);
   protected readonly compose = inject(ComposeStore);
   protected readonly sending = inject(SendUndo);
   protected readonly slots = inject(FreeSlots);
@@ -110,10 +112,22 @@ export class Arrived {
   protected readonly unreadable = UNREADABLE_LIST;
   protected readonly showIntro = computed(() => !this.settings.settings().general.introSeen);
   protected readonly emptyView = computed<EmptyView>(() => {
-    const view = emptyArrivedView(this.mail.syncState(), this.plans.active().size);
+    const waiting = this.store.incomplete() && this.mail.error() === null;
+    const state = waiting ? "loading" : this.mail.syncState();
+    const view = emptyArrivedView(state, this.plans.active().size);
     // In der Einführung darüber winkt Dayli schon.
     return this.showIntro() ? { ...view, pose: undefined } : view;
   });
+
+  /** Vor dem ersten Abruf gibt es keinen Posteingang, den „Angekommen“ zeigen könnte. */
+  protected readonly beforeMail = computed(() =>
+    emptyListOf(this.mail, this.session.readOnly()),
+  );
+
+  /** Ausgewählte Mails, die sich ändern lassen. */
+  protected readonly changeable = computed(() =>
+    this.actions.changeable(this.store.selection.entries()),
+  );
 
   protected planKey(entry: MailListEntry): string {
     return this.plans.keyOf(entry.latest);
@@ -232,7 +246,7 @@ export class Arrived {
 
   private reply(kind: Exclude<ComposeKind, "new">): boolean {
     const message = this.compose.draft() ? null : this.mail.threadMessages()?.at(-1);
-    if (!message || !this.mail.selectedKey()) {
+    if (!message || !this.mail.selectedKey() || !this.compose.canAnswer(message)) {
       return false;
     }
     void this.compose.openForMessage(kind, message);
@@ -255,7 +269,7 @@ export class Arrived {
   }
 
   private withTargets(run: (entries: MailListEntry[]) => Promise<void>): boolean {
-    const entries = this.targets();
+    const entries = this.actions.changeable(this.targets());
     if (entries.length === 0) {
       return false;
     }

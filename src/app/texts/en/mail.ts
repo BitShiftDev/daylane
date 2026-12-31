@@ -95,6 +95,8 @@ export const mail: MailTexts = {
     selected: (n) => plural(n, { one: "1 item selected", other: `${n} items selected` }),
     clearSelection: "Clear selection",
     dragged: (n) => plural(n, { one: "1 item", other: `${n} items` }),
+    readOnly: "Daylane can only display messages from Gmail so far.",
+    olderMissing: "Older messages are still loading…",
 
     today: "Today",
     yesterday: "Yesterday",
@@ -125,10 +127,12 @@ export const mail: MailTexts = {
   empty: {
     selection: "No message selected",
     selectionHint: "Choose a message on the left or press N to write a new one.",
+    selectionHintReadOnly: "Choose a message on the left.",
     search: "No results",
     searchHint: "Try different words or fewer of them. Esc ends the search.",
     searching: "No results yet",
     loading: "Refreshing messages…",
+    nothingYet: "No messages fetched yet",
     folder: "No messages in this folder",
     inbox: "No messages in the inbox",
     inboxHint: "New messages appear here automatically.",
@@ -151,6 +155,7 @@ export const mail: MailTexts = {
     cc: "Cc",
     person: "What’s been, what’s open and what’s next",
     offline: "The text of this message isn’t available offline yet.",
+    notYet: "Daylane doesn’t show text and attachments from Gmail yet.",
     text: "Message text",
     showLight: "Show message text on a light background",
     imagesBlocked:

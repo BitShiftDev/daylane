@@ -143,6 +143,19 @@ export class ArrivedStore {
     );
   });
 
+  /**
+   * Von einem Konto fehlen noch Mails, die hierher gehören. Die neuesten kommen zuerst;
+   * reicht das Vorhandene bis vor den Beginn zurück, fehlt hier nichts mehr.
+   */
+  readonly incomplete = computed(() => {
+    const entries = this.inboxEntries() ?? [];
+    return this.session.shownIds().some((id) => {
+      const inbox = this.mail.foldersOf(id).find((f) => f.role === "inbox");
+      const oldest = entries.filter((e) => e.latest.accountId === id).at(-1);
+      return inbox?.olderMissing === true && (!oldest || this.isRecent(oldest.latest));
+    });
+  });
+
   private readonly limits = linkedSignal<unknown, Record<GroupId, number>>({
     source: this.session.view,
     computation: () => ({ people: GROUP_STEP, automatic: GROUP_STEP }),
@@ -259,12 +272,13 @@ export class ArrivedStore {
   /**
    * „Erledigt“ archiviert. Ohne Archivordner geht es in den einmal gewählten
    * Ordner; gibt es auch den nicht, fragt die Ansicht erst danach. Aus
-   * mehreren Konten geht jede Mail in den Ordner ihres eigenen.
+   * mehreren Konten geht jede Mail in den Ordner ihres eigenen; was sich nicht
+   * ändern lässt, bleibt liegen.
    */
   async done(entries: MailListEntry[], text: string | null = null): Promise<void> {
     const steps: Step[] = [];
     const homeless: MailListEntry[][] = [];
-    for (const own of groupBy(entries, (e) => e.latest.accountId)) {
+    for (const own of groupBy(this.actions.changeable(entries), (e) => e.latest.accountId)) {
       const action = this.doneAction(own[0].latest.accountId);
       if (action) {
         steps.push({ entries: own, action });
@@ -322,7 +336,7 @@ export class ArrivedStore {
   /** Legt eine Mail auf eine Zeit oder verlegt sie dorthin; sie verschwindet aus der Liste. */
   async plan(plan: string, start: Date): Promise<void> {
     const entry = this.byPlan(plan);
-    if (!entry) {
+    if (!entry || !this.actions.canChange(entry.latest)) {
       return;
     }
     const { latest } = entry;
@@ -368,7 +382,8 @@ export class ArrivedStore {
 
   /** Führt eine andere Aktion aus der Leiste aus. */
   apply(entries: MailListEntry[], action: MailAction): Promise<void> {
-    return this.run([{ entries, action }], this.undoing.describe(entries, action));
+    const mails = this.actions.changeable(entries);
+    return this.run([{ entries: mails, action }], this.undoing.describe(mails, action));
   }
 
   async undo(): Promise<void> {

@@ -19,7 +19,7 @@ import { RuleStarter } from "../rules/rule-starter";
   selector: "app-lane-mail-actions",
   imports: [Icon],
   template: `
-    @if (canFile()) {
+    @if (changeable() && canFile()) {
       <button
         type="button"
         class="primary"
@@ -31,34 +31,36 @@ import { RuleStarter } from "../rules/rule-starter";
         {{ fileLabel() ?? own.done }}
       </button>
     }
-    <button
-      type="button"
-      [title]="title(t.delete, 'mailDelete')"
-      [attr.aria-keyshortcuts]="keys('mailDelete')"
-      (click)="acted.emit({ action: 'delete' })"
-    >
-      <dl-icon name="trash" [size]="18" />
-      {{ forever() ? t.deleteForever : t.delete }}
-    </button>
-    <button
-      type="button"
-      [title]="unread() ? title(t.markRead, 'mailRead') : title(t.markUnread, 'mailUnread')"
-      [attr.aria-keyshortcuts]="keys(unread() ? 'mailRead' : 'mailUnread')"
-      (click)="acted.emit({ action: unread() ? 'markRead' : 'markUnread' })"
-    >
-      <dl-icon [name]="unread() ? 'mail-open' : 'mail'" [size]="18" />
-      {{ unread() ? t.read : t.unread }}
-    </button>
-    <button
-      type="button"
-      [title]="title(t.flag, 'mailFlag')"
-      [attr.aria-keyshortcuts]="keys('mailFlag')"
-      [attr.aria-pressed]="flagged()"
-      (click)="acted.emit({ action: flagged() ? 'unflag' : 'flag' })"
-    >
-      <dl-icon name="flag" [size]="18" />
-      {{ t.flag }}
-    </button>
+    @if (changeable()) {
+      <button
+        type="button"
+        [title]="title(t.delete, 'mailDelete')"
+        [attr.aria-keyshortcuts]="keys('mailDelete')"
+        (click)="acted.emit({ action: 'delete' })"
+      >
+        <dl-icon name="trash" [size]="18" />
+        {{ forever() ? t.deleteForever : t.delete }}
+      </button>
+      <button
+        type="button"
+        [title]="unread() ? title(t.markRead, 'mailRead') : title(t.markUnread, 'mailUnread')"
+        [attr.aria-keyshortcuts]="keys(unread() ? 'mailRead' : 'mailUnread')"
+        (click)="acted.emit({ action: unread() ? 'markRead' : 'markUnread' })"
+      >
+        <dl-icon [name]="unread() ? 'mail-open' : 'mail'" [size]="18" />
+        {{ unread() ? t.read : t.unread }}
+      </button>
+      <button
+        type="button"
+        [title]="title(t.flag, 'mailFlag')"
+        [attr.aria-keyshortcuts]="keys('mailFlag')"
+        [attr.aria-pressed]="flagged()"
+        (click)="acted.emit({ action: flagged() ? 'unflag' : 'flag' })"
+      >
+        <dl-icon name="flag" [size]="18" />
+        {{ t.flag }}
+      </button>
+    }
     @if (targets(); as targets) {
     <label [title]="title(own.moveHint, 'mailMove')">
       <dl-icon name="folder-move" [size]="18" />
@@ -91,6 +93,8 @@ import { RuleStarter } from "../rules/rule-starter";
 })
 export class LaneMailActions {
   readonly entries = input.required<readonly MailListEntry[]>();
+  /** Die Mails lassen sich ändern (`MailActionsStore.canChange`); sonst bleibt nur das Umsortieren. */
+  readonly changeable = input(true);
   /** Ordner des Kontos, in dem die Mails liegen. */
   readonly folders = input<readonly FolderSummary[]>([]);
   /** Alle Absender stehen unter „Von Menschen“; `null` bietet das Umsortieren nicht an. */
@@ -122,9 +126,11 @@ export class LaneMailActions {
   /**
    * Suchtreffer können in verschiedenen Ordnern liegen; dann fehlt keiner als
    * Ziel. `null` bei Mails aus mehreren Konten: Verschieben geht nur innerhalb von einem.
+   * `null` auch, wenn sich nichts ändern lässt.
    */
   protected readonly targets = computed(() => {
-    if (new Set(this.entries().map((e) => e.latest.accountId)).size > 1) {
+    const accounts = new Set(this.entries().map((e) => e.latest.accountId));
+    if (!this.changeable() || accounts.size > 1) {
       return null;
     }
     const ids = new Set(this.entries().map((e) => e.latest.folderId));

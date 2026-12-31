@@ -21,6 +21,7 @@ import { FolderList } from "../mail/folder-list";
 import { JointFolders } from "../mail/joint-folders";
 import { ComposeKind, MailAction } from "../mail/mail-api";
 import { UNREADABLE_LIST, emptyListOf } from "../mail/mail-empty";
+import { MailActionsStore } from "../mail/mail-actions-store";
 import { MailListEntry, MailStore, describeSearch } from "../mail/mail-store";
 import { SendUndo } from "../mail/send-undo";
 import { ArrivedGroup } from "./arrived-group";
@@ -62,6 +63,7 @@ export class LaneFolder {
 
   protected readonly store = inject(FolderStore);
   protected readonly mail = inject(MailStore);
+  private readonly actions = inject(MailActionsStore);
   protected readonly session = inject(SessionStore);
   protected readonly compose = inject(ComposeStore);
   protected readonly sending = inject(SendUndo);
@@ -89,7 +91,9 @@ export class LaneFolder {
     }
     return describeSearch(search, this.store.entries()?.length ?? 0);
   });
-  protected readonly empty = computed(() => emptyListOf(this.mail));
+  protected readonly empty = computed(() => 
+    emptyListOf(this.mail, this.session.readOnly()),
+  );
   protected readonly unreadable = UNREADABLE_LIST;
 
   private readonly inline = inlineDrafts();
@@ -108,6 +112,9 @@ export class LaneFolder {
   protected readonly selected = computed(() =>
     this.reading() ? [] : this.store.selection.entries(),
   );
+  /** Dasselbe ohne Mails, die sich nur ansehen lassen. */
+  protected readonly openedChangeable = computed(() => this.actions.changeable(this.opened()));
+  protected readonly selectedChangeable = computed(() => this.actions.changeable(this.selected()));
 
   constructor() {
     registerShortcuts({
@@ -191,7 +198,7 @@ export class LaneFolder {
 
   private reply(kind: Exclude<ComposeKind, "new">): boolean {
     const message = this.compose.draft() ? null : this.mail.threadMessages()?.at(-1);
-    if (!message || !this.mail.selectedKey()) {
+    if (!message || !this.mail.selectedKey() || !this.compose.canAnswer(message)) {
       return false;
     }
     void this.compose.openForMessage(kind, message);
@@ -209,6 +216,7 @@ export class LaneFolder {
       const key = this.keys.focusedKey();
       entries = this.store.rows().filter((e) => e.key === key);
     }
+    entries = this.actions.changeable(entries);
     if (this.compose.draft() || entries.length === 0) {
       return false;
     }

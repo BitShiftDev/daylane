@@ -174,7 +174,7 @@ export class FolderStore {
 
   /** Wendet eine Aktion an; endgültiges Löschen fragt erst nach (`deleteQuestion`). */
   async apply(entries: readonly MailListEntry[], action: MailAction): Promise<void> {
-    const mails = entries.filter((e) => !e.draft);
+    const mails = this.actions.changeable(entries).filter((e) => !e.draft);
     if (action.action === "archive" && !this.canArchive(mails)) {
       return;
     }

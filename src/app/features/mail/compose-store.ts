@@ -130,6 +130,11 @@ export class ComposeStore {
     });
   }
 
+  /** Ob sich diese Mail beantworten und weiterleiten lässt; das geht aus ihrem eigenen Konto. */
+  canAnswer({ accountId }: MessageSummary): boolean {
+    return this.session.sends(accountId);
+  }
+
   /** Ohne `canWrite` ändert sich nichts. */
   openNew(): void {
     if (!this.canWrite()) {
@@ -158,7 +163,7 @@ export class ComposeStore {
     detail: MessageDetail | null,
   ): void {
     const account = this.session.find(source.accountId);
-    if (!account) {
+    if (!account || !this.canAnswer(source)) {
       return;
     }
     this.openErrorState.set(null);

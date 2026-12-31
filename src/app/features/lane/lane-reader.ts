@@ -70,10 +70,9 @@ export class LaneReader {
 
   private readonly conversation = viewChild(ConversationView);
 
-  /** Druckt die neueste Mail des Verlaufs; `false`, solange keiner zu sehen ist. */
+  /** Druckt die neueste Mail des Verlaufs; `false`, wenn das nicht geht. */
   print(): boolean {
-    this.conversation()?.print("paper");
-    return this.conversation() !== undefined;
+    return this.conversation()?.print("paper") ?? false;
   }
 
   focus(): void {

@@ -41,7 +41,9 @@
     </li>
   }
 </ul>
-<button type="button" class="new-folder" (click)="changes.start({ kind: 'create', parent: null })">
-  <dl-icon name="plus" [size]="18" />
-  {{ t.newFolder }}
-</button>
+@if (changes.possible()) {
+  <button type="button" class="new-folder" (click)="changes.start({ kind: 'create', parent: null })">
+    <dl-icon name="plus" [size]="18" />
+    {{ t.newFolder }}
+  </button>
+}

@@ -31,7 +31,7 @@ export interface SharedMailbox extends MailboxOptions {
   ownerId: string;
 }
 
-/** Was ein Konto außer Mail kann; was fehlt, blendet die Oberfläche aus. */
+/** Was ein Konto kann; was fehlt, blendet die Oberfläche aus. Mails zeigt jedes. */
 export interface Capabilities {
   calendar: boolean;
   contacts: boolean;
@@ -40,6 +40,8 @@ export interface Capabilities {
   /** Über dieses Konto lassen sich geteilte Postfächer hinzufügen. */
   sharedMailboxes: boolean;
   autoReply: boolean;
+  /** Mails und Ordner lassen sich ändern; sonst zeigt Daylane sie nur. */
+  changesMail: boolean;
 }
 
 /** Der Server eines IMAP-Kontos; die Verbindung ist immer mit TLS verschlüsselt. */

@@ -510,11 +510,24 @@ const RUNS = {
       await page.view("Anmeldeseite");
       await page.press("app-welcome .google-button");
       await page.view("Wartet auf Google");
-      await page.until(visible, "app-workspace");
+      await page.until(visible, "app-arrived dl-empty-state");
+      await page.view("Mails laden");
+      await page.until(visible, "app-arrived-group [data-key]");
       await page.view("Angekommen");
+      await page.click("Got it");
+      await page.press("app-arrived-group [data-key]");
+      await page.until(visible, ".body-missing");
+      await page.view("Mail ohne Text");
+      await page.click("Back", "Folders");
+      await page.until(visible, "app-lane-folder .older");
+      await page.view("Ältere Mails laden");
+      await page.press("app-arrived-group input[type=checkbox]");
+      await page.view("Auswahl zum Ansehen");
       await page.click("Settings");
       await page.view("Konten");
-      await page.click("Microsoft account");
+      await page.click("Rules");
+      await page.view("Keine Regeln");
+      await page.click("Accounts", "Microsoft account");
       await page.until(visible, "app-account-list li + li");
       await page.view("Beide Konten");
     },
@@ -525,8 +538,15 @@ const RUNS = {
     async steps(page) {
       await page.view("Anmeldeseite");
       await page.press("app-welcome .google-button");
-      await page.until(visible, "app-workspace");
-      await page.view("Mail");
+      await page.until(visible, "app-message-list [data-key]");
+      await page.until(visible, "app-message-list .older");
+      await page.view("Liste");
+      await page.press("app-message-list [data-key]");
+      await page.until(visible, ".body-missing");
+      await page.view("Mail ohne Text");
+      await page.click("Drafts");
+      await page.until(visible, "app-message-list [data-key]");
+      await page.view("Entwürfe");
     },
   },
   "google-gesperrt": {

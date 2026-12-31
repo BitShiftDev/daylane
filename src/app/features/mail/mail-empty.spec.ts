@@ -57,7 +57,12 @@ describe("emptyListView", () => {
 
 describe("noMailSelected", () => {
   it("überlässt Dayli der leeren Liste", () => {
-    expect(noMailSelected(false).pose).toBe("schaut");
-    expect(noMailSelected(true).pose).toBeUndefined();
+    expect(noMailSelected(false, true).pose).toBe("schaut");
+    expect(noMailSelected(true, true).pose).toBeUndefined();
+  });
+
+  it("nennt die Taste für eine neue Mail nur mit einem Konto zum Senden", () => {
+    expect(noMailSelected(false, true).hint).toContain("mit N");
+    expect(noMailSelected(false, false).hint).toBe("Wähle links eine Mail aus.");
   });
 });

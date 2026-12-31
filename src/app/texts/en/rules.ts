@@ -50,6 +50,7 @@ export const rules: RulesTexts = {
     empty:
       "Rules sort new messages in the inbox automatically while Daylane is running. The next time you start it, they catch up on whatever has arrived in the meantime.",
     loading: "Loading rules…",
+    unavailable: "Rules aren’t available for this account yet because Daylane can only display its messages so far.",
     earlier: (rule) => `Apply “${rule}” earlier`,
     later: (rule) => `Apply “${rule}” later`,
     moved: (rule, place, total) => `“${rule}” is now number ${place} of ${total}.`,

@@ -17,7 +17,7 @@ export class RuleSuggestionStore {
 
   /** Unter „Alle Konten“ wartet ein Vorschlag, bis sein Konto für sich zu sehen ist. */
   private readonly enabled = computed(() => {
-    if (this.session.joint()) {
+    if (this.session.joint() || this.session.readOnly()) {
       return false;
     }
     const mailbox = this.session.account()?.mailbox;
