@@ -449,7 +449,7 @@ async fn body_request_waits_when_throttled() {
 }
 
 #[tokio::test]
-async fn prefetch_loads_newest_missing_bodies_and_skips_stored_ones() {
+async fn prefetch_loads_the_newest_bodies_and_nothing_older() {
     let db = setup().await;
     let provider = ScriptedProvider::default();
     synced_inbox(&db, &provider).await;
@@ -460,11 +460,13 @@ async fn prefetch_loads_newest_missing_bodies_and_skips_stored_ones() {
         .await
         .unwrap();
 
-    let stored = prefetch_bodies(&db, &provider, ACCOUNT, "inbox", 1)
-        .await
-        .unwrap();
-
-    assert_eq!(stored, 1);
+    // Neben msg-3 ist msg-1 die neueste; auch beim zweiten Mal kommt nichts Älteres dazu.
+    for expected in [1, 0] {
+        let stored = prefetch_bodies(&db, &provider, ACCOUNT, "inbox", 2)
+            .await
+            .unwrap();
+        assert_eq!(stored, expected);
+    }
     assert!(
         db::message_body(&db, ACCOUNT, "msg-1")
             .await
@@ -473,7 +475,7 @@ async fn prefetch_loads_newest_missing_bodies_and_skips_stored_ones() {
     );
     assert!(
         provider.cursors("body:msg-2").is_empty(),
-        "nur die neueste fehlende Mail"
+        "nur die neuesten"
     );
     assert_eq!(
         provider.cursors("body:msg-3").len(),

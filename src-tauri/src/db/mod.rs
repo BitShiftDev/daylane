@@ -1519,7 +1519,7 @@ pub async fn upsert_messages(db: &Db, account_id: &str, messages: &[Message]) ->
     tx.commit().await
 }
 
-/// Die neuesten Mails eines Ordners, deren Text noch nicht gespeichert ist.
+/// Von den neuesten `limit` Mails eines Ordners die, deren Text noch nicht gespeichert ist.
 pub async fn messages_without_body(
     db: &Db,
     account_id: &str,
@@ -1527,11 +1527,12 @@ pub async fn messages_without_body(
     limit: i64,
 ) -> sqlx::Result<Vec<String>> {
     sqlx::query_scalar(
-        "SELECT m.id FROM message m
-         WHERE m.account_id = ?1 AND m.folder_id = ?2
-           AND NOT EXISTS (SELECT 1 FROM message_body b
-                           WHERE b.account_id = m.account_id AND b.message_id = m.id)
-         ORDER BY m.received_at DESC LIMIT ?3",
+        "SELECT m.id FROM (SELECT id, received_at FROM message
+                           WHERE account_id = ?1 AND folder_id = ?2
+                           ORDER BY received_at DESC LIMIT ?3) m
+         WHERE NOT EXISTS (SELECT 1 FROM message_body b
+                           WHERE b.account_id = ?1 AND b.message_id = m.id)
+         ORDER BY m.received_at DESC",
     )
     .bind(account_id)
     .bind(folder_id)

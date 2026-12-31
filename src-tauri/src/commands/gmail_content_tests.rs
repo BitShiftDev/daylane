@@ -235,3 +235,115 @@ async fn mail_stays_unless_gmail_no_longer_knows_it() {
     assert!(adopted.is_err());
     setup.pair.close().await;
 }
+
+#[tokio::test]
+async fn a_few_new_mails_come_with_their_text_and_the_true_paper_clip() {
+    let setup = Setup::new("gmail-ganz").await;
+    let gmail = &setup.gmail;
+    gmail.add("m-1", &["INBOX"]);
+    let account = setup.added().await;
+    account.sync_mail_now().await.unwrap();
+    account.prefetch_bodies().await;
+    gmail.take_requests();
+    gmail.take_whole();
+
+    // Die Suche nach `has:attachment` fände diese nicht.
+    gmail.add("anhang", &["INBOX", "UNREAD"]);
+    gmail.fill_in("anhang", full_mail());
+    gmail.add("ohne", &["INBOX", "UNREAD"]);
+    gmail.add("lang", &["INBOX", "UNREAD"]);
+    let long = file("", "text/plain; charset=utf-8", "Grüße".as_bytes());
+    gmail.fill_in("lang", long);
+    // Tiefer verschachtelt, als sich lesen lässt.
+    gmail.add("tief", &["INBOX", "UNREAD"]);
+    let deep = (0..100).fold(part("0", "text/plain", b"Hallo"), |inner, _| {
+        multipart("0", "mixed", &[inner])
+    });
+    gmail.fill_in("tief", deep);
+    let sync = account.sync_mail_now().await.unwrap();
+    let new = sync.new_in_inbox.unwrap().1;
+    assert_eq!(new, ["tief", "lang", "ohne", "anhang"]);
+    assert!(!sync.is_partial);
+    let requests = gmail.take_requests();
+    assert!(
+        !requests.iter().any(|r| r.starts_with("messages?")),
+        "{requests:?}"
+    );
+    for (id, expected) in [("anhang", true), ("ohne", false), ("tief", false)] {
+        assert_eq!(setup.has_attachments(id).await, Some(expected), "{id}");
+    }
+    // Vorab fehlt nur noch der Text, der hinter einer `attachmentId` steht.
+    account.prefetch_bodies().await;
+    let mut whole = gmail.take_whole();
+    whole.retain(|id| !new.contains(id) || id == "lang");
+    assert_eq!(whole, ["lang", "lang"]);
+    assert_eq!(setup.count("message_body").await, 4);
+    let text = setup.text(&account, "ohne").await.unwrap();
+    assert_eq!(text.as_deref(), Some("Text von ohne"));
+    setup.pair.close().await;
+}
+
+/// Kommen bei jedem Abruf einige dazu, ohne dass sie sich holen lassen, werden es zusammen
+/// viele. Ein Abschnitt kostet trotzdem nicht mehr als sonst.
+#[tokio::test]
+async fn whole_mails_do_not_use_up_the_limit() {
+    let setup = Setup::new("gmail-ganz-viele").await;
+    let gmail = &setup.gmail;
+    gmail.add("m-1", &["INBOX"]);
+    let account = setup.added().await;
+    account.sync_mail_now().await.unwrap();
+    gmail.mailbox().refuse = Some(Box::new(|path| {
+        path.starts_with("messages/")
+            .then(|| refusal(503, "backendError"))
+    }));
+    gmail.fill("a", 16, &["INBOX"]);
+    assert!(account.sync_mail_now().await.is_err());
+    gmail.fill("b", 14, &["INBOX"]);
+    assert!(account.sync_mail_now().await.is_err());
+    gmail.mailbox().refuse = None;
+    gmail.take_whole();
+
+    let sync = account.sync_mail_now().await.unwrap();
+    assert!(sync.is_partial);
+    assert_eq!(gmail.take_whole().len(), 16);
+    assert_eq!(setup.load_older(&account).await.len(), 14);
+    assert_eq!(setup.mails("INBOX").await.len(), 31);
+    setup.pair.close().await;
+}
+
+#[tokio::test]
+async fn only_the_newest_texts_come_ahead_of_time() {
+    let setup = Setup::new("gmail-vorab").await;
+    let gmail = &setup.gmail;
+    gmail.fill("m", 55, &["INBOX"]);
+    let account = setup.added().await;
+    account.sync_mail_now().await.unwrap();
+    assert!(setup.load_older(&account).await.is_empty());
+    account.prefetch_bodies().await;
+    assert_eq!(gmail.take_whole(), super::gmail_tests::ids("m", 55, 6));
+    account.prefetch_bodies().await;
+    assert!(gmail.take_whole().is_empty());
+    setup.pair.close().await;
+}
+
+/// Wer auf das Limit wartet, hält das Abmelden nicht auf.
+#[tokio::test]
+async fn texts_ahead_of_time_end_with_the_sign_out() {
+    let setup = Setup::new("gmail-vorab-abmelden").await;
+    let gmail = &setup.gmail;
+    gmail.fill("m", 2, &["INBOX"]);
+    let account = setup.added().await;
+    account.sync_mail_now().await.unwrap();
+    let slow = || refusal(429, "rateLimitExceeded").insert_header("retry-after", "3600");
+    gmail.mailbox().refuse = Some(Box::new(move |_| Some(slow())));
+    let loading = tokio::spawn({
+        let account = account.clone();
+        async move { account.prefetch_bodies().await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert!(!loading.is_finished());
+    setup.pair.state.dismiss(&setup.id).await.unwrap();
+    let ended = tokio::time::timeout(std::time::Duration::from_secs(5), loading).await;
+    ended.unwrap().unwrap();
+    setup.pair.close().await;
+}

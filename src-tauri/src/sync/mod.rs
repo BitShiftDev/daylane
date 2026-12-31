@@ -226,7 +226,7 @@ pub async fn message_body<P: MailProvider>(
 }
 
 /// Lädt die Texte der neuesten `limit` Mails eines Ordners vorab, damit sie
-/// auch offline lesbar sind. Eine Mail, die sich nicht lesen lässt, hält die
+/// auch offline lesbar sind. Ältere holt erst, wer sie öffnet. Eine Mail, die sich nicht lesen lässt, hält die
 /// übrigen nicht auf; bei anderen Fehlern bricht es ab, und der nächste Lauf
 /// macht dort weiter. Gibt die Zahl der neu gespeicherten Texte zurück.
 pub async fn prefetch_bodies<P: MailProvider>(
@@ -238,6 +238,7 @@ pub async fn prefetch_bodies<P: MailProvider>(
 ) -> Result<usize, SyncError> {
     let mut stored = 0;
     for id in db::messages_without_body(db, account_id, folder_id, limit).await? {
+        provider.ready_to_prefetch().await;
         match message_body(db, provider, account_id, &id).await {
             Ok(body) => stored += usize::from(body.is_some()),
             Err(SyncError::Provider(ProviderError::InvalidResponse(_))) => {}

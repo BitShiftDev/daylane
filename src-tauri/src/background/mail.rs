@@ -175,6 +175,14 @@ impl AccountState {
     /// bleiben folgenlos: Der nächste Abgleich versucht es erneut, und beim
     /// Öffnen wird nachgeladen.
     pub(crate) async fn prefetch_bodies(&self) {
+        // Wer auf das Limit eines Anbieters wartet, hört mit dem Abmelden auf.
+        tokio::select! {
+            () = self.sign_out_signal.raised() => {}
+            () = self.prefetch_newest_bodies() => {}
+        }
+    }
+
+    async fn prefetch_newest_bodies(&self) {
         let Ok(_running) = self.prefetch_lock.try_lock() else {
             return;
         };

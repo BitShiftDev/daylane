@@ -168,5 +168,12 @@ mod tests {
         assert_eq!(start.elapsed(), Duration::ZERO);
         client.ready_for_older_messages().await;
         assert_eq!(start.elapsed().as_secs(), 60);
+        // Auch Texte vorab lassen etwas übrig.
+        client.budget.spend(4_740).await;
+        client.ready_to_prefetch().await;
+        assert_eq!(start.elapsed().as_secs(), 60);
+        client.budget.spend(20).await;
+        client.ready_to_prefetch().await;
+        assert_eq!(start.elapsed().as_secs(), 120);
     }
 }
