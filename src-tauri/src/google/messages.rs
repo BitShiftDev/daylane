@@ -23,6 +23,7 @@ use std::collections::HashSet;
 use serde::Deserialize;
 use tokio::task::JoinSet;
 
+use super::content::{Payload, raw_headers};
 use super::http::cost;
 use super::places::{Place, set_labels};
 use super::{GoogleClient, stored};
@@ -325,19 +326,6 @@ struct Metadata {
     payload: Payload,
 }
 
-#[derive(Debug, Default, Deserialize)]
-struct Payload {
-    #[serde(default)]
-    headers: Vec<HeaderLine>,
-}
-
-#[derive(Debug, Deserialize)]
-struct HeaderLine {
-    name: String,
-    #[serde(default)]
-    value: String,
-}
-
 impl Metadata {
     fn into_message(self, mail: &MissingMail) -> Message {
         let received_at = self.internal_date.as_deref().and_then(|ms| {
@@ -357,18 +345,6 @@ impl Metadata {
         set_labels(&mut message, self.label_ids);
         message
     }
-}
-
-/// Die Kopfzeilen, wie sie in der Mail stehen. Gmail liefert sie zerlegt.
-fn raw_headers(headers: &[HeaderLine]) -> String {
-    let mut raw = String::new();
-    for HeaderLine { name, value } in headers {
-        // Ein Umbruch im Wert begänne sonst eine neue Kopfzeile.
-        let value = value.replace(['\r', '\n'], " ");
-        raw.push_str(&format!("{name}: {value}\r\n"));
-    }
-    raw.push_str("\r\n");
-    raw
 }
 
 #[cfg(test)]

@@ -4,8 +4,8 @@
 use super::ImapError;
 use super::fetch;
 use super::line::Talk;
-use super::structure::Part;
 use crate::mail_header as header;
+use crate::mail_structure::Part;
 use crate::model::{MessageBody, RemoteAttachment};
 use crate::texts;
 

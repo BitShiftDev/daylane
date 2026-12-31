@@ -1,5 +1,4 @@
-//! Ein Gmail-Postfach als [`MailProvider`]. Es lässt sich bisher nur lesen, und auch das nur
-//! ohne Texte und Anhänge.
+//! Ein Gmail-Postfach als [`MailProvider`]. Es lässt sich bisher nur lesen.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -8,6 +7,8 @@ use super::account::Login;
 use super::budget::Budget;
 use super::changes;
 use super::comparison::{self, Comparison};
+use super::content::{self, Recent};
+use super::http::cost;
 use super::messages::{self, FolderList};
 use super::places::{self, Place};
 use crate::db::Db;
@@ -25,7 +26,8 @@ pub(super) struct Progress {
     pub comparison: Option<Comparison>,
 }
 
-/// Kopien teilen sich, was das Konto Google noch fragen darf und wie weit es ist.
+/// Kopien teilen sich, was das Konto Google noch fragen darf, wie weit es ist und welche Mails
+/// zuletzt offen waren.
 #[derive(Clone)]
 pub struct GoogleClient {
     pub(super) db: Db,
@@ -33,6 +35,7 @@ pub struct GoogleClient {
     pub(super) login: Login,
     pub(super) budget: Arc<Budget>,
     pub(super) progress: Arc<Mutex<Progress>>,
+    pub(super) recent: Arc<Recent>,
 }
 
 impl GoogleClient {
@@ -83,11 +86,12 @@ impl MailProvider for GoogleClient {
         Ok(Place::with_role(name).map(|place| place.id().to_owned()))
     }
 
-    // Was Daylane bei Gmail noch nicht lesen kann, ist ein Fehler. `None` hieße, dass es die
-    // Mail nicht mehr gibt, und sie verschwände auch lokal.
+    async fn ready_to_prefetch(&self) {
+        self.budget.spare(cost::FULL).await;
+    }
 
-    async fn message_body(&self, _message_id: &str) -> Result<Option<MessageBody>, ProviderError> {
-        Err(ProviderError::Unsupported)
+    async fn message_body(&self, message_id: &str) -> Result<Option<MessageBody>, ProviderError> {
+        content::body(self, message_id).await
     }
 
     async fn send_mail(&self, _mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
@@ -159,17 +163,17 @@ impl MailProvider for GoogleClient {
 
     async fn list_attachments(
         &self,
-        _message_id: &str,
+        message_id: &str,
     ) -> Result<Option<Vec<RemoteAttachment>>, ProviderError> {
-        Err(ProviderError::Unsupported)
+        content::attachments(self, message_id).await
     }
 
     async fn attachment_content(
         &self,
-        _message_id: &str,
-        _attachment_id: &str,
+        message_id: &str,
+        attachment_id: &str,
     ) -> Result<Option<Vec<u8>>, ProviderError> {
-        Err(ProviderError::Unsupported)
+        content::part_content(self, message_id, attachment_id).await
     }
 
     async fn search_messages(&self, _query: &str) -> Result<Vec<Message>, ProviderError> {

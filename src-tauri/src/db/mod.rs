@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions};
-use sqlx::{Row, Sqlite, SqliteConnection, Transaction};
+use sqlx::{Row, Sqlite, SqliteConnection, SqliteExecutor, Transaction};
 
 use crate::auth::{GoogleGrant, Registration};
 use crate::model::{
@@ -1302,7 +1302,7 @@ pub async fn plain_body(
 /// Speichert den Text einer Mail. Gibt es die Mail lokal nicht (mehr), wird
 /// nichts gespeichert und `false` zurückgegeben.
 pub async fn store_message_body(
-    db: &Db,
+    db: impl SqliteExecutor<'_>,
     account_id: &str,
     message_id: &str,
     body: &MessageBody,
@@ -1325,6 +1325,25 @@ pub async fn store_message_body(
     .execute(db)
     .await?;
     Ok(result.rows_affected() > 0)
+}
+
+/// Merkt sich, ob eine Mail Anhänge hat.
+pub async fn set_has_attachments(
+    db: &Db,
+    account_id: &str,
+    message_id: &str,
+    has_attachments: bool,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE message SET has_attachments = ?3
+         WHERE account_id = ?1 AND id = ?2 AND has_attachments IS NOT ?3",
+    )
+    .bind(account_id)
+    .bind(message_id)
+    .bind(has_attachments)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// Reiner Text eines Mailtexts für die Volltextsuche.

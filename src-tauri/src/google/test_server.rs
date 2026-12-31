@@ -3,6 +3,8 @@
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use base64::Engine;
+use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use wiremock::matchers::path_regex;
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
@@ -36,6 +38,12 @@ pub(crate) struct Mailbox {
     pub(crate) refuse: Option<Refusal>,
     /// Pfade, bei Listen mit ihrer Abfrage.
     requests: Vec<String>,
+    /// IDs der Mails, die ganz geholt wurden.
+    whole: Vec<String>,
+    /// So viele `attachmentId`s gab es schon; jede Antwort vergibt neue.
+    attachment_ids: usize,
+    /// Mail, `attachmentId` und Inhalt; ältere kennt Gmail nicht mehr.
+    pub(crate) attachments: Vec<(String, String, Vec<u8>)>,
 }
 
 struct Mail {
@@ -44,6 +52,52 @@ struct Mail {
     at: i64,
     labels: Vec<String>,
     has_attachments: bool,
+    /// Der Aufbau; sonst steht nur ein kurzer Text darin.
+    payload: Option<Value>,
+    raw: Vec<u8>,
+}
+
+/// Ein Teil einer Mail, dessen Inhalt gleich in der Antwort steht.
+pub(crate) fn part(id: &str, content_type: &str, content: &[u8]) -> Value {
+    let mut part = file(id, content_type, content);
+    // Gmail setzt Füllzeichen; verlassen soll sich Daylane darauf nicht.
+    let data = if id.is_empty() {
+        URL_SAFE_NO_PAD.encode(content)
+    } else {
+        URL_SAFE.encode(content)
+    };
+    part["body"] = json!({ "size": content.len(), "data": data });
+    part
+}
+
+/// Ein Teil, dessen Inhalt Gmail nur auf eine zweite Anfrage liefert.
+pub(crate) fn file(id: &str, content_type: &str, content: &[u8]) -> Value {
+    json!({
+        "partId": id,
+        "mimeType": content_type.split(';').next().unwrap(),
+        "filename": "",
+        "headers": [{ "name": "Content-Type", "value": content_type }],
+        "body": { "size": content.len(), "file": content },
+    })
+}
+
+/// Mehrere Teile zusammen.
+pub(crate) fn multipart(id: &str, kind: &str, parts: &[Value]) -> Value {
+    json!({
+        "partId": id,
+        "mimeType": format!("multipart/{kind}"),
+        "filename": "",
+        "headers": [{ "name": "Content-Type", "value": format!("multipart/{kind}; boundary=x") }],
+        "body": { "size": 0 },
+        "parts": parts,
+    })
+}
+
+/// Gibt einem Teil eine weitere Kopfzeile.
+pub(crate) fn with_header(mut part: Value, name: &str, value: &str) -> Value {
+    let headers = part["headers"].as_array_mut().unwrap();
+    headers.push(json!({ "name": name, "value": value }));
+    part
 }
 
 impl Gmail {
@@ -59,6 +113,9 @@ impl Gmail {
             history_page: 500,
             refuse: None,
             requests: Vec::new(),
+            whole: Vec::new(),
+            attachment_ids: 0,
+            attachments: Vec::new(),
         })));
         Mock::given(path_regex(format!("^{PREFIX}")))
             .respond_with(gmail.clone())
@@ -81,6 +138,8 @@ impl Gmail {
             at,
             labels: labels.iter().map(|l| (*l).to_owned()).collect(),
             has_attachments: false,
+            payload: None,
+            raw: Vec::new(),
         });
         mailbox.note("messagesAdded", id, None);
     }
@@ -129,6 +188,25 @@ impl Gmail {
         mail.has_attachments = true;
     }
 
+    /// Gibt einer Mail einen Aufbau, siehe [`part`].
+    pub(crate) fn fill_in(&self, id: &str, payload: Value) {
+        let mut mailbox = self.mailbox();
+        let mail = mailbox.mails.iter_mut().find(|m| m.id == id).unwrap();
+        mail.payload = Some(payload);
+    }
+
+    /// Was `format=raw` liefert.
+    pub(crate) fn set_raw(&self, id: &str, raw: &[u8]) {
+        let mut mailbox = self.mailbox();
+        let mail = mailbox.mails.iter_mut().find(|m| m.id == id).unwrap();
+        mail.raw = raw.to_vec();
+    }
+
+    /// Die IDs der Mails, die seit dem letzten Aufruf ganz geholt wurden.
+    pub(crate) fn take_whole(&self) -> Vec<String> {
+        std::mem::take(&mut self.mailbox().whole)
+    }
+
     /// Was seit dem letzten Aufruf gefragt wurde.
     pub(crate) fn take_requests(&self) -> Vec<String> {
         std::mem::take(&mut self.mailbox().requests)
@@ -161,7 +239,7 @@ impl Respond for Gmail {
 }
 
 impl Mailbox {
-    fn answer(&self, path: &str, query: &[(String, String)]) -> ResponseTemplate {
+    fn answer(&mut self, path: &str, query: &[(String, String)]) -> ResponseTemplate {
         let body = match path.split_once('/') {
             None if path == "profile" => Some(json!({
                 "emailAddress": "jana@example.org",
@@ -172,7 +250,10 @@ impl Mailbox {
             None if path == "messages" => Some(self.list(query)),
             None if path == "history" => self.changes(query),
             Some(("labels", id)) => Some(self.label(id)),
-            Some(("messages", id)) => self.metadata(id, query),
+            Some(("messages", id)) => match id.split_once("/attachments/") {
+                Some((id, attachment)) => self.attachment(id, attachment),
+                None => self.mail(id, query),
+            },
             _ => panic!("Anfrage an {path}"),
         };
         match body {
@@ -270,14 +351,64 @@ impl Mailbox {
         answer
     }
 
-    fn metadata(&self, id: &str, query: &[(String, String)]) -> Option<Value> {
+    fn attachment(&self, id: &str, attachment: &str) -> Option<Value> {
+        let mut known = self.attachments.iter();
+        let (_, _, content) = known.find(|(mail, known, _)| mail == id && known == attachment)?;
+        // Anders als am Teil einer Mail steht hier keine `attachmentId`.
+        Some(json!({ "size": content.len(), "data": URL_SAFE.encode(content) }))
+    }
+
+    /// Ersetzt die Inhalte aus [`file`] durch neue `attachmentId`s.
+    fn hide_files(&mut self, id: &str, part: &mut Value) {
+        if let Some(content) = part["body"].as_object_mut().unwrap().remove("file") {
+            self.attachment_ids += 1;
+            let attachment = format!("ANGjdJ-{}", self.attachment_ids);
+            let content = serde_json::from_value(content).unwrap();
+            part["body"]["attachmentId"] = json!(attachment);
+            self.attachments.push((id.to_owned(), attachment, content));
+        }
+        let parts = part.get_mut("parts").and_then(Value::as_array_mut);
+        for part in parts.into_iter().flatten() {
+            self.hide_files(id, part);
+        }
+    }
+
+    fn whole(&mut self, id: &str, mut answer: Value) -> Value {
+        let mail = self.mails.iter().find(|m| m.id == id).unwrap();
+        let mut payload = mail.payload.clone().unwrap_or_else(|| {
+            let text = part(
+                "0",
+                "text/plain; charset=UTF-8",
+                format!("Text von {id}").as_bytes(),
+            );
+            let mut parts = vec![text];
+            if mail.has_attachments {
+                let pdf = file("1", "application/pdf; name=\"Rechnung.pdf\"", b"%PDF");
+                parts.push(with_header(pdf, "Content-Disposition", "attachment"));
+            }
+            multipart("", "mixed", &parts)
+        });
+        self.attachments.retain(|(mail, ..)| mail != id);
+        self.hide_files(id, &mut payload);
+        self.whole.push(id.to_owned());
+        let headers = payload["headers"].as_array_mut().unwrap();
+        headers.append(answer["payload"]["headers"].as_array_mut().unwrap());
+        answer["payload"] = payload;
+        answer
+    }
+
+    fn mail(&mut self, id: &str, query: &[(String, String)]) -> Option<Value> {
+        let format = query.iter().find(|(key, _)| key == "format");
+        let format = format.map(|(_, format)| format.as_str());
         let mail = self.mails.iter().find(|m| m.id == id)?;
-        if query.contains(&("format".into(), "minimal".into())) {
+        if format == Some("raw") {
+            return Some(json!({ "id": id, "raw": URL_SAFE.encode(&mail.raw) }));
+        }
+        if format == Some("minimal") {
             let thread_id = format!("t-{id}");
             return Some(json!({ "id": id, "threadId": thread_id, "labelIds": mail.labels }));
         }
-        assert!(query.contains(&("format".into(), "metadata".into())));
-        Some(json!({
+        let answer = json!({
             "id": id,
             "threadId": format!("t-{id}"),
             "labelIds": mail.labels,
@@ -287,7 +418,12 @@ impl Mailbox {
                 { "name": "From", "value": "Jana Beispiel <jana@example.org>" },
                 { "name": "Subject", "value": format!("Rechnung {id}") },
             ]},
-        }))
+        });
+        match format {
+            Some("full") => Some(self.whole(id, answer)),
+            Some("metadata") => Some(answer),
+            _ => panic!("Format {format:?}"),
+        }
     }
 }
 
