@@ -1,5 +1,5 @@
 //! Ablage der Geheimnisse im Schlüsselbund des Systems (Secret Service): je
-//! Konto das Refresh-Token von Microsoft oder das Passwort für IMAP.
+//! Konto das Refresh-Token von Microsoft oder Google oder das Passwort für IMAP.
 //!
 //! Das Access-Token bleibt nur im Speicher. In Datenbank und Logs landet nichts davon.
 

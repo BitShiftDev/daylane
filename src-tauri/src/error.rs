@@ -56,7 +56,10 @@ impl From<AuthError> for CommandError {
             AuthError::ConsentRequired => ErrorKind::ConsentRequired,
             AuthError::AdminConsentRequired(_) => ErrorKind::AdminConsentRequired,
             AuthError::OtherAccount { .. } => ErrorKind::OtherAccount,
-            AuthError::Denied { .. } => ErrorKind::Denied,
+            AuthError::Denied { .. }
+            | AuthError::GoogleDenied
+            | AuthError::GoogleBlockedByAdmin
+            | AuthError::GmailNotAllowed => ErrorKind::Denied,
             AuthError::Network(_) | AuthError::TimedOut(_) => ErrorKind::Network,
             _ => ErrorKind::Other,
         };

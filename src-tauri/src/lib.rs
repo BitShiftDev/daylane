@@ -8,6 +8,7 @@ mod command_lists;
 pub mod commands;
 pub mod db;
 pub mod error;
+pub mod google;
 pub mod graph;
 pub mod imap;
 pub mod inline;

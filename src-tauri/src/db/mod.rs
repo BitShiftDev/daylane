@@ -11,7 +11,7 @@ use std::time::Duration;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions};
 use sqlx::{Row, Sqlite, SqliteConnection, Transaction};
 
-use crate::auth::Registration;
+use crate::auth::{GoogleGrant, Registration};
 use crate::model::{
     Account, BodyType, MailFolder, MailServer, Message, MessageBody, OutgoingServer, Recipient,
 };
@@ -155,8 +155,10 @@ pub async fn open_in_memory() -> Db {
 pub struct StoredAccount {
     pub account: Account,
     pub provider: ProviderKind,
-    /// `None` bei Konten von vor Version 18 der Datenbank.
+    /// Nur bei Microsoft; `None` auch bei Konten von vor Version 18 der Datenbank.
     pub registration: Option<Registration>,
+    /// Nur bei Google.
+    pub google: Option<GoogleGrant>,
     /// Nur bei einem geteilten Postfach.
     pub mailbox: Option<StoredMailbox>,
     /// Nur bei IMAP.
@@ -186,6 +188,31 @@ pub async fn upsert_account(
     Ok(())
 }
 
+/// Speichert ein Google-Konto samt dem, womit es sich angemeldet hat.
+pub async fn upsert_google_account(
+    db: &Db,
+    account: &Account,
+    grant: &GoogleGrant,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO account
+             (id, email, display_name, provider, client_id, granted_scopes, signed_in_at)
+         VALUES (?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+         ON CONFLICT (id) DO UPDATE SET
+             email = excluded.email, display_name = excluded.display_name,
+             client_id = excluded.client_id, granted_scopes = excluded.granted_scopes",
+    )
+    .bind(&account.id)
+    .bind(&account.email)
+    .bind(&account.display_name)
+    .bind(ProviderKind::Google.name())
+    .bind(&grant.client_id)
+    .bind(&grant.scopes)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 /// Merkt sich, zu welcher App-Registrierung das Token eines Kontos gehört.
 pub async fn set_registration(
     db: &Db,
@@ -206,6 +233,7 @@ pub async fn set_registration(
 pub async fn list_accounts(db: &Db) -> sqlx::Result<Vec<StoredAccount>> {
     let rows = sqlx::query(
         "SELECT id, email, display_name, provider, client_id, tenant, own_registration,
+                granted_scopes,
                 shared_via, mailbox_notify, mailbox_mark_read, mailbox_rules,
                 mailbox_joint, host, port, user_name,
                 smtp_host, smtp_port, smtp_encryption, smtp_user_name,
@@ -223,6 +251,11 @@ pub async fn list_accounts(db: &Db) -> sqlx::Result<Vec<StoredAccount>> {
             let provider: String = r.try_get("provider")?;
             let provider = ProviderKind::from_name(&provider)
                 .ok_or_else(|| sqlx::Error::Decode(format!("provider {provider}").into()))?;
+            let scopes: Option<String> = r.try_get("granted_scopes")?;
+            let google = (provider == ProviderKind::Google).then(|| GoogleGrant {
+                client_id: client_id.clone().unwrap_or_default(),
+                scopes: scopes.unwrap_or_default(),
+            });
             Ok(StoredAccount {
                 account: Account {
                     id: r.try_get("id")?,
@@ -237,6 +270,7 @@ pub async fn list_accounts(db: &Db) -> sqlx::Result<Vec<StoredAccount>> {
                         tenant,
                         own,
                     }),
+                google,
                 mailbox: mailboxes::stored_mailbox(r)?,
                 mail_server: imap::stored_server(r)?,
                 outgoing_server: imap::stored_outgoing_server(r)?,
@@ -1974,6 +2008,63 @@ mod tests {
         );
         assert_eq!(accounts[0].registration.as_ref().unwrap().tenant, "common");
         assert_eq!(accounts[1].mailbox.as_ref().unwrap().owner_id, "user-1");
+    }
+
+    /// Konten aus 0.5.0 (Datenbank Version 28) bleiben bei ihrem Anbieter, und
+    /// ein Google-Konto kommt dazu, ohne sie zu ändern.
+    #[tokio::test]
+    async fn known_accounts_stay_when_google_joins() {
+        let db = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let all = sqlx::migrate!("./migrations");
+        let mut before = sqlx::migrate!("./migrations");
+        before.migrations.to_mut().retain(|m| m.version <= 28);
+        before.run(&db).await.unwrap();
+        for sql in [
+            "INSERT INTO account (id, email, client_id, tenant, signed_in_at)
+             VALUES ('user-1', 'alex@example.org', '11111111-2222-3333-4444-555555555555',
+                     'common', '2026-12-01T08:00:00.000Z')",
+            "INSERT INTO account (id, email, provider, signed_in_at)
+             VALUES ('imap-1', 'jana@example.org', 'imap', '2026-12-02T08:00:00.000Z')",
+            "INSERT INTO imap_account (account_id, host, port, user_name, local_calendar)
+             VALUES ('imap-1', 'imap.example.org', 993, 'jana', 1)",
+        ] {
+            sqlx::query(sql).execute(&db).await.unwrap();
+        }
+
+        all.run(&db).await.unwrap();
+
+        let known = list_accounts(&db).await.unwrap();
+        assert_eq!(known.len(), 2);
+        assert_eq!(known[0].provider, ProviderKind::Microsoft);
+        assert_eq!(known[0].registration.as_ref().unwrap().tenant, "common");
+        assert_eq!(known[1].provider, ProviderKind::Imap);
+        let server = known[1].mail_server.as_ref().unwrap();
+        assert_eq!(server.host, "imap.example.org");
+        assert!(known[1].local_calendar);
+        assert!(known.iter().all(|a| a.google.is_none()));
+
+        let account = Account {
+            id: "google-42".into(),
+            email: "kim@example.org".into(),
+            display_name: None,
+        };
+        let mut grant = GoogleGrant {
+            client_id: "1234567890-beispiel.apps.googleusercontent.com".into(),
+            scopes: "openid email".into(),
+        };
+        upsert_google_account(&db, &account, &grant).await.unwrap();
+        grant.scopes = "openid".into();
+        upsert_google_account(&db, &account, &grant).await.unwrap();
+        let accounts = list_accounts(&db).await.unwrap();
+        assert_eq!(accounts[..2], known);
+        assert_eq!(accounts[2].provider, ProviderKind::Google);
+        assert_eq!(accounts[2].google, Some(grant));
+        assert_eq!(accounts[2].registration, None);
+        assert_eq!(accounts.len(), 3);
     }
 
     #[tokio::test]

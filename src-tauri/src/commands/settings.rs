@@ -38,7 +38,7 @@ pub struct SetupInfo {
 #[tauri::command]
 pub fn settings(state: State<'_, AppState>) -> SettingsState {
     let slot = state.settings.read().expect("Sperre nicht vergiftet");
-    let config = state.config.as_ref().ok();
+    let config = state.microsoft.as_ref().ok();
     SettingsState {
         settings: slot.settings.clone(),
         fresh: slot.fresh,

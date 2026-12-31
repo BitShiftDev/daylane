@@ -71,7 +71,8 @@ pub(super) async fn app_state(server: &MockServer, db: Db) -> AppState {
     let state = AppState {
         db,
         set_aside: None,
-        config: Ok(config(server)),
+        microsoft: Ok(config(server)),
+        google: Err(ConfigError::GoogleMissing),
         config_path: PathBuf::new(),
         store: Ok(keyring()),
         http: http_client(),
@@ -161,7 +162,7 @@ fn token_for(request: &Request) -> ResponseTemplate {
     }))
 }
 
-fn content(subject: &str) -> DraftContent {
+pub(super) fn content(subject: &str) -> DraftContent {
     DraftContent {
         subject: subject.into(),
         to: vec![Recipient {

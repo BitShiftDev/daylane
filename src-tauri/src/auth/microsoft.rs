@@ -14,6 +14,7 @@ use super::{AccessTokens, AuthError, Session, authorize};
 use crate::graph;
 use crate::model::Account;
 use crate::provider::ProviderError;
+use crate::texts;
 
 impl AuthProvider for MicrosoftConfig {
     fn client_id(&self) -> &str {
@@ -76,6 +77,10 @@ impl AuthProvider for MicrosoftConfig {
             }
             other => other,
         }
+    }
+
+    fn missing_refresh_token(&self) -> &'static str {
+        texts::auth::no_refresh_token_from_microsoft()
     }
 
     /// Widerrufen, abgelaufen, Passwort geändert, neue Zustimmung nötig oder
