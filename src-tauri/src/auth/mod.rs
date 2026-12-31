@@ -1,17 +1,20 @@
-//! Anmeldung bei Microsoft: Authorization Code Flow mit PKCE im Systembrowser,
-//! Rückleitung an einen kurzlebigen Port auf `localhost`.
+//! Anmeldung im Systembrowser: Authorization Code Flow mit PKCE, Rückleitung an
+//! einen kurzlebigen Port auf diesem Rechner. Was je Anbieter anders ist, steht
+//! hinter [`AuthProvider`]; bisher gibt es nur Microsoft (`microsoft.rs`).
 //!
 //! Ablauf von [`sign_in`]:
 //! 1. Port öffnen, PKCE-Paar und `state` erzeugen, Anmeldeseite im Browser öffnen.
 //! 2. Auf die Rückleitung mit passendem `state` warten.
-//! 3. Code gegen Tokens tauschen, Konto über Graph `/me` bestimmen.
+//! 3. Code gegen Tokens tauschen, Konto beim Anbieter bestimmen.
 //! 4. Refresh-Token im Schlüsselbund ablegen.
 //!
 //! Danach liefert eine [`Session`] gültige Access-Tokens und erneuert sie bei Bedarf.
 
 pub mod config;
 mod loopback;
+mod microsoft;
 pub mod pkce;
+mod provider;
 pub mod store;
 mod token;
 
@@ -25,10 +28,11 @@ use std::time::{Duration, Instant};
 
 use url::Url;
 
-pub use config::{AuthConfig, ConfigError, Extra, Registration};
+pub use config::{ConfigError, Extra, MicrosoftConfig, Registration};
+pub use microsoft::SessionTokens;
+pub use provider::AuthProvider;
 pub use store::{KeyringStore, SecretStore};
 
-use crate::graph;
 use crate::model::Account;
 use crate::provider::ProviderError;
 use crate::texts;
@@ -69,7 +73,7 @@ pub enum AuthError {
     Browser(String),
 }
 
-/// Quelle gültiger Access-Tokens für den Graph-Client.
+/// Quelle gültiger Access-Tokens für den Zugang zum Anbieter.
 pub trait AccessTokens: Send + Sync {
     fn access_token(&self) -> impl Future<Output = Result<String, AuthError>> + Send;
     /// Der Server hat `token` abgelehnt (401): beim nächsten Mal ein neues holen.
@@ -85,9 +89,9 @@ impl<T: AccessTokens> AccessTokens for Arc<T> {
     }
 }
 
-/// Anmeldestand eines Kontos.
-pub struct Session<S: SecretStore> {
-    config: AuthConfig,
+/// Anmeldestand eines Kontos beim Anbieter `P`.
+pub struct Session<P: AuthProvider, S: SecretStore> {
+    config: P,
     http: reqwest::Client,
     store: Arc<S>,
     account_id: String,
@@ -97,20 +101,15 @@ pub struct Session<S: SecretStore> {
 #[derive(Default)]
 struct Cache {
     access: Option<(String, Instant)>,
-    /// Tokens, die zusätzlich für eine weitere Berechtigung gelten.
-    extra: HashMap<Extra, (String, Instant)>,
+    /// Tokens, die zusätzlich für weitere Berechtigungen gelten, nach diesen.
+    extra: HashMap<&'static str, (String, Instant)>,
     /// Erst beim ersten Bedarf aus dem Schlüsselbund geladen.
     refresh: Option<String>,
 }
 
-impl<S: SecretStore> Session<S> {
+impl<P: AuthProvider, S: SecretStore> Session<P, S> {
     /// Sitzung für ein bereits angemeldetes Konto, etwa nach einem Neustart.
-    pub fn restore(
-        config: AuthConfig,
-        http: reqwest::Client,
-        store: Arc<S>,
-        account_id: String,
-    ) -> Self {
+    pub fn restore(config: P, http: reqwest::Client, store: Arc<S>, account_id: String) -> Self {
         Self {
             config,
             http,
@@ -124,43 +123,12 @@ impl<S: SecretStore> Session<S> {
         &self.account_id
     }
 
-    pub fn config(&self) -> &AuthConfig {
+    pub fn config(&self) -> &P {
         &self.config
     }
 
     pub fn http(&self) -> &reqwest::Client {
         &self.http
-    }
-
-    /// Holt im Browser die Zustimmung zu `extra` ein, für das Konto dieser
-    /// Sitzung mit der Adresse `email`. Lehnt jemand ab, bleibt die Anmeldung,
-    /// wie sie ist.
-    pub async fn allow(
-        &self,
-        extra: Extra,
-        email: &str,
-        open_browser: impl FnOnce(&str) -> Result<(), AuthError>,
-        timeout: Duration,
-    ) -> Result<(), AuthError> {
-        let expected = Account {
-            id: self.account_id.clone(),
-            email: email.to_owned(),
-            display_name: None,
-        };
-        let granted = authorize(
-            &self.config,
-            &self.http,
-            &self.config.scopes_with(extra),
-            Some(&expected),
-            open_browser,
-            timeout,
-        )
-        .await?;
-        let mut cache = self.cache.lock().await;
-        self.save_refresh_token(&granted.refresh_token).await?;
-        cache.refresh = Some(granted.refresh_token);
-        cache.extra.insert(extra, granted.access);
-        Ok(())
     }
 
     /// Holt mit dem Refresh-Token ein Access-Token für `scopes` und legt ein
@@ -205,7 +173,7 @@ impl<S: SecretStore> Session<S> {
     }
 }
 
-impl<S: SecretStore> AccessTokens for Session<S> {
+impl<P: AuthProvider, S: SecretStore> AccessTokens for Session<P, S> {
     async fn access_token(&self) -> Result<String, AuthError> {
         // Die Sperre gilt auch während des Erneuerns, damit nur ein Erneuern läuft.
         let mut cache = self.cache.lock().await;
@@ -228,60 +196,17 @@ impl<S: SecretStore> AccessTokens for Session<S> {
     }
 }
 
-/// Tokens einer Sitzung, auf Wunsch solche, die zusätzlich für `extra` gelten.
-/// Beide sind getrennt, damit eine fehlende Zustimmung den übrigen Abgleich
-/// nicht anhält: Dann meldet nur diese Quelle `ConsentRequired`.
-pub struct SessionTokens<S: SecretStore> {
-    pub session: Arc<Session<S>>,
-    pub extra: Option<Extra>,
-}
-
-impl<S: SecretStore> AccessTokens for SessionTokens<S> {
-    async fn access_token(&self) -> Result<String, AuthError> {
-        // Zuerst das gewöhnliche Token: Ist die Anmeldung selbst abgelaufen,
-        // zeigt sich das hier, und der Fehler danach heißt „nicht zugestimmt“.
-        let plain = self.session.access_token().await?;
-        let Some(extra) = self.extra else {
-            return Ok(plain);
-        };
-
-        let mut cache = self.session.cache.lock().await;
-        if let Some((token, expires_at)) = cache.extra.get(&extra)
-            && Instant::now() < *expires_at
-        {
-            return Ok(token.clone());
-        }
-        let scopes = self.session.config.scopes_with(extra);
-        let access = self
-            .session
-            .renew(&mut cache, &scopes)
-            .await
-            .map_err(|e| match e {
-                AuthError::ReauthRequired => AuthError::ConsentRequired,
-                other => other,
-            })?;
-        cache.extra.insert(extra, access.clone());
-        Ok(access.0)
-    }
-
-    async fn invalidate(&self, token: &str) {
-        self.session.invalidate(token).await;
-        let mut cache = self.session.cache.lock().await;
-        cache.extra.retain(|_, (t, _)| t != token);
-    }
-}
-
 /// Meldet ein Konto an. `open_browser` öffnet die übergebene Adresse im
 /// Systembrowser. Mit `expected` darf es nur dieses Konto sein; meldet sich ein
 /// anderes an, bleibt alles, wie es ist.
-pub async fn sign_in<S: SecretStore>(
-    config: &AuthConfig,
+pub async fn sign_in<P: AuthProvider, S: SecretStore>(
+    config: &P,
     http: &reqwest::Client,
     store: Arc<S>,
     expected: Option<&Account>,
     open_browser: impl FnOnce(&str) -> Result<(), AuthError>,
     timeout: Duration,
-) -> Result<(Account, Session<S>), AuthError> {
+) -> Result<(Account, Session<P, S>), AuthError> {
     let Granted {
         account,
         access,
@@ -313,11 +238,10 @@ struct Granted {
     refresh_token: String,
 }
 
-/// Authorization Code Flow mit PKCE für `scopes`. Ohne `expected` zeigt
-/// Microsoft die Kontoauswahl; mit ihm steht das Konto fest, und die Auswahl
-/// wäre nur ein Schritt mehr.
-async fn authorize(
-    config: &AuthConfig,
+/// Authorization Code Flow mit PKCE für `scopes`. Mit `expected` steht das
+/// Konto fest, sonst wählt man es im Browser.
+async fn authorize<P: AuthProvider>(
+    config: &P,
     http: &reqwest::Client,
     scopes: &str,
     expected: Option<&Account>,
@@ -325,39 +249,30 @@ async fn authorize(
     timeout: Duration,
 ) -> Result<Granted, AuthError> {
     let loopback = Loopback::bind().await?;
-    let redirect_uri = loopback.redirect_uri();
+    let redirect_uri = loopback.redirect_uri(config.redirect_host());
     let pkce = Pkce::generate();
     let state = random_token();
 
     let mut url = authorize_url(config, &redirect_uri, &pkce.challenge, &state, scopes);
-    match expected {
-        Some(account) => url
-            .query_pairs_mut()
-            .append_pair("login_hint", &account.email),
-        None => url
-            .query_pairs_mut()
-            .append_pair("prompt", "select_account"),
-    };
+    url.query_pairs_mut()
+        .extend_pairs(config.authorize_params(expected));
     open_browser(url.as_str())?;
     let code = loopback
         .wait(&state, timeout)
         .await
-        .map_err(explain_denial)?;
+        .map_err(|e| config.explain_denial(e))?;
 
     let tokens = token::exchange_code(http, config, &code, &pkce.verifier, &redirect_uri, scopes)
         .await
-        .map_err(explain_denial)?;
+        .map_err(|e| config.explain_denial(e))?;
     let refresh_token = tokens
         .refresh_token
+        .clone()
         .ok_or_else(|| AuthError::InvalidResponse(texts::auth::no_refresh_token().into()))?;
-    let account = graph::http::me(http, &config.graph_base, &tokens.access_token)
-        .await
-        .map_err(|e| match e {
-            ProviderError::Auth(auth) => auth,
-            other => {
-                AuthError::InvalidResponse(texts::auth::profile_unavailable(&other.to_string()))
-            }
-        })?;
+    let account = config.account(http, &tokens).await.map_err(|e| match e {
+        ProviderError::Auth(auth) => auth,
+        other => AuthError::InvalidResponse(texts::auth::profile_unavailable(&other.to_string())),
+    })?;
     if let Some(expected) = expected
         && expected.id != account.id
     {
@@ -373,37 +288,8 @@ async fn authorize(
     })
 }
 
-/// Fehlernummern, mit denen Microsoft sagt, dass ein Admin zustimmen muss
-/// (`AADSTS…`): gesperrte Zustimmung (90093), Zustimmung nur durch Admins
-/// (90094), dasselbe mit Antrag an die IT (90095), dasselbe für Apps, die
-/// Microsoft als riskant einstuft (900941, 900981), und gar keine Zustimmung
-/// (65001).
-/// <https://learn.microsoft.com/entra/identity-platform/reference-error-codes>
-const ADMIN_CONSENT_CODES: &[&str] = &["90093", "90094", "90095", "900941", "900981", "65001"];
-
-/// Erkennt an der Fehlernummer, dass die Zustimmung der IT fehlt.
-fn explain_denial(e: AuthError) -> AuthError {
-    match e {
-        AuthError::Denied { description, .. }
-            if error_code(&description).is_some_and(|c| ADMIN_CONSENT_CODES.contains(&c)) =>
-        {
-            AuthError::AdminConsentRequired(description)
-        }
-        other => other,
-    }
-}
-
-/// `90094` aus „AADSTS90094: …“.
-fn error_code(description: &str) -> Option<&str> {
-    let (_, rest) = description.split_once("AADSTS")?;
-    let end = rest
-        .find(|c: char| !c.is_ascii_digit())
-        .unwrap_or(rest.len());
-    Some(&rest[..end])
-}
-
 fn authorize_url(
-    config: &AuthConfig,
+    config: &impl AuthProvider,
     redirect_uri: &str,
     challenge: &str,
     state: &str,
@@ -411,7 +297,7 @@ fn authorize_url(
 ) -> Url {
     let mut url = config.authorize_endpoint();
     url.query_pairs_mut()
-        .append_pair("client_id", &config.client_id)
+        .append_pair("client_id", config.client_id())
         .append_pair("response_type", "code")
         .append_pair("response_mode", "query")
         .append_pair("redirect_uri", redirect_uri)

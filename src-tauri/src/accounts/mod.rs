@@ -20,12 +20,13 @@ use std::sync::{Arc, Mutex as StdMutex, RwLock as StdRwLock};
 
 use tokio::sync::{Mutex, Notify};
 
-use crate::auth::{KeyringStore, Registration, Session};
+use crate::auth::Registration;
 use crate::background::calendar::OTHER_CALENDARS_INTERVAL;
 use crate::background::contacts::CONTACTS_INTERVAL;
 use crate::background::rule_jobs::JobSlot;
 use crate::db::Db;
 use crate::error::{CommandError, CommandResult, ErrorKind};
+pub(crate) use crate::graph::account::KeyringSession;
 use crate::graph::account::MicrosoftSession;
 use crate::imap::{Access, ImapSession};
 use crate::model::MailServer;
@@ -35,8 +36,6 @@ pub(crate) use client::AccountClient;
 use interrupt::SignOutSignal;
 use interval::Interval;
 use mailbox::SharedMailbox;
-
-pub(crate) type KeyringSession = Session<KeyringStore>;
 
 /// Womit ein Konto bei seinem Anbieter angemeldet ist. Geteilte Postfächer
 /// haben die Anmeldung ihres Kontos; eine neue gilt dann auch für sie.

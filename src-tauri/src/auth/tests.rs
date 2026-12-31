@@ -16,8 +16,8 @@ use super::*;
 const CLIENT_ID: &str = "0b6f2c1e-1d2a-4c3b-9e8f-123456789abc";
 const TOKEN_PATH: &str = "/common/oauth2/v2.0/token";
 
-fn config(server: &MockServer) -> AuthConfig {
-    let mut config = AuthConfig::new(CLIENT_ID, None).unwrap();
+fn config(server: &MockServer) -> MicrosoftConfig {
+    let mut config = MicrosoftConfig::new(CLIENT_ID, None).unwrap();
     config.login_base = Url::parse(&server.uri()).unwrap();
     config.graph_base = Url::parse(&format!("{}/v1.0/", server.uri())).unwrap();
     config
@@ -195,7 +195,7 @@ async fn sign_in_fails_cleanly_when_browser_cannot_open() {
 fn restored(
     server: &MockServer,
     refresh_token: Option<&str>,
-) -> (Session<MemoryStore>, Arc<MemoryStore>) {
+) -> (Session<MicrosoftConfig, MemoryStore>, Arc<MemoryStore>) {
     let store = Arc::new(MemoryStore::default());
     if let Some(token) = refresh_token {
         store.save("user-1", token).unwrap();
@@ -329,7 +329,9 @@ async fn mount_account(server: &MockServer, id: &str) {
         .await;
 }
 
-fn mailbox_settings(session: Arc<Session<MemoryStore>>) -> SessionTokens<MemoryStore> {
+fn mailbox_settings(
+    session: Arc<Session<MicrosoftConfig, MemoryStore>>,
+) -> SessionTokens<MemoryStore> {
     SessionTokens {
         session,
         extra: Some(Extra::MailboxSettings),
@@ -545,4 +547,276 @@ async fn missing_admin_consent_is_told_apart_from_a_refusal() {
         .await;
     let result = result("code=c").await;
     assert!(matches!(result, Err(AuthError::AdminConsentRequired(_))));
+}
+
+/// Felder der Token-Anfragen in der Reihenfolge, in der sie ankamen.
+async fn token_requests(server: &MockServer) -> Vec<Vec<(String, String)>> {
+    let requests = server.received_requests().await.unwrap();
+    requests
+        .iter()
+        .filter(|r| r.url.path() == TOKEN_PATH)
+        .map(|r| url::form_urlencoded::parse(&r.body).into_owned().collect())
+        .collect()
+}
+
+/// Entra bekommt genau diese Felder in dieser Reihenfolge. Zufälliges steht
+/// als `*` da; ob es zusammenpasst, prüfen andere Tests.
+#[tokio::test]
+async fn requests_to_microsoft_are_fixed() {
+    const SCOPES: &str =
+        "offline_access User.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite Contacts.ReadWrite";
+    const WITH_SETTINGS: &str = "offline_access User.Read Mail.ReadWrite Mail.Send \
+                                 Calendars.ReadWrite Contacts.ReadWrite MailboxSettings.ReadWrite";
+    let fields = |params: &[(String, String)]| -> Vec<String> {
+        let random = ["redirect_uri", "state", "code_challenge", "code_verifier"];
+        params
+            .iter()
+            .map(|(k, v)| {
+                let v = if random.contains(&k.as_str()) { "*" } else { v };
+                format!("{k}={v}")
+            })
+            .collect()
+    };
+    let authorize = |scopes: &str, last: &str| {
+        vec![
+            format!("client_id={CLIENT_ID}"),
+            "response_type=code".into(),
+            "response_mode=query".into(),
+            "redirect_uri=*".into(),
+            format!("scope={scopes}"),
+            "state=*".into(),
+            "code_challenge=*".into(),
+            "code_challenge_method=S256".into(),
+            last.into(),
+        ]
+    };
+    let exchange = |scopes: &str| {
+        vec![
+            format!("client_id={CLIENT_ID}"),
+            "grant_type=authorization_code".into(),
+            "code=c".into(),
+            "redirect_uri=*".into(),
+            "code_verifier=*".into(),
+            format!("scope={scopes}"),
+        ]
+    };
+    let refresh = |scopes: &str| {
+        vec![
+            format!("client_id={CLIENT_ID}"),
+            "grant_type=refresh_token".into(),
+            "refresh_token=rt-1".into(),
+            format!("scope={scopes}"),
+        ]
+    };
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(TOKEN_PATH))
+        .respond_with(ResponseTemplate::new(200).set_body_json(token_json("at-1", "rt-1")))
+        .mount(&server)
+        .await;
+    mount_account(&server, "user-1").await;
+    let known = Account {
+        id: "user-1".into(),
+        email: "alex.neumann@example.org".into(),
+        display_name: None,
+    };
+    let hint = "login_hint=alex.neumann@example.org";
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let page = || fields(&seen.lock().unwrap().params);
+
+    sign_in_with(&server, Arc::default(), None, "code=c", seen.clone())
+        .await
+        .unwrap();
+    assert_eq!(page(), authorize(SCOPES, "prompt=select_account"));
+
+    let store = Arc::default();
+    sign_in_with(&server, store, Some(&known), "code=c", seen.clone())
+        .await
+        .unwrap();
+    assert_eq!(page(), authorize(SCOPES, hint));
+
+    let (session, _) = restored(&server, Some("rt-1"));
+    session.access_token().await.unwrap();
+    let tokens = mailbox_settings(Arc::new(session));
+    tokens.access_token().await.unwrap();
+
+    let open = browser("code=c", seen.clone());
+    let timeout = Duration::from_secs(10);
+    tokens
+        .session
+        .allow(Extra::MailboxSettings, &known.email, open, timeout)
+        .await
+        .unwrap();
+    assert_eq!(page(), authorize(WITH_SETTINGS, hint));
+
+    let sent: Vec<_> = token_requests(&server).await;
+    let sent: Vec<_> = sent.iter().map(|form| fields(form)).collect();
+    assert_eq!(
+        sent,
+        [
+            exchange(SCOPES),
+            exchange(SCOPES),
+            refresh(SCOPES),
+            refresh(WITH_SETTINGS),
+            exchange(WITH_SETTINGS),
+        ]
+    );
+}
+
+/// Ein Anbieter, der alles anders macht als Entra: mit Client-Secret, anderem
+/// Host, eigenen Parametern und ohne Berechtigungen in den Token-Anfragen.
+/// Ohne die Berechtigung `mail` nimmt er niemanden an.
+#[derive(Clone)]
+struct OtherProvider {
+    base: Url,
+}
+
+impl AuthProvider for OtherProvider {
+    fn client_id(&self) -> &str {
+        "andere-app"
+    }
+    fn client_secret(&self) -> Option<&str> {
+        Some("erfunden")
+    }
+    fn authorize_endpoint(&self) -> Url {
+        self.base.join("anmelden").unwrap()
+    }
+    fn token_endpoint(&self) -> Url {
+        self.base.join("tokens").unwrap()
+    }
+    fn redirect_host(&self) -> &'static str {
+        "127.0.0.1"
+    }
+    fn scopes(&self) -> String {
+        "mail kalender".into()
+    }
+    fn scopes_in_token_requests(&self) -> bool {
+        false
+    }
+    fn authorize_params(&self, _: Option<&Account>) -> Vec<(&'static str, String)> {
+        vec![("prompt", "consent".into()), ("extra", "1".into())]
+    }
+    async fn account(
+        &self,
+        _: &reqwest::Client,
+        tokens: &token::Tokens,
+    ) -> Result<Account, ProviderError> {
+        let scope = tokens.scope.clone().unwrap_or_else(|| self.scopes());
+        if !scope.split(' ').any(|s| s == "mail") {
+            return Err(AuthError::ConsentRequired.into());
+        }
+        Ok(Account {
+            id: "other-1".into(),
+            email: "jana@example.org".into(),
+            display_name: None,
+        })
+    }
+    fn explain_denial(&self, _: AuthError) -> AuthError {
+        AuthError::AdminConsentRequired("gedeutet".into())
+    }
+    fn needs_new_sign_in(&self, error: &str) -> bool {
+        error == "weg"
+    }
+}
+
+/// Meldet sich bei `OtherProvider` an; die Token-Antwort nennt `scope`.
+async fn sign_in_elsewhere(
+    server: &MockServer,
+    scope: Option<&str>,
+    reply: &'static str,
+) -> (
+    Result<Session<OtherProvider, MemoryStore>, AuthError>,
+    Arc<MemoryStore>,
+    Url,
+) {
+    let mut body = token_json("at-1", "rt-1");
+    body["scope"] = scope.into();
+    Mock::given(method("POST"))
+        .and(path("/tokens"))
+        .and(body_string_contains("grant_type=authorization_code"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(body))
+        .mount(server)
+        .await;
+    let provider = OtherProvider {
+        base: Url::parse(&server.uri()).unwrap(),
+    };
+    let store = Arc::new(MemoryStore::default());
+    let mut page = None;
+    let open = |url: &str| {
+        let url = page.insert(Url::parse(url).unwrap());
+        let param = |name: &str| url.query_pairs().find(|(k, _)| k == name).unwrap().1;
+        let back = format!(
+            "{}/?{reply}&state={}",
+            param("redirect_uri"),
+            param("state")
+        );
+        tokio::spawn(async move { http_client().get(back).send().await.unwrap() });
+        Ok(())
+    };
+    let timeout = Duration::from_secs(10);
+    let result = sign_in(
+        &provider,
+        &http_client(),
+        store.clone(),
+        None,
+        open,
+        timeout,
+    )
+    .await;
+    (result.map(|(_, session)| session), store, page.unwrap())
+}
+
+#[tokio::test]
+async fn another_provider_brings_its_own_requests() {
+    let server = MockServer::start().await;
+    let (session, store, page) = sign_in_elsewhere(&server, None, "code=c").await;
+    let session = session.unwrap();
+    assert_eq!(store.load("other-1").unwrap().as_deref(), Some("rt-1"));
+
+    assert_eq!(page.path(), "/anmelden");
+    let param = |name: &str| page.query_pairs().find(|(k, _)| k == name).unwrap().1;
+    assert_eq!(param("client_id"), "andere-app");
+    assert_eq!(param("scope"), "mail kalender");
+    assert_eq!(param("prompt"), "consent");
+    assert_eq!(param("extra"), "1");
+    assert!(param("redirect_uri").starts_with("http://127.0.0.1:"));
+    assert!(!page.as_str().contains("erfunden"), "Secret im Browser");
+
+    Mock::given(method("POST"))
+        .and(path("/tokens"))
+        .and(body_string_contains("grant_type=refresh_token"))
+        .respond_with(
+            ResponseTemplate::new(400).set_body_json(serde_json::json!({ "error": "weg" })),
+        )
+        .mount(&server)
+        .await;
+    session.invalidate("at-1").await;
+    assert!(matches!(
+        session.access_token().await,
+        Err(AuthError::ReauthRequired)
+    ));
+
+    let requests = server.received_requests().await.unwrap();
+    assert_eq!(requests.len(), 2);
+    for request in &requests {
+        let body = std::str::from_utf8(&request.body).unwrap();
+        assert!(body.contains("client_secret=erfunden"), "{body}");
+        assert!(!body.contains("scope="), "{body}");
+    }
+}
+
+#[tokio::test]
+async fn provider_judges_granted_scopes_and_denials() {
+    let server = MockServer::start().await;
+    let (granted, ..) = sign_in_elsewhere(&server, Some("mail"), "code=c").await;
+    assert!(granted.is_ok());
+
+    let server = MockServer::start().await;
+    let (missing, store, _) = sign_in_elsewhere(&server, Some("kalender"), "code=c").await;
+    assert!(matches!(missing, Err(AuthError::ConsentRequired)));
+    assert!(store.0.lock().unwrap().is_empty());
+
+    let (denied, ..) = sign_in_elsewhere(&server, None, "error=access_denied").await;
+    assert!(matches!(denied, Err(AuthError::AdminConsentRequired(r)) if r == "gedeutet"));
 }

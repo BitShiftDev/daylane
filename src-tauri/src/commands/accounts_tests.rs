@@ -59,8 +59,8 @@ pub(super) fn keyring() -> Arc<KeyringStore> {
     Arc::new(KeyringStore)
 }
 
-pub(super) fn config(server: &MockServer) -> AuthConfig {
-    let mut config = AuthConfig::new(CLIENT_ID, None).unwrap();
+pub(super) fn config(server: &MockServer) -> MicrosoftConfig {
+    let mut config = MicrosoftConfig::new(CLIENT_ID, None).unwrap();
     config.login_base = Url::parse(&server.uri()).unwrap();
     config.graph_base = Url::parse(&format!("{}/v1.0/", server.uri())).unwrap();
     config
@@ -693,7 +693,7 @@ async fn signing_out_stops_only_the_syncs_of_that_account() {
 pub(super) async fn admit(
     state: &AppState,
     id: &str,
-    config: AuthConfig,
+    config: MicrosoftConfig,
 ) -> Option<Arc<AccountState>> {
     let account = Account {
         id: id.into(),

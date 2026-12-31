@@ -1,4 +1,5 @@
-//! Einstellungen für die Anmeldung: Client-ID und Tenant der App-Registrierung.
+//! Einstellungen für die Anmeldung bei Microsoft: Client-ID und Tenant der
+//! App-Registrierung.
 //!
 //! Im Quelltext steht beides nicht. Für die Entwicklung genügt eine eigene
 //! Registrierung für „beliebige Entra-Tenants und private Konten“; später kann die
@@ -12,10 +13,10 @@
 //! 3. Nur für die Client-ID: `DAYLANE_CLIENT_ID` zur Bauzeit
 //!
 //! Verlangt eine Organisation eine eigene App-Registrierung, lässt sie sich beim
-//! Hinzufügen eines Kontos eintragen ([`AuthConfig::with_own_registration`]).
+//! Hinzufügen eines Kontos eintragen ([`MicrosoftConfig::with_own_registration`]).
 //!
 //! Jedes Konto merkt sich die Registrierung, mit der es angemeldet wurde, denn
-//! sein Refresh-Token gilt nur für sie ([`AuthConfig::for_account`]). Die
+//! sein Refresh-Token gilt nur für sie ([`MicrosoftConfig::for_account`]). Die
 //! eingebaute Client-ID darf sich deshalb ändern, ohne dass sich jemand neu
 //! anmelden muss. Was in Umgebung oder `config.json` steht, gilt für alle Konten.
 //!
@@ -61,7 +62,7 @@ pub enum Extra {
 }
 
 impl Extra {
-    fn scopes(self) -> &'static str {
+    pub(super) fn scopes(self) -> &'static str {
         match self {
             Extra::MailboxSettings => MAILBOX_SETTINGS_SCOPE,
             Extra::SharedMailboxes => SHARED_MAILBOX_SCOPES,
@@ -70,7 +71,7 @@ impl Extra {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AuthConfig {
+pub struct MicrosoftConfig {
     pub client_id: String,
     pub tenant: String,
     /// Anmeldeserver ohne Tenant. Nur Tests setzen hier etwas anderes ein.
@@ -122,7 +123,7 @@ struct FileConfig {
     people: Option<bool>,
 }
 
-impl AuthConfig {
+impl MicrosoftConfig {
     pub fn new(client_id: &str, tenant: Option<&str>) -> Result<Self, ConfigError> {
         let client_id = client_id.trim();
         if !is_guid(client_id) {
@@ -241,29 +242,8 @@ impl AuthConfig {
         })
     }
 
-    /// Berechtigungen, die Anmeldung und Erneuern anfragen.
-    pub fn scopes(&self) -> String {
-        if self.people {
-            format!("{SCOPES} {PEOPLE_SCOPE}")
-        } else {
-            SCOPES.to_owned()
-        }
-    }
-
-    /// Wie `scopes`, dazu die Berechtigungen für `extra`.
-    pub fn scopes_with(&self, extra: Extra) -> String {
-        format!("{} {}", self.scopes(), extra.scopes())
-    }
-
-    pub fn authorize_endpoint(&self) -> Url {
-        self.endpoint("authorize")
-    }
-
-    pub fn token_endpoint(&self) -> Url {
-        self.endpoint("token")
-    }
-
-    fn endpoint(&self, name: &str) -> Url {
+    /// Endpunkt des Anmeldeservers: `authorize` oder `token`.
+    pub(super) fn endpoint(&self, name: &str) -> Url {
         let mut url = self.login_base.clone();
         url.path_segments_mut()
             .expect("Anmeldeserver ist eine http(s)-Adresse")
@@ -296,12 +276,13 @@ fn is_valid_tenant(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::AuthProvider;
 
     const ID: &str = "0b6f2c1e-1d2a-4c3b-9e8f-123456789abc";
 
     #[test]
     fn defaults_to_common_tenant() {
-        let config = AuthConfig::new(ID, None).unwrap();
+        let config = MicrosoftConfig::new(ID, None).unwrap();
         assert_eq!(config.tenant, "common");
         assert_eq!(
             config.authorize_endpoint().as_str(),
@@ -316,20 +297,23 @@ mod tests {
     #[test]
     fn accepts_tenant_guid_and_domain() {
         for tenant in ["organizations", ID, "contoso.onmicrosoft.com"] {
-            assert_eq!(AuthConfig::new(ID, Some(tenant)).unwrap().tenant, tenant);
+            assert_eq!(
+                MicrosoftConfig::new(ID, Some(tenant)).unwrap().tenant,
+                tenant
+            );
         }
     }
 
     #[test]
     fn rejects_bad_values() {
         assert!(matches!(
-            AuthConfig::new("meine-app", None),
+            MicrosoftConfig::new("meine-app", None),
             Err(ConfigError::InvalidClientId(_))
         ));
         for tenant in ["../evil", "a/b", "x?y=1", "a b", ".."] {
             assert!(
                 matches!(
-                    AuthConfig::new(ID, Some(tenant)),
+                    MicrosoftConfig::new(ID, Some(tenant)),
                     Err(ConfigError::InvalidTenant(_))
                 ),
                 "{tenant} hätte abgelehnt werden müssen"
@@ -345,9 +329,9 @@ mod tests {
             tenant: "example.org".into(),
             own: true,
         };
-        let mut config = AuthConfig::new(ID, None).unwrap();
+        let mut config = MicrosoftConfig::new(ID, None).unwrap();
         config.people = true;
-        let resolved = |config: &AuthConfig| {
+        let resolved = |config: &MicrosoftConfig| {
             let c = config.for_account(&own);
             assert!(c.people);
             (c.client_id, c.tenant)
@@ -362,7 +346,7 @@ mod tests {
         config.set.client_id = true;
         assert_eq!(resolved(&config), (ID.into(), "contoso.example".into()));
 
-        let config = AuthConfig::new(ID, None).unwrap();
+        let config = MicrosoftConfig::new(ID, None).unwrap();
         let broken = Registration {
             tenant: "../evil".into(),
             ..own
@@ -373,7 +357,7 @@ mod tests {
     #[test]
     fn own_registration_respects_what_is_fixed() {
         const OWN: &str = "11111111-2222-3333-4444-555555555555";
-        let mut config = AuthConfig::new(ID, None).unwrap();
+        let mut config = MicrosoftConfig::new(ID, None).unwrap();
         config.people = true;
         let own = config
             .with_own_registration(&format!(" {OWN} "), Some("example.org"))
@@ -422,12 +406,12 @@ mod tests {
         if std::env::var_os("DAYLANE_CLIENT_ID").is_none() {
             for built_in in [None, Some("")] {
                 assert_eq!(
-                    AuthConfig::load_with(&dir, built_in),
+                    MicrosoftConfig::load_with(&dir, built_in),
                     Err(ConfigError::Missing)
                 );
             }
             let built_in = "11111111-2222-3333-4444-555555555555";
-            let config = AuthConfig::load_with(&dir, Some(built_in)).unwrap();
+            let config = MicrosoftConfig::load_with(&dir, Some(built_in)).unwrap();
             assert_eq!(config.client_id, built_in);
             assert_eq!(config.set, Set::default());
 
@@ -436,7 +420,7 @@ mod tests {
                 format!(r#"{{"clientId": "{ID}", "tenant": "consumers"}}"#),
             )
             .unwrap();
-            let config = AuthConfig::load(&dir).unwrap();
+            let config = MicrosoftConfig::load(&dir).unwrap();
             assert_eq!(
                 (config.client_id.as_str(), config.tenant.as_str()),
                 (ID, "consumers")
@@ -447,20 +431,20 @@ mod tests {
             assert_eq!(config.scopes(), SCOPES);
 
             // Die Datei hat Vorrang vor der eingebauten ID.
-            let config = AuthConfig::load_with(&dir, Some(built_in)).unwrap();
+            let config = MicrosoftConfig::load_with(&dir, Some(built_in)).unwrap();
             assert_eq!(config.client_id, ID);
 
             if std::env::var_os("DAYLANE_PEOPLE").is_none() {
                 std::fs::write(&path, format!(r#"{{"clientId": "{ID}", "people": true}}"#))
                     .unwrap();
-                let config = AuthConfig::load(&dir).unwrap();
+                let config = MicrosoftConfig::load(&dir).unwrap();
                 assert!(config.people);
                 assert_eq!(config.scopes(), format!("{SCOPES} People.Read"));
             }
 
             std::fs::write(&path, r#"{"clientID": "x"}"#).unwrap();
             assert!(matches!(
-                AuthConfig::load(&dir),
+                MicrosoftConfig::load(&dir),
                 Err(ConfigError::Unreadable(_))
             ));
         }

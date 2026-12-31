@@ -3,8 +3,11 @@
 use std::sync::{Arc, RwLock};
 
 use super::http::GraphClient;
-use crate::auth::{Extra, KeyringStore, Registration, Session, SessionTokens};
+use crate::auth::{Extra, KeyringStore, MicrosoftConfig, Registration, Session, SessionTokens};
 use crate::provider::{AutoReplyProvider, Capabilities};
+
+/// Sitzung mit dem Refresh-Token im Schlüsselbund.
+pub type KeyringSession = Session<MicrosoftConfig, KeyringStore>;
 
 /// Zugang zu Graph für ein angemeldetes Konto.
 pub type MicrosoftClient = GraphClient<SessionTokens<KeyringStore>>;
@@ -12,20 +15,20 @@ pub type MicrosoftClient = GraphClient<SessionTokens<KeyringStore>>;
 /// Die Anmeldung eines Kontos. Kopien teilen sie sich: Meldet sich das Konto
 /// neu an, gilt das auch für seine geteilten Postfächer.
 #[derive(Clone)]
-pub struct MicrosoftSession(Arc<RwLock<Arc<Session<KeyringStore>>>>);
+pub struct MicrosoftSession(Arc<RwLock<Arc<KeyringSession>>>);
 
 impl MicrosoftSession {
-    pub fn new(session: Session<KeyringStore>) -> Self {
+    pub fn new(session: KeyringSession) -> Self {
         Self(Arc::new(RwLock::new(Arc::new(session))))
     }
 
     /// Die geltende Sitzung.
-    pub fn current(&self) -> Arc<Session<KeyringStore>> {
+    pub fn current(&self) -> Arc<KeyringSession> {
         self.0.read().expect("Sperre nicht vergiftet").clone()
     }
 
     /// Übernimmt die Sitzung einer neuen Anmeldung desselben Kontos.
-    pub fn renew(&self, session: Session<KeyringStore>) {
+    pub fn renew(&self, session: KeyringSession) {
         *self.0.write().expect("Sperre nicht vergiftet") = Arc::new(session);
     }
 
