@@ -271,6 +271,25 @@ function weekGrid(event) {
   return width > 20 && height > 20 ? null : `Termin nur ${width} × ${height} groß`;
 }
 
+/** Titelleiste der App: oben über die ganze Breite, im Grund der Ansicht, mit drei Knöpfen. */
+function titleBar(background) {
+  const bar = document.querySelector("app-title-bar");
+  if (!bar) return "app-title-bar fehlt";
+  const { top, width, height } = bar.getBoundingClientRect();
+  if (top !== 0 || width !== innerWidth || height !== 36) {
+    return `${width} × ${height} groß bei ${top}`;
+  }
+  const buttons = bar.querySelectorAll("button").length;
+  if (buttons !== 3) return `${buttons} Knöpfe statt 3`;
+  const sample = document.createElement("i");
+  sample.style.color = background;
+  document.body.append(sample);
+  const want = getComputedStyle(sample).color;
+  sample.remove();
+  const have = getComputedStyle(bar).backgroundColor;
+  return have === want ? null : `Hintergrund ${have} statt ${want}`;
+}
+
 /** Sprache der Seite, wie `load-language.ts` sie beim Start setzt. */
 function speaks(language) {
   const { lang } = document.documentElement;
@@ -386,6 +405,7 @@ const RUNS = {
         "app-welcome",
         ["Knopf zum Anmelden", hasStyle, "app-welcome .ms-button", "display", "flex"],
         ["Abstand", follows, "app-welcome .card", "app-welcome .other"],
+        ["Titelleiste", titleBar, "transparent"],
       );
       // Ohne gewählte Sprache und mit LANG=C.UTF-8 ist die Seite englisch.
       await page.open("Other mail account");
@@ -400,6 +420,7 @@ const RUNS = {
         "app-calendar-shell",
         ["Leiste", hasStyle, "app-workspace .rail", "flexDirection", "column"],
         ["Wochenraster", weekGrid, EVENT],
+        ["Titelleiste", titleBar, "var(--ground)"],
       );
       await page.open("Mail");
       await page.view("Mail", "app-mail-shell");
@@ -414,12 +435,12 @@ const RUNS = {
   zeitspur: {
     layout: "lane",
     async check(page) {
-      await page.view("Kalender", "app-lane-calendar", [
-        "Termin",
-        showsText,
+      await page.view(
+        "Kalender",
         "app-lane-calendar",
-        EVENT.subject,
-      ]);
+        ["Termin", showsText, "app-lane-calendar", EVENT.subject],
+        ["Titelleiste", titleBar, "var(--bg)"],
+      );
       await page.open("Mail");
       await page.view("Mail", "app-lane-mail");
       await savesPdf(page);

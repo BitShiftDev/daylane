@@ -21,7 +21,7 @@
 .browse nav {
   position: sticky;
   top: 1rem;
-  max-height: calc(100vh - 9rem);
+  max-height: calc(100vh - 9rem - var(--title-bar));
   overflow-y: auto;
 }
 

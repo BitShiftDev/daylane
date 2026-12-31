@@ -49,7 +49,7 @@ kbd {
   right: 0;
   z-index: 20;
   width: max(100%, 30rem);
-  max-height: min(36rem, calc(100vh - 6rem));
+  max-height: min(36rem, calc(100vh - 6rem - var(--title-bar)));
   padding: 0.4rem;
   overflow-y: auto;
   border: 1px solid var(--line);

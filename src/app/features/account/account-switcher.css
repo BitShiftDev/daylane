@@ -71,7 +71,7 @@
   width: max-content;
   min-width: 16rem;
   max-width: min(26rem, calc(100vw - 1rem));
-  max-height: calc(100vh - 5rem);
+  max-height: calc(100vh - 5rem - var(--title-bar));
   margin: 0;
   padding: 0.35rem;
   overflow-y: auto;

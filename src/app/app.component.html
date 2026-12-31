@@ -1,1 +1,4 @@
-<router-outlet />
+@if (inWindow) {
+  <app-title-bar />
+}
+<div class="page"><router-outlet /></div>

@@ -13,8 +13,11 @@
      Fußnote; `justify-content` schnitte oben ab, was nicht hineinpasst. */
   padding: 1.25rem 2rem 1.5rem;
   overflow: auto;
+  /* Platz für die Titelleiste; als Rand, damit beim Scrollen nichts darunter gerät. */
+  border-top: var(--title-bar) solid transparent;
   background:
-    radial-gradient(60% 50% at 100% 0%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 70%),
+    radial-gradient(60% 50% at 100% 0%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 70%)
+      border-box,
     var(--bg);
 }
 

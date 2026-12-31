@@ -7,6 +7,37 @@
   -webkit-font-smoothing: antialiased;
 }
 
+/* Höhe der Titelleiste (`features/window`); im Browser gibt es keine. */
+:root {
+  --title-bar: 0px;
+}
+
+:root[data-title-bar] {
+  --title-bar: 36px;
+}
+
+/* Die Titelleiste hat den Grund der Ansicht darunter. */
+app-title-bar {
+  background: var(--bg);
+}
+
+/* Beide Hälften der Anmeldeseite reichen bis oben, die Leiste liegt darauf. */
+:root:has(app-welcome) app-title-bar {
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 auto;
+  background: transparent;
+}
+
+/* Der Name steht dort schon groß neben dem Logo. */
+:root:has(app-welcome) app-title-bar .title {
+  display: none;
+}
+
+:root:has(app-workspace:not(.lane)) app-title-bar {
+  background: var(--ground);
+}
+
 *,
 *::before,
 *::after {

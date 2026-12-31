@@ -159,6 +159,9 @@ export const ICONS = {
   "chevron-down": [polyline("6 9 12 15 18 9")],
   sidebar: [rect(3, 4, 18, 16), line(9, 4, 9, 20)],
   close: [line(6, 6, 18, 18), line(18, 6, 6, 18)],
+  "window-minimize": [line(6, 12, 18, 12)],
+  "window-maximize": [rect(6, 6, 12, 12)],
+  "window-restore": [rect(5, 9, 10, 10), path("M9 5h8a2 2 0 0 1 2 2v8")],
   "sign-out": [
     path("M10 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4"),
     line(10, 12, 20.5, 12),
