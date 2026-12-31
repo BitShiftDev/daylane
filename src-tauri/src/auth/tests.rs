@@ -546,3 +546,118 @@ async fn missing_admin_consent_is_told_apart_from_a_refusal() {
     let result = result("code=c").await;
     assert!(matches!(result, Err(AuthError::AdminConsentRequired(_))));
 }
+
+/// Felder der Token-Anfragen in der Reihenfolge, in der sie ankamen.
+async fn token_requests(server: &MockServer) -> Vec<Vec<(String, String)>> {
+    let requests = server.received_requests().await.unwrap();
+    requests
+        .iter()
+        .filter(|r| r.url.path() == TOKEN_PATH)
+        .map(|r| url::form_urlencoded::parse(&r.body).into_owned().collect())
+        .collect()
+}
+
+/// Entra bekommt genau diese Felder in dieser Reihenfolge. Zufälliges steht
+/// als `*` da; ob es zusammenpasst, prüfen andere Tests.
+#[tokio::test]
+async fn requests_to_microsoft_are_fixed() {
+    const SCOPES: &str =
+        "offline_access User.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite Contacts.ReadWrite";
+    const WITH_SETTINGS: &str = "offline_access User.Read Mail.ReadWrite Mail.Send \
+                                 Calendars.ReadWrite Contacts.ReadWrite MailboxSettings.ReadWrite";
+    let fields = |params: &[(String, String)]| -> Vec<String> {
+        let random = ["redirect_uri", "state", "code_challenge", "code_verifier"];
+        params
+            .iter()
+            .map(|(k, v)| {
+                let v = if random.contains(&k.as_str()) { "*" } else { v };
+                format!("{k}={v}")
+            })
+            .collect()
+    };
+    let authorize = |scopes: &str, last: &str| {
+        vec![
+            format!("client_id={CLIENT_ID}"),
+            "response_type=code".into(),
+            "response_mode=query".into(),
+            "redirect_uri=*".into(),
+            format!("scope={scopes}"),
+            "state=*".into(),
+            "code_challenge=*".into(),
+            "code_challenge_method=S256".into(),
+            last.into(),
+        ]
+    };
+    let exchange = |scopes: &str| {
+        vec![
+            format!("client_id={CLIENT_ID}"),
+            "grant_type=authorization_code".into(),
+            "code=c".into(),
+            "redirect_uri=*".into(),
+            "code_verifier=*".into(),
+            format!("scope={scopes}"),
+        ]
+    };
+    let refresh = |scopes: &str| {
+        vec![
+            format!("client_id={CLIENT_ID}"),
+            "grant_type=refresh_token".into(),
+            "refresh_token=rt-1".into(),
+            format!("scope={scopes}"),
+        ]
+    };
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(TOKEN_PATH))
+        .respond_with(ResponseTemplate::new(200).set_body_json(token_json("at-1", "rt-1")))
+        .mount(&server)
+        .await;
+    mount_account(&server, "user-1").await;
+    let known = Account {
+        id: "user-1".into(),
+        email: "alex.neumann@example.org".into(),
+        display_name: None,
+    };
+    let hint = "login_hint=alex.neumann@example.org";
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let page = || fields(&seen.lock().unwrap().params);
+
+    sign_in_with(&server, Arc::default(), None, "code=c", seen.clone())
+        .await
+        .unwrap();
+    assert_eq!(page(), authorize(SCOPES, "prompt=select_account"));
+
+    let store = Arc::default();
+    sign_in_with(&server, store, Some(&known), "code=c", seen.clone())
+        .await
+        .unwrap();
+    assert_eq!(page(), authorize(SCOPES, hint));
+
+    let (session, _) = restored(&server, Some("rt-1"));
+    session.access_token().await.unwrap();
+    let tokens = mailbox_settings(Arc::new(session));
+    tokens.access_token().await.unwrap();
+
+    let open = browser("code=c", seen.clone());
+    let timeout = Duration::from_secs(10);
+    tokens
+        .session
+        .allow(Extra::MailboxSettings, &known.email, open, timeout)
+        .await
+        .unwrap();
+    assert_eq!(page(), authorize(WITH_SETTINGS, hint));
+
+    let sent: Vec<_> = token_requests(&server).await;
+    let sent: Vec<_> = sent.iter().map(|form| fields(form)).collect();
+    assert_eq!(
+        sent,
+        [
+            exchange(SCOPES),
+            exchange(SCOPES),
+            refresh(SCOPES),
+            refresh(WITH_SETTINGS),
+            exchange(WITH_SETTINGS),
+        ]
+    );
+}
