@@ -217,21 +217,16 @@
     </div>
   } @else if (store.threadMessages(); as messages) {
     @if (store.selectedEntry(); as entry) {
-      @let changes = actions.canChange(entry.latest);
-      @let replyable = compose.canAnswer(entry.latest);
-      @let printable = session.hasText(entry.latest.accountId);
-      @if (changes || replyable || printable) {
-        <app-mail-toolbar
-          [entries]="[entry]"
-          [folders]="store.threadFolders()"
-          [changeable]="changes"
-          [replyable]="replyable"
-          [printable]="printable"
-          (acted)="act([entry], $event)"
-          (replied)="composeFromThread($event)"
-          (printed)="print($event)"
-        />
-      }
+      <app-mail-toolbar
+        [entries]="[entry]"
+        [folders]="store.threadFolders()"
+        [changeable]="actions.canChange(entry.latest)"
+        [replyable]="compose.canAnswer(entry.latest)"
+        [printable]="true"
+        (acted)="act([entry], $event)"
+        (replied)="composeFromThread($event)"
+        (printed)="print($event)"
+      />
     }
     <app-conversation-view
       [messages]="messages"

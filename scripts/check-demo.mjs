@@ -126,6 +126,10 @@ function visible(selector) {
   return [...document.querySelectorAll(selector)].some((e) => e.getClientRects().length > 0) ? null : `${selector} fehlt`;
 }
 
+function hidden(selector) {
+  return [...document.querySelectorAll(selector)].some((e) => e.getClientRects().length > 0) ? `${selector} steht noch da` : null;
+}
+
 function hasValue(selector, value) {
   const have = document.querySelector(selector)?.value;
   return have === value ? null : `${selector} steht auf „${have}“ statt „${value}“`;
@@ -319,6 +323,22 @@ async function settingsPages(page) {
     await page.press(`app-settings-page li:nth-child(${SECTIONS.indexOf(section) + 1}) .section-link`);
     await page.view(`Einstellungen ${section}`);
   }
+}
+
+/** Google neben Microsoft anmelden: Bis zum ersten Abruf fehlen seine Mails unter „Alle Konten“. */
+async function addGoogle(page) {
+  await page.press("app-welcome .ms-button");
+  await page.until(visible, "app-workspace [data-key]");
+  await page.click("Settings");
+  await page.click("Sign in with Google");
+  await page.until(visible, "app-account-list li + li");
+  await page.press("app-account-switcher .trigger");
+  await page.press("app-account-switcher .together");
+  await page.click("Mail");
+  await page.until(visible, "app-mail-notices .info");
+  await page.view("Mails von Google fehlen noch");
+  await page.until(hidden, "app-mail-notices .info");
+  await page.view("Mails von Google sind da");
 }
 
 const RUNS = {
@@ -516,8 +536,9 @@ const RUNS = {
       await page.view("Angekommen");
       await page.click("Got it");
       await page.press("app-arrived-group [data-key]");
-      await page.until(visible, ".body-missing");
-      await page.view("Mail ohne Text");
+      await page.until(visible, "app-thread-message app-mail-body");
+      await page.until(visible, "app-message-attachments button");
+      await page.view("Mail mit Anhang");
       await page.click("Back", "Folders");
       await page.until(visible, "app-lane-folder .older");
       await page.view("Ältere Mails laden");
@@ -532,6 +553,16 @@ const RUNS = {
       await page.view("Beide Konten");
     },
   },
+  "google-dazu": {
+    layout: "lane",
+    variant: "google",
+    steps: addGoogle,
+  },
+  "google-dazu-klassisch": {
+    layout: "classic",
+    variant: "google",
+    steps: addGoogle,
+  },
   "nur-google": {
     layout: "classic",
     variant: "nur-google",
@@ -542,8 +573,9 @@ const RUNS = {
       await page.until(visible, "app-message-list .older");
       await page.view("Liste");
       await page.press("app-message-list [data-key]");
-      await page.until(visible, ".body-missing");
-      await page.view("Mail ohne Text");
+      await page.until(visible, "app-thread-message app-mail-body");
+      await page.until(visible, "app-message-attachments button");
+      await page.view("Mail mit Anhang");
       await page.click("Drafts");
       await page.until(visible, "app-message-list [data-key]");
       await page.view("Entwürfe");

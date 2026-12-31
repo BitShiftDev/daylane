@@ -1,4 +1,11 @@
-import type { FolderSummary, MessageSummary } from "../features/mail/mail-api";
+import type {
+  FolderSummary,
+  InlineImage,
+  MessageDetail,
+  MessageSummary,
+  Recipient,
+  RemoteAttachment,
+} from "../features/mail/mail-api";
 import { ago, folder, message } from "./demo-data";
 import { GOOGLE_ACCOUNT } from "./demo-private-data";
 import { say } from "./demo-text";
@@ -197,3 +204,134 @@ export const GMAIL_MESSAGES: readonly MessageSummary[] = [
     say({ de: "Blättern lohnt sich, auch ohne Garten.", en: "Worth a browse, even without a garden." }),
   ),
 ];
+
+/** Diese Mail liest jemand nach einer Weile „bei Gmail“. */
+export const READ_AT_GMAIL = "gmail-umzug";
+
+const person = ({ fromName, fromAddress }: { fromName: string | null; fromAddress: string }) =>
+  ({ name: fromName, address: fromAddress }) satisfies Recipient;
+
+/** Texte je Mail-ID; fehlt einer, zeigt die Demo die Vorschau als Text. */
+export const GMAIL_DETAILS: Record<string, MessageDetail> = {
+  "gmail-chor": {
+    toRecipients: [person(SELF)],
+    ccRecipients: [person(LENA)],
+    body: {
+      contentType: "html",
+      content: say({
+        de: `<p>Hallo zusammen,</p>
+<p>im Anhang sind die Noten für die ersten drei Stücke. Probe ist wie immer am
+<b>Donnerstag um 19 Uhr</b>, diesmal im kleinen Saal.</p>
+<ul><li>Abendlied</li><li>Der Mond ist aufgegangen</li><li>Kein schöner Land</li></ul>
+<p>Bis dann<br>Mira</p>`,
+        en: `<p>Hello everyone,</p>
+<p>attached is the music for the first three pieces. We rehearse as usual on
+<b>Thursday at 7 pm</b>, this time in the small hall.</p>
+<ul><li>Evening Song</li><li>Greensleeves</li><li>Scarborough Fair</li></ul>
+<p>See you then<br>Mira</p>`,
+      }),
+    },
+  },
+  "gmail-umzug": {
+    toRecipients: [person(SELF)],
+    ccRecipients: [],
+    body: {
+      contentType: "text",
+      content: say({
+        de: "Super, dann bis neun!\n\nKaffee gibt es, bring nur feste Schuhe mit. Der Transporter steht ab halb neun vor der Tür.\n\nLena",
+        en: "Great, see you at nine!\n\nThere will be coffee, just bring sturdy shoes. The van will be outside from half past eight.\n\nLena",
+      }),
+    },
+  },
+  "gmail-umzug-antwort": {
+    toRecipients: [person(LENA)],
+    ccRecipients: [],
+    body: {
+      contentType: "text",
+      content: say({ de: "Ich helfe gern. Reicht neun Uhr?", en: "Happy to help. Is nine early enough?" }),
+    },
+  },
+  "gmail-garten": {
+    toRecipients: [person(SELF)],
+    ccRecipients: [],
+    body: {
+      contentType: "html",
+      content: `<h2>${say({ de: "Was jetzt schon keimt", en: "What sprouts already" })}</h2>
+<p><img src="cid:keimlinge@gartenpost.example" alt="${say({
+        de: "Drei Keimlinge in Töpfen",
+        en: "Three seedlings in pots",
+      })}" width="320" height="140"></p>
+<p>${say({
+        de: "Chili und Paprika dürfen auf die Fensterbank. Diese Sorten haben sich bewährt: Rote Laterne, Gelbe Glocke und Kleiner Teufel.",
+        en: "Chillies and peppers can go on the windowsill. These varieties have proved themselves: Red Lantern, Yellow Bell and Little Devil.",
+      })}</p>`,
+    },
+  },
+  "gmail-wohnung": {
+    toRecipients: [person(LENA)],
+    ccRecipients: [],
+    body: {
+      contentType: "text",
+      content: say({
+        de: "Wie schön, dass es geklappt hat! Sag Bescheid, wenn ihr beim Umzug Hilfe braucht.",
+        en: "So glad it worked out! Let me know if you need help with the move.",
+      }),
+    },
+  },
+  "gmail-entwurf": {
+    toRecipients: [person(LENA)],
+    ccRecipients: [],
+    body: {
+      contentType: "text",
+      content: say({
+        de: "Hast du schon eine Idee? Ich dachte an Karten für die Oper",
+        en: "Do you have an idea yet? I was thinking of opera tickets",
+      }),
+    },
+  },
+};
+
+const SEEDLINGS = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="140" viewBox="0 0 320 140">
+<rect width="320" height="140" rx="10" fill="#e6f0dc"/>
+${[60, 160, 260]
+  .map(
+    (x) => `<path d="M${x} 92V52" stroke="#4d8a3a" stroke-width="5"/>
+<path d="M${x} 62q-26-4-28-26 26 0 28 26zM${x} 54q26-4 28-26-26 0-28 26z" fill="#6bab52"/>
+<path d="M${x - 26} 90h52l-8 34h-36z" fill="#b5653a"/>`,
+  )
+  .join("")}
+</svg>`;
+
+/** Bilder je Mail-ID, die der Text mit `cid:` einbindet. */
+export const GMAIL_INLINE_IMAGES: Record<string, InlineImage[]> = {
+  "gmail-garten": [
+    {
+      contentId: "keimlinge@gartenpost.example",
+      url: `data:image/svg+xml;base64,${btoa(SEEDLINGS)}`,
+    },
+  ],
+};
+
+/** Anhänge je Mail-ID; die ID ist wie beim Kern die `partId`. */
+export const GMAIL_ATTACHMENTS: Record<string, RemoteAttachment[]> = {
+  "gmail-chor": [
+    {
+      id: "1",
+      name: say({ de: "Noten Frühjahrskonzert.pdf", en: "Spring concert music.pdf" }),
+      contentType: "application/pdf",
+      size: 1_340_000,
+      isInline: false,
+      kind: "file",
+    },
+  ],
+  "gmail-fahrkarten": [
+    {
+      id: "1",
+      name: say({ de: "Fahrkarten Lübeck.pdf", en: "Tickets York.pdf" }),
+      contentType: "application/pdf",
+      size: 96_000,
+      isInline: false,
+      kind: "file",
+    },
+  ],
+};

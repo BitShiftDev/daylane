@@ -62,7 +62,7 @@ flowchart LR
 | Anbieter | `src-tauri/src/provider/` | Schnittstelle für Mail, Kalender, Kontakte und Abwesenheitsnotiz; Fehlerarten und Fähigkeiten, ohne HTTP |
 | Anmeldung | `src-tauri/src/auth/` | OAuth 2.0 mit PKCE, Loopback-Empfänger, Token-Erneuerung, Schlüsselbund |
 | Graph-Client | `src-tauri/src/graph/` | Anbieter Microsoft: HTTP-Aufrufe an Graph, Parser, Wiederholung bei `429`/Offline; übersetzt Statuscodes in die Fehlerarten von `provider` |
-| Google-Client | `src-tauri/src/google/` | Anbieter Google: Sitzung, Profil und die Mailliste von Gmail, bisher nur zum Lesen |
+| Google-Client | `src-tauri/src/google/` | Anbieter Google: Sitzung, Profil und die Mails von Gmail samt Texten und Anhängen, bisher nur zum Lesen |
 | IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest, sucht, verschiebt und löscht Mails, verwaltet Ordner, erzeugt eigene Mails, legt gesendete und Entwürfe ab |
 | Senden über SMTP | `src-tauri/src/smtp/` | Verschlüsselte Verbindung zum Server, über den ein IMAP-Konto sendet; übergibt ihm fertige Mails |
 | Serversuche | `src-tauri/src/mail_servers/` | Findet zu einer Mailadresse die Server zum Lesen (IMAP) und Senden (SMTP): eingebaute Liste, dann die Angaben unter der Domain des Anbieters |
@@ -285,7 +285,8 @@ nach Serverfehlern in wachsendem Abstand. Den Verbrauch zählt `google/budget.rs
 Nachholen lässt einen Teil frei, damit ein Klick nicht wartet, und drosselt Google, pausieren
 alle Anfragen des Kontos. Solange etwas fehlt, meldet der Ordner `older_missing`. In der
 Oberfläche steht das am Ende der Liste (`MailStore.olderMissing`), und ein Ordner ohne Mails
-gilt so lange nicht als leer.
+gilt so lange nicht als leer. Ist unter „Alle Konten“ von einem Konto noch gar nichts da, sagt das
+ein Hinweis über den Mails (`MailStore.notFetched`), bei jedem Anbieter.
 
 *Änderungen.* Gmail führt Buch über das ganze Postfach (`history.list`), nicht je Ordner. Vor den
 Mails eines Ordners übernimmt `google/changes.rs` deshalb in einem eigenen Schritt
@@ -294,8 +295,9 @@ beim Abruf, beim Öffnen eines Ordners und vor jedem nachgeholten Abschnitt. An 
 ändert es die Labels und rechnet Platz, gelesen und markiert neu aus, ohne sie noch einmal zu
 holen. Wechselt der Platz, zieht die Mail um, samt Text und allem, was an ihr hängt. Änderungen
 und neuer Stand stehen in derselben Transaktion; dieselben Einträge noch einmal zu übernehmen
-ändert nichts. Neue Mails kommen gleich, auch in Ordnern, die noch niemand geöffnet hat. Sehr
-viele holt es in Abschnitten, die neuesten zuerst, und vermerkt den Rest in `gmail_missing`.
+ändert nichts. Neue Mails kommen gleich, auch in Ordnern, die noch niemand geöffnet hat, und
+bis zu 16 auf einmal ganz: Eine Anfrage bringt Angaben, Text und Aufbau. Bei mehr kommen wie beim
+ersten Abgleich nur die Angaben, die neuesten Mails zuerst, und der Rest steht in `gmail_missing`.
 Als neu gilt, was ins Postfach kam und im Posteingang liegt, gleich ob dieser Schritt oder die
 Liste eines Ordners es brachte. Eine Mail, die jemand in den Posteingang zurücklegt, ist nicht
 neu. Die Liste eines Ordners liest Daylane nur beim ersten Abgleich.
@@ -305,14 +307,30 @@ zurück, merkt sich Daylane den jetzigen Stand und liest die Listen der Ordner v
 gleich da, ohne Meldung. Was mit den bekannten Mails geschah, zeigt danach ein Vergleich im
 Hintergrund (`google/comparison.rs`). Er holt keine Mail neu, sondern liest nur IDs: die Liste
 aller Mails, dann die jedes Labels. Daraus ergeben sich die Labels der Mails und aus ihnen Platz,
-gelesen und markiert; darüber kommt, was seit Beginn geschah. Gelöscht wird erst, wenn alle
+gelesen und markiert; darüber kommt, was seit Beginn geschah. Bei den Labels, die Platz, gelesen
+und markiert bestimmen, vergleicht er die Liste mit der Zahl, die Gmail nennt. Ist sie leer,
+obwohl Mails darin sein müssten, beginnt er noch einmal von vorn. Ist sie zu kurz, fragt er die
+Mails, die das Label verlören, einzeln nach. Gelöscht wird erst, wenn alle
 Listen vollständig sind, und nur, was Gmail auch auf einzelne Nachfrage nicht mehr kennt. Zwischen
 den Abschnitten ist die Sperre des Kontos frei, und wie das Nachholen lässt er einen Teil des
 Limits übrig. Bis er zu Ende ist, steht in `sync_state`, dass er aussteht. Wie weit er ist, weiß
 nur der Speicher; nach einem Neustart beginnt er von vorn.
 
-*Bisher nur lesen.* Texte und Anhänge fehlen, statt des Textes zeigt die Oberfläche die Vorschau
-(`SessionStore.hasText`). Die Fähigkeit `changes_mail` ist aus: Der Kern lehnt Aktionen,
+*Texte und Anhänge.* `google/content.rs` holt eine Mail ganz (`format=full`). Was darin Text,
+Anhang oder Bild im Text ist, entscheidet `mail_structure.rs` nach denselben Regeln wie bei IMAP;
+jeder Client übersetzt nur den Aufbau, den sein Server liefert. Die Kennung eines Anhangs ist die
+`partId`: Die `attachmentId`, mit der Gmail den Inhalt herausgibt, kann bei jedem Abruf eine andere
+sein. Lehnt Gmail sie ab, fragt Daylane die Mail einmal neu ab. Öffnen will Text, Anhänge und
+Bilder derselben Mail; die Antworten zu den letzten acht bleiben deshalb eine Minute im Speicher.
+Auf die Platte kommen Anhänge nur beim Speichern. Weicht der Aufbau von der Büroklammer in der
+Liste ab, gilt der Aufbau. Nur wenn Gmail eine Mail nicht mehr kennt, verschwindet sie auch hier;
+jeder andere Fehler lässt sie stehen.
+
+*Vorabladung.* Bei allen Anbietern lädt Daylane im Hintergrund die Texte der neuesten Mails in
+Posteingang und Gesendeten, ältere erst beim Öffnen. Bei Gmail wartet das wie das Nachholen, bis
+ein Teil des Limits frei ist (`MailProvider::ready_to_prefetch`).
+
+*Bisher nur lesen.* Die Fähigkeit `changes_mail` ist aus: Der Kern lehnt Aktionen,
 Ordneränderungen und das Einplanen ab, und die Oberfläche bietet sie nicht an. Ob sich eine
 Mail ändern lässt, fragen dort alle Ansichten an einer Stelle, `MailActionsStore.canChange`,
 bei Ordnern `SessionStore.readOnly`. Öffnen markiert eine Mail von Gmail deshalb nicht als

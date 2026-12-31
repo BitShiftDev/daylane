@@ -19,14 +19,16 @@ import { ArrivedStore } from "../lane/arrived-store";
 import { RulesSection } from "../rules/rules-section";
 import type { Layout } from "../settings/settings-api";
 import { SettingsStore } from "../settings/settings-store";
+import { texts } from "../../texts/texts";
 import { Workspace } from "../workspace/workspace";
-import type { FolderSummary } from "./mail-api";
+import type { FolderSummary, RemoteAttachment } from "./mail-api";
 import { MailActionsStore } from "./mail-actions-store";
 import { MailStore } from "./mail-store";
 
 const NOTES = message({
   accountId: GMAIL.id,
   id: "g-1",
+  hasAttachments: true,
   folderId: "INBOX",
   conversationId: "g-conv-1",
   subject: "Noten fürs Konzert",
@@ -51,7 +53,23 @@ const gmailFolders = (inbox: Partial<FolderSummary> = {}) => [
   folder({ id: "TRASH", name: "Gelöschte Elemente", role: "deleteditems" }),
 ];
 
-/** Was etwas ändert, sendet oder den Mailtext braucht. */
+const PNG = "data:image/png;base64,iVBORw0KGgo=";
+const SHEET: RemoteAttachment = {
+  id: "1",
+  name: "Noten.pdf",
+  contentType: "application/pdf",
+  size: 245_760,
+  isInline: false,
+  kind: "file",
+};
+const TEXT = detail({
+  body: {
+    contentType: "html",
+    content: '<p>Probe ist am Donnerstag.</p><p><img src="cid:logo@example.org"></p>',
+  },
+});
+
+/** Was etwas ändert oder sendet. */
 const CHANGES = [
   "apply_mail_action",
   "plan_mail",
@@ -64,8 +82,6 @@ const CHANGES = [
   "adopt_draft",
   "save_draft",
   "queue_mail",
-  "print_mail",
-  "save_mail_pdf",
 ];
 /** Alle Tasten für Mails, samt den Ziffern zum Einplanen. */
 const KEYS: [string, KeyboardEventInit?][] = [
@@ -83,7 +99,7 @@ const KEYS: [string, KeyboardEventInit?][] = [
   ["1"],
 ];
 const LOADING_OLDER = "Ältere Mails werden noch geladen …";
-const NO_TEXT = "Texte und Anhänge von Gmail zeigt Daylane noch nicht.";
+const NOT_FETCHED = `Das Postfach ${GMAIL.email} ist noch nicht abgerufen. Seine Mails erscheinen hier von selbst.`;
 const READ_ONLY = "Mails von Gmail kann Daylane bisher nur anzeigen.";
 
 describe.each<Layout>(["classic", "lane"])("Gmail-Postfach (%s)", (layout) => {
@@ -104,7 +120,10 @@ describe.each<Layout>(["classic", "lane"])("Gmail-Postfach (%s)", (layout) => {
       .handles("conversation_messages", ({ conversationId }) =>
         [NOTES, DRAFT, PLAN].filter((m) => m.conversationId === conversationId),
       )
-      .returns("message_detail", detail())
+      .returns("message_detail", TEXT)
+      .returns("message_attachments", [SHEET])
+      .returns("message_inline_images", [{ contentId: "logo@example.org", url: PNG }])
+      .returns("print_mail", true)
       .returns("sync_mail", { foldersChanged: 0, messagesChanged: 0 })
       .returns("sync_folder", 0)
       .returns("drafts", [])
@@ -167,20 +186,46 @@ describe.each<Layout>(["classic", "lane"])("Gmail-Postfach (%s)", (layout) => {
       (el) => el.getAttribute("aria-label") ?? el.textContent!.trim(),
     );
   const OFFERS =
-    /Archiv(ieren)?$|Erledigt|Löschen|Verschieben|Als (un)?gelesen|ennzeichn|Antworten|Weiterleiten|Drucken|PDF|Neue Mail|Neuer Ordner|Aktionen für/;
+    /Archiv(ieren)?$|Erledigt|Löschen|Verschieben|Als (un)?gelesen|ennzeichn|Antworten|Weiterleiten|Neue Mail|Neuer Ordner|Aktionen für/;
   /** Der Ordner „Archiv“ ist keine Aktion. */
   const offers = () => buttons().filter((name) => name !== "Archiv" && OFFERS.test(name));
+
+  /** Text der offenen Mail, samt eingesetzten Bildern. */
+  const mailText = () =>
+    document.querySelector<HTMLIFrameElement>("app-mail-body iframe")?.getAttribute("srcdoc") ?? "";
+
+  it("zeigt Text, Bilder und Anhänge und druckt", async () => {
+    const fixture = await open("INBOX");
+    await read("Noten fürs Konzert", fixture);
+    await waitFor(() => expect(mailText()).toContain("Probe ist am Donnerstag."));
+    await waitFor(() => expect(mailText()).toContain(PNG));
+    expect(await screen.findByRole("button", { name: "Speichern Noten.pdf" })).toBeTruthy();
+
+    fireEvent.keyDown(document.body, { key: "p", ctrlKey: true });
+    await waitFor(() => expect(commands.count("print_mail")).toBe(1));
+    const printed = commands.calls.find((c) => c.cmd === "print_mail")!;
+    expect(JSON.stringify(printed.args)).toContain("Probe ist am Donnerstag.");
+  });
+
+  it("zeigt ohne Verbindung die Vorschau und lässt es erneut versuchen", async () => {
+    const offline = { kind: "network", message: "offline" } as const;
+    commands.fails("message_detail", offline).fails("message_attachments", offline);
+    const fixture = await open("INBOX");
+    await read("Noten fürs Konzert", fixture);
+    expect(await screen.findByText(texts.mail.reading.offline)).toBeTruthy();
+    expect(document.querySelector("app-thread-message")!.textContent).toContain(NOTES.preview!);
+
+    commands.returns("message_detail", TEXT);
+    screen.getByRole("button", { name: "Erneut versuchen" }).click();
+    await fixture.whenStable();
+    await waitFor(() => expect(mailText()).toContain("Probe ist am Donnerstag."));
+  });
 
   it("öffnet eine Mail, ohne etwas zu ändern oder anzubieten", async () => {
     const fixture = await open("INBOX");
     await read("Noten fürs Konzert", fixture);
 
-    expect(await screen.findByText(NO_TEXT)).toBeTruthy();
-    const reading = document.querySelector("app-thread-message")!;
-    expect(reading.textContent).toContain("Mira Falke");
-    expect(reading.textContent).toContain(NOTES.preview!);
-    expect(screen.queryByRole("button", { name: /Erneut versuchen/ })).toBeNull();
-    expect(commands.count("message_detail") + commands.count("message_attachments")).toBe(0);
+    await waitFor(() => expect(mailText()).not.toBe(""));
     expect(offers()).toEqual([]);
 
     await pressAll(fixture);
@@ -210,7 +255,7 @@ describe.each<Layout>(["classic", "lane"])("Gmail-Postfach (%s)", (layout) => {
   it("zeigt Entwürfe zum Lesen statt im Formular", async () => {
     const fixture = await open("DRAFT");
     await read("Geschenk für Mira", fixture);
-    expect(await screen.findByText(NO_TEXT)).toBeTruthy();
+    await waitFor(() => expect(mailText()).toContain("Probe ist am Donnerstag."));
     expect(document.querySelector("app-compose-form")).toBeNull();
     expect(changes()).toEqual([]);
   });
@@ -287,7 +332,7 @@ describe.each<Layout>(["classic", "lane"])("Gmail-Postfach (%s)", (layout) => {
       expect(row("Noten fürs Konzert").closest("[draggable=true]")).toBeNull();
 
       await read("Noten fürs Konzert", fixture);
-      expect(await screen.findByText(NO_TEXT)).toBeTruthy();
+      await waitFor(() => expect(mailText()).not.toBe(""));
       expect(screen.queryByRole("button", { name: /^Antworten/ })).toBeNull();
       expect(commands.count("apply_mail_action")).toBe(0);
 
@@ -300,8 +345,46 @@ describe.each<Layout>(["classic", "lane"])("Gmail-Postfach (%s)", (layout) => {
         accountId: ACCOUNT.id,
         args: { action: { action: "markRead" } },
       });
-      expect(screen.queryByText(NO_TEXT)).toBeNull();
       expect(offers()).not.toEqual([]);
+    });
+
+    it("sagt, dass die Mails von Gmail noch fehlen, bis der erste Abruf fertig ist", async () => {
+      folders = [];
+      const fixture = await open();
+      await waitFor(() => expect(row("Projektplan")).toBeTruthy());
+      expect((await screen.findByText(NOT_FETCHED)).getAttribute("role")).toBe("status");
+
+      folders = gmailFolders();
+      await commands.emit("mail-synced", { foldersChanged: 4, messagesChanged: 1 }, GMAIL.id);
+      await fixture.whenStable();
+      await waitFor(() => expect(screen.queryByText(NOT_FETCHED)).toBeNull());
+    });
+
+    it("sagt stattdessen, woran der erste Abruf scheiterte", async () => {
+      folders = [];
+      const fixture = await open();
+      expect(await screen.findByText(NOT_FETCHED)).toBeTruthy();
+      await commands.emit(
+        "mail-sync-failed",
+        { kind: "reauthRequired", message: "abgelaufen" },
+        GMAIL.id,
+      );
+      await fixture.whenStable();
+      expect(screen.queryByText(NOT_FETCHED)).toBeNull();
+      expect(screen.getByRole("alert").textContent).toContain(GMAIL.email);
+    });
+
+    it("zeigt den Hinweis nicht, wenn ein Konto allein zu sehen ist", async () => {
+      folders = [];
+      commands.returns(
+        "settings",
+        settingsState({
+          general: { layout, introSeen: true, allAccounts: false, lastAccount: ACCOUNT.id },
+        }),
+      );
+      await open();
+      await waitFor(() => expect(commands.count("mail_folders")).toBeGreaterThan(0));
+      expect(screen.queryByText(NOT_FETCHED)).toBeNull();
     });
   });
 
@@ -315,10 +398,25 @@ describe.each<Layout>(["classic", "lane"])("Gmail-Postfach (%s)", (layout) => {
         expect(screen.queryAllByText("Older messages are still loading…")).not.toHaveLength(0),
       );
       await read("Noten fürs Konzert", fixture);
-      const text = await screen.findByText(
-        "Daylane doesn’t show text and attachments from Gmail yet.",
-      );
-      expect(germanIn(text)).toEqual([]);
+      await screen.findByRole("button", { name: "Save Noten.pdf" });
+      const reading = document.querySelector<HTMLElement>("app-thread-message")!;
+      // Namen und Betreffe aus der Mail bleiben, wie sie sind.
+      expect(germanIn(reading.querySelector<HTMLElement>("app-message-attachments")!)).toEqual([]);
+      expect(reading.textContent).not.toContain("Drucken");
+    });
+
+    it("steht auch der Hinweis unter „Alle Konten“ auf Englisch", async () => {
+      folders = [];
+      commands
+        .returns("auth_status", status({ accounts: [ACCOUNT, GMAIL] }))
+        .returns(
+          "settings",
+          settingsState({ general: { layout, introSeen: true, allAccounts: true } }),
+        );
+      await open();
+      const note = await screen.findByText(/hasn’t been fetched yet/);
+      expect(note.textContent).toContain(GMAIL.email);
+      expect(germanIn(note)).toEqual([]);
     });
   });
 });

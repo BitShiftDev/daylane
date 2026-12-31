@@ -23,7 +23,7 @@ Für die echte App braucht es eine Client-ID (siehe
 ### Google-Konto ausprobieren
 
 Release-Pakete enthalten keine Client-ID von Google, und ohne sie ist von Google nichts zu
-sehen. Bisher zeigt ein Google-Konto nur die Liste seiner Mails: Texte, Anhänge, Termine und
+sehen. Bisher zeigt ein Google-Konto nur seine Mails, samt Texten und Anhängen. Termine und
 Kontakte fehlen noch, und weder ändern noch senden lässt sich etwas. Der erste Abgleich holt
 etwa 300 Mails in der Minute. Was bei Gmail danach gelesen, verschoben oder gelöscht wird,
 übernimmt der nächste Abruf. Lief Daylane länger als etwa eine Woche nicht, vergleicht es danach
@@ -196,7 +196,7 @@ Weitere Zustände über den Parameter `demo`:
 | `http://localhost:1420/?demo=offline` | Abruf ohne Verbindung; gesendete Mails warten im Postausgang |
 | `http://localhost:1420/?demo=imap` | Ein IMAP-Konto als einziges, ohne Kalender und Kontakte; unter Einstellungen → Konten lassen sich sein lokaler Kalender einschalten und weitere hinzufügen, das Microsoft-Konto ist das der Arbeit |
 | `http://localhost:1420/?demo=imap-passwort` | Wie `imap`, der Server nimmt das Passwort gleich nach dem Start nicht mehr an |
-| `http://localhost:1420/?demo=google` | Anmeldeseite mit „Mit Google anmelden“ neben Microsoft; danach ein Gmail-Postfach, das sich nur ansehen lässt; die ersten Mails kommen nach gut einer Sekunde, ältere nach und nach |
+| `http://localhost:1420/?demo=google` | Anmeldeseite mit „Mit Google anmelden“ neben Microsoft; danach ein Gmail-Postfach, das sich nur ansehen lässt; die ersten Mails kommen nach gut einer Sekunde, ältere nach und nach, und eine wird nach einer Weile „bei Gmail“ gelesen |
 | `http://localhost:1420/?demo=nur-google` | Dasselbe Postfach ohne Client-ID für Microsoft: Google steht über dem Hinweis zur Einrichtung |
 | `http://localhost:1420/?demo=google-gesperrt` | Die Anmeldung bei Google scheitert an einer Sperre durch die Organisation |
 

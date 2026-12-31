@@ -155,7 +155,6 @@ export const mail: MailTexts = {
     cc: "Cc",
     person: "What’s been, what’s open and what’s next",
     offline: "The text of this message isn’t available offline yet.",
-    notYet: "Daylane doesn’t show text and attachments from Gmail yet.",
     text: "Message text",
     showLight: "Show message text on a light background",
     imagesBlocked:
@@ -260,5 +259,7 @@ export const mail: MailTexts = {
     reopen: "Open again",
     draftOffline: "This draft is only stored with the provider and can’t be opened offline.",
     draftGone: "This draft no longer exists.",
+    notFetched: (account) =>
+      `The mailbox ${account} hasn’t been fetched yet. Its messages will appear here on their own.`,
   },
 };

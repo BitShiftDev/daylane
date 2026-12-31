@@ -3,7 +3,14 @@ import { MAIL_SYNCED_EVENT } from "../features/mail/mail-store";
 import type { CommandError } from "../shared/command-error";
 import { DemoAccountBackend } from "./demo-account-backend";
 import { emitForAccount } from "./demo-events";
-import { GMAIL_FOLDERS, GMAIL_MESSAGES } from "./demo-gmail-data";
+import {
+  GMAIL_ATTACHMENTS,
+  GMAIL_DETAILS,
+  GMAIL_FOLDERS,
+  GMAIL_INLINE_IMAGES,
+  GMAIL_MESSAGES,
+  READ_AT_GMAIL,
+} from "./demo-gmail-data";
 import { say } from "./demo-text";
 
 /** So lange dauert der erste Abruf und das erste Öffnen eines Ordners. */
@@ -13,6 +20,8 @@ const SECTION_MS = 6000;
 /** Mails je Abschnitt; beim Kern sind es mehr. */
 const FIRST_SECTION = 4;
 const SECTION = 2;
+/** So lange nach dem ersten Abruf liest jemand „bei Gmail“ eine Mail. */
+const READ_ELSEWHERE_MS = 8000;
 
 /** Mails und Ordner lassen sich nur ansehen; siehe `AccountState::require_mail_changes`. */
 const CHANGES = new Set([
@@ -27,19 +36,13 @@ const CHANGES = new Set([
 ]);
 
 /** Was der Kern bei Gmail noch nicht kann (`ProviderError::Unsupported`). */
-const UNSUPPORTED = new Set([
-  "message_detail",
-  "message_attachments",
-  "message_inline_images",
-  "save_attachment",
-  "adopt_draft",
-  "queue_mail",
-]);
+const UNSUPPORTED = new Set(["adopt_draft", "queue_mail"]);
 
 /**
  * Ein Gmail-Postfach im Demo-Modus, wie `src-tauri/src/google`: Der erste Abruf bringt
  * Ordner und die neuesten Mails, ältere kommen in Abschnitten nach. Einen Ordner neben
- * Posteingang und Gesendeten füllt erst das Öffnen.
+ * Posteingang und Gesendeten füllt erst das Öffnen. Eine Mail wird nach einer Weile
+ * „bei Gmail“ gelesen.
  */
 export class DemoGmailBackend extends DemoAccountBackend {
   /** Was noch nicht abgeglichen ist, die neuesten zuerst. */
@@ -63,6 +66,12 @@ export class DemoGmailBackend extends DemoAccountBackend {
         return this.data.folders.length > 0 ? super.handle(cmd, args) : this.firstSync();
       case "sync_folder":
         return this.openFolder(args["folderId"] as string);
+      case "message_detail":
+        return GMAIL_DETAILS[args["messageId"] as string] ?? super.handle(cmd, args);
+      case "message_attachments":
+        return GMAIL_ATTACHMENTS[args["messageId"] as string] ?? [];
+      case "message_inline_images":
+        return GMAIL_INLINE_IMAGES[args["messageId"] as string] ?? [];
       case "mail_folders":
         return (super.handle(cmd, args) as FolderSummary[]).map((f) => this.withWaiting(f));
       default:
@@ -78,6 +87,7 @@ export class DemoGmailBackend extends DemoAccountBackend {
     this.data.folders.push(...GMAIL_FOLDERS.map((f) => ({ ...f })));
     const messagesChanged = this.take("INBOX", FIRST_SECTION) + this.take("SENT", 1);
     void this.loadOlder();
+    void this.readElsewhere();
     return { foldersChanged: GMAIL_FOLDERS.length, messagesChanged };
   }
 
@@ -86,6 +96,18 @@ export class DemoGmailBackend extends DemoAccountBackend {
       await pause(SECTION_MS);
       const messagesChanged = this.take("INBOX", SECTION) + this.take("SENT", 1);
       emitForAccount(this.data.account.id, MAIL_SYNCED_EVENT, { foldersChanged: 0, messagesChanged });
+    }
+  }
+
+  private async readElsewhere(): Promise<void> {
+    await pause(READ_ELSEWHERE_MS);
+    const mail = this.data.messages.find((m) => m.id === READ_AT_GMAIL);
+    if (mail) {
+      mail.isRead = true;
+      emitForAccount(this.data.account.id, MAIL_SYNCED_EVENT, {
+        foldersChanged: 0,
+        messagesChanged: 1,
+      });
     }
   }
 

@@ -11,7 +11,7 @@ import { RuleSuggestionNote } from "../rules/rule-suggestion-note";
 import { MailActionsStore } from "./mail-actions-store";
 import { MailStore } from "./mail-store";
 
-/** Meldungen über den Mails: Fehler beim Abruf, bei Aktionen und beim Öffnen eines Entwurfs, dazu die Abwesenheitsnotiz und Vorschläge für Regeln. */
+/** Meldungen über den Mails: Fehler beim Abruf, bei Aktionen und beim Öffnen eines Entwurfs, dazu Konten ohne ersten Abruf, die Abwesenheitsnotiz und Vorschläge für Regeln. */
 @Component({
   selector: "app-mail-notices",
   imports: [AutoReplyNote, Icon, RuleSuggestionNote],
@@ -56,6 +56,9 @@ import { MailStore } from "./mail-store";
         <button type="button" (click)="compose.reopen(draft)">{{ t.reopen }}</button>
       </div>
     }
+    @for (account of store.notFetched(); track account) {
+      <p class="notice info" role="status">{{ t.notFetched(account) }}</p>
+    }
     <app-auto-reply-note />
     <app-rule-suggestion-note />
   `,
@@ -71,6 +74,10 @@ import { MailStore } from "./mail-store";
     .notice p {
       flex: 1;
       margin: 0;
+    }
+    .info {
+      background: var(--surface);
+      color: var(--muted);
     }
     .error {
       background: var(--error-bg);
