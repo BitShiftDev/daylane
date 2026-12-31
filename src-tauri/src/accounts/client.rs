@@ -1,6 +1,7 @@
 //! Zugang eines Kontos zu seinem Anbieter, gleich welchem.
 
 use crate::db::OutboxEntry;
+use crate::google::GoogleClient;
 use crate::graph::account::MicrosoftClient;
 use crate::imap::ImapMailbox;
 use crate::model::{
@@ -11,6 +12,7 @@ use crate::provider::{DeliveryError, MailProvider, OutgoingMail, Provider, Provi
 /// Ein Enum, denn als `dyn` gehen die Traits mit ihren `async`-Methoden nicht.
 pub(crate) enum AccountClient {
     Microsoft(MicrosoftClient),
+    Google(GoogleClient),
     Imap(ImapMailbox),
 }
 
@@ -18,27 +20,28 @@ macro_rules! either {
     ($self:expr, $client:ident => $call:expr) => {
         match $self {
             Self::Microsoft($client) => $call,
+            Self::Google($client) => $call,
             Self::Imap($client) => $call,
         }
     };
 }
 
 impl Provider for AccountClient {
-    // Nur Microsoft hat beides.
+    // Bisher hat nur Microsoft beides.
     type Calendar = MicrosoftClient;
     type Contacts = MicrosoftClient;
 
     fn calendar(&self) -> Option<&MicrosoftClient> {
         match self {
             Self::Microsoft(client) => client.calendar(),
-            Self::Imap(_) => None,
+            Self::Google(_) | Self::Imap(_) => None,
         }
     }
 
     fn contacts(&self) -> Option<&MicrosoftClient> {
         match self {
             Self::Microsoft(client) => client.contacts(),
-            Self::Imap(_) => None,
+            Self::Google(_) | Self::Imap(_) => None,
         }
     }
 }

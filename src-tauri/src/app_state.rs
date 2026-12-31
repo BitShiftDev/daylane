@@ -8,10 +8,13 @@ use std::sync::{Arc, OnceLock};
 use tokio::sync::watch;
 
 use crate::accounts::mailbox::SharedMailbox;
-use crate::accounts::{AccountState, Accounts, KeyringSession, signed_out};
-use crate::auth::{self, AuthError, ConfigError, KeyringStore, MicrosoftConfig, Session};
+use crate::accounts::{AccountState, Accounts, NewLogin, signed_out};
+use crate::auth::{
+    self, AuthError, ConfigError, GoogleConfig, KeyringStore, MicrosoftConfig, Session,
+};
 use crate::db::{self, Db, StoredAccount};
 use crate::error::{CommandError, CommandResult, ErrorKind};
+use crate::google::account::Login as GoogleLogin;
 use crate::imap::{Access, Connector, ImapError, Server};
 use crate::language;
 use crate::model::{Account, MailServer, OutgoingServer};
@@ -24,7 +27,9 @@ pub struct AppState {
     pub(crate) db: Db,
     /// Bisherige Datenbank, falls sie sich beim Start nicht öffnen ließ.
     pub(crate) set_aside: Option<PathBuf>,
-    pub(crate) config: Result<MicrosoftConfig, ConfigError>,
+    /// Einrichtung je Anbieter; fehlt eine, geht der andere trotzdem.
+    pub(crate) microsoft: Result<MicrosoftConfig, ConfigError>,
+    pub(crate) google: Result<GoogleConfig, ConfigError>,
     pub(crate) config_path: PathBuf,
     pub(crate) store: Result<Arc<KeyringStore>, String>,
     pub(crate) http: reqwest::Client,
@@ -46,7 +51,8 @@ impl AppState {
     /// Liest Konfiguration, Einstellungen und Konten.
     pub async fn load(opened: db::Opened, config_dir: PathBuf) -> Result<Self, sqlx::Error> {
         let db::Opened { db, set_aside } = opened;
-        let config = MicrosoftConfig::load(&config_dir);
+        let microsoft = MicrosoftConfig::load(&config_dir);
+        let google = GoogleConfig::load(&config_dir);
         let settings_path = config_dir.join(crate::settings::SETTINGS_FILE);
         let settings = SettingsSlot::from(crate::settings::load_at_start(&settings_path));
         settings.apply_language();
@@ -57,7 +63,8 @@ impl AppState {
         let state = Self {
             db,
             set_aside,
-            config,
+            microsoft,
+            google,
             config_path: config_dir.join(auth::config::CONFIG_FILE),
             store,
             http,
@@ -236,6 +243,7 @@ impl AppState {
     fn restore(&self, stored: &StoredAccount) -> Option<Arc<AccountState>> {
         match stored.provider {
             ProviderKind::Microsoft => self.restore_microsoft(stored),
+            ProviderKind::Google => self.restore_google(stored),
             ProviderKind::Imap => {
                 let server = stored.mail_server.as_ref()?;
                 let access = self
@@ -290,7 +298,7 @@ impl AppState {
     }
 
     fn restore_microsoft(&self, stored: &StoredAccount) -> Option<Arc<AccountState>> {
-        let (Ok(config), Ok(store)) = (&self.config, &self.store) else {
+        let (Ok(config), Ok(store)) = (&self.microsoft, &self.store) else {
             return None;
         };
         let config = match &stored.registration {
@@ -302,30 +310,48 @@ impl AppState {
         Some(Arc::new(AccountState::microsoft(self.db.clone(), session)))
     }
 
-    /// Übernimmt eine erfolgreiche Anmeldung bei Microsoft; andere Konten bleiben. War das
+    fn restore_google(&self, stored: &StoredAccount) -> Option<Arc<AccountState>> {
+        let (Ok(config), Ok(store)) = (&self.google, &self.store) else {
+            return None;
+        };
+        let id = stored.account.id.clone();
+        let (config, http) = (config.clone(), self.http.clone());
+        let session = Session::restore(config, http, store.clone(), id.clone());
+        let login = GoogleLogin::new(session, stored.google.clone()?);
+        Some(Arc::new(AccountState::google(self.db.clone(), id, login)))
+    }
+
+    /// Übernimmt eine erfolgreiche Anmeldung im Browser; andere Konten bleiben. War das
     /// Konto schon da, bekommt es nur die neue Sitzung und behält seine Daten.
     /// Gibt den Zustand zurück, wenn es neu dazukam.
     pub(crate) async fn admit(
         &self,
         account: &Account,
-        session: KeyringSession,
+        login: impl Into<NewLogin>,
     ) -> CommandResult<Option<Arc<AccountState>>> {
+        let login = login.into();
         let _changing = self.accounts.changing.lock().await;
-        db::upsert_account(
-            &self.db,
-            &account.id,
-            &account.email,
-            account.display_name.as_deref(),
-        )
-        .await?;
-        let registration = session.config().registration();
-        db::set_registration(&self.db, &account.id, &registration).await?;
+        match &login {
+            NewLogin::Microsoft(session) => {
+                let name = account.display_name.as_deref();
+                db::upsert_account(&self.db, &account.id, &account.email, name).await?;
+                let registration = session.config().registration();
+                db::set_registration(&self.db, &account.id, &registration).await?;
+            }
+            NewLogin::Google(login) => {
+                db::upsert_google_account(&self.db, account, login.grant()).await?;
+            }
+        }
 
         if let Some(known) = self.accounts.get(&account.id) {
-            known.renew(session)?;
+            known.renew(login)?;
             return Ok(None);
         }
-        let added = Arc::new(AccountState::microsoft(self.db.clone(), session));
+        let db = self.db.clone();
+        let added = Arc::new(match login {
+            NewLogin::Microsoft(session) => AccountState::microsoft(db, *session),
+            NewLogin::Google(login) => AccountState::google(db, account.id.clone(), login),
+        });
         self.accounts.push(added.clone());
         Ok(Some(added))
     }

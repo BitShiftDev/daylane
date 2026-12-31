@@ -1,6 +1,6 @@
 //! Anmeldung im Systembrowser: Authorization Code Flow mit PKCE, Rückleitung an
 //! einen kurzlebigen Port auf diesem Rechner. Was je Anbieter anders ist, steht
-//! hinter [`AuthProvider`]; bisher gibt es nur Microsoft (`microsoft.rs`).
+//! hinter [`AuthProvider`], für Microsoft in `microsoft.rs`, für Google in `google.rs`.
 //!
 //! Ablauf von [`sign_in`]:
 //! 1. Port öffnen, PKCE-Paar und `state` erzeugen, Anmeldeseite im Browser öffnen.
@@ -11,6 +11,7 @@
 //! Danach liefert eine [`Session`] gültige Access-Tokens und erneuert sie bei Bedarf.
 
 pub mod config;
+mod google;
 mod loopback;
 mod microsoft;
 pub mod pkce;
@@ -18,6 +19,8 @@ mod provider;
 pub mod store;
 mod token;
 
+#[cfg(test)]
+mod google_tests;
 #[cfg(test)]
 mod tests;
 
@@ -29,6 +32,7 @@ use std::time::{Duration, Instant};
 use url::Url;
 
 pub use config::{ConfigError, Extra, MicrosoftConfig, Registration};
+pub use google::{GoogleConfig, GoogleGrant};
 pub use microsoft::SessionTokens;
 pub use provider::AuthProvider;
 pub use store::{KeyringStore, SecretStore};
@@ -59,6 +63,15 @@ pub enum AuthError {
     /// Microsoft dazu sagt.
     #[error("{}", texts::auth::admin_consent_required(.0))]
     AdminConsentRequired(String),
+    /// Jemand hat die Anmeldung bei Google abgebrochen oder abgelehnt.
+    #[error("{}", texts::auth::google_denied())]
+    GoogleDenied,
+    /// Die Organisation lässt Daylane nicht an ihre Google-Konten.
+    #[error("{}", texts::auth::google_blocked_by_admin())]
+    GoogleBlockedByAdmin,
+    /// Der Zugriff auf Gmail ist abgewählt; ohne ihn gibt es kein Konto.
+    #[error("{}", texts::auth::gmail_not_allowed())]
+    GmailNotAllowed,
     #[error("{}", texts::auth::other_account(.expected, .found))]
     OtherAccount { expected: String, found: String },
     #[error("{}", texts::auth::network(.0))]
@@ -196,6 +209,19 @@ impl<P: AuthProvider, S: SecretStore> AccessTokens for Session<P, S> {
     }
 }
 
+/// Eine gelungene Anmeldung. Das Refresh-Token liegt schon im Schlüsselbund.
+pub struct SignedIn<P: AuthProvider, S: SecretStore> {
+    pub account: Account,
+    pub session: Session<P, S>,
+    /// Erteilte Berechtigungen, durch Leerzeichen getrennt.
+    pub scopes: String,
+}
+
+/// Ob `scope` unter den erteilten Berechtigungen `granted` ist.
+fn has_scope(granted: &str, scope: &str) -> bool {
+    granted.split_whitespace().any(|s| s == scope)
+}
+
 /// Meldet ein Konto an. `open_browser` öffnet die übergebene Adresse im
 /// Systembrowser. Mit `expected` darf es nur dieses Konto sein; meldet sich ein
 /// anderes an, bleibt alles, wie es ist.
@@ -206,11 +232,12 @@ pub async fn sign_in<P: AuthProvider, S: SecretStore>(
     expected: Option<&Account>,
     open_browser: impl FnOnce(&str) -> Result<(), AuthError>,
     timeout: Duration,
-) -> Result<(Account, Session<P, S>), AuthError> {
+) -> Result<SignedIn<P, S>, AuthError> {
     let Granted {
         account,
         access,
         refresh_token,
+        scopes,
     } = authorize(
         config,
         http,
@@ -228,7 +255,11 @@ pub async fn sign_in<P: AuthProvider, S: SecretStore>(
         extra: HashMap::new(),
         refresh: Some(refresh_token),
     };
-    Ok((account, session))
+    Ok(SignedIn {
+        account,
+        session,
+        scopes,
+    })
 }
 
 /// Was eine Runde durch den Browser ergibt; gespeichert ist davon noch nichts.
@@ -236,6 +267,7 @@ struct Granted {
     account: Account,
     access: (String, Instant),
     refresh_token: String,
+    scopes: String,
 }
 
 /// Authorization Code Flow mit PKCE für `scopes`. Mit `expected` steht das
@@ -268,7 +300,7 @@ async fn authorize<P: AuthProvider>(
     let refresh_token = tokens
         .refresh_token
         .clone()
-        .ok_or_else(|| AuthError::InvalidResponse(texts::auth::no_refresh_token().into()))?;
+        .ok_or_else(|| AuthError::InvalidResponse(config.missing_refresh_token().into()))?;
     let account = config.account(http, &tokens).await.map_err(|e| match e {
         ProviderError::Auth(auth) => auth,
         other => AuthError::InvalidResponse(texts::auth::profile_unavailable(&other.to_string())),
@@ -285,6 +317,7 @@ async fn authorize<P: AuthProvider>(
         account,
         access: (tokens.access_token, tokens.expires_at),
         refresh_token,
+        scopes: tokens.scope.unwrap_or_else(|| scopes.to_owned()),
     })
 }
 

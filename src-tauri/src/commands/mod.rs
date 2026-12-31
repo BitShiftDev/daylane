@@ -5,13 +5,18 @@
 //! Die Oberfläche bekommt nur fertige Daten und Fehlerarten, nie Tokens.
 //! Welche Kommandos sie aufrufen darf, regelt `capabilities/default.json`.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
-use crate::accounts::{AccountState, signed_out};
+use crate::accounts::{AccountState, NewLogin, signed_out};
 use crate::app_state::AppState;
-use crate::auth::{self, AuthError, MicrosoftConfig};
+use crate::auth::{
+    self, AuthError, AuthProvider, ConfigError, GoogleGrant, KeyringStore, MicrosoftConfig,
+    SignedIn,
+};
 use crate::background::mail::{SyncSummary, spawn_outbox, spawn_prefetch};
 use crate::background::pending::spawn_pending_changes;
 use crate::background::send_later::leave;
@@ -19,10 +24,11 @@ use crate::background::{FirstSync, run_in_background};
 use crate::civil::now_seconds;
 use crate::db;
 use crate::error::{CommandError, CommandResult, ErrorKind};
+use crate::google::account::Login as GoogleLogin;
 use crate::model::{
     Account, ComposeKind, DraftContent, MailServer, Message, MessageBody, Recipient,
 };
-use crate::provider::Capabilities;
+use crate::provider::{Capabilities, ProviderError, ProviderKind};
 use crate::senders::looks_like_person;
 use crate::sync;
 use crate::sync::outbox::{self, is_plausible_address};
@@ -36,10 +42,16 @@ pub struct AuthStatus {
     /// Angemeldete Konten und geteilte Postfächer in der Reihenfolge, in der
     /// sie dazukamen; leer, wenn abgemeldet.
     accounts: Vec<SignedInAccount>,
-    /// Ohne Client-ID ist keine Anmeldung möglich.
+    /// Ohne Client-ID ist keine Anmeldung bei Microsoft möglich.
     configured: bool,
-    /// Warum die Anmeldung nicht möglich ist (Konfiguration, Schlüsselbund).
+    /// Warum die Anmeldung bei Microsoft nicht möglich ist (Konfiguration,
+    /// Schlüsselbund).
     problem: Option<String>,
+    /// Ohne eigene Einrichtung ist von Google nichts zu sehen.
+    google_configured: bool,
+    /// Warum die Anmeldung bei Google nicht möglich ist; `None` auch, wenn
+    /// niemand sie eingerichtet hat.
+    google_problem: Option<String>,
     /// Wo die Konfigurationsdatei erwartet wird.
     config_path: String,
     /// Ein Konto darf eine eigene App-Registrierung mitbringen.
@@ -56,9 +68,10 @@ pub struct AuthStatus {
 pub struct SignedInAccount {
     #[serde(flatten)]
     account: Account,
+    provider: ProviderKind,
     /// Die App-Registrierung, die jemand für dieses Konto eingetragen hat.
     own_registration: Option<OwnRegistration>,
-    /// Nur bei einem IMAP-Konto; alle anderen melden sich bei Microsoft an.
+    /// Nur bei einem IMAP-Konto.
     mail_server: Option<MailServer>,
     /// `None` beim Konto selbst.
     mailbox: Option<MailboxInfo>,
@@ -89,6 +102,7 @@ pub async fn auth_status(state: State<'_, AppState>) -> CommandResult<AuthStatus
             .filter(|registration| registration.own && account.mailbox.is_none());
         accounts.push(SignedInAccount {
             account: profile,
+            provider: account.provider(),
             own_registration: own.map(|registration| OwnRegistration {
                 client_id: registration.client_id,
                 tenant: Some(registration.tenant),
@@ -99,16 +113,21 @@ pub async fn auth_status(state: State<'_, AppState>) -> CommandResult<AuthStatus
             capabilities: account.capabilities(),
         });
     }
-    let config = state.config.as_ref().ok();
-    let problem = match (&state.config, &state.store) {
-        (Err(e), _) => Some(e.to_string()),
-        (_, Err(e)) => Some(texts::auth::keyring_unavailable(e)),
+    let config = state.microsoft.as_ref().ok();
+    let problem = |setup: Option<&ConfigError>| match (setup, &state.store) {
+        (Some(e), _) => Some(e.to_string()),
+        (None, Err(e)) => Some(texts::auth::keyring_unavailable(e)),
         _ => None,
     };
     Ok(AuthStatus {
         accounts,
-        configured: state.config.is_ok(),
-        problem,
+        configured: state.microsoft.is_ok(),
+        problem: problem(state.microsoft.as_ref().err()),
+        google_configured: state.google.is_ok(),
+        google_problem: match &state.google {
+            Err(ConfigError::GoogleMissing) => None,
+            setup => problem(setup.as_ref().err()),
+        },
         config_path: state.config_path.display().to_string(),
         own_registration_allowed: config.is_some_and(MicrosoftConfig::allows_own_registration),
         fixed_tenant: config
@@ -131,7 +150,7 @@ fn browser(app: AppHandle) -> impl FnOnce(&str) -> Result<(), AuthError> {
 }
 
 impl AppState {
-    /// Einrichtung für eine Anmeldung: eine eingetragene App-Registrierung, bei
+    /// Einrichtung für eine Anmeldung bei Microsoft: eine eingetragene App-Registrierung, bei
     /// einer neuen Anmeldung von `account` dessen eigene, sonst die geltende.
     fn sign_in_config(
         &self,
@@ -139,7 +158,7 @@ impl AppState {
         own: Option<&OwnRegistration>,
     ) -> CommandResult<MicrosoftConfig> {
         let config = self
-            .config
+            .microsoft
             .as_ref()
             .map_err(|e| AuthError::from(e.clone()))?;
         if let Some(own) = own {
@@ -152,44 +171,87 @@ impl AppState {
             _ => config.clone(),
         })
     }
+
+    /// Meldet im Browser ein weiteres Konto bei `provider` an, mit `known` dieses
+    /// Konto neu. Dazu kommt der Zustand, wenn das Konto neu ist.
+    async fn sign_in(
+        &self,
+        known: Option<&str>,
+        provider: ProviderKind,
+        registration: Option<&OwnRegistration>,
+        open: impl FnOnce(&str) -> Result<(), AuthError> + Send + 'static,
+    ) -> CommandResult<(Account, Option<Arc<AccountState>>)> {
+        let known = known.map(|id| self.person(id)).transpose()?;
+        let known = known.as_deref();
+        let (account, login) = match known.map_or(provider, AccountState::provider) {
+            ProviderKind::Microsoft => {
+                let config = self.sign_in_config(known, registration)?;
+                let signed_in = self.through_browser(known, config, open).await?;
+                (signed_in.account, NewLogin::from(signed_in.session))
+            }
+            ProviderKind::Google if registration.is_none() => {
+                let config = self.google.clone().map_err(AuthError::from)?;
+                let signed_in = self.through_browser(known, config, open).await?;
+                let grant = GoogleGrant {
+                    client_id: signed_in.session.config().client_id.clone(),
+                    scopes: signed_in.scopes,
+                };
+                let login = GoogleLogin::new(signed_in.session, grant);
+                (signed_in.account, login.into())
+            }
+            // Eine eigene App-Registrierung gibt es nur bei Microsoft, und ein
+            // IMAP-Konto hat im Browser nichts zu suchen.
+            ProviderKind::Google | ProviderKind::Imap => {
+                return Err(ProviderError::Unsupported.into());
+            }
+        };
+        let added = self.admit(&account, login).await?;
+        Ok((account, added))
+    }
+
+    async fn through_browser<P: AuthProvider>(
+        &self,
+        known: Option<&AccountState>,
+        config: P,
+        open: impl FnOnce(&str) -> Result<(), AuthError> + Send + 'static,
+    ) -> CommandResult<SignedIn<P, KeyringStore>> {
+        let expected = match known {
+            Some(account) => Some(
+                db::get_account(&self.db, account.id())
+                    .await?
+                    .ok_or_else(signed_out)?,
+            ),
+            None => None,
+        };
+        let store = self.keyring()?;
+        let http = self.http.clone();
+        self.in_browser(known.map(AccountState::id), async move {
+            let timeout = auth::SIGN_IN_TIMEOUT;
+            auth::sign_in(&config, &http, store, expected.as_ref(), open, timeout).await
+        })
+        .await
+    }
 }
 
 /// Öffnet die Anmeldeseite im Systembrowser und wartet auf die Rückkehr. Das
 /// Konto kommt zu den vorhandenen dazu, und sein Abruf im Hintergrund beginnt.
 /// Mit `account_id` meldet sich dieses Konto neu an; kommt aus dem Browser ein
-/// anderes zurück, ändert sich nichts (`OtherAccount`).
+/// anderes zurück, ändert sich nichts (`OtherAccount`). Bei wem sich ein neues
+/// Konto anmeldet, sagt `provider`; ohne Angabe bei Microsoft.
 #[tauri::command]
 pub async fn sign_in(
     app: AppHandle,
     state: State<'_, AppState>,
     account_id: Option<String>,
     registration: Option<OwnRegistration>,
+    provider: Option<ProviderKind>,
 ) -> CommandResult<Account> {
-    let known = account_id.map(|id| state.person(&id)).transpose()?;
-    if let Some(account) = &known {
-        // Ein IMAP-Konto hat im Browser nichts zu suchen.
-        account.microsoft_session()?;
-    }
-    let config = state.sign_in_config(known.as_deref(), registration.as_ref())?;
-    let expected = match &known {
-        Some(account) => Some(
-            db::get_account(&state.db, account.id())
-                .await?
-                .ok_or_else(signed_out)?,
-        ),
-        None => None,
-    };
-    let store = state.keyring()?;
-    let http = state.http.clone();
-
+    let provider = provider.unwrap_or(ProviderKind::Microsoft);
     let open = browser(app.clone());
-    let (account, session) = state
-        .in_browser(known.as_ref().map(|a| a.id()), async move {
-            let timeout = auth::SIGN_IN_TIMEOUT;
-            auth::sign_in(&config, &http, store, expected.as_ref(), open, timeout).await
-        })
+    let (account, added) = state
+        .sign_in(account_id.as_deref(), provider, registration.as_ref(), open)
         .await?;
-    if let Some(added) = state.admit(&account, session).await? {
+    if let Some(added) = added {
         // Den ersten Abgleich beginnt die Oberfläche, denn sie zeigt das Konto gleich.
         run_in_background(&app, &added, FirstSync::ByInterface);
     }
@@ -463,6 +525,8 @@ mod calendar;
 mod contacts;
 mod drafts;
 mod folders;
+#[cfg(test)]
+mod google_tests;
 mod joint;
 #[cfg(test)]
 mod joint_tests;

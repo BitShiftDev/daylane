@@ -9,6 +9,7 @@ use super::AuthError;
 use super::token::Tokens;
 use crate::model::Account;
 use crate::provider::ProviderError;
+use crate::texts;
 
 /// Einrichtung eines Anbieters, bei dem man sich im Browser anmeldet.
 pub trait AuthProvider: Clone + Send + Sync + 'static {
@@ -48,6 +49,11 @@ pub trait AuthProvider: Clone + Send + Sync + 'static {
 
     /// Deutet einen Fehler der Browser-Runde oder beim Einlösen des Codes.
     fn explain_denial(&self, e: AuthError) -> AuthError;
+
+    /// Warum die Anmeldung scheitert, wenn kein Refresh-Token kommt.
+    fn missing_refresh_token(&self) -> &'static str {
+        texts::auth::no_refresh_token()
+    }
 
     /// Ob nach `error` beim Erneuern nur eine neue Anmeldung hilft.
     fn needs_new_sign_in(&self, error: &str) -> bool;

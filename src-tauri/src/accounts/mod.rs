@@ -26,11 +26,12 @@ use crate::background::contacts::CONTACTS_INTERVAL;
 use crate::background::rule_jobs::JobSlot;
 use crate::db::Db;
 use crate::error::{CommandError, CommandResult, ErrorKind};
+use crate::google::account::{GoogleSession, Login as GoogleLogin};
 pub(crate) use crate::graph::account::KeyringSession;
 use crate::graph::account::MicrosoftSession;
 use crate::imap::{Access, ImapSession};
 use crate::model::MailServer;
-use crate::provider::{AutoReplyProvider, Capabilities, MailProvider, ProviderError};
+use crate::provider::{AutoReplyProvider, Capabilities, MailProvider, ProviderError, ProviderKind};
 use crate::texts;
 pub(crate) use client::AccountClient;
 use interrupt::SignOutSignal;
@@ -42,7 +43,26 @@ use mailbox::SharedMailbox;
 #[derive(Clone)]
 enum AccountSession {
     Microsoft(MicrosoftSession),
+    Google(GoogleSession),
     Imap(ImapSession),
+}
+
+/// Eine Anmeldung, die gerade im Browser gelungen ist.
+pub(crate) enum NewLogin {
+    Microsoft(Box<KeyringSession>),
+    Google(GoogleLogin),
+}
+
+impl From<KeyringSession> for NewLogin {
+    fn from(session: KeyringSession) -> Self {
+        Self::Microsoft(Box::new(session))
+    }
+}
+
+impl From<GoogleLogin> for NewLogin {
+    fn from(login: GoogleLogin) -> Self {
+        Self::Google(login)
+    }
 }
 
 /// Ein angemeldetes Konto oder ein geteiltes Postfach. Nach dem Abmelden beginnt nichts Neues mehr damit;
@@ -89,6 +109,12 @@ impl AccountState {
     pub(crate) fn microsoft(db: Db, session: KeyringSession) -> Self {
         let id = session.account_id().to_owned();
         let session = AccountSession::Microsoft(MicrosoftSession::new(session));
+        Self::build(db, id, session, None)
+    }
+
+    /// Ein Google-Konto.
+    pub(crate) fn google(db: Db, id: String, login: GoogleLogin) -> Self {
+        let session = AccountSession::Google(GoogleSession::new(login));
         Self::build(db, id, session, None)
     }
 
@@ -147,7 +173,9 @@ impl AccountState {
     fn microsoft_account(&self) -> CommandResult<&MicrosoftSession> {
         match self.session()? {
             AccountSession::Microsoft(session) => Ok(session),
-            AccountSession::Imap(_) => Err(ProviderError::Unsupported.into()),
+            AccountSession::Google(_) | AccountSession::Imap(_) => {
+                Err(ProviderError::Unsupported.into())
+            }
         }
     }
 
@@ -156,25 +184,42 @@ impl AccountState {
         Ok(self.microsoft_account()?.current())
     }
 
-    /// Die Anmeldung beim Mailserver; bei Microsoft `Unsupported`.
+    /// Die Anmeldung beim Mailserver; bei anderen Anbietern `Unsupported`.
     pub(crate) fn imap_session(&self) -> CommandResult<&ImapSession> {
         match self.session()? {
             AccountSession::Imap(session) => Ok(session),
-            AccountSession::Microsoft(_) => Err(ProviderError::Unsupported.into()),
+            AccountSession::Microsoft(_) | AccountSession::Google(_) => {
+                Err(ProviderError::Unsupported.into())
+            }
         }
     }
 
-    /// Übernimmt eine neue Anmeldung desselben Kontos bei Microsoft.
-    pub(crate) fn renew(&self, session: KeyringSession) -> CommandResult<()> {
-        self.microsoft_account()?.renew(session);
+    /// Übernimmt eine neue Anmeldung desselben Kontos.
+    pub(crate) fn renew(&self, login: NewLogin) -> CommandResult<()> {
+        match (self.session()?, login) {
+            (AccountSession::Microsoft(known), NewLogin::Microsoft(session)) => {
+                known.renew(*session);
+            }
+            (AccountSession::Google(known), NewLogin::Google(login)) => known.renew(login),
+            _ => return Err(ProviderError::Unsupported.into()),
+        }
         Ok(())
+    }
+
+    /// Bei wem das Konto ist; ein geteiltes Postfach beim Anbieter seines Kontos.
+    pub(crate) fn provider(&self) -> ProviderKind {
+        match &self.session {
+            AccountSession::Microsoft(_) => ProviderKind::Microsoft,
+            AccountSession::Google(_) => ProviderKind::Google,
+            AccountSession::Imap(_) => ProviderKind::Imap,
+        }
     }
 
     /// App-Registrierung, zu der das Token dieses Kontos gehört; nur bei Microsoft.
     pub(crate) fn registration(&self) -> Option<Registration> {
         match &self.session {
             AccountSession::Microsoft(session) => Some(session.registration()),
-            AccountSession::Imap(_) => None,
+            AccountSession::Google(_) | AccountSession::Imap(_) => None,
         }
     }
 
@@ -182,7 +227,7 @@ impl AccountState {
     pub(crate) fn mail_server(&self) -> Option<MailServer> {
         match &self.session {
             AccountSession::Imap(session) => Some(session.server()),
-            AccountSession::Microsoft(_) => None,
+            AccountSession::Microsoft(_) | AccountSession::Google(_) => None,
         }
     }
 
@@ -190,6 +235,7 @@ impl AccountState {
     pub(crate) fn capabilities(&self) -> Capabilities {
         let own = match &self.session {
             AccountSession::Microsoft(session) => session.capabilities(),
+            AccountSession::Google(_) => Capabilities::default(),
             AccountSession::Imap(_) => Capabilities {
                 calendar: self.has_local_calendar(),
                 ..Capabilities::default()
@@ -208,7 +254,7 @@ impl AccountState {
     pub(crate) fn suggests_people(&self) -> bool {
         match &self.session {
             AccountSession::Microsoft(session) => session.suggests_people(),
-            AccountSession::Imap(_) => false,
+            AccountSession::Google(_) | AccountSession::Imap(_) => false,
         }
     }
 
@@ -227,6 +273,7 @@ impl AccountState {
                     None => session.client(),
                 }))
             }
+            AccountSession::Google(session) => Ok(AccountClient::Google(session.client())),
             AccountSession::Imap(session) => Ok(AccountClient::Imap(session.client())),
         }
     }
@@ -246,6 +293,7 @@ impl AccountState {
     pub(crate) async fn forget_secret(&self) -> CommandResult<()> {
         match &self.session {
             AccountSession::Microsoft(session) => Ok(session.current().forget().await?),
+            AccountSession::Google(session) => Ok(session.forget().await?),
             AccountSession::Imap(session) => Ok(session.forget().await?),
         }
     }

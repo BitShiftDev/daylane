@@ -64,6 +64,34 @@ pub fn admin_consent_required(reason: &str) -> String {
     }
 }
 
+pub fn google_denied() -> &'static str {
+    match language() {
+        De => "Du hast die Anmeldung bei Google abgebrochen oder Daylane den Zugriff nicht erlaubt",
+        En => "You cancelled signing in with Google or didn’t allow Daylane access",
+    }
+}
+
+pub fn google_blocked_by_admin() -> &'static str {
+    match language() {
+        De => "Deine Organisation erlaubt Daylane keinen Zugriff auf ihre Google-Konten",
+        En => "Your organisation doesn’t allow Daylane to access its Google accounts",
+    }
+}
+
+/// Sagt auch, was hilft: Google zeigt die Häkchen beim nächsten Mal wieder.
+pub fn gmail_not_allowed() -> &'static str {
+    match language() {
+        De => {
+            "Daylane braucht Zugriff auf Gmail. Melde dich noch einmal an und setze bei Google \
+             das Häkchen für Gmail"
+        }
+        En => {
+            "Daylane needs access to Gmail. Sign in again and tick the box for Gmail on Google’s \
+             page"
+        }
+    }
+}
+
 /// Ohne Punkt am Ende, die Oberfläche hängt noch einen Satz an.
 pub fn other_account(expected: &str, found: &str) -> String {
     match language() {
@@ -94,6 +122,13 @@ pub fn token_response(reason: &str) -> String {
 }
 
 pub fn no_refresh_token() -> &'static str {
+    match language() {
+        De => "kein Refresh-Token erhalten",
+        En => "no refresh token received",
+    }
+}
+
+pub fn no_refresh_token_from_microsoft() -> &'static str {
     match language() {
         De => "kein Refresh-Token erhalten (fehlt offline_access?)",
         En => "no refresh token received (is offline_access missing?)",
@@ -177,6 +212,20 @@ pub fn client_id_fixed() -> &'static str {
     match language() {
         De => "Die Client-ID ist für alle Konten vorgegeben",
         En => "The client ID is set for all accounts",
+    }
+}
+
+pub fn google_missing() -> &'static str {
+    match language() {
+        De => "Die Anmeldung bei Google ist nicht eingerichtet",
+        En => "Signing in with Google isn’t set up",
+    }
+}
+
+pub fn google_client_id_invalid(value: &str) -> String {
+    match language() {
+        De => format!("Keine Client-ID von Google: {value}"),
+        En => format!("Not a Google client ID: {value}"),
     }
 }
 

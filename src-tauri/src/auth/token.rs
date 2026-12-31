@@ -16,7 +16,8 @@ const EXPIRY_MARGIN: Duration = Duration::from_secs(5 * 60);
 
 pub struct Tokens {
     pub access_token: String,
-    /// Microsoft liefert bei jedem Erneuern ein neues; fehlt es, gilt das alte weiter.
+    /// Microsoft liefert bei jedem Erneuern ein neues, Google meist keins; dann
+    /// gilt das alte weiter.
     pub refresh_token: Option<String>,
     pub expires_at: Instant,
     /// Erteilte Berechtigungen, durch Leerzeichen getrennt. Fehlt die Angabe,

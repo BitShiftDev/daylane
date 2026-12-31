@@ -2,7 +2,8 @@
 //!
 //! Abgleich und Kommandos kennen nur die Traits und Fehlerarten hier. Formate,
 //! Codes und Abgleichstände eines Anbieters bleiben in seinem Modul, bei
-//! Microsoft in [`crate::graph`], bei IMAP in [`crate::imap`].
+//! Microsoft in [`crate::graph`], bei Google in [`crate::google`], bei IMAP in
+//! [`crate::imap`].
 //!
 //! Jedes Konto bringt Mail mit ([`MailProvider`]). Kalender und Kontakte sind
 //! eigene Traits, denn nicht jeder Anbieter hat sie; ob ein Konto sie hat, sagt
@@ -16,7 +17,7 @@ mod outgoing;
 use std::future::Future;
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub use calendar::CalendarProvider;
 pub use contacts::ContactsProvider;
@@ -80,24 +81,27 @@ pub enum ProviderError {
 }
 
 /// Die Anbieter, die Daylane kennt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ProviderKind {
     Microsoft,
+    Google,
     /// Ein Mailserver mit IMAP, egal von wem.
     Imap,
 }
 
 impl ProviderKind {
-    /// Name in der Datenbank (`account.provider`).
+    /// Name in der Datenbank (`account.provider`); die Oberfläche bekommt denselben.
     pub fn name(self) -> &'static str {
         match self {
             Self::Microsoft => "microsoft",
+            Self::Google => "google",
             Self::Imap => "imap",
         }
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        [Self::Microsoft, Self::Imap]
+        [Self::Microsoft, Self::Google, Self::Imap]
             .into_iter()
             .find(|k| k.name() == name)
     }
@@ -152,3 +156,20 @@ pub const MAX_ATTACHMENT_SIZE: u64 = 150 * 1024 * 1024;
 
 /// Größe der Teile beim Upload; Graph verlangt ein Vielfaches von 320 KiB.
 pub const UPLOAD_CHUNK_SIZE: u64 = 12 * 320 * 1024;
+
+#[cfg(test)]
+mod tests {
+    use super::ProviderKind;
+
+    #[test]
+    fn database_and_interface_use_the_same_names() {
+        for kind in [
+            ProviderKind::Microsoft,
+            ProviderKind::Google,
+            ProviderKind::Imap,
+        ] {
+            assert_eq!(ProviderKind::from_name(kind.name()), Some(kind));
+            assert_eq!(serde_json::to_value(kind).unwrap(), kind.name());
+        }
+    }
+}

@@ -102,7 +102,11 @@ async fn sign_in_completes_pkce_flow_and_stores_refresh_token() {
 
     let store = Arc::new(MemoryStore::default());
     let seen = Arc::new(Mutex::new(Seen::default()));
-    let (account, session) = sign_in(
+    let SignedIn {
+        account,
+        session,
+        scopes,
+    } = sign_in(
         &config(&server),
         &http_client(),
         store.clone(),
@@ -114,6 +118,7 @@ async fn sign_in_completes_pkce_flow_and_stores_refresh_token() {
     .unwrap();
 
     assert_eq!(account.id, "user-1");
+    assert_eq!(scopes, config::SCOPES);
     assert_eq!(
         account.email, "alex.neumann@outlook.com",
         "ohne mail gilt der UPN"
@@ -472,7 +477,7 @@ async fn sign_in_with(
         timeout,
     )
     .await
-    .map(|(account, _)| account)
+    .map(|signed_in| signed_in.account)
 }
 
 #[tokio::test]
@@ -764,7 +769,11 @@ async fn sign_in_elsewhere(
         timeout,
     )
     .await;
-    (result.map(|(_, session)| session), store, page.unwrap())
+    (
+        result.map(|signed_in| signed_in.session),
+        store,
+        page.unwrap(),
+    )
 }
 
 #[tokio::test]

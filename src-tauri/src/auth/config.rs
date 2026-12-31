@@ -23,10 +23,14 @@
 //! Optional: `"people": true` (oder `DAYLANE_PEOPLE=1`) fragt zusätzlich
 //! `People.Read` an, damit Adressvorschläge auch `/me/people` nutzen. Ohne
 //! den Schalter bleibt die Anfrage bei den Berechtigungen aus dem Projektplan.
+//!
+//! Der Abschnitt `google` derselben Datei gehört zur Anmeldung bei Google
+//! (`google.rs`); beide Anbieter sind unabhängig voneinander eingerichtet.
 
 use std::path::Path;
 
 use serde::Deserialize;
+use serde::de::{DeserializeOwned, IgnoredAny};
 use url::Url;
 
 use crate::texts;
@@ -113,6 +117,10 @@ pub enum ConfigError {
     InvalidTenant(String),
     #[error("{}", texts::auth::client_id_fixed())]
     FixedClientId,
+    #[error("{}", texts::auth::google_missing())]
+    GoogleMissing,
+    #[error("{}", texts::auth::google_client_id_invalid(.0))]
+    InvalidGoogleClientId(String),
 }
 
 #[derive(Deserialize, Default)]
@@ -121,6 +129,26 @@ struct FileConfig {
     client_id: Option<String>,
     tenant: Option<String>,
     people: Option<bool>,
+    /// Diesen Abschnitt liest [`super::google`]; hier darf er nur nicht als
+    /// unbekannt gelten.
+    #[serde(rename = "google")]
+    _google: Option<IgnoredAny>,
+}
+
+/// Liest `config.json` in `config_dir`; ohne Datei gilt die Vorgabe.
+pub(super) fn read_config_file<T: DeserializeOwned + Default>(
+    config_dir: &Path,
+) -> Result<T, ConfigError> {
+    match std::fs::read_to_string(config_dir.join(CONFIG_FILE)) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| ConfigError::Unreadable(e.to_string())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(T::default()),
+        Err(e) => Err(ConfigError::Unreadable(e.to_string())),
+    }
+}
+
+/// Umgebungsvariable `name`; eine leere zählt nicht.
+pub(super) fn from_env(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|v| !v.trim().is_empty())
 }
 
 impl MicrosoftConfig {
@@ -210,19 +238,9 @@ impl MicrosoftConfig {
     }
 
     fn load_with(config_dir: &Path, built_in: Option<&str>) -> Result<Self, ConfigError> {
-        let file = match std::fs::read_to_string(config_dir.join(CONFIG_FILE)) {
-            Ok(text) => serde_json::from_str::<FileConfig>(&text)
-                .map_err(|e| ConfigError::Unreadable(e.to_string()))?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => FileConfig::default(),
-            Err(e) => return Err(ConfigError::Unreadable(e.to_string())),
-        };
-        let env = |name| {
-            std::env::var(name)
-                .ok()
-                .filter(|v: &String| !v.trim().is_empty())
-        };
-        let client_id = env("DAYLANE_CLIENT_ID").or(file.client_id);
-        let tenant = env("DAYLANE_TENANT").or(file.tenant);
+        let file = read_config_file::<FileConfig>(config_dir)?;
+        let client_id = from_env("DAYLANE_CLIENT_ID").or(file.client_id);
+        let tenant = from_env("DAYLANE_TENANT").or(file.tenant);
         let set = Set {
             client_id: client_id.is_some(),
             tenant: tenant.as_deref().is_some_and(|t| !t.trim().is_empty()),
@@ -231,7 +249,7 @@ impl MicrosoftConfig {
             // Ohne gesetzte Repository-Variable übergibt der Workflow einen leeren Wert.
             .or_else(|| built_in.filter(|v| !v.trim().is_empty()).map(str::to_owned))
             .ok_or(ConfigError::Missing)?;
-        let people = match env("DAYLANE_PEOPLE") {
+        let people = match from_env("DAYLANE_PEOPLE") {
             Some(v) => matches!(v.trim(), "1" | "true" | "yes" | "ja"),
             None => file.people.unwrap_or(false),
         };
