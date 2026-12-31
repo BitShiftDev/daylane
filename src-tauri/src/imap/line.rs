@@ -64,6 +64,31 @@ struct State {
     /// Nach der Uhr und nicht nach `Instant`, das im Ruhezustand stehen bleibt.
     used: Option<SystemTime>,
     refused: Option<(SystemTime, String)>,
+    received: Received,
+}
+
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Was in einem Zeitraum von 24 Stunden vom Server kam. Danach beginnt der nächste.
+#[derive(Default)]
+struct Received {
+    since: Option<SystemTime>,
+    bytes: u64,
+}
+
+impl Received {
+    fn add(&mut self, bytes: u64) {
+        if !self.since.is_some_and(|since| within(since, DAY)) {
+            self.since = Some(SystemTime::now());
+            self.bytes = 0;
+        }
+        self.bytes += bytes;
+    }
+
+    fn today(&self) -> u64 {
+        let is_current = self.since.is_some_and(|since| within(since, DAY));
+        if is_current { self.bytes } else { 0 }
+    }
 }
 
 /// Ob seit `at` höchstens `span` vergangen ist. Eine zurückgestellte Uhr zählt nicht.
@@ -126,11 +151,23 @@ impl Talk<'_> {
             return Err(ImapError::Closed(String::new()));
         };
         let result = connection.command(command).await;
+        self.state.received.add(connection.take_received());
         if !matches!(result, Err(ImapError::Closed(_) | ImapError::Unexpected(_))) {
             self.state.connection = Some(connection);
             self.state.used = Some(SystemTime::now());
         }
         result
+    }
+
+    /// Wie viele Bytes in den laufenden 24 Stunden vom Server kamen. Nach einem Neustart
+    /// beginnt die Zählung von vorn.
+    pub fn received_today(&self) -> u64 {
+        self.state.received.today()
+    }
+
+    #[cfg(test)]
+    pub fn count_as_received(&mut self, bytes: u64) {
+        self.state.received.add(bytes);
     }
 
     /// Was der Server anbietet; vor dem ersten Befehl noch `None`.
@@ -161,5 +198,23 @@ impl Talk<'_> {
                 Err(e)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_received_counts_for_a_day() {
+        let mut received = Received::default();
+        assert_eq!(received.today(), 0);
+        received.add(2);
+        received.add(3);
+        assert_eq!(received.today(), 5);
+        received.since = Some(SystemTime::now() - DAY - Duration::from_secs(1));
+        assert_eq!(received.today(), 0);
+        received.add(4);
+        assert_eq!(received.today(), 4);
     }
 }

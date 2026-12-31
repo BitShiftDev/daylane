@@ -369,6 +369,8 @@ fn clip(text: &str, length: usize) -> String {
 pub(super) struct Wire<S> {
     stream: BufReader<S>,
     sent: u32,
+    /// So viele Bytes kamen an, seit zuletzt jemand fragte.
+    received: u64,
     /// Weshalb der Server die Verbindung beendet (`BYE`).
     farewell: String,
     /// Ein Befehl ist noch nicht zu Ende. Bleibt das nach einem Fehler oder einem
@@ -381,6 +383,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
         Self {
             stream: BufReader::with_capacity(16 * 1024, stream),
             sent: 0,
+            received: 0,
             farewell: String::new(),
             busy: false,
         }
@@ -388,6 +391,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
 
     pub fn stream(&self) -> &S {
         self.stream.get_ref()
+    }
+
+    /// So viele Bytes kamen seit dem vorigen Aufruf an.
+    pub fn take_received(&mut self) -> u64 {
+        std::mem::take(&mut self.received)
     }
 
     /// Womit der Server die Verbindung eröffnet.
@@ -535,7 +543,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
             let end = available.iter().position(|&b| b == b'\n');
             let taken = end.map_or(available.len(), |at| at + 1);
             frame.extend_from_slice(&available[..taken]);
-            self.stream.consume(taken);
+            self.consume(taken);
             check_size(frame.len())?;
             if end.is_some() {
                 if !frame.ends_with(b"\r\n") {
@@ -554,7 +562,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
             let available = self.available().await?;
             let taken = available.len().min(missing);
             frame.extend_from_slice(&available[..taken]);
-            self.stream.consume(taken);
+            self.consume(taken);
             missing -= taken;
         }
         Ok(())
@@ -572,6 +580,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
             Ok(_) => Ok(self.stream.buffer()),
             Err(e) => Err(self.lost(Some(&e))),
         }
+    }
+
+    fn consume(&mut self, taken: usize) {
+        self.stream.consume(taken);
+        self.received += taken as u64;
     }
 
     fn lost(&self, error: Option<&std::io::Error>) -> ImapError {

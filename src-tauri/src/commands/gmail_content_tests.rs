@@ -7,6 +7,7 @@ use tauri::test::MockRuntime;
 use wiremock::ResponseTemplate;
 
 use super::accounts_tests::{app_state, snapshot};
+use super::gmail_tests::ids;
 use super::google_tests::Setup;
 use super::*;
 use crate::google::test_server::{file, multipart, part, refusal, with_header};
@@ -312,17 +313,94 @@ async fn whole_mails_do_not_use_up_the_limit() {
 }
 
 #[tokio::test]
-async fn only_the_newest_texts_come_ahead_of_time() {
+async fn older_texts_come_once_the_list_is_complete() {
     let setup = Setup::new("gmail-vorab").await;
     let gmail = &setup.gmail;
-    gmail.fill("m", 55, &["INBOX"]);
+    gmail.fill("m", 85, &["INBOX"]);
+    let account = setup.added().await;
+    assert!(account.sync_mail_now().await.unwrap().is_partial);
+    let ahead = async |account: &AccountState| {
+        account.prefetch_bodies().await;
+        gmail.take_whole()
+    };
+    assert_eq!(ahead(&account).await, ids("m", 85, 36));
+    assert!(ahead(&account).await.is_empty());
+
+    // Mit jedem Neustart ist das Limit wieder frei; sonst wartete der Test eine Minute.
+    let account = setup.after_restart().await;
+    assert!(setup.load_older(&account).await.is_empty());
+    let account = setup.after_restart().await;
+    // Auch ein Vergleich geht vor.
+    let mut tx = setup.db().begin().await.unwrap();
+    db::set_partial_delta_link(&mut tx, &setup.id, "gmail_comparison", "")
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(ahead(&account).await.is_empty());
+    db::finish_comparison(setup.db(), &setup.id).await.unwrap();
+    assert_eq!(ahead(&account).await, ids("m", 35, 1));
+    assert!(ahead(&account).await.is_empty());
+    setup.pair.close().await;
+}
+
+/// Von 6.000 Einheiten in der Minute bleiben 1.200 frei: Nach 80 Mails zu 60 ist Schluss.
+#[tokio::test]
+async fn older_texts_leave_room_for_clicks_and_end_with_the_sign_out() {
+    let setup = Setup::new("gmail-vorab-reserve").await;
+    let gmail = &setup.gmail;
+    gmail.fill("m", 85, &["INBOX"]);
     let account = setup.added().await;
     account.sync_mail_now().await.unwrap();
     assert!(setup.load_older(&account).await.is_empty());
+    let account = setup.after_restart().await;
     account.prefetch_bodies().await;
-    assert_eq!(gmail.take_whole(), super::gmail_tests::ids("m", 55, 6));
-    account.prefetch_bodies().await;
-    assert!(gmail.take_whole().is_empty());
+    assert_eq!(gmail.take_whole(), ids("m", 85, 36));
+
+    let loading = tokio::spawn({
+        let account = account.clone();
+        async move { account.prefetch_bodies().await }
+    });
+    let soon = std::time::Duration::from_secs(5);
+    let all = async {
+        while setup.count("message_body").await < 80 {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(soon, all).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(gmail.take_whole(), ids("m", 35, 6));
+    assert!(!loading.is_finished());
+    let click = tokio::time::timeout(soon, setup.text(&account, "m-1")).await;
+    assert_eq!(click.unwrap().unwrap().as_deref(), Some("Text von m-1"));
+
+    account.retire().await;
+    tokio::time::timeout(soon, loading).await.unwrap().unwrap();
+    assert_eq!(gmail.take_whole(), ["m-1"]);
+    setup.pair.close().await;
+}
+
+#[tokio::test]
+async fn unreadable_mails_do_not_hold_up_older_texts() {
+    let setup = Setup::new("gmail-vorab-unlesbar").await;
+    let gmail = &setup.gmail;
+    gmail.fill("m", 55, &["INBOX"]);
+    let broken =
+        json!({ "mimeType": "text/plain", "headers": [], "body": { "size": 3, "data": "!!!" } });
+    for id in ids("m", 55, 6) {
+        gmail.fill_in(&id, broken.clone());
+    }
+    let account = setup.added().await;
+    account.sync_mail_now().await.unwrap();
+    assert!(setup.load_older(&account).await.is_empty());
+    let account = setup.after_restart().await;
+    for expected in [ids("m", 55, 6), ids("m", 5, 1), Vec::new()] {
+        account.prefetch_bodies().await;
+        assert_eq!(gmail.take_whole(), expected);
+    }
+
+    // Öffnen versucht es wieder.
+    assert!(setup.text(&account, "m-55").await.is_err());
+    assert_eq!(gmail.take_whole(), ["m-55"]);
     setup.pair.close().await;
 }
 

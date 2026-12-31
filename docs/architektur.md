@@ -326,9 +326,16 @@ Auf die Platte kommen Anhänge nur beim Speichern. Weicht der Aufbau von der Bü
 Liste ab, gilt der Aufbau. Nur wenn Gmail eine Mail nicht mehr kennt, verschwindet sie auch hier;
 jeder andere Fehler lässt sie stehen.
 
-*Vorabladung.* Bei allen Anbietern lädt Daylane im Hintergrund die Texte der neuesten Mails in
-Posteingang und Gesendeten, ältere erst beim Öffnen. Bei Gmail wartet das wie das Nachholen, bis
-ein Teil des Limits frei ist (`MailProvider::ready_to_prefetch`).
+*Vorabladung.* Bei allen Anbietern lädt Daylane nach jedem Abruf im Hintergrund die nächsten 50
+Texte im Posteingang und 20 in den Gesendeten, die neuesten zuerst, bis keiner mehr fehlt
+(`AccountState::prefetch_bodies`). Solange ältere Mails in den Listen fehlen oder ein Vergleich
+aussteht, bleibt es bei den neuesten 50 und 20, denn sonst nähmen die Texte den Listen das halbe
+Limit. Vor jedem Text wartet Daylane bei Gmail wie beim Nachholen, bis ein Teil des Limits frei
+ist (`MailProvider::ready_to_prefetch`). Scheitert eine einzelne Mail, merkt sich das Konto ihre
+ID und lässt sie bis zum Neustart aus, damit sie ältere nicht aufhält; Öffnen versucht es weiter.
+Gmail über IMAP erlaubt 2.500 MB Download am Tag. Kam in 24 Stunden 1 GB vom Server, lädt Daylane
+dort bis zum nächsten Zeitraum nur noch die neuesten Texte vorab
+(`MailProvider::has_room_for_older_texts`). Diese Zählung beginnt nach einem Neustart von vorn.
 
 *Bisher nur lesen.* Die Fähigkeit `changes_mail` ist aus: Der Kern lehnt Aktionen,
 Ordneränderungen und das Einplanen ab, und die Oberfläche bietet sie nicht an. Ob sich eine

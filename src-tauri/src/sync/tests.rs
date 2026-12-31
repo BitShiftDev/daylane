@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::time::Duration;
 
 use super::*;
@@ -448,8 +449,18 @@ async fn body_request_waits_when_throttled() {
     );
 }
 
+async fn prefetch(
+    db: &Db,
+    provider: &ScriptedProvider,
+    limit: i64,
+    reach: Reach,
+    unreadable: &mut HashSet<String>,
+) -> Result<usize, SyncError> {
+    prefetch_bodies(db, provider, ACCOUNT, "inbox", limit, reach, unreadable).await
+}
+
 #[tokio::test]
-async fn prefetch_loads_the_newest_bodies_and_nothing_older() {
+async fn prefetch_can_stop_at_the_newest_bodies() {
     let db = setup().await;
     let provider = ScriptedProvider::default();
     synced_inbox(&db, &provider).await;
@@ -462,10 +473,8 @@ async fn prefetch_loads_the_newest_bodies_and_nothing_older() {
 
     // Neben msg-3 ist msg-1 die neueste; auch beim zweiten Mal kommt nichts Älteres dazu.
     for expected in [1, 0] {
-        let stored = prefetch_bodies(&db, &provider, ACCOUNT, "inbox", 2)
-            .await
-            .unwrap();
-        assert_eq!(stored, expected);
+        let stored = prefetch(&db, &provider, 2, Reach::Newest, &mut HashSet::new()).await;
+        assert_eq!(stored.unwrap(), expected);
     }
     assert!(
         db::message_body(&db, ACCOUNT, "msg-1")
@@ -485,6 +494,56 @@ async fn prefetch_loads_the_newest_bodies_and_nothing_older() {
 }
 
 #[tokio::test]
+async fn prefetch_goes_on_with_older_bodies_until_none_is_missing() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    synced_inbox(&db, &provider).await;
+    let newest_first = ["msg-3", "msg-1", "msg-2"];
+    for id in newest_first {
+        provider.body(id, [Step::Page(BODY_MSG3_TEXT)]);
+    }
+    let mut unreadable = HashSet::new();
+    let asked = |id: &str| provider.cursors(&format!("body:{id}")).len();
+
+    for (at, id) in newest_first.into_iter().enumerate() {
+        let stored = prefetch(&db, &provider, 1, Reach::All, &mut unreadable).await;
+        assert_eq!(stored.unwrap(), 1);
+        assert_eq!(asked(id), 1);
+        assert!(newest_first[at + 1..].iter().all(|id| asked(id) == 0));
+    }
+    let stored = prefetch(&db, &provider, 1, Reach::All, &mut unreadable).await;
+    assert_eq!(stored.unwrap(), 0);
+    assert!(newest_first.iter().all(|id| asked(id) == 1));
+}
+
+/// Scheitert der Anbieter immer an derselben Mail, kommen die älteren trotzdem.
+#[tokio::test]
+async fn prefetch_leaves_out_what_failed_before() {
+    let db = setup().await;
+    let provider = ScriptedProvider::default();
+    synced_inbox(&db, &provider).await;
+    provider
+        .body(
+            "msg-3",
+            [Step::Fail(ProviderError::Broken("HTTP 500".into()))],
+        )
+        .body("msg-1", [Step::Page("kein JSON")])
+        .body("msg-2", [Step::Page(BODY_MSG3_TEXT)]);
+    let mut unreadable = HashSet::new();
+    // Der Anbieter scheiterte: Vielleicht liegt es doch nicht an der Mail.
+    let result = prefetch(&db, &provider, 1, Reach::All, &mut unreadable).await;
+    assert!(result.is_err());
+    // Diese ließ sich nur nicht lesen.
+    let result = prefetch(&db, &provider, 1, Reach::All, &mut unreadable).await;
+    assert_eq!(result.unwrap(), 0);
+    let result = prefetch(&db, &provider, 1, Reach::All, &mut unreadable).await;
+    assert_eq!(result.unwrap(), 1);
+    for id in ["msg-1", "msg-2", "msg-3"] {
+        assert_eq!(provider.cursors(&format!("body:{id}")).len(), 1, "{id}");
+    }
+}
+
+#[tokio::test]
 async fn prefetch_stops_at_first_error() {
     let db = setup().await;
     let provider = ScriptedProvider::default();
@@ -495,13 +554,15 @@ async fn prefetch_stops_at_first_error() {
         [Step::Fail(ProviderError::Network("offline".into()))],
     );
 
-    let result = prefetch_bodies(&db, &provider, ACCOUNT, "inbox", 10).await;
+    let mut unreadable = HashSet::new();
+    let result = prefetch(&db, &provider, 10, Reach::All, &mut unreadable).await;
 
     assert!(matches!(
         result,
         Err(SyncError::Provider(ProviderError::Network(_)))
     ));
     assert!(provider.cursors("body:msg-1").is_empty());
+    assert!(unreadable.is_empty(), "mit Verbindung kommt sie noch");
 }
 
 #[tokio::test]

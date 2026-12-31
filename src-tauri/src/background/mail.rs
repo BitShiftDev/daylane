@@ -16,7 +16,7 @@ use crate::db::{self, INBOX, SENT_ITEMS};
 use crate::error::{CommandError, CommandResult, ErrorKind};
 use crate::model::MailboxChanges;
 use crate::provider::MailProvider;
-use crate::sync;
+use crate::sync::{self, Reach};
 use crate::texts;
 
 #[derive(Debug, Clone, Serialize)]
@@ -170,44 +170,57 @@ impl AccountState {
         .await?)
     }
 
-    /// Lädt die Texte der neuesten Mails im Posteingang und in den gesendeten
-    /// Elementen vorab. Läuft schon eine Vorabladung, passiert nichts. Fehler
-    /// bleiben folgenlos: Der nächste Abgleich versucht es erneut, und beim
+    /// Lädt die nächsten Texte im Posteingang und in den gesendeten Elementen
+    /// vorab, nach und nach alle. Läuft schon eine Vorabladung, passiert nichts.
+    /// Fehler bleiben folgenlos: Der nächste Abgleich macht weiter, und beim
     /// Öffnen wird nachgeladen.
     pub(crate) async fn prefetch_bodies(&self) {
         // Wer auf das Limit eines Anbieters wartet, hört mit dem Abmelden auf.
         tokio::select! {
             () = self.sign_out_signal.raised() => {}
-            () = self.prefetch_newest_bodies() => {}
+            () = self.prefetch_next_bodies() => {}
         }
     }
 
-    async fn prefetch_newest_bodies(&self) {
-        let Ok(_running) = self.prefetch_lock.try_lock() else {
+    async fn prefetch_next_bodies(&self) {
+        let Ok(mut unreadable) = self.prefetch_lock.try_lock() else {
             return;
         };
         let Ok(client) = self.client() else {
             return;
         };
         let account_id = self.id();
+        // Fehlt noch etwas in den Listen, gehört das Limit des Anbieters zuerst ihnen.
+        let lists_are_complete = matches!(self.lacks_older_mail().await, Ok(false));
+        let reach = if lists_are_complete && client.has_room_for_older_texts().await {
+            Reach::All
+        } else {
+            Reach::Newest
+        };
         for (role, limit) in PREFETCH_BODIES {
             let Ok(Some(folder_id)) = db::well_known_folder(&self.db, account_id, role).await
             else {
                 continue;
             };
             // Offline schlägt schon der erste Ordner fehl; dann nicht weiter versuchen.
-            if sync::prefetch_bodies(&self.db, &client, account_id, &folder_id, limit)
-                .await
-                .is_err()
-            {
+            let loaded = sync::prefetch_bodies(
+                &self.db,
+                &client,
+                account_id,
+                &folder_id,
+                limit,
+                reach,
+                &mut unreadable,
+            );
+            if loaded.await.is_err() {
                 return;
             }
         }
     }
 }
 
-/// So viele der neuesten Mails je Ordner sind auch offline lesbar. Aus den
-/// Gesendeten genügen weniger; sie werden vor allem in Konversationen gelesen.
+/// So viele Texte je Ordner kommen nach einem Abruf vorab. Aus den Gesendeten
+/// genügen weniger; sie werden vor allem in Konversationen gelesen.
 const PREFETCH_BODIES: [(&str, i64); 2] = [(INBOX, 50), (SENT_ITEMS, 20)];
 
 // Alle Ereignisse zu einem Postfach nennen zusätzlich ihr Konto als `accountId`

@@ -103,7 +103,7 @@ Alle Daten bleiben auf dem Rechner des Benutzers, im Profil des Benutzers:
 | Einstellungen | `~/.config/io.github.BitShiftDev.daylane/settings.json` | Benutzerrechte, nicht verschlüsselt; enthält die Signaturen und die IDs der Konten, zu denen sie gehören, das zuletzt gezeigte Konto, ob alle zusammen zu sehen waren und welche der Abwesenheitsnotiz zugestimmt haben, aber keine Inhalte aus dem Postfach |
 
 Umfang der lokalen Kopie: Ordner und Mail-Metadaten der abgeglichenen Ordner,
-Texte der 50 neuesten Mails im Posteingang und der 20 neuesten gesendeten
+nach und nach die Texte aller Mails im Posteingang und in den Gesendeten
 sowie jeder geöffneten Mail; Termine von drei Monaten zurück bis zwölf Monate
 voraus; alle Kontakte. Die lokale Kopie folgt dem Anbieter: Was dort gelöscht
 oder verschoben wird, verschwindet beim nächsten Abgleich auch lokal.

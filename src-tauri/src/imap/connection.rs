@@ -310,6 +310,11 @@ impl Connection {
         self.wire.command(command).await
     }
 
+    /// So viele Bytes kamen seit dem vorigen Aufruf vom Server.
+    pub(super) fn take_received(&mut self) -> u64 {
+        self.wire.take_received()
+    }
+
     pub fn capabilities(&self) -> &Capabilities {
         &self.capabilities
     }

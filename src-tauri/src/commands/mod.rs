@@ -281,7 +281,7 @@ pub async fn sign_out(state: State<'_, AppState>, account_id: String) -> Command
 const MAX_FOLDER_MESSAGES: u32 = 200_000;
 
 /// Gleicht die Ordnerliste, den Posteingang und die gesendeten Elemente ab und
-/// lädt danach im Hintergrund die Texte der neuesten Mails.
+/// lädt danach im Hintergrund weitere Texte vorab.
 #[tauri::command]
 pub async fn sync_mail(
     app: AppHandle,

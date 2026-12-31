@@ -63,6 +63,12 @@ pub trait MailProvider: Sync {
         async {}
     }
 
+    /// Ob vorab auch Texte älterer Mails kommen dürfen. Nein, wenn sonst eine Grenze des
+    /// Anbieters für den ganzen Tag näher rückte; dann bleibt es vorerst bei den neuesten.
+    fn has_room_for_older_texts(&self) -> impl Future<Output = bool> + Send {
+        async { true }
+    }
+
     /// ID eines Standardordners wie `inbox` oder `sentitems`; `None`, wenn es
     /// ihn im Postfach nicht gibt (z. B. kein Archiv).
     fn well_known_folder_id(

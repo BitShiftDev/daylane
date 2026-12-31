@@ -20,10 +20,6 @@ mit 0.5.0 nicht mehr öffnen. Die Anmeldung und alle Daten bleiben.
 - Die Titelleiste des Fensters hat Farbe und Schrift der App, in hell, dunkel und mit
   eigenen Farben, statt der grauen des Desktops
 - Die Anmeldeseite zeigt Tagesspur und Dayli auch, wenn die klassische Oberfläche gewählt ist
-- Vorab lädt Daylane nur noch die Texte der 50 neuesten Mails im Posteingang und der 20
-  neuesten gesendeten. Bisher kamen mit jedem Abruf ältere dazu. Diese holt es jetzt beim
-  Öffnen; schon gespeicherte Texte bleiben. Ohne Verbindung findet die Suche ältere Mails
-  ohne gespeicherten Text nur noch über Betreff, Personen und Vorschau
 
 ### Behoben
 
