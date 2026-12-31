@@ -443,10 +443,10 @@ fn is_seven_bit(content: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::header::Header as Read;
     use super::super::structure::Part;
     use super::*;
     use crate::db::OutboxStatus;
+    use crate::mail_header::Header as Read;
     use crate::model::{BodyType, DraftContent, Message, RemoteAttachment};
 
     const SENT_AT: i64 = 1_798_189_200; // 2026-12-25T09:00:00Z

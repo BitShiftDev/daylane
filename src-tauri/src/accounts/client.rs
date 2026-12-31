@@ -66,6 +66,14 @@ impl MailProvider for AccountClient {
         either!(self, client => client.messages_delta(folder_id, cursor).await)
     }
 
+    fn lists_every_message(&self) -> bool {
+        either!(self, client => client.lists_every_message())
+    }
+
+    async fn ready_for_older_messages(&self) {
+        either!(self, client => client.ready_for_older_messages().await);
+    }
+
     async fn well_known_folder_id(&self, name: &str) -> Result<Option<String>, ProviderError> {
         either!(self, client => client.well_known_folder_id(name).await)
     }

@@ -33,11 +33,21 @@ pub(crate) struct MailSync {
     pub(crate) new_in_inbox: Option<(String, Vec<String>)>,
     /// So viele neue Mails haben die Regeln verändert.
     pub(crate) sorted: usize,
+    /// In mindestens einem Ordner fehlen noch ältere Mails.
+    pub(crate) is_partial: bool,
 }
 
 impl MailSync {
-    /// Meldet neue Mails und schickt, was die Regeln geändert haben.
+    /// Wie [`Self::report`]; ältere Mails, die noch fehlen, kommen gleich danach.
     pub(crate) async fn finish(&self, app: &AppHandle, account: &Arc<AccountState>) {
+        self.report(app, account).await;
+        if self.is_partial {
+            account.older_mail.notify_one();
+        }
+    }
+
+    /// Meldet neue Mails und schickt, was die Regeln geändert haben.
+    pub(super) async fn report(&self, app: &AppHandle, account: &Arc<AccountState>) {
         if self.sorted > 0 {
             spawn_pending_changes(app.clone(), account.clone());
         }
@@ -92,7 +102,13 @@ impl AccountState {
             },
             new_in_inbox,
             sorted,
+            is_partial: self.lacks_older_mail().await?,
         })
+    }
+
+    async fn lacks_older_mail(&self) -> sqlx::Result<bool> {
+        let folders = db::partly_synced_folders(&self.db, self.id()).await?;
+        Ok(!folders.is_empty())
     }
 
     /// Nach einem Abgleich des Posteingangs: lässt die Regeln über die neuen
@@ -125,7 +141,7 @@ impl AccountState {
     /// Elementen vorab. Läuft schon eine Vorabladung, passiert nichts. Fehler
     /// bleiben folgenlos: Der nächste Abgleich versucht es erneut, und beim
     /// Öffnen wird nachgeladen.
-    async fn prefetch_bodies(&self) {
+    pub(crate) async fn prefetch_bodies(&self) {
         let Ok(_running) = self.prefetch_lock.try_lock() else {
             return;
         };
@@ -166,11 +182,8 @@ pub(crate) fn spawn_prefetch(account: Arc<AccountState>) {
 }
 
 impl AccountState {
-    /// Zahl der Änderungen im Ordner und der Mails, die Regeln verändert haben.
-    pub(crate) async fn sync_folder_locked(
-        &self,
-        folder_id: &str,
-    ) -> CommandResult<(usize, usize)> {
+    /// Gleicht einen einzelnen Ordner ab.
+    pub(crate) async fn sync_folder_locked(&self, folder_id: &str) -> CommandResult<MailSync> {
         let _sync = self.sync_lock.lock().await;
         let account_id = self.id();
         let client = self.client()?;
@@ -180,14 +193,24 @@ impl AccountState {
                 texts::folders::not_found(),
             ));
         }
-        let report = sync::sync_messages(&self.db, &client, account_id, folder_id).await?;
+        let (report, inserted) =
+            sync::sync_messages_tracking_new(&self.db, &client, account_id, folder_id).await?;
         let inbox_id = db::well_known_folder(&self.db, account_id, INBOX).await?;
-        let sorted = if inbox_id.as_deref() == Some(folder_id) {
+        let is_inbox = inbox_id.as_deref() == Some(folder_id);
+        let sorted = if is_inbox {
             self.sort_new_mail(&client, folder_id).await?
         } else {
             0
         };
-        Ok((report.upserted + report.removed, sorted))
+        Ok(MailSync {
+            summary: SyncSummary {
+                folders_changed: 0,
+                messages_changed: report.upserted + report.removed,
+            },
+            new_in_inbox: is_inbox.then(|| (folder_id.to_owned(), inserted)),
+            sorted,
+            is_partial: self.lacks_older_mail().await?,
+        })
     }
 }
 

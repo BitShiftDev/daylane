@@ -6,6 +6,7 @@ pub mod calendar;
 pub mod contacts;
 pub mod mail;
 pub mod notifications;
+pub mod older_mail;
 pub mod pending;
 pub mod rule_jobs;
 pub mod send_later;
@@ -24,6 +25,7 @@ use crate::error::ErrorKind;
 use calendar::emit_sync;
 use contacts::sync_contacts_if_due;
 use mail::{MAIL_SYNC_FAILED_EVENT, MAIL_SYNCED_EVENT, process_outbox, spawn_prefetch};
+use older_mail::load_older_mail;
 use pending::process_pending_changes;
 use send_later::send_scheduled;
 
@@ -118,6 +120,7 @@ pub(crate) fn shown_at_start<'a>(
 pub(crate) fn run_in_background(app: &AppHandle, account: &Arc<AccountState>, first: FirstSync) {
     tauri::async_runtime::spawn(auto_sync(app.clone(), account.clone(), first));
     tauri::async_runtime::spawn(send_scheduled(app.clone(), account.clone()));
+    tauri::async_runtime::spawn(load_older_mail(app.clone(), account.clone()));
 }
 
 /// Fragt für ein Konto in regelmäßigen Abständen Posteingang, gesendete

@@ -16,12 +16,12 @@ use sha2::{Digest, Sha256};
 
 use super::fetch::{self, Batch, Fetched, Flags};
 use super::folders::stored;
-use super::header::{self, Header};
 use super::line::Talk;
 use super::proto::{MailboxDatum, Response, ResponseCode};
 use super::structure::Part;
 use super::{Capabilities, Command, ImapError, new_id};
 use crate::db::{self, DRAFTS, Db, ImapFolder, NumberedMail};
+use crate::mail_header::{self as header, Header};
 use crate::model::{Change, Message, Next, Page};
 use crate::provider::ProviderError;
 use crate::texts;
@@ -369,7 +369,7 @@ impl Run<'_, '_> {
             .collect();
         // Bei verschwundenen Mails sah der Vergleich der Markierungen „gelesen“.
         self.changes.retain(|change| match change {
-            Change::Upsert(mail) => !gone.contains(mail.id.as_str()),
+            Change::Upsert(mail) | Change::Older(mail) => !gone.contains(mail.id.as_str()),
             Change::Removed { .. } => true,
         });
         self.changes.extend(

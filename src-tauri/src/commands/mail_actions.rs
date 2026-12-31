@@ -38,25 +38,15 @@ pub async fn apply_mail_action(
     action: MailAction,
 ) -> CommandResult<usize> {
     let account = state.account(&account_id)?;
-    let account_id = account.id();
-    let messages = mail_ops::affected_messages(
-        &state.db,
-        account_id,
-        &folder_id,
-        &message_ids,
-        whole_conversations,
-        &action,
-    )
-    .await?;
-    if messages.is_empty() && !message_ids.is_empty() {
-        return Err(CommandError::new(ErrorKind::NotFound, texts::mail::gone()));
-    }
+    let messages = account
+        .mail_to_change(&folder_id, &message_ids, whole_conversations, &action)
+        .await?;
     if action == MailAction::Delete {
         prepare_trash(&app, &account).await?;
     }
     let changed = mail_ops::queue_action(
         &state.db,
-        account_id,
+        account.id(),
         &messages,
         &action,
         auth::pkce::random_token,
@@ -73,6 +63,32 @@ pub async fn apply_mail_action(
         }
     }
     Ok(changed)
+}
+
+impl AccountState {
+    /// Die Mails, die eine Aktion ändert; siehe [`apply_mail_action`].
+    pub(super) async fn mail_to_change(
+        &self,
+        folder_id: &str,
+        ids: &[String],
+        whole_conversations: bool,
+        action: &MailAction,
+    ) -> CommandResult<Vec<Message>> {
+        self.require_mail_changes()?;
+        let messages = mail_ops::affected_messages(
+            &self.db,
+            self.id(),
+            folder_id,
+            ids,
+            whole_conversations,
+            action,
+        )
+        .await?;
+        if messages.is_empty() && !ids.is_empty() {
+            return Err(CommandError::new(ErrorKind::NotFound, texts::mail::gone()));
+        }
+        Ok(messages)
+    }
 }
 
 async fn remember_filing(

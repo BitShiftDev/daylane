@@ -335,14 +335,14 @@ async fn people_come_from_the_account() {
     assert_eq!(
         accounts[0]["capabilities"],
         json!({ "calendar": true, "contacts": true, "categories": true,
-            "sharedMailboxes": true, "autoReply": true })
+            "sharedMailboxes": true, "autoReply": true, "changesMail": true })
     );
     assert_eq!(accounts[0]["mailbox"], json!(null));
     assert_eq!(accounts[2]["email"], ADDRESS);
     assert_eq!(
         accounts[2]["capabilities"],
         json!({ "calendar": false, "contacts": false, "categories": true,
-            "sharedMailboxes": false, "autoReply": false })
+            "sharedMailboxes": false, "autoReply": false, "changesMail": true })
     );
     assert_eq!(
         accounts[2]["mailbox"],

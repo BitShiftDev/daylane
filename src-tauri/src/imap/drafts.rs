@@ -13,13 +13,13 @@
 use super::compose::draft_id;
 use super::content::Mail;
 use super::filing::{append, moved_away};
-use super::header::{self, Header};
 use super::line::Talk;
 use super::messages::{self, Purpose, Trace};
 use super::{ImapError, ImapMailbox, changes, fetch, source};
 use crate::auth::AuthError;
 use crate::civil::now_seconds;
 use crate::db::{self, DRAFTS, ImapFolder};
+use crate::mail_header::{self as header, Header};
 use crate::model::{BodyType, DraftRest, Message, MessageBody, RemoteDraftContent};
 use crate::provider::{DeliveryError, MailProvider, OutgoingMail, ProviderError};
 use crate::sync::outbox::escape_html;

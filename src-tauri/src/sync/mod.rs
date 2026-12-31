@@ -10,6 +10,9 @@
 //! mit der letzten Seite. Bricht ein Lauf ab, beginnt der nächste beim zuletzt
 //! gespeicherten Delta-Link und verarbeitet manche Änderungen ein zweites Mal.
 //!
+//! Dauert der erste Abgleich lange, liefert ein Anbieter ihn in Abschnitten
+//! (`Next::Later`): Jeder ist ein eigener Lauf, dazwischen kann anderes geschehen.
+//!
 //! Kontakte gleichen sich je Ordner per Delta ab (`contacts`).
 //!
 //! Neue Mails im Posteingang sortieren danach die Regeln (`rules`).
@@ -84,6 +87,8 @@ pub struct SyncReport {
     pub removed: usize,
     /// Der Lauf hat den Bestand vollständig geladen (erster Lauf oder Neuabgleich).
     pub full: bool,
+    /// Ältere Einträge fehlen noch; ein weiterer Lauf holt sie nach.
+    pub partial: bool,
 }
 
 /// Gleicht die Ordnerliste ab.
@@ -119,8 +124,9 @@ pub async fn sync_messages<P: MailProvider>(
 /// Wie `sync_messages`, liefert dazu die IDs der Mails, die dieser Lauf neu
 /// angelegt hat, in der Reihenfolge des Anbieters. Ein Vollabgleich (erster
 /// Lauf oder Neuabgleich) liefert keine: Dann ist alles „neu“, aber nichts
-/// davon eine neue Mail. Bricht der Lauf ab, gehen die IDs der schon
-/// gespeicherten Seiten verloren; der nächste Lauf kennt die Mails dann.
+/// davon eine neue Mail. Nachgeholte ältere Mails zählen auch später nicht dazu. Bricht der
+/// Lauf ab, gehen die IDs der schon gespeicherten Seiten verloren; der nächste Lauf kennt die
+/// Mails dann.
 pub async fn sync_messages_tracking_new<P: MailProvider>(
     db: &Db,
     provider: &P,
@@ -240,11 +246,19 @@ trait Target {
     /// geladen und kein Delta-Link gespeichert.
     const INCREMENTAL: bool = true;
 
+    /// Was ein Vollabgleich nicht liefert, gibt es nicht mehr.
+    fn lists_everything(&self) -> bool {
+        true
+    }
     fn account_id(&self) -> &str;
     fn resource(&self) -> String;
     fn id(item: &Self::Item) -> &str;
     async fn fetch(&self, cursor: Option<&str>) -> Result<Page<Self::Item>, ProviderError>;
     async fn upsert(&self, conn: &mut SqliteConnection, item: &Self::Item) -> sqlx::Result<()>;
+    /// Speichert einen nachgeholten Eintrag (`Change::Older`).
+    async fn add_older(&self, conn: &mut SqliteConnection, item: &Self::Item) -> sqlx::Result<()> {
+        self.upsert(conn, item).await
+    }
     async fn remove(&self, conn: &mut SqliteConnection, id: &str) -> sqlx::Result<()>;
     async fn known_ids(&self, conn: &mut SqliteConnection) -> sqlx::Result<HashSet<String>>;
 }
@@ -291,6 +305,9 @@ struct Messages<'a, P> {
 impl<P: MailProvider> Target for Messages<'_, P> {
     type Item = Message;
 
+    fn lists_everything(&self) -> bool {
+        self.provider.lists_every_message()
+    }
     fn account_id(&self) -> &str {
         self.account_id
     }
@@ -316,6 +333,9 @@ impl<P: MailProvider> Target for Messages<'_, P> {
         }
         Ok(())
     }
+    async fn add_older(&self, conn: &mut SqliteConnection, item: &Message) -> sqlx::Result<()> {
+        db::upsert_synced_message(conn, self.account_id, item).await
+    }
     async fn remove(&self, conn: &mut SqliteConnection, id: &str) -> sqlx::Result<()> {
         db::delete_synced_message_in_folder(conn, self.account_id, self.folder_id, id).await
     }
@@ -329,7 +349,9 @@ async fn run<T: Target>(db: &Db, target: &T) -> Result<SyncReport, SyncError> {
         return pull(db, target, None).await;
     }
     let resource = target.resource();
-    let Some(delta_link) = db::delta_link(db, target.account_id(), &resource).await? else {
+    // Leer ist er bei Google-Konten aus der Zeit, als ihr Postfach noch leer blieb.
+    let known = db::delta_link(db, target.account_id(), &resource).await?;
+    let Some(delta_link) = known.filter(|link| !link.is_empty()) else {
         return pull(db, target, None).await;
     };
 
@@ -344,8 +366,8 @@ async fn run<T: Target>(db: &Db, target: &T) -> Result<SyncReport, SyncError> {
 
 /// Holt alle Seiten eines Laufs. Ohne Startcursor ist es ein Vollabgleich:
 /// Danach wird alles entfernt, was schon vorher lokal lag, aber nicht mehr geliefert
-/// wurde. Was während des Laufs dazukam, etwa eine hierher verschobene Mail, kann darin
-/// fehlen; ob es sie noch gibt, zeigt der nächste Lauf.
+/// wurde, sofern der Anbieter alles liefert. Was während des Laufs dazukam, etwa eine
+/// hierher verschobene Mail, kann darin fehlen; ob es sie noch gibt, zeigt der nächste Lauf.
 async fn pull<T: Target>(
     db: &Db,
     target: &T,
@@ -377,6 +399,13 @@ async fn pull<T: Target>(
                     }
                     report.upserted += 1;
                 }
+                Change::Older(item) => {
+                    target.add_older(&mut tx, item).await?;
+                    if full {
+                        seen.insert(T::id(item).to_owned());
+                    }
+                    report.upserted += 1;
+                }
                 Change::Removed { id } => {
                     target.remove(&mut tx, id).await?;
                     seen.remove(id);
@@ -390,8 +419,15 @@ async fn pull<T: Target>(
                 tx.commit().await?;
                 cursor = Some(next);
             }
+            Next::Later(delta_link) => {
+                let (account_id, resource) = (target.account_id(), target.resource());
+                db::set_partial_delta_link(&mut tx, account_id, &resource, &delta_link).await?;
+                tx.commit().await?;
+                report.partial = true;
+                return Ok(report);
+            }
             Next::Done(delta_link) => {
-                if full {
+                if full && target.lists_everything() {
                     let left = target.known_ids(&mut tx).await?;
                     for stale in left.difference(&seen).filter(|id| known.contains(*id)) {
                         target.remove(&mut tx, stale).await?;

@@ -81,6 +81,9 @@ pub struct Message {
     pub importance: Option<String>,
     pub flag_status: Option<String>,
     pub categories: Option<Vec<String>>,
+    /// IDs aller Labels bei Gmail, auch derer von Gmail selbst. Aus der Datenbank kommen sie
+    /// hier nicht mit.
+    pub labels: Option<Vec<String>>,
 }
 
 /// Dieselbe Kategorie? Outlook unterscheidet nicht nach Groß- und Kleinschreibung.
@@ -150,7 +153,12 @@ pub struct MessageBody {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change<T> {
     Upsert(T),
-    Removed { id: String },
+    /// Ein älterer Eintrag, den der Abgleich erst jetzt nachholt. Er fehlte nur lokal und gilt
+    /// deshalb nicht als neu.
+    Older(T),
+    Removed {
+        id: String,
+    },
 }
 
 /// Wie es nach einer Seite weitergeht.
@@ -160,6 +168,9 @@ pub enum Next {
     More(String),
     /// Lauf vollständig; der Cursor startet den nächsten Lauf.
     Done(String),
+    /// Der Lauf endet hier, aber ältere Einträge fehlen noch; der Cursor startet den
+    /// nächsten Lauf, der sie nachholt.
+    Later(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

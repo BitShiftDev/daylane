@@ -535,7 +535,7 @@ mod tests {
         page.changes
             .iter()
             .filter_map(|c| match c {
-                Change::Upsert(e) => Some(e),
+                Change::Upsert(e) | Change::Older(e) => Some(e),
                 Change::Removed { .. } => None,
             })
             .collect()
@@ -549,7 +549,7 @@ mod tests {
             .changes
             .into_iter()
             .map(|c| match c {
-                Change::Upsert(c) => c,
+                Change::Upsert(c) | Change::Older(c) => c,
                 Change::Removed { .. } => panic!("Kalenderliste ohne Entfernte"),
             })
             .collect();

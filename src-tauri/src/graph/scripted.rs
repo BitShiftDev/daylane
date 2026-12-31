@@ -1059,7 +1059,7 @@ impl CalendarProvider for ScriptedProvider {
                 page.changes
                     .into_iter()
                     .filter_map(|c| match c {
-                        Change::Upsert(c) => Some(c),
+                        Change::Upsert(c) | Change::Older(c) => Some(c),
                         Change::Removed { .. } => None,
                     })
                     .collect()
@@ -1254,7 +1254,7 @@ impl ContactsProvider for ScriptedProvider {
                     .changes
                     .into_iter()
                     .filter_map(|c| match c {
-                        Change::Upsert(f) => Some(f),
+                        Change::Upsert(f) | Change::Older(f) => Some(f),
                         Change::Removed { .. } => None,
                     })
                     .collect();

@@ -12,6 +12,13 @@ pub fn gone() -> &'static str {
     }
 }
 
+pub fn read_only() -> &'static str {
+    match language() {
+        De => "Daylane kann die Mails dieses Kontos bisher nur anzeigen.",
+        En => "Daylane can only display this account’s messages so far.",
+    }
+}
+
 pub fn sender_without_address() -> &'static str {
     match language() {
         De => "Der Absender hat keine Adresse.",

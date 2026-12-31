@@ -12,18 +12,20 @@ use super::accounts_tests::{Pair, app_state, content, keyring, snapshot};
 use super::*;
 use crate::auth::{GoogleConfig, SecretStore, tests_support::http_client};
 use crate::db::Db;
+use crate::google::test_server::Gmail;
 
 const CLIENT_ID: &str = "1234567890-beispiel.apps.googleusercontent.com";
 const OTHER_CLIENT_ID: &str = "9876543210-anders.apps.googleusercontent.com";
 const SCOPES: &str = "openid https://www.googleapis.com/auth/gmail.modify";
 
 /// Google und daneben die beiden Microsoft-Konten aus `Pair`.
-struct Setup {
-    pair: Pair,
-    google: MockServer,
+pub(super) struct Setup {
+    pub(super) pair: Pair,
+    pub(super) google: MockServer,
+    pub(super) gmail: Gmail,
     /// ID des Google-Kontos; je Test eine andere, denn der Schlüsselbund gilt
     /// für alle zugleich.
-    id: String,
+    pub(super) id: String,
 }
 
 fn config(google: &MockServer, client_id: &str) -> GoogleConfig {
@@ -32,11 +34,12 @@ fn config(google: &MockServer, client_id: &str) -> GoogleConfig {
     config.authorize_url = base.join("auth").unwrap();
     config.token_url = base.join("token").unwrap();
     config.user_info_url = base.join("userinfo").unwrap();
+    config.gmail_url = base;
     config
 }
 
 impl Setup {
-    async fn new(test: &str) -> Self {
+    pub(super) async fn new(test: &str) -> Self {
         let google = MockServer::start().await;
         let tokens = json!({
             "expires_in": 3599,
@@ -50,11 +53,13 @@ impl Setup {
             .mount(&google)
             .await;
         Self::account(&google, test, "jana@example.org").await;
+        let gmail = Gmail::start(&google).await;
         let mut pair = Pair::new(test, |_, _| ResponseTemplate::new(500)).await;
         pair.state.google = Ok(config(&google, CLIENT_ID));
         Self {
             pair,
             google,
+            gmail,
             id: format!("google-{test}"),
         }
     }
@@ -77,6 +82,19 @@ impl Setup {
         self.pair.state.sign_in(known, google, None, browser).await
     }
 
+    /// Meldet das Google-Konto an.
+    pub(super) async fn added(&self) -> Arc<AccountState> {
+        self.sign_in(None).await.unwrap().1.unwrap()
+    }
+
+    /// Dasselbe Konto nach einem Neustart.
+    pub(super) async fn after_restart(&self) -> Arc<AccountState> {
+        let state = self
+            .restarted(false, Ok(config(&self.google, CLIENT_ID)))
+            .await;
+        state.account(&self.id).unwrap()
+    }
+
     /// Der Zustand nach einem Neustart mit derselben Datenbank.
     async fn restarted(
         &self,
@@ -93,7 +111,7 @@ impl Setup {
         state
     }
 
-    async fn token_requests(&self) -> usize {
+    pub(super) async fn token_requests(&self) -> usize {
         let requests = self.google.received_requests().await.unwrap();
         requests.iter().filter(|r| r.url.path() == "/token").count()
     }
@@ -153,17 +171,9 @@ async fn google_account_joins_with_an_empty_mailbox() {
     };
     assert_eq!(known.google, Some(grant));
 
-    for _ in 0..2 {
-        let sync = added.sync_mail_now().await.unwrap();
-        assert_eq!(sync.summary.folders_changed, 0);
-        assert!(sync.new_in_inbox.is_none());
-    }
-    assert!(
-        db::list_folders(&state.db, &setup.id)
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    let sync = added.sync_mail_now().await.unwrap();
+    assert_eq!(sync.summary.messages_changed, 0);
+    assert!(!sync.is_partial);
 
     // Senden lehnt es ab, statt es immer wieder zu versuchen.
     let mail = content("Hallo");

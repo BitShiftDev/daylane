@@ -682,12 +682,12 @@ impl<T: AccessTokens> CalendarProvider for GraphClient<T> {
         loop {
             let page = json::parse_calendars_page(&self.get(url).await?)?;
             calendars.extend(page.changes.into_iter().filter_map(|c| match c {
-                crate::model::Change::Upsert(c) => Some(c),
+                crate::model::Change::Upsert(c) | crate::model::Change::Older(c) => Some(c),
                 crate::model::Change::Removed { .. } => None,
             }));
             match page.next {
                 Next::More(next) => url = parse_link(&next)?,
-                Next::Done(_) => break,
+                Next::Done(_) | Next::Later(_) => break,
             }
         }
         // Manche Konten kennzeichnen den Standardkalender nicht; dann fragen.
@@ -866,12 +866,12 @@ impl<T: AccessTokens> ContactsProvider for GraphClient<T> {
         loop {
             let page = json::parse_contact_folders_page(&self.get(url).await?)?;
             folders.extend(page.changes.into_iter().filter_map(|c| match c {
-                crate::model::Change::Upsert(f) => Some(f),
+                crate::model::Change::Upsert(f) | crate::model::Change::Older(f) => Some(f),
                 crate::model::Change::Removed { .. } => None,
             }));
             match page.next {
                 Next::More(next) => url = parse_link(&next)?,
-                Next::Done(_) => break,
+                Next::Done(_) | Next::Later(_) => break,
             }
         }
 

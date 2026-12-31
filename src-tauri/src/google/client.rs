@@ -1,60 +1,66 @@
-//! Das Postfach eines Google-Kontos, solange Daylane Gmail noch nicht kann: leer,
-//! und ändern oder senden lässt sich nichts.
+//! Ein Gmail-Postfach als [`MailProvider`]. Es lässt sich bisher nur lesen, und auch das nur
+//! ohne Texte und Anhänge.
+
+use std::sync::Arc;
 
 use super::account::Login;
+use super::budget::Budget;
+use super::messages;
+use super::places::{self, Place};
+use crate::db::Db;
 use crate::model::{
-    MailFolder, Message, MessageBody, MessageFlags, Next, Page, RemoteAttachment,
-    RemoteDraftContent,
+    MailFolder, Message, MessageBody, MessageFlags, Page, RemoteAttachment, RemoteDraftContent,
 };
 use crate::provider::{DeliveryError, MailProvider, OutgoingMail, ProviderError};
 
-pub struct GoogleClient(Login);
-
-impl GoogleClient {
-    pub(super) fn new(login: Login) -> Self {
-        Self(login)
-    }
-}
-
-/// Eine Seite ohne Inhalt. Der leere Abgleichstand heißt: Hier war noch nie
-/// etwas abgeglichen.
-fn nothing<T>() -> Page<T> {
-    Page {
-        changes: Vec::new(),
-        next: Next::Done(String::new()),
-    }
+/// Kopien teilen sich, was das Konto Google noch fragen darf.
+#[derive(Clone)]
+pub struct GoogleClient {
+    pub(super) db: Db,
+    pub(super) account_id: String,
+    pub(super) login: Login,
+    pub(super) budget: Arc<Budget>,
 }
 
 impl MailProvider for GoogleClient {
     async fn check_access(&self) -> Result<(), ProviderError> {
-        self.0.access_token().await?;
+        self.login.access_token().await?;
         Ok(())
     }
 
-    /// Holt ein Access-Token, obwohl es nichts abzufragen gibt: So fällt auf,
-    /// wenn die Anmeldung abgelaufen ist.
     async fn mail_folders_delta(
         &self,
-        _cursor: Option<&str>,
+        cursor: Option<&str>,
     ) -> Result<Page<MailFolder>, ProviderError> {
-        self.0.access_token().await?;
-        Ok(nothing())
+        places::delta(self, cursor).await
     }
 
     async fn messages_delta(
         &self,
-        _folder_id: &str,
-        _cursor: Option<&str>,
+        folder_id: &str,
+        cursor: Option<&str>,
     ) -> Result<Page<Message>, ProviderError> {
-        Ok(nothing())
+        messages::delta(self, folder_id, cursor).await
     }
 
-    async fn well_known_folder_id(&self, _name: &str) -> Result<Option<String>, ProviderError> {
-        Ok(None)
+    /// Ein Abschnitt liefert nur, was noch fehlte.
+    fn lists_every_message(&self) -> bool {
+        false
     }
+
+    async fn ready_for_older_messages(&self) {
+        self.budget.spare(messages::SECTION_COST).await;
+    }
+
+    async fn well_known_folder_id(&self, name: &str) -> Result<Option<String>, ProviderError> {
+        Ok(Place::with_role(name).map(|place| place.id().to_owned()))
+    }
+
+    // Was Daylane bei Gmail noch nicht lesen kann, ist ein Fehler. `None` hieße, dass es die
+    // Mail nicht mehr gibt, und sie verschwände auch lokal.
 
     async fn message_body(&self, _message_id: &str) -> Result<Option<MessageBody>, ProviderError> {
-        Ok(None)
+        Err(ProviderError::Unsupported)
     }
 
     async fn send_mail(&self, _mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
@@ -70,7 +76,7 @@ impl MailProvider for GoogleClient {
     }
 
     async fn get_message(&self, _message_id: &str) -> Result<Option<Message>, ProviderError> {
-        Ok(None)
+        Err(ProviderError::Unsupported)
     }
 
     async fn update_message(
@@ -121,14 +127,14 @@ impl MailProvider for GoogleClient {
         &self,
         _message_id: &str,
     ) -> Result<Option<RemoteDraftContent>, ProviderError> {
-        Ok(None)
+        Err(ProviderError::Unsupported)
     }
 
     async fn list_attachments(
         &self,
         _message_id: &str,
     ) -> Result<Option<Vec<RemoteAttachment>>, ProviderError> {
-        Ok(None)
+        Err(ProviderError::Unsupported)
     }
 
     async fn attachment_content(
@@ -136,7 +142,7 @@ impl MailProvider for GoogleClient {
         _message_id: &str,
         _attachment_id: &str,
     ) -> Result<Option<Vec<u8>>, ProviderError> {
-        Ok(None)
+        Err(ProviderError::Unsupported)
     }
 
     async fn search_messages(&self, _query: &str) -> Result<Vec<Message>, ProviderError> {

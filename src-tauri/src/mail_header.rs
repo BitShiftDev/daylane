@@ -1,6 +1,7 @@
-//! Kopfzeilen: aus ihnen entsteht der Eintrag in der Liste.
+//! Kopfzeilen von Mails, wie sie IMAP und Gmail liefern: aus ihnen entsteht der Eintrag in
+//! der Liste.
 //!
-//! Der Server könnte sie auch fertig zerlegt liefern (`ENVELOPE`). Dabei weichen
+//! Ein IMAP-Server könnte sie auch fertig zerlegt liefern (`ENVELOPE`). Dabei weichen
 //! Server aber voneinander ab, und die Umlaute blieben trotzdem zu entschlüsseln.
 
 use mail_parser::{AddressList, DateTime, MessageParser};
@@ -8,19 +9,19 @@ use sha2::{Digest, Sha256};
 
 use crate::model::{Answers, Message, Recipient};
 
-/// Kopfzeilen, die Daylane für die Liste holt.
-pub(super) const FIELDS: &str = "DATE FROM SENDER TO CC SUBJECT MESSAGE-ID IN-REPLY-TO \
+/// Kopfzeilen, die Daylane über IMAP für die Liste holt.
+pub(crate) const FIELDS: &str = "DATE FROM SENDER TO CC SUBJECT MESSAGE-ID IN-REPLY-TO \
      REFERENCES IMPORTANCE X-PRIORITY CONTENT-TYPE";
 
 /// Kopfzeilen, die [`conversation`] braucht.
-pub(super) const CONVERSATION_FIELDS: &str = "MESSAGE-ID IN-REPLY-TO REFERENCES";
+pub(crate) const CONVERSATION_FIELDS: &str = "MESSAGE-ID IN-REPLY-TO REFERENCES";
 
 /// So viele Verweise zählen höchstens, die ältesten und die neuesten. Manche
 /// Mailinglisten nennen Hunderte.
 const MAX_REFERENCES: usize = 100;
 
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct Header {
+pub(crate) struct Header {
     /// Mit spitzen Klammern, wie im Datenmodell.
     message_id: Option<String>,
     subject: String,
@@ -135,12 +136,12 @@ impl Header {
 }
 
 /// Woran die Mail mit dieser Message-ID (mit spitzen Klammern) wiederzuerkennen ist.
-pub(super) fn match_key(message_id: &str) -> i64 {
+pub(crate) fn match_key(message_id: &str) -> i64 {
     checksum(&[message_id])
 }
 
 /// Message-ID einer Mail und worauf sie sich bezieht, die älteste zuerst, ohne spitze Klammern.
-pub(super) fn conversation(raw: &[u8]) -> (Option<String>, Vec<String>) {
+pub(crate) fn conversation(raw: &[u8]) -> (Option<String>, Vec<String>) {
     let Some(message) = MessageParser::new().parse_headers(raw) else {
         return Default::default();
     };
@@ -160,7 +161,7 @@ pub(super) fn conversation(raw: &[u8]) -> (Option<String>, Vec<String>) {
 }
 
 /// Welche Mail diese beantwortet und die Mails der Unterhaltung davor.
-pub(super) fn answers(raw: &[u8]) -> Answers {
+pub(crate) fn answers(raw: &[u8]) -> Answers {
     let answered = MessageParser::new().parse_headers(raw).and_then(|message| {
         let list = message.in_reply_to()?;
         let mut ids = list.iter().map(str::trim);
@@ -215,7 +216,7 @@ fn utc(date: DateTime) -> Option<String> {
 }
 
 /// Liest die Zeit des Eingangs, etwa ` 5-Dec-2026 10:00:00 +0100`.
-pub(super) fn internal_date(value: &str) -> Option<String> {
+pub(crate) fn internal_date(value: &str) -> Option<String> {
     let (day, time) = value.trim().split_once(' ')?;
     let date = format!("{} {time}", day.replace('-', " "));
     utc(DateTime::parse_rfc822(&date)?)
