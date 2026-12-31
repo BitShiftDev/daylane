@@ -47,7 +47,7 @@ interface MenuEntry {
 /**
  * Die eine Aktionsleiste über dem Lesebereich: Antworten, Archivieren und
  * Löschen, alles Seltenere unter „Mehr“, für eine Zeile oder eine
- * Mehrfachauswahl (dann ohne Antworten). In „Gelöschte Elemente“ wird endgültig
+ * Mehrfachauswahl (dann ohne Antworten). Sie bietet nur an, was dort geht. In „Gelöschte Elemente“ wird endgültig
  * gelöscht, erst nach einer Rückfrage. Die Tastenkürzel hängen an `MailShell`,
  * weil sie auch für die Zeile mit dem Fokus gelten.
  */
@@ -74,8 +74,12 @@ export class MailToolbar {
   readonly entries = input.required<MailListEntry[]>();
   /** Ordner der Konten, in denen die Zeilen liegen. */
   readonly folders = input<OwnedFolder[]>([]);
+  /** Die Zeilen lassen sich ändern (`MailActionsStore.canChange`). */
+  readonly changeable = input(true);
   /** Es gibt eine Mail, auf die man antworten kann. */
   readonly replyable = input(false);
+  /** Es gibt eine Mail, deren Text sich drucken lässt. */
+  readonly printable = input(false);
   readonly acted = output<MailAction>();
   readonly replied = output<ReplyKind>();
   readonly printed = output<PrintMode>();
@@ -107,6 +111,7 @@ export class MailToolbar {
   /** Jedes Konto der Zeilen hat ein Archiv, und nicht alle stehen schon darin. */
   protected readonly archive = computed(
     () =>
+      this.changeable() &&
       this.places().every(({ accountId }) =>
         this.folders().some((f) => f.role === "archive" && f.accountId === accountId),
       ) && this.roles().some((role) => role !== "archive"),
@@ -117,7 +122,7 @@ export class MailToolbar {
 
   /** Verschieben geht nur innerhalb eines Kontos. */
   private readonly movable = computed(
-    () => new Set(this.places().map((p) => p.accountId)).size === 1,
+    () => this.changeable() && new Set(this.places().map((p) => p.accountId)).size === 1,
   );
 
   /** Zielordner als Baum, eingerückt nach Tiefe; ohne den Ordner, in dem alle Zeilen stehen. */
@@ -142,6 +147,18 @@ export class MailToolbar {
     computation: (expanded, previous) => expanded && (previous?.value ?? false),
   });
 
+  private readonly markEntries = computed<MenuEntry[]>(() => [
+    this.unread()
+      ? { id: "read", label: this.t.markRead, icon: "mail-open", key: "mailRead" }
+      : { id: "read", label: this.t.markUnread, icon: "mail", key: "mailUnread" },
+    {
+      id: "flag",
+      label: this.flagged() ? this.t.unflag : this.t.flag,
+      icon: "flag",
+      key: "mailFlag",
+    },
+  ]);
+
   protected readonly menuEntries = computed<MenuEntry[]>(() => [
     ...(this.replyable()
       ? ([
@@ -154,19 +171,11 @@ export class MailToolbar {
           { id: "move", label: this.t.move, icon: "folder-move", key: "mailMove" },
         ] as const)
       : []),
-    this.unread()
-      ? { id: "read", label: this.t.markRead, icon: "mail-open", key: "mailRead" }
-      : { id: "read", label: this.t.markUnread, icon: "mail", key: "mailUnread" },
-    {
-      id: "flag",
-      label: this.flagged() ? this.t.unflag : this.t.flag,
-      icon: "flag",
-      key: "mailFlag",
-    },
+    ...(this.changeable() ? this.markEntries() : []),
     ...(this.ruleSource()
       ? ([{ id: "rule", label: this.t.rule, icon: "settings" }] as const)
       : []),
-    ...(this.replyable()
+    ...(this.printable()
       ? ([
           { id: "print", label: this.t.printDialog, icon: "print", key: "mailPrint" },
           { id: "pdf", label: this.t.savePdf, icon: "pdf" },
@@ -192,26 +201,36 @@ export class MailToolbar {
   }
 
   /** Löscht, in „Gelöschte Elemente“ erst nach der Rückfrage; ihren Fokus setzt `dlStep`. */
-  deleteSelected(): void {
-    if (this.inTrash()) {
+  deleteSelected(): boolean {
+    if (this.changeable() && this.inTrash()) {
       this.confirming.set(true);
-    } else {
-      this.acted.emit({ action: "delete" });
+      return true;
     }
+    return this.act({ action: "delete" });
   }
 
-  markRead(): void {
+  markRead(): boolean {
     if (this.unread()) {
-      this.acted.emit({ action: "markRead" });
+      return this.act({ action: "markRead" });
     }
+    return this.changeable();
   }
 
-  markUnread(): void {
-    this.acted.emit({ action: "markUnread" });
+  markUnread(): boolean {
+    return this.act({ action: "markUnread" });
   }
 
-  toggleFlag(): void {
-    this.acted.emit({ action: this.flagged() ? "unflag" : "flag" });
+  toggleFlag(): boolean {
+    return this.act({ action: this.flagged() ? "unflag" : "flag" });
+  }
+
+  /** `false`, wenn sich hier nichts ändern lässt. */
+  private act(action: MailAction): boolean {
+    if (!this.changeable()) {
+      return false;
+    }
+    this.acted.emit(action);
+    return true;
   }
 
   /** Öffnet das Menü mit den Zielordnern. */

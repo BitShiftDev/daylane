@@ -78,14 +78,17 @@
       @if (opened().length > 0) {
         <aside [attr.aria-label]="t.openedActions">
           @for (entry of opened(); track entry.key) {
-            <app-plan-panel
-              [mail]="planKey(entry)"
-              (picked)="store.plan(planKey(entry), $event)"
-              (unplanned)="store.unplan(planKey(entry))"
-            />
+            @if (actions.canChange(entry.latest)) {
+              <app-plan-panel
+                [mail]="planKey(entry)"
+                (picked)="store.plan(planKey(entry), $event)"
+                (unplanned)="store.unplan(planKey(entry))"
+              />
+            }
           }
           <app-lane-mail-actions
             [entries]="opened()"
+            [changeable]="actions.changeable(opened()).length > 0"
             [folders]="mail.foldersFor(opened())"
             [person]="isPersons(opened())"
             (done)="store.done(opened())"
@@ -147,9 +150,10 @@
                 {{ common.showMore }}
               </button>
             }
-            @if (groups.automatic.all.length > 1) {
-              <button type="button" class="more" (click)="allDone(groups.automatic.all)">
-                {{ t.allDone(groups.automatic.all.length) }}
+            @let automatic = actions.changeable(groups.automatic.all);
+            @if (automatic.length > 1) {
+              <button type="button" class="more" (click)="allDone(automatic)">
+                {{ t.allDone(automatic.length) }}
               </button>
             }
           }
@@ -158,8 +162,13 @@
     } @else {
       <dl-empty-state [view]="emptyView()" />
     }
+    @if (mail.olderMissing()) {
+      <p class="wide older">{{ mailTexts.list.olderMissing }}</p>
+    }
   } @else if (mail.entries.error()) {
     <dl-empty-state [view]="unreadable" />
+  } @else if (mail.withoutFolders()) {
+    <dl-empty-state [view]="beforeMail()" />
   }
 }
 
@@ -184,15 +193,20 @@
     </div>
   } @else if (selecting()) {
     <div class="card" role="group" [attr.aria-label]="t.selectionActions">
-      <p role="status">{{ t.selected(store.selection.entries().length) }}</p>
+      @let selected = store.selection.entries();
+      <p role="status">{{ t.selected(selected.length) }}</p>
+      @if (changeable().length < selected.length) {
+        <p class="read-only">{{ mailTexts.list.readOnly }}</p>
+      }
       <app-lane-mail-actions
         class="row"
-        [entries]="store.selection.entries()"
-        [folders]="mail.foldersFor(store.selection.entries())"
-        [person]="isPersons(store.selection.entries())"
-        (done)="store.done(store.selection.entries())"
-        (acted)="store.apply(store.selection.entries(), $event)"
-        (regrouped)="store.regroup(store.selection.entries(), $event)"
+        [entries]="changeable().length > 0 ? changeable() : selected"
+        [changeable]="changeable().length > 0"
+        [folders]="mail.foldersFor(changeable())"
+        [person]="isPersons(selected)"
+        (done)="store.done(changeable())"
+        (acted)="store.apply(changeable(), $event)"
+        (regrouped)="store.regroup(selected, $event)"
       />
       <button type="button" class="quiet symbol" [title]="hints.clear.title" (click)="store.selection.clear()">
         <dl-icon name="close" [size]="18" [label]="mailTexts.list.clearSelection" />

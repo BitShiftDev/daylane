@@ -62,7 +62,7 @@ flowchart LR
 | Anbieter | `src-tauri/src/provider/` | Schnittstelle für Mail, Kalender, Kontakte und Abwesenheitsnotiz; Fehlerarten und Fähigkeiten, ohne HTTP |
 | Anmeldung | `src-tauri/src/auth/` | OAuth 2.0 mit PKCE, Loopback-Empfänger, Token-Erneuerung, Schlüsselbund |
 | Graph-Client | `src-tauri/src/graph/` | Anbieter Microsoft: HTTP-Aufrufe an Graph, Parser, Wiederholung bei `429`/Offline; übersetzt Statuscodes in die Fehlerarten von `provider` |
-| Google-Client | `src-tauri/src/google/` | Anbieter Google: bisher nur Sitzung und Profil, das Postfach bleibt leer |
+| Google-Client | `src-tauri/src/google/` | Anbieter Google: Sitzung, Profil und die Mailliste von Gmail, bisher nur zum Lesen |
 | IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest, sucht, verschiebt und löscht Mails, verwaltet Ordner, erzeugt eigene Mails, legt gesendete und Entwürfe ab |
 | Senden über SMTP | `src-tauri/src/smtp/` | Verschlüsselte Verbindung zum Server, über den ein IMAP-Konto sendet; übergibt ihm fertige Mails |
 | Serversuche | `src-tauri/src/mail_servers/` | Findet zu einer Mailadresse die Server zum Lesen (IMAP) und Senden (SMTP): eingebaute Liste, dann die Angaben unter der Domain des Anbieters |
@@ -269,9 +269,35 @@ ab. Umgekehrt legt ein anderes Programm, das einen Entwurf ändert, eine neue Ma
 die bisherige auf dem Server und hat sich hier nichts geändert, ist der lokale Entwurf
 überholt: Die Liste zeigt ihn nicht mehr, und der nächste Start löscht ihn.
 
+**Gmail.** Gmail kennt keine Ordner; eine Mail trägt beliebig viele Labels. Daylane gibt ihr
+daraus einen *Platz* unter sechs Ordnern (`google/places.rs`). Es gilt das erste Label, das
+sie trägt: Papierkorb, Spam, Entwürfe, Posteingang, Gesendet. Ohne eines davon liegt sie im
+Archiv, das bei Gmail kein Label ist. Eigene Labels sind keine Ordner. Alle Labels einer Mail
+stehen daneben in `message_label`.
+
+*Abschnitte.* Gmail zählt Anfragen in Einheiten und erlaubt je Nutzer 6.000 in der Minute, das
+reicht für etwa 300 Mails. Der Abgleich holt deshalb 50 auf einmal, die neuesten zuerst
+(`google/messages.rs`). Die übrigen vermerkt er in `gmail_missing` und macht dort nach einem
+Neustart weiter. `background/older_mail.rs` holt sie Abschnitt für Abschnitt nach und lässt
+den Abruf und geöffnete Ordner dazwischen. Den Verbrauch zählt `google/budget.rs`: Das
+Nachholen lässt einen Teil frei, damit ein Klick nicht wartet, und drosselt Google, pausieren
+alle Anfragen des Kontos. Solange etwas fehlt, meldet der Ordner `older_missing`. In der
+Oberfläche steht das am Ende der Liste (`MailStore.olderMissing`), und ein Ordner ohne Mails
+gilt so lange nicht als leer.
+
+*Bisher nur lesen.* Der Abgleich holt neue Mails; Änderungen an bekannten und gelöschte sieht
+er noch nicht. Texte und Anhänge fehlen, statt des Textes zeigt die Oberfläche die Vorschau
+(`SessionStore.hasText`). Die Fähigkeit `changes_mail` ist aus: Der Kern lehnt Aktionen,
+Ordneränderungen und das Einplanen ab, und die Oberfläche bietet sie nicht an. Ob sich eine
+Mail ändern lässt, fragen dort alle Ansichten an einer Stelle, `MailActionsStore.canChange`,
+bei Ordnern `SessionStore.readOnly`. Öffnen markiert eine Mail von Gmail deshalb nicht als
+gelesen, und unter „Alle Konten“ wirkt eine Aktion nur auf die Mails der übrigen Konten. Absender lassen
+sich in „Angekommen“ umsortieren, denn das merkt sich nur Daylane. Regeln laufen für das Konto
+nicht.
+
 **Fähigkeiten.** Jedes Konto meldet, was es kann (`provider::Capabilities`):
-Kalender, Kontakte, Kategorien, geteilte Postfächer, Abwesenheitsnotiz. Mail
-bringt jedes mit. Der Kern gleicht nur ab, was es gibt, und lehnt übrige Kommandos
+Kalender, Kontakte, Kategorien, geteilte Postfächer, Abwesenheitsnotiz und ob sich Mails
+ändern lassen. Mail bringt jedes mit. Der Kern gleicht nur ab, was es gibt, und lehnt übrige Kommandos
 ab (`AppState::capable`). Die Oberfläche bekommt die Fähigkeiten mit dem Konto und
 blendet danach Bereiche, Befehle, Einstellungen und Felder aus, statt sie leer zu
 zeigen. Was kein Konto kann, fehlt ganz.

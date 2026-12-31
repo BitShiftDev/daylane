@@ -145,6 +145,7 @@ const ALL_CAPABILITIES: Capabilities = {
   categories: true,
   sharedMailboxes: true,
   autoReply: true,
+  changesMail: true,
 };
 const MAIL_ONLY: Capabilities = {
   calendar: false,
@@ -152,6 +153,7 @@ const MAIL_ONLY: Capabilities = {
   categories: false,
   sharedMailboxes: false,
   autoReply: false,
+  changesMail: true,
 };
 
 export const ACCOUNT: SignedInAccount = {
@@ -205,7 +207,7 @@ export const MAIL_ACCOUNT: SignedInAccount = {
   capabilities: MAIL_ONLY,
 };
 
-/** Ein Google-Konto; es hat noch nur ein leeres Postfach. */
+/** Ein Google-Konto; seine Mails zeigt Daylane bisher nur. */
 export const GOOGLE_ACCOUNT: SignedInAccount = {
   id: "google-1",
   provider: "google",
@@ -215,7 +217,7 @@ export const GOOGLE_ACCOUNT: SignedInAccount = {
   mailServer: null,
   mailbox: null,
   localCalendar: null,
-  capabilities: MAIL_ONLY,
+  capabilities: { ...MAIL_ONLY, changesMail: false },
 };
 
 /** Dasselbe Konto mit eingeschaltetem lokalem Kalender. */
@@ -282,6 +284,7 @@ export function folder(overrides: Partial<FolderSummary> = {}): FolderSummary {
     role: "inbox",
     unreadCount: 0,
     totalCount: 0,
+    olderMissing: false,
     ...overrides,
   };
 }

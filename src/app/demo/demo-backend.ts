@@ -18,6 +18,7 @@ import type { Settings } from "../features/settings/settings-api";
 import type { CommandError } from "../shared/command-error";
 import { namedAccount, needsAccount } from "./account-commands";
 import { DemoAccountBackend } from "./demo-account-backend";
+import { DemoGmailBackend } from "./demo-gmail-backend";
 import {
   type DemoAccount,
   clubAccount,
@@ -404,6 +405,7 @@ export class DemoBackend {
           sharedMailboxes:
             provider === "microsoft" && !mailbox && account.id !== PRIVATE_ACCOUNT.id,
           autoReply: provider === "microsoft" && !mailbox,
+          changesMail: provider !== "google",
         },
       })),
       configured: this.configured,
@@ -503,7 +505,8 @@ export class DemoBackend {
   ): void {
     const { account } = data;
     const offline = this.variant === "offline";
-    const backend = new DemoAccountBackend(data, offline, () => this.settings.state().settings.mail);
+    const Backend = provider === "google" ? DemoGmailBackend : DemoAccountBackend;
+    const backend = new Backend(data, offline, () => this.settings.state().settings.mail);
     this.accounts.push({
       account,
       data,

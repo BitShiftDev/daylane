@@ -64,16 +64,16 @@
   @if (mail.selectedKey()) {
     <div class="sheet">
       <app-lane-reader />
-      @if (opened().length > 0) {
+      @if (openedChangeable().length > 0) {
         <aside [attr.aria-label]="t.openedActions">
           <app-lane-mail-actions
-            [entries]="opened()"
-            [folders]="mail.foldersFor(opened())"
-            [canFile]="store.canArchive(opened())"
-            [forever]="store.anyInTrash(opened())"
+            [entries]="openedChangeable()"
+            [folders]="mail.foldersFor(openedChangeable())"
+            [canFile]="store.canArchive(openedChangeable())"
+            [forever]="store.anyInTrash(openedChangeable())"
             [fileLabel]="mailTexts.actions.archive"
-            (done)="store.apply(opened(), { action: 'archive' })"
-            (acted)="store.apply(opened(), $event)"
+            (done)="store.apply(openedChangeable(), { action: 'archive' })"
+            (acted)="store.apply(openedChangeable(), $event)"
           />
         </aside>
       }
@@ -117,12 +117,16 @@
             />
             @if (store.hasMore()) {
               <button type="button" class="more" (click)="store.showMore()">{{ common.showMore }}</button>
+            } @else if (mail.olderMissing()) {
+              <p class="older">{{ mailTexts.list.olderMissing }}</p>
             }
           } @else {
             <dl-empty-state [view]="empty()" />
           }
         } @else if (!mail.searching() && mail.entries.error()) {
           <dl-empty-state [view]="unreadable" />
+        } @else if (mail.withoutFolders()) {
+          <dl-empty-state [view]="empty()" />
         }
       </section>
     </div>
@@ -139,16 +143,21 @@
   } @else if (selected().length > 0) {
     <div class="card" role="group" [attr.aria-label]="t.selectionActions">
       <p role="status">{{ t.selected(selected().length) }}</p>
-      <app-lane-mail-actions
-        class="row"
-        [entries]="selected()"
-        [folders]="mail.foldersFor(selected())"
-        [canFile]="store.canArchive(selected())"
-        [forever]="store.anyInTrash(selected())"
-        [fileLabel]="mailTexts.actions.archive"
-        (done)="store.apply(selected(), { action: 'archive' })"
-        (acted)="store.apply(selected(), $event)"
-      />
+      @if (selectedChangeable().length < selected().length) {
+        <p class="read-only">{{ mailTexts.list.readOnly }}</p>
+      }
+      @if (selectedChangeable().length > 0) {
+        <app-lane-mail-actions
+          class="row"
+          [entries]="selectedChangeable()"
+          [folders]="mail.foldersFor(selectedChangeable())"
+          [canFile]="store.canArchive(selectedChangeable())"
+          [forever]="store.anyInTrash(selectedChangeable())"
+          [fileLabel]="mailTexts.actions.archive"
+          (done)="store.apply(selectedChangeable(), { action: 'archive' })"
+          (acted)="store.apply(selectedChangeable(), $event)"
+        />
+      }
       <button
         type="button"
         class="quiet symbol"

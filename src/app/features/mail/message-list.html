@@ -6,12 +6,16 @@
       role="listbox"
       aria-multiselectable="true"
       [attr.aria-labelledby]="labelledBy()"
+      [attr.aria-describedby]="olderMissing() ? 'message-list-older' : null"
       (focusin)="noteFocus($event)"
     >
       <ng-container *cdkVirtualFor="let item of items(); trackBy: trackByKey">
         @if (item.section; as section) {
           <!-- Für Screenreader steht der Abschnitt in seiner ersten Zeile. -->
           <li class="section" aria-hidden="true" [style.height.px]="item.height">{{ section }}</li>
+        }
+        @if (!item.section && !item.row) {
+          <li class="older" aria-hidden="true" [style.height.px]="item.height">{{ t.olderMissing }}</li>
         }
         @if (item.row; as row) {
           <li
@@ -21,7 +25,7 @@
             [attr.aria-setsize]="rows().length"
             [attr.aria-posinset]="row.position"
             [attr.tabindex]="row.key === tabbableKey() ? 0 : -1"
-            [attr.draggable]="row.isDraft ? null : true"
+            [attr.draggable]="row.canChange ? true : null"
             [class.unread]="!row.isRead"
             [class.selected]="row.key === selectedKey()"
             [class.checked]="checkedKeys().has(row.key)"
@@ -66,7 +70,7 @@
               {{ row.subject }}
             </span>
             <span class="preview"><app-mail-categories [categories]="row.categories" [limit]="2" />{{ row.preview }}</span>
-            @if (!row.isDraft && checkedKeys().size === 0) {
+            @if (row.canChange && checkedKeys().size === 0) {
               <!-- Nur für die Maus: Eine Option darf nichts Bedienbares enthalten. Per Tastatur gehen E, Entf und Einfg. -->
               <span class="quick" aria-hidden="true">
                 <span [title]="row.isFlagged ? hints.unflag : hints.flag" (click)="quick($event, row.key, row.isFlagged ? 'unflag' : 'flag')">
@@ -89,4 +93,8 @@
       </ng-container>
     </ul>
   </cdk-virtual-scroll-viewport>
+  @if (olderMissing()) {
+    <!-- Der sichtbare Hinweis steht nur im DOM, solange das Ende der Liste zu sehen ist. -->
+    <p id="message-list-older" class="visually-hidden">{{ t.olderMissing }}</p>
+  }
 }

@@ -40,6 +40,7 @@ import { conversationSubject } from "./subject";
 /** Höhen in Pixeln; Virtual Scroll braucht sie vorab. */
 const ROW_HEIGHT = 76;
 const SECTION_HEIGHT = 34;
+const OLDER_HEIGHT = 52;
 
 /** So viele Zeilen vor dem Ende meldet die Liste, dass sie mehr braucht. */
 const END_MARGIN = 30;
@@ -98,6 +99,10 @@ export class MessageList {
   readonly now = input<Date>();
   /** Nach Heute, Gestern und Älter gliedern; nur sinnvoll, wenn die neuesten Zeilen oben stehen. */
   readonly sectioned = input(false);
+  /** Ältere Mails kommen noch nach; das steht dann am Ende. */
+  readonly olderMissing = input(false);
+  /** Ob sich eine Mail kennzeichnen und ziehen lässt. */
+  readonly canChange = input<(message: MessageSummary) => boolean>(() => true);
   /** Ob eine Zeile „Archivieren“ bzw. „Löschen“ anbietet. */
   readonly canArchive = input<(message: MessageSummary) => boolean>(() => false);
   readonly canTrash = input<(message: MessageSummary) => boolean>(() => true);
@@ -167,6 +172,7 @@ export class MessageList {
   protected readonly rows = computed(() => {
     const now = new Date(this.today());
     const folderName = this.folderName();
+    const canChange = this.canChange();
     const canArchive = this.canArchive();
     const canTrash = this.canTrash();
     const groups = this.sectioned() ? this.entries().map((e) => dayGroup(e.latest.receivedAt, now)) : [];
@@ -182,6 +188,7 @@ export class MessageList {
         position: index + 1,
         startsSection: group && group !== groups[index - 1] ? this.t[group] : null,
         accountId: m.accountId,
+        canChange: !e.draft && canChange(m),
         canArchive: canArchive(m),
         canDelete: canTrash(m),
         isRead: e.unreadCount === 0,
@@ -203,9 +210,9 @@ export class MessageList {
     });
   });
 
-  /** Was Virtual Scroll rendert: Zeilen und die Überschriften der Abschnitte. */
-  protected readonly items = computed(() =>
-    this.rows().flatMap((row) => {
+  /** Was Virtual Scroll rendert: Zeilen, die Überschriften der Abschnitte und der Hinweis am Ende. */
+  protected readonly items = computed(() => [
+    ...this.rows().flatMap((row) => {
       const item = { key: row.key, height: ROW_HEIGHT, section: null, row };
       return row.startsSection
         ? [
@@ -219,7 +226,10 @@ export class MessageList {
           ]
         : [item];
     }),
-  );
+    ...(this.olderMissing()
+      ? [{ key: "older-missing", height: OLDER_HEIGHT, section: null, row: null }]
+      : []),
+  ]);
 
   constructor() {
     registerShortcuts({

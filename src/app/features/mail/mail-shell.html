@@ -162,6 +162,8 @@
         labelledBy="folder-title"
         [openOnArrow]="!frame.narrow()"
         [sectioned]="!store.searching() && !store.inDrafts()"
+        [olderMissing]="store.olderMissing()"
+        [canChange]="actions.canChange"
         [canArchive]="store.canArchive"
         [canTrash]="store.canTrash"
         (selected)="openEntry($event)"
@@ -175,6 +177,8 @@
       />
     } @else if (listFailed()) {
       <dl-empty-state [view]="unreadable" />
+    } @else if (store.withoutFolders()) {
+      <dl-empty-state [view]="emptyList()" />
     }
   </div>
 </section>
@@ -192,16 +196,18 @@
     <app-compose-form [draft]="draft" (closed)="compose.close()" />
   } @empty {
   @if (store.multiSelection()) {
-    @let selected = store.selectedEntries();
-    @if (selected.length > 0) {
+    @if (changeable().length > 0) {
       <app-mail-toolbar
-        [entries]="selected"
-        [folders]="store.foldersFor(selected)"
-        (acted)="act(selected, $event)"
+        [entries]="changeable()"
+        [folders]="store.foldersFor(changeable())"
+        (acted)="act(changeable(), $event)"
       />
     }
     <div class="multi">
       <p role="status">{{ selectionText() }}</p>
+      @if (changeable().length < store.selectedEntries().length) {
+        <p class="muted">{{ list.readOnly }}</p>
+      }
       <button type="button" (click)="store.clearSelection()">{{ list.clearSelection }}</button>
     </div>
   } @else if (store.threadProblem(); as problem) {
@@ -211,14 +217,21 @@
     </div>
   } @else if (store.threadMessages(); as messages) {
     @if (store.selectedEntry(); as entry) {
-      <app-mail-toolbar
-        [entries]="[entry]"
-        [folders]="store.threadFolders()"
-        [replyable]="true"
-        (acted)="act([entry], $event)"
-        (replied)="composeFromThread($event)"
-        (printed)="print($event)"
-      />
+      @let changes = actions.canChange(entry.latest);
+      @let replyable = compose.canAnswer(entry.latest);
+      @let printable = session.hasText(entry.latest.accountId);
+      @if (changes || replyable || printable) {
+        <app-mail-toolbar
+          [entries]="[entry]"
+          [folders]="store.threadFolders()"
+          [changeable]="changes"
+          [replyable]="replyable"
+          [printable]="printable"
+          (acted)="act([entry], $event)"
+          (replied)="composeFromThread($event)"
+          (printed)="print($event)"
+        />
+      }
     }
     <app-conversation-view
       [messages]="messages"

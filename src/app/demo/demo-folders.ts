@@ -27,6 +27,7 @@ export class DemoFolders {
       role: null,
       unreadCount: 0,
       totalCount: 0,
+      olderMissing: false,
     };
     this.folders.push(folder);
     return folder.id;

@@ -62,11 +62,8 @@ export class SessionStore {
   /** Mehr als ein Postfach; erst dann nennt und wechselt die Oberfläche sie. */
   readonly several = computed(() => this.accounts().length > 1);
 
-  /**
-   * Konten und Postfächer, aus denen sich Mails senden lassen. Bei Google kann der
-   * Kern das noch nicht.
-   */
-  readonly senders = computed(() => this.accounts().filter((a) => a.provider !== "google"));
+  /** Konten und Postfächer, aus denen sich Mails senden lassen. */
+  readonly senders = computed(() => this.accounts().filter((a) => this.sends(a.id)));
 
   /** Was unter „Alle Konten“ steht: jedes Konto, von den geteilten Postfächern nur die eingeschalteten. */
   readonly jointAccounts = computed(() =>
@@ -89,6 +86,9 @@ export class SessionStore {
     const { lastAccount } = this.settings.settings().general;
     return accounts.find((a) => a.id === lastAccount) ?? accounts[0] ?? null;
   });
+
+  /** Die Mails und Ordner von `account` lassen sich nur ansehen. */
+  readonly readOnly = computed(() => this.account()?.capabilities.changesMail === false);
 
   /** IDs aller Konten, die die Oberfläche zeigt: eines oder unter „Alle Konten“ mehrere. */
   readonly shownIds = computed<readonly string[]>(
@@ -364,6 +364,21 @@ export class SessionStore {
   /** Das angemeldete Konto mit dieser ID. */
   find(accountId: string): SignedInAccount | undefined {
     return this.byAge().find((a) => a.id === accountId);
+  }
+
+  /** Ob sich Mails und Ordner dieses Kontos ändern lassen; sonst zeigt Daylane sie nur. */
+  changesMail(accountId: string): boolean {
+    return this.find(accountId)?.capabilities.changesMail !== false;
+  }
+
+  /** Ob aus diesem Konto Mails und Antworten hinausgehen. Bei Google kann der Kern das noch nicht. */
+  sends(accountId: string): boolean {
+    return this.find(accountId)?.provider !== "google";
+  }
+
+  /** Ob es Texte und Anhänge der Mails gibt. Bei Google kann der Kern sie noch nicht holen. */
+  hasText(accountId: string): boolean {
+    return this.find(accountId)?.provider !== "google";
   }
 
   /** Geteilte Postfächer dieses Kontos. */

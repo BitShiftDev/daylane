@@ -129,11 +129,21 @@ export class MailShell {
     () => !this.store.searching() && this.store.entries.error() !== undefined,
   );
   protected readonly noSelection = computed(() =>
-    noMailSelected(this.store.listEntries()?.length === 0 || this.listFailed()),
+    noMailSelected(
+      this.store.listEntries()?.length === 0 || this.listFailed() || this.store.withoutFolders(),
+      this.compose.canWrite(),
+    ),
   );
 
   /** Was die leere Liste zeigt: nach Ordner, Abruf oder Suche. */
-  protected readonly emptyList = computed(() => emptyListOf(this.store));
+  protected readonly emptyList = computed(() =>
+    emptyListOf(this.store, this.session.readOnly()),
+  );
+
+  /** Die gewählten Zeilen, die sich ändern lassen. */
+  protected readonly changeable = computed(() =>
+    this.actions.changeable(this.store.selectedEntries()),
+  );
 
   /** Zeile im Lesebereich bei Mehrfachauswahl. */
   protected readonly selectionText = computed(() =>
@@ -207,10 +217,7 @@ export class MailShell {
       mailReply: () => this.composeFromThread("reply"),
       mailReplyAll: () => this.composeFromThread("replyAll"),
       mailForward: () => this.composeFromThread("forward"),
-      mailPrint: () => {
-        this.conversation()?.print("paper");
-        return this.conversation() !== undefined;
-      },
+      mailPrint: () => this.conversation()?.print("paper") ?? false,
       mailArchive: () =>
         this.byKey(
           (row) =>
@@ -291,7 +298,7 @@ export class MailShell {
   protected composeFromThread(kind: ReplyKind): boolean {
     const possible = this.compose.open().length === 0 && !this.focusedRow();
     const message = possible ? this.store.threadMessages()?.at(-1) : null;
-    if (!message) {
+    if (!message || !this.compose.canAnswer(message)) {
       return false;
     }
     void this.compose.openForMessage(kind, message);
@@ -304,18 +311,18 @@ export class MailShell {
    */
   private byKey(
     forRow: (row: MailListEntry) => MailAction | null,
-    forToolbar: (toolbar: MailToolbar) => boolean | void,
+    forToolbar: (toolbar: MailToolbar) => boolean,
   ): boolean {
     const row = this.focusedRow();
     if (row) {
-      const action = row.draft ? null : forRow(row);
+      const action = row.draft || !this.actions.canChange(row.latest) ? null : forRow(row);
       if (action) {
         this.act([row], action);
       }
       return action !== null;
     }
     const toolbar = this.toolbar();
-    return toolbar !== undefined && forToolbar(toolbar) !== false;
+    return toolbar !== undefined && forToolbar(toolbar);
   }
 
   /** Zeile mit dem Fokus, solange im Lesebereich keine Mail und keine Mehrfachauswahl zu sehen ist. */

@@ -61,6 +61,8 @@ export const rules = {
     empty:
       "Regeln sortieren neue Mails im Posteingang von selbst, solange Daylane läuft. Was inzwischen ankam, holen sie beim nächsten Start nach.",
     loading: "Regeln werden geladen …",
+    /** In einem Konto, dessen Mails sich nur ansehen lassen. */
+    unavailable: "Für dieses Konto gibt es noch keine Regeln, denn Daylane kann seine Mails bisher nur anzeigen.",
     earlier: (rule: string) => `„${rule}“ früher anwenden`,
     later: (rule: string) => `„${rule}“ später anwenden`,
     moved: (rule: string, place: number, total: number) =>

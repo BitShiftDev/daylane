@@ -161,6 +161,9 @@ export class FolderMenu {
   }
 
   private choices(): readonly FolderChoice[] {
+    if (!this.changes.possible()) {
+      return [];
+    }
     const { role } = this.folder();
     if (role !== null) {
       return WITHOUT_SUBFOLDERS.has(role) ? [] : ["create"];

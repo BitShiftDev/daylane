@@ -35,9 +35,16 @@ export class RuleStarter {
 
   private readonly ownAddress = computed(() => this.session.account()?.email ?? null);
 
-  /** Regeln gelten für ein Konto; unter „Alle Konten“ gibt es sie nicht. */
+  /**
+   * Regeln gelten für ein Konto; unter „Alle Konten“ gibt es sie nicht, und wo sich Mails
+   * nur ansehen lassen, laufen sie nicht.
+   */
   offeredFor(message: MessageSummary): boolean {
-    return !this.session.joint() && canMakeRule(message, this.ownAddress());
+    return (
+      !this.session.joint() &&
+      this.session.changesMail(message.accountId) &&
+      canMakeRule(message, this.ownAddress())
+    );
   }
 
   async fromMail(message: MessageSummary): Promise<void> {

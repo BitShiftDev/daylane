@@ -14,6 +14,7 @@ import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
 import { StepFocus } from "../../shared/step-focus";
 import { texts } from "../../texts/texts";
+import { SessionStore } from "../account/session-store";
 import { MailStore } from "../mail/mail-store";
 import { SettingsStore } from "../settings/settings-store";
 import { RuleBackup } from "./rule-backup";
@@ -58,6 +59,8 @@ export class RulesSection {
   protected readonly common = texts.common;
 
   protected readonly store = inject(RulesStore);
+  /** In diesem Konto laufen keine Regeln; dann steht nur das da. */
+  protected readonly unavailable = inject(SessionStore).readOnly;
   protected readonly settings = inject(SettingsStore);
   private readonly mail = inject(MailStore);
   private readonly document = inject(DOCUMENT);
@@ -79,7 +82,7 @@ export class RulesSection {
   protected readonly panel = signal<Panel | null>(null);
   /** Die Regeln, solange weder Editor noch eine andere Ansicht offen ist. */
   protected readonly overview = computed(() =>
-    this.editing() || this.panel() ? undefined : this.store.rules(),
+    this.editing() || this.panel() || this.unavailable() ? undefined : this.store.rules(),
   );
   /** Regel, vor deren Löschen gerade nachgefragt wird. */
   protected readonly deleting = signal<string | null>(null);

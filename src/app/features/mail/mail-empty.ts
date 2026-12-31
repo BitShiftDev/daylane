@@ -5,13 +5,16 @@ import type { MailListState, MailStore } from "./mail-store";
 
 const t = texts.mail.empty;
 
-/** Lesebereich ohne gewählte Mail; Dayli steht dort nur, wenn sie nicht schon in der Liste steht. */
-export function noMailSelected(inList: boolean): EmptyView {
+/**
+ * Lesebereich ohne gewählte Mail; Dayli steht dort nur, wenn sie nicht schon in der Liste
+ * steht. Ohne `canWrite` gibt es kein Konto für eine neue Mail.
+ */
+export function noMailSelected(inList: boolean, canWrite: boolean): EmptyView {
   return {
     icon: "mail",
     pose: inList ? undefined : "schaut",
     title: t.selection,
-    hint: t.selectionHint,
+    hint: canWrite ? t.selectionHint : t.selectionHintReadOnly,
   };
 }
 
@@ -35,6 +38,9 @@ export const NO_SEARCH_HITS: EmptyView = {
   title: t.search,
   hint: t.searchHint,
 };
+
+/** Noch kein Abruf hat Ordner gebracht. */
+const NOTHING_YET: EmptyView = { icon: "mail", pose: "schaut", title: t.nothingYet };
 
 /** Ordner ohne eigene Rolle. */
 export const EMPTY_FOLDER: EmptyView = { icon: "folder", pose: "schlaeft", title: t.folder };
@@ -70,28 +76,41 @@ export interface EmptyMailState {
   /** `null` ohne Suche. */
   search: { done: boolean } | null;
   listState: MailListState;
+  /** Noch hat das Konto keine Ordner. */
+  withoutFolders?: boolean;
+  /** Die Mails lassen sich nur ansehen; Hinweise auf Aktionen fallen weg. */
+  readOnly?: boolean;
 }
 
 /** Was die Mailliste zeigt, wenn sie leer ist. */
-export function emptyListView({ folder, search, listState }: EmptyMailState): EmptyView {
+export function emptyListView(state: EmptyMailState): EmptyView {
+  const { folder, search, listState } = state;
   if (search) {
     return search.done ? NO_SEARCH_HITS : STILL_SEARCHING;
   }
   if (listState === "loading") {
     return LOADING;
   }
-  const view = (folder?.role && EMPTY_BY_ROLE[folder.role]) || EMPTY_FOLDER;
+  if (state.withoutFolders) {
+    return NOTHING_YET;
+  }
+  const byRole = (folder?.role && EMPTY_BY_ROLE[folder.role]) || EMPTY_FOLDER;
+  const aboutActions = folder?.role === "archive" || folder?.role === "drafts";
+  const view = state.readOnly && aboutActions ? { ...byRole, hint: undefined } : byRole;
   // Ohne geglückten Abruf ist offen, ob wirklich nichts da ist; Dayli freut sich dann nicht.
   return listState === "known" ? view : { ...view, pose: "schaut" };
 }
 
 /** `emptyListView` für das, was der Store gerade zeigt. */
 export function emptyListOf(
-  store: Pick<MailStore, "selectedFolder" | "searchStatus" | "listState">,
+  store: Pick<MailStore, "selectedFolder" | "searchStatus" | "listState" | "withoutFolders">,
+  readOnly: boolean,
 ): EmptyView {
   return emptyListView({
     folder: store.selectedFolder(),
     search: store.searchStatus(),
     listState: store.listState(),
+    withoutFolders: store.withoutFolders(),
+    readOnly,
   });
 }

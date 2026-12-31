@@ -201,14 +201,26 @@ export class MailStore {
   readonly folderName = ({ accountId, folderId }: MessageSummary): string | null =>
     this.foldersOf(accountId).find((f) => f.id === folderId)?.name ?? null;
 
+  /** Ein Entwurf, an dem sich weiterschreiben lässt; sonst ist er eine Mail wie jede andere. */
+  isDraft(message: MessageSummary): boolean {
+    return this.roleOf(message) === "drafts" && this.session.changesMail(message.accountId);
+  }
+
   /** Das Konto der Mail hat ein Archiv, und sie liegt noch nicht darin. */
   readonly canArchive = (message: MessageSummary): boolean =>
+    this.session.changesMail(message.accountId) &&
     this.roleOf(message) !== "archive" &&
     this.foldersOf(message.accountId).some((f) => f.role === "archive");
 
   /** „Löschen“ verschiebt die Mail nur; in „Gelöschte Elemente“ wäre es endgültig. */
   readonly canTrash = (message: MessageSummary): boolean =>
+    this.session.changesMail(message.accountId) &&
     this.roleOf(message) !== "deleteditems";
+
+  /** Von keinem gezeigten Konto ist ein Ordner da, etwa bis zum Ende des ersten Abrufs. */
+  readonly withoutFolders = computed(
+    () => this.folders.hasValue() && this.folders.value().length === 0,
+  );
 
   /** Ordner des Kontos, das für sich zu sehen ist oder unter „Alle Konten“ zuletzt für sich zu sehen war. */
   readonly folderList = computed(() => this.foldersOf(this.session.account()?.id));
@@ -232,6 +244,7 @@ export class MailStore {
         role: "inbox",
         unreadCount: inboxes.reduce((sum, f) => sum + f.unreadCount, 0),
         totalCount: inboxes.reduce((sum, f) => sum + f.totalCount, 0),
+        olderMissing: inboxes.some((f) => f.olderMissing),
       },
     ];
   });
@@ -258,8 +271,13 @@ export class MailStore {
   /** Liste nach Konversationen gruppiert (Standard) oder jede Mail einzeln; aus den Einstellungen. */
   readonly threaded = computed(() => this.settings.settings().mail.threaded);
 
-  /** Der Entwurfsordner ist gewählt; er zeigt jede Mail einzeln und die lokalen Entwürfe. */
-  readonly inDrafts = computed(() => this.selectedFolder()?.role === "drafts");
+  /**
+   * Der Entwurfsordner ist gewählt; er zeigt jede Mail einzeln und die lokalen Entwürfe.
+   * Wo sich nichts ändern lässt, ist er ein Ordner wie jeder andere.
+   */
+  readonly inDrafts = computed(
+    () => this.selectedFolder()?.role === "drafts" && !this.session.readOnly(),
+  );
 
   /** So viele Zeilen liest die Liste; wächst mit `loadMore`, bis Ordner oder Gruppierung wechseln. */
   private readonly limit = linkedSignal<unknown, number>({
@@ -271,6 +289,11 @@ export class MailStore {
   /** Der Ordner hat ältere Mails, die `loadMore` nachlädt. */
   readonly hasMore = computed(
     () => !this.searching() && this.entries.hasValue() && this.full(),
+  );
+
+  /** Alles, was schon da ist, steht in der Liste, und ältere Mails kommen noch nach. */
+  readonly olderMissing = computed(
+    () => !this.searching() && !this.hasMore() && this.selectedFolder()?.olderMissing === true,
   );
 
   /** Zeilen der Mailliste des gewählten Ordners. */
@@ -558,7 +581,8 @@ export class MailStore {
     // Ein Ordner, den noch niemand geöffnet hat, holt seine Mails erst dann.
     const expected = (this.selectedFolder()?.totalCount ?? 0) > 0;
     const reading = this.syncing() || this.entries.isLoading();
-    return reading && expected ? "loading" : this.syncState();
+    const following = this.olderMissing() && this.error() === null;
+    return (reading && expected) || following ? "loading" : this.syncState();
   });
 
   constructor() {
@@ -617,7 +641,7 @@ export class MailStore {
     }
     await this.run(this.session.account()?.id, async (accountId) => {
       if ((await this.api.syncFolder(accountId, folderId)) > 0) {
-        this.reloadMail();
+        this.refresh();
       }
     });
   }
@@ -802,8 +826,10 @@ export class MailStore {
   private onBackgroundSync(summary: SyncSummary): void {
     this.lastSync.set(summary);
     if (summary.foldersChanged > 0 || summary.messagesChanged > 0) {
+      this.refresh();
+    } else if (this.selectedFolder()?.olderMissing) {
+      // Vielleicht war das der letzte Abschnitt, und er brachte nichts Neues.
       this.folders.reload();
-      this.reloadMail();
     }
   }
 

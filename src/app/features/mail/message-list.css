@@ -22,6 +22,14 @@ ul {
   font-weight: 600;
 }
 
+.older {
+  display: grid;
+  place-items: center;
+  padding-inline: 1.1rem;
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
 [role="option"] {
   box-sizing: border-box;
   display: grid;

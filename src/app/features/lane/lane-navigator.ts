@@ -39,7 +39,7 @@ export class LaneNavigator {
    * `query` wie bei `NotificationRouter.openMessage`.
    */
   openMail(message: MessageSummary, query: string): void {
-    if (this.mail.roleOf(message) === "drafts") {
+    if (this.mail.isDraft(message)) {
       this.openFolder(message.folderId, message.accountId);
       void this.compose.adoptDraft(message.id);
       return;

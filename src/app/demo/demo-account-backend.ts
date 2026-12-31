@@ -110,7 +110,7 @@ export class DemoAccountBackend {
 
   /** `settings` liest die Einstellungen zur Mail, wie sie gerade gelten. */
   constructor(
-    private readonly data: DemoAccount,
+    protected readonly data: DemoAccount,
     private readonly offline: boolean,
     private readonly settings: () => Settings["mail"],
   ) {
@@ -843,8 +843,9 @@ export class DemoAccountBackend {
     this.habits.clear();
   }
 
+  /** Leer, solange das Konto noch keine Ordner hat. */
   private folderId(role: FolderSummary["role"]): string {
-    return this.data.folders.find((f) => f.role === role)!.id;
+    return this.data.folders.find((f) => f.role === role)?.id ?? "";
   }
 
   /** Kopie in „Gesendete Elemente“, bei Antworten in derselben Konversation. */

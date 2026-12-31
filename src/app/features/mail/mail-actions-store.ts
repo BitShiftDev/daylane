@@ -7,7 +7,7 @@ import { SessionStore } from "../account/session-store";
 import { PendingChanges } from "../areas/pending-changes";
 import { SettingsStore } from "../settings/settings-store";
 import { ComposeStore } from "./compose-store";
-import { MailAction, MailApi } from "./mail-api";
+import { MailAction, MailApi, MessageSummary } from "./mail-api";
 import { MAIL_CHANGES_EVENT, MailListEntry, MailStore } from "./mail-store";
 import { SendUndo } from "./send-undo";
 
@@ -61,6 +61,18 @@ export class MailActionsStore {
   }
 
   /**
+   * Ob sich an einer Mail etwas ändern lässt; die Mails mancher Konten zeigt Daylane nur
+   * (`Capabilities.changesMail`). Hier fragt alles, was Aktionen anbietet oder ausführt.
+   */
+  readonly canChange = ({ accountId }: MessageSummary): boolean =>
+    this.session.changesMail(accountId);
+
+  /** Die Zeilen, für die `canChange` gilt; unter „Alle Konten“ können es weniger sein als gewählt. */
+  changeable(entries: readonly MailListEntry[]): MailListEntry[] {
+    return entries.filter((e) => this.canChange(e.latest));
+  }
+
+  /**
    * Öffnet eine Zeile im Lesebereich. Eine ungelesene Konversation bzw. Mail
    * gilt damit als gelesen, sofern die Einstellungen das nicht abschalten. In
    * einem geteilten Postfach sehen das alle, deshalb gilt dort sein eigener
@@ -107,12 +119,16 @@ export class MailActionsStore {
    * öffnen. In der nach Konversationen gruppierten Liste gilt sie der ganzen
    * Konversation (wie genau, entscheidet der Rust-Kern), sonst der einzelnen
    * Mail. Zeilen aus mehreren Ordnern oder Konten gehen je Ordner an den
-   * Kern. `false`, wenn sie nicht (ganz) ausgeführt wurde; den Grund nennt `error`.
+   * Kern; was sich nicht ändern lässt, bleibt liegen. `false`, wenn sie nicht (ganz)
+   * ausgeführt wurde; den Grund nennt `error`.
    */
   async applyTo(entries: readonly MailListEntry[], action: MailAction): Promise<boolean> {
     const searching = this.mail.searching();
     const wholeConversations = this.mail.threaded() && !searching;
-    const places = byPlace(entries);
+    const places = byPlace(this.changeable(entries));
+    if (places.length === 0) {
+      return false;
+    }
     return this.change(async () => {
       for (const { accountId, folderId, entries } of places) {
         const messageIds = entries.map((e) => e.latest.id);
@@ -127,7 +143,7 @@ export class MailActionsStore {
           entries.forEach((e) => this.mail.patchSearchResults(e.latest, action));
         }
       }
-    }, places[0]?.accountId);
+    }, places[0].accountId);
   }
 
   /**

@@ -19,6 +19,8 @@ export interface FolderSummary {
   role: FolderRole | null;
   unreadCount: number;
   totalCount: number;
+  /** Ältere Mails fehlen noch und kommen im Hintergrund nach. */
+  olderMissing: boolean;
 }
 
 /** Woher ein gelöschter Ordner kam; `parentId` ist `null` auf oberster Ebene. */
