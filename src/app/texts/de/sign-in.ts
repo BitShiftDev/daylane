@@ -24,7 +24,7 @@ export const signIn = {
 
   setAside: {
     title: "Daylane beginnt mit leeren Daten",
-    text: "Die bisherige lokale Datenbank ließ sich nicht öffnen: Sie passt nicht zum Schlüssel im Schlüsselbund oder ist beschädigt. Mails, Termine und Kontakte lädt Daylane nach dem Anmelden neu. Nicht gesendete Mails und deine Mail-Regeln stehen nur in der alten Datei. Sie ist nicht gelöscht, sondern liegt hier:",
+    text: "Die bisherige lokale Datenbank ließ sich nicht öffnen: Sie passt nicht zum Schlüssel im Schlüsselbund oder ist beschädigt. Mails, Termine und Kontakte lädt Daylane nach dem Anmelden neu. Nicht gesendete Mails, deine Mail-Regeln und Termine aus lokalen Kalendern stehen nur in der alten Datei. Sie ist nicht gelöscht, sondern liegt hier:",
   },
 
   setup: {

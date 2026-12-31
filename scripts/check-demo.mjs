@@ -462,6 +462,14 @@ const RUNS = {
       await page.view("Angekommen");
       await page.click("Settings");
       await page.view("Konten");
+      await page.press("app-account-list input[role=switch]");
+      await page.click("Sign out");
+      await page.view("Lokaler Kalender und Abmelden");
+      await page.click("Cancel", "Calendar");
+      await page.view("Lokaler Kalender");
+      await page.click("New event");
+      await page.view("Termin ohne Einladungen");
+      await page.click("Cancel", "Settings");
       await page.click("Other mail account", "Next");
       await page.view("Ohne Adresse");
       await search("anna@gmail.com");

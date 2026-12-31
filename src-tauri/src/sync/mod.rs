@@ -49,7 +49,7 @@ mod rules_tests;
 #[cfg(test)]
 mod tests;
 
-pub use calendar::{sync_calendar_list, sync_events, window_around};
+pub use calendar::{months_around, sync_calendar_list, sync_events, window_around};
 pub use contacts::{sync_contact_folders, sync_contacts};
 pub use outbox::{OutboxReport, process_outbox};
 pub use pending::{PendingReport, process_pending_ops};

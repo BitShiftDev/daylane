@@ -175,6 +175,10 @@ Freigabe. Was ein solches Konto kann, steht in
 
 Postfächer bei Microsoft, auch `outlook.com`, meldet man als Microsoft-Konto an.
 
+**Lokaler Kalender:** Schaltet man ihn bei einem solchen Konto ein, stehen seine Termine nur
+in `daylane.sqlite`. Eine Sicherung braucht diese Datei samt `-wal` und `-shm`, bei beendetem
+Daylane kopiert, und den Eintrag `database-key` aus dem Schlüsselbund.
+
 ## Konfiguration
 
 Die Client-ID wird in dieser Reihenfolge gesucht; die erste gefundene gilt:
@@ -221,7 +225,7 @@ Alle übrigen Einstellungen (Design, Abrufabstand, Benachrichtigungen usw.)
 | --- | --- | --- |
 | `~/.config/io.github.BitShiftDev.daylane/config.json` | Client-ID, Tenant, Schalter `people` | vom Benutzer angelegt |
 | `~/.config/io.github.BitShiftDev.daylane/settings.json` | Einstellungen der App | Benutzer |
-| `~/.local/share/io.github.BitShiftDev.daylane/daylane.sqlite` (+ `-wal`, `-shm`) | Lokale Kopie von Ordnern, Mails, Terminen, Kontakten, Outbox samt Anhängen zum Senden, Suchindex; mit SQLCipher verschlüsselt (AES-256) | Ordner `0700` |
+| `~/.local/share/io.github.BitShiftDev.daylane/daylane.sqlite` (+ `-wal`, `-shm`) | Lokale Kopie von Ordnern, Mails, Terminen, Kontakten, lokale Kalender, Outbox samt Anhängen zum Senden, Suchindex; mit SQLCipher verschlüsselt (AES-256) | Ordner `0700` |
 | `~/.local/share/io.github.BitShiftDev.daylane/daylane-alt-<Datum>-<Uhrzeit>.sqlite` | Frühere Datenbank, die sich nicht öffnen ließ, siehe „Fehlersuche“; weiter verschlüsselt | Ordner `0700` |
 | `~/.local/share/io.github.BitShiftDev.daylane/` (weitere Dateien) und `~/.cache/io.github.BitShiftDev.daylane/` | Daten und Cache der WebView (WebKitGTK) | Benutzer |
 | Schlüsselbund (Secret Service), Dienst `io.github.BitShiftDev.daylane` | Refresh-Token bzw. IMAP-Passwort je Konto, Schlüssel der Datenbank (`database-key`) | durch den Schlüsselbund geschützt |
@@ -247,7 +251,7 @@ Mailservers protokolliert, legt er selbst fest.
 
 - **Abmelden** (Einstellungen → Konten) gilt für ein einzelnes Konto. Es löscht
   dessen Refresh-Token oder Passwort aus dem Schlüsselbund und alle seine Daten aus der
-  Datenbank, auch Entwürfe und noch nicht gesendete Mails. Die anderen Konten
+  Datenbank, auch Entwürfe, noch nicht gesendete Mails und den lokalen Kalender. Die anderen Konten
   laufen weiter. `config.json`, `settings.json` und eine
   beiseitegelegte frühere Datenbank (`daylane-alt-…`) bleiben.
   Ein laufender Abgleich wird dafür abgebrochen. Geteilte Postfächer, die über
@@ -275,7 +279,7 @@ Mailservers protokolliert, legt er selbst fest.
 | --- | --- |
 | Hinweis auf fehlende Client-ID | `config.json` fehlt oder `clientId` ist leer, siehe „Konfiguration“ |
 | Daylane startet nicht, Meldung „Schlüsselbund nicht erreichbar“, oder die Anmeldung bricht mit Fehler zum Schlüsselbund ab | Kein Secret-Service-Dienst aktiv; GNOME Keyring oder KeePassXC mit Secret-Service-Integration starten |
-| „Daylane beginnt mit leeren Daten“ | Der Eintrag `database-key` im Schlüsselbund fehlt oder passt nicht zur Datenbank, oder die Datei ist beschädigt. Mails, Termine und Kontakte kommen nach dem Anmelden neu. Nicht gesendete Mails und Mail-Regeln stehen nur in `daylane-alt-…`: Mit dem alten Schlüssel im Schlüsselbund (etwa aus einer Sicherung) Daylane beenden, die Datei samt `-wal` und `-shm` in `daylane.sqlite` umbenennen und neu starten. Sonst kann sie gelöscht werden |
+| „Daylane beginnt mit leeren Daten“ | Der Eintrag `database-key` im Schlüsselbund fehlt oder passt nicht zur Datenbank, oder die Datei ist beschädigt. Mails, Termine und Kontakte kommen nach dem Anmelden neu. Nicht gesendete Mails, Mail-Regeln und Termine aus lokalen Kalendern stehen nur in `daylane-alt-…`: Mit dem alten Schlüssel im Schlüsselbund (etwa aus einer Sicherung) Daylane beenden, die Datei samt `-wal` und `-shm` in `daylane.sqlite` umbenennen und neu starten. Sonst kann sie gelöscht werden |
 | „Deine Organisation muss Daylane erst freigeben“, `AADSTS65001`, `AADSTS90094` | Ein Administrator muss zustimmen, siehe „Freigabe durch die IT“ |
 | `AADSTS50194` (App nur für eine Organisation) | Die Registrierung lässt nur ihre eigene Organisation zu; als Tenant deren Tenant-ID oder Domain eintragen statt `common` |
 | „Anmeldung abgelaufen“ bei einem Konto | Nur dieses Konto erneut anmelden, oben im Fenster oder unter Einstellungen → Konten; die anderen laufen weiter |

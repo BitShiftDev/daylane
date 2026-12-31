@@ -77,8 +77,8 @@ describe("Kalender auf Englisch", () => {
     commands = new MockCommands()
       .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("calendars", [
-        { id: "cal", name: "Work", color: "auto", hexColor: null, isDefault: true, canEdit: true, teamsMeetings: true },
-        { id: "cal-2", name: "", color: "auto", hexColor: null, isDefault: false, canEdit: true, teamsMeetings: false },
+        { id: "cal", name: "Work", color: "auto", hexColor: null, isDefault: true, canEdit: true, teamsMeetings: true, isLocal: false },
+        { id: "cal-2", name: "", color: "auto", hexColor: null, isDefault: false, canEdit: true, teamsMeetings: false, isLocal: false },
       ])
       .returns("pending_changes", [])
       .returns("calendar_events", { events: [], syncedFrom: "2027-01-01T00:00:00Z", syncedUntil: "2028-05-01T00:00:00Z" })

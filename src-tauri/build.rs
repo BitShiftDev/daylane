@@ -22,6 +22,7 @@ fn main() {
             "allow_shared_mailboxes",
             "add_shared_mailbox",
             "set_mailbox_options",
+            "set_local_calendar",
             "auto_reply",
             "save_auto_reply",
             "allow_auto_reply",

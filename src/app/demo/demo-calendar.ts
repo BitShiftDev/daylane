@@ -21,6 +21,7 @@ export const DEMO_CALENDARS: CalendarSummary[] = [
     isDefault: true,
     canEdit: true,
     teamsMeetings: true,
+    isLocal: false,
   },
   {
     id: "cal-birthdays",
@@ -30,6 +31,7 @@ export const DEMO_CALENDARS: CalendarSummary[] = [
     isDefault: false,
     canEdit: false,
     teamsMeetings: false,
+    isLocal: false,
   },
   {
     id: "cal-holidays",
@@ -39,8 +41,23 @@ export const DEMO_CALENDARS: CalendarSummary[] = [
     isDefault: false,
     canEdit: false,
     teamsMeetings: false,
+    isLocal: false,
   },
 ];
+
+/** Kalender eines IMAP-Kontos, dessen Termine nur auf diesem Rechner liegen. */
+export function localCalendar(accountId: string): CalendarSummary {
+  return {
+    id: `local-calendar:${accountId}`,
+    name: say({ de: "Lokaler Kalender", en: "Local calendar" }),
+    color: "lightTeal",
+    hexColor: null,
+    isDefault: true,
+    canEdit: true,
+    teamsMeetings: false,
+    isLocal: true,
+  };
+}
 
 /** Montag der laufenden Woche, 0 Uhr Ortszeit. */
 export function monday(now: Date): Date {

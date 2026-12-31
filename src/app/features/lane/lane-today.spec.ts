@@ -16,7 +16,7 @@ describe("LaneToday", () => {
       .returns("auth_status", status({ accounts: [ACCOUNT] }))
       .returns("sync_calendar", { calendarsChanged: 0, eventsChanged: 0 })
       .returns("calendars", [
-        { id: "cal", name: "Kalender", color: "auto", hexColor: null, isDefault: true, canEdit: true, teamsMeetings: true },
+        { id: "cal", name: "Kalender", color: "auto", hexColor: null, isDefault: true, canEdit: true, teamsMeetings: true, isLocal: false },
       ])
       .returns("calendar_events", {
         events: [

@@ -5,6 +5,16 @@ Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
+Beim ersten Start erweitert Daylane die lokale Datenbank. Danach lässt sie sich
+mit 0.5.0 nicht mehr öffnen. Die Anmeldung und alle Daten bleiben.
+
+### Hinzugefügt
+
+- Lokaler Kalender für Mailkonten über IMAP: Unter Einstellungen → Konten einschalten,
+  dann gibt es den Bereich Kalender auch dort, mit Serien, Erinnerungen und Suche. Die
+  Termine liegen nur auf diesem Rechner; einladen lässt sich daraus niemand. Ausschalten
+  blendet den Kalender nur aus, Abmelden löscht ihn, und Daylane warnt davor
+
 ### Geändert
 
 - Die Titelleiste des Fensters hat Farbe und Schrift der App, in hell, dunkel und mit

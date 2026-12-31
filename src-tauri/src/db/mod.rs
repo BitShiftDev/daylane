@@ -23,6 +23,7 @@ mod calendar;
 mod contacts;
 pub mod crypt;
 mod imap;
+mod local_calendar;
 mod mailboxes;
 mod outbox;
 mod pending;
@@ -36,6 +37,7 @@ pub use calendar::*;
 pub use contacts::*;
 pub use crypt::DbKey;
 pub use imap::*;
+pub use local_calendar::*;
 pub use mailboxes::*;
 pub use outbox::*;
 pub use pending::*;
@@ -161,6 +163,8 @@ pub struct StoredAccount {
     pub mail_server: Option<MailServer>,
     /// Nur bei IMAP, und auch dort nicht bei jedem alten Konto.
     pub outgoing_server: Option<OutgoingServer>,
+    /// Der lokale Kalender ist eingeschaltet; nur bei IMAP.
+    pub local_calendar: bool,
 }
 
 pub async fn upsert_account(
@@ -204,7 +208,8 @@ pub async fn list_accounts(db: &Db) -> sqlx::Result<Vec<StoredAccount>> {
         "SELECT id, email, display_name, provider, client_id, tenant, own_registration,
                 shared_via, mailbox_notify, mailbox_mark_read, mailbox_rules,
                 mailbox_joint, host, port, user_name,
-                smtp_host, smtp_port, smtp_encryption, smtp_user_name
+                smtp_host, smtp_port, smtp_encryption, smtp_user_name,
+                COALESCE(local_calendar, 0) AS local_calendar
          FROM account LEFT JOIN imap_account ON account_id = id
          ORDER BY signed_in_at IS NOT NULL, signed_in_at, account.rowid",
     )
@@ -235,6 +240,7 @@ pub async fn list_accounts(db: &Db) -> sqlx::Result<Vec<StoredAccount>> {
                 mailbox: mailboxes::stored_mailbox(r)?,
                 mail_server: imap::stored_server(r)?,
                 outgoing_server: imap::stored_outgoing_server(r)?,
+                local_calendar: r.try_get("local_calendar")?,
             })
         })
         .collect()

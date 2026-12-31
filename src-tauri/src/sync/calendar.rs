@@ -29,6 +29,11 @@ pub const MONTHS_AHEAD: i64 = 13;
 /// Zeitraum für den Abgleich zum Zeitpunkt `unix_seconds` (UTC): vom Ersten
 /// des Monats `MONTHS_BACK` Monate zuvor bis zum Ersten `MONTHS_AHEAD` Monate danach.
 pub fn window_around(unix_seconds: i64) -> TimeWindow {
+    months_around(unix_seconds, MONTHS_BACK, MONTHS_AHEAD)
+}
+
+/// Vom Ersten des Monats `back` Monate vor dem laufenden bis zum Ersten `ahead` Monate danach.
+pub fn months_around(unix_seconds: i64, back: i64, ahead: i64) -> TimeWindow {
     let (year, month, _) = civil_from_days(unix_seconds.div_euclid(86_400));
     let first = |delta: i64| {
         let index = year * 12 + (month - 1) + delta;
@@ -39,8 +44,8 @@ pub fn window_around(unix_seconds: i64) -> TimeWindow {
         )
     };
     TimeWindow {
-        start: first(-MONTHS_BACK),
-        end: first(MONTHS_AHEAD),
+        start: first(-back),
+        end: first(ahead),
     }
 }
 

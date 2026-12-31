@@ -52,6 +52,10 @@ export const calendar = {
   outsideSync:
     "Termine werden für drei Monate zurück und zwölf Monate voraus abgeglichen. Außerhalb davon fehlen sie hier.",
 
+  /** Dasselbe, wenn nur lokale Kalender zu sehen sind. */
+  outsideLocal:
+    "Von Serien stehen hier nur die Termine der letzten und der nächsten fünf Jahre.",
+
   cancelledTitle: (title: string) => `Abgesagt: ${title}`,
   allDay: "Ganztägig",
   severalDays: "Mehrtägig",

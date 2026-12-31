@@ -16,8 +16,8 @@ use crate::provider::{MailProvider, Provider};
 use crate::smtp::test_server::{FakeSmtp, Manners};
 use crate::sync::mail_ops;
 
-struct Setup {
-    pair: Pair,
+pub(super) struct Setup {
+    pub(super) pair: Pair,
     server: TestServer,
     smtp: FakeSmtp,
     /// Je Test eine andere, denn der Schlüsselbund gilt für alle zugleich.
@@ -26,7 +26,7 @@ struct Setup {
 
 impl Setup {
     /// `None` ohne Dovecot.
-    async fn new(test: &str) -> Option<Self> {
+    pub(super) async fn new(test: &str) -> Option<Self> {
         Self::with(test, "").await
     }
 
@@ -44,7 +44,7 @@ impl Setup {
         })
     }
 
-    fn state(&self) -> &AppState {
+    pub(super) fn state(&self) -> &AppState {
         &self.pair.state
     }
 
@@ -90,12 +90,12 @@ impl Setup {
         account.outgoing_server
     }
 
-    async fn add(&self) -> String {
+    pub(super) async fn add(&self) -> String {
         self.try_add(self.server.password()).await.unwrap()
     }
 
     /// Dieselbe Datenbank und derselbe Schlüsselbund, sonst alles neu.
-    async fn restart(&mut self) {
+    pub(super) async fn restart(&mut self) {
         let mut state = app_state(&self.pair.server, self.pair.state.db.clone()).await;
         // Hat das Konto schon einen Zugang, dann mit den Zertifikaten des Systems.
         state.connector = connector(&self.server);

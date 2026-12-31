@@ -5,6 +5,7 @@ import { StepFocus } from "../../shared/step-focus";
 import { texts } from "../../texts/texts";
 import { RuleBackup } from "../rules/rule-backup";
 import { RulesApi } from "../rules/rules-api";
+import type { SignedInAccount } from "./account-api";
 import { AccountMark } from "./account-mark";
 import { AccountOverview } from "./account-overview";
 import { AddMailbox } from "./add-mailbox";
@@ -52,6 +53,11 @@ export class AccountList {
   /** Das Konto, das gerade geht, hat Regeln; sie stehen nur hier. */
   protected hasRules(): boolean {
     return this.rules.hasValue() && this.rules.value().length > 0;
+  }
+
+  /** Termine, die es nur hier gibt; auch ein ausgeschalteter Kalender behält sie. */
+  protected hasLocalEvents({ localCalendar }: SignedInAccount): boolean {
+    return localCalendar !== null && (localCalendar.on || localCalendar.hasEvents);
   }
 
   protected async signOut(accountId: string): Promise<void> {

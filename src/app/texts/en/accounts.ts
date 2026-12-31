@@ -32,8 +32,14 @@ export const accounts: AccountsTexts = {
       `Signing out removes ${address ?? "the account"} and all of its ${mailOnly ? "messages" : "messages, events and contacts"} stored on this computer, including unsent messages and changes, along with the account’s rules.`,
     removesMailboxes: "Its shared mailboxes and their rules will disappear from Daylane as well.",
     providerKeeps: "Everything stays in place with the provider.",
+    losesLocalCalendar:
+      "The events in the local calendar exist only here. They will be lost for good.",
     keepsOthers: "The other accounts and the settings stay too.",
     keepsSettings: "The settings stay too.",
+  },
+  localCalendar: {
+    label: "Local calendar",
+    hint: "Its events are stored only on this computer. Other devices don’t see them, and you can’t invite anyone. Turning it off only hides it.",
   },
   backUpRules: "Back up rules to a file first",
 
@@ -43,7 +49,7 @@ export const accounts: AccountsTexts = {
     address: "Email address",
     addressExample: "name@provider.example",
     addressHint:
-      "For mailboxes that aren’t Microsoft accounts. Daylane only loads messages from them, no calendar and no contacts.",
+      "For mailboxes that aren’t Microsoft accounts. Daylane only loads messages from them, no calendar and no contacts. You can turn on a local calendar afterwards under Settings → Accounts.",
     addressMissing: "Please enter the email address.",
     addressInvalid: "That is not a complete email address.",
     next: "Next",

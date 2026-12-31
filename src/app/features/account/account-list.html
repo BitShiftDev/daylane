@@ -41,11 +41,14 @@
         @if (leaving() === account.id) {
           <div class="step" role="group" [attr.aria-label]="t.signOut.confirm" dlStep>
             <p>
-              {{ t.signOut.removes(several() ? account.email : null, !account.capabilities.calendar) }}
+              {{ t.signOut.removes(several() ? account.email : null, !account.capabilities.contacts) }}
               @if (mailboxes.length > 0) {
                 {{ t.signOut.removesMailboxes }}
               }
               {{ t.signOut.providerKeeps }}
+              @if (hasLocalEvents(account)) {
+                <strong>{{ t.signOut.losesLocalCalendar }}</strong>
+              }
               {{ several() ? t.signOut.keepsOthers : t.signOut.keepsSettings }}
             </p>
             @if (hasRules()) {
@@ -61,6 +64,25 @@
               </button>
               <button type="button" class="quiet" (click)="leaving.set(null)">{{ cancel }}</button>
             </div>
+          </div>
+        }
+        @if (account.localCalendar; as calendar) {
+          <div class="switches">
+            <label>
+              <span>
+                {{ t.localCalendar.label }}
+                <span class="hint" [id]="'local-calendar-' + $index">{{ t.localCalendar.hint }}</span>
+              </span>
+              <input
+                #toggle
+                type="checkbox"
+                role="switch"
+                [attr.aria-label]="t.localCalendar.label"
+                [attr.aria-describedby]="'account-' + $index + ' local-calendar-' + $index"
+                [checked]="calendar.on"
+                (change)="session.setLocalCalendar(account.id, toggle.checked)"
+              />
+            </label>
           </div>
         }
         @if (mailboxes.length > 0) {

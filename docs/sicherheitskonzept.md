@@ -17,6 +17,7 @@ Dritten und hat keine eigenen Benutzerkonten. Schützenswert sind:
 | Refresh- und Access-Token | hoch: Zugriff auf das ganze Postfach | hoch | normal |
 | Passwörter der IMAP-Konten | sehr hoch: Zugriff auf das ganze Postfach, ohne App-Passwort oft auf das ganze Konto beim Anbieter | hoch | normal |
 | Lokale Kopie von Mails, Terminen, Kontakten, Anhängen | hoch: personenbezogene und geschäftliche Inhalte | normal: Der Anbieter bleibt führend | normal: jederzeit neu abgleichbar |
+| Termine im lokalen Kalender eines IMAP-Kontos | hoch | hoch: Es gibt keinen zweiten Stand | hoch: nur auf diesem Rechner, Sicherung siehe [betrieb.md](betrieb.md#mailkonten-über-imap) |
 | Noch nicht gesendete Mails und Änderungen (Outbox) | hoch | hoch: dürfen nicht doppelt oder verfälscht ankommen | normal |
 | Ausgelieferte Pakete | niedrig | hoch: Lieferkette | normal |
 

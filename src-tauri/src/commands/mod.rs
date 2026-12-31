@@ -62,6 +62,8 @@ pub struct SignedInAccount {
     mail_server: Option<MailServer>,
     /// `None` beim Konto selbst.
     mailbox: Option<MailboxInfo>,
+    /// Nur bei einem IMAP-Konto.
+    local_calendar: Option<LocalCalendar>,
     capabilities: Capabilities,
 }
 
@@ -93,6 +95,7 @@ pub async fn auth_status(state: State<'_, AppState>) -> CommandResult<AuthStatus
             }),
             mail_server: account.mail_server(),
             mailbox: account.mailbox.as_ref().map(MailboxInfo::from),
+            local_calendar: LocalCalendar::of(&account).await?,
             capabilities: account.capabilities(),
         });
     }
@@ -461,6 +464,9 @@ mod folders;
 mod joint;
 #[cfg(test)]
 mod joint_tests;
+mod local_calendar;
+#[cfg(test)]
+mod local_calendar_tests;
 mod mail_accounts;
 #[cfg(test)]
 mod mail_accounts_tests;
@@ -491,6 +497,7 @@ pub use contacts::*;
 pub use drafts::*;
 pub use folders::*;
 pub use joint::*;
+pub use local_calendar::*;
 pub use mail_accounts::*;
 pub use mail_actions::*;
 pub use mailboxes::*;

@@ -26,11 +26,11 @@ pub const CALENDAR_SYNC_FAILED_EVENT: &str = "calendar-sync-failed";
 /// (angenommen, verschoben, abgelehnt).
 pub const CALENDAR_CHANGES_EVENT: &str = "calendar-changes";
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CalendarSyncSummary {
-    calendars_changed: usize,
-    events_changed: usize,
+    pub(crate) calendars_changed: usize,
+    pub(crate) events_changed: usize,
 }
 
 impl AccountState {
@@ -53,6 +53,9 @@ impl AccountState {
         also: &BTreeSet<String>,
     ) -> CommandResult<CalendarSyncSummary> {
         let _sync = self.calendar_lock.lock().await;
+        if self.has_local_calendar() {
+            return self.refresh().await;
+        }
         let account_id = self.id();
         let client = self.client()?;
         let provider = client.calendar().ok_or(ProviderError::Unsupported)?;

@@ -280,6 +280,16 @@ export class SessionStore {
     await this.readStatus();
   }
 
+  /** Schaltet den lokalen Kalender eines IMAP-Kontos ein oder aus. */
+  async setLocalCalendar(accountId: string, on: boolean): Promise<void> {
+    try {
+      await this.api.setLocalCalendar(accountId, on);
+    } catch (error) {
+      this.errorState.set(toCommandError(error));
+    }
+    await this.readStatus();
+  }
+
   async cancelSignIn(): Promise<void> {
     await this.api.cancelSignIn();
   }

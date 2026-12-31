@@ -92,7 +92,7 @@ describe("Zeitspur auf Englisch", () => {
       .returns("arrived_state", { since: "2026-12-01T00:00:00Z", doneFolderId: null, senders: [] })
       .returns("sync_calendar", { calendarsChanged: 0, eventsChanged: 0 })
       .returns("calendars", [
-        { id: "cal", name: "Work", color: "auto", hexColor: null, isDefault: true, canEdit: true, teamsMeetings: true },
+        { id: "cal", name: "Work", color: "auto", hexColor: null, isDefault: true, canEdit: true, teamsMeetings: true, isLocal: false },
       ])
       .returns("calendar_events", {
         events: [MEETING],

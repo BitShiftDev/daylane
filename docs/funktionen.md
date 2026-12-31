@@ -100,7 +100,9 @@ klassischer Oberfläche, Suche und „Alle Konten“ (im Kern `src-tauri/src/ima
 - **Was es kann:** Lesen, Unterhaltungen, Anhänge, Verschieben, Archivieren, Löschen,
   Kennzeichnen, Ordner verwalten, Schreiben, Antworten, Weiterleiten, Entwürfe,
   „Später senden“, Einplanen, Regeln und Suche.
-- **Was fehlt:** Kalender, Kontakte, Kategorien, Abwesenheitsnotiz und geteilte
+- **Lokaler Kalender:** Einen Kalender beim Anbieter gibt es nicht, auf Wunsch aber
+  einen nur auf diesem Rechner, siehe [unten](#lokaler-kalender).
+- **Was fehlt:** Kontakte, Kategorien, Abwesenheitsnotiz und geteilte
   Postfächer. Daylane blendet sie aus, statt sie leer zu zeigen. Einladungen erscheinen
   als Anhang. Adressvorschläge kommen aus den Mails dieses Kontos.
 - **Passwort abgelaufen:** Lehnt der Server es ab, steht „Anmeldung abgelaufen“ beim
@@ -118,6 +120,26 @@ klassischer Oberfläche, Suche und „Alle Konten“ (im Kern `src-tauri/src/ima
 
 Wie Abgleich, Senden und Entwürfe im Einzelnen ablaufen, steht in
 [architektur.md](architektur.md#datenflüsse) unter „IMAP“.
+
+### Lokaler Kalender
+
+Der Schalter „Lokaler Kalender“ steht unter Einstellungen → Konten bei jedem Konto über
+IMAP und ist anfangs aus. Eingeschaltet erscheint der Bereich [Kalender](#kalender), auch
+wenn es das einzige Konto ist, und unter „Alle Konten“ stehen seine Termine neben den
+übrigen (im Kern `src-tauri/src/local_calendar/`).
+
+- **Nur auf diesem Rechner:** Andere Geräte sehen die Termine nicht, und beim Anbieter
+  liegt keine Kopie. Wer den Datenordner oder den Schlüsselbund verliert, verliert auch sie.
+- **Was es kann:** Termine anlegen, ändern, verschieben und löschen, Serien, einzelne
+  Termine einer Serie, Erinnerungen und Suche. Änderungen gelten sofort, auch offline.
+- **Was fehlt:** Einladungen, Zeiten der Teilnehmenden und Teams-Besprechungen. Das
+  Formular zeigt diese Felder nicht.
+- **Serien** stehen für die letzten und die nächsten fünf Jahre im Kalender, einzelne
+  Termine immer. Die Uhrzeit einer ganzen Serie lässt sich ändern, aber nicht über
+  Mitternacht hinweg.
+- **Ausschalten** blendet den Kalender nur aus; nach dem Einschalten ist alles wieder da.
+- **Abmelden** löscht die Termine endgültig, auch die eines ausgeschalteten Kalenders. Die
+  Rückfrage sagt es.
 
 ## Geteilte Postfächer
 
@@ -633,7 +655,8 @@ des Bereichs behält die Eingaben. Für Kontakte gilt dasselbe.
 Abgeglichen wird ein fester Zeitraum: vom Ersten des Monats drei Monate
 zurück bis zum Ende der nächsten zwölf Monate (`src-tauri/src/sync/calendar.rs`).
 Mit dem Monatswechsel verschiebt er sich. Graph löst Serien darin zu
-einzelnen Vorkommen auf; die App rechnet Wiederholungen nicht selbst aus.
+einzelnen Vorkommen auf; nur für den [lokalen Kalender](#lokaler-kalender) rechnet die
+App Wiederholungen selbst aus.
 Zeiten kommen in UTC (`Prefer: outlook.timezone="UTC"`) und werden in der
 Zeitzone des Systems angezeigt; ganztägige Termine bleiben auf ihren Tagen.
 
@@ -738,7 +761,7 @@ damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
 
 | Abschnitt | Was sich einstellen lässt |
 | --- | --- |
-| Konten | [Angemeldete Konten](#mehrere-konten), jedes einzeln abmelden (mit Rückfrage) oder erneut anmelden, weitere hinzufügen, auch mit eigener App-Registrierung oder [über IMAP](#mailkonten-über-imap); [geteilte Postfächer](#geteilte-postfächer) hinzufügen, entfernen und einstellen, was Daylane darin von selbst tut; eingeklappt unter „Technische Angaben“: Client-ID, Tenant, Vorschläge vom Anbieter und die Pfade der beiden Dateien |
+| Konten | [Angemeldete Konten](#mehrere-konten), jedes einzeln abmelden (mit Rückfrage) oder erneut anmelden, weitere hinzufügen, auch mit eigener App-Registrierung oder [über IMAP](#mailkonten-über-imap); [geteilte Postfächer](#geteilte-postfächer) hinzufügen, entfernen und einstellen, was Daylane darin von selbst tut; [lokaler Kalender](#lokaler-kalender) eines IMAP-Kontos; eingeklappt unter „Technische Angaben“: Client-ID, Tenant, Vorschläge vom Anbieter und die Pfade der beiden Dateien |
 | Allgemein | [Sprache](#sprache), Oberfläche (Zeitspur oder klassisch), Design (wie im System, hell, dunkel), [Dayli](#dayli) anzeigen, Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte) |
 | Farben | [Eigene Farben](#eigene-farben) je Farbrolle, getrennt für hell und dunkel |
 | Mail | Nach Konversationen gruppieren, ungelesene Mails beim Öffnen als gelesen markieren (geteilte Postfächer haben dafür einen eigenen Schalter), Bedenkzeit nach „Senden“, Signatur des gezeigten Kontos |

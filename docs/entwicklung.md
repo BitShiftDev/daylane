@@ -150,7 +150,7 @@ Weitere Zustände über den Parameter `demo`:
 | `http://localhost:1420/?demo=alte-datenbank` | Anmeldeseite mit dem Hinweis auf eine beiseitegelegte Datenbank |
 | `http://localhost:1420/?demo=voller-tag` | Überladener heutiger Tag: viele gleichzeitige, sehr kurze, frühe, späte und über Mitternacht laufende Termine |
 | `http://localhost:1420/?demo=offline` | Abruf ohne Verbindung; gesendete Mails warten im Postausgang |
-| `http://localhost:1420/?demo=imap` | Ein IMAP-Konto als einziges, ohne Kalender und Kontakte; weitere kommen unter Einstellungen → Konten dazu, das Microsoft-Konto ist das der Arbeit |
+| `http://localhost:1420/?demo=imap` | Ein IMAP-Konto als einziges, ohne Kalender und Kontakte; unter Einstellungen → Konten lassen sich sein lokaler Kalender einschalten und weitere hinzufügen, das Microsoft-Konto ist das der Arbeit |
 | `http://localhost:1420/?demo=imap-passwort` | Wie `imap`, der Server nimmt das Passwort gleich nach dem Start nicht mehr an |
 
 Der Mailserver der Demo nimmt jedes Passwort an außer `falsch`. Zu Adressen mit
@@ -290,6 +290,10 @@ an und reicht sie an den nachgebauten Server weiter (`dovecot-submissiond`).
 `imap/drafts_tests.rs` speichert, ändert und verwirft Entwürfe und zählt auf dem Server nach,
 dass immer genau einer daliegt, auch nach einem Abbruch mittendrin. Es übernimmt außerdem
 Entwürfe, wie andere Programme sie ablegen.
+
+`commands/local_calendar_tests.rs` schaltet am Konto auf Dovecot den lokalen Kalender ein,
+ändert Termine und Serien und prüft, was Ausschalten, Neustart und Abmelden übrig lassen.
+Die Rechnung der Serien, auch über die Zeitumstellung, prüft `local_calendar/series.rs`.
 
 ### Tempo mit einem großen Postfach
 

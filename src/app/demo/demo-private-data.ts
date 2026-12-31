@@ -147,6 +147,7 @@ export const PRIVATE_CALENDARS: CalendarSummary[] = [
     isDefault: true,
     canEdit: true,
     teamsMeetings: false,
+    isLocal: false,
   },
 ];
 

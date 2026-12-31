@@ -113,12 +113,18 @@ export class EventForm {
     return chosen?.id ?? "";
   });
 
-  /** Konto, in dem der Termin steht oder stehen wird. */
-  protected readonly accountId = computed(() => {
+  /** Kalender, in dem der Termin steht oder stehen wird. */
+  private readonly chosenCalendar = computed(() => {
     const editor = this.editor();
     const key = editor.mode === "edit" ? editor.event.calendarId : this.model().calendarId;
-    return this.calendars().find((c) => c.id === key)?.accountId ?? this.own.account()?.id;
+    return this.calendars().find((c) => c.id === key);
   });
+  /** Konto, in dem der Termin steht oder stehen wird. */
+  protected readonly accountId = computed(
+    () => this.chosenCalendar()?.accountId ?? this.own.account()?.id,
+  );
+  /** Aus dem lokalen Kalender lässt sich niemand einladen. */
+  protected readonly canInvite = computed(() => !this.chosenCalendar()?.isLocal);
 
   /** Erinnerungen neuer Termine aus den Einstellungen. */
   private readonly reminderDefaults = computed<ReminderDefaults>(() => {
@@ -181,8 +187,7 @@ export class EventForm {
     if (editor.mode === "edit" && editor.event.isOnlineMeeting) {
       return "on";
     }
-    const id = this.model().calendarId;
-    const calendar = this.calendars().find((c) => c.id === id);
+    const calendar = this.chosenCalendar();
     if (calendar && !calendar.teamsMeetings) {
       return null;
     }
@@ -211,7 +216,7 @@ export class EventForm {
   protected readonly inviteNote = computed(() => {
     const m = this.model();
     const invited = parseRecipients(m.required).recipients.length + parseRecipients(m.optional).recipients.length;
-    if (invited === 0) {
+    if (invited === 0 || !this.canInvite()) {
       return null;
     }
     return this.isCreate()
@@ -284,6 +289,8 @@ export class EventForm {
           return n === null || (!Number.isInteger(n) && n > 1 && n < limit) ? error : undefined;
         });
       }
+      hidden(p.required, { when: () => !this.canInvite() });
+      hidden(p.optional, { when: () => !this.canInvite() });
       disabled(p.startDate, { when: () => this.isSeries() });
       disabled(p.endDate, { when: () => this.isSeries() });
       disabled(p.allDay, { when: () => this.isSeries() });
@@ -374,8 +381,12 @@ export class EventForm {
     const editor = this.editor();
     const model = this.model();
     const input = toEventInput(
-      // Ein Wechsel des Kalenders kann den Schalter wieder genommen haben.
-      { ...model, online: model.online && this.teams() !== null },
+      // Ein Wechsel des Kalenders kann Schalter und Teilnehmende wieder genommen haben.
+      {
+        ...model,
+        online: model.online && this.teams() !== null,
+        ...(this.canInvite() ? {} : { required: "", optional: "" }),
+      },
       this.timeZone(),
       editor.mode,
       this.initialBody(),

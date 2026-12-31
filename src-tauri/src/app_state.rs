@@ -241,7 +241,8 @@ impl AppState {
                 let access = self
                     .mail_access(&stored.account.id, server, stored.outgoing_server.as_ref())
                     .ok()?;
-                Some(Arc::new(AccountState::imap(self.db.clone(), access)))
+                let account = AccountState::imap(self.db.clone(), access, stored.local_calendar);
+                Some(Arc::new(account))
             }
         }
     }

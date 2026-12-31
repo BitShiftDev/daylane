@@ -161,6 +161,7 @@ export const ACCOUNT: SignedInAccount = {
   ownRegistration: null,
   mailServer: null,
   mailbox: null,
+  localCalendar: null,
   capabilities: ALL_CAPABILITIES,
 };
 
@@ -172,6 +173,7 @@ export const OTHER_ACCOUNT: SignedInAccount = {
   ownRegistration: null,
   mailServer: null,
   mailbox: null,
+  localCalendar: null,
   capabilities: { ...ALL_CAPABILITIES, sharedMailboxes: false },
 };
 
@@ -183,6 +185,7 @@ export const MAILBOX: SignedInAccount = {
   ownRegistration: null,
   mailServer: null,
   mailbox: { ownerId: ACCOUNT.id, notify: false, markRead: false, rules: false, joint: false },
+  localCalendar: null,
   capabilities: { ...MAIL_ONLY, categories: true },
 };
 
@@ -194,7 +197,15 @@ export const MAIL_ACCOUNT: SignedInAccount = {
   ownRegistration: null,
   mailServer: { host: "imap.example.net", port: 993, user: "nur-mail@example.net" },
   mailbox: null,
+  localCalendar: { on: false, hasEvents: false },
   capabilities: MAIL_ONLY,
+};
+
+/** Dasselbe Konto mit eingeschaltetem lokalem Kalender. */
+export const LOCAL_CALENDAR_ACCOUNT: SignedInAccount = {
+  ...MAIL_ACCOUNT,
+  localCalendar: { on: true, hasEvents: true },
+  capabilities: { ...MAIL_ONLY, calendar: true },
 };
 
 /** Wartet nach `render`, bis das Konto geladen ist; im Programm ist es das immer schon. */

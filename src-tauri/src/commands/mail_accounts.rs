@@ -149,7 +149,7 @@ impl AppState {
             known.imap_session()?.reconnect(access);
             return Ok((id, None));
         }
-        let added = Arc::new(AccountState::imap(self.db.clone(), access));
+        let added = Arc::new(AccountState::imap(self.db.clone(), access, false));
         self.accounts.push(added.clone());
         Ok((id, Some(added)))
     }

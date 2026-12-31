@@ -59,6 +59,7 @@ flowchart LR
 | Senden über SMTP | `src-tauri/src/smtp/` | Verschlüsselte Verbindung zum Server, über den ein IMAP-Konto sendet; übergibt ihm fertige Mails |
 | Serversuche | `src-tauri/src/mail_servers/` | Findet zu einer Mailadresse die Server zum Lesen (IMAP) und Senden (SMTP): eingebaute Liste, dann die Angaben unter der Domain des Anbieters |
 | Abgleich | `src-tauri/src/sync/` | Delta-Abgleich von Mails, Kalendern, Kontakten; Outbox für eigene Änderungen; wendet Mail-Regeln auf neue Mails an |
+| Lokaler Kalender | `src-tauri/src/local_calendar/` | Kalender eines IMAP-Kontos ohne Anbieter: speichert Termine und rechnet Serien aus |
 | Mail-Regeln | `src-tauri/src/rules.rs` | Bedingungen und Aktionen, reine Auswertung ohne Datenbank und Netz |
 | Regeln als Datei | `src-tauri/src/rule_file.rs` | Format zum Sichern und Laden, Ordner als Pfad |
 | Absender | `src-tauri/src/senders.rs` | Mensch oder automatisch, anhand der Adresse; für „Angekommen“ und Mail-Regeln |
@@ -124,7 +125,7 @@ sie selbst eingetragen hat (`account.own_registration`).
 `provider`. Welcher Anbieter hinter einem Konto steht, sagt `account.provider`;
 das ist `microsoft` oder `imap`. Der Zustand des Kontos (`AccountState`) wählt
 danach Anmeldung und Client (`AccountClient`) aus, sonst niemand. Was ein Anbieter nicht
-hat, etwa IMAP einen Kalender, meldet er über `Capabilities`; die Oberfläche blendet es
+hat, etwa IMAP Kontakte, meldet er über `Capabilities`; die Oberfläche blendet es
 dann aus. Zum Senden und zum Speichern eines Entwurfs bekommt der Anbieter die
 vollständige Mail (`OutgoingMail`); wie sie hinausgeht, weiß nur er. Bei Microsoft geht das
 in Schritten über einen Entwurf (`graph/drafts.rs`), bei IMAP über SMTP. HTTP-Status und Graph-Codes
@@ -249,6 +250,16 @@ bringt jedes mit. Der Kern gleicht nur ab, was es gibt, und lehnt übrige Komman
 ab (`AppState::capable`). Die Oberfläche bekommt die Fähigkeiten mit dem Konto und
 blendet danach Bereiche, Befehle, Einstellungen und Felder aus, statt sie leer zu
 zeigen. Was kein Konto kann, fehlt ganz.
+
+**Lokaler Kalender.** Ein IMAP-Konto kann einen Kalender bekommen, hinter dem kein
+Anbieter steht (`imap_account.local_calendar`); damit meldet es auch die Fähigkeit
+dafür. Änderungen gehen an Abgleich und Outbox vorbei und gelten sofort. Führend sind
+`local_event` (Termin oder Serie in Ortszeit samt Zeitzone) und `local_event_exception`
+(einzeln geänderte und gelöschte Termine einer Serie, nach ihrem Tag). Daraus rechnet
+der Kern die einzelnen Termine aus und legt sie in `event` ab. Ansichten, Suche und
+Erinnerungen unterscheiden sie deshalb nicht von denen eines Anbieters. Serien reichen fünf
+Jahre in beide Richtungen; mit dem Monatswechsel entsteht `event` neu. Ausschalten leert
+nur `event`, Abmelden löscht beides.
 
 **Geteilte Postfächer.** Ein geteiltes Postfach steht in derselben Tabelle wie
 die Konten, mit dem Konto dahinter in `account.shared_via`, und hat wie sie

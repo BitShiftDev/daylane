@@ -24,6 +24,14 @@ pub fn no_calendar() -> &'static str {
     }
 }
 
+/// Name des Kalenders, der nur auf diesem Rechner liegt.
+pub fn local_name() -> &'static str {
+    match language() {
+        De => "Lokaler Kalender",
+        En => "Local calendar",
+    }
+}
+
 // ---------- Prüfen eines Termins ----------
 
 pub fn unknown_time_zone(time_zone: &str) -> String {
@@ -167,6 +175,13 @@ pub fn no_teams_meetings() -> &'static str {
     match language() {
         De => "In diesem Kalender lassen sich keine Teams-Besprechungen anlegen.",
         En => "Teams meetings can’t be created in this calendar.",
+    }
+}
+
+pub fn no_invitations() -> &'static str {
+    match language() {
+        De => "Aus dem lokalen Kalender lässt sich niemand einladen.",
+        En => "You can’t invite anyone from the local calendar.",
     }
 }
 

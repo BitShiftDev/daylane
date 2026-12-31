@@ -38,6 +38,8 @@ export const calendar: CalendarTexts = {
   outsideSync:
     "Events are synced from three months back to twelve months ahead. Outside that range, they’re missing here.",
 
+  outsideLocal: "Series only show events from the past and the next five years here.",
+
   cancelledTitle: (title) => `Cancelled: ${title}`,
   allDay: "All day",
   severalDays: "Several days",
