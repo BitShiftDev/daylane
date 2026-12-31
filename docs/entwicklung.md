@@ -20,6 +20,47 @@ npm run tauri dev
 Für die echte App braucht es eine Client-ID (siehe
 [betrieb.md](betrieb.md#entra-app-registrierung)).
 
+### Google-Konto ausprobieren
+
+Release-Pakete enthalten keine Client-ID von Google, und ohne sie ist von Google nichts zu
+sehen. Bisher geht nur die Anmeldung: Mails, Termine und Kontakte zeigt ein Google-Konto
+noch nicht, und senden lässt sich daraus nichts. Für eigene Versuche braucht es eine
+Test-Client-ID:
+
+1. In der [Google Cloud Console](https://console.cloud.google.com/auth/overview) ein Projekt
+   anlegen, unter „Google Auth Platform“ den Namen der App und eine Kontaktadresse
+   eintragen und als Zielgruppe „Extern“ wählen.
+2. Unter „Zielgruppe“ den Status „Test“ lassen und die Adresse des Google-Kontos als
+   Testnutzer eintragen. Nur Testnutzer können sich anmelden.
+3. Unter „Clients“ einen Client vom Typ „Desktopanwendung“ anlegen. Das Client-Secret zeigt
+   Google nur dabei an, also gleich kopieren. Eine Rückleitung trägt man nicht ein.
+4. Client-ID und Client-Secret in die `config.json` schreiben, neben das, was für Microsoft
+   schon darin steht:
+
+   ```json
+   {
+     "google": {
+       "clientId": "….apps.googleusercontent.com",
+       "clientSecret": "…"
+     }
+   }
+   ```
+
+   Die Umgebungsvariablen `DAYLANE_GOOGLE_CLIENT_ID` und `DAYLANE_GOOGLE_CLIENT_SECRET` gehen
+   vor. Beides gehört nie ins Repository.
+5. Daylane neu starten. „Mit Google anmelden“ steht dann auf der Anmeldeseite und unter
+   Einstellungen → Konten.
+
+- Google warnt vor der App, weil sie nicht geprüft ist; Testnutzer kommen trotzdem weiter.
+- Den Zugriff auf Gmail muss man erlauben, sonst scheitert die Anmeldung. Kalender und
+  Kontakte sind freiwillig.
+- Im Status „Test“ läuft die Anmeldung nach sieben Tagen ab. Daylane zeigt dann „Anmeldung
+  abgelaufen“.
+- Laut Google ist das Client-Secret bei Desktop-Apps freiwillig, der Tausch des Codes scheitert
+  ohne es aber oft. Fehlt es in der Einrichtung, schickt Daylane keins mit.
+- Abmelden entfernt nur, was auf diesem Rechner liegt. Den Zugriff ganz entziehen lässt sich
+  im [Google-Konto](https://myaccount.google.com/connections).
+
 ### IMAP-Konto ausprobieren
 
 Für ein Konto über IMAP braucht es keine Client-ID; „Anderes Mailkonto“ steht auch unter
@@ -152,6 +193,9 @@ Weitere Zustände über den Parameter `demo`:
 | `http://localhost:1420/?demo=offline` | Abruf ohne Verbindung; gesendete Mails warten im Postausgang |
 | `http://localhost:1420/?demo=imap` | Ein IMAP-Konto als einziges, ohne Kalender und Kontakte; unter Einstellungen → Konten lassen sich sein lokaler Kalender einschalten und weitere hinzufügen, das Microsoft-Konto ist das der Arbeit |
 | `http://localhost:1420/?demo=imap-passwort` | Wie `imap`, der Server nimmt das Passwort gleich nach dem Start nicht mehr an |
+| `http://localhost:1420/?demo=google` | Anmeldeseite mit „Mit Google anmelden“ neben Microsoft; danach ein Google-Konto mit leerem Postfach, aus dem sich nichts senden lässt |
+| `http://localhost:1420/?demo=nur-google` | Dasselbe ohne Client-ID für Microsoft: Google steht über dem Hinweis zur Einrichtung |
+| `http://localhost:1420/?demo=google-gesperrt` | Die Anmeldung bei Google scheitert an einer Sperre durch die Organisation |
 
 Der Mailserver der Demo nimmt jedes Passwort an außer `falsch`. Zu Adressen mit
 `unbekannt` findet sich kein Server, und Server mit `unbekannt` im Namen antworten nicht.
@@ -427,8 +471,8 @@ nutzen dieselben Werte; sie unterscheiden sich in Aufbau, Schrift und Formen.
 - Mails ohne eigene Farben bekommen `--bg`, `--text` und `--accent` als Werte ins
   Dokument (`mail-html.ts`), denn Variablen erreichen ihr iframe nicht.
 - Fest bleiben Kalenderfarben aus Outlook samt der Schrift darauf, der Himmel
-  der Zeitspur, die Markenfläche der Anmeldeseite, das Logo und der Anmeldeknopf
-  von Microsoft, Mails mit eigenen Farben und der Druck.
+  der Zeitspur, die Markenfläche der Anmeldeseite, Logo und Anmeldeknopf von
+  Microsoft und Google, Mails mit eigenen Farben und der Druck.
 
 `npm run check:colors` bricht ab, wenn anderswo eine feste Farbe steht oder eine
 Variable fehlt. Ausnahmen stehen mit Begründung in `scripts/check-colors.mjs`.

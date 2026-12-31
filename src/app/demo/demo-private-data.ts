@@ -21,6 +21,12 @@ export const CLUB_ACCOUNT: Account = {
   displayName: say({ de: "Ruderverein Vorstand", en: "Rowing Club Committee" }),
 };
 
+export const GOOGLE_ACCOUNT: Account = {
+  id: "demo-google",
+  email: say({ de: "alex.neumann@mail.example", en: "alex.newman@mail.example" }),
+  displayName: say({ de: "Alex Neumann", en: "Alex Newman" }),
+};
+
 export const PRIVATE_FOLDERS: FolderSummary[] = [
   folder("privat-inbox", say({ de: "Posteingang", en: "Inbox" }), "inbox"),
   folder("privat-drafts", say({ de: "Entwürfe", en: "Drafts" }), "drafts"),

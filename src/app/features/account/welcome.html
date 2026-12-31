@@ -10,7 +10,100 @@
       <code class="path">{{ path }}</code>
     </section>
   }
-  @if (!s.configured) {
+  @if (offer(); as offered) {
+    <section class="card" aria-labelledby="sign-in-title">
+      <p class="eyebrow">{{ t.eyebrow }}</p>
+      <h2 id="sign-in-title">{{ t.title }}</h2>
+
+      @if (store.busy() === "signingIn") {
+        @let waiting = t.waiting[store.requestProvider()];
+        <div class="waiting" role="status">
+          @if (mascot.shown()) {
+            <img dlMascot="denkt" />
+          } @else {
+            <span class="spinner" aria-hidden="true"></span>
+          }
+          <div>
+            <strong>{{ waiting.title }}</strong>
+            <p>{{ waiting.text }}</p>
+            <p>{{ waiting.adminHint }}</p>
+          </div>
+        </div>
+        <ol class="steps">
+          <li class="done">
+            <span class="step-mark"><dl-icon name="check" [size]="14" /></span>
+            {{ t.waiting.stepOpened }}
+          </li>
+          <li class="current" aria-current="step">
+            <span class="step-mark">2</span>
+            {{ waiting.stepSignIn }}
+          </li>
+          <li>
+            <span class="step-mark">3</span>
+            {{ t.waiting.stepReturn }}
+          </li>
+        </ol>
+        <button type="button" class="cancel" (click)="store.cancelSignIn()">
+          {{ cancel }}
+        </button>
+      } @else {
+        <p class="lead">{{ t.lead[offered] }}</p>
+        @if (s.configured) {
+          <button
+            type="button"
+            class="ms-button"
+            (click)="store.signIn()"
+            [disabled]="s.problem !== null"
+          >
+            <svg viewBox="0 0 21 21" width="20" height="20" aria-hidden="true">
+              <rect x="1" y="1" width="9" height="9" fill="#f25022" />
+              <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+              <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
+              <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
+            </svg>
+            {{ t.button.microsoft }}
+          </button>
+        }
+        @if (s.googleConfigured) {
+          <button
+            type="button"
+            dlGoogleButton
+            class="google-button raised"
+            (click)="store.signIn({ provider: 'google' })"
+            [disabled]="s.googleProblem !== null"
+          ></button>
+        }
+        @if (s.configured && s.problem) {
+          <p class="warning">
+            <dl-icon name="question" [size]="18" />
+            <span>{{ s.problem }}</span>
+          </p>
+        }
+        @if (googleProblem(); as problem) {
+          <p class="warning">
+            <dl-icon name="question" [size]="18" />
+            <span>{{ t.googleProblem(problem) }}</span>
+          </p>
+        }
+
+        @if (s.configured) {
+          <app-own-registration />
+        }
+
+        <ul class="assurances">
+          <li>
+            <dl-icon name="globe" [size]="18" />
+            {{ t.inBrowser[offered] }}
+          </li>
+          <li>
+            <dl-icon name="lock" [size]="18" />
+            {{ t.passwordSafe[offered] }}
+          </li>
+        </ul>
+      }
+    </section>
+  }
+  @if (!s.configured && store.busy() !== "signingIn") {
     <section class="card setup" aria-labelledby="setup-title">
       <p class="eyebrow">{{ t.setup.eyebrow }}</p>
       <h2 id="setup-title">{{ t.setup.title }}</h2>
@@ -41,83 +134,16 @@
       @if (s.problem) {
         <p class="note">{{ t.setup.reason(s.problem) }}</p>
       }
-    </section>
-  } @else {
-    <section class="card" aria-labelledby="sign-in-title">
-      <p class="eyebrow">{{ t.eyebrow }}</p>
-      <h2 id="sign-in-title">{{ t.title }}</h2>
-
-      @if (store.busy() === "signingIn") {
-        <div class="waiting" role="status">
-          @if (mascot.shown()) {
-            <img dlMascot="denkt" />
-          } @else {
-            <span class="spinner" aria-hidden="true"></span>
-          }
-          <div>
-            <strong>{{ t.waiting.title }}</strong>
-            <p>{{ t.waiting.text }}</p>
-            <p>{{ t.waiting.adminHint }}</p>
-          </div>
-        </div>
-        <ol class="steps">
-          <li class="done">
-            <span class="step-mark"><dl-icon name="check" [size]="14" /></span>
-            {{ t.waiting.stepOpened }}
-          </li>
-          <li class="current" aria-current="step">
-            <span class="step-mark">2</span>
-            {{ t.waiting.stepSignIn }}
-          </li>
-          <li>
-            <span class="step-mark">3</span>
-            {{ t.waiting.stepReturn }}
-          </li>
-        </ol>
-        <button type="button" class="cancel" (click)="store.cancelSignIn()">
-          {{ cancel }}
-        </button>
-      } @else {
-        <p class="lead">{{ t.lead }}</p>
-        <button
-          type="button"
-          class="ms-button"
-          (click)="store.signIn()"
-          [disabled]="s.problem !== null"
-        >
-          <svg viewBox="0 0 21 21" width="20" height="20" aria-hidden="true">
-            <rect x="1" y="1" width="9" height="9" fill="#f25022" />
-            <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
-            <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
-            <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
-          </svg>
-          {{ t.button }}
-        </button>
-        @if (s.problem) {
-          <p class="warning">
-            <dl-icon name="question" [size]="18" />
-            <span>{{ s.problem }}</span>
-          </p>
+      @if (!s.googleConfigured) {
+        @if (googleProblem(); as problem) {
+          <p class="note">{{ t.googleProblem(problem) }}</p>
         }
-
-        <app-own-registration />
-
-        <ul class="assurances">
-          <li>
-            <dl-icon name="globe" [size]="18" />
-            {{ t.inBrowser }}
-          </li>
-          <li>
-            <dl-icon name="lock" [size]="18" />
-            {{ t.passwordSafe }}
-          </li>
-        </ul>
       }
     </section>
   }
   @if (store.busy() !== "signingIn") {
     <section class="other" aria-labelledby="other-title">
-      <h2 id="other-title">{{ t.other.title }}</h2>
+      <h2 id="other-title">{{ t.other.title[offer() ?? "microsoft"] }}</h2>
       <p>{{ t.other.text }}</p>
       <button type="button" (click)="store.openMailSignIn()">{{ mailSignIn.open }}</button>
     </section>

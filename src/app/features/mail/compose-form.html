@@ -17,7 +17,7 @@
           [disabled]="f().submitting()"
           (change)="changeSender(from)"
         >
-          @for (account of session.accounts(); track account.id) {
+          @for (account of session.senders(); track account.id) {
             <option [value]="account.id" [selected]="account.id === draft().accountId">
               {{ account.mailbox ? t.sharedMailbox(account.email) : account.email }}
             </option>

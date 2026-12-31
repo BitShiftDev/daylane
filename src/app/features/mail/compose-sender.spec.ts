@@ -5,6 +5,7 @@ import { render, screen } from "@testing-library/angular";
 import {
   ACCOUNT,
   FOLDERS,
+  GOOGLE_ACCOUNT,
   MockCommands,
   OTHER_ACCOUNT,
   detail,
@@ -119,5 +120,22 @@ describe("Absender einer Mail", () => {
     commands.returns("auth_status", status({ accounts: [ACCOUNT] }));
     await openForm((c) => c.openNew());
     expect(screen.queryByText("Von")).toBeNull();
+  });
+
+  it("bietet ein Google-Konto nicht an und schreibt statt aus ihm aus einem anderen", async () => {
+    commands
+      .returns("auth_status", status({ accounts: [GOOGLE_ACCOUNT, ACCOUNT] }))
+      .returns("settings", settingsState({ general: { lastAccount: GOOGLE_ACCOUNT.id } }));
+    const compose = await openForm((c) => c.openNew());
+    expect(compose.draft()?.accountId).toBe(ACCOUNT.id);
+    const from = screen.getByLabelText<HTMLSelectElement>("Von");
+    expect([...from.options].map((o) => o.value)).toEqual([ACCOUNT.id]);
+  });
+
+  it("öffnet keine neue Mail, wenn kein Konto senden kann", async () => {
+    commands.returns("auth_status", status({ accounts: [GOOGLE_ACCOUNT] }));
+    const compose = await openForm((c) => c.openNew());
+    expect(compose.canWrite()).toBe(false);
+    expect(compose.draft()).toBeNull();
   });
 });

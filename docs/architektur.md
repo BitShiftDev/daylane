@@ -13,7 +13,7 @@ flowchart LR
   subgraph Rechner des Benutzers
     subgraph App[Daylane-Prozess]
       UI[Angular-Oberfläche<br/>WebView, CSP, keine Netzrechte]
-      Core[Rust-Kern<br/>commands · background · accounts<br/>sync · provider · graph · auth<br/>imap · smtp · db · notify]
+      Core[Rust-Kern<br/>commands · background · accounts<br/>sync · provider · graph · google<br/>auth · imap · smtp · db · notify]
       UI -- IPC-Kommandos<br/>nur freigegebene --> Core
       Core -- Ereignisse --> UI
     end
@@ -36,9 +36,16 @@ flowchart LR
     ENTRA[Entra ID<br/>login.microsoftonline.com]
     GRAPH[Microsoft Graph<br/>graph.microsoft.com]
   end
+  subgraph Google[Google, nur wenn eingerichtet]
+    GAUTH[Anmeldung<br/>accounts.google.com, oauth2.googleapis.com]
+    GINFO[Profil<br/>openidconnect.googleapis.com]
+  end
   BR -- Anmeldung, MFA --> ENTRA
+  BR -- Anmeldung --> GAUTH
   Core -- Token-Tausch, HTTPS --> ENTRA
   Core -- REST, HTTPS, Bearer-Token --> GRAPH
+  Core -- Token-Tausch, HTTPS --> GAUTH
+  Core -- HTTPS, Bearer-Token --> GINFO
   Core -- TLS, Passwort --> MAIL
   Core -- HTTPS --> AUTO
 ```
@@ -55,6 +62,7 @@ flowchart LR
 | Anbieter | `src-tauri/src/provider/` | Schnittstelle für Mail, Kalender, Kontakte und Abwesenheitsnotiz; Fehlerarten und Fähigkeiten, ohne HTTP |
 | Anmeldung | `src-tauri/src/auth/` | OAuth 2.0 mit PKCE, Loopback-Empfänger, Token-Erneuerung, Schlüsselbund |
 | Graph-Client | `src-tauri/src/graph/` | Anbieter Microsoft: HTTP-Aufrufe an Graph, Parser, Wiederholung bei `429`/Offline; übersetzt Statuscodes in die Fehlerarten von `provider` |
+| Google-Client | `src-tauri/src/google/` | Anbieter Google: bisher nur Sitzung und Profil, das Postfach bleibt leer |
 | IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest, sucht, verschiebt und löscht Mails, verwaltet Ordner, erzeugt eigene Mails, legt gesendete und Entwürfe ab |
 | Senden über SMTP | `src-tauri/src/smtp/` | Verschlüsselte Verbindung zum Server, über den ein IMAP-Konto sendet; übergibt ihm fertige Mails |
 | Serversuche | `src-tauri/src/mail_servers/` | Findet zu einer Mailadresse die Server zum Lesen (IMAP) und Senden (SMTP): eingebaute Liste, dann die Angaben unter der Domain des Anbieters |
@@ -79,6 +87,21 @@ zurück; nur eine Anfrage mit passendem `state` wird angenommen. Der Kern
 tauscht den Code mit dem Verifier gegen Tokens. Das Refresh-Token kommt in
 den Schlüsselbund, das Access-Token bleibt im Speicher. Der Empfänger
 schließt danach, spätestens nach fünf Minuten.
+
+Diesen Ablauf teilen sich Microsoft und Google. Was je Anbieter anders ist, liegt hinter
+`auth::AuthProvider`: Adressen, Client-ID, Berechtigungen, Profil und was ein Fehler
+bedeutet. Google bekommt als Rückleitung `127.0.0.1` statt `localhost` und auf Wunsch ein
+Client-Secret, das Google bei Desktop-Apps selbst nicht als geheim behandelt. Alle
+Berechtigungen fragt Daylane dort auf einmal ab. Welche davon erteilt sind, steht am Konto;
+ohne Gmail kommt keines zustande.
+
+Beide sind unabhängig voneinander eingerichtet: Fehlt die Client-ID des einen, geht der
+andere trotzdem. Was möglich ist, sagt `auth_status` der Oberfläche (`configured`,
+`googleConfigured` und je ein Grund, warum es nicht geht). Ohne Einrichtung ist von Google
+nichts zu sehen. Bei wem sich jemand anmeldet, steht in `SignInRequest.provider`; danach
+richten sich die Texte beim Warten und nach einem Fehler. Hilfe zur Freigabe durch die IT
+gibt es nur bei Microsoft. Eine Sperre durch die Organisation zeigt Google womöglich nur auf
+der eigenen Seite. Daylane wartet dann, bis jemand abbricht oder die Zeit um ist.
 
 Ein IMAP-Konto meldet sich mit Adresse und Passwort an, in einem Fenster der App
 (`features/account/mail-sign-in.ts`). Der Kern probiert das Passwort an beiden Servern aus,
@@ -123,10 +146,12 @@ sie selbst eingetragen hat (`account.own_registration`).
 
 **Anbieter.** Abgleich, Outbox und Kommandos kennen nur die Schnittstellen aus
 `provider`. Welcher Anbieter hinter einem Konto steht, sagt `account.provider`;
-das ist `microsoft` oder `imap`. Der Zustand des Kontos (`AccountState`) wählt
-danach Anmeldung und Client (`AccountClient`) aus, sonst niemand. Was ein Anbieter nicht
+das ist `microsoft`, `google` oder `imap`, und die Oberfläche bekommt es als `provider`.
+Der Zustand des Kontos (`AccountState`) wählt danach Anmeldung und Client (`AccountClient`) aus, sonst niemand. Was ein Anbieter nicht
 hat, etwa IMAP Kontakte, meldet er über `Capabilities`; die Oberfläche blendet es
-dann aus. Zum Senden und zum Speichern eines Entwurfs bekommt der Anbieter die
+dann aus. Senden kann ein Google-Konto noch nicht; die Oberfläche bietet es deshalb nicht
+als Absender an (`SessionStore.senders`). Zum Senden und zum Speichern eines Entwurfs
+bekommt der Anbieter die
 vollständige Mail (`OutgoingMail`); wie sie hinausgeht, weiß nur er. Bei Microsoft geht das
 in Schritten über einen Entwurf (`graph/drafts.rs`), bei IMAP über SMTP. HTTP-Status und Graph-Codes
 bleiben in `graph` und `auth`; nach außen gibt es nur `ProviderError`.

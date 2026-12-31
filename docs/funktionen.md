@@ -1042,7 +1042,8 @@ Für alle Teile gilt:
   `data-layout="lane"` an der Seite. Die Farben sind in beiden Oberflächen
   gleich und stehen als [Farbrollen](entwicklung.md#farben) in `src/colors.css`.
 - Die Schrift Schibsted Grotesk (SIL Open Font License 1.1) liegt unter
-  `src/assets/fonts/` und wird mitgeliefert, nicht aus dem Netz geladen.
+  `src/assets/fonts/` und wird mitgeliefert, nicht aus dem Netz geladen. Google Sans
+  (gleiche Lizenz) liegt daneben, nur für den Anmeldeknopf von Google.
 
 ## Benachrichtigungen
 

@@ -502,6 +502,42 @@ const RUNS = {
       await page.view("Passwort erneuern");
     },
   },
+  google: {
+    layout: "lane",
+    introSeen: false,
+    variant: "google",
+    async steps(page) {
+      await page.view("Anmeldeseite");
+      await page.press("app-welcome .google-button");
+      await page.view("Wartet auf Google");
+      await page.until(visible, "app-workspace");
+      await page.view("Angekommen");
+      await page.click("Settings");
+      await page.view("Konten");
+      await page.click("Microsoft account");
+      await page.until(visible, "app-account-list li + li");
+      await page.view("Beide Konten");
+    },
+  },
+  "nur-google": {
+    layout: "classic",
+    variant: "nur-google",
+    async steps(page) {
+      await page.view("Anmeldeseite");
+      await page.press("app-welcome .google-button");
+      await page.until(visible, "app-workspace");
+      await page.view("Mail");
+    },
+  },
+  "google-gesperrt": {
+    layout: "lane",
+    variant: "google-gesperrt",
+    async steps(page) {
+      await page.press("app-welcome .google-button");
+      await page.until(visible, "app-session-notice [role=alert]");
+      await page.view("Gesperrt durch die Organisation");
+    },
+  },
   freigabe: {
     layout: "lane",
     variant: "freigabe",

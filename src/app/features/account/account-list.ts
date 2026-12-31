@@ -9,6 +9,7 @@ import type { SignedInAccount } from "./account-api";
 import { AccountMark } from "./account-mark";
 import { AccountOverview } from "./account-overview";
 import { AddMailbox } from "./add-mailbox";
+import { GoogleButton } from "./google-button";
 import { MailboxRow } from "./mailbox-row";
 import { OwnRegistrationForm } from "./own-registration";
 import { SessionStore } from "./session-store";
@@ -22,6 +23,7 @@ import { SessionStore } from "./session-store";
   imports: [
     AccountMark,
     AddMailbox,
+    GoogleButton,
     Icon,
     MailboxRow,
     OwnRegistrationForm,
@@ -33,6 +35,7 @@ import { SessionStore } from "./session-store";
 })
 export class AccountList {
   protected readonly t = texts.accounts;
+  protected readonly googleProblem = texts.signIn.googleProblem;
   protected readonly cancel = texts.common.cancel;
   protected readonly signInAgain = texts.common.signInAgain;
   protected readonly session = inject(SessionStore);
@@ -41,6 +44,10 @@ export class AccountList {
 
   /** Mehr als ein angemeldetes Konto; geteilte Postfächer zählen nicht. */
   protected readonly several = computed(() => this.session.ownAccounts().length > 1);
+
+  protected readonly status = computed(() =>
+    this.session.status.hasValue() ? this.session.status.value() : null,
+  );
 
   /** Konto, bei dem die Rückfrage vor dem Abmelden offen ist; sie nennt, was dabei verschwindet. */
   protected readonly leaving = signal<string | null>(null);

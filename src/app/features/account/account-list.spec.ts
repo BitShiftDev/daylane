@@ -66,7 +66,7 @@ describe("AccountList", () => {
     const fixture = await renderList();
     screen.getByRole("button", { name: "Microsoft-Konto" }).click();
     await fixture.whenStable();
-    expect(signIns()).toEqual([{ accountId: null, registration: null }]);
+    expect(signIns()).toEqual([{ accountId: null, registration: null, provider: null }]);
 
     screen.getByRole("button", { name: "Anderes Mailkonto" }).click();
     expect(TestBed.inject(SessionStore).mailSignIn()).toEqual({ account: null });
@@ -137,7 +137,7 @@ describe("AccountList", () => {
       type("Tenant", "firma.example");
       submit();
       await fixture.whenStable();
-      expect(signIns()).toEqual([
+      expect(signIns()).toMatchObject([
         { accountId: null, registration: { clientId: CLIENT_ID, tenant: "firma.example" } },
       ]);
     });

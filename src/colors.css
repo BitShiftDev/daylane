@@ -102,6 +102,12 @@
   --ms-line: light-dark(#8c8c8c, #5e5e5e);
   --ms-bg: light-dark(#ffffff, #2f2f2f);
   --ms-fg: light-dark(#3b3b3b, #ffffff);
+
+  /* ---------- Fest: Vorgabe von Google für den Anmeldeknopf, keine Rolle ---------- */
+
+  --google-line: light-dark(#747775, #8e918f);
+  --google-bg: light-dark(#ffffff, #131314);
+  --google-fg: light-dark(#1f1f1f, #e3e3e3);
 }
 
 /*

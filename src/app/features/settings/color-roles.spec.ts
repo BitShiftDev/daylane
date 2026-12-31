@@ -3,7 +3,7 @@ import css from "../../../colors.css" with { loader: "text" };
 import { COLOR_ROLES, DEFAULT_PALETTES, contrastProblems, palette, readColor } from "./color-roles";
 
 /** Rollen, die bewusst nicht einstellbar sind. */
-const FIXED = ["shadow", "ms-line", "ms-bg", "ms-fg"];
+const FIXED = ["shadow", "ms-line", "ms-bg", "ms-fg", "google-line", "google-bg", "google-fg"];
 
 describe("Farbrollen", () => {
   it("bietet jede Rolle mit eigenem Wert für hell und dunkel an, samt Vorgabe", () => {

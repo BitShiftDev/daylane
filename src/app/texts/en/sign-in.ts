@@ -37,24 +37,51 @@ export const signIn: SignInTexts = {
 
   eyebrow: "Welcome",
   title: "Sign in",
-  lead: "Sign in with your Microsoft account to load your mail, calendar and contacts.",
-  button: "Sign in with Microsoft",
-  inBrowser: "Signing in happens in your browser, directly with Microsoft.",
-  passwordSafe:
-    "Daylane never sees your Microsoft password. Access keys are stored in your system’s keyring.",
+  lead: {
+    microsoft: "Sign in with your Microsoft account to load your mail, calendar and contacts.",
+    google: "Sign in with your Google account.",
+    both: "Sign in with your Microsoft or Google account.",
+  },
+  button: { microsoft: "Sign in with Microsoft", google: "Sign in with Google" },
+  inBrowser: {
+    microsoft: "Signing in happens in your browser, directly with Microsoft.",
+    google: "Signing in happens in your browser, directly with Google.",
+    both: "Signing in happens in your browser, directly with Microsoft or Google.",
+  },
+  passwordSafe: {
+    microsoft:
+      "Daylane never sees your Microsoft password. Access keys are stored in your system’s keyring.",
+    google:
+      "Daylane never sees your Google password. Access keys are stored in your system’s keyring.",
+    both: "Daylane never sees your password. Access keys are stored in your system’s keyring.",
+  },
+  googleProblem: (reason) => `Signing in with Google isn’t possible: ${reason}`,
 
   other: {
-    title: "No Microsoft account?",
+    title: {
+      microsoft: "No Microsoft account?",
+      google: "No Google account?",
+      both: "Neither Microsoft nor Google?",
+    },
     text: "Sign in to mailboxes with other providers using your address and password.",
   },
 
   waiting: {
-    title: "Waiting for Microsoft…",
-    text: "Microsoft’s sign-in page has opened in your browser. Once you’ve signed in, things continue here automatically.",
-    adminHint:
-      "If it asks for an administrator’s approval, return to the app or cancel here; Daylane will then show what your IT department needs to do.",
+    microsoft: {
+      title: "Waiting for Microsoft…",
+      text: "Microsoft’s sign-in page has opened in your browser. Once you’ve signed in, things continue here automatically.",
+      adminHint:
+        "If it asks for an administrator’s approval, return to the app or cancel here; Daylane will then show what your IT department needs to do.",
+      stepSignIn: "Sign in with Microsoft and allow access",
+    },
+    google: {
+      title: "Waiting for Google…",
+      text: "Google’s sign-in page has opened in your browser. Once you’ve signed in, things continue here automatically.",
+      adminHint:
+        "If Google says there that your organisation blocks access, Daylane won’t hear about it. Cancel here in that case.",
+      stepSignIn: "Sign in with Google and allow access to Gmail",
+    },
     stepOpened: "Sign-in page opened in your browser",
-    stepSignIn: "Sign in with Microsoft and allow access",
     stepReturn: "Back to Daylane – this happens automatically",
   },
 
@@ -74,8 +101,12 @@ export const signIn: SignInTexts = {
   },
 
   notice: {
-    signingIn:
-      "Waiting for Microsoft… Sign in using your browser, then things continue here automatically.",
+    signingIn: {
+      microsoft:
+        "Waiting for Microsoft… Sign in using your browser, then things continue here automatically.",
+      google:
+        "Waiting for Google… Sign in using your browser, then things continue here automatically. If Google says there that your organisation blocks access, cancel here.",
+    },
     allowing:
       "Waiting for Microsoft… Give your consent in the browser, then things continue here automatically.",
     adminConsentTitle: "Your organisation has to approve Daylane first",
