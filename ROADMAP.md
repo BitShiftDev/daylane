@@ -11,6 +11,16 @@ nur mit Mail und einem Kalender, der auf dem Rechner bleibt.
 
 - **Gmail und Google Kalender:** Anmeldung bei Google, mit Labels, Kalender und
   Kontakten. Für den Zugriff auf Gmail verlangt Google vorher eine Prüfung der App.
+- **Kontotypen für Unternehmen:** Die IT legt fest, mit welchen Konten man sich auf einem
+  Rechner in Daylane anmelden kann.
+  - **Auswählen:** Microsoft-Konten von Arbeit oder Schule, private Microsoft-Konten,
+    Google und Mailkonten über IMAP, jeweils erlaubt oder nicht.
+  - **Eingrenzen:** auf Wunsch nur die eigene Organisation bei Microsoft, eigene Domains
+    bei Google oder bestimmte Mailserver.
+  - **Verteilen:** über eine Datei, die nur Administratoren ändern können. Einen eigenen
+    Server braucht es dafür nicht.
+  - Ist ein angemeldetes Konto nicht mehr erlaubt, gleicht Daylane es nicht weiter ab. Seine
+    Daten bleiben auf dem Rechner, bis man es abmeldet.
 - **CalDAV und CardDAV:** Kalender und Kontakte von Anbietern außerhalb von
   Microsoft und Google.
 - **Alias-Adressen:** vorhandene Aliasse eines Kontos als weitere Absender nutzen, ohne
