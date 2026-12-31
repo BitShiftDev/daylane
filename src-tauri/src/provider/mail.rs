@@ -28,6 +28,18 @@ pub trait MailProvider: Sync {
         cursor: Option<&str>,
     ) -> impl Future<Output = Result<Page<Message>, ProviderError>> + Send;
 
+    /// Ob ein vollständiger Lauf alle Mails eines Ordners liefert. Sonst heißt es nichts, wenn
+    /// eine fehlt, und der Abgleich löscht sie deshalb nicht.
+    fn lists_every_message(&self) -> bool {
+        true
+    }
+
+    /// Wartet, bis der Anbieter den nächsten Abschnitt älterer Mails (`Next::Later`) hergibt,
+    /// ohne dass alles andere warten muss.
+    fn ready_for_older_messages(&self) -> impl Future<Output = ()> + Send {
+        async {}
+    }
+
     /// ID eines Standardordners wie `inbox` oder `sentitems`; `None`, wenn es
     /// ihn im Postfach nicht gibt (z. B. kein Archiv).
     fn well_known_folder_id(

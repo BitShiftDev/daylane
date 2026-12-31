@@ -208,6 +208,7 @@ fn message(m: GraphMessage, folder_id: String) -> Message {
         importance: m.importance,
         flag_status: m.flag.and_then(|f| f.flag_status),
         categories: m.categories,
+        labels: None,
     }
 }
 

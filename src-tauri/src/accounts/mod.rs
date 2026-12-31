@@ -79,6 +79,8 @@ pub struct AccountState {
     pub(crate) sign_out_signal: SignOutSignal,
     /// Verhindert, dass zwei Abgleiche gleichzeitig laufen.
     pub(crate) sync_lock: Mutex<()>,
+    /// Es fehlen noch ältere Mails; siehe `background/older_mail.rs`.
+    pub(crate) older_mail: Notify,
     /// Verhindert, dass zwei Vorabladungen von Mailtexten gleichzeitig laufen.
     pub(crate) prefetch_lock: Mutex<()>,
     /// Verhindert, dass die Outbox doppelt abgearbeitet oder währenddessen verändert wird.
@@ -114,7 +116,8 @@ impl AccountState {
 
     /// Ein Google-Konto.
     pub(crate) fn google(db: Db, id: String, login: GoogleLogin) -> Self {
-        let session = AccountSession::Google(GoogleSession::new(login));
+        let session = GoogleSession::new(db.clone(), id.clone(), login);
+        let session = AccountSession::Google(session);
         Self::build(db, id, session, None)
     }
 
@@ -141,6 +144,7 @@ impl AccountState {
             mailbox,
             sign_out_signal: SignOutSignal::new(),
             sync_lock: Mutex::new(()),
+            older_mail: Notify::new(),
             prefetch_lock: Mutex::new(()),
             outbox_lock: Mutex::new(()),
             outbox_scheduled: Notify::new(),
@@ -238,6 +242,7 @@ impl AccountState {
             AccountSession::Google(_) => Capabilities::default(),
             AccountSession::Imap(_) => Capabilities {
                 calendar: self.has_local_calendar(),
+                changes_mail: true,
                 ..Capabilities::default()
             },
         };
@@ -246,8 +251,21 @@ impl AccountState {
         }
         Capabilities {
             categories: own.categories,
+            changes_mail: own.changes_mail,
             ..Capabilities::default()
         }
+    }
+
+    /// Scheitert, wenn sich Mails und Ordner dieses Kontos nur lesen lassen. Gehört vor alles,
+    /// was daran etwas ändert, auch wenn es erst einmal lokal bleibt.
+    pub(crate) fn require_mail_changes(&self) -> CommandResult<()> {
+        if self.capabilities().changes_mail {
+            return Ok(());
+        }
+        Err(CommandError::new(
+            ErrorKind::Invalid,
+            texts::mail::read_only(),
+        ))
     }
 
     /// Ob Adressvorschläge auch vom Anbieter kommen sollen.

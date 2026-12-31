@@ -1,10 +1,17 @@
-//! Zugang zu Google. Bisher ist das nur die Anmeldung: Mails, Termine und
-//! Kontakte zeigt ein Google-Konto noch nicht, sein Postfach bleibt leer.
+//! Zugang zu Google. Aus Gmail kommen Labels, Ordner und die Einträge der Mails. Texte
+//! und Anhänge, Änderungen, Termine und Kontakte gibt es noch nicht.
 //!
 //! Wie die Anmeldung selbst abläuft, steht in [`crate::auth`].
 
 pub mod account;
+mod budget;
 mod client;
+mod error;
+mod http;
+mod messages;
+mod places;
+#[cfg(test)]
+pub(crate) mod test_server;
 
 pub use client::GoogleClient;
 
@@ -18,6 +25,11 @@ use crate::texts;
 /// Vor der ID, die Google einem Konto gibt; so gerät sie nie mit der eines
 /// anderen Anbieters durcheinander.
 const ID_PREFIX: &str = "google-";
+
+/// Die Datenbank ließ sich gerade nicht lesen oder schreiben.
+fn stored(e: sqlx::Error) -> ProviderError {
+    ProviderError::Unavailable(e.to_string())
+}
 
 /// Fragt nach dem Konto, dem `access_token` gehört. Seine ID kommt aus `sub`,
 /// denn die Mailadresse kann sich ändern.

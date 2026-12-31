@@ -28,12 +28,27 @@ pub fn unsupported() -> &'static str {
     }
 }
 
+/// Trifft nur, wer Daylane mit einer eigenen Client-ID einrichtet.
+pub fn gmail_api_disabled() -> &'static str {
+    match language() {
+        De => "Im Google-Cloud-Projekt dieser Client-ID ist die Gmail API nicht eingeschaltet",
+        En => "The Gmail API isn’t enabled in the Google Cloud project of this client ID",
+    }
+}
+
 // ---------- Antworten, mit denen Daylane nichts anfangen kann ----------
 
 pub fn profile_without_address() -> &'static str {
     match language() {
         De => "Profil ohne Mailadresse",
         En => "Profile without an email address",
+    }
+}
+
+pub fn no_labels() -> &'static str {
+    match language() {
+        De => "Postfach ohne Labels",
+        En => "Mailbox without labels",
     }
 }
 

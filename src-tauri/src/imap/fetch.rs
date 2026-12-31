@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 use super::line::Talk;
 use super::proto::{AttributeValue, MailboxDatum, MessageSection, Response, SectionPath};
 use super::structure::Part;
-use super::{Command, ImapError, header};
+use super::{Command, ImapError};
+use crate::mail_header::internal_date;
 use crate::texts;
 
 /// So lang darf eine Liste von Nummern in einem Befehl höchstens werden. Server
@@ -69,7 +70,7 @@ pub(super) struct Fetched {
     pub flags: Option<Flags>,
     pub received_at: Option<String>,
     pub structure: Option<Part>,
-    /// Die Kopfzeilen aus [`header::FIELDS`].
+    /// Die Kopfzeilen aus [`FIELDS`](crate::mail_header::FIELDS).
     pub header: Option<Vec<u8>>,
     /// Inhalte nach Nummer des Teils; `""` ist die ganze Mail.
     pub contents: BTreeMap<String, Vec<u8>>,
@@ -92,7 +93,7 @@ impl Fetched {
                     is_deleted: has("\\Deleted"),
                 });
             }
-            AttributeValue::InternalDate(date) => self.received_at = header::internal_date(date),
+            AttributeValue::InternalDate(date) => self.received_at = internal_date(date),
             AttributeValue::BodyStructure(structure) => {
                 self.structure = Some(Part::of_structure(structure));
             }

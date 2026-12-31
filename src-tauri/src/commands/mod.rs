@@ -304,14 +304,17 @@ pub async fn sync_folder(
     folder_id: String,
 ) -> CommandResult<usize> {
     let account = state.account(&account_id)?;
-    let (changed, sorted) = account
+    let sync = account
         .sign_out_signal
         .run(account.sync_folder_locked(&folder_id))
         .await?;
-    if sorted > 0 {
+    if sync.is_partial {
+        account.older_mail.notify_one();
+    }
+    if sync.sorted > 0 {
         spawn_pending_changes(app, account);
     }
-    Ok(changed)
+    Ok(sync.summary.messages_changed)
 }
 
 #[derive(Debug, Serialize)]
@@ -324,6 +327,8 @@ pub struct FolderSummary {
     role: Option<String>,
     unread_count: i64,
     total_count: i64,
+    /// Ältere Mails fehlen noch und kommen im Hintergrund nach.
+    older_missing: bool,
 }
 
 /// Sichtbare Ordner aus der lokalen Datenbank, flach; die Hierarchie ergibt
@@ -334,19 +339,27 @@ pub async fn mail_folders(
     account_id: String,
 ) -> CommandResult<Vec<FolderSummary>> {
     let account = state.account(&account_id)?;
-    let entries = db::list_folder_entries(&state.db, account.id()).await?;
-    Ok(entries
-        .into_iter()
-        .filter(|e| e.folder.is_hidden != Some(true))
-        .map(|e| FolderSummary {
-            name: e.shown_name().unwrap_or_default().to_owned(),
-            id: e.folder.id,
-            parent_id: e.folder.parent_id,
-            role: e.well_known_name,
-            unread_count: e.folder.unread_count.unwrap_or(0),
-            total_count: e.folder.total_count.unwrap_or(0),
-        })
-        .collect())
+    account.shown_folders().await
+}
+
+impl AccountState {
+    async fn shown_folders(&self) -> CommandResult<Vec<FolderSummary>> {
+        let entries = db::list_folder_entries(&self.db, self.id()).await?;
+        let partial = db::partly_synced_folders(&self.db, self.id()).await?;
+        Ok(entries
+            .into_iter()
+            .filter(|e| e.folder.is_hidden != Some(true))
+            .map(|e| FolderSummary {
+                name: e.shown_name().unwrap_or_default().to_owned(),
+                older_missing: partial.contains(&e.folder.id),
+                id: e.folder.id,
+                parent_id: e.folder.parent_id,
+                role: e.well_known_name,
+                unread_count: e.folder.unread_count.unwrap_or(0),
+                total_count: e.folder.total_count.unwrap_or(0),
+            })
+            .collect())
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -525,6 +538,8 @@ mod calendar;
 mod contacts;
 mod drafts;
 mod folders;
+#[cfg(test)]
+mod gmail_tests;
 #[cfg(test)]
 mod google_tests;
 mod joint;

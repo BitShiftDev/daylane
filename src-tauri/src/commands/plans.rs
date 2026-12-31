@@ -6,6 +6,7 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use super::{AppState, CommandError, CommandResult, ErrorKind};
+use crate::accounts::AccountState;
 use crate::auth;
 use crate::background::pending::spawn_pending_changes;
 use crate::civil::parse_utc;
@@ -57,23 +58,8 @@ pub async fn plan_mail(
     message_id: String,
     start: String,
 ) -> CommandResult<()> {
-    if parse_utc(&start).is_none() {
-        return Err(CommandError::new(
-            ErrorKind::Invalid,
-            texts::mail::plan_time_invalid(),
-        ));
-    }
     let account = state.account(&account_id)?;
-    let changed = mail_plan::plan(
-        &state.db,
-        account.id(),
-        &message_id,
-        &start,
-        account.mailbox.is_none(),
-        &auth::pkce::random_token(),
-    )
-    .await?;
-    if changed {
+    if account.plan_mail(&message_id, &start).await? {
         spawn_pending_changes(app, account);
     }
     Ok(())
@@ -88,15 +74,28 @@ pub async fn unplan_mail(
     message_id: String,
 ) -> CommandResult<()> {
     let account = state.account(&account_id)?;
-    let changed = mail_plan::unplan(
-        &state.db,
-        account.id(),
-        &message_id,
-        &auth::pkce::random_token(),
-    )
-    .await?;
-    if changed {
+    if account.unplan_mail(&message_id).await? {
         spawn_pending_changes(app, account);
     }
     Ok(())
+}
+
+impl AccountState {
+    pub(super) async fn plan_mail(&self, id: &str, start: &str) -> CommandResult<bool> {
+        self.require_mail_changes()?;
+        if parse_utc(start).is_none() {
+            return Err(CommandError::new(
+                ErrorKind::Invalid,
+                texts::mail::plan_time_invalid(),
+            ));
+        }
+        let (is_own, op_id) = (self.mailbox.is_none(), auth::pkce::random_token());
+        Ok(mail_plan::plan(&self.db, self.id(), id, start, is_own, &op_id).await?)
+    }
+
+    pub(super) async fn unplan_mail(&self, id: &str) -> CommandResult<bool> {
+        self.require_mail_changes()?;
+        let op_id = auth::pkce::random_token();
+        Ok(mail_plan::unplan(&self.db, self.id(), id, &op_id).await?)
+    }
 }

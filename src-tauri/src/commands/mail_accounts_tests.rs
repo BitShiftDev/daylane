@@ -159,7 +159,11 @@ async fn a_mail_account_joins_and_survives_a_restart() {
     assert_eq!((stored.port, &*stored.user), (setup.smtp.port, USER));
 
     // Weder Kalender noch Kontakte, und nichts, was bei Microsoft liegt.
-    assert_eq!(account.capabilities(), Capabilities::default());
+    let only_mail = Capabilities {
+        changes_mail: true,
+        ..Capabilities::default()
+    };
+    assert_eq!(account.capabilities(), only_mail);
     let client = account.client().unwrap();
     assert!(client.calendar().is_none() && client.contacts().is_none());
     assert!(account.microsoft_session().is_err() && account.registration().is_none());

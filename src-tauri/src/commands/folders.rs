@@ -34,13 +34,14 @@ impl From<FolderError> for CommandError {
 impl AccountState {
     /// Führt eine Änderung an Ordnern aus, während kein Abgleich läuft: Der
     /// könnte sonst den Stand davor zurückschreiben.
-    async fn change_folders<T, F>(
+    pub(super) async fn change_folders<T, F>(
         &self,
         change: impl FnOnce(AccountClient) -> F,
     ) -> CommandResult<T>
     where
         F: Future<Output = Result<T, FolderError>>,
     {
+        self.require_mail_changes()?;
         self.sign_out_signal
             .run(async {
                 let _sync = self.sync_lock.lock().await;
@@ -121,7 +122,7 @@ pub async fn trash_mail_folder(
     account_id: String,
     folder_id: String,
 ) -> CommandResult<Trashed> {
-    let account = state.account(&account_id)?;
+    let account = state.changeable(&account_id)?;
     prepare_trash(&app, &account).await?;
     let (db, account_id) = (&state.db, account.id());
     account
@@ -159,7 +160,7 @@ pub async fn delete_mail_folder(
     account_id: String,
     folder_id: String,
 ) -> CommandResult<()> {
-    let account = state.account(&account_id)?;
+    let account = state.changeable(&account_id)?;
     process_pending_changes(&app, &account).await;
     let (db, account_id) = (&state.db, account.id());
     account

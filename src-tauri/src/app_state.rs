@@ -177,6 +177,13 @@ impl AppState {
         self.accounts.get(id).ok_or_else(signed_out)
     }
 
+    /// Wie `account`, aber nur, wenn sich seine Mails und Ordner ändern lassen.
+    pub(crate) fn changeable(&self, id: &str) -> CommandResult<Arc<AccountState>> {
+        let account = self.account(id)?;
+        account.require_mail_changes()?;
+        Ok(account)
+    }
+
     /// Wie `account`, aber nur das Konto eines Menschen, kein geteiltes Postfach.
     pub(crate) fn person(&self, id: &str) -> CommandResult<Arc<AccountState>> {
         let account = self.account(id)?;

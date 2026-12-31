@@ -2,10 +2,14 @@
 
 use std::sync::{Arc, RwLock};
 
+use url::Url;
+
 use super::GoogleClient;
+use super::budget::Budget;
 use crate::auth::{
     AccessTokens, AuthError, AuthProvider, GoogleConfig, GoogleGrant, KeyringStore, Session,
 };
+use crate::db::Db;
 
 /// Sitzung mit dem Refresh-Token im Schlüsselbund.
 pub type KeyringSession = Session<GoogleConfig, KeyringStore>;
@@ -38,30 +42,59 @@ impl Login {
         }
         self.session.access_token().await
     }
+
+    /// Google hat dieses Token abgelehnt; beim nächsten Mal gibt es ein neues.
+    pub(super) async fn invalidate(&self, token: &str) {
+        self.session.invalidate(token).await;
+    }
+
+    pub(super) fn http(&self) -> &reqwest::Client {
+        self.session.http()
+    }
+
+    pub(super) fn gmail_url(&self) -> &Url {
+        &self.session.config().gmail_url
+    }
 }
 
 /// Die Anmeldung eines Kontos; Kopien teilen sie sich.
 #[derive(Clone)]
-pub struct GoogleSession(Arc<RwLock<Login>>);
+pub struct GoogleSession {
+    db: Db,
+    account_id: String,
+    login: Arc<RwLock<Login>>,
+    /// Bleibt bei einer neuen Anmeldung: Google zählt je Nutzer.
+    budget: Arc<Budget>,
+}
 
 impl GoogleSession {
-    pub fn new(login: Login) -> Self {
-        Self(Arc::new(RwLock::new(login)))
+    pub fn new(db: Db, account_id: String, login: Login) -> Self {
+        Self {
+            db,
+            account_id,
+            login: Arc::new(RwLock::new(login)),
+            budget: Arc::default(),
+        }
     }
 
     /// Die geltende Anmeldung.
     pub fn current(&self) -> Login {
-        self.0.read().expect("Sperre nicht vergiftet").clone()
+        self.login.read().expect("Sperre nicht vergiftet").clone()
     }
 
     /// Übernimmt eine neue Anmeldung desselben Kontos.
     pub fn renew(&self, login: Login) {
-        *self.0.write().expect("Sperre nicht vergiftet") = login;
+        *self.login.write().expect("Sperre nicht vergiftet") = login;
     }
 
     /// Zugang zum Postfach.
     pub fn client(&self) -> GoogleClient {
-        GoogleClient::new(self.current())
+        GoogleClient {
+            db: self.db.clone(),
+            account_id: self.account_id.clone(),
+            login: self.current(),
+            budget: self.budget.clone(),
+        }
     }
 
     /// Entfernt das Refresh-Token aus dem Schlüsselbund. Bei Google bleibt die
@@ -69,5 +102,45 @@ impl GoogleSession {
     /// auf dem dieses Konto Daylane benutzt.
     pub async fn forget(&self) -> Result<(), AuthError> {
         self.current().session.forget().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use tokio::time::Instant;
+
+    use super::*;
+    use crate::auth::tests_support::http_client;
+    use crate::db::open_in_memory;
+
+    const CLIENT_ID: &str = "1234567890-beispiel.apps.googleusercontent.com";
+
+    fn login(id: &str) -> Login {
+        let config = GoogleConfig::new(CLIENT_ID, None).unwrap();
+        let store = Arc::new(KeyringStore);
+        let session = Session::restore(config, http_client(), store, id.to_owned());
+        let grant = GoogleGrant {
+            client_id: CLIENT_ID.to_owned(),
+            scopes: String::new(),
+        };
+        Login::new(session, grant)
+    }
+
+    #[tokio::test]
+    async fn clients_of_one_account_share_its_limit() {
+        let db = open_in_memory().await;
+        let session = |id: &str| GoogleSession::new(db.clone(), id.to_owned(), login(id));
+        let (first, second) = (session("google-1"), session("google-2"));
+        tokio::time::pause();
+        let start = Instant::now();
+        first.client().budget.spend(6_000).await;
+        second.client().budget.spend(6_000).await;
+        assert_eq!(start.elapsed(), Duration::ZERO);
+        // Auch nach einer neuen Anmeldung.
+        first.renew(login("google-1"));
+        first.client().budget.spend(1).await;
+        assert_eq!(start.elapsed().as_secs(), 60);
     }
 }

@@ -26,6 +26,7 @@ use crate::provider::ProviderError;
 const AUTHORIZE_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const USER_INFO_URL: &str = "https://openidconnect.googleapis.com/v1/userinfo";
+const GMAIL_URL: &str = "https://gmail.googleapis.com/";
 const CLIENT_ID_SUFFIX: &str = ".apps.googleusercontent.com";
 
 /// Mails lesen, ändern und senden. Ohne sie gibt es kein Konto.
@@ -51,6 +52,7 @@ pub struct GoogleConfig {
     pub authorize_url: Url,
     pub token_url: Url,
     pub user_info_url: Url,
+    pub gmail_url: Url,
 }
 
 /// Womit sich ein Konto angemeldet hat und was es dabei erlaubt hat.
@@ -92,6 +94,7 @@ impl GoogleConfig {
             authorize_url: fixed(AUTHORIZE_URL),
             token_url: fixed(TOKEN_URL),
             user_info_url: fixed(USER_INFO_URL),
+            gmail_url: fixed(GMAIL_URL),
         })
     }
 
@@ -229,6 +232,7 @@ mod tests {
             (config.client_id.as_str(), config.client_secret),
             (ID, None)
         );
+        assert_eq!(config.gmail_url.as_str(), "https://gmail.googleapis.com/");
         for id in [
             "",
             "erfundenes-secret",

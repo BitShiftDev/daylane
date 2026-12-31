@@ -102,7 +102,7 @@ async fn a_large_mailbox() {
         .changes
         .into_iter()
         .filter_map(|change| match change {
-            Change::Upsert(mail) => Some(mail),
+            Change::Upsert(mail) | Change::Older(mail) => Some(mail),
             Change::Removed { .. } => None,
         })
         .collect();

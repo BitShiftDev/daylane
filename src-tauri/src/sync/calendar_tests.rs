@@ -186,7 +186,8 @@ async fn delta_applies_changes_and_removals() {
         SyncReport {
             upserted: 1,
             removed: 1,
-            full: false
+            full: false,
+            partial: false,
         }
     );
     assert_eq!(

@@ -157,6 +157,7 @@ pub(super) const NOTHING: SyncReport = SyncReport {
     upserted: 0,
     removed: 0,
     full: false,
+    partial: false,
 };
 
 // ---------- Ordner ----------

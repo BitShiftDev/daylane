@@ -14,6 +14,7 @@ pub mod imap;
 pub mod inline;
 pub mod language;
 pub mod local_calendar;
+mod mail_header;
 pub mod mail_servers;
 pub mod meeting;
 pub mod model;

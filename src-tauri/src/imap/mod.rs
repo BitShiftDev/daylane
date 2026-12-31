@@ -31,7 +31,6 @@ mod fetch;
 mod filing;
 mod folder_changes;
 mod folders;
-mod header;
 mod line;
 mod mailbox;
 #[cfg(test)]

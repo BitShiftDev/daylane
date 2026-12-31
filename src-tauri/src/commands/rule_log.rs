@@ -179,7 +179,7 @@ pub async fn undo_rule_entry(
     account_id: String,
     id: i64,
 ) -> CommandResult<()> {
-    let account = state.account(&account_id)?;
+    let account = state.changeable(&account_id)?;
     let undone = rules::undo(&state.db, account.id(), &[id], auth::pkce::random_token).await?;
     if undone == 0 {
         return Err(CommandError::new(

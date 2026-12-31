@@ -120,6 +120,8 @@ pub struct Capabilities {
     pub shared_mailboxes: bool,
     /// Der Anbieter verschickt eine Abwesenheitsnotiz.
     pub auto_reply: bool,
+    /// Mails und Ordner lassen sich ändern; sonst zeigt Daylane sie nur.
+    pub changes_mail: bool,
 }
 
 /// Alles, was ein Konto beim Anbieter hat: immer Mail, dazu vielleicht Kalender

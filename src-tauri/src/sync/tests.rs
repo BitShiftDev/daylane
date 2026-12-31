@@ -74,7 +74,8 @@ async fn initial_folder_sync_stores_folders_and_delta_link() {
         SyncReport {
             upserted: 5,
             removed: 0,
-            full: true
+            full: true,
+            partial: false,
         }
     );
     let folders = db::list_folders(&db, ACCOUNT).await.unwrap();
@@ -108,7 +109,8 @@ async fn folder_delta_keeps_unsent_fields_and_removes_folder_with_messages() {
         SyncReport {
             upserted: 1,
             removed: 1,
-            full: false
+            full: false,
+            partial: false,
         }
     );
     let folders = db::list_folders(&db, ACCOUNT).await.unwrap();
@@ -150,7 +152,8 @@ async fn message_sync_follows_pages_then_reuses_delta_link() {
         SyncReport {
             upserted: 2,
             removed: 1,
-            full: false
+            full: false,
+            partial: false,
         }
     );
     assert_eq!(
@@ -212,7 +215,8 @@ async fn reset_triggers_full_resync_and_drops_stale_messages() {
         SyncReport {
             upserted: 2,
             removed: 2,
-            full: true
+            full: true,
+            partial: false,
         }
     );
     assert_eq!(

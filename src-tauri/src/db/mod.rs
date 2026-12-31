@@ -22,6 +22,7 @@ mod arrived;
 mod calendar;
 mod contacts;
 pub mod crypt;
+mod gmail;
 mod imap;
 mod local_calendar;
 mod mailboxes;
@@ -36,6 +37,7 @@ pub use arrived::*;
 pub use calendar::*;
 pub use contacts::*;
 pub use crypt::DbKey;
+pub use gmail::*;
 pub use imap::*;
 pub use local_calendar::*;
 pub use mailboxes::*;
@@ -335,24 +337,61 @@ pub async fn delta_link(db: &Db, account_id: &str, resource: &str) -> sqlx::Resu
         .await
 }
 
+/// Der Bestand ist abgeglichen; `delta_link` startet den nächsten Lauf.
 pub async fn set_delta_link(
     conn: &mut SqliteConnection,
     account_id: &str,
     resource: &str,
     delta_link: &str,
 ) -> sqlx::Result<()> {
+    set_sync_state(conn, account_id, resource, delta_link, false).await
+}
+
+/// Wie [`set_delta_link`], aber es fehlen noch ältere Einträge.
+pub async fn set_partial_delta_link(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    resource: &str,
+    delta_link: &str,
+) -> sqlx::Result<()> {
+    set_sync_state(conn, account_id, resource, delta_link, true).await
+}
+
+async fn set_sync_state(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    resource: &str,
+    delta_link: &str,
+    is_partial: bool,
+) -> sqlx::Result<()> {
     sqlx::query(
-        "INSERT INTO sync_state (account_id, resource, delta_link) VALUES (?, ?, ?)
+        "INSERT INTO sync_state (account_id, resource, delta_link, is_partial)
+         VALUES (?, ?, ?, ?)
          ON CONFLICT (account_id, resource) DO UPDATE SET
              delta_link = excluded.delta_link,
+             is_partial = excluded.is_partial,
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
     )
     .bind(account_id)
     .bind(resource)
     .bind(delta_link)
+    .bind(is_partial)
     .execute(&mut *conn)
     .await?;
     Ok(())
+}
+
+/// Ordner, von denen noch ältere Mails fehlen, der Posteingang zuerst.
+pub async fn partly_synced_folders(db: &Db, account_id: &str) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar(
+        "SELECT f.id FROM mail_folder f
+         JOIN sync_state s ON s.account_id = f.account_id AND s.resource = 'messages:' || f.id
+         WHERE f.account_id = ? AND s.is_partial = 1
+         ORDER BY COALESCE(f.well_known_name, '') <> 'inbox', f.id",
+    )
+    .bind(account_id)
+    .fetch_all(db)
+    .await
 }
 
 pub async fn clear_delta_link(db: &Db, account_id: &str, resource: &str) -> sqlx::Result<()> {
@@ -683,6 +722,9 @@ pub async fn upsert_message(
     .bind(to_json(&message.categories))
     .execute(&mut *conn)
     .await?;
+    if let Some(labels) = &message.labels {
+        gmail::set_message_labels(conn, account_id, &message.id, labels).await?;
+    }
     // Nur Entwürfe ändern ihren Text. Jede Änderungsmeldung zu einem Entwurf
     // verwirft daher den gespeicherten Text; er wird beim Öffnen neu geholt.
     sqlx::query(
@@ -1202,6 +1244,7 @@ fn message_from_row(r: &sqlx::sqlite::SqliteRow) -> sqlx::Result<Message> {
         importance: r.try_get("importance")?,
         flag_status: r.try_get("flag_status")?,
         categories: from_json(r.try_get("categories")?)?,
+        labels: None,
     })
 }
 
@@ -2008,6 +2051,74 @@ mod tests {
         );
         assert_eq!(accounts[0].registration.as_ref().unwrap().tenant, "common");
         assert_eq!(accounts[1].mailbox.as_ref().unwrap().owner_id, "user-1");
+    }
+
+    /// Konten jedes Anbieters aus der Zeit vor den Tabellen für Gmail (Datenbank Version 29)
+    /// behalten Mails und Abgleichstand; niemandem fehlen dadurch ältere Mails.
+    #[tokio::test]
+    async fn accounts_of_every_provider_stay_when_gmail_arrives() {
+        let db = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let all = sqlx::migrate!("./migrations");
+        let mut before = sqlx::migrate!("./migrations");
+        before.migrations.to_mut().retain(|m| m.version <= 29);
+        before.run(&db).await.unwrap();
+        for (id, provider, state) in [
+            (
+                "user-1",
+                "microsoft",
+                "https://graph.example/delta?$deltatoken=1",
+            ),
+            ("imap-1", "imap", "7"),
+            ("google-1", "google", ""),
+        ] {
+            for sql in [
+                "INSERT INTO account (id, email, provider) VALUES (?1, ?1 || '@example.org', ?2)",
+                "INSERT INTO mail_folder (account_id, id) SELECT ?1, 'inbox' WHERE ?2 <> 'google'",
+                "INSERT INTO message (account_id, id, folder_id, subject)
+                 SELECT ?1, 'm-1', 'inbox', 'Hallo' WHERE ?2 <> 'google'",
+                "INSERT INTO sync_state (account_id, resource, delta_link)
+                 SELECT ?1, 'messages:inbox', ?3 WHERE ?2 <> 'google'",
+                "INSERT INTO sync_state (account_id, resource, delta_link)
+                 VALUES (?1, 'mail_folders', ?3)",
+            ] {
+                sqlx::query(sql)
+                    .bind(id)
+                    .bind(provider)
+                    .bind(state)
+                    .execute(&db)
+                    .await
+                    .unwrap();
+            }
+        }
+        let rows = async || {
+            let states: Vec<(String, String, String)> = sqlx::query_as(
+                "SELECT account_id, resource, delta_link FROM sync_state ORDER BY 1, 2",
+            )
+            .fetch_all(&db)
+            .await
+            .unwrap();
+            let mails: Vec<(String, String, Option<String>)> =
+                sqlx::query_as("SELECT account_id, id, subject FROM message ORDER BY 1, 2")
+                    .fetch_all(&db)
+                    .await
+                    .unwrap();
+            (states, mails)
+        };
+        let known = rows().await;
+        assert_eq!((known.0.len(), known.1.len()), (5, 2));
+
+        all.run(&db).await.unwrap();
+
+        assert_eq!(rows().await, known);
+        for id in ["user-1", "imap-1", "google-1"] {
+            assert!(partly_synced_folders(&db, id).await.unwrap().is_empty());
+            assert_eq!(gmail_history_id(&db, id).await.unwrap(), None);
+            assert!(gmail_labels(&db, id).await.unwrap().is_empty());
+        }
     }
 
     /// Konten aus 0.5.0 (Datenbank Version 28) bleiben bei ihrem Anbieter, und

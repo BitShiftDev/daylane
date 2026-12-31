@@ -364,7 +364,7 @@ mod tests {
         page.changes
             .into_iter()
             .filter_map(|c| match c {
-                Change::Upsert(c) => Some(c),
+                Change::Upsert(c) | Change::Older(c) => Some(c),
                 Change::Removed { .. } => None,
             })
             .collect()
