@@ -242,7 +242,10 @@ async fn apply(client: &GoogleClient, history: History) -> Result<MailboxChanges
                 };
                 set_labels(&mut message, labels.into_iter().collect());
                 if has_changed {
-                    db::upsert_synced_message(&mut tx, account_id, &message).await?;
+                    // Inzwischen lokal gelöscht, etwa beim Öffnen: Gmail kennt sie nicht mehr.
+                    if !db::relabel_message(&mut tx, account_id, &message).await? {
+                        continue;
+                    }
                     done.changed += 1;
                 }
                 // Über die Liste eines Ordners geholt, seit dem vorigen Mal: Der Vermerk steht

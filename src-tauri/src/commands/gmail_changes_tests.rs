@@ -1,6 +1,11 @@
 //! Was sich bei Gmail ändert, kommt in Daylane an. Gmail ist nachgebaut
 //! (`google::test_server`), die Mails sind erfunden.
 
+use std::time::Duration;
+
+use serde_json::json;
+use wiremock::ResponseTemplate;
+
 use super::gmail_tests::{ids, sorted};
 use super::google_tests::Setup;
 use super::*;
@@ -44,6 +49,11 @@ async fn changed(account: &AccountState) -> usize {
     sync.summary.messages_changed
 }
 
+async fn changed_and_new(account: &AccountState) -> (usize, Vec<String>) {
+    let sync = account.sync_mail_now().await.unwrap();
+    (sync.summary.messages_changed, new(&sync).to_vec())
+}
+
 fn new(sync: &MailSync) -> &[String] {
     sync.new_in_inbox.as_ref().map_or(&[], |(_, ids)| ids)
 }
@@ -69,6 +79,7 @@ async fn with_rules(setup: &Setup) {
 async fn every_change_arrives_without_fetching_the_mail_again() {
     let setup = Setup::new("gmail-aenderung").await;
     let gmail = &setup.gmail;
+    gmail.mailbox().labels = vec![("Label_1".to_owned(), "Verein".to_owned())];
     gmail.fill("m", 10, &["INBOX", "UNREAD"]);
     gmail.add("fest", &["INBOX"]);
     gmail.add("archiviert", &["STARRED"]);
@@ -436,5 +447,66 @@ async fn changes_are_reported_even_if_the_run_fails_later() {
     assert!(account.sync_mail_now().await.is_err());
     gmail.mailbox().refuse = None;
     assert_eq!(sorted(setup.load_older(&account).await), ["spaet"]);
+    setup.pair.close().await;
+}
+
+/// Öffnet jemand eine Mail, die es bei Gmail nicht mehr gibt, verschwindet sie auch lokal. Das
+/// kann geschehen, während der Abgleich noch bei Google nachfragt.
+#[tokio::test]
+async fn a_label_change_never_creates_a_mail() {
+    let setup = Setup::new("gmail-geister").await;
+    let gmail = &setup.gmail;
+    gmail.fill("m", 2, &["INBOX", "UNREAD"]);
+    let account = setup.added().await;
+    account.sync_mail_now().await.unwrap();
+    gmail.take_requests();
+
+    gmail.unlabel("m-1", &["UNREAD"]);
+    gmail.unlabel("m-2", &["UNREAD"]);
+    gmail.add("neu", &["INBOX"]);
+    gmail.mailbox().refuse = Some(Box::new(|path| {
+        let answer = ResponseTemplate::new(200).set_body_json(json!({ "resultSizeEstimate": 0 }));
+        path.contains("attachment")
+            .then(|| answer.set_delay(Duration::from_millis(500)))
+    }));
+    let syncing = tokio::spawn({
+        let account = account.clone();
+        async move { changed_and_new(&account).await }
+    });
+    while !gmail
+        .take_requests()
+        .iter()
+        .any(|r| r.contains("attachment"))
+    {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    gmail.delete("m-1");
+    db::delete_message(setup.db(), &setup.id, "m-1")
+        .await
+        .unwrap();
+    assert_eq!(syncing.await.unwrap(), (2, vec!["neu".to_owned()]));
+    assert_eq!(setup.mails("INBOX").await, ["neu", "m-2"]);
+    assert_eq!(
+        shown(&setup, "m-2").await.unwrap(),
+        "INBOX gelesen notFlagged [INBOX]"
+    );
+    setup.pair.close().await;
+}
+
+#[tokio::test]
+async fn a_label_that_came_and_went_leaves_no_trace() {
+    let setup = Setup::new("gmail-label-weg").await;
+    let gmail = &setup.gmail;
+    gmail.add("m-1", &["INBOX"]);
+    let account = setup.added().await;
+    account.sync_mail_now().await.unwrap();
+
+    // Angelegt, vergeben und gelöscht, bevor Daylane wieder nach den Labels fragt.
+    gmail.label("m-1", &["Label_7", "STARRED"]);
+    account.sync_folder_locked("INBOX").await.unwrap();
+    let labels = async || db::message_labels(setup.db(), &setup.id, "m-1").await;
+    assert_eq!(labels().await, ["INBOX", "Label_7", "STARRED"]);
+    account.sync_mail_now().await.unwrap();
+    assert_eq!(labels().await, ["INBOX", "STARRED"]);
     setup.pair.close().await;
 }
