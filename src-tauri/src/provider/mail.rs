@@ -5,7 +5,8 @@ use std::future::Future;
 use super::{DeliveryError, OutgoingMail, ProviderError};
 use crate::db::{self, OutboxEntry};
 use crate::model::{
-    MailFolder, Message, MessageBody, MessageFlags, Page, RemoteAttachment, RemoteDraftContent,
+    MailFolder, MailboxChanges, Message, MessageBody, MessageFlags, Page, RemoteAttachment,
+    RemoteDraftContent,
 };
 
 /// Zugang zu einem Postfach.
@@ -21,6 +22,13 @@ pub trait MailProvider: Sync {
         &self,
         cursor: Option<&str>,
     ) -> impl Future<Output = Result<Page<MailFolder>, ProviderError>> + Send;
+
+    /// Übernimmt, was sich seit dem vorigen Mal am ganzen Postfach geändert hat, und speichert
+    /// es selbst. Läuft vor dem Abgleich der Mails eines Ordners. Meldet ein Anbieter
+    /// Änderungen je Ordner, ist hier nichts zu tun.
+    fn follow_changes(&self) -> impl Future<Output = Result<MailboxChanges, ProviderError>> + Send {
+        async { Ok(MailboxChanges::default()) }
+    }
 
     fn messages_delta(
         &self,

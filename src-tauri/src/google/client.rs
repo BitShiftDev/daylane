@@ -5,11 +5,13 @@ use std::sync::Arc;
 
 use super::account::Login;
 use super::budget::Budget;
+use super::changes;
 use super::messages;
 use super::places::{self, Place};
 use crate::db::Db;
 use crate::model::{
-    MailFolder, Message, MessageBody, MessageFlags, Page, RemoteAttachment, RemoteDraftContent,
+    MailFolder, MailboxChanges, Message, MessageBody, MessageFlags, Page, RemoteAttachment,
+    RemoteDraftContent,
 };
 use crate::provider::{DeliveryError, MailProvider, OutgoingMail, ProviderError};
 
@@ -33,6 +35,10 @@ impl MailProvider for GoogleClient {
         cursor: Option<&str>,
     ) -> Result<Page<MailFolder>, ProviderError> {
         places::delta(self, cursor).await
+    }
+
+    async fn follow_changes(&self) -> Result<MailboxChanges, ProviderError> {
+        changes::follow(self).await
     }
 
     async fn messages_delta(

@@ -13,6 +13,9 @@
 //! Dauert der erste Abgleich lange, liefert ein Anbieter ihn in Abschnitten
 //! (`Next::Later`): Jeder ist ein eigener Lauf, dazwischen kann anderes geschehen.
 //!
+//! Meldet ein Anbieter Änderungen an Mails nicht je Ordner, sondern für das ganze Postfach,
+//! übernimmt er sie vorher in einem eigenen Schritt (`follow_changes`).
+//!
 //! Kontakte gleichen sich je Ordner per Delta ab (`contacts`).
 //!
 //! Neue Mails im Posteingang sortieren danach die Regeln (`rules`).
@@ -65,7 +68,7 @@ use sqlx::SqliteConnection;
 use crate::db::{self, Db};
 #[cfg(test)]
 use crate::graph::drafts::DraftCalls;
-use crate::model::{Change, MailFolder, Message, MessageBody, Next, Page};
+use crate::model::{Change, MailFolder, MailboxChanges, Message, MessageBody, Next, Page};
 use crate::provider::{MailProvider, ProviderError};
 
 /// Wie oft eine gedrosselte Anfrage höchstens wiederholt wird.
@@ -105,6 +108,12 @@ pub async fn sync_mail_folders<P: MailProvider>(
         },
     )
     .await
+}
+
+/// Übernimmt, was sich am ganzen Postfach geändert hat, siehe
+/// [`MailProvider::follow_changes`].
+pub async fn follow_changes<P: MailProvider>(provider: &P) -> Result<MailboxChanges, SyncError> {
+    Ok(with_retry(|| provider.follow_changes()).await?)
 }
 
 /// Gleicht die Mails eines Ordners ab.

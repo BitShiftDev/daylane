@@ -30,7 +30,7 @@ use crate::google::account::{GoogleSession, Login as GoogleLogin};
 pub(crate) use crate::graph::account::KeyringSession;
 use crate::graph::account::MicrosoftSession;
 use crate::imap::{Access, ImapSession};
-use crate::model::MailServer;
+use crate::model::{MailServer, MailboxChanges};
 use crate::provider::{AutoReplyProvider, Capabilities, MailProvider, ProviderError, ProviderKind};
 use crate::texts;
 pub(crate) use client::AccountClient;
@@ -79,6 +79,9 @@ pub struct AccountState {
     pub(crate) sign_out_signal: SignOutSignal,
     /// Verhindert, dass zwei Abgleiche gleichzeitig laufen.
     pub(crate) sync_lock: Mutex<()>,
+    /// Schon gespeicherte Änderungen am ganzen Postfach, von denen noch niemand weiß. Bricht
+    /// ein Abgleich danach ab, meldet sie der nächste.
+    pub(crate) unreported: StdMutex<MailboxChanges>,
     /// Es fehlen noch ältere Mails; siehe `background/older_mail.rs`.
     pub(crate) older_mail: Notify,
     /// Verhindert, dass zwei Vorabladungen von Mailtexten gleichzeitig laufen.
@@ -144,6 +147,7 @@ impl AccountState {
             mailbox,
             sign_out_signal: SignOutSignal::new(),
             sync_lock: Mutex::new(()),
+            unreported: StdMutex::default(),
             older_mail: Notify::new(),
             prefetch_lock: Mutex::new(()),
             outbox_lock: Mutex::new(()),

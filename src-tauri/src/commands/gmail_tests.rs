@@ -20,26 +20,26 @@ use crate::provider::MailProvider;
 use crate::sync::SyncError;
 
 impl Setup {
-    fn db(&self) -> &Db {
+    pub(super) fn db(&self) -> &Db {
         &self.pair.state.db
     }
 
     /// IDs der Mails an einem Platz, die neueste zuerst.
-    async fn mails(&self, folder_id: &str) -> Vec<String> {
+    pub(super) async fn mails(&self, folder_id: &str) -> Vec<String> {
         let sql = "SELECT id FROM message WHERE account_id = ? AND folder_id = ?
                    ORDER BY received_at DESC";
         let query = sqlx::query_scalar(sql).bind(&self.id).bind(folder_id);
         query.fetch_all(self.db()).await.unwrap()
     }
 
-    async fn count(&self, table: &'static str) -> i64 {
+    pub(super) async fn count(&self, table: &'static str) -> i64 {
         let sql = format!("SELECT COUNT(*) FROM {table} WHERE account_id = ?");
         let query = sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).bind(&self.id);
         query.fetch_one(self.db()).await.unwrap()
     }
 
     /// Holt nach, was fehlt, und gibt zurück, was dabei als neu galt.
-    async fn load_older(&self, account: &AccountState) -> Vec<String> {
+    pub(super) async fn load_older(&self, account: &AccountState) -> Vec<String> {
         let (mut turn, mut new) = (Vec::new(), Vec::new());
         while let Some(section) = account.next_older_section(&mut turn).await.unwrap() {
             new.extend(section.new_in_inbox.map(|(_, ids)| ids).unwrap_or_default());
@@ -49,11 +49,11 @@ impl Setup {
 }
 
 /// `{prefix}-{from}` bis `{prefix}-{to}`, absteigend.
-fn ids(prefix: &str, from: usize, to: usize) -> Vec<String> {
+pub(super) fn ids(prefix: &str, from: usize, to: usize) -> Vec<String> {
     (to..=from).rev().map(|n| format!("{prefix}-{n}")).collect()
 }
 
-fn sorted(mut ids: Vec<String>) -> Vec<String> {
+pub(super) fn sorted(mut ids: Vec<String>) -> Vec<String> {
     ids.sort();
     ids
 }
@@ -88,7 +88,6 @@ async fn the_newest_mail_comes_first_and_nothing_comes_twice() {
     assert_eq!(missing, ["INBOX"]);
 
     // Mitten in einem Abschnitt fällt die Verbindung aus; danach startet Daylane neu.
-    gmail.mailbox().history_id = 2_000;
     gmail.mailbox().refuse = Some(Box::new(|path| {
         (path == "messages/m-60").then(|| refusal(503, "backendError"))
     }));
@@ -108,18 +107,25 @@ async fn the_newest_mail_comes_first_and_nothing_comes_twice() {
 
     let folders = account.shown_folders().await.unwrap();
     assert!(folders.iter().all(|f| !f.older_missing));
-    let state = db::gmail_history_id(setup.db(), &setup.id).await.unwrap();
-    assert_eq!(state.as_deref(), Some("1000"));
     for (id, expected) in [("m-3", true), ("m-4", false)] {
         let mail = db::get_message(setup.db(), &setup.id, id).await.unwrap();
         assert_eq!(mail.unwrap().has_attachments, Some(expected), "{id}");
     }
 
     // Danach ändert ein Abruf ohne Neues nichts.
+    gmail.take_requests();
     let sync = account.sync_mail_now().await.unwrap();
     let summary = sync.summary;
     assert_eq!((summary.folders_changed, summary.messages_changed), (0, 0));
-    assert!(gmail.take_fetched().is_empty());
+    let requests = gmail.take_requests();
+    let others: Vec<_> = requests
+        .iter()
+        .filter(|r| !r.starts_with("labels"))
+        .collect();
+    assert!(
+        others.len() == 1 && others[0].starts_with("history?"),
+        "{others:?}"
+    );
     assert_eq!(setup.count("gmail_missing").await, 0);
     setup.pair.close().await;
 }
@@ -128,7 +134,7 @@ async fn the_newest_mail_comes_first_and_nothing_comes_twice() {
 async fn new_mail_goes_before_older_and_only_new_mail_counts_as_new() {
     let setup = Setup::new("gmail-neu").await;
     let gmail = &setup.gmail;
-    gmail.fill("m", 120, &["INBOX", "UNREAD"]);
+    gmail.fill("m", 160, &["INBOX", "UNREAD"]);
     let account = setup.added().await;
     account.sync_mail_now().await.unwrap();
     // Als gälten Regeln schon; auch dann sind nachgeholte Mails nicht vorgemerkt.
@@ -143,14 +149,17 @@ async fn new_mail_goes_before_older_and_only_new_mail_counts_as_new() {
     let section = account.next_older_section(&mut Vec::new()).await.unwrap();
     let new = section.unwrap().new_in_inbox.unwrap();
     assert_eq!(new, ("INBOX".to_owned(), ids("neu", 2, 1)));
-    assert_eq!(sorted(gmail.take_fetched()), ["neu-1", "neu-2"]);
+    let mut fetched = gmail.take_fetched();
+    assert_eq!(fetched.len(), 52, "danach ältere");
+    fetched.truncate(2);
+    assert_eq!(sorted(fetched), ["neu-1", "neu-2"]);
 
     gmail.fill("spaet", 1, &["INBOX"]);
     let sync = account.sync_mail_now().await.unwrap();
     assert_eq!(sync.new_in_inbox.unwrap().1, ["spaet-1"]);
     assert!(sync.is_partial);
     assert!(setup.load_older(&account).await.is_empty());
-    assert_eq!(setup.mails("INBOX").await.len(), 123);
+    assert_eq!(setup.mails("INBOX").await.len(), 163);
 
     let marked: Vec<String> =
         sqlx::query_scalar("SELECT message_id FROM rule_pending WHERE account_id = ? ORDER BY 1")

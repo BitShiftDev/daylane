@@ -12,6 +12,7 @@ use crate::provider::ProviderError;
 pub(super) mod cost {
     pub const PROFILE: u32 = 1;
     pub const LABELS: u32 = 1;
+    pub const HISTORY: u32 = 2;
     pub const LIST: u32 = 5;
     /// Nur Kopfzeilen; die ganze Mail kostet das Dreifache.
     pub const METADATA: u32 = 20;
