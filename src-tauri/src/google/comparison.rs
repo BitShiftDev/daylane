@@ -7,11 +7,12 @@
 //!
 //! 1. Die Liste aller Mails sagt, welche es noch gibt.
 //! 2. Die Liste je Label sagt, welche es tragen. Daraus folgen Platz, gelesen und markiert.
+//!    Nennt sie weniger Mails, als Gmail für das Label zählt, gilt sie nicht allein.
 //! 3. Darüber kommt, was seit Beginn geschah (`history.list`). So stimmt auch, was sich
 //!    zwischen zwei Listen änderte.
-//! 4. Was in keiner Liste steht, fragt Daylane einzeln nach. Nur wenn Gmail die Mail dann
-//!    nicht kennt, verschwindet sie. Eine Liste, die sich beim Blättern ändert, könnte sonst
-//!    eine auslassen.
+//! 4. Was in keiner Liste steht oder nach einer zu kurzen ein Label verlöre, fragt Daylane
+//!    einzeln nach. Nur wenn Gmail die Mail dann nicht kennt, verschwindet sie. Eine Liste,
+//!    die sich beim Blättern ändert, könnte sonst eine auslassen.
 //!
 //! Der Vergleich gilt den Mails, die es zu Beginn lokal gab. Was fehlt, bringen die Listen der
 //! Ordner ([`super::messages`]), die dafür von vorn beginnen.
@@ -28,7 +29,7 @@ use tokio::task::JoinSet;
 use super::changes::{self, relabeled};
 use super::http::cost;
 use super::messages::{PARALLEL, SECTION, list_page};
-use super::places;
+use super::places::{self, Place};
 use super::{GoogleClient, stored};
 use crate::db;
 use crate::model::{MailboxChanges, Message};
@@ -58,16 +59,22 @@ pub(super) struct Comparison {
     list: usize,
     /// Marke der nächsten Seite; `None`: die erste.
     next: Option<String>,
+    /// So viele Mails nannte die Liste bisher.
+    seen: usize,
+    /// So viele trugen das Label laut Gmail vor der ersten Seite.
+    expected: Option<usize>,
     /// Bei Gmail gefunden; ihre Labels sind noch zu übertragen.
     listed: Vec<String>,
-    /// In keiner Liste; noch nachzufragen.
-    unlisted: Vec<String>,
+    /// Was die Listen über diese sagen, genügt nicht; sie sind noch nachzufragen.
+    unclear: Vec<String>,
 }
 
 struct Label {
     id: String,
     /// Sonst bleibt es an den Mails, wie es ist.
     has_list: bool,
+    /// Die Liste nannte weniger Mails, als Gmail zählt.
+    is_short: bool,
 }
 
 /// Was die Listen bisher über eine Mail sagen.
@@ -98,6 +105,7 @@ pub(super) async fn compare(
     let result = comparison.advance(client).await;
     match &result {
         Ok(_) if comparison.is_done() => {
+            client.progress().empty_lists.clear();
             db::finish_comparison(db, account_id)
                 .await
                 .map_err(stored)?;
@@ -131,13 +139,19 @@ impl Comparison {
             expects_mail: profile.messages_total > 0,
             labels: labels
                 .into_iter()
-                .map(|id| Label { id, has_list: true })
+                .map(|id| Label {
+                    id,
+                    has_list: true,
+                    is_short: false,
+                })
                 .collect(),
             mails: mails.collect(),
             list: 0,
             next: None,
+            seen: 0,
+            expected: None,
             listed: Vec::new(),
-            unlisted: Vec::new(),
+            unclear: Vec::new(),
         })
     }
 
@@ -147,7 +161,7 @@ impl Comparison {
 
     fn is_done(&self) -> bool {
         self.mails.is_empty()
-            || (self.has_every_list() && self.listed.is_empty() && self.unlisted.is_empty())
+            || (self.has_every_list() && self.listed.is_empty() && self.unclear.is_empty())
     }
 
     /// Scheitert ein Abschnitt, kann derselbe noch einmal beginnen.
@@ -178,6 +192,16 @@ impl Comparison {
         if let Some(label) = label {
             query.push(("labelIds", &self.labels[label].id));
         }
+        let essential = label
+            .map(|label| self.labels[label].id.clone())
+            .filter(|id| ESSENTIAL.contains(&id.as_str()));
+        if self.next.is_none() {
+            self.seen = 0;
+            self.expected = match &essential {
+                Some(id) => places::count(client, id).await?,
+                None => None,
+            };
+        }
         let page = match list_page(client, &query, false, self.next.as_deref()).await {
             Ok(page) => page,
             Err(ProviderError::Rejected(_) | ProviderError::NotFound(_))
@@ -192,9 +216,32 @@ impl Comparison {
             }
             Err(e) => return Err(e),
         };
-        if label.is_none() && self.next.is_none() && page.messages.is_empty() && self.expects_mail {
+        let seen = self.seen + page.messages.len();
+        let mut is_short = false;
+        if let Some(id) = &essential
+            && page.next_page_token.is_none()
+            && self.expected.is_some_and(|expected| seen < expected)
+        {
+            // Vielleicht hat inzwischen jemand Mails das Label genommen.
+            is_short = places::count(client, id)
+                .await?
+                .is_some_and(|now| seen < now);
+        }
+        if seen == 0
+            && page.next_page_token.is_none()
+            && match &essential {
+                // Beim zweiten Mal hilft es nicht, von vorn zu beginnen. Dann fragt Daylane die
+                // Mails einzeln nach.
+                Some(id) => is_short && client.progress().empty_lists.insert(id.clone()),
+                None => label.is_none() && self.expects_mail,
+            }
+        {
             let reason = texts::provider::no_mail_listed();
             return Err(ProviderError::InvalidResponse(reason.to_owned()));
+        }
+        self.seen = seen;
+        if let Some(label) = label {
+            self.labels[label].is_short = is_short;
         }
         for listed in page.messages {
             if let Some(found) = self.mails.get_mut(&listed.id) {
@@ -216,7 +263,7 @@ impl Comparison {
                 if found.is_listed {
                     self.listed.push(id.clone());
                 } else {
-                    self.unlisted.push(id.clone());
+                    self.unclear.push(id.clone());
                 }
             }
         }
@@ -242,7 +289,12 @@ impl Comparison {
                 if let Some(change) = since.of(&id) {
                     labels = change.applied_to(&labels);
                 }
-                if labels != before {
+                let is_unclear = self.loses_label_wrongly(&before, &labels, |label| {
+                    since.of(&id).is_some_and(|change| change.mentions(label))
+                });
+                if is_unclear {
+                    self.unclear.push(id);
+                } else if labels != before {
                     mails.push(relabeled(id, labels));
                 }
             }
@@ -263,14 +315,35 @@ impl Comparison {
         listed.chain(kept).cloned().collect()
     }
 
+    /// Ob eine Mail vielleicht nur deshalb ein wesentliches Label verlöre, weil eine zu kurze
+    /// Liste sie ausließ: die dieses Labels oder, wenn sie im Archiv landete, die ihres neuen
+    /// Platzes. Was die Änderungen sagen (`is_told`), stimmt immer.
+    fn loses_label_wrongly(
+        &self,
+        before: &BTreeSet<String>,
+        after: &BTreeSet<String>,
+        is_told: impl Fn(&str) -> bool,
+    ) -> bool {
+        let is_place = |id: &str| Place::of_folder(id).is_some();
+        let short = self.labels.iter().filter(|label| label.is_short);
+        let short: Vec<&str> = short.map(|label| label.id.as_str()).collect();
+        let has_no_place = !after.iter().any(|id| is_place(id));
+        let some_place_is_short = short.iter().any(|id| is_place(id));
+        before.difference(after).any(|lost| {
+            let through_its_list = short.contains(&lost.as_str());
+            let through_another = is_place(lost) && has_no_place && some_place_is_short;
+            (through_its_list || through_another) && !is_told(lost)
+        })
+    }
+
     // ---------- Nachfragen ----------
 
-    /// Fragt die nächsten Mails nach, die in keiner Liste standen, und entfernt, was Gmail
-    /// nicht mehr kennt.
+    /// Fragt die nächsten Mails nach, über die die Listen nicht genug sagen, und entfernt, was
+    /// Gmail nicht mehr kennt.
     async fn check(&mut self, client: &GoogleClient) -> Result<usize, ProviderError> {
         let (db, account_id) = (&client.db, client.account_id.as_str());
-        let rest = self.unlisted.len().saturating_sub(SECTION as usize);
-        let ids: Vec<&str> = self.unlisted[rest..].iter().map(String::as_str).collect();
+        let rest = self.unclear.len().saturating_sub(SECTION as usize);
+        let ids: Vec<&str> = self.unclear[rest..].iter().map(String::as_str).collect();
         // Manche hat inzwischen schon ein Abruf entfernt.
         let known = db::labels_of_messages(db, account_id, &ids)
             .await
@@ -301,8 +374,8 @@ impl Comparison {
             }
         }
         let changed = save(client, &mails, &gone).await.map_err(stored)?;
-        self.unlisted.truncate(rest);
-        self.unlisted.append(&mut waiting);
+        self.unclear.truncate(rest);
+        self.unclear.append(&mut waiting);
         match failure {
             Some(e) if changed == 0 => Err(e),
             // Der nächste Abschnitt trifft wieder auf den Fehler, falls es ihn noch gibt.
@@ -349,7 +422,6 @@ async fn save(client: &GoogleClient, mails: &[Message], gone: &[String]) -> sqlx
 
 #[cfg(test)]
 mod tests {
-    use super::places::Place;
     use super::*;
 
     #[test]

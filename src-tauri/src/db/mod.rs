@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions};
-use sqlx::{Row, Sqlite, SqliteConnection, Transaction};
+use sqlx::{Row, Sqlite, SqliteConnection, SqliteExecutor, Transaction};
 
 use crate::auth::{GoogleGrant, Registration};
 use crate::model::{
@@ -1302,7 +1302,7 @@ pub async fn plain_body(
 /// Speichert den Text einer Mail. Gibt es die Mail lokal nicht (mehr), wird
 /// nichts gespeichert und `false` zurückgegeben.
 pub async fn store_message_body(
-    db: &Db,
+    db: impl SqliteExecutor<'_>,
     account_id: &str,
     message_id: &str,
     body: &MessageBody,
@@ -1325,6 +1325,25 @@ pub async fn store_message_body(
     .execute(db)
     .await?;
     Ok(result.rows_affected() > 0)
+}
+
+/// Merkt sich, ob eine Mail Anhänge hat.
+pub async fn set_has_attachments(
+    db: &Db,
+    account_id: &str,
+    message_id: &str,
+    has_attachments: bool,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE message SET has_attachments = ?3
+         WHERE account_id = ?1 AND id = ?2 AND has_attachments IS NOT ?3",
+    )
+    .bind(account_id)
+    .bind(message_id)
+    .bind(has_attachments)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// Reiner Text eines Mailtexts für die Volltextsuche.
@@ -1500,7 +1519,7 @@ pub async fn upsert_messages(db: &Db, account_id: &str, messages: &[Message]) ->
     tx.commit().await
 }
 
-/// Die neuesten Mails eines Ordners, deren Text noch nicht gespeichert ist.
+/// Von den neuesten `limit` Mails eines Ordners die, deren Text noch nicht gespeichert ist.
 pub async fn messages_without_body(
     db: &Db,
     account_id: &str,
@@ -1508,11 +1527,12 @@ pub async fn messages_without_body(
     limit: i64,
 ) -> sqlx::Result<Vec<String>> {
     sqlx::query_scalar(
-        "SELECT m.id FROM message m
-         WHERE m.account_id = ?1 AND m.folder_id = ?2
-           AND NOT EXISTS (SELECT 1 FROM message_body b
-                           WHERE b.account_id = m.account_id AND b.message_id = m.id)
-         ORDER BY m.received_at DESC LIMIT ?3",
+        "SELECT m.id FROM (SELECT id, received_at FROM message
+                           WHERE account_id = ?1 AND folder_id = ?2
+                           ORDER BY received_at DESC LIMIT ?3) m
+         WHERE NOT EXISTS (SELECT 1 FROM message_body b
+                           WHERE b.account_id = ?1 AND b.message_id = m.id)
+         ORDER BY m.received_at DESC",
     )
     .bind(account_id)
     .bind(folder_id)

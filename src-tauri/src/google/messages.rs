@@ -23,13 +23,14 @@ use std::collections::HashSet;
 use serde::Deserialize;
 use tokio::task::JoinSet;
 
+use super::content::{Mail, Payload, raw_headers};
 use super::http::cost;
 use super::places::{Place, set_labels};
 use super::{GoogleClient, stored};
 use crate::civil::format_utc;
 use crate::db::{self, MissingMail};
 use crate::mail_header::Header;
-use crate::model::{Change, Message, Next, Page};
+use crate::model::{Change, Message, MessageBody, Next, Page};
 use crate::provider::ProviderError;
 use crate::text::{collapse_whitespace, decode_entities};
 use crate::texts;
@@ -100,7 +101,7 @@ pub(super) async fn delta(
     let changes: Vec<_> = fetch(client, wanted)
         .await?
         .into_iter()
-        .map(|(_, message)| Change::Older(message))
+        .map(|mail| Change::Older(mail.message))
         .collect();
 
     let missing = db::count_missing_mail(db, account_id, folder_id)
@@ -191,7 +192,7 @@ impl FolderList {
             .into_iter()
             .filter(|id| !known.contains(id))
             .map(|id| MissingMail {
-                has_attachments: self.with_attachments.contains(&id),
+                has_attachments: Some(self.with_attachments.contains(&id)),
                 id,
                 is_new: false,
             })
@@ -248,15 +249,32 @@ pub(super) async fn list_page(
 
 // ---------- Mails ----------
 
+/// Eine geholte Mail.
+pub(super) struct Fetched {
+    pub message: Message,
+    /// Sie kam gerade erst an.
+    pub is_new: bool,
+    /// Nur, wenn die Mail ganz kam und ihr Text gleich darin stand.
+    pub body: Option<MessageBody>,
+}
+
+/// Was es kostet, eine Mail zu holen.
+pub(super) fn fetch_cost(mail: &MissingMail) -> u32 {
+    match mail.has_attachments {
+        Some(_) => cost::METADATA,
+        None => cost::FULL,
+    }
+}
+
 /// Holt die Mails, in dieser Reihenfolge. Scheitert es mittendrin, bleibt, was schon da ist;
 /// der nächste Abschnitt trifft wieder auf den Fehler, falls es ihn noch gibt.
 pub(super) async fn fetch(
     client: &GoogleClient,
     wanted: Vec<MissingMail>,
-) -> Result<Vec<(MissingMail, Message)>, ProviderError> {
+) -> Result<Vec<Fetched>, ProviderError> {
     let mut waiting = wanted.into_iter().enumerate();
     let mut running = JoinSet::new();
-    let mut found: Vec<(usize, (MissingMail, Message))> = Vec::new();
+    let mut found: Vec<(usize, Fetched)> = Vec::new();
     let mut failure = None;
     loop {
         while failure.is_none()
@@ -265,7 +283,7 @@ pub(super) async fn fetch(
         {
             let client = client.clone();
             running.spawn(async move {
-                let answer = metadata(&client, &mail.id).await;
+                let answer = fetch_one(&client, &mail).await;
                 (position, mail, answer)
             });
         }
@@ -275,10 +293,7 @@ pub(super) async fn fetch(
         let (position, mail, answer) = done.expect("Anfrage nicht abgebrochen");
         let (db, account_id) = (&client.db, client.account_id.as_str());
         match answer {
-            Ok(answer) => {
-                let message = answer.into_message(&mail);
-                found.push((position, (mail, message)));
-            }
+            Ok(mail) => found.push((position, mail)),
             // Seit der Liste gelöscht.
             Err(ProviderError::NotFound(_)) => {
                 let mut conn = db.acquire().await.map_err(stored)?;
@@ -304,16 +319,43 @@ pub(super) async fn fetch(
     Ok(found.into_iter().map(|(_, mail)| mail).collect())
 }
 
-async fn metadata(client: &GoogleClient, id: &str) -> Result<Metadata, ProviderError> {
+/// Holt eine Mail: nur ihre Kopfzeilen, wenn schon feststeht, ob sie Anhänge hat, sonst ganz.
+async fn fetch_one(client: &GoogleClient, mail: &MissingMail) -> Result<Fetched, ProviderError> {
+    let path = ["messages", mail.id.as_str()];
+    if mail.has_attachments.is_none() {
+        let answer: Result<Answer, _> = client.get(cost::FULL, &path, &[("format", "full")]).await;
+        match answer {
+            Ok(mut answer) => {
+                let payload = std::mem::take(&mut answer.payload);
+                let headers = raw_headers(&payload.headers);
+                let whole = Mail::new(mail.id.clone(), payload);
+                return Ok(Fetched {
+                    message: answer.into_message(&mail.id, &headers, whole.has_attachments()),
+                    is_new: mail.is_new,
+                    body: whole.body_at_hand(),
+                });
+            }
+            // Vielleicht ist nur ihr Aufbau zu verschachtelt. In die Liste gehört sie trotzdem.
+            Err(ProviderError::InvalidResponse(_)) => {}
+            Err(e) => return Err(e),
+        }
+    }
     let mut query = vec![("format", "metadata")];
     query.extend(HEADERS.map(|name| ("metadataHeaders", name)));
-    client.get(cost::METADATA, &["messages", id], &query).await
+    let answer: Answer = client.get(cost::METADATA, &path, &query).await?;
+    let headers = raw_headers(&answer.payload.headers);
+    let has_attachments = mail.has_attachments.unwrap_or_default();
+    Ok(Fetched {
+        message: answer.into_message(&mail.id, &headers, has_attachments),
+        is_new: mail.is_new,
+        body: None,
+    })
 }
 
-/// Eine Mail ohne ihren Text. Gmail lässt leere Angaben weg.
+/// Eine Mail in der Antwort von Gmail. Leere Angaben lässt es weg.
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Metadata {
+struct Answer {
     thread_id: Option<String>,
     #[serde(default)]
     label_ids: Vec<String>,
@@ -325,50 +367,25 @@ struct Metadata {
     payload: Payload,
 }
 
-#[derive(Debug, Default, Deserialize)]
-struct Payload {
-    #[serde(default)]
-    headers: Vec<HeaderLine>,
-}
-
-#[derive(Debug, Deserialize)]
-struct HeaderLine {
-    name: String,
-    #[serde(default)]
-    value: String,
-}
-
-impl Metadata {
-    fn into_message(self, mail: &MissingMail) -> Message {
+impl Answer {
+    fn into_message(self, id: &str, headers: &str, has_attachments: bool) -> Message {
         let received_at = self.internal_date.as_deref().and_then(|ms| {
             let ms: i64 = ms.parse().ok()?;
             Some(format_utc(ms.div_euclid(1000)))
         });
         let mut message = Message {
-            id: mail.id.clone(),
+            id: id.to_owned(),
             conversation_id: self.thread_id,
             body_preview: Some(collapse_whitespace(&decode_entities(&self.snippet))),
             received_at,
-            has_attachments: Some(mail.has_attachments),
+            has_attachments: Some(has_attachments),
             categories: Some(Vec::new()),
             ..Message::default()
         };
-        Header::read(raw_headers(&self.payload.headers).as_bytes()).fill(&mut message);
+        Header::read(headers.as_bytes()).fill(&mut message);
         set_labels(&mut message, self.label_ids);
         message
     }
-}
-
-/// Die Kopfzeilen, wie sie in der Mail stehen. Gmail liefert sie zerlegt.
-fn raw_headers(headers: &[HeaderLine]) -> String {
-    let mut raw = String::new();
-    for HeaderLine { name, value } in headers {
-        // Ein Umbruch im Wert begänne sonst eine neue Kopfzeile.
-        let value = value.replace(['\r', '\n'], " ");
-        raw.push_str(&format!("{name}: {value}\r\n"));
-    }
-    raw.push_str("\r\n");
-    raw
 }
 
 #[cfg(test)]
@@ -379,13 +396,9 @@ mod tests {
     use crate::model::Recipient;
 
     fn message(value: serde_json::Value, has_attachments: bool) -> Message {
-        let mail = MissingMail {
-            id: "m-1".into(),
-            has_attachments,
-            is_new: false,
-        };
-        let metadata: Metadata = serde_json::from_value(value).unwrap();
-        metadata.into_message(&mail)
+        let answer: Answer = serde_json::from_value(value).unwrap();
+        let headers = raw_headers(&answer.payload.headers);
+        answer.into_message("m-1", &headers, has_attachments)
     }
 
     fn person(name: Option<&str>, address: &str) -> Recipient {

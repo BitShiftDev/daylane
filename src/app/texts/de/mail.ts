@@ -174,8 +174,6 @@ export const mail = {
     /** Tooltip an einem Namen, der zur Seite der Person führt. */
     person: "Was war, was offen ist und was kommt",
     offline: "Der Text dieser Mail ist offline noch nicht verfügbar.",
-    /** Über der Vorschau einer Mail von Gmail. */
-    notYet: "Texte und Anhänge von Gmail zeigt Daylane noch nicht.",
     text: "Mailtext",
     showLight: "Mailtext hell anzeigen",
     imagesBlocked:
@@ -292,6 +290,9 @@ export const mail = {
     reopen: "Wieder öffnen",
     draftOffline: "Der Entwurf liegt nur beim Anbieter und lässt sich offline nicht öffnen.",
     draftGone: "Diesen Entwurf gibt es nicht mehr.",
+    /** Unter „Alle Konten“, bis der erste Abruf eines Kontos fertig ist. */
+    notFetched: (account: string) =>
+      `Das Postfach ${account} ist noch nicht abgerufen. Seine Mails erscheinen hier von selbst.`,
   },
 };
 

@@ -22,7 +22,7 @@ use serde::Deserialize;
 
 use super::client::Progress;
 use super::http::cost;
-use super::messages::{self, LIST_PAGE, Listed, SECTION, SECTION_COST};
+use super::messages::{self, Fetched, LIST_PAGE, Listed, SECTION, SECTION_COST};
 use super::places::{Place, set_labels};
 use super::{GoogleClient, stored};
 use crate::db::{self, CHANGED_MAIL, MissingMail};
@@ -31,6 +31,9 @@ use crate::provider::ProviderError;
 
 /// So viele vermerkte Mails kommen auch dann gleich, wenn das Limit knapp ist.
 const FEW: u32 = 10;
+/// Bis zu so viele neue Mails auf einmal kommen ganz, mit Text, ebenso viele verschobene.
+/// So viele passen auch in einen Abschnitt.
+const WHOLE: usize = (SECTION * cost::METADATA / cost::FULL) as usize;
 
 /// Übernimmt, was sich seit dem vorigen Mal geändert hat. Beim ersten Mal merkt es sich nur
 /// den Stand; ab ihm zählt auch, was während des ersten Abgleichs geschieht.
@@ -202,6 +205,11 @@ impl MailChange {
         labels
     }
 
+    /// Ob die Änderung etwas über dieses Label sagt.
+    pub fn mentions(&self, label: &str) -> bool {
+        self.labels.contains_key(label)
+    }
+
     /// Wo eine unbekannte Mail jetzt liegen kann, wenn sie ihren Platz gewechselt hat.
     fn new_places(&self) -> Vec<Place> {
         let with = |has: bool| self.labels.iter().filter(move |(_, now)| **now == has);
@@ -320,21 +328,27 @@ async fn unknown_mail(
         .filter(|mail| mail.is_new || mail.new_places().iter().any(|p| listed.contains(p)))
         .map(|mail| MissingMail {
             id: mail.id.clone(),
-            has_attachments: false,
+            has_attachments: None,
             is_new: mail.is_new,
         })
         .collect();
-    if !wanted.is_empty() {
+    // Einige wenige kommen ganz, dann zeigt ihr Aufbau, ob sie Anhänge haben. Bei vielen ist es
+    // billiger, Gmail nach allen Mails mit Anhang zu fragen.
+    let is_many = |is_new| wanted.iter().filter(|mail| mail.is_new == is_new).count() > WHOLE;
+    let (many_new, many_moved) = (is_many(true), is_many(false));
+    if many_new || many_moved {
         // Neue stehen oben. Eine verschobene kann alt sein und weit unten stehen.
-        let pages = if wanted.iter().all(|mail| mail.is_new) {
-            wanted.len().div_ceil(messages::LIST_PAGE_SIZE)
-        } else {
+        let pages = if many_moved {
             usize::MAX
+        } else {
+            wanted.len().div_ceil(messages::LIST_PAGE_SIZE)
         };
         let everywhere = vec![("includeSpamTrash", "true")];
         let with_attachments = messages::with_attachments(client, &everywhere, pages).await?;
         for mail in &mut wanted {
-            mail.has_attachments = with_attachments.contains(&mail.id);
+            if if mail.is_new { many_new } else { many_moved } {
+                mail.has_attachments = Some(with_attachments.contains(&mail.id));
+            }
         }
     }
     Ok(wanted)
@@ -342,18 +356,26 @@ async fn unknown_mail(
 
 // ---------- Holen ----------
 
-async fn fetch_noted(client: &GoogleClient) -> Result<Vec<(MissingMail, Message)>, ProviderError> {
+async fn fetch_noted(client: &GoogleClient) -> Result<Vec<Fetched>, ProviderError> {
     let has_spare = client.budget.has_spare(SECTION_COST);
     let limit = if has_spare { SECTION } else { FEW };
-    let wanted = db::next_missing_mail(&client.db, &client.account_id, CHANGED_MAIL, limit)
+    let mut wanted = db::next_missing_mail(&client.db, &client.account_id, CHANGED_MAIL, limit)
         .await
         .map_err(stored)?;
+    let mut left = SECTION * cost::METADATA;
+    let affordable = wanted.iter().take_while(|mail| {
+        let rest = left.checked_sub(messages::fetch_cost(mail));
+        left = rest.unwrap_or_default();
+        rest.is_some()
+    });
+    let affordable = affordable.count();
+    wanted.truncate(affordable);
     messages::fetch(client, wanted).await
 }
 
 async fn store(
     client: &GoogleClient,
-    mails: Vec<(MissingMail, Message)>,
+    mails: Vec<Fetched>,
     done: &mut MailboxChanges,
 ) -> sqlx::Result<()> {
     if mails.is_empty() {
@@ -361,10 +383,14 @@ async fn store(
     }
     let account_id = client.account_id.as_str();
     let mut tx = db::begin_write(&client.db).await?;
-    for (missing, message) in &mails {
+    for mail in &mails {
+        let message = &mail.message;
         db::upsert_synced_message(&mut tx, account_id, message).await?;
         db::forget_missing_mail(&mut tx, account_id, &message.id).await?;
-        if missing.is_new {
+        if let Some(body) = &mail.body {
+            db::store_message_body(&mut *tx, account_id, &message.id, body).await?;
+        }
+        if mail.is_new {
             arrived(&mut tx, account_id, message, done).await?;
         }
     }

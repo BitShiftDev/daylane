@@ -1,6 +1,8 @@
 //! Anfragen an die Gmail API. Das Access-Token geht nur an ihre Adresse, siehe
 //! [`GoogleConfig::gmail_url`](crate::auth::GoogleConfig).
 
+use std::time::Duration;
+
 use reqwest::header::RETRY_AFTER;
 use serde::de::DeserializeOwned;
 
@@ -8,14 +10,22 @@ use super::GoogleClient;
 use super::error::{Refusal, classify};
 use crate::provider::ProviderError;
 
+/// Frist für den Inhalt eines Anhangs, statt der kurzen für gewöhnliche Anfragen. Kommt gar
+/// nichts mehr an, bricht der Client schon früher ab (`auth::http_client`).
+pub(super) const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+
 /// Was eine Anfrage kostet, siehe [`super::budget`].
 pub(super) mod cost {
     pub const PROFILE: u32 = 1;
+    /// Alle Labels oder eines samt der Zahl seiner Mails.
     pub const LABELS: u32 = 1;
     pub const HISTORY: u32 = 2;
     pub const LIST: u32 = 5;
-    /// Nur Kopfzeilen; die ganze Mail kostet das Dreifache.
+    /// Nur Kopfzeilen.
     pub const METADATA: u32 = 20;
+    /// Die ganze Mail, mit oder ohne Anhänge.
+    pub const FULL: u32 = 60;
+    pub const ATTACHMENT: u32 = 20;
     /// Nur ID und Labels; billiger als mit Kopfzeilen ist das nicht.
     pub const MINIMAL: u32 = 20;
 }
@@ -24,6 +34,17 @@ impl GoogleClient {
     /// Fragt nach `users/me/…`. Lehnt Google das Token ab, holt es einmal ein neues.
     pub(super) async fn get<T: DeserializeOwned>(
         &self,
+        units: u32,
+        path: &[&str],
+        query: &[(&str, &str)],
+    ) -> Result<T, ProviderError> {
+        self.get_within(None, units, path, query).await
+    }
+
+    /// Wie `get`, auf Wunsch mit eigener Frist statt der des Clients.
+    pub(super) async fn get_within<T: DeserializeOwned>(
+        &self,
+        timeout: Option<Duration>,
         units: u32,
         path: &[&str],
         query: &[(&str, &str)],
@@ -41,7 +62,10 @@ impl GoogleClient {
         loop {
             self.budget.spend(units).await;
             let token = self.login.access_token().await?;
-            let request = self.login.http().get(url.clone()).bearer_auth(&token);
+            let mut request = self.login.http().get(url.clone()).bearer_auth(&token);
+            if let Some(timeout) = timeout {
+                request = request.timeout(timeout);
+            }
             let response = request.send().await.map_err(network)?;
             let status = response.status().as_u16();
             if status == 401 && !is_retry {

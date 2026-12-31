@@ -548,6 +548,20 @@ export class MailStore {
   /** Dasselbe mit dem Konto, bei dem es scheiterte. */
   readonly problem = this.errors.shownFrom;
 
+  /**
+   * Adressen der Konten, von denen unter „Alle Konten“ noch nichts da ist, etwa bis zum Ende
+   * ihres ersten Abrufs. Fehlen alle, sagt das die leere Liste; scheiterte es, der Fehler.
+   */
+  readonly notFetched = computed<string[]>(() => {
+    if (!this.folders.hasValue() || this.withoutFolders()) {
+      return [];
+    }
+    return this.session
+      .shownIds()
+      .filter((id) => this.foldersOf(id).length === 0 && !this.errors.of(id))
+      .flatMap((id) => this.session.shownName(id) ?? []);
+  });
+
   /** Ergebnis des letzten vollständigen Abrufs; ein Kontowechsel setzt es zurück. */
   readonly lastSync = linkedSignal<string | undefined, SyncSummary | null>({
     source: () => this.session.view(),

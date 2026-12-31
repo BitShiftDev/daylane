@@ -123,9 +123,11 @@ export class ConversationView {
 
   private readonly threadMessages = viewChildren(ThreadMessage);
 
-  /** Druckt die neueste Mail oder sichert sie als PDF; `false`, wenn das nicht geht. */
+  /** Druckt die neueste Mail oder sichert sie als PDF; `false`, solange keine zu sehen ist. */
   print(mode: PrintMode): boolean {
-    return this.threadMessages().at(-1)?.print(mode) ?? false;
+    const newest = this.threadMessages().at(-1);
+    newest?.print(mode);
+    return newest !== undefined;
   }
 
   protected toggle(id: string): void {

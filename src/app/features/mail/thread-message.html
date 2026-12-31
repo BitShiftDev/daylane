@@ -93,7 +93,7 @@
 
 @if (expanded()) {
   <app-rule-note [message]="message()" />
-  @if (replies() && (canAnswer() || hasText())) {
+  @if (replies()) {
     <div class="actions" role="group" [attr.aria-label]="t.actions.forMail">
       @if (canAnswer()) {
         <button type="button" class="quiet" (click)="compose('reply')">
@@ -109,16 +109,14 @@
           {{ t.actions.forward }}
         </button>
       }
-      @if (hasText()) {
-        <button type="button" class="quiet" (click)="print('paper')">
-          <dl-icon name="print" [size]="16" />
-          {{ t.actions.print }}
-        </button>
-        <button type="button" class="quiet" [title]="t.actions.savePdf" [attr.aria-label]="t.actions.pdfLabel" (click)="print('pdf')">
-          <dl-icon name="pdf" [size]="16" />
-          {{ t.actions.pdf }}
-        </button>
-      }
+      <button type="button" class="quiet" (click)="print('paper')">
+        <dl-icon name="print" [size]="16" />
+        {{ t.actions.print }}
+      </button>
+      <button type="button" class="quiet" [title]="t.actions.savePdf" [attr.aria-label]="t.actions.pdfLabel" (click)="print('pdf')">
+        <dl-icon name="pdf" [size]="16" />
+        {{ t.actions.pdf }}
+      </button>
     </div>
   }
 }
@@ -128,12 +126,7 @@
   [images]="images()"
   [allowRemote]="remoteAllowed()"
 />
-@if (expanded() && !hasText()) {
-  <div class="body-missing">
-    <p class="muted">{{ t.reading.notYet }}</p>
-    <p class="preview">{{ mail.preview }}</p>
-  </div>
-} @else if (expanded()) {
+@if (expanded()) {
   <app-message-attachments
     [accountId]="message().accountId"
     [messageId]="message().id"

@@ -59,6 +59,13 @@ pub fn no_mail_listed() -> &'static str {
     }
 }
 
+pub fn unreadable_mail() -> &'static str {
+    match language() {
+        De => "Mail nicht lesbar",
+        En => "unreadable message",
+    }
+}
+
 pub fn message_without_folder() -> &'static str {
     match language() {
         De => "Mail ohne Ordner",

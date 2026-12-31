@@ -7,6 +7,7 @@ use url::Url;
 use super::GoogleClient;
 use super::budget::Budget;
 use super::client::Progress;
+use super::content::Recent;
 use crate::auth::{
     AccessTokens, AuthError, AuthProvider, GoogleConfig, GoogleGrant, KeyringStore, Session,
 };
@@ -67,6 +68,7 @@ pub struct GoogleSession {
     /// Bleibt bei einer neuen Anmeldung: Google zählt je Nutzer.
     budget: Arc<Budget>,
     progress: Arc<Mutex<Progress>>,
+    recent: Arc<Recent>,
 }
 
 impl GoogleSession {
@@ -77,6 +79,7 @@ impl GoogleSession {
             login: Arc::new(RwLock::new(login)),
             budget: Arc::default(),
             progress: Arc::default(),
+            recent: Arc::default(),
         }
     }
 
@@ -98,6 +101,7 @@ impl GoogleSession {
             login: self.current(),
             budget: self.budget.clone(),
             progress: self.progress.clone(),
+            recent: self.recent.clone(),
         }
     }
 
@@ -164,5 +168,12 @@ mod tests {
         assert_eq!(start.elapsed(), Duration::ZERO);
         client.ready_for_older_messages().await;
         assert_eq!(start.elapsed().as_secs(), 60);
+        // Auch Texte vorab lassen etwas übrig.
+        client.budget.spend(4_740).await;
+        client.ready_to_prefetch().await;
+        assert_eq!(start.elapsed().as_secs(), 60);
+        client.budget.spend(20).await;
+        client.ready_to_prefetch().await;
+        assert_eq!(start.elapsed().as_secs(), 120);
     }
 }

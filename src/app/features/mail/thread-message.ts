@@ -5,7 +5,6 @@ import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
 import { texts } from "../../texts/texts";
 import type { OwnedId } from "../account/owned";
-import { SessionStore } from "../account/session-store";
 import { RuleNote } from "../rules/rule-note";
 import { ComposeStore } from "./compose-store";
 import { ComposeKind, MailApi, MessageDetail, MessageSummary, Recipient } from "./mail-api";
@@ -56,7 +55,6 @@ export class ThreadMessage {
   readonly composed = output<ComposeRequest>();
 
   private readonly api = inject(MailApi);
-  private readonly session = inject(SessionStore);
   private readonly composing = inject(ComposeStore);
   private readonly printer = viewChild.required(MailPrinter);
   private readonly body = viewChild(MailBody);
@@ -69,13 +67,11 @@ export class ThreadMessage {
     { equal: (a, b) => a.accountId === b.accountId && a.id === b.id },
   );
 
-  /** Ohne Text stehen stattdessen ein Hinweis und die Vorschau da. */
-  protected readonly hasText = computed(() => this.session.hasText(this.message().accountId));
   protected readonly canAnswer = computed(() => this.composing.canAnswer(this.message()));
 
   /** Empfänger und Text, nur solange die Mail aufgeklappt ist. */
   protected readonly detail = resource({
-    params: () => (this.expanded() && this.hasText() ? this.reference() : undefined),
+    params: () => (this.expanded() ? this.reference() : undefined),
     loader: ({ params }) => this.api.messageDetail(params.accountId, params.id),
   });
 
@@ -131,13 +127,9 @@ export class ThreadMessage {
     }
   });
 
-  /** Druckt die Mail oder sichert sie als PDF, auch zugeklappt; `false`, wenn ihr Text fehlt. */
-  print(mode: PrintMode): boolean {
-    if (!this.hasText()) {
-      return false;
-    }
+  /** Druckt die Mail oder sichert sie als PDF, auch zugeklappt. */
+  print(mode: PrintMode): void {
     void this.printer().print(mode);
-    return true;
   }
 
   protected retry(): void {

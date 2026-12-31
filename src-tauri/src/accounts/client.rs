@@ -83,6 +83,10 @@ impl MailProvider for AccountClient {
         either!(self, client => client.ready_for_older_messages().await);
     }
 
+    async fn ready_to_prefetch(&self) {
+        either!(self, client => client.ready_to_prefetch().await);
+    }
+
     async fn well_known_folder_id(&self, name: &str) -> Result<Option<String>, ProviderError> {
         either!(self, client => client.well_known_folder_id(name).await)
     }

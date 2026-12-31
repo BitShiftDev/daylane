@@ -367,8 +367,14 @@ async fn unknown_mail_that_moves_to_a_known_folder_is_fetched_but_not_new() {
     gmail.unlabel("a-2", &["UNREAD"]);
     gmail.label("a-3", &["TRASH"]);
     assert_eq!(changed(&account).await, 1);
-    // Die übrigen bringt die Liste ihres Ordners, wenn ihn jemand öffnet.
-    assert_eq!(gmail.take_fetched(), ["a-1"]);
+    // Die übrigen bringt die Liste ihres Ordners, wenn ihn jemand öffnet. Ob diese Anhänge
+    // hat, zeigt sie selbst; die Liste aller Mails mit Anhang braucht es dafür nicht.
+    let requests = gmail.take_requests();
+    let mails: Vec<_> = requests
+        .iter()
+        .filter(|r| r.starts_with("messages"))
+        .collect();
+    assert_eq!(mails, ["messages/a-1"]);
     assert_eq!(setup.mails("INBOX").await, ["m-1", "a-1"]);
     let mail = db::get_message(setup.db(), &setup.id, "a-1").await.unwrap();
     assert_eq!(mail.unwrap().has_attachments, Some(true));
@@ -464,7 +470,8 @@ async fn a_label_change_never_creates_a_mail() {
 
     gmail.unlabel("m-1", &["UNREAD"]);
     gmail.unlabel("m-2", &["UNREAD"]);
-    gmail.add("neu", &["INBOX"]);
+    // So viele, dass Daylane nach allen Mails mit Anhang fragt.
+    gmail.fill("neu", 17, &["INBOX"]);
     gmail.mailbox().refuse = Some(Box::new(|path| {
         let answer = ResponseTemplate::new(200).set_body_json(json!({ "resultSizeEstimate": 0 }));
         path.contains("attachment")
@@ -485,8 +492,10 @@ async fn a_label_change_never_creates_a_mail() {
     db::delete_message(setup.db(), &setup.id, "m-1")
         .await
         .unwrap();
-    assert_eq!(syncing.await.unwrap(), (2, vec!["neu".to_owned()]));
-    assert_eq!(setup.mails("INBOX").await, ["neu", "m-2"]);
+    assert_eq!(syncing.await.unwrap(), (18, ids("neu", 17, 1)));
+    let mut expected = ids("neu", 17, 1);
+    expected.push("m-2".to_owned());
+    assert_eq!(setup.mails("INBOX").await, expected);
     assert_eq!(
         shown(&setup, "m-2").await.unwrap(),
         "INBOX gelesen notFlagged [INBOX]"

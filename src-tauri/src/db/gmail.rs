@@ -261,7 +261,8 @@ pub const CHANGED_MAIL: &str = "#changed";
 pub struct MissingMail {
     #[sqlx(rename = "message_id")]
     pub id: String,
-    pub has_attachments: bool,
+    /// `None`, wenn das erst an der ganzen Mail zu sehen ist.
+    pub has_attachments: Option<bool>,
     /// Sie kam an, seit Daylane die Änderungen am Postfach verfolgt; geht vor.
     pub is_new: bool,
 }
@@ -269,7 +270,7 @@ pub struct MissingMail {
 /// Was zu einer Mail vermerkt ist, vielleicht in mehreren Ordnern.
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct NotedMail {
-    pub has_attachments: bool,
+    pub has_attachments: Option<bool>,
     pub is_unreadable: bool,
 }
 
@@ -286,7 +287,8 @@ pub async fn noted_mail(
         noted: NotedMail,
     }
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT message_id, MAX(has_attachments) AS has_attachments,
+        "SELECT message_id,
+                MAX(CASE attachments_unknown WHEN 0 THEN has_attachments END) AS has_attachments,
                 MAX(is_unreadable) AS is_unreadable
          FROM gmail_missing
          WHERE account_id = ?1 AND message_id IN (SELECT value FROM json_each(?2))
@@ -309,13 +311,15 @@ pub async fn note_changed_mail(
     forget_missing_mail(conn, account_id, &mail.id).await?;
     sqlx::query(
         "INSERT INTO gmail_missing
-             (position, account_id, folder_id, message_id, has_attachments, is_new)
-         SELECT MIN(0, COALESCE(MIN(position), 0)) - 1, ?, ?, ?, ?, ? FROM gmail_missing",
+             (position, account_id, folder_id, message_id, has_attachments,
+              attachments_unknown, is_new)
+         SELECT MIN(0, COALESCE(MIN(position), 0)) - 1, ?, ?, ?, ?, ?, ? FROM gmail_missing",
     )
     .bind(account_id)
     .bind(CHANGED_MAIL)
     .bind(&mail.id)
-    .bind(mail.has_attachments)
+    .bind(mail.has_attachments.unwrap_or_default())
+    .bind(mail.has_attachments.is_none())
     .bind(mail.is_new)
     .execute(&mut *conn)
     .await?;
@@ -360,13 +364,15 @@ pub async fn add_missing_mail(
     for mail in mails {
         sqlx::query(
             "INSERT OR IGNORE INTO gmail_missing
-                 (account_id, folder_id, message_id, has_attachments, is_new)
-             VALUES (?, ?, ?, ?, ?)",
+                 (account_id, folder_id, message_id, has_attachments, attachments_unknown,
+                  is_new)
+             VALUES (?, ?, ?, ?, ?, ?)",
         )
         .bind(account_id)
         .bind(folder_id)
         .bind(&mail.id)
-        .bind(mail.has_attachments)
+        .bind(mail.has_attachments.unwrap_or_default())
+        .bind(mail.has_attachments.is_none())
         .bind(mail.is_new)
         .execute(&mut *tx)
         .await?;
@@ -396,7 +402,9 @@ pub async fn next_missing_mail(
     limit: u32,
 ) -> sqlx::Result<Vec<MissingMail>> {
     sqlx::query_as(
-        "SELECT message_id, has_attachments, is_new FROM gmail_missing
+        "SELECT message_id, is_new,
+                CASE attachments_unknown WHEN 0 THEN has_attachments END AS has_attachments
+         FROM gmail_missing
          WHERE account_id = ?1 AND folder_id = ?2 AND is_unreadable = 0
            AND is_new = (SELECT MAX(is_new) FROM gmail_missing
                          WHERE account_id = ?1 AND folder_id = ?2 AND is_unreadable = 0)
@@ -545,7 +553,7 @@ mod tests {
         let db = db().await;
         let missing = |id: &str, is_new| MissingMail {
             id: id.into(),
-            has_attachments: false,
+            has_attachments: Some(false),
             is_new,
         };
         let older = [
@@ -601,7 +609,7 @@ mod tests {
         let db = db().await;
         let missing = |id: &str, is_new| MissingMail {
             id: id.into(),
-            has_attachments: false,
+            has_attachments: Some(false),
             is_new,
         };
         let listed = [missing("a-2", false), missing("a-1", false)];

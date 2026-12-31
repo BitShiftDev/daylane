@@ -6,21 +6,18 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::time::Duration;
 
-use tauri::Manager;
-use tauri::test::MockRuntime;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 use wiremock::matchers::path_regex;
 use wiremock::{Mock, Request, ResponseTemplate};
 
-use super::accounts_tests::{app_state, snapshot};
+use super::accounts_tests::snapshot;
 use super::google_tests::Setup;
 use super::*;
 use crate::db::Db;
 use crate::google::test_server::{Gmail, refusal};
 use crate::model::MailAction;
 use crate::provider::MailProvider;
-use crate::sync::SyncError;
 
 impl Setup {
     pub(super) fn db(&self) -> &Db {
@@ -357,46 +354,6 @@ async fn mail_that_is_gone_or_unreadable_stops_nothing() {
     account.sync_mail_now().await.unwrap();
     let again = gmail.take_fetched();
     assert!(!again.contains(&"m-4".to_owned()), "{again:?}");
-    setup.pair.close().await;
-}
-
-/// Bis Daylane Texte und Anhänge von Gmail holen kann, scheitert das. „Gibt es nicht mehr“
-/// hieße es sonst, und die Mail verschwände.
-#[tokio::test]
-async fn mail_stays_when_its_text_cannot_be_read() {
-    let mut setup = Setup::new("gmail-bleibt").await;
-    setup.gmail.fill("m", 3, &["INBOX", "UNREAD"]);
-    setup.gmail.add("entwurf", &["DRAFT"]);
-    let account = setup.added().await;
-    account.sync_mail_now().await.unwrap();
-    account.sync_folder_locked("DRAFT").await.unwrap();
-    let before = snapshot(setup.db(), &setup.id).await;
-
-    account.prefetch_bodies().await;
-    let client = account.client().unwrap();
-    let body = crate::sync::message_body(setup.db(), &client, &setup.id, "m-1").await;
-    assert!(matches!(
-        body,
-        Err(SyncError::Provider(ProviderError::Unsupported))
-    ));
-    let app: tauri::App<MockRuntime> = tauri::test::mock_app();
-    let spare = app_state(&setup.pair.server, setup.db().clone()).await;
-    app.manage(std::mem::replace(&mut setup.pair.state, spare));
-    let state = || app.state::<AppState>();
-    let of = |id: &str| (setup.id.clone(), id.to_owned());
-    let (account_id, mail) = of("m-1");
-    assert!(message_detail(state(), account_id, mail).await.is_err());
-    let (account_id, mail) = of("m-2");
-    let files = attachments::message_attachments(state(), account_id, mail).await;
-    assert!(files.is_err());
-    let (account_id, mail) = of("entwurf");
-    assert!(
-        drafts::adopt_draft(state(), account_id, mail)
-            .await
-            .is_err()
-    );
-
-    assert_eq!(snapshot(setup.db(), &setup.id).await, before);
     setup.pair.close().await;
 }
 

@@ -260,6 +260,133 @@ async fn mail_missing_from_every_list_stays_if_gmail_still_knows_it() {
     setup.pair.close().await;
 }
 
+/// Antwortet auf die Liste dieses Labels immer mit diesen Mails.
+fn list_only(setup: &Setup, label: &str, ids: &[&str]) {
+    let start = list_of(label);
+    let ids: Vec<_> = ids.iter().map(|id| json!({ "id": id })).collect();
+    let mut answer = json!({ "resultSizeEstimate": ids.len() });
+    if !ids.is_empty() {
+        answer["messages"] = json!(ids);
+    }
+    setup.gmail.mailbox().refuse = Some(Box::new(move |path| {
+        path.starts_with(&start)
+            .then(|| ResponseTemplate::new(200).set_body_json(&answer))
+    }));
+}
+
+/// Aus dem Posteingang fiele eine ausgelassene Mail ins Archiv, ohne `UNREAD` gälte sie als
+/// gelesen, und aus dem Papierkorb käme sie zurück.
+#[tokio::test]
+async fn a_mail_missing_from_the_list_of_a_label_keeps_it() {
+    let setup = Setup::new("gmail-vergleich-kurz").await;
+    let gmail = &setup.gmail;
+    gmail.fill("m", 5, &["INBOX", "UNREAD"]);
+    let account = synced(&setup).await;
+    let as_before = "INBOX ungelesen notFlagged [INBOX UNREAD]";
+    let mut everything = snapshot_of(&setup).await;
+    for label in ["INBOX", "UNREAD"] {
+        gmail.expire();
+        account.sync_mail_now().await.unwrap();
+        list_only(&setup, label, &["m-5", "m-4", "m-3", "m-1"]);
+        gmail.take_requests();
+        assert_eq!(setup.compare(&account).await, 0, "{label}");
+        assert_eq!(gmail.take_fetched(), ["m-2"], "{label}");
+        assert_eq!(snapshot_of(&setup).await, everything, "{label}");
+    }
+
+    // Eine wurde wirklich gelesen, eine archiviert; die Liste ist trotzdem zu kurz.
+    refuse_nothing(&setup);
+    gmail.unlabel("m-1", &["UNREAD"]);
+    gmail.unlabel("m-3", &["INBOX"]);
+    gmail.label("m-4", &["TRASH"]);
+    gmail.unlabel("m-4", &["INBOX"]);
+    gmail.expire();
+    account.sync_mail_now().await.unwrap();
+    list_only(&setup, "TRASH", &[]);
+    gmail.take_requests();
+    // Leer beginnt der Vergleich einmal von vorn und fragt danach einzeln nach.
+    let error = loop {
+        if let Err(e) = account.next_comparison_section().await {
+            break e;
+        }
+    };
+    assert_eq!(error.kind, ErrorKind::Other);
+    assert_eq!(snapshot_of(&setup).await, everything);
+    assert!(gmail.take_fetched().is_empty());
+    assert_eq!(setup.compare(&account).await, 3);
+    assert_eq!(sorted(gmail.take_fetched()), ["m-3", "m-4"]);
+    everything[0] = "m-1 INBOX gelesen notFlagged [INBOX]".to_owned();
+    everything[2] = "m-3 #archive ungelesen notFlagged [UNREAD]".to_owned();
+    everything[3] = "m-4 TRASH ungelesen notFlagged [TRASH UNREAD]".to_owned();
+    assert_eq!(snapshot_of(&setup).await, everything);
+    assert_eq!(everything[4], format!("m-5 {as_before}"));
+    setup.pair.close().await;
+}
+
+async fn snapshot_of(setup: &Setup) -> Vec<String> {
+    let mut mails = Vec::new();
+    for n in 1..=5 {
+        let id = format!("m-{n}");
+        let shown = shown(setup, &id).await.unwrap();
+        mails.push(format!("{id} {shown}"));
+    }
+    mails
+}
+
+#[tokio::test]
+async fn an_empty_list_of_a_label_changes_nothing() {
+    let setup = Setup::new("gmail-vergleich-ohne").await;
+    let gmail = &setup.gmail;
+    gmail.fill("m", 5, &["INBOX", "UNREAD"]);
+    let account = synced(&setup).await;
+    let before = snapshot_of(&setup).await;
+    for label in ["INBOX", "UNREAD"] {
+        gmail.expire();
+        account.sync_mail_now().await.unwrap();
+        list_only(&setup, label, &[]);
+        let error = loop {
+            if let Err(e) = account.next_comparison_section().await {
+                break e;
+            }
+        };
+        assert_eq!(error.kind, ErrorKind::Other, "{label}");
+        assert_eq!(snapshot_of(&setup).await, before, "{label}");
+        // Die nächste stimmt.
+        refuse_nothing(&setup);
+        gmail.take_requests();
+        assert_eq!(setup.compare(&account).await, 0, "{label}");
+        assert!(gmail.take_fetched().is_empty(), "{label}");
+        assert_eq!(snapshot_of(&setup).await, before, "{label}");
+    }
+    setup.pair.close().await;
+}
+
+/// Während eine Liste läuft, liest jemand eine Mail, und eine neue kommt an. Zu kurz ist die
+/// Liste deshalb nicht, und niemand fragt etwas nach.
+#[tokio::test]
+async fn a_list_that_only_changed_is_not_too_short() {
+    let setup = Setup::new("gmail-vergleich-lebt").await;
+    let gmail = &setup.gmail;
+    gmail.fill("m", 5, &["INBOX", "UNREAD"]);
+    let account = synced(&setup).await;
+    gmail.unlabel("m-1", &["UNREAD"]);
+    gmail.expire();
+    account.sync_mail_now().await.unwrap();
+    gmail.unlabel("m-2", &["UNREAD"]);
+    // So stand es vor der Liste.
+    let once = AtomicUsize::new(1);
+    gmail.mailbox().refuse = Some(Box::new(move |path| {
+        let is_count = path == "labels/UNREAD";
+        let is_first = is_count && once.swap(0, Relaxed) == 1;
+        let answer = json!({ "id": "UNREAD", "messagesTotal": 4 });
+        is_first.then(|| ResponseTemplate::new(200).set_body_json(answer))
+    }));
+    gmail.take_requests();
+    assert_eq!(setup.compare(&account).await, 2);
+    assert!(gmail.take_fetched().is_empty());
+    setup.pair.close().await;
+}
+
 /// Zwischen den Abschnitten ist die Sperre frei; Abrufe übernehmen, was geschieht.
 #[tokio::test]
 async fn changes_during_the_comparison_win() {

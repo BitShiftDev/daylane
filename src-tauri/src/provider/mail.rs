@@ -57,6 +57,12 @@ pub trait MailProvider: Sync {
         async {}
     }
 
+    /// Wartet, bis der Anbieter den Text der nächsten Mail vorab hergibt, ohne dass ein Klick
+    /// darauf warten muss.
+    fn ready_to_prefetch(&self) -> impl Future<Output = ()> + Send {
+        async {}
+    }
+
     /// ID eines Standardordners wie `inbox` oder `sentitems`; `None`, wenn es
     /// ihn im Postfach nicht gibt (z. B. kein Archiv).
     fn well_known_folder_id(

@@ -376,11 +376,6 @@ export class SessionStore {
     return this.find(accountId)?.provider !== "google";
   }
 
-  /** Ob es Texte und Anhänge der Mails gibt. Bei Google kann der Kern sie noch nicht holen. */
-  hasText(accountId: string): boolean {
-    return this.find(accountId)?.provider !== "google";
-  }
-
   /** Geteilte Postfächer dieses Kontos. */
   mailboxesOf(ownerId: string): SignedInAccount[] {
     return this.byAge().filter((a) => a.mailbox?.ownerId === ownerId);

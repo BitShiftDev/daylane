@@ -16,6 +16,7 @@ pub mod language;
 pub mod local_calendar;
 mod mail_header;
 pub mod mail_servers;
+mod mail_structure;
 pub mod meeting;
 pub mod model;
 pub mod notify;

@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 
 use super::line::Talk;
 use super::proto::{AttributeValue, MailboxDatum, MessageSection, Response, SectionPath};
-use super::structure::Part;
 use super::{Command, ImapError};
 use crate::mail_header::internal_date;
+use crate::mail_structure::Part;
 use crate::texts;
 
 /// So lang darf eine Liste von Nummern in einem Befehl höchstens werden. Server
