@@ -33,6 +33,23 @@ nur mit Mail und einem Kalender, der auf dem Rechner bleibt.
   - Angelegt, weitergeleitet und abgeschaltet werden Aliasse beim Mailanbieter, nicht in
     Daylane.
 
+## Version 1.0
+
+Daylane läuft dann nicht mehr nur unter Linux, sondern auch unter Windows, macOS und
+Android. Die Punkte unter „Geplant“ hängen nicht davon ab und können vorher oder
+nachher erscheinen.
+
+- **Windows und macOS:** derselbe Umfang wie unter Linux, mit Schlüsselspeicher,
+  Meldungen, Drucken, Fensterknöpfen und Tastenkürzeln des jeweiligen Systems. Beide
+  erscheinen vorab als Testversion.
+- **Android:** Mail, Kalender und Kontakte auf dem Telefon, mit einer eigenen Anordnung
+  für kleine Bildschirme. Im Hintergrund sieht Daylane etwa alle 15 Minuten nach neuen
+  Mails, denn sofortige Meldungen bräuchten einen eigenen Server.
+- **Vorerst ohne Zertifikat:** Die Pakete sind nicht von Microsoft, Apple oder Google
+  bestätigt, deshalb warnen die Systeme beim Installieren. Die Anleitung zeigt, wie es
+  trotzdem geht und wie man ein Paket vorher prüft. Ist unter Windows 11 „Smart App
+  Control“ eingeschaltet, startet Daylane dort nicht.
+
 ## Nicht geplant
 
 - Exchange-Server im eigenen Haus (On-Premises)
