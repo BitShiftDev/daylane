@@ -11,7 +11,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::accounts::{AccountState, signed_out};
 use crate::app_state::AppState;
-use crate::auth::{self, AuthConfig, AuthError};
+use crate::auth::{self, AuthError, MicrosoftConfig};
 use crate::background::mail::{SyncSummary, spawn_outbox, spawn_prefetch};
 use crate::background::pending::spawn_pending_changes;
 use crate::background::send_later::leave;
@@ -110,8 +110,10 @@ pub async fn auth_status(state: State<'_, AppState>) -> CommandResult<AuthStatus
         configured: state.config.is_ok(),
         problem,
         config_path: state.config_path.display().to_string(),
-        own_registration_allowed: config.is_some_and(AuthConfig::allows_own_registration),
-        fixed_tenant: config.and_then(AuthConfig::fixed_tenant).map(str::to_owned),
+        own_registration_allowed: config.is_some_and(MicrosoftConfig::allows_own_registration),
+        fixed_tenant: config
+            .and_then(MicrosoftConfig::fixed_tenant)
+            .map(str::to_owned),
         set_aside: state
             .set_aside
             .as_ref()
@@ -135,7 +137,7 @@ impl AppState {
         &self,
         account: Option<&AccountState>,
         own: Option<&OwnRegistration>,
-    ) -> CommandResult<AuthConfig> {
+    ) -> CommandResult<MicrosoftConfig> {
         let config = self
             .config
             .as_ref()

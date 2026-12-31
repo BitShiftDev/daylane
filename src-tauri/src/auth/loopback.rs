@@ -1,4 +1,4 @@
-//! Kurzlebiger HTTP-Empfänger auf `localhost`, an den der Browser nach der
+//! Kurzlebiger HTTP-Empfänger auf diesem Rechner, an den der Browser nach der
 //! Anmeldung zurückleitet.
 //!
 //! Lauscht auf 127.0.0.1 und, wenn möglich, auf demselben Port unter ::1, weil
@@ -45,9 +45,9 @@ impl Loopback {
         Ok(Self { v4, v6, port })
     }
 
-    /// Muss zur Registrierung passen: Entra erlaubt bei `http://localhost` jeden Port.
-    pub fn redirect_uri(&self) -> String {
-        format!("http://localhost:{}", self.port)
+    /// Adresse für die Rückleitung; `host` ist der, den der Anbieter erwartet.
+    pub fn redirect_uri(&self, host: &str) -> String {
+        format!("http://{host}:{}", self.port)
     }
 
     /// Wartet auf die Rückleitung mit `expected_state` und liefert den Autorisierungscode.
@@ -251,7 +251,7 @@ mod tests {
     #[tokio::test]
     async fn waits_through_noise_until_valid_redirect() {
         let loopback = Loopback::bind().await.unwrap();
-        let base = loopback.redirect_uri().replace("localhost", "127.0.0.1");
+        let base = loopback.redirect_uri("127.0.0.1");
         let waiter = tokio::spawn(loopback.wait(STATE, Duration::from_secs(10)));
 
         // Leere Vorab-Verbindung wie bei Browsern: darf nichts blockieren.

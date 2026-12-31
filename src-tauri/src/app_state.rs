@@ -9,7 +9,7 @@ use tokio::sync::watch;
 
 use crate::accounts::mailbox::SharedMailbox;
 use crate::accounts::{AccountState, Accounts, KeyringSession, signed_out};
-use crate::auth::{self, AuthConfig, AuthError, ConfigError, KeyringStore, Session};
+use crate::auth::{self, AuthError, ConfigError, KeyringStore, MicrosoftConfig, Session};
 use crate::db::{self, Db, StoredAccount};
 use crate::error::{CommandError, CommandResult, ErrorKind};
 use crate::imap::{Access, Connector, ImapError, Server};
@@ -24,7 +24,7 @@ pub struct AppState {
     pub(crate) db: Db,
     /// Bisherige Datenbank, falls sie sich beim Start nicht öffnen ließ.
     pub(crate) set_aside: Option<PathBuf>,
-    pub(crate) config: Result<AuthConfig, ConfigError>,
+    pub(crate) config: Result<MicrosoftConfig, ConfigError>,
     pub(crate) config_path: PathBuf,
     pub(crate) store: Result<Arc<KeyringStore>, String>,
     pub(crate) http: reqwest::Client,
@@ -46,7 +46,7 @@ impl AppState {
     /// Liest Konfiguration, Einstellungen und Konten.
     pub async fn load(opened: db::Opened, config_dir: PathBuf) -> Result<Self, sqlx::Error> {
         let db::Opened { db, set_aside } = opened;
-        let config = AuthConfig::load(&config_dir);
+        let config = MicrosoftConfig::load(&config_dir);
         let settings_path = config_dir.join(crate::settings::SETTINGS_FILE);
         let settings = SettingsSlot::from(crate::settings::load_at_start(&settings_path));
         settings.apply_language();

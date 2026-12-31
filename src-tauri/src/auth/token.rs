@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 
 use super::AuthError;
-use super::config::AuthConfig;
+use super::provider::AuthProvider;
 use crate::texts;
 
 /// Access-Token gilt etwas kürzer als angegeben, damit es nicht unterwegs abläuft.
@@ -19,6 +19,9 @@ pub struct Tokens {
     /// Microsoft liefert bei jedem Erneuern ein neues; fehlt es, gilt das alte weiter.
     pub refresh_token: Option<String>,
     pub expires_at: Instant,
+    /// Erteilte Berechtigungen, durch Leerzeichen getrennt. Fehlt die Angabe,
+    /// sind es die angefragten (RFC 6749, 5.1).
+    pub scope: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -26,6 +29,7 @@ struct TokenResponse {
     access_token: String,
     refresh_token: Option<String>,
     expires_in: u64,
+    scope: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -37,72 +41,56 @@ struct ErrorResponse {
 
 pub async fn exchange_code(
     http: &reqwest::Client,
-    config: &AuthConfig,
+    config: &impl AuthProvider,
     code: &str,
     verifier: &str,
     redirect_uri: &str,
     scopes: &str,
 ) -> Result<Tokens, AuthError> {
-    post(
-        http,
-        config,
-        &[
-            ("client_id", config.client_id.as_str()),
-            ("grant_type", "authorization_code"),
-            ("code", code),
-            ("redirect_uri", redirect_uri),
-            ("code_verifier", verifier),
-            ("scope", scopes),
-        ],
-    )
-    .await
+    let form = vec![
+        ("grant_type", "authorization_code"),
+        ("code", code),
+        ("redirect_uri", redirect_uri),
+        ("code_verifier", verifier),
+    ];
+    post(http, config, form, scopes).await
 }
 
 pub async fn refresh(
     http: &reqwest::Client,
-    config: &AuthConfig,
+    config: &impl AuthProvider,
     refresh_token: &str,
     scopes: &str,
 ) -> Result<Tokens, AuthError> {
-    post(
-        http,
-        config,
-        &[
-            ("client_id", config.client_id.as_str()),
-            ("grant_type", "refresh_token"),
-            ("refresh_token", refresh_token),
-            ("scope", scopes),
-        ],
-    )
-    .await
-    .map_err(|e| match e {
-        // Widerrufen, abgelaufen, Passwort geändert, neue Zustimmung nötig oder
-        // andere Client-ID: Nur eine neue Anmeldung hilft.
-        AuthError::Denied { ref error, .. }
-            if matches!(
-                error.as_str(),
-                "invalid_grant"
-                    | "interaction_required"
-                    | "consent_required"
-                    | "login_required"
-                    | "invalid_client"
-                    | "unauthorized_client"
-            ) =>
-        {
+    let form = vec![
+        ("grant_type", "refresh_token"),
+        ("refresh_token", refresh_token),
+    ];
+    post(http, config, form, scopes).await.map_err(|e| match e {
+        AuthError::Denied { ref error, .. } if config.needs_new_sign_in(error) => {
             AuthError::ReauthRequired
         }
         other => other,
     })
 }
 
+/// Schickt `form` an den Token-Endpunkt, ergänzt um das, was jede Anfrage braucht.
 async fn post(
     http: &reqwest::Client,
-    config: &AuthConfig,
-    form: &[(&str, &str)],
+    config: &impl AuthProvider,
+    mut form: Vec<(&str, &str)>,
+    scopes: &str,
 ) -> Result<Tokens, AuthError> {
+    form.insert(0, ("client_id", config.client_id()));
+    if let Some(secret) = config.client_secret() {
+        form.push(("client_secret", secret));
+    }
+    if config.scopes_in_token_requests() {
+        form.push(("scope", scopes));
+    }
     let response = http
         .post(config.token_endpoint())
-        .form(form)
+        .form(&form)
         .send()
         .await
         .map_err(|e| AuthError::Network(e.without_url().to_string()))?;
@@ -120,6 +108,7 @@ async fn post(
             access_token: token.access_token,
             refresh_token: token.refresh_token,
             expires_at: Instant::now() + lifetime,
+            scope: token.scope,
         });
     }
     match serde_json::from_str::<ErrorResponse>(&body) {
