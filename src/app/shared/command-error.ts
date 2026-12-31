@@ -16,6 +16,8 @@ export type ErrorKind =
   /** Auf das geteilte Postfach hat das Konto keinen Zugriff (mehr). */
   | "noAccess"
   | "network"
+  /** Der Anbieter antwortet gerade nur mit einem Serverfehler. */
+  | "unavailable"
   | "notFound"
   | "invalid"
   | "other";

@@ -8,6 +8,7 @@ pub mod account;
 mod budget;
 mod changes;
 mod client;
+mod comparison;
 mod error;
 mod http;
 mod messages;

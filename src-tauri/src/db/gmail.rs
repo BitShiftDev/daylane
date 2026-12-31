@@ -6,7 +6,11 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use serde_json::json;
 use sqlx::SqliteConnection;
 
-use super::{Db, begin_write, messages_resource};
+use super::{
+    Db, begin_write, clear_delta_link, delta_link, message_exists, messages_resource,
+    set_partial_delta_link, upsert_synced_message,
+};
+use crate::model::Message;
 
 /// Ein Label, wie Gmail es liefert.
 #[derive(Debug, Clone, Default, PartialEq, Eq, sqlx::FromRow)]
@@ -31,31 +35,51 @@ pub async fn gmail_labels(db: &Db, account_id: &str) -> sqlx::Result<Vec<GmailLa
     .await
 }
 
+/// Alle Labels, die eine Mail des Kontos trägt. Jeder Schritt springt im Index zum nächsten
+/// Label; ein `DISTINCT` läse ihn ganz, und er hat mehrere Einträge je Mail.
+async fn used_labels(db: &Db, account_id: &str) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar(
+        "WITH RECURSIVE used (id) AS (
+             SELECT MIN(label_id) FROM message_label WHERE account_id = ?1
+             UNION ALL
+             SELECT (SELECT MIN(label_id) FROM message_label
+                     WHERE account_id = ?1 AND label_id > used.id)
+             FROM used WHERE used.id IS NOT NULL
+         )
+         SELECT id FROM used WHERE id IS NOT NULL",
+    )
+    .bind(account_id)
+    .fetch_all(db)
+    .await
+}
+
 /// Übernimmt die vollständige Liste der Labels. Was darin fehlt, gibt es bei Gmail
-/// nicht mehr; es verschwindet auch an den Mails.
+/// nicht mehr; es verschwindet auch an den Mails, selbst wenn es in keiner Liste stand:
+/// Die Änderungen am Postfach nennen auch Labels, die gleich wieder gelöscht wurden.
 pub async fn set_gmail_labels(
     db: &Db,
     account_id: &str,
     labels: &[GmailLabel],
 ) -> sqlx::Result<()> {
     let known = gmail_labels(db, account_id).await?;
-    let gone = known
-        .iter()
-        .filter(|old| labels.iter().all(|l| l.id != old.id));
     let changed: Vec<_> = labels.iter().filter(|l| !known.contains(l)).collect();
-    let gone: Vec<_> = gone.collect();
+    let mut gone: BTreeSet<String> = known.iter().map(|l| l.id.clone()).collect();
+    gone.extend(used_labels(db, account_id).await?);
+    for label in labels {
+        gone.remove(&label.id);
+    }
     if gone.is_empty() && changed.is_empty() {
         return Ok(());
     }
     let mut tx = begin_write(db).await?;
-    for label in gone {
+    for id in gone {
         for sql in [
             "DELETE FROM message_label WHERE account_id = ? AND label_id = ?",
             "DELETE FROM gmail_label WHERE account_id = ? AND id = ?",
         ] {
             sqlx::query(sql)
                 .bind(account_id)
-                .bind(&label.id)
+                .bind(&id)
                 .execute(&mut *tx)
                 .await?;
         }
@@ -144,9 +168,12 @@ pub async fn set_gmail_history_id(
     Ok(())
 }
 
+/// Unter diesem Namen steht in `sync_state`, dass ein Vergleich des ganzen Postfachs aussteht.
+const COMPARISON: &str = "gmail_comparison";
+
 /// Der gemerkte Stand gilt nicht mehr. Ab jetzt gilt `history_id`, und jeder schon einmal
 /// abgeglichene Ordner liest seine Liste noch einmal; `state` steht dort für „noch nicht zu
-/// Ende gelesen“. Mails bleiben, wie sie sind.
+/// Ende gelesen“. Mails bleiben, wie sie sind, bis ein Vergleich zeigt, was mit ihnen geschah.
 pub async fn restart_gmail_lists(
     db: &Db,
     account_id: &str,
@@ -164,7 +191,40 @@ pub async fn restart_gmail_lists(
     .bind(messages_resource("*"))
     .execute(&mut *tx)
     .await?;
+    set_partial_delta_link(&mut tx, account_id, COMPARISON, "").await?;
     tx.commit().await
+}
+
+/// Ob noch ein Vergleich des ganzen Postfachs aussteht.
+pub async fn comparison_is_due(db: &Db, account_id: &str) -> sqlx::Result<bool> {
+    Ok(delta_link(db, account_id, COMPARISON).await?.is_some())
+}
+
+pub async fn finish_comparison(db: &Db, account_id: &str) -> sqlx::Result<()> {
+    clear_delta_link(db, account_id, COMPARISON).await
+}
+
+/// Überträgt neue Labels samt dem, was aus ihnen folgt, auf eine Mail, die es lokal gibt. Fehlt
+/// sie, legt es keine an: Vielleicht hat sie jemand gerade geöffnet, und Gmail kannte sie nicht
+/// mehr. Gibt zurück, ob es sie gab.
+pub async fn relabel_message(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message: &Message,
+) -> sqlx::Result<bool> {
+    let is_known = message_exists(conn, account_id, &message.id).await?;
+    if is_known {
+        upsert_synced_message(conn, account_id, message).await?;
+    }
+    Ok(is_known)
+}
+
+/// Alle Mails eines Kontos.
+pub async fn message_ids(db: &Db, account_id: &str) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar("SELECT id FROM message WHERE account_id = ?")
+        .bind(account_id)
+        .fetch_all(db)
+        .await
 }
 
 /// Die Labels der Mails unter `ids`, die es lokal gibt.
@@ -393,7 +453,6 @@ mod tests {
         delete_message, open_in_memory, remove_account, upsert_account, upsert_messages,
     };
     use super::*;
-    use crate::model::Message;
 
     const ACCOUNT: &str = "google-1";
 
@@ -435,7 +494,7 @@ mod tests {
         let first = [label("INBOX", "INBOX"), label("Label_1", "Verein")];
         set_gmail_labels(&db, ACCOUNT, &first).await.unwrap();
         set_gmail_labels(&db, "google-2", &first).await.unwrap();
-        // `Label_9` kennt der Abgleich noch nicht.
+        // `Label_9` stand noch in keiner Liste.
         let mails = [
             mail("m-1", &["INBOX", "Label_1", "Label_9"]),
             mail("m-2", &["Label_1"]),
@@ -451,13 +510,15 @@ mod tests {
         let renamed = [label("INBOX", "INBOX"), label("Label_1", "Chor")];
         set_gmail_labels(&db, ACCOUNT, &renamed).await.unwrap();
         assert_eq!(gmail_labels(&db, ACCOUNT).await.unwrap(), renamed);
+        // Auch in dieser nicht, also gibt es das Label nicht mehr.
+        assert_eq!(
+            message_labels(&db, ACCOUNT, "m-1").await,
+            ["INBOX", "Label_1"]
+        );
         assert_eq!(message_labels(&db, ACCOUNT, "m-2").await, ["Label_1"]);
 
         set_gmail_labels(&db, ACCOUNT, &renamed[..1]).await.unwrap();
-        assert_eq!(
-            message_labels(&db, ACCOUNT, "m-1").await,
-            ["INBOX", "Label_9"]
-        );
+        assert_eq!(message_labels(&db, ACCOUNT, "m-1").await, ["INBOX"]);
         assert_eq!(gmail_labels(&db, "google-2").await.unwrap(), first);
         assert_eq!(message_labels(&db, "google-2", "m-2").await, ["Label_1"]);
 

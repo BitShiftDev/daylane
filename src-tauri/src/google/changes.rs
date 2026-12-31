@@ -10,6 +10,9 @@
 //!    derselben Transaktion den neuen Stand merken.
 //! 3. Die vermerkten Mails holen, bei sehr vielen den Rest später.
 //!
+//! Reicht das Buch nicht weit genug zurück, gilt ab da der jetzige Stand. Was bis dahin
+//! geschah, zeigen die Listen der Ordner und ein Vergleich ([`super::comparison`]).
+//!
 //! Neu ist, was ins Postfach kam (`messagesAdded`) und im Posteingang liegt, gleich ob es
 //! hier oder über die Liste eines Ordners geholt wurde.
 
@@ -17,8 +20,9 @@ use std::collections::{BTreeSet, HashMap};
 
 use serde::Deserialize;
 
+use super::client::Progress;
 use super::http::cost;
-use super::messages::{self, LIST_PAGE, LISTED, Listed, SECTION, SECTION_COST};
+use super::messages::{self, LIST_PAGE, Listed, SECTION, SECTION_COST};
 use super::places::{Place, set_labels};
 use super::{GoogleClient, stored};
 use crate::db::{self, CHANGED_MAIL, MissingMail};
@@ -34,7 +38,7 @@ pub(super) async fn follow(client: &GoogleClient) -> Result<MailboxChanges, Prov
     let (db, account_id) = (&client.db, client.account_id.as_str());
     let known = db::gmail_history_id(db, account_id).await.map_err(stored)?;
     let Some(start) = known else {
-        let state = current_state(client).await?;
+        let state = profile(client).await?.history_id;
         let mut conn = db.acquire().await.map_err(stored)?;
         db::set_gmail_history_id(&mut conn, account_id, &state)
             .await
@@ -43,9 +47,10 @@ pub(super) async fn follow(client: &GoogleClient) -> Result<MailboxChanges, Prov
     };
     let mut done = match read(client, &start).await {
         Ok(history) => apply(client, history).await?,
-        // So weit reicht das Buch nicht mehr zurück. Was inzwischen kam, zeigen die Listen.
+        // So weit reicht das Buch nicht mehr zurück, auch nicht für das, was schon begonnen hat.
         Err(ProviderError::NotFound(_)) => {
-            let state = current_state(client).await?;
+            let state = profile(client).await?.history_id;
+            *client.progress() = Progress::default();
             db::restart_gmail_lists(db, account_id, &state, messages::BEGUN)
                 .await
                 .map_err(stored)?;
@@ -62,14 +67,17 @@ pub(super) async fn follow(client: &GoogleClient) -> Result<MailboxChanges, Prov
     Ok(done)
 }
 
-async fn current_state(client: &GoogleClient) -> Result<String, ProviderError> {
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Profile {
-        history_id: String,
-    }
-    let profile: Profile = client.get(cost::PROFILE, &["profile"], &[]).await?;
-    Ok(profile.history_id)
+/// Das Postfach, wie es gerade ist.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Profile {
+    pub history_id: String,
+    #[serde(default)]
+    pub messages_total: u64,
+}
+
+pub(super) async fn profile(client: &GoogleClient) -> Result<Profile, ProviderError> {
+    client.get(cost::PROFILE, &["profile"], &[]).await
 }
 
 // ---------- Lesen ----------
@@ -104,7 +112,7 @@ struct Entry {
 
 /// Was mit einer Mail geschah.
 #[derive(Debug, Default)]
-struct MailChange {
+pub(super) struct MailChange {
     id: String,
     /// Sie kam ins Postfach.
     is_new: bool,
@@ -116,7 +124,7 @@ struct MailChange {
 
 /// Alle Änderungen seit einem Stand, je Mail zusammengefasst.
 #[derive(Debug, Default)]
-struct History {
+pub(super) struct History {
     /// In der Reihenfolge, in der die Mails zuerst vorkamen.
     mails: Vec<MailChange>,
     positions: HashMap<String, usize>,
@@ -125,6 +133,10 @@ struct History {
 }
 
 impl History {
+    pub fn of(&self, id: &str) -> Option<&MailChange> {
+        self.positions.get(id).map(|at| &self.mails[*at])
+    }
+
     fn mail(&mut self, id: String) -> &mut MailChange {
         let position = *self.positions.entry(id).or_insert_with_key(|id| {
             self.mails.push(MailChange {
@@ -152,7 +164,7 @@ impl History {
     }
 }
 
-async fn read(client: &GoogleClient, start: &str) -> Result<History, ProviderError> {
+pub(super) async fn read(client: &GoogleClient, start: &str) -> Result<History, ProviderError> {
     let mut history = History::default();
     let mut token: Option<String> = None;
     loop {
@@ -178,7 +190,7 @@ async fn read(client: &GoogleClient, start: &str) -> Result<History, ProviderErr
 
 impl MailChange {
     /// Die Labels der Mail nach der Änderung.
-    fn applied_to(&self, labels: &BTreeSet<String>) -> BTreeSet<String> {
+    pub fn applied_to(&self, labels: &BTreeSet<String>) -> BTreeSet<String> {
         let mut labels = labels.clone();
         for (label, has) in &self.labels {
             if *has {
@@ -210,6 +222,16 @@ impl MailChange {
     }
 }
 
+/// Eine bekannte Mail mit neuen Labels und dem, was daraus folgt. Alles andere bleibt offen.
+pub(super) fn relabeled(id: String, labels: BTreeSet<String>) -> Message {
+    let mut message = Message {
+        id,
+        ..Message::default()
+    };
+    set_labels(&mut message, labels.into_iter().collect());
+    message
+}
+
 /// Speichert die Änderungen und den neuen Stand, alles oder nichts.
 async fn apply(client: &GoogleClient, history: History) -> Result<MailboxChanges, ProviderError> {
     let (db, account_id) = (&client.db, client.account_id.as_str());
@@ -236,13 +258,12 @@ async fn apply(client: &GoogleClient, history: History) -> Result<MailboxChanges
             } else if let Some(before) = labels {
                 let labels = mail.applied_to(before);
                 let has_changed = labels != *before;
-                let mut message = Message {
-                    id: id.to_owned(),
-                    ..Message::default()
-                };
-                set_labels(&mut message, labels.into_iter().collect());
+                let message = relabeled(id.to_owned(), labels);
                 if has_changed {
-                    db::upsert_synced_message(&mut tx, account_id, &message).await?;
+                    // Inzwischen lokal gelöscht, etwa beim Öffnen: Gmail kennt sie nicht mehr.
+                    if !db::relabel_message(&mut tx, account_id, &message).await? {
+                        continue;
+                    }
                     done.changed += 1;
                 }
                 // Über die Liste eines Ordners geholt, seit dem vorigen Mal: Der Vermerk steht
@@ -275,7 +296,8 @@ async fn apply(client: &GoogleClient, history: History) -> Result<MailboxChanges
 }
 
 /// Die Mails, die zu holen sind: neue und solche, die an einen Platz kamen, dessen Liste
-/// Daylane schon ganz kennt. Die übrigen bringt später die Liste ihres Ordners.
+/// Daylane schon kennt oder gerade liest; an ihrer Stelle ist es dort vielleicht schon vorbei.
+/// Die übrigen bringt später die Liste ihres Ordners.
 async fn unknown_mail(
     client: &GoogleClient,
     history: &History,
@@ -287,7 +309,7 @@ async fn unknown_mail(
         let state = db::delta_link(&client.db, &client.account_id, &resource)
             .await
             .map_err(stored)?;
-        if state.as_deref() == Some(LISTED) {
+        if state.is_some_and(|state| !state.is_empty()) {
             listed.push(place);
         }
     }

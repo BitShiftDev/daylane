@@ -26,8 +26,8 @@ Release-Pakete enthalten keine Client-ID von Google, und ohne sie ist von Google
 sehen. Bisher zeigt ein Google-Konto nur die Liste seiner Mails: Texte, Anhänge, Termine und
 Kontakte fehlen noch, und weder ändern noch senden lässt sich etwas. Der erste Abgleich holt
 etwa 300 Mails in der Minute. Was bei Gmail danach gelesen, verschoben oder gelöscht wird,
-übernimmt der nächste Abruf. Nur wenn Daylane länger als etwa eine Woche nicht lief, fehlen
-solche Änderungen; ab- und wieder anmelden holt alles frisch. Für eigene Versuche
+übernimmt der nächste Abruf. Lief Daylane länger als etwa eine Woche nicht, vergleicht es danach
+im Hintergrund das ganze Postfach. Für eigene Versuche
 braucht es eine Test-Client-ID:
 
 1. In der [Google Cloud Console](https://console.cloud.google.com/auth/overview) ein Projekt

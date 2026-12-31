@@ -277,9 +277,11 @@ stehen daneben in `message_label`.
 
 *Abschnitte.* Gmail zählt Anfragen in Einheiten und erlaubt je Nutzer 6.000 in der Minute, das
 reicht für etwa 300 Mails. Der Abgleich holt deshalb 50 auf einmal, die neuesten zuerst
-(`google/messages.rs`). Die übrigen vermerkt er in `gmail_missing` und macht dort nach einem
-Neustart weiter. `background/older_mail.rs` holt sie Abschnitt für Abschnitt nach und lässt
-den Abruf und geöffnete Ordner dazwischen. Den Verbrauch zählt `google/budget.rs`: Das
+(`google/messages.rs`). Dabei liest jeder Abschnitt auch eine Seite aus der Liste des Ordners,
+bis sie zu Ende ist, und vermerkt in `gmail_missing`, was darauf fehlt. Dort geht es nach einem
+Neustart weiter. `background/older_mail.rs` holt die Mails Abschnitt für Abschnitt nach und lässt
+den Abruf und geöffnete Ordner dazwischen. Ohne Verbindung versucht es das jede Minute wieder,
+nach Serverfehlern in wachsendem Abstand. Den Verbrauch zählt `google/budget.rs`: Das
 Nachholen lässt einen Teil frei, damit ein Klick nicht wartet, und drosselt Google, pausieren
 alle Anfragen des Kontos. Solange etwas fehlt, meldet der Ordner `older_missing`. In der
 Oberfläche steht das am Ende der Liste (`MailStore.olderMissing`), und ein Ordner ohne Mails
@@ -298,9 +300,16 @@ Als neu gilt, was ins Postfach kam und im Posteingang liegt, gleich ob dieser Sc
 Liste eines Ordners es brachte. Eine Mail, die jemand in den Posteingang zurücklegt, ist nicht
 neu. Die Liste eines Ordners liest Daylane nur beim ersten Abgleich.
 
-Google hält das Buch meist mindestens eine Woche vor. Reicht es nicht so weit zurück, merkt
-sich Daylane den jetzigen Stand und liest die Listen aller Ordner neu. So fehlt keine Mail; was
-in der Zwischenzeit gelesen, verschoben oder gelöscht wurde, bleibt aber, wie es war.
+*Vergleich.* Google hält das Buch meist mindestens eine Woche vor. Reicht es nicht so weit
+zurück, merkt sich Daylane den jetzigen Stand und liest die Listen der Ordner von vorn: Neues ist
+gleich da, ohne Meldung. Was mit den bekannten Mails geschah, zeigt danach ein Vergleich im
+Hintergrund (`google/comparison.rs`). Er holt keine Mail neu, sondern liest nur IDs: die Liste
+aller Mails, dann die jedes Labels. Daraus ergeben sich die Labels der Mails und aus ihnen Platz,
+gelesen und markiert; darüber kommt, was seit Beginn geschah. Gelöscht wird erst, wenn alle
+Listen vollständig sind, und nur, was Gmail auch auf einzelne Nachfrage nicht mehr kennt. Zwischen
+den Abschnitten ist die Sperre des Kontos frei, und wie das Nachholen lässt er einen Teil des
+Limits übrig. Bis er zu Ende ist, steht in `sync_state`, dass er aussteht. Wie weit er ist, weiß
+nur der Speicher; nach einem Neustart beginnt er von vorn.
 
 *Bisher nur lesen.* Texte und Anhänge fehlen, statt des Textes zeigt die Oberfläche die Vorschau
 (`SessionStore.hasText`). Die Fähigkeit `changes_mail` ist aus: Der Kern lehnt Aktionen,

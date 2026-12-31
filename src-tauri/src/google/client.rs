@@ -1,12 +1,14 @@
 //! Ein Gmail-Postfach als [`MailProvider`]. Es lässt sich bisher nur lesen, und auch das nur
 //! ohne Texte und Anhänge.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::account::Login;
 use super::budget::Budget;
 use super::changes;
-use super::messages;
+use super::comparison::{self, Comparison};
+use super::messages::{self, FolderList};
 use super::places::{self, Place};
 use crate::db::Db;
 use crate::model::{
@@ -15,13 +17,28 @@ use crate::model::{
 };
 use crate::provider::{DeliveryError, MailProvider, OutgoingMail, ProviderError};
 
-/// Kopien teilen sich, was das Konto Google noch fragen darf.
+/// Was zwischen zwei Abschnitten nur im Speicher steht. Geht es verloren, beginnt es von vorn.
+#[derive(Default)]
+pub(super) struct Progress {
+    /// Listen, die noch nicht zu Ende gelesen sind.
+    pub lists: HashMap<Place, FolderList>,
+    pub comparison: Option<Comparison>,
+}
+
+/// Kopien teilen sich, was das Konto Google noch fragen darf und wie weit es ist.
 #[derive(Clone)]
 pub struct GoogleClient {
     pub(super) db: Db,
     pub(super) account_id: String,
     pub(super) login: Login,
     pub(super) budget: Arc<Budget>,
+    pub(super) progress: Arc<Mutex<Progress>>,
+}
+
+impl GoogleClient {
+    pub(super) fn progress(&self) -> MutexGuard<'_, Progress> {
+        self.progress.lock().expect("Sperre nicht vergiftet")
+    }
 }
 
 impl MailProvider for GoogleClient {
@@ -39,6 +56,10 @@ impl MailProvider for GoogleClient {
 
     async fn follow_changes(&self) -> Result<MailboxChanges, ProviderError> {
         changes::follow(self).await
+    }
+
+    async fn compare_mailbox(&self) -> Result<Option<MailboxChanges>, ProviderError> {
+        comparison::compare(self).await
     }
 
     async fn messages_delta(

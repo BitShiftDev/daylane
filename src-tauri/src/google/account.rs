@@ -1,11 +1,12 @@
 //! Ein Google-Konto: seine Anmeldung und der Zugang zu Google damit.
 
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 use url::Url;
 
 use super::GoogleClient;
 use super::budget::Budget;
+use super::client::Progress;
 use crate::auth::{
     AccessTokens, AuthError, AuthProvider, GoogleConfig, GoogleGrant, KeyringStore, Session,
 };
@@ -65,6 +66,7 @@ pub struct GoogleSession {
     login: Arc<RwLock<Login>>,
     /// Bleibt bei einer neuen Anmeldung: Google zählt je Nutzer.
     budget: Arc<Budget>,
+    progress: Arc<Mutex<Progress>>,
 }
 
 impl GoogleSession {
@@ -74,6 +76,7 @@ impl GoogleSession {
             account_id,
             login: Arc::new(RwLock::new(login)),
             budget: Arc::default(),
+            progress: Arc::default(),
         }
     }
 
@@ -94,6 +97,7 @@ impl GoogleSession {
             account_id: self.account_id.clone(),
             login: self.current(),
             budget: self.budget.clone(),
+            progress: self.progress.clone(),
         }
     }
 
@@ -114,6 +118,7 @@ mod tests {
     use super::*;
     use crate::auth::tests_support::http_client;
     use crate::db::open_in_memory;
+    use crate::provider::MailProvider;
 
     const CLIENT_ID: &str = "1234567890-beispiel.apps.googleusercontent.com";
 
@@ -141,6 +146,23 @@ mod tests {
         // Auch nach einer neuen Anmeldung.
         first.renew(login("google-1"));
         first.client().budget.spend(1).await;
+        assert_eq!(start.elapsed().as_secs(), 60);
+    }
+
+    /// Nachholen und Vergleich fangen erst an, wenn danach noch etwas für andere übrig ist.
+    #[tokio::test]
+    async fn work_in_the_background_waits_for_room() {
+        let db = open_in_memory().await;
+        let client = GoogleSession::new(db, "google-1".to_owned(), login("google-1")).client();
+        tokio::time::pause();
+        let start = Instant::now();
+        client.ready_for_older_messages().await;
+        assert_eq!(start.elapsed(), Duration::ZERO);
+        client.budget.spend(4_000).await;
+        // Für einen Klick reicht es noch, für einen Abschnitt nicht.
+        client.budget.spend(1_000).await;
+        assert_eq!(start.elapsed(), Duration::ZERO);
+        client.ready_for_older_messages().await;
         assert_eq!(start.elapsed().as_secs(), 60);
     }
 }

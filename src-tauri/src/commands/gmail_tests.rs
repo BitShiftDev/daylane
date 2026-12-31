@@ -2,10 +2,13 @@
 //! nachgebaut (`google::test_server`), die Mails sind erfunden.
 
 use std::collections::HashSet;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::time::Duration;
 
 use tauri::Manager;
 use tauri::test::MockRuntime;
+use tokio::task::JoinHandle;
 use tokio::time::timeout;
 use wiremock::matchers::path_regex;
 use wiremock::{Mock, Request, ResponseTemplate};
@@ -14,7 +17,7 @@ use super::accounts_tests::{app_state, snapshot};
 use super::google_tests::Setup;
 use super::*;
 use crate::db::Db;
-use crate::google::test_server::refusal;
+use crate::google::test_server::{Gmail, refusal};
 use crate::model::MailAction;
 use crate::provider::MailProvider;
 use crate::sync::SyncError;
@@ -36,6 +39,16 @@ impl Setup {
         let sql = format!("SELECT COUNT(*) FROM {table} WHERE account_id = ?");
         let query = sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).bind(&self.id);
         query.fetch_one(self.db()).await.unwrap()
+    }
+
+    /// Vergleicht, was zu vergleichen ist, und gibt zurück, was sich dabei änderte.
+    pub(super) async fn compare(&self, account: &AccountState) -> usize {
+        let mut changed = 0;
+        while let Some(section) = account.next_comparison_section().await.unwrap() {
+            assert!(section.new_in_inbox.is_none());
+            changed += section.summary.messages_changed;
+        }
+        changed
     }
 
     /// Holt nach, was fehlt, und gibt zurück, was dabei als neu galt.
@@ -171,18 +184,53 @@ async fn new_mail_goes_before_older_and_only_new_mail_counts_as_new() {
     setup.pair.close().await;
 }
 
+/// Die Listen von Mails, nach denen gefragt wurde, ohne die mit Anhang.
+fn listed(gmail: &Gmail) -> usize {
+    let requests = gmail.take_requests();
+    let lists = requests.iter().filter(|r| r.starts_with("messages?"));
+    lists.filter(|r| !r.contains("attachment")).count()
+}
+
 #[tokio::test]
-async fn long_lists_are_read_to_the_end() {
+async fn long_lists_are_read_page_by_page() {
     let setup = Setup::new("gmail-lang").await;
-    setup.gmail.fill("s", 620, &["SENT"]);
-    setup.gmail.attach_to("s-90");
+    let gmail = &setup.gmail;
+    gmail.fill("s", 1_120, &["SENT"]);
+    // Steht unter denen mit Anhang ganz oben, unter allen erst auf der dritten Seite.
+    gmail.attach_to("s-90");
     let account = setup.added().await;
     account.sync_mail_now().await.unwrap();
-    // Zuerst zählt nur die erste Seite.
     assert_eq!(setup.count("gmail_missing").await, 500);
-    account.next_older_section(&mut Vec::new()).await.unwrap();
-    assert_eq!(setup.mails("SENT").await, ids("s", 620, 521));
-    assert_eq!(setup.count("gmail_missing").await, 570);
+    gmail.take_requests();
+
+    let section = async || {
+        account.next_older_section(&mut Vec::new()).await.unwrap();
+        let missing = setup.count("gmail_missing").await;
+        (listed(gmail), missing)
+    };
+    // Ein Vermerk verschwindet einen Abschnitt, nachdem die Mail gespeichert ist.
+    assert_eq!(section().await, (1, 950));
+    assert_eq!(setup.mails("SENT").await, ids("s", 1_120, 1_021));
+    // Gmail kennt die Marke nicht mehr: Von vorn, und nichts steht doppelt.
+    let once = AtomicBool::new(true);
+    gmail.mailbox().refuse = Some(Box::new(move |path| {
+        let is_next = path.contains("pageToken") && !path.contains("attachment");
+        (is_next && once.swap(false, Relaxed)).then(|| refusal(400, "invalidArgument"))
+    }));
+    assert_eq!(section().await, (2, 900));
+
+    // Nach einem Neustart ebenso.
+    let account = setup.after_restart().await;
+    let mut missing = Vec::new();
+    for _ in 0..3 {
+        account.sync_mail_now().await.unwrap();
+        missing.push(setup.count("gmail_missing").await);
+        assert_eq!(listed(gmail), 1);
+    }
+    // Auf der dritten Seite standen 120, die noch niemand kannte.
+    assert_eq!(missing, [850, 800, 870]);
+    account.sync_mail_now().await.unwrap();
+    assert_eq!(listed(gmail), 0);
     let with_attachments: Vec<String> = sqlx::query_scalar(
         "SELECT message_id FROM gmail_missing WHERE account_id = ? AND has_attachments = 1",
     )
@@ -191,6 +239,25 @@ async fn long_lists_are_read_to_the_end() {
     .await
     .unwrap();
     assert_eq!(with_attachments, ["s-90"]);
+    setup.pair.close().await;
+}
+
+/// Zwischen zwei Seiten zieht eine Mail dorthin, wo die Liste schon vorbei ist. Auf keiner der
+/// übrigen Seiten steht sie mehr.
+#[tokio::test]
+async fn mail_that_moves_behind_a_list_is_not_lost() {
+    let setup = Setup::new("gmail-vorbei").await;
+    let gmail = &setup.gmail;
+    gmail.fill("weg", 520, &["TRASH"]);
+    gmail.fill("m", 520, &["INBOX"]);
+    let account = setup.added().await;
+    account.sync_mail_now().await.unwrap();
+    account.sync_folder_locked("TRASH").await.unwrap();
+
+    gmail.label("m-3", &["TRASH"]);
+    gmail.unlabel("m-3", &["INBOX"]);
+    account.sync_folder_locked("TRASH").await.unwrap();
+    assert_eq!(setup.mails("TRASH").await[0], "m-3");
     setup.pair.close().await;
 }
 
@@ -422,13 +489,12 @@ async fn waiting_blocks_nobody_and_ends_with_the_sign_out() {
     setup.pair.close().await;
 }
 
-#[tokio::test]
-async fn older_mail_follows_by_itself_even_after_an_outage() {
-    let setup = Setup::new("gmail-nachholen").await;
-    let gmail = &setup.gmail;
-    gmail.fill("m", 120, &["INBOX"]);
-    let account = setup.added().await;
-    let reported = Arc::new(std::sync::Mutex::new(Vec::new()));
+/// Holt im Hintergrund nach, was fehlt, bis das Konto abgemeldet wird. Dazu, wie viele Mails
+/// jeder gemeldete Abschnitt änderte.
+pub(super) fn follow_older(
+    account: &Arc<AccountState>,
+) -> (JoinHandle<()>, Arc<Mutex<Vec<usize>>>) {
+    let reported = Arc::new(Mutex::new(Vec::new()));
     let following = tokio::spawn({
         let (account, reported) = (account.clone(), reported.clone());
         async move {
@@ -437,10 +503,29 @@ async fn older_mail_follows_by_itself_even_after_an_outage() {
                 reported.lock().unwrap().push(changed);
                 std::future::ready(())
             };
-            let offline_wait = Duration::from_millis(20);
-            account.follow_older_mail(offline_wait, report).await;
+            let first_pause = Duration::from_millis(20);
+            account.follow_older_mail(first_pause, report).await;
         }
     });
+    (following, reported)
+}
+
+pub(super) async fn until(done: impl Fn() -> bool) {
+    let done = async {
+        while !done() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    timeout(Duration::from_secs(20), done).await.unwrap();
+}
+
+#[tokio::test]
+async fn older_mail_follows_by_itself_even_after_an_outage() {
+    let setup = Setup::new("gmail-nachholen").await;
+    let gmail = &setup.gmail;
+    gmail.fill("m", 170, &["INBOX"]);
+    let account = setup.added().await;
+    let (following, reported) = follow_older(&account);
     account.sync_mail_now().await.unwrap();
 
     // Zweimal bricht die Verbindung ab.
@@ -451,16 +536,18 @@ async fn older_mail_follows_by_itself_even_after_an_outage() {
         .with_priority(1)
         .mount(&setup.google)
         .await;
+    // Danach antwortet Google dreimal mit einem Fehler.
+    let errors = AtomicUsize::new(3);
+    gmail.mailbox().refuse = Some(Box::new(move |_| {
+        let left = errors.try_update(Relaxed, Relaxed, |n| n.checked_sub(1));
+        left.ok().map(|_| refusal(503, "backendError"))
+    }));
     account.older_mail.notify_one();
-    let done = async {
-        while setup.mails("INBOX").await.len() < 120 {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    };
-    timeout(Duration::from_secs(20), done).await.unwrap();
+    until(|| reported.lock().unwrap().iter().sum::<usize>() == 120).await;
+    assert_eq!(setup.mails("INBOX").await.len(), 170);
     setup.pair.state.dismiss(&setup.id).await.unwrap();
     following.await.unwrap();
-    assert_eq!(*reported.lock().unwrap(), [50, 20]);
+    assert_eq!(*reported.lock().unwrap(), [50, 50, 20]);
     setup.pair.close().await;
 }
 
@@ -472,10 +559,9 @@ async fn a_rejected_token_is_renewed_once() {
     let account = setup.added().await;
     let asked = setup.token_requests().await;
 
-    let rejections = std::sync::atomic::AtomicUsize::new(1);
+    let rejections = AtomicUsize::new(1);
     let once = move |_: &str| {
-        let order = std::sync::atomic::Ordering::Relaxed;
-        let left = rejections.try_update(order, order, |n| n.checked_sub(1));
+        let left = rejections.try_update(Relaxed, Relaxed, |n| n.checked_sub(1));
         left.ok().map(|_| refusal(401, "authError"))
     };
     gmail.mailbox().refuse = Some(Box::new(once));
