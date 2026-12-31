@@ -15,6 +15,7 @@ pub mod interrupt;
 pub mod interval;
 pub mod mailbox;
 
+use std::collections::HashSet;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex as StdMutex, RwLock as StdRwLock};
 
@@ -84,8 +85,9 @@ pub struct AccountState {
     pub(crate) unreported: StdMutex<MailboxChanges>,
     /// Es fehlen noch ältere Mails; siehe `background/older_mail.rs`.
     pub(crate) older_mail: Notify,
-    /// Verhindert, dass zwei Vorabladungen von Mailtexten gleichzeitig laufen.
-    pub(crate) prefetch_lock: Mutex<()>,
+    /// Verhindert, dass zwei Vorabladungen von Mailtexten gleichzeitig laufen. Enthält die IDs
+    /// der Mails, an denen eine scheiterte; bis zum nächsten Start lässt sie diese aus.
+    pub(crate) prefetch_lock: Mutex<HashSet<String>>,
     /// Verhindert, dass die Outbox doppelt abgearbeitet oder währenddessen verändert wird.
     pub(crate) outbox_lock: Mutex<()>,
     /// Eine Mail mit eigenem Zeitpunkt kam in die Outbox; siehe `background/send_later.rs`.
@@ -149,7 +151,7 @@ impl AccountState {
             sync_lock: Mutex::new(()),
             unreported: StdMutex::default(),
             older_mail: Notify::new(),
-            prefetch_lock: Mutex::new(()),
+            prefetch_lock: Mutex::default(),
             outbox_lock: Mutex::new(()),
             outbox_scheduled: Notify::new(),
             local_calendar: None,

@@ -17,6 +17,11 @@ use crate::model::{
 use crate::provider::{DeliveryError, MailProvider, OutgoingMail, ProviderError};
 use crate::texts;
 
+/// Ab so vielen Bytes am Tag lädt Daylane von Gmail vorab keine älteren Texte mehr. Google
+/// erlaubt über IMAP 2.500 MB am Tag und sperrt den Zugang sonst eine Weile, auch für andere
+/// Programme. Höchstens zweimal passt diese Menge in 24 Stunden.
+const GMAIL_DAILY_SHARE: u64 = 1_000_000_000;
+
 /// Kopien teilen sich die Verbindung zum Server. Wo eine Mail oder ein Ordner liegt, liest
 /// jeder Aufruf erst, wenn er sie hat: Der davor kann es geändert haben.
 #[derive(Clone)]
@@ -310,6 +315,11 @@ impl MailProvider for ImapMailbox {
         db::imap_folder_with_role(&self.db, &self.account_id, name)
             .await
             .map_err(stored)
+    }
+
+    async fn has_room_for_older_texts(&self) -> bool {
+        let talk = self.line.talk().await;
+        !folders::is_gmail(&talk) || talk.received_today() < GMAIL_DAILY_SHARE
     }
 
     async fn message_body(&self, message_id: &str) -> Result<Option<MessageBody>, ProviderError> {

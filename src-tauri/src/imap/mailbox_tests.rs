@@ -1,7 +1,7 @@
 //! Abgleich eines ganzen Postfachs gegen einen echten Server, mit derselben
 //! Steuerung wie in der App.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,7 +13,7 @@ use crate::auth::{AuthError, SecretStore};
 use crate::db::{self, Db};
 use crate::model::{AttachmentKind, BodyType, Message};
 use crate::provider::{MailProvider, ProviderError};
-use crate::sync::{self, SyncError, SyncReport};
+use crate::sync::{self, Reach, SyncError, SyncReport};
 
 pub(super) const ACCOUNT: &str = "acc-1";
 /// Ein Server ohne alles, was den Abgleich erleichtert.
@@ -507,9 +507,47 @@ async fn a_mail_that_cannot_be_read_at_all_stays_in_the_list() {
         ),
         "{body:?}"
     );
-    let stored = sync::prefetch_bodies(&setup.db, &setup.mailbox, ACCOUNT, &inbox, 10).await;
-    assert_eq!(stored.unwrap(), 1);
+    let mut unreadable = HashSet::new();
+    let stored = sync::prefetch_bodies(
+        &setup.db,
+        &setup.mailbox,
+        ACCOUNT,
+        &inbox,
+        10,
+        Reach::All,
+        &mut unreadable,
+    );
+    assert_eq!(stored.await.unwrap(), 1);
+    assert_eq!(unreadable, HashSet::from([id]));
     assert_eq!(setup.subjects("INBOX").await, ["Mail 1", "Mail 2"]);
+}
+
+/// Google sperrt den Zugang, wenn an einem Tag zu viel über IMAP kommt.
+#[tokio::test]
+async fn older_texts_of_gmail_have_a_daily_share() {
+    for (settings, is_limited) in [("imap_capability = +X-GM-EXT-1\n", true), ("", false)] {
+        let Some(setup) = Setup::new(settings).await else {
+            return;
+        };
+        let text = "Text ".repeat(1_000);
+        let long = mail(1, &[]).replace("Text 1", &text);
+        setup.server.deliver("", &long);
+        setup.folders().await;
+        setup.sync("INBOX").await;
+        let received = async || setup.mailbox.talk().await.received_today();
+        let before = received().await;
+        assert!(before > 0);
+        let id = setup.mails("INBOX").await["Mail 1"].id.clone();
+        setup.mailbox.message_body(&id).await.unwrap();
+        let bytes = received().await - before;
+        assert!((5_000..6_000).contains(&bytes), "{bytes}");
+
+        assert!(setup.mailbox.has_room_for_older_texts().await);
+        let mut talk = setup.mailbox.talk().await;
+        talk.count_as_received(1_000_000_000);
+        drop(talk);
+        assert_eq!(setup.mailbox.has_room_for_older_texts().await, !is_limited);
+    }
 }
 
 #[tokio::test]

@@ -1519,24 +1519,33 @@ pub async fn upsert_messages(db: &Db, account_id: &str, messages: &[Message]) ->
     tx.commit().await
 }
 
-/// Von den neuesten `limit` Mails eines Ordners die, deren Text noch nicht gespeichert ist.
+/// Die neuesten Mails eines Ordners, deren Text noch nicht gespeichert ist, höchstens `limit`
+/// und ohne die in `skipped`. Mit `only_newest` nur die unter den neuesten `limit` Mails.
 pub async fn messages_without_body(
     db: &Db,
     account_id: &str,
     folder_id: &str,
     limit: i64,
+    only_newest: bool,
+    skipped: &HashSet<String>,
 ) -> sqlx::Result<Vec<String>> {
+    let skipped = serde_json::to_string(skipped).expect("IDs sind Text");
     sqlx::query_scalar(
-        "SELECT m.id FROM (SELECT id, received_at FROM message
-                           WHERE account_id = ?1 AND folder_id = ?2
-                           ORDER BY received_at DESC LIMIT ?3) m
-         WHERE NOT EXISTS (SELECT 1 FROM message_body b
+        "SELECT m.id FROM message m
+         WHERE m.account_id = ?1 AND m.folder_id = ?2
+           AND NOT EXISTS (SELECT 1 FROM message_body b
                            WHERE b.account_id = ?1 AND b.message_id = m.id)
-         ORDER BY m.received_at DESC",
+           AND m.id NOT IN (SELECT value FROM json_each(?4))
+           AND (NOT ?5 OR m.id IN (SELECT id FROM message
+                                   WHERE account_id = ?1 AND folder_id = ?2
+                                   ORDER BY received_at DESC LIMIT ?3))
+         ORDER BY m.received_at DESC LIMIT ?3",
     )
     .bind(account_id)
     .bind(folder_id)
     .bind(limit)
+    .bind(skipped)
+    .bind(only_newest)
     .fetch_all(db)
     .await
 }

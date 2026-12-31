@@ -225,24 +225,48 @@ pub async fn message_body<P: MailProvider>(
     }
 }
 
-/// Lädt die Texte der neuesten `limit` Mails eines Ordners vorab, damit sie
-/// auch offline lesbar sind. Ältere holt erst, wer sie öffnet. Eine Mail, die sich nicht lesen lässt, hält die
-/// übrigen nicht auf; bei anderen Fehlern bricht es ab, und der nächste Lauf
-/// macht dort weiter. Gibt die Zahl der neu gespeicherten Texte zurück.
+/// Welche Texte [`prefetch_bodies`] lädt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reach {
+    /// Nur die der neuesten `limit` Mails.
+    Newest,
+    /// Je Lauf die nächsten `limit`, bis keiner mehr fehlt.
+    All,
+}
+
+/// Lädt Texte eines Ordners vorab, damit sie auch offline lesbar und zu finden sind, die der
+/// neuesten Mails zuerst. Gibt die Zahl der neu gespeicherten zurück.
+///
+/// Eine Mail, die sich nicht lesen lässt, kommt nach `unreadable`, und kein weiterer Lauf
+/// fragt noch einmal nach ihr. Scheitert der Anbieter aus einem anderen Grund an einer
+/// einzelnen Mail, endet der Lauf, und der nächste lässt sie ebenfalls aus. Sonst hielte sie
+/// alle älteren auf. Trifft der Fehler alles, macht der nächste Lauf dort weiter.
 pub async fn prefetch_bodies<P: MailProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
     folder_id: &str,
     limit: i64,
+    reach: Reach,
+    unreadable: &mut HashSet<String>,
 ) -> Result<usize, SyncError> {
+    let only_newest = reach == Reach::Newest;
+    let missing =
+        db::messages_without_body(db, account_id, folder_id, limit, only_newest, unreadable);
     let mut stored = 0;
-    for id in db::messages_without_body(db, account_id, folder_id, limit).await? {
+    for id in missing.await? {
         provider.ready_to_prefetch().await;
         match message_body(db, provider, account_id, &id).await {
             Ok(body) => stored += usize::from(body.is_some()),
-            Err(SyncError::Provider(ProviderError::InvalidResponse(_))) => {}
-            Err(e) => return Err(e),
+            Err(SyncError::Provider(ProviderError::InvalidResponse(_))) => {
+                unreadable.insert(id);
+            }
+            Err(e) => {
+                if matches!(&e, SyncError::Provider(e) if !rules::is_outage(e)) {
+                    unreadable.insert(id);
+                }
+                return Err(e);
+            }
         }
     }
     Ok(stored)

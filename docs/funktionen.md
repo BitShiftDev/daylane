@@ -10,10 +10,12 @@ Pfade in Backticks beziehen sich auf das Repository.
 ## Abruf und Anzeige
 
 Solange die App läuft, fragt sie Ordner, Posteingang und gesendete Elemente
-jede Minute ab; neue Mails erscheinen ohne Klick. Die Texte der 50 neuesten
-Mails im Posteingang und der 20 neuesten gesendeten werden danach vorab
-gespeichert und sind offline lesbar, alle anderen werden beim Öffnen geholt und
-ebenfalls gespeichert.
+jede Minute ab; neue Mails erscheinen ohne Klick. Nach jedem Abruf holt Daylane
+im Posteingang die nächsten 50 Texte vorab und in den Gesendeten die nächsten
+20, die neuesten zuerst, bis alle gespeichert sind. Sie sind dann offline lesbar
+und zu finden. Texte aus anderen Ordnern werden beim Öffnen geholt und ebenfalls
+gespeichert. Mails, die sich vorab nicht lesen lassen, versucht Daylane erst
+beim Öffnen oder nach einem Neustart wieder.
 
 Die Mailliste fasst Mails nach Konversation zusammen (`conversationId` von
 Graph); der Knopf neben dem Ordnernamen schaltet auf einzelne Mails um. Eine
