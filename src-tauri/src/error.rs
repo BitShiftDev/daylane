@@ -23,6 +23,8 @@ pub enum ErrorKind {
     Cancelled,
     Denied,
     Network,
+    /// Der Anbieter ist zu erreichen, antwortet aber gerade nur mit einem Serverfehler.
+    Unavailable,
     /// Auf das geteilte Postfach hat das Konto keinen Zugriff (mehr).
     NoAccess,
     /// Die Mail oder der Ordner existiert nicht mehr.
@@ -74,6 +76,7 @@ impl From<ProviderError> for CommandError {
             ProviderError::Network(_) | ProviderError::Throttled { .. } => {
                 Self::new(ErrorKind::Network, e.to_string())
             }
+            ProviderError::Unavailable(_) => Self::new(ErrorKind::Unavailable, e.to_string()),
             ProviderError::NoAccess => Self::new(ErrorKind::NoAccess, e.to_string()),
             other => Self::new(ErrorKind::Other, other.to_string()),
         }

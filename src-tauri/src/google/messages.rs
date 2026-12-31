@@ -3,13 +3,17 @@
 //! Gmail erlaubt etwa 300 Mails in der Minute. Der erste Abgleich eines großen Postfachs
 //! dauert deshalb lange, und jeder Abschnitt ist ein eigener Lauf (`Next::Later`):
 //!
-//! 1. Der erste holt die neuesten Mails, damit schnell etwas zu sehen ist.
-//! 2. Der zweite liest die Liste zu Ende und vermerkt, was fehlt (`gmail_missing`). Daran
-//!    halten sich alle weiteren, auch nach einem Neustart; Gmails Seitenmarken gelten dafür
-//!    vielleicht nicht lange genug.
+//! 1. Jeder liest eine Seite der Liste, bis sie zu Ende ist, und vermerkt, was fehlt
+//!    (`gmail_missing`). Eine Seite nennt zehnmal so viele Mails, wie ein Abschnitt holt.
+//! 2. Danach holt er die nächsten Mails, die vermerkt sind.
+//!
+//! Die Vermerke überstehen einen Neustart. Wo die Liste gerade steht, weiß nur der Speicher
+//! ([`FolderList`]), denn Gmails Seitenmarken gelten vielleicht nicht lange. Nach einem Neustart
+//! beginnt sie von vorn, und was schon vermerkt ist, zählt nicht noch einmal.
 //!
 //! Danach fragt niemand mehr nach der Liste: Was neu kommt oder sich ändert, bringt
-//! [`super::changes`], und zwar vor jedem Abschnitt.
+//! [`super::changes`], und zwar vor jedem Abschnitt. Es achtet auch auf Mails, die in einen
+//! Ordner ziehen, dessen Liste an ihrer Stelle schon vorbei ist.
 //!
 //! Was die Datenbank schon kennt, holt kein Abschnitt noch einmal, auch nicht, wenn es an
 //! einem anderen Platz liegt: Eine Mail an sich selbst steht in zwei Listen.
@@ -55,10 +59,10 @@ const HEADERS: [&str; 9] = [
     "X-Priority",
 ];
 
-/// Stand eines Ordners: Bisher sind nur seine neuesten Mails bekannt.
+/// Stand eines Ordners: Seine Liste ist noch nicht zu Ende gelesen.
 pub(super) const BEGUN: &str = "begun";
 /// Stand eines Ordners: Jede Mail ist gespeichert oder als fehlend vermerkt.
-pub(super) const LISTED: &str = "listed";
+const LISTED: &str = "listed";
 
 /// Der nächste Abschnitt eines Ordners.
 pub(super) async fn delta(
@@ -74,9 +78,13 @@ pub(super) async fn delta(
         .map_err(stored)?;
 
     let is_listed = match cursor {
-        None => list(client, place, Extent::Newest).await?,
         Some(LISTED) => true,
-        Some(_) => list(client, place, Extent::Everything).await?,
+        _ => {
+            if cursor.is_none() {
+                client.progress().lists.remove(&place);
+            }
+            read_on(client, place).await?
+        }
     };
 
     // Beim ersten Mal wartet jemand darauf. Danach haben ältere Mails Zeit, bis sie niemanden
@@ -113,15 +121,20 @@ pub(super) async fn delta(
 
 // ---------- Listen ----------
 
-/// Wie weit eine Liste zu lesen ist.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Extent {
-    /// Nur die erste Seite.
-    Newest,
-    Everything,
+/// Wie weit die Liste eines Ordners gelesen ist.
+#[derive(Default)]
+pub(super) struct FolderList {
+    /// Marke der nächsten Seite; `None`: die erste.
+    next: Option<String>,
+    /// Bisher gefundene Mails mit Anhang. An der einzelnen Mail stünde das nur, wenn man sie
+    /// ganz holte. Gleich viele Seiten dieser Liste reichen immer mindestens so weit zurück
+    /// wie die aller Mails.
+    with_attachments: HashSet<String>,
+    next_with_attachments: Option<String>,
+    has_all_attachments: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ListPage {
     #[serde(default)]
@@ -134,45 +147,66 @@ pub(super) struct Listed {
     pub id: String,
 }
 
-/// Vermerkt Mails, die in der Liste stehen und noch niemand kennt. Gibt zurück, ob die Liste
-/// zu Ende ist.
-async fn list(client: &GoogleClient, place: Place, extent: Extent) -> Result<bool, ProviderError> {
-    let (db, account_id) = (&client.db, client.account_id.as_str());
-    let mut missing: Vec<MissingMail> = Vec::new();
-    let mut pages = 0;
-    let mut token = None;
-    loop {
-        let page = list_page(client, &place.list_query(), false, token.as_deref()).await?;
-        pages += 1;
+/// Liest die nächste Seite einer Liste und vermerkt die Mails darauf, die noch niemand kennt.
+/// Gibt zurück, ob die Liste zu Ende ist.
+async fn read_on(client: &GoogleClient, place: Place) -> Result<bool, ProviderError> {
+    let mut list = client.progress().lists.remove(&place).unwrap_or_default();
+    let mut result = list.read_page(client, place).await;
+    if list.next.is_some() && matches!(result, Err(ProviderError::Rejected(_))) {
+        // Die Marke gilt nicht mehr.
+        list = FolderList::default();
+        result = list.read_page(client, place).await;
+    }
+    if !matches!(result, Ok(true)) {
+        client.progress().lists.insert(place, list);
+    }
+    result
+}
+
+impl FolderList {
+    /// Scheitert es, steht die Liste danach, wo sie war.
+    async fn read_page(
+        &mut self,
+        client: &GoogleClient,
+        place: Place,
+    ) -> Result<bool, ProviderError> {
+        let (db, account_id) = (&client.db, client.account_id.as_str());
+        let query = place.list_query();
+        let attached = async {
+            if self.has_all_attachments {
+                return Ok(ListPage::default());
+            }
+            list_page(client, &query, true, self.next_with_attachments.as_deref()).await
+        };
+        let listed = list_page(client, &query, false, self.next.as_deref());
+        let (page, attached) = tokio::try_join!(listed, attached)?;
+
         let ids: Vec<String> = page.messages.into_iter().map(|m| m.id).collect();
         let known = db::known_gmail_messages(db, account_id, place.id(), &ids)
             .await
             .map_err(stored)?;
-        let unknown = ids.into_iter().filter(|id| !known.contains(id));
-        missing.extend(unknown.map(|id| MissingMail {
-            id,
-            has_attachments: false,
-            is_new: false,
-        }));
-        token = page.next_page_token;
-        if token.is_none() || extent == Extent::Newest {
-            break;
-        }
-    }
-    if !missing.is_empty() {
-        let with_attachments = with_attachments(client, &place.list_query(), pages).await?;
-        for mail in &mut missing {
-            mail.has_attachments = with_attachments.contains(&mail.id);
-        }
+        let attached_ids = attached.messages.into_iter().map(|m| m.id);
+        self.with_attachments.extend(attached_ids);
+        let missing: Vec<MissingMail> = ids
+            .into_iter()
+            .filter(|id| !known.contains(id))
+            .map(|id| MissingMail {
+                has_attachments: self.with_attachments.contains(&id),
+                id,
+                is_new: false,
+            })
+            .collect();
         db::add_missing_mail(db, account_id, place.id(), &missing)
             .await
             .map_err(stored)?;
+        self.has_all_attachments |= attached.next_page_token.is_none();
+        self.next_with_attachments = attached.next_page_token;
+        self.next = page.next_page_token;
+        Ok(self.next.is_none())
     }
-    Ok(token.is_none())
 }
 
-/// Mails mit Anhang unter denen, die `query` findet. An der einzelnen Mail stünde das nur, wenn man sie ganz holte. So viele
-/// Seiten wie bei der Liste aller Mails reichen immer ebenso weit zurück.
+/// Mails mit Anhang auf den ersten `pages` Seiten der Liste, die `query` ergibt.
 pub(super) async fn with_attachments(
     client: &GoogleClient,
     query: &[(&str, &str)],

@@ -18,7 +18,7 @@ use std::collections::{BTreeSet, HashMap};
 use serde::Deserialize;
 
 use super::http::cost;
-use super::messages::{self, LIST_PAGE, LISTED, Listed, SECTION, SECTION_COST};
+use super::messages::{self, LIST_PAGE, Listed, SECTION, SECTION_COST};
 use super::places::{Place, set_labels};
 use super::{GoogleClient, stored};
 use crate::db::{self, CHANGED_MAIL, MissingMail};
@@ -46,6 +46,7 @@ pub(super) async fn follow(client: &GoogleClient) -> Result<MailboxChanges, Prov
         // So weit reicht das Buch nicht mehr zurück. Was inzwischen kam, zeigen die Listen.
         Err(ProviderError::NotFound(_)) => {
             let state = current_state(client).await?;
+            client.progress().lists.clear();
             db::restart_gmail_lists(db, account_id, &state, messages::BEGUN)
                 .await
                 .map_err(stored)?;
@@ -278,7 +279,8 @@ async fn apply(client: &GoogleClient, history: History) -> Result<MailboxChanges
 }
 
 /// Die Mails, die zu holen sind: neue und solche, die an einen Platz kamen, dessen Liste
-/// Daylane schon ganz kennt. Die übrigen bringt später die Liste ihres Ordners.
+/// Daylane schon kennt oder gerade liest; an ihrer Stelle ist es dort vielleicht schon vorbei.
+/// Die übrigen bringt später die Liste ihres Ordners.
 async fn unknown_mail(
     client: &GoogleClient,
     history: &History,
@@ -290,7 +292,7 @@ async fn unknown_mail(
         let state = db::delta_link(&client.db, &client.account_id, &resource)
             .await
             .map_err(stored)?;
-        if state.as_deref() == Some(LISTED) {
+        if state.is_some_and(|state| !state.is_empty()) {
             listed.push(place);
         }
     }

@@ -12,7 +12,7 @@ use crate::provider::ProviderError;
 use crate::texts;
 
 /// Der Platz einer Mail; seine ID ist die des Labels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Place {
     Trash,
     Spam,

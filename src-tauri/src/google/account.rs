@@ -1,11 +1,12 @@
 //! Ein Google-Konto: seine Anmeldung und der Zugang zu Google damit.
 
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 use url::Url;
 
 use super::GoogleClient;
 use super::budget::Budget;
+use super::client::Progress;
 use crate::auth::{
     AccessTokens, AuthError, AuthProvider, GoogleConfig, GoogleGrant, KeyringStore, Session,
 };
@@ -65,6 +66,7 @@ pub struct GoogleSession {
     login: Arc<RwLock<Login>>,
     /// Bleibt bei einer neuen Anmeldung: Google zählt je Nutzer.
     budget: Arc<Budget>,
+    progress: Arc<Mutex<Progress>>,
 }
 
 impl GoogleSession {
@@ -74,6 +76,7 @@ impl GoogleSession {
             account_id,
             login: Arc::new(RwLock::new(login)),
             budget: Arc::default(),
+            progress: Arc::default(),
         }
     }
 
@@ -94,6 +97,7 @@ impl GoogleSession {
             account_id: self.account_id.clone(),
             login: self.current(),
             budget: self.budget.clone(),
+            progress: self.progress.clone(),
         }
     }
 
