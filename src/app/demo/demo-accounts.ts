@@ -9,6 +9,7 @@ import { DEMO_FOLDERS, DEMO_MESSAGES, WORK_ACCOUNT } from "./demo-data";
 import {
   CLUB_ACCOUNT,
   CLUB_MESSAGES,
+  GOOGLE_ACCOUNT,
   PRIVATE_ACCOUNT,
   PRIVATE_CALENDARS,
   PRIVATE_CONTACTS,
@@ -69,6 +70,11 @@ export function privateAccount(): DemoAccount {
 /** Kommt mit „Microsoft-Konto“ dazu: ein Konto einer weiteren Organisation. */
 export function clubAccount(): DemoAccount {
   return { ...emptyAccount(CLUB_ACCOUNT), messages: [...CLUB_MESSAGES] };
+}
+
+/** Google-Konto: Wie im Kern hat es noch nur ein leeres Postfach, auch ohne Ordner. */
+export function googleAccount(): DemoAccount {
+  return { ...emptyAccount(GOOGLE_ACCOUNT), folders: [], calendars: [] };
 }
 
 /** Konto über IMAP: Es hat nur Mail, keine Kategorien und auf Wunsch einen lokalen Kalender. */

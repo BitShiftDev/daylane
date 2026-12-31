@@ -6,6 +6,7 @@ import { texts } from "../../texts/texts";
 import { SettingsStore } from "../settings/settings-store";
 import {
   AccountApi,
+  BrowserProvider,
   MailServer,
   MailboxOptions,
   OutgoingServer,
@@ -60,6 +61,12 @@ export class SessionStore {
   });
   /** Mehr als ein Postfach; erst dann nennt und wechselt die Oberfläche sie. */
   readonly several = computed(() => this.accounts().length > 1);
+
+  /**
+   * Konten und Postfächer, aus denen sich Mails senden lassen. Bei Google kann der
+   * Kern das noch nicht.
+   */
+  readonly senders = computed(() => this.accounts().filter((a) => a.provider !== "google"));
 
   /** Was unter „Alle Konten“ steht: jedes Konto, von den geteilten Postfächern nur die eingeschalteten. */
   readonly jointAccounts = computed(() =>
@@ -116,6 +123,10 @@ export class SessionStore {
   private readonly requestState = signal<BrowserRequest>(this.failed?.request ?? {});
   /** Worum es bei der laufenden oder letzten Anmeldung oder Zustimmung ging; dazu gehört auch `error`. */
   readonly request = this.requestState.asReadonly();
+  /** Bei wem sich zu `request` jemand anmeldet oder zustimmt. */
+  readonly requestProvider = computed<BrowserProvider>(
+    () => this.request().provider ?? "microsoft",
+  );
   /** Wiederholt, was zu `request` gehört. */
   private repeat: () => Promise<unknown> = () => this.signIn(this.failed?.request);
 
@@ -179,11 +190,11 @@ export class SessionStore {
    */
   async renew(accountId = this.requireAccountId()): Promise<void> {
     const account = this.find(accountId);
-    if (account?.mailServer) {
+    if (account?.provider === "imap") {
       this.mailSignInState.set({ account });
       return;
     }
-    await this.signIn({ accountId: this.ownerOf(accountId) });
+    await this.signIn({ accountId: this.ownerOf(accountId), provider: account?.provider });
   }
 
   /** Öffnet das Fenster, in dem ein Konto über IMAP dazukommt. */

@@ -2,6 +2,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 
 import type {
   Account,
+  AccountProvider,
   AuthStatus,
   MailServer,
   MailServerLookup,
@@ -21,6 +22,7 @@ import {
   type DemoAccount,
   clubAccount,
   furtherMailAccount,
+  googleAccount,
   mailAccount,
   privateAccount,
   sharedMailbox,
@@ -52,12 +54,18 @@ const NO_ACCESS: CommandError = {
 
 /** Die Demo mit einem Konto über IMAP; mit `imap-passwort` braucht es gleich ein neues Passwort. */
 const IMAP_VARIANTS = ["imap", "imap-passwort"];
+/**
+ * Die Demo mit eingerichteter Anmeldung bei Google: neben Microsoft, als einzige oder
+ * mit einer Organisation, die Daylane sperrt.
+ */
+const GOOGLE_VARIANTS = ["google", "nur-google", "google-gesperrt"];
 /** So lange „antwortet“ der Mailserver der Demo nicht. */
 const MAIL_SERVER_DELAY_MS = 700;
 
 interface SignedIn {
   account: Account;
   data: DemoAccount;
+  provider: AccountProvider;
   ownRegistration: OwnRegistration | null;
   mailServer: MailServer | null;
   mailbox: SharedMailbox | null;
@@ -94,7 +102,13 @@ export class DemoBackend {
       }
       return;
     }
-    const signedOut = ["abgemeldet", "ohne-client-id", "alte-datenbank", "freigabe"];
+    const signedOut = [
+      "abgemeldet",
+      "ohne-client-id",
+      "alte-datenbank",
+      "freigabe",
+      ...GOOGLE_VARIANTS,
+    ];
     if (!signedOut.includes(variant ?? "")) {
       this.admit(null);
       if (variant !== "ein-konto") {
@@ -119,7 +133,11 @@ export class DemoBackend {
   }
 
   private get configured(): boolean {
-    return this.variant !== "ohne-client-id";
+    return this.variant !== "ohne-client-id" && this.variant !== "nur-google";
+  }
+
+  private get googleConfigured(): boolean {
+    return GOOGLE_VARIANTS.includes(this.variant ?? "");
   }
 
   private get withMailAccounts(): boolean {
@@ -334,7 +352,7 @@ export class DemoBackend {
   ): Promise<Account> {
     await this.signInToMailServer(password, `${server.host} ${outgoing.host}`);
     const email = address.toLowerCase();
-    const known = this.accounts.find(({ account, mailServer }) => mailServer && account.email === email);
+    const known = this.accounts.find(({ account, provider }) => provider === "imap" && account.email === email);
     if (known) {
       return known.account;
     }
@@ -353,14 +371,16 @@ export class DemoBackend {
   }
 
   private keepMailAccount(data: DemoAccount, host: string): void {
-    this.keep(data, null, null, { host, port: 993, user: data.account.email });
+    this.keep(data, "imap", { mailServer: { host, port: 993, user: data.account.email } });
   }
 
   private share(owner: SignedIn, address?: string): string {
     this.sharing.add(owner.account.id);
     const data = sharedMailbox(owner.data, address);
     const ownerId = owner.account.id;
-    this.keep(data, null, { ownerId, notify: false, markRead: false, rules: false, joint: false });
+    this.keep(data, owner.provider, {
+      mailbox: { ownerId, notify: false, markRead: false, rules: false, joint: false },
+    });
     return data.account.id;
   }
 
@@ -370,18 +390,20 @@ export class DemoBackend {
 
   private authStatus(): AuthStatus {
     return {
-      accounts: this.accounts.map(({ account, ownRegistration, mailServer, mailbox, localCalendar, backend }) => ({
+      accounts: this.accounts.map(({ account, provider, ownRegistration, mailServer, mailbox, localCalendar, backend }) => ({
         ...account,
+        provider,
         ownRegistration,
         mailServer,
         mailbox: mailbox && { ...mailbox },
-        localCalendar: mailServer && { on: localCalendar, hasEvents: backend.hasEvents() },
+        localCalendar: provider !== "imap" ? null : { on: localCalendar, hasEvents: backend.hasEvents() },
         capabilities: {
-          calendar: mailServer ? localCalendar : !mailbox,
-          contacts: !mailbox && !mailServer,
-          categories: !mailServer,
-          sharedMailboxes: !mailbox && !mailServer && account.id !== PRIVATE_ACCOUNT.id,
-          autoReply: !mailbox && !mailServer,
+          calendar: provider === "imap" ? localCalendar : provider === "microsoft" && !mailbox,
+          contacts: provider === "microsoft" && !mailbox,
+          categories: provider === "microsoft",
+          sharedMailboxes:
+            provider === "microsoft" && !mailbox && account.id !== PRIVATE_ACCOUNT.id,
+          autoReply: provider === "microsoft" && !mailbox,
         },
       })),
       configured: this.configured,
@@ -389,18 +411,20 @@ export class DemoBackend {
         de: "Keine Client-ID eingetragen (Demo)",
         en: "No client ID set up (demo)",
       }),
+      googleConfigured: this.googleConfigured,
+      googleProblem: null,
       configPath: "~/.config/io.github.BitShiftDev.daylane/config.json",
       setAside:
         this.variant === "alte-datenbank"
           ? "~/.local/share/io.github.BitShiftDev.daylane/daylane-alt-20261223-091500.sqlite"
           : null,
-      ownRegistrationAllowed: true,
+      ownRegistrationAllowed: this.configured,
       fixedTenant: null,
     };
   }
 
   /** Meldet nach kurzer „Wartezeit im Browser“ das nächste Konto an oder erneut das genannte. */
-  private async signIn({ accountId, registration }: SignInRequest): Promise<Account> {
+  private async signIn({ accountId, registration, provider }: SignInRequest): Promise<Account> {
     if (await this.browserCancelled()) {
       return reject({ kind: "cancelled", message: say({
         de: "Anmeldung abgebrochen",
@@ -411,6 +435,9 @@ export class DemoBackend {
     if (known) {
       this.expiredId = this.expiredId === accountId ? null : this.expiredId;
       return known.account;
+    }
+    if (provider === "google") {
+      return this.signInToGoogle();
     }
     // Mit eigener App-Registrierung geht es auch ohne Freigabe.
     if (this.variant === "freigabe" && !registration) {
@@ -423,6 +450,26 @@ export class DemoBackend {
       });
     }
     return this.admit(registration ?? null);
+  }
+
+  /** Es gibt nur ein Google-Konto; wer sich noch einmal anmeldet, bekommt dasselbe. */
+  private signInToGoogle(): Account | Promise<never> {
+    if (this.variant === "google-gesperrt") {
+      return reject({
+        kind: "denied",
+        message: say({
+          de: "Deine Organisation erlaubt Daylane keinen Zugriff auf ihre Google-Konten",
+          en: "Your organisation doesn’t allow Daylane to access its Google accounts",
+        }),
+      });
+    }
+    const known = this.accounts.find((signedIn) => signedIn.provider === "google");
+    if (known) {
+      return known.account;
+    }
+    const data = googleAccount();
+    this.keep(data, "google");
+    return data.account;
   }
 
   /** „Wartet“ auf den Browser; `true`, wenn jemand abbricht. */
@@ -441,15 +488,18 @@ export class DemoBackend {
     if (!data) {
       return this.accounts[this.accounts.length - 1].account;
     }
-    this.keep(data, ownRegistration, null);
+    this.keep(data, "microsoft", { ownRegistration });
     return data.account;
   }
 
   private keep(
     data: DemoAccount,
-    ownRegistration: OwnRegistration | null,
-    mailbox: SharedMailbox | null,
-    mailServer: MailServer | null = null,
+    provider: AccountProvider,
+    {
+      ownRegistration = null,
+      mailServer = null,
+      mailbox = null,
+    }: Partial<Pick<SignedIn, "ownRegistration" | "mailServer" | "mailbox">> = {},
   ): void {
     const { account } = data;
     const offline = this.variant === "offline";
@@ -457,6 +507,7 @@ export class DemoBackend {
     this.accounts.push({
       account,
       data,
+      provider,
       ownRegistration,
       mailServer,
       mailbox,

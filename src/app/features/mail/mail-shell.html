@@ -1,15 +1,17 @@
 <aside class="sidebar">
   <p class="brand">Daylane</p>
-  <button
-    type="button"
-    class="primary new"
-    [title]="hints.new.title"
-    [attr.aria-keyshortcuts]="hints.new.keys"
-    (click)="compose.openNew()"
-  >
-    <dl-icon name="compose" [size]="18" />
-    {{ t.newMail }}
-  </button>
+  @if (compose.canWrite()) {
+    <button
+      type="button"
+      class="primary new"
+      [title]="hints.new.title"
+      [attr.aria-keyshortcuts]="hints.new.keys"
+      (click)="compose.openNew()"
+    >
+      <dl-icon name="compose" [size]="18" />
+      {{ t.newMail }}
+    </button>
+  }
 
   <nav [attr.aria-label]="t.folders.title">
     @if (session.joint()) {
@@ -119,7 +121,7 @@
           [label]="store.syncing() ? list.syncing : list.sync"
         />
       </button>
-      @if (panes.sideHidden()) {
+      @if (panes.sideHidden() && compose.canWrite()) {
         <button
           type="button"
           class="quiet tool"

@@ -41,25 +41,55 @@ export const signIn = {
 
   eyebrow: "Willkommen",
   title: "Anmelden",
-  lead: "Melde dich mit deinem Microsoft-Konto an, um Mail, Kalender und Kontakte zu laden.",
-  button: "Mit Microsoft anmelden",
-  inBrowser: "Die Anmeldung läuft in deinem Browser, direkt bei Microsoft.",
-  passwordSafe:
-    "Dein Microsoft-Passwort sieht Daylane nie. Zugangsschlüssel liegen im Schlüsselbund deines Systems.",
+  /** Je nachdem, wo man sich anmelden kann; ebenso die folgenden. */
+  lead: {
+    microsoft: "Melde dich mit deinem Microsoft-Konto an, um Mail, Kalender und Kontakte zu laden.",
+    google: "Melde dich mit deinem Google-Konto an.",
+    both: "Melde dich mit deinem Konto bei Microsoft oder Google an.",
+  },
+  /** Bei Google sind nur wenige Beschriftungen erlaubt, siehe `google-button.ts`. */
+  button: { microsoft: "Mit Microsoft anmelden", google: "Mit Google anmelden" },
+  inBrowser: {
+    microsoft: "Die Anmeldung läuft in deinem Browser, direkt bei Microsoft.",
+    google: "Die Anmeldung läuft in deinem Browser, direkt bei Google.",
+    both: "Die Anmeldung läuft in deinem Browser, direkt bei Microsoft oder Google.",
+  },
+  passwordSafe: {
+    microsoft:
+      "Dein Microsoft-Passwort sieht Daylane nie. Zugangsschlüssel liegen im Schlüsselbund deines Systems.",
+    google:
+      "Dein Google-Passwort sieht Daylane nie. Zugangsschlüssel liegen im Schlüsselbund deines Systems.",
+    both: "Dein Passwort sieht Daylane dabei nie. Zugangsschlüssel liegen im Schlüsselbund deines Systems.",
+  },
+  googleProblem: (reason: string) => `Die Anmeldung bei Google ist nicht möglich: ${reason}`,
 
   /** Unter der Karte, für Postfächer bei anderen Anbietern. */
   other: {
-    title: "Kein Microsoft-Konto?",
+    title: {
+      microsoft: "Kein Microsoft-Konto?",
+      google: "Kein Google-Konto?",
+      both: "Weder Microsoft noch Google?",
+    },
     text: "Postfächer bei anderen Anbietern meldest du mit Adresse und Passwort an.",
   },
 
   waiting: {
-    title: "Warte auf Microsoft …",
-    text: "Im Browser hat sich die Anmeldeseite von Microsoft geöffnet. Nach der Anmeldung geht es hier automatisch weiter.",
-    adminHint:
-      "Verlangt sie dort die Genehmigung eines Administrators, geh zurück zur App oder brich hier ab; Daylane zeigt dann, was deine IT tun muss.",
+    microsoft: {
+      title: "Warte auf Microsoft …",
+      text: "Im Browser hat sich die Anmeldeseite von Microsoft geöffnet. Nach der Anmeldung geht es hier automatisch weiter.",
+      adminHint:
+        "Verlangt sie dort die Genehmigung eines Administrators, geh zurück zur App oder brich hier ab; Daylane zeigt dann, was deine IT tun muss.",
+      stepSignIn: "Bei Microsoft anmelden und Zugriff erlauben",
+    },
+    google: {
+      title: "Warte auf Google …",
+      text: "Im Browser hat sich die Anmeldeseite von Google geöffnet. Nach der Anmeldung geht es hier automatisch weiter.",
+      /** Von einer Sperre, die Google nur auf der eigenen Seite zeigt, erfährt Daylane nichts. */
+      adminHint:
+        "Zeigt Google dort, dass deine Organisation den Zugriff sperrt, erfährt Daylane davon nichts. Brich die Anmeldung dann hier ab.",
+      stepSignIn: "Bei Google anmelden und Zugriff auf Gmail erlauben",
+    },
     stepOpened: "Anmeldeseite im Browser geöffnet",
-    stepSignIn: "Bei Microsoft anmelden und Zugriff erlauben",
     stepReturn: "Zurück zu Daylane – das geht von selbst",
   },
 
@@ -80,8 +110,12 @@ export const signIn = {
   },
 
   notice: {
-    signingIn:
-      "Warte auf Microsoft … Melde dich im Browser an, danach geht es hier von selbst weiter.",
+    signingIn: {
+      microsoft:
+        "Warte auf Microsoft … Melde dich im Browser an, danach geht es hier von selbst weiter.",
+      google:
+        "Warte auf Google … Melde dich im Browser an, danach geht es hier von selbst weiter. Zeigt Google dort eine Sperre durch deine Organisation, brich hier ab.",
+    },
     allowing: "Warte auf Microsoft … Stimme im Browser zu, danach geht es hier von selbst weiter.",
     adminConsentTitle: "Deine Organisation muss Daylane erst freigeben",
     adminConsentQuestion: "Verlangt Microsoft die Genehmigung eines Administrators?",

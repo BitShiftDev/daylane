@@ -172,12 +172,15 @@ export class Finder {
     const [calendar, contacts] = [this.workspace.has("calendar"), this.workspace.has("contacts")];
     const onlyIf = (available: boolean, ...items: FinderItem[]) => (available ? items : []);
     return [
-      this.command("mailNew", "compose", this.t.newMail, () => {
-        if (!this.compose.draft()) {
-          this.compose.openNew();
-        }
-        this.workspace.select("mail");
-      }),
+      ...onlyIf(
+        this.compose.canWrite(),
+        this.command("mailNew", "compose", this.t.newMail, () => {
+          if (!this.compose.draft()) {
+            this.compose.openNew();
+          }
+          this.workspace.select("mail");
+        }),
+      ),
       ...onlyIf(
         calendar,
         this.command("calendarNew", "plus", this.t.newEvent, () => this.newEvent()),

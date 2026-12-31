@@ -69,6 +69,9 @@ export class ComposeStore {
     return draft ? [draft] : [];
   });
 
+  /** Es gibt ein Konto, aus dem sich eine neue Mail senden lässt. */
+  readonly canWrite = computed(() => this.session.senders().length > 0);
+
   private readonly draftsChangedState = signal(0);
   /** Zählt gespeicherte, gesendete und verworfene Entwürfe; die Entwurfsliste lädt dann neu. */
   readonly draftsChanged = this.draftsChangedState.asReadonly();
@@ -127,13 +130,20 @@ export class ComposeStore {
     });
   }
 
+  /** Ohne `canWrite` ändert sich nichts. */
   openNew(): void {
+    if (!this.canWrite()) {
+      return;
+    }
     this.openErrorState.set(null);
     this.draftState.set(this.newDraft());
   }
 
   /** Neue Mail an `to`, etwa aus den Kontakten. */
   openNewTo(to: readonly Recipient[]): void {
+    if (!this.canWrite()) {
+      return;
+    }
     this.openErrorState.set(null);
     this.draftState.set({
       ...this.newDraft(),
@@ -279,8 +289,11 @@ export class ComposeStore {
     this.openErrorState.set(null);
   }
 
+  /** Kann das gezeigte Konto nicht senden, schreibt man aus dem ersten, das es kann. */
   private newDraft(): ComposeDraft {
-    const accountId = this.session.requireAccountId();
+    const shownId = this.session.requireAccountId();
+    const senders = this.session.senders();
+    const accountId = (senders.find((a) => a.id === shownId) ?? senders[0]).id;
     return newDraft(accountId, this.signatures.of(accountId));
   }
 

@@ -17,7 +17,7 @@ import { SessionStore } from "./session-store";
     <!-- Ohne Konto wartet die Startseite selbst. -->
     @if (session.busy() === "signingIn" && session.account()) {
       <div class="notice waiting">
-        <p role="status">{{ t.signingIn }}</p>
+        <p role="status">{{ t.signingIn[session.requestProvider()] }}</p>
         <button type="button" (click)="session.cancelSignIn()">{{ common.cancel }}</button>
       </div>
     } @else if (session.busy() === "allowing") {
@@ -36,10 +36,13 @@ import { SessionStore } from "./session-store";
             }
             @case ("denied") {
               <p>{{ describeError(error) }}</p>
-              <details>
-                <summary>{{ t.adminConsentQuestion }}</summary>
-                <app-admin-consent-help [request]="session.request()" />
-              </details>
+              <!-- Eine Freigabe über einen Link gibt es nur bei Microsoft. -->
+              @if (session.requestProvider() === "microsoft") {
+                <details>
+                  <summary>{{ t.adminConsentQuestion }}</summary>
+                  <app-admin-consent-help [request]="session.request()" />
+                </details>
+              }
             }
             @case ("otherAccount") {
               <p>{{ t.otherAccount(describeError(error)) }}</p>
@@ -53,7 +56,7 @@ import { SessionStore } from "./session-store";
           @case ("otherAccount") {
             <button type="button" (click)="session.retry()">{{ t.again }}</button>
             @if (!session.request().sharing) {
-              <button type="button" (click)="session.signIn()">{{ t.addAccount }}</button>
+              <button type="button" (click)="addAccount()">{{ t.addAccount }}</button>
             }
           }
           @case ("adminConsentRequired") {
@@ -115,4 +118,9 @@ export class SessionNotice {
   protected readonly common = texts.common;
   protected readonly session = inject(SessionStore);
   protected readonly describeError = describeError;
+
+  /** Das Konto, das sich statt des erwarteten anmeldete, kommt beim selben Anbieter dazu. */
+  protected addAccount(): void {
+    void this.session.signIn({ provider: this.session.request().provider });
+  }
 }

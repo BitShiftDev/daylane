@@ -156,6 +156,7 @@ const MAIL_ONLY: Capabilities = {
 
 export const ACCOUNT: SignedInAccount = {
   id: "user-1",
+  provider: "microsoft",
   email: "alex.neumann@example.org",
   displayName: "Alex Neumann",
   ownRegistration: null,
@@ -168,6 +169,7 @@ export const ACCOUNT: SignedInAccount = {
 /** Ein zweites Konto, etwa privat neben dem der Firma. */
 export const OTHER_ACCOUNT: SignedInAccount = {
   id: "user-2",
+  provider: "microsoft",
   email: "post@example.com",
   displayName: null,
   ownRegistration: null,
@@ -180,6 +182,7 @@ export const OTHER_ACCOUNT: SignedInAccount = {
 /** Ein geteiltes Postfach, das über `ACCOUNT` läuft; Daylane tut darin nichts von selbst. */
 export const MAILBOX: SignedInAccount = {
   id: "shared-1",
+  provider: "microsoft",
   email: "info@example.org",
   displayName: null,
   ownRegistration: null,
@@ -192,12 +195,26 @@ export const MAILBOX: SignedInAccount = {
 /** Ein Konto, das nur Mail hat, ohne Kalender, Kontakte und Kategorien. */
 export const MAIL_ACCOUNT: SignedInAccount = {
   id: "user-3",
+  provider: "imap",
   email: "nur-mail@example.net",
   displayName: null,
   ownRegistration: null,
   mailServer: { host: "imap.example.net", port: 993, user: "nur-mail@example.net" },
   mailbox: null,
   localCalendar: { on: false, hasEvents: false },
+  capabilities: MAIL_ONLY,
+};
+
+/** Ein Google-Konto; es hat noch nur ein leeres Postfach. */
+export const GOOGLE_ACCOUNT: SignedInAccount = {
+  id: "google-1",
+  provider: "google",
+  email: "alex@mail.example",
+  displayName: null,
+  ownRegistration: null,
+  mailServer: null,
+  mailbox: null,
+  localCalendar: null,
   capabilities: MAIL_ONLY,
 };
 
@@ -219,6 +236,8 @@ export function status(overrides: Partial<AuthStatus> = {}): AuthStatus {
     accounts: [],
     configured: true,
     problem: null,
+    googleConfigured: false,
+    googleProblem: null,
     configPath: "/home/test/.config/io.github.BitShiftDev.daylane/config.json",
     setAside: null,
     ownRegistrationAllowed: true,

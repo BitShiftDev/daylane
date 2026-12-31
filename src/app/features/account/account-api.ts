@@ -90,11 +90,18 @@ export interface MailServerLookup {
   microsoft: boolean;
 }
 
+/** Bei wem ein Konto ist; ein geteiltes Postfach beim Anbieter seines Kontos. */
+export type AccountProvider = "microsoft" | "google" | "imap";
+
+/** Anbieter, bei denen man sich im Browser anmeldet. */
+export type BrowserProvider = Exclude<AccountProvider, "imap">;
+
 /** Ein angemeldetes Konto oder ein geteiltes Postfach; beide stehen im Umschalter. */
 export interface SignedInAccount extends Account {
+  provider: AccountProvider;
   /** Die eigene App-Registrierung des Kontos; `null`, wenn die von Daylane gilt. */
   ownRegistration: OwnRegistration | null;
-  /** Nur bei einem Konto über IMAP; alle anderen melden sich bei Microsoft an. */
+  /** Nur bei einem Konto über IMAP. */
   mailServer: MailServer | null;
   /** `null` beim Konto selbst. */
   mailbox: SharedMailbox | null;
@@ -107,14 +114,23 @@ export interface SignedInAccount extends Account {
 export interface SignInRequest {
   /** Nur dieses Konto erneut anmelden; mit einem anderen scheitert es. */
   accountId?: string;
+  /** Eigene App-Registrierung; nur bei Microsoft. */
   registration?: OwnRegistration;
+  /** Ohne Angabe Microsoft. */
+  provider?: BrowserProvider;
 }
 
 export interface AuthStatus {
   /** Angemeldete Konten und geteilte Postfächer in der Reihenfolge, in der sie dazukamen. */
   accounts: SignedInAccount[];
+  /** Microsoft ist eingerichtet. */
   configured: boolean;
+  /** Warum die Anmeldung bei Microsoft nicht möglich ist. */
   problem: string | null;
+  /** Google ist eingerichtet; sonst ist davon nichts zu sehen. */
+  googleConfigured: boolean;
+  /** Warum die Anmeldung bei Google nicht möglich ist; `null` auch, wenn niemand sie eingerichtet hat. */
+  googleProblem: string | null;
   configPath: string;
   /** Hier liegt die bisherige Datenbank, falls sie sich beim Start nicht öffnen ließ; sonst `null`. */
   setAside: string | null;
@@ -131,8 +147,12 @@ export class AccountApi {
     return invoke("auth_status");
   }
 
-  signIn({ accountId, registration }: SignInRequest = {}): Promise<Account> {
-    return invoke("sign_in", { accountId: accountId ?? null, registration: registration ?? null });
+  signIn({ accountId, registration, provider }: SignInRequest = {}): Promise<Account> {
+    return invoke("sign_in", {
+      accountId: accountId ?? null,
+      registration: registration ?? null,
+      provider: provider ?? null,
+    });
   }
 
   cancelSignIn(): Promise<void> {

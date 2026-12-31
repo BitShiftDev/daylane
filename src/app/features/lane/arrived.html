@@ -36,16 +36,18 @@
   >
     <dl-icon name="refresh" [size]="20" [label]="mail.syncing() ? mailTexts.list.syncing : mailTexts.list.sync" />
   </button>
-  <button
-    type="button"
-    class="primary"
-    [title]="hints.new.title"
-    [attr.aria-keyshortcuts]="hints.new.keys"
-    [disabled]="compose.draft() !== null"
-    (click)="compose.openNew()"
-  >
-    {{ mailTexts.newMail }}
-  </button>
+  @if (compose.canWrite()) {
+    <button
+      type="button"
+      class="primary"
+      [title]="hints.new.title"
+      [attr.aria-keyshortcuts]="hints.new.keys"
+      [disabled]="compose.draft() !== null"
+      (click)="compose.openNew()"
+    >
+      {{ mailTexts.newMail }}
+    </button>
+  }
 </header>
 
 <div class="notices">

@@ -117,6 +117,15 @@
         <dl-icon name="plus" [size]="16" />
         {{ t.addMicrosoft }}
       </button>
+      @if (status()?.googleConfigured) {
+        <button
+          type="button"
+          dlGoogleButton
+          aria-describedby="add-account-hint"
+          [disabled]="session.busy() !== 'idle' || status()?.googleProblem !== null"
+          (click)="session.signIn({ provider: 'google' })"
+        ></button>
+      }
       <button
         type="button"
         class="add"
@@ -128,6 +137,9 @@
         {{ t.mailSignIn.open }}
       </button>
     </div>
+    @if (status()?.googleProblem; as problem) {
+      <p class="problem">{{ googleProblem(problem) }}</p>
+    }
   </div>
   <app-own-registration />
 </div>

@@ -50,6 +50,13 @@ app-own-registration:empty {
   font-weight: 600;
 }
 
+.problem {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--error-fg);
+  line-height: 1.45;
+}
+
 code {
   font-size: 0.87em;
 }
