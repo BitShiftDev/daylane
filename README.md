@@ -108,8 +108,9 @@ configuration and storage locations are described in
 
 ## Roadmap
 
-Planned are Gmail and Google Calendar with Google sign-in, as well as calendars and
-contacts over CalDAV and CardDAV. More on this in [ROADMAP.md](ROADMAP.md) (in German).
+Planned are Gmail and Google Calendar with Google sign-in, calendars and contacts over
+CalDAV and CardDAV, and sending from email aliases. More on this in
+[ROADMAP.md](ROADMAP.md) (in German).
 
 ## Quick start for developers
 

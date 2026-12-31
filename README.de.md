@@ -111,8 +111,9 @@ Konfiguration und Speicherorte beschreibt [docs/betrieb.md](docs/betrieb.md).
 
 ## Roadmap
 
-Geplant sind Gmail und Google Kalender mit Anmeldung bei Google sowie Kalender und
-Kontakte über CalDAV und CardDAV. Mehr dazu in [ROADMAP.md](ROADMAP.md).
+Geplant sind Gmail und Google Kalender mit Anmeldung bei Google, Kalender und Kontakte
+über CalDAV und CardDAV sowie das Senden unter Alias-Adressen. Mehr dazu in
+[ROADMAP.md](ROADMAP.md).
 
 ## Schnellstart für Entwickler
 
