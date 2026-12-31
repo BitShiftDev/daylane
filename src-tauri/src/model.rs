@@ -179,6 +179,21 @@ pub struct Page<T> {
     pub next: Next,
 }
 
+/// Was ein Abgleich des ganzen Postfachs geändert hat.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MailboxChanges {
+    /// Angelegte, geänderte und entfernte Mails.
+    pub changed: usize,
+    /// Mails, die neu im Posteingang liegen, die neuesten zuerst.
+    pub new_in_inbox: Vec<String>,
+}
+
+impl MailboxChanges {
+    pub fn is_empty(&self) -> bool {
+        self.changed == 0 && self.new_in_inbox.is_empty()
+    }
+}
+
 /// Art einer ausgehenden Mail. Antworten und Weiterleitungen beziehen sich auf
 /// eine vorhandene Mail; der Anbieter setzt dann Betreff, Zitat und Verweise
 /// (`In-Reply-To`) und übernimmt bei Weiterleitungen die Anhänge.

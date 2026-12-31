@@ -5,7 +5,8 @@ use crate::google::GoogleClient;
 use crate::graph::account::MicrosoftClient;
 use crate::imap::ImapMailbox;
 use crate::model::{
-    MailFolder, Message, MessageBody, MessageFlags, Page, RemoteAttachment, RemoteDraftContent,
+    MailFolder, MailboxChanges, Message, MessageBody, MessageFlags, Page, RemoteAttachment,
+    RemoteDraftContent,
 };
 use crate::provider::{DeliveryError, MailProvider, OutgoingMail, Provider, ProviderError};
 
@@ -56,6 +57,10 @@ impl MailProvider for AccountClient {
         cursor: Option<&str>,
     ) -> Result<Page<MailFolder>, ProviderError> {
         either!(self, client => client.mail_folders_delta(cursor).await)
+    }
+
+    async fn follow_changes(&self) -> Result<MailboxChanges, ProviderError> {
+        either!(self, client => client.follow_changes().await)
     }
 
     async fn messages_delta(

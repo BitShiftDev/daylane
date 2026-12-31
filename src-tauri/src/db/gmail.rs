@@ -1,12 +1,12 @@
 //! Was Daylane sich zu einem Gmail-Postfach merkt: die Labels, welche Mail welche
-//! trägt, und die Mails, die beim ersten Abgleich noch fehlen.
+//! trägt, und die Mails, die noch zu holen sind.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde_json::json;
 use sqlx::SqliteConnection;
 
-use super::{Db, begin_write};
+use super::{Db, begin_write, messages_resource};
 
 /// Ein Label, wie Gmail es liefert.
 #[derive(Debug, Clone, Default, PartialEq, Eq, sqlx::FromRow)]
@@ -130,36 +130,140 @@ pub async fn gmail_history_id(db: &Db, account_id: &str) -> sqlx::Result<Option<
     Ok(id.flatten())
 }
 
-/// Merkt sich den Stand des Postfachs, aber nur den ersten.
-pub async fn set_first_gmail_history_id(
-    db: &Db,
+/// Merkt sich, bis wohin die Änderungen am Postfach übernommen sind.
+pub async fn set_gmail_history_id(
+    conn: &mut SqliteConnection,
     account_id: &str,
     history_id: &str,
 ) -> sqlx::Result<()> {
-    sqlx::query(
-        "UPDATE account SET gmail_history_id = ? WHERE id = ? AND gmail_history_id IS NULL",
-    )
-    .bind(history_id)
-    .bind(account_id)
-    .execute(db)
-    .await?;
+    sqlx::query("UPDATE account SET gmail_history_id = ? WHERE id = ?")
+        .bind(history_id)
+        .bind(account_id)
+        .execute(&mut *conn)
+        .await?;
     Ok(())
+}
+
+/// Der gemerkte Stand gilt nicht mehr. Ab jetzt gilt `history_id`, und jeder schon einmal
+/// abgeglichene Ordner liest seine Liste noch einmal; `state` steht dort für „noch nicht zu
+/// Ende gelesen“. Mails bleiben, wie sie sind.
+pub async fn restart_gmail_lists(
+    db: &Db,
+    account_id: &str,
+    history_id: &str,
+    state: &str,
+) -> sqlx::Result<()> {
+    let mut tx = begin_write(db).await?;
+    set_gmail_history_id(&mut tx, account_id, history_id).await?;
+    sqlx::query(
+        "UPDATE sync_state SET delta_link = ?, is_partial = 1
+         WHERE account_id = ? AND resource GLOB ?",
+    )
+    .bind(state)
+    .bind(account_id)
+    .bind(messages_resource("*"))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await
+}
+
+/// Die Labels der Mails unter `ids`, die es lokal gibt.
+pub async fn labels_of_messages(
+    db: &Db,
+    account_id: &str,
+    ids: &[&str],
+) -> sqlx::Result<HashMap<String, BTreeSet<String>>> {
+    let rows: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT m.id, l.label_id FROM json_each(?2) j
+         JOIN message m ON m.account_id = ?1 AND m.id = j.value
+         LEFT JOIN message_label l ON l.account_id = m.account_id AND l.message_id = m.id",
+    )
+    .bind(account_id)
+    .bind(json!(ids).to_string())
+    .fetch_all(db)
+    .await?;
+    let mut found: HashMap<String, BTreeSet<String>> = HashMap::new();
+    for (id, label) in rows {
+        found.entry(id).or_default().extend(label);
+    }
+    Ok(found)
 }
 
 // ---------- Fehlende Mails ----------
 
-/// Eine Mail, die in der Liste eines Ordners stand und noch zu holen ist.
+/// Steht in `gmail_missing` an der Stelle des Ordners, wenn eine Mail nicht über dessen Liste
+/// bekannt wurde, sondern über die Änderungen am Postfach. Wo sie liegt, zeigt sich erst beim
+/// Holen. So kann kein Ordner heißen, siehe `google::places`.
+pub const CHANGED_MAIL: &str = "#changed";
+
+/// Eine Mail, die noch zu holen ist.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct MissingMail {
     #[sqlx(rename = "message_id")]
     pub id: String,
     pub has_attachments: bool,
-    /// Sie kam nach dem ersten Abgleich an.
+    /// Sie kam an, seit Daylane die Änderungen am Postfach verfolgt; geht vor.
     pub is_new: bool,
 }
 
+/// Was zu einer Mail vermerkt ist, vielleicht in mehreren Ordnern.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct NotedMail {
+    pub has_attachments: bool,
+    pub is_unreadable: bool,
+}
+
+/// Die Vermerke zu den Mails unter `ids`.
+pub async fn noted_mail(
+    db: &Db,
+    account_id: &str,
+    ids: &[&str],
+) -> sqlx::Result<HashMap<String, NotedMail>> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        message_id: String,
+        #[sqlx(flatten)]
+        noted: NotedMail,
+    }
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT message_id, MAX(has_attachments) AS has_attachments,
+                MAX(is_unreadable) AS is_unreadable
+         FROM gmail_missing
+         WHERE account_id = ?1 AND message_id IN (SELECT value FROM json_each(?2))
+         GROUP BY message_id",
+    )
+    .bind(account_id)
+    .bind(json!(ids).to_string())
+    .fetch_all(db)
+    .await?;
+    let noted = rows.into_iter().map(|row| (row.message_id, row.noted));
+    Ok(noted.collect())
+}
+
+/// Vermerkt eine Mail unter [`CHANGED_MAIL`] und nur noch dort, vor allen bisherigen.
+pub async fn note_changed_mail(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    mail: &MissingMail,
+) -> sqlx::Result<()> {
+    forget_missing_mail(conn, account_id, &mail.id).await?;
+    sqlx::query(
+        "INSERT INTO gmail_missing
+             (position, account_id, folder_id, message_id, has_attachments, is_new)
+         SELECT MIN(0, COALESCE(MIN(position), 0)) - 1, ?, ?, ?, ?, ? FROM gmail_missing",
+    )
+    .bind(account_id)
+    .bind(CHANGED_MAIL)
+    .bind(&mail.id)
+    .bind(mail.has_attachments)
+    .bind(mail.is_new)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// Welche von `ids` schon gespeichert sind, gleich an welchem Platz, oder im Ordner
-/// `folder_id` als fehlend vermerkt.
+/// `folder_id` oder unter [`CHANGED_MAIL`] als fehlend vermerkt.
 pub async fn known_gmail_messages(
     db: &Db,
     account_id: &str,
@@ -170,11 +274,13 @@ pub async fn known_gmail_messages(
         "SELECT j.value FROM json_each(?3) j
          WHERE EXISTS (SELECT 1 FROM message WHERE account_id = ?1 AND id = j.value)
             OR EXISTS (SELECT 1 FROM gmail_missing
-                       WHERE account_id = ?1 AND folder_id = ?2 AND message_id = j.value)",
+                       WHERE account_id = ?1 AND folder_id IN (?2, ?4)
+                         AND message_id = j.value)",
     )
     .bind(account_id)
     .bind(folder_id)
     .bind(json!(ids).to_string())
+    .bind(CHANGED_MAIL)
     .fetch_all(db)
     .await?;
     Ok(known.into_iter().collect())
@@ -255,12 +361,16 @@ pub async fn count_missing_mail(db: &Db, account_id: &str, folder_id: &str) -> s
     Ok(usize::try_from(count).unwrap_or_default())
 }
 
-/// Die Mail gibt es bei Gmail nicht mehr.
-pub async fn forget_missing_mail(db: &Db, account_id: &str, id: &str) -> sqlx::Result<()> {
+/// Vergisst jeden Vermerk zu einer Mail: Es gibt sie lokal oder bei Gmail nicht mehr.
+pub async fn forget_missing_mail(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    id: &str,
+) -> sqlx::Result<()> {
     sqlx::query("DELETE FROM gmail_missing WHERE account_id = ? AND message_id = ?")
         .bind(account_id)
         .bind(id)
-        .execute(db)
+        .execute(&mut *conn)
         .await?;
     Ok(())
 }
@@ -409,7 +519,11 @@ mod tests {
             .await
             .unwrap();
         tidy_missing_mail(&db, ACCOUNT, "INBOX").await.unwrap();
-        forget_missing_mail(&db, ACCOUNT, "a-2").await.unwrap();
+        let mut conn = db.acquire().await.unwrap();
+        forget_missing_mail(&mut conn, ACCOUNT, "a-2")
+            .await
+            .unwrap();
+        drop(conn);
         assert_eq!(next().await, ["a-1"]);
         assert_eq!(count_missing_mail(&db, ACCOUNT, "INBOX").await.unwrap(), 1);
 
@@ -422,14 +536,46 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_the_first_state_of_the_mailbox_counts() {
+    async fn changed_mail_waits_in_one_place_the_newest_first() {
         let db = db().await;
-        assert_eq!(gmail_history_id(&db, ACCOUNT).await.unwrap(), None);
-        for id in ["100", "200"] {
-            set_first_gmail_history_id(&db, ACCOUNT, id).await.unwrap();
+        let missing = |id: &str, is_new| MissingMail {
+            id: id.into(),
+            has_attachments: false,
+            is_new,
+        };
+        let listed = [missing("a-2", false), missing("a-1", false)];
+        for folder in ["INBOX", "SENT"] {
+            add_missing_mail(&db, ACCOUNT, folder, &listed)
+                .await
+                .unwrap();
         }
-        let stored = gmail_history_id(&db, ACCOUNT).await.unwrap();
-        assert_eq!(stored.as_deref(), Some("100"));
-        assert_eq!(gmail_history_id(&db, "google-2").await.unwrap(), None);
+        let mut conn = db.acquire().await.unwrap();
+        for mail in [
+            missing("alt", false),
+            missing("a-2", true),
+            missing("neu", true),
+        ] {
+            note_changed_mail(&mut conn, ACCOUNT, &mail).await.unwrap();
+        }
+        drop(conn);
+        let of = async |folder: &str| {
+            let next = next_missing_mail(&db, ACCOUNT, folder, 9).await.unwrap();
+            next.into_iter().map(|m| m.id).collect::<Vec<_>>()
+        };
+        assert_eq!(of(CHANGED_MAIL).await, ["neu", "a-2"]);
+        assert_eq!(of("INBOX").await, ["a-1"]);
+        assert_eq!(of("SENT").await, ["a-1"]);
+        // Keine Liste vermerkt sie noch einmal.
+        let ids = ["a-2".to_owned(), "alt".to_owned()];
+        let known = known_gmail_messages(&db, ACCOUNT, "INBOX", &ids)
+            .await
+            .unwrap();
+        assert_eq!(known.len(), 2);
+        assert!(
+            known_gmail_messages(&db, "google-2", "INBOX", &ids)
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 }

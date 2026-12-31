@@ -17,10 +17,10 @@ use crate::auth::{
     self, AuthError, AuthProvider, ConfigError, GoogleGrant, KeyringStore, MicrosoftConfig,
     SignedIn,
 };
-use crate::background::mail::{SyncSummary, spawn_outbox, spawn_prefetch};
+use crate::background::mail::{MAIL_SYNCED_EVENT, SyncSummary, spawn_outbox, spawn_prefetch};
 use crate::background::pending::spawn_pending_changes;
 use crate::background::send_later::leave;
-use crate::background::{FirstSync, run_in_background};
+use crate::background::{FirstSync, emit_for, run_in_background};
 use crate::civil::now_seconds;
 use crate::db;
 use crate::error::{CommandError, CommandResult, ErrorKind};
@@ -311,10 +311,15 @@ pub async fn sync_folder(
     if sync.is_partial {
         account.older_mail.notify_one();
     }
-    if sync.sorted > 0 {
+    let changed = sync.summary.messages_changed;
+    if sync.reaches_beyond {
+        // Der Aufrufer liest nur diesen Ordner neu.
+        sync.report(&app, &account).await;
+        emit_for(&app, &account, MAIL_SYNCED_EVENT, sync.summary);
+    } else if sync.sorted > 0 {
         spawn_pending_changes(app, account);
     }
-    Ok(sync.summary.messages_changed)
+    Ok(changed)
 }
 
 #[derive(Debug, Serialize)]
@@ -538,6 +543,8 @@ mod calendar;
 mod contacts;
 mod drafts;
 mod folders;
+#[cfg(test)]
+mod gmail_changes_tests;
 #[cfg(test)]
 mod gmail_tests;
 #[cfg(test)]

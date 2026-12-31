@@ -381,15 +381,21 @@ async fn set_sync_state(
     Ok(())
 }
 
-/// Ordner, von denen noch ältere Mails fehlen, der Posteingang zuerst.
+/// Ordner, von denen noch Mails fehlen, der Posteingang zuerst. Er zählt auch dazu, solange
+/// Mails zu holen sind, deren Platz noch niemand kennt ([`CHANGED_MAIL`]).
 pub async fn partly_synced_folders(db: &Db, account_id: &str) -> sqlx::Result<Vec<String>> {
     sqlx::query_scalar(
         "SELECT f.id FROM mail_folder f
          JOIN sync_state s ON s.account_id = f.account_id AND s.resource = 'messages:' || f.id
-         WHERE f.account_id = ? AND s.is_partial = 1
+         WHERE f.account_id = ?1
+           AND (s.is_partial = 1
+                OR (f.well_known_name = 'inbox'
+                    AND EXISTS (SELECT 1 FROM gmail_missing
+                                WHERE account_id = ?1 AND folder_id = ?2 AND is_unreadable = 0)))
          ORDER BY COALESCE(f.well_known_name, '') <> 'inbox', f.id",
     )
     .bind(account_id)
+    .bind(CHANGED_MAIL)
     .fetch_all(db)
     .await
 }

@@ -7,7 +7,7 @@ use serde::Deserialize;
 use super::http::cost;
 use super::{GoogleClient, stored};
 use crate::db::{self, GmailLabel};
-use crate::model::{Change, MailFolder, Next, Page};
+use crate::model::{Change, MailFolder, Message, Next, Page};
 use crate::provider::ProviderError;
 use crate::texts;
 
@@ -25,7 +25,7 @@ pub(super) enum Place {
 
 impl Place {
     /// In dieser Reihenfolge gilt das erste Label, das eine Mail trägt.
-    const ALL: [Self; 6] = [
+    pub const ALL: [Self; 6] = [
         Self::Trash,
         Self::Spam,
         Self::Drafts,
@@ -83,6 +83,21 @@ impl Place {
             Self::Drafts | Self::Inbox | Self::Sent => vec![("labelIds", self.id())],
         }
     }
+}
+
+/// Überträgt auf eine Mail, was ihre Labels sagen: Platz, gelesen, markiert, Entwurf.
+pub(super) fn set_labels(message: &mut Message, labels: Vec<String>) {
+    let has = |label: &str| labels.iter().any(|l| l == label);
+    let flag = if has("STARRED") {
+        "flagged"
+    } else {
+        "notFlagged"
+    };
+    message.folder_id = Place::of_mail(&labels).id().to_owned();
+    message.is_read = Some(!has("UNREAD"));
+    message.is_draft = Some(has("DRAFT"));
+    message.flag_status = Some(flag.to_owned());
+    message.labels = Some(labels);
 }
 
 /// Ein Label in der Antwort von Gmail; die Zahlen fehlen in der Liste.

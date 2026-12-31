@@ -285,8 +285,24 @@ alle Anfragen des Kontos. Solange etwas fehlt, meldet der Ordner `older_missing`
 Oberfläche steht das am Ende der Liste (`MailStore.olderMissing`), und ein Ordner ohne Mails
 gilt so lange nicht als leer.
 
-*Bisher nur lesen.* Der Abgleich holt neue Mails; Änderungen an bekannten und gelöschte sieht
-er noch nicht. Texte und Anhänge fehlen, statt des Textes zeigt die Oberfläche die Vorschau
+*Änderungen.* Gmail führt Buch über das ganze Postfach (`history.list`), nicht je Ordner. Vor den
+Mails eines Ordners übernimmt `google/changes.rs` deshalb in einem eigenen Schritt
+(`MailProvider::follow_changes`) alles seit dem gemerkten Stand (`account.gmail_history_id`):
+beim Abruf, beim Öffnen eines Ordners und vor jedem nachgeholten Abschnitt. An bekannten Mails
+ändert es die Labels und rechnet Platz, gelesen und markiert neu aus, ohne sie noch einmal zu
+holen. Wechselt der Platz, zieht die Mail um, samt Text und allem, was an ihr hängt. Änderungen
+und neuer Stand stehen in derselben Transaktion; dieselben Einträge noch einmal zu übernehmen
+ändert nichts. Neue Mails kommen gleich, auch in Ordnern, die noch niemand geöffnet hat. Sehr
+viele holt es in Abschnitten, die neuesten zuerst, und vermerkt den Rest in `gmail_missing`.
+Als neu gilt, was ins Postfach kam und im Posteingang liegt, gleich ob dieser Schritt oder die
+Liste eines Ordners es brachte. Eine Mail, die jemand in den Posteingang zurücklegt, ist nicht
+neu. Die Liste eines Ordners liest Daylane nur beim ersten Abgleich.
+
+Google hält das Buch meist mindestens eine Woche vor. Reicht es nicht so weit zurück, merkt
+sich Daylane den jetzigen Stand und liest die Listen aller Ordner neu. So fehlt keine Mail; was
+in der Zwischenzeit gelesen, verschoben oder gelöscht wurde, bleibt aber, wie es war.
+
+*Bisher nur lesen.* Texte und Anhänge fehlen, statt des Textes zeigt die Oberfläche die Vorschau
 (`SessionStore.hasText`). Die Fähigkeit `changes_mail` ist aus: Der Kern lehnt Aktionen,
 Ordneränderungen und das Einplanen ab, und die Oberfläche bietet sie nicht an. Ob sich eine
 Mail ändern lässt, fragen dort alle Ansichten an einer Stelle, `MailActionsStore.canChange`,

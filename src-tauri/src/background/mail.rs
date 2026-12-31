@@ -1,7 +1,7 @@
 //! Mail: Abgleich mit Regeln und Vorabladung der Texte, dazu das Senden aus
 //! der Outbox.
 
-use std::sync::Arc;
+use std::sync::{Arc, MutexGuard};
 
 use serde::Serialize;
 use tauri::AppHandle;
@@ -14,6 +14,7 @@ use crate::auth;
 use crate::civil::now_seconds;
 use crate::db::{self, INBOX, SENT_ITEMS};
 use crate::error::{CommandError, CommandResult, ErrorKind};
+use crate::model::MailboxChanges;
 use crate::provider::MailProvider;
 use crate::sync;
 use crate::texts;
@@ -29,12 +30,14 @@ pub struct SyncSummary {
 /// neu im Posteingang liegen (für Benachrichtigungen).
 pub(crate) struct MailSync {
     pub(crate) summary: SyncSummary,
-    /// Posteingang und die Mails, die dieser Abgleich neu angelegt hat.
+    /// Posteingang und die Mails, die seit dem vorigen Abgleich neu dazukamen.
     pub(crate) new_in_inbox: Option<(String, Vec<String>)>,
     /// So viele neue Mails haben die Regeln verändert.
     pub(crate) sorted: usize,
     /// In mindestens einem Ordner fehlen noch ältere Mails.
     pub(crate) is_partial: bool,
+    /// Es kann sich auch etwas in anderen Ordnern geändert haben als in den abgeglichenen.
+    pub(crate) reaches_beyond: bool,
 }
 
 impl MailSync {
@@ -47,7 +50,7 @@ impl MailSync {
     }
 
     /// Meldet neue Mails und schickt, was die Regeln geändert haben.
-    pub(super) async fn report(&self, app: &AppHandle, account: &Arc<AccountState>) {
+    pub(crate) async fn report(&self, app: &AppHandle, account: &Arc<AccountState>) {
         if self.sorted > 0 {
             spawn_pending_changes(app.clone(), account.clone());
         }
@@ -79,23 +82,24 @@ impl AccountState {
         }
         // Ohne Gesendete fehlten in Konversationen die eigenen Antworten.
         let sent_id = db::well_known_folder(&self.db, account_id, SENT_ITEMS).await?;
+        self.follow_changes(&client).await?;
         let mut messages_changed = 0;
         let mut new_in_inbox = None;
         let mut sorted = 0;
-        if let Some(inbox_id) = inbox_id {
+        if let Some(inbox_id) = &inbox_id {
             let (report, inserted) =
-                sync::sync_messages_tracking_new(&self.db, &client, account_id, &inbox_id).await?;
+                sync::sync_messages_tracking_new(&self.db, &client, account_id, inbox_id).await?;
             messages_changed += report.upserted + report.removed;
             // Vor den Meldungen: Was eine Regel wegräumt oder als gelesen markiert, meldet sich nicht.
-            sorted = self.sort_new_mail(&client, &inbox_id).await?;
-            new_in_inbox = Some((inbox_id, inserted));
+            sorted = self.sort_new_mail(&client, inbox_id).await?;
+            new_in_inbox = Some((inbox_id.clone(), inserted));
         }
         if let Some(sent_id) = sent_id {
             let report = sync::sync_messages(&self.db, &client, account_id, &sent_id).await?;
             messages_changed += report.upserted + report.removed;
         }
 
-        Ok(MailSync {
+        let sync = MailSync {
             summary: SyncSummary {
                 folders_changed,
                 messages_changed,
@@ -103,7 +107,36 @@ impl AccountState {
             new_in_inbox,
             sorted,
             is_partial: self.lacks_older_mail().await?,
-        })
+            reaches_beyond: false,
+        };
+        Ok(self.with_unreported(sync, inbox_id))
+    }
+
+    /// Übernimmt Änderungen am ganzen Postfach, wo der Anbieter sie so meldet.
+    async fn follow_changes(&self, provider: &impl MailProvider) -> CommandResult<()> {
+        let changes = sync::follow_changes(provider).await?;
+        let mut unreported = self.unreported();
+        unreported.changed += changes.changed;
+        unreported.new_in_inbox.extend(changes.new_in_inbox);
+        Ok(())
+    }
+
+    fn unreported(&self) -> MutexGuard<'_, MailboxChanges> {
+        self.unreported.lock().expect("Sperre nicht vergiftet")
+    }
+
+    /// Ergänzt am Ende eines gelungenen Abgleichs, was [`Self::follow_changes`] fand.
+    fn with_unreported(&self, mut sync: MailSync, inbox_id: Option<String>) -> MailSync {
+        let changes = std::mem::take(&mut *self.unreported());
+        sync.reaches_beyond = !changes.is_empty();
+        sync.summary.messages_changed += changes.changed;
+        if let Some(inbox_id) = inbox_id
+            && !changes.new_in_inbox.is_empty()
+        {
+            let (_, ids) = sync.new_in_inbox.get_or_insert((inbox_id, Vec::new()));
+            ids.splice(..0, changes.new_in_inbox);
+        }
+        sync
     }
 
     async fn lacks_older_mail(&self) -> sqlx::Result<bool> {
@@ -193,16 +226,17 @@ impl AccountState {
                 texts::folders::not_found(),
             ));
         }
+        self.follow_changes(&client).await?;
         let (report, inserted) =
             sync::sync_messages_tracking_new(&self.db, &client, account_id, folder_id).await?;
         let inbox_id = db::well_known_folder(&self.db, account_id, INBOX).await?;
         let is_inbox = inbox_id.as_deref() == Some(folder_id);
-        let sorted = if is_inbox {
-            self.sort_new_mail(&client, folder_id).await?
-        } else {
-            0
+        let has_new = !self.unreported().new_in_inbox.is_empty();
+        let sorted = match &inbox_id {
+            Some(inbox_id) if is_inbox || has_new => self.sort_new_mail(&client, inbox_id).await?,
+            _ => 0,
         };
-        Ok(MailSync {
+        let sync = MailSync {
             summary: SyncSummary {
                 folders_changed: 0,
                 messages_changed: report.upserted + report.removed,
@@ -210,7 +244,9 @@ impl AccountState {
             new_in_inbox: is_inbox.then(|| (folder_id.to_owned(), inserted)),
             sorted,
             is_partial: self.lacks_older_mail().await?,
-        })
+            reaches_beyond: false,
+        };
+        Ok(self.with_unreported(sync, inbox_id))
     }
 }
 
