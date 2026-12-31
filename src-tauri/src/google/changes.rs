@@ -205,6 +205,11 @@ impl MailChange {
         labels
     }
 
+    /// Ob die Änderung etwas über dieses Label sagt.
+    pub fn mentions(&self, label: &str) -> bool {
+        self.labels.contains_key(label)
+    }
+
     /// Wo eine unbekannte Mail jetzt liegen kann, wenn sie ihren Platz gewechselt hat.
     fn new_places(&self) -> Vec<Place> {
         let with = |has: bool| self.labels.iter().filter(move |(_, now)| **now == has);

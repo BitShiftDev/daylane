@@ -17,6 +17,7 @@ pub(super) const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 /// Was eine Anfrage kostet, siehe [`super::budget`].
 pub(super) mod cost {
     pub const PROFILE: u32 = 1;
+    /// Alle Labels oder eines samt der Zahl seiner Mails.
     pub const LABELS: u32 = 1;
     pub const HISTORY: u32 = 2;
     pub const LIST: u32 = 5;

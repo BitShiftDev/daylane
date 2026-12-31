@@ -196,11 +196,19 @@ pub(super) async fn delta(
     })
 }
 
+async fn label(client: &GoogleClient, id: &str) -> Result<Label, ProviderError> {
+    client.get(cost::LABELS, &["labels", id], &[]).await
+}
+
+/// Wie viele Mails das Label tragen, wenn Gmail es sagt.
+pub(super) async fn count(client: &GoogleClient, id: &str) -> Result<Option<usize>, ProviderError> {
+    let total = label(client, id).await?.messages_total;
+    Ok(total.and_then(|total| usize::try_from(total).ok()))
+}
+
 /// Ein Ordner samt der Zahl seiner Mails.
 async fn counted(client: &GoogleClient, place: Place) -> Result<MailFolder, ProviderError> {
-    let label: Label = client
-        .get(cost::LABELS, &["labels", place.id()], &[])
-        .await?;
+    let label = label(client, place.id()).await?;
     // Fehlt eine Zahl, bliebe sonst die vorige stehen.
     let count = |n: Option<i64>| Some(n.unwrap_or(0));
     Ok(folder(

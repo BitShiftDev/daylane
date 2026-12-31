@@ -1,6 +1,6 @@
 //! Ein Gmail-Postfach als [`MailProvider`]. Es lässt sich bisher nur lesen.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::account::Login;
@@ -24,6 +24,8 @@ pub(super) struct Progress {
     /// Listen, die noch nicht zu Ende gelesen sind.
     pub lists: HashMap<Place, FolderList>,
     pub comparison: Option<Comparison>,
+    /// Labels, deren Liste schon einmal leer war, obwohl Mails sie tragen.
+    pub empty_lists: HashSet<String>,
 }
 
 /// Kopien teilen sich, was das Konto Google noch fragen darf, wie weit es ist und welche Mails
