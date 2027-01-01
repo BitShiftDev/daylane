@@ -113,9 +113,19 @@ button.head:hover {
   margin: 0.15rem 0;
 }
 
+.labels {
+  margin: 0;
+  padding: 0 0.9rem;
+}
+
 .categories {
   margin: 0;
   padding: 0 0.9rem 0.6rem;
+}
+
+/* Vielleicht kennt die Liste der Labels keins davon. */
+.labels:has(.label) {
+  padding-bottom: 0.6rem;
 }
 
 :host(.expanded) header {

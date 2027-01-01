@@ -97,6 +97,11 @@
   --hero-warm: var(--sky-8);
   --hero-violet: #bcb0ff;
 
+  /* ---------- Fest: Label ohne eigene Farbe, auch mit eigenen Farben lesbar ---------- */
+
+  --label-bg: light-dark(#e2ddea, #3d3450);
+  --label-fg: light-dark(#221a33, #f0ecf7);
+
   /* ---------- Fest: Vorgabe von Microsoft für den Anmeldeknopf, keine Rolle ---------- */
 
   --ms-line: light-dark(#8c8c8c, #5e5e5e);

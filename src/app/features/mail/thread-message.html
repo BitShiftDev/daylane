@@ -52,6 +52,11 @@
   @if (expanded() && message().categories.length > 0) {
     <p class="categories"><app-mail-categories [categories]="message().categories" /></p>
   }
+  @if (expanded() && message().labels.length > 0) {
+    <p class="labels">
+      <app-mail-labels [accountId]="message().accountId" [labels]="message().labels" />
+    </p>
+  }
 </header>
 
 <ng-template #head>

@@ -63,6 +63,7 @@ export function message(overrides: Partial<MessageSummary> & { id: string }): Me
     isFlagged: false,
     preview: null,
     categories: [],
+    labels: [],
     fromPerson: looksLikePerson(overrides.fromAddress ?? null),
     ...overrides,
   };

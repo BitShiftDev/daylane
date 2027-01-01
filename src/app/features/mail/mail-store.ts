@@ -19,6 +19,7 @@ import {
   MessageSummary,
   SyncSummary,
 } from "./mail-api";
+import { MailLabelStore } from "./mail-label-store";
 import { OutboxStore } from "./outbox-store";
 
 /** So viele Zeilen lädt die Liste eines Ordners zuerst und mit jedem Nachladen mehr. */
@@ -40,6 +41,8 @@ export interface MailListEntry {
   unreadCount: number;
   hasAttachments: boolean;
   isFlagged: boolean;
+  /** IDs der Labels für diese Zeile, bei einer Konversation die aller ihrer Mails. */
+  labels: readonly string[];
   /** Ein Entwurf: Anklicken öffnet ihn im Formular statt im Lesebereich. */
   draft?: { outboxId: string } | { messageId: string };
 }
@@ -76,6 +79,7 @@ function conversationEntry(c: ConversationSummary): MailListEntry {
     unreadCount: c.unreadCount,
     hasAttachments: c.hasAttachments,
     isFlagged: c.isFlagged,
+    labels: c.labels,
   };
 }
 
@@ -87,6 +91,7 @@ function messageEntry(m: MessageSummary): MailListEntry {
     unreadCount: m.isRead ? 0 : 1,
     hasAttachments: m.hasAttachments,
     isFlagged: m.isFlagged,
+    labels: m.labels,
   };
 }
 
@@ -113,12 +118,14 @@ function localDraftEntry(d: DraftItem, { accountId, folderId }: DraftPlace): Mai
       isFlagged: false,
       preview: d.lastError ? t.notUploaded(d.lastError) : d.preview,
       categories: [],
+      labels: [],
       fromPerson: true,
     },
     messageCount: 1,
     unreadCount: 0,
     hasAttachments: d.hasAttachments,
     isFlagged: false,
+    labels: [],
     draft: { outboxId: d.id },
   };
 }
@@ -170,6 +177,7 @@ export class MailStore {
   private readonly outbox = inject(OutboxStore);
   private readonly problems = inject(SyncProblems);
   private readonly settings = inject(SettingsStore);
+  private readonly labels = inject(MailLabelStore);
 
   /** Ordner aller gezeigten Konten. */
   readonly folders = resource({
@@ -517,11 +525,25 @@ export class MailStore {
   >({
     source: () => ({
       key: this.selectedKey(),
-      messages: this.thread.hasValue() ? this.thread.value() : null,
+      messages: this.thread.hasValue() ? this.upToDate(this.thread.value()) : null,
     }),
     computation: (current, previous) =>
       current.messages ?? (previous?.source.key === current.key ? previous.value : null),
   });
+
+  /**
+   * Eine einzelne Mail ist die Zeile selbst, so wie die Liste sie zuletzt gelesen hat:
+   * `thread` bleibt dann gleich und wüsste nichts von einem neuen Label.
+   */
+  private upToDate(messages: MessageSummary[]): MessageSummary[] {
+    const entry = this.selectedEntry();
+    const single = entry && entry.messageCount <= 1 ? entry.latest : null;
+    return messages.length === 1 &&
+      messages[0].id === single?.id &&
+      messages[0].accountId === single.accountId
+      ? [single]
+      : messages;
+  }
 
   /** Warum der Verlauf fehlt, als `CommandError` des Rust-Kommandos. */
   readonly threadError = computed(() => resourceError(this.thread.error()));
@@ -601,7 +623,10 @@ export class MailStore {
 
   constructor() {
     onAccountEvent<SyncSummary>(MAIL_SYNCED_EVENT, (summary) => this.onBackgroundSync(summary));
-    onAnyAccountEvent(MAIL_SYNCED_EVENT, (_, accountId) => this.errors.noteSynced(accountId));
+    onAnyAccountEvent(MAIL_SYNCED_EVENT, (_, accountId) => {
+      this.errors.noteSynced(accountId);
+      this.labels.noteSynced(accountId);
+    });
     onAnyAccountEvent<CommandError>(MAIL_SYNC_FAILED_EVENT, (error, accountId) =>
       this.errors.noteSyncFailed(accountId, error),
     );
@@ -631,6 +656,7 @@ export class MailStore {
     await this.run(accountId, async (accountId) => {
       const summary = await this.api.syncMail(accountId);
       this.problems.noteSynced(accountId);
+      this.labels.noteSynced(accountId);
       if (!this.session.shows(accountId)) {
         return;
       }

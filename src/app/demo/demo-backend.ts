@@ -406,6 +406,7 @@ export class DemoBackend {
             provider === "microsoft" && !mailbox && account.id !== PRIVATE_ACCOUNT.id,
           autoReply: provider === "microsoft" && !mailbox,
           changesMail: provider !== "google",
+          labels: provider === "google",
         },
       })),
       configured: this.configured,

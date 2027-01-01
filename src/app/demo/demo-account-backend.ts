@@ -159,6 +159,8 @@ export class DemoAccountBackend {
         return this.online(0);
       case "mail_folders":
         return this.folders();
+      case "mail_labels":
+        return [];
       case "create_mail_folder":
         return this.changeFolders(() =>
           this.folderChanges.create(args["parentId"] as string | null, args["name"] as string),
@@ -448,6 +450,7 @@ export class DemoAccountBackend {
         unreadCount: all.filter((m) => !m.isRead).length,
         hasAttachments: all.some((m) => m.hasAttachments),
         isFlagged: all.some((m) => m.isFlagged),
+        labels: [...new Set(all.flatMap((m) => m.labels))],
       });
     }
     return result;
@@ -870,6 +873,7 @@ export class DemoAccountBackend {
       isFlagged: false,
       preview: text,
       categories: [],
+      labels: [],
       fromPerson: true,
     };
   }

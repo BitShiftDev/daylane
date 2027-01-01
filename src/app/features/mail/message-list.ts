@@ -33,6 +33,7 @@ import { startMailDrag } from "../lane/mail-drag";
 import { MailAction, MessageSummary } from "./mail-api";
 import { EMPTY_FOLDER } from "./mail-empty";
 import { MailCategories } from "./mail-categories";
+import { MailLabels } from "./mail-labels";
 import { MailListEntry } from "./mail-store";
 import { dayGroup, receivedFull, receivedLabel, timeLabel } from "./received-label";
 import { conversationSubject } from "./subject";
@@ -72,6 +73,7 @@ export interface QuickAction {
   imports: [
     AccountTag,
     MailCategories,
+    MailLabels,
     CdkVirtualScrollViewport,
     CdkVirtualForOf,
     EmptyState,
@@ -201,6 +203,7 @@ export class MessageList {
         subject: subject || texts.common.noSubject,
         preview: m.preview ?? "",
         categories: m.categories,
+        labels: e.labels,
         folder: folderName?.(m) ?? null,
         isDraft: !!e.draft,
         receivedAt: m.receivedAt,

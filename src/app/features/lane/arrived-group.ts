@@ -7,6 +7,7 @@ import { texts } from "../../texts/texts";
 import { AccountTag } from "../account/account-tag";
 import { avatarHue, initials } from "../contacts/contact-format";
 import { MailCategories } from "../mail/mail-categories";
+import { MailLabels } from "../mail/mail-labels";
 import type { MessageSummary } from "../mail/mail-api";
 import { MailActionsStore } from "../mail/mail-actions-store";
 import { MailListEntry } from "../mail/mail-store";
@@ -25,7 +26,7 @@ import { PlanStore } from "./plan-store";
  */
 @Component({
   selector: "app-arrived-group",
-  imports: [AccountTag, Icon, MailCategories],
+  imports: [AccountTag, Icon, MailCategories, MailLabels],
   template: `
     <ul [attr.aria-labelledby]="labelledBy()">
       @for (row of rows(); track row.key) {
@@ -76,6 +77,7 @@ import { PlanStore } from "./plan-store";
                 <span class="folder">{{ row.folder }}</span>
               }
               <app-mail-categories [categories]="row.categories" [limit]="2" />
+              <app-mail-labels [accountId]="row.accountId" [labels]="row.labels" [inList]="true" />
               @if (row.isDraft) {
                 <dl-icon name="draft" [size]="14" [label]="list.draft" />
               }
@@ -171,6 +173,7 @@ export class ArrivedGroup {
         hue: avatarHue(latest.fromAddress?.toLowerCase() ?? from),
         preview: latest.preview ?? "",
         categories: latest.categories,
+        labels: entry.labels,
         unread: entry.unreadCount > 0,
         count: entry.messageCount > 1 ? entry.messageCount : null,
         hasAttachments: entry.hasAttachments,

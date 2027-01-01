@@ -71,6 +71,8 @@ export class MockCommands {
     this.returns("rule_job", null);
     this.returns("rule_suggestion", null);
     this.returns("used_categories", []);
+    // Nur Konten bei Google haben Labels.
+    this.returns("mail_labels", []);
     // Jede geöffnete Mail fragt nach Anhängen und Bildern im Text.
     this.returns("message_attachments", []);
     this.returns("message_inline_images", []);
@@ -146,6 +148,7 @@ const ALL_CAPABILITIES: Capabilities = {
   sharedMailboxes: true,
   autoReply: true,
   changesMail: true,
+  labels: false,
 };
 const MAIL_ONLY: Capabilities = {
   calendar: false,
@@ -154,6 +157,7 @@ const MAIL_ONLY: Capabilities = {
   sharedMailboxes: false,
   autoReply: false,
   changesMail: true,
+  labels: false,
 };
 
 export const ACCOUNT: SignedInAccount = {
@@ -217,7 +221,7 @@ export const GOOGLE_ACCOUNT: SignedInAccount = {
   mailServer: null,
   mailbox: null,
   localCalendar: null,
-  capabilities: { ...MAIL_ONLY, changesMail: false },
+  capabilities: { ...MAIL_ONLY, changesMail: false, labels: true },
 };
 
 /** Dasselbe Konto mit eingeschaltetem lokalem Kalender. */
@@ -313,6 +317,7 @@ export function message(overrides: Partial<MessageSummary> = {}): MessageSummary
     isFlagged: false,
     preview: "Hallo zusammen, anbei der Entwurf.",
     categories: [],
+    labels: [],
     fromPerson: true,
     ...overrides,
   };
@@ -329,6 +334,7 @@ export function conversation(
     unreadCount: latest.isRead ? 0 : 1,
     hasAttachments: latest.hasAttachments,
     isFlagged: latest.isFlagged,
+    labels: latest.labels,
     ...overrides,
   };
 }
@@ -345,6 +351,7 @@ export function entry(
     unreadCount: latest.isRead ? 0 : 1,
     hasAttachments: latest.hasAttachments,
     isFlagged: latest.isFlagged,
+    labels: latest.labels,
     ...overrides,
   };
 }
