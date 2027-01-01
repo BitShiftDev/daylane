@@ -542,6 +542,11 @@ const RUNS = {
       await page.click("Back", "Folders");
       await page.until(visible, "app-lane-folder .older");
       await page.view("Ältere Mails laden");
+      await page.type("app-lane-finder input", "lease");
+      await page.key("Enter", "Enter", 13);
+      await page.until(visible, "app-lane-folder [data-key]");
+      await page.view("Treffer bei Gmail");
+      await page.click("Arrived");
       await page.press("app-arrived-group input[type=checkbox]");
       await page.view("Auswahl zum Ansehen");
       await page.click("Settings");
@@ -572,6 +577,13 @@ const RUNS = {
       await page.until(visible, "app-message-list [data-key]");
       await page.until(visible, "app-message-list .older");
       await page.view("Liste");
+      // Im Archiv war noch niemand; die Mail kommt erst mit der Antwort von Gmail.
+      await page.type("app-mail-shell .search input", "lease");
+      await sleep(200);
+      await page.view("Suche läuft");
+      await page.until(visible, "app-message-list [data-key]");
+      await page.view("Treffer bei Gmail");
+      await page.key("Escape", "Escape", 27);
       await page.press("app-message-list [data-key]");
       await page.until(visible, "app-thread-message app-mail-body");
       await page.until(visible, "app-message-attachments button");

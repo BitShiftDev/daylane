@@ -14,7 +14,7 @@
 //! geschah, zeigen die Listen der Ordner und ein Vergleich ([`super::comparison`]).
 //!
 //! Neu ist, was ins Postfach kam (`messagesAdded`) und im Posteingang liegt, gleich ob es
-//! hier oder über die Liste eines Ordners geholt wurde.
+//! hier, über die Liste eines Ordners oder über die Suche geholt wurde.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -61,6 +61,7 @@ pub(super) async fn follow(client: &GoogleClient) -> Result<MailboxChanges, Prov
         }
         Err(e) => return Err(e),
     };
+    report_found(client, &mut done).await.map_err(stored)?;
     match fetch_noted(client).await {
         Ok(mails) => store(client, mails, &mut done).await.map_err(stored)?,
         Err(e) if done.is_empty() => return Err(e),
@@ -120,7 +121,7 @@ pub(super) struct MailChange {
     /// Sie kam ins Postfach.
     is_new: bool,
     /// Sie ist endgültig gelöscht.
-    is_gone: bool,
+    pub is_gone: bool,
     /// Ob sie das Label nun trägt.
     labels: HashMap<String, bool>,
 }
@@ -274,8 +275,8 @@ async fn apply(client: &GoogleClient, history: History) -> Result<MailboxChanges
                     }
                     done.changed += 1;
                 }
-                // Über die Liste eines Ordners geholt, seit dem vorigen Mal: Der Vermerk steht
-                // noch. Ohne ihn hat sie sich schon gemeldet.
+                // Über die Liste eines Ordners oder die Suche geholt, seit dem vorigen Mal: Der
+                // Vermerk steht noch. Ohne ihn hat sie sich schon gemeldet.
                 if mail.is_new && noted.contains_key(id) {
                     db::forget_missing_mail(&mut tx, account_id, id).await?;
                     arrived(&mut tx, account_id, &message, &mut done).await?;
@@ -352,6 +353,17 @@ async fn unknown_mail(
         }
     }
     Ok(wanted)
+}
+
+/// Vermerkte Mails, die eine Suche schon geholt hat, kommen nicht noch einmal. Galten sie als
+/// neu, melden sie sich jetzt.
+async fn report_found(client: &GoogleClient, done: &mut MailboxChanges) -> sqlx::Result<()> {
+    let account_id = client.account_id.as_str();
+    let mut tx = db::begin_write(&client.db).await?;
+    for message in db::take_found_mail(&mut tx, account_id).await? {
+        arrived(&mut tx, account_id, &message, done).await?;
+    }
+    tx.commit().await
 }
 
 // ---------- Holen ----------

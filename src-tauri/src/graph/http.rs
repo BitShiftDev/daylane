@@ -26,7 +26,7 @@ use crate::model::{
 };
 use crate::provider::{
     AutoReplyProvider, CalendarProvider, ContactsProvider, DeliveryError, MailProvider,
-    OutgoingMail, Provider, ProviderError,
+    OutgoingMail, Provider, ProviderError, SearchHits,
 };
 use crate::texts;
 
@@ -495,13 +495,13 @@ impl<T: AccessTokens> MailProvider for GraphClient<T> {
         unless_missing(self.request_bytes(url).await)
     }
 
-    async fn search_messages(&self, query: &str) -> Result<Vec<Message>, ProviderError> {
+    async fn search_messages(&self, query: &str) -> Result<SearchHits, ProviderError> {
         let mut url = self.url(&["messages"]);
         url.query_pairs_mut()
             .append_pair("$search", &search_term(query))
             .append_pair("$select", SEARCH_FIELDS)
             .append_pair("$top", SEARCH_LIMIT);
-        json::parse_search_results(&self.get(url).await?)
+        Ok(json::parse_search_results(&self.get(url).await?)?.into())
     }
 }
 

@@ -211,5 +211,42 @@ pub trait MailProvider: Sync {
     fn search_messages(
         &self,
         query: &str,
-    ) -> impl Future<Output = Result<Vec<Message>, ProviderError>> + Send;
+    ) -> impl Future<Output = Result<SearchHits, ProviderError>> + Send;
+
+    /// Ob eine neue Suche die vorige beendet, weil jede viel vom Limit des Anbieters braucht.
+    fn search_ends_previous(&self) -> bool {
+        false
+    }
+
+    /// Bringt Treffer auf den Stand, bis zu dem das Postfach inzwischen abgeglichen ist; siehe
+    /// [`SearchHits::as_of`].
+    fn catch_up(
+        &self,
+        hits: SearchHits,
+    ) -> impl Future<Output = Result<SearchHits, ProviderError>> + Send {
+        async { Ok(hits) }
+    }
+}
+
+/// Was eine Suche im ganzen Postfach fand.
+#[derive(Debug, Default)]
+pub struct SearchHits {
+    pub messages: Vec<Message>,
+    /// IDs weiterer Treffer. Diese Mails gab es lokal schon; es gilt, was dort steht.
+    pub known: Vec<String>,
+    /// Bis zu diesem Stand des Postfachs stimmen `messages` mindestens. Gespeichert werden sie
+    /// nur, wenn auch der Abgleich nicht weiter ist: Was er inzwischen an ihnen geändert hätte,
+    /// fehlte sonst für immer. `None`, wo ein späterer Abgleich jede Mail wieder nennt.
+    pub as_of: Option<String>,
+    /// Daran scheiterte die Suche mittendrin. Was sie bis dahin fand, gilt trotzdem.
+    pub failure: Option<ProviderError>,
+}
+
+impl From<Vec<Message>> for SearchHits {
+    fn from(messages: Vec<Message>) -> Self {
+        Self {
+            messages,
+            ..Self::default()
+        }
+    }
 }

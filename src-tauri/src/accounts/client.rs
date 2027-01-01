@@ -8,7 +8,9 @@ use crate::model::{
     MailFolder, MailboxChanges, Message, MessageBody, MessageFlags, Page, RemoteAttachment,
     RemoteDraftContent,
 };
-use crate::provider::{DeliveryError, MailProvider, OutgoingMail, Provider, ProviderError};
+use crate::provider::{
+    DeliveryError, MailProvider, OutgoingMail, Provider, ProviderError, SearchHits,
+};
 
 /// Ein Enum, denn als `dyn` gehen die Traits mit ihren `async`-Methoden nicht.
 pub(crate) enum AccountClient {
@@ -193,7 +195,15 @@ impl MailProvider for AccountClient {
         either!(self, client => client.attachment_content(message_id, attachment_id).await)
     }
 
-    async fn search_messages(&self, query: &str) -> Result<Vec<Message>, ProviderError> {
+    async fn search_messages(&self, query: &str) -> Result<SearchHits, ProviderError> {
         either!(self, client => client.search_messages(query).await)
+    }
+
+    fn search_ends_previous(&self) -> bool {
+        either!(self, client => client.search_ends_previous())
+    }
+
+    async fn catch_up(&self, hits: SearchHits) -> Result<SearchHits, ProviderError> {
+        either!(self, client => client.catch_up(hits).await)
     }
 }

@@ -742,7 +742,7 @@ async fn a_refusal_without_a_reason_is_tried_again() {
 
 impl Setup {
     async fn search(&self, query: &str) -> Vec<String> {
-        let found = self.mailbox.search_messages(query).await.unwrap();
+        let found = self.mailbox.search_messages(query).await.unwrap().messages;
         let stored = db::store_found_messages(&self.db, ACCOUNT, &found)
             .await
             .unwrap();
@@ -854,7 +854,12 @@ async fn a_search_does_not_undo_what_happened_meanwhile() {
     };
     let before = setup.mails("INBOX").await;
     let projects = setup.folder_id("Projekte").await;
-    let found = setup.mailbox.search_messages("Text").await.unwrap();
+    let found = setup
+        .mailbox
+        .search_messages("Text")
+        .await
+        .unwrap()
+        .messages;
     assert_eq!(found.len(), 4);
 
     setup.move_to(&before["Mail 1"], "Projekte").await;
@@ -908,7 +913,7 @@ async fn a_search_keeps_the_numbers_the_sync_learns_meanwhile() {
     setup.with(quirks).await;
 
     let (found, report) = tokio::join!(setup.mailbox.search_messages("3"), setup.sync("Projekte"));
-    assert_eq!(found.unwrap().len(), 1);
+    assert_eq!(found.unwrap().messages.len(), 1);
     assert!(report.full);
     assert_eq!(setup.sync("Projekte").await, NOTHING);
     assert_eq!(setup.subjects("Projekte").await, ["Mail 2", "Mail 3"]);

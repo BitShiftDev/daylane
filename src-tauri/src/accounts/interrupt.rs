@@ -1,4 +1,5 @@
-//! Abmelden wartet nicht auf laufende Abgleiche: Es bricht sie ab.
+//! Abmelden wartet nicht auf laufende Abgleiche: Es bricht sie ab. Ebenso beendet eine neue Suche
+//! die vorige.
 
 use std::future::Future;
 
@@ -45,6 +46,34 @@ impl SignOutSignal {
     pub(crate) async fn raised(&self) {
         // Der Sender lebt so lange wie `self`, deshalb kommt hier kein Fehler.
         let _ = self.0.subscribe().wait_for(|raised| *raised).await;
+    }
+}
+
+/// Die jüngste Suche eines Kontos. Beim Tippen folgt eine auf die andere, und nur die letzte
+/// Antwort zählt noch.
+#[derive(Default)]
+pub(crate) struct LatestSearch(watch::Sender<u64>);
+
+impl LatestSearch {
+    /// Beendet die vorige und führt `work` aus, bis die nächste beginnt; dann endet es mit
+    /// `Cancelled`.
+    pub(crate) async fn run<T>(
+        &self,
+        work: impl Future<Output = CommandResult<T>>,
+    ) -> CommandResult<T> {
+        let mut number = 0;
+        self.0.send_modify(|latest| {
+            *latest += 1;
+            number = *latest;
+        });
+        let mut latest = self.0.subscribe();
+        tokio::select! {
+            biased;
+            _ = latest.wait_for(|latest| *latest != number) => {
+                Err(CommandError::new(ErrorKind::Cancelled, texts::mail::search_replaced()))
+            }
+            result = work => result,
+        }
     }
 }
 

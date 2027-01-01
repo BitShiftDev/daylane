@@ -21,7 +21,7 @@ use crate::model::{
 };
 use crate::provider::{
     CalendarProvider, ContactsProvider, DeliveryError, MailProvider, OutgoingMail, Provider,
-    ProviderError,
+    ProviderError, SearchHits,
 };
 
 pub enum Step {
@@ -861,15 +861,11 @@ impl MailProvider for ScriptedProvider {
     fn search_messages(
         &self,
         query: &str,
-    ) -> impl Future<Output = Result<Vec<Message>, ProviderError>> + Send {
+    ) -> impl Future<Output = Result<SearchHits, ProviderError>> + Send {
         self.record(format!("search:{query}"), None);
-        ready(
-            self.searches
-                .lock()
-                .unwrap()
-                .pop_front()
-                .expect("keine Suchantwort vorgesehen"),
-        )
+        let mut searches = self.searches.lock().unwrap();
+        let found = searches.pop_front().expect("keine Suchantwort vorgesehen");
+        ready(found.map(SearchHits::from))
     }
 }
 

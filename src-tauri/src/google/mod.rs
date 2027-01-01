@@ -1,5 +1,6 @@
-//! Zugang zu Google. Aus Gmail kommen Labels, Ordner und die Mails samt dem, was sich daran
-//! ändert. Termine und Kontakte gibt es noch nicht, und ändern lässt sich von hier aus nichts.
+//! Zugang zu Google. Aus Gmail kommen Labels, Ordner, die Mails samt dem, was sich daran
+//! ändert, und die Treffer einer Suche. Termine und Kontakte gibt es noch nicht, und ändern
+//! lässt sich von hier aus nichts.
 //!
 //! Wie die Anmeldung selbst abläuft, steht in [`crate::auth`].
 
@@ -13,6 +14,7 @@ mod error;
 mod http;
 mod messages;
 mod places;
+mod search;
 #[cfg(test)]
 pub(crate) mod test_server;
 

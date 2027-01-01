@@ -550,6 +550,8 @@ mod gmail_comparison_tests;
 #[cfg(test)]
 mod gmail_content_tests;
 #[cfg(test)]
+mod gmail_search_tests;
+#[cfg(test)]
 mod gmail_tests;
 #[cfg(test)]
 mod google_tests;

@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 
 pub use calendar::CalendarProvider;
 pub use contacts::ContactsProvider;
-pub use mail::MailProvider;
+pub use mail::{MailProvider, SearchHits};
 pub use outgoing::{DeliveryError, OutgoingMail};
 
 use crate::model::AutoReply;

@@ -4,10 +4,10 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde_json::json;
-use sqlx::SqliteConnection;
+use sqlx::{SqliteConnection, SqliteExecutor};
 
 use super::{
-    Db, begin_write, clear_delta_link, delta_link, message_exists, messages_resource,
+    Db, begin_write, clear_delta_link, delta_link, find_message, message_exists, messages_resource,
     set_partial_delta_link, upsert_synced_message,
 };
 use crate::model::Message;
@@ -146,7 +146,10 @@ pub async fn message_labels(db: &Db, account_id: &str, id: &str) -> Vec<String> 
     .unwrap()
 }
 
-pub async fn gmail_history_id(db: &Db, account_id: &str) -> sqlx::Result<Option<String>> {
+pub async fn gmail_history_id(
+    db: impl SqliteExecutor<'_>,
+    account_id: &str,
+) -> sqlx::Result<Option<String>> {
     let id = sqlx::query_scalar("SELECT gmail_history_id FROM account WHERE id = ?")
         .bind(account_id)
         .fetch_optional(db)
@@ -249,6 +252,46 @@ pub async fn labels_of_messages(
     Ok(found)
 }
 
+/// Speichert von den Suchtreffern `found` die, die es lokal noch nicht gibt, und nennt alle, wie
+/// sie jetzt lokal stehen. `None`, und nichts ist gespeichert, wenn der Abgleich inzwischen an
+/// einem anderen Stand ist als `as_of`, bis zu dem die Treffer stimmen. Nur mit der Sperre des
+/// Abgleichs aufrufen, sonst übersieht er sie vielleicht gerade.
+///
+/// Ob eine davon neu ist, zeigen erst die Änderungen. Ein Vermerk sorgt dafür, dass sie sich
+/// dann noch meldet.
+pub async fn store_found_gmail(
+    db: &Db,
+    account_id: &str,
+    found: &[Message],
+    as_of: &str,
+) -> sqlx::Result<Option<Vec<Message>>> {
+    let mut tx = begin_write(db).await?;
+    match gmail_history_id(&mut *tx, account_id).await? {
+        Some(state) if state != as_of => return Ok(None),
+        Some(_) => {}
+        // Vor dem ersten Abgleich: Er beginnt dann hier.
+        None => set_gmail_history_id(&mut tx, account_id, as_of).await?,
+    }
+    let mut stored = Vec::with_capacity(found.len());
+    for message in found {
+        let id = message.id.as_str();
+        if !message_exists(&mut tx, account_id, id).await? {
+            upsert_synced_message(&mut tx, account_id, message).await?;
+            if noted_mail(&mut *tx, account_id, &[id]).await?.is_empty() {
+                let mail = MissingMail {
+                    id: id.to_owned(),
+                    has_attachments: message.has_attachments,
+                    is_new: false,
+                };
+                note_changed_mail(&mut tx, account_id, &mail).await?;
+            }
+        }
+        stored.extend(find_message(&mut tx, account_id, id).await?);
+    }
+    tx.commit().await?;
+    Ok(Some(stored))
+}
+
 // ---------- Fehlende Mails ----------
 
 /// Steht in `gmail_missing` an der Stelle des Ordners, wenn eine Mail nicht über dessen Liste
@@ -276,7 +319,7 @@ pub struct NotedMail {
 
 /// Die Vermerke zu den Mails unter `ids`.
 pub async fn noted_mail(
-    db: &Db,
+    db: impl SqliteExecutor<'_>,
     account_id: &str,
     ids: &[&str],
 ) -> sqlx::Result<HashMap<String, NotedMail>> {
@@ -392,6 +435,29 @@ pub async fn tidy_missing_mail(db: &Db, account_id: &str, folder_id: &str) -> sq
     .execute(db)
     .await?;
     Ok(())
+}
+
+/// Vergisst die Vermerke unter [`CHANGED_MAIL`] zu Mails, die es inzwischen lokal gibt: Die Suche
+/// war schneller. Gibt die zurück, die als neu vermerkt waren.
+pub async fn take_found_mail(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+) -> sqlx::Result<Vec<Message>> {
+    let found: Vec<(String, bool)> = sqlx::query_as(
+        "DELETE FROM gmail_missing WHERE account_id = ?1 AND folder_id = ?2
+           AND EXISTS (SELECT 1 FROM message
+                       WHERE account_id = ?1 AND id = gmail_missing.message_id)
+         RETURNING message_id, is_new",
+    )
+    .bind(account_id)
+    .bind(CHANGED_MAIL)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut new = Vec::new();
+    for (id, _) in found.into_iter().filter(|(_, is_new)| *is_new) {
+        new.extend(find_message(conn, account_id, &id).await?);
+    }
+    Ok(new)
 }
 
 /// Die nächsten fehlenden Mails: neue oder, wenn es keine gibt, ältere.
