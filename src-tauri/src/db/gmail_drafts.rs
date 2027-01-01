@@ -9,9 +9,11 @@
 use sqlx::SqliteConnection;
 
 use super::gmail::store_labeled;
-use super::{Db, begin_write, delete_message_anywhere, forget_missing_mail, message_exists};
+use super::{
+    Db, begin_write, delete_message_anywhere, forget_missing_mail, message_exists, to_json,
+};
 use crate::mail_header::draft_key;
-use crate::model::{GmailDraft, GmailThread, Message};
+use crate::model::{GmailDraft, GmailSend, GmailThread, Message};
 
 /// Ein Stand, der gleich hinausgeht.
 pub struct DraftAttempt<'a> {
@@ -134,6 +136,39 @@ async fn lose(conn: &mut SqliteConnection, account_id: &str, outbox_id: &str) ->
     .execute(&mut *conn)
     .await?;
     Ok(())
+}
+
+/// Gleich soll Gmail die Mail senden: Ab jetzt ist offen, ob sie hinausging.
+pub async fn begin_gmail_send(
+    db: &Db,
+    account_id: &str,
+    outbox_id: &str,
+    send: &GmailSend,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE outbox SET send_attempted = 1, gmail_send = ? WHERE account_id = ? AND id = ?",
+    )
+    .bind(to_json(&Some(send)))
+    .bind(account_id)
+    .bind(outbox_id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Die Mail ging hinaus; sie geht nie wieder hinaus, und ihren Entwurf gibt es nicht mehr.
+pub async fn finish_gmail_send(db: &Db, account_id: &str, outbox_id: &str) -> sqlx::Result<()> {
+    let mut tx = begin_write(db).await?;
+    forget_previous(&mut tx, account_id, outbox_id, None).await?;
+    sqlx::query(
+        "UPDATE outbox SET accepted = 1, remote_draft_id = NULL, gmail_draft_id = NULL
+         WHERE account_id = ? AND id = ?",
+    )
+    .bind(account_id)
+    .bind(outbox_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await
 }
 
 /// Ein gelöschter Entwurf verschwindet, auch wenn er noch zu holen war.

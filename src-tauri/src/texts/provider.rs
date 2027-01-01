@@ -4,7 +4,11 @@
 
 use std::time::Duration;
 
+use jiff::tz::TimeZone;
+use jiff::{Timestamp, ZonedDateTime};
+
 use super::language;
+use super::notify::clock;
 use super::smtp::quantity;
 use crate::language::Language::{De, En};
 
@@ -19,6 +23,33 @@ pub fn throttled(retry_after: Duration) -> String {
     match language() {
         De => format!("Vom Server gedrosselt, neuer Versuch in {retry_after:?}"),
         En => format!("Slowed down by the server, trying again in {retry_after:?}"),
+    }
+}
+
+/// Gmail nimmt für heute keine Mails mehr zum Senden an.
+pub fn send_limit(retry_after: Duration) -> String {
+    let now = Timestamp::now().to_zoned_datetime(TimeZone::system());
+    send_limit_from(&now, retry_after)
+}
+
+fn send_limit_from(now: &ZonedDateTime, retry_after: Duration) -> String {
+    // Aufgerundet, damit es zur genannten Zeit wirklich weitergeht.
+    let until = now.saturating_add(retry_after + Duration::from_secs(59));
+    let clock = clock(until.hour(), until.minute());
+    let today = until.date() == now.date();
+    match (language(), today) {
+        (De, true) => {
+            format!("Gmail nimmt gerade keine weiteren Mails an. Ab {clock} geht es weiter.")
+        }
+        (De, false) => {
+            format!("Gmail nimmt gerade keine weiteren Mails an. Morgen ab {clock} geht es weiter.")
+        }
+        (En, true) => {
+            format!("Gmail isn’t accepting any more emails right now. Sending resumes at {clock}.")
+        }
+        (En, false) => format!(
+            "Gmail isn’t accepting any more emails right now. Sending resumes tomorrow at {clock}."
+        ),
     }
 }
 
@@ -230,5 +261,34 @@ pub fn upload_without_id() -> &'static str {
     match language() {
         De => "Anhang ohne ID hochgeladen",
         En => "Attachment uploaded without an ID",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::texts::tests_support::in_english_of;
+
+    #[test]
+    fn a_sending_limit_says_when_it_goes_on() {
+        let now: Timestamp = "2026-12-25T21:10:30Z".parse().unwrap();
+        let now = now.to_zoned_datetime(TimeZone::UTC);
+        let text = |secs| send_limit_from(&now, Duration::from_secs(secs));
+        let stopped = "Gmail nimmt gerade keine weiteren Mails an.";
+        assert_eq!(text(3_600), format!("{stopped} Ab 22:11 geht es weiter."));
+        assert_eq!(
+            text(7 * 3_600 - 30),
+            format!("{stopped} Morgen ab 04:10 geht es weiter.")
+        );
+        let _english = in_english_of("US");
+        let stopped = "Gmail isn’t accepting any more emails right now.";
+        assert_eq!(
+            text(3_600),
+            format!("{stopped} Sending resumes at 10:11 PM.")
+        );
+        assert_eq!(
+            text(7 * 3_600),
+            format!("{stopped} Sending resumes tomorrow at 4:11 AM.")
+        );
     }
 }

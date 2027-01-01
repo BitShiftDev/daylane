@@ -1,4 +1,4 @@
-//! Eigene Mails erzeugen ([`crate::compose`]), mit der Bezugsmail von Gmail.
+//! Die Bezugsmail für eigene Mails ([`crate::compose`]) von Gmail.
 //!
 //! Eine Weiterleitung braucht jeden Anhang genau so, wie er verschickt wurde, also holt Daylane
 //! die ganze Mail am Stück. Eine Antwort zeigt nur die Bilder im Zitat. Dafür genügt der Aufbau,
@@ -7,33 +7,11 @@
 use std::sync::Arc;
 
 use super::{GoogleClient, content};
-use crate::compose::{Form, ReadyMail, SourceMail, Sources, WholeMail, compose};
+use crate::compose::{SourceMail, Sources, WholeMail};
 use crate::mail_header as header;
 use crate::model::{MessageBody, RemoteAttachment};
-use crate::provider::{DeliveryError, OutgoingMail, ProviderError};
+use crate::provider::ProviderError;
 use crate::texts;
-
-impl GoogleClient {
-    /// Erzeugt die Mail aus der Outbox, mit `sent_at` (Sekunden seit 1970) als Datum. An Gmail
-    /// geht sie mit ihren Blindkopien ([`ReadyMail::own_copy`]).
-    pub async fn compose(
-        &self,
-        mail: &OutgoingMail<'_>,
-        sent_at: i64,
-    ) -> Result<ReadyMail, DeliveryError> {
-        compose(self, mail, Form::Outgoing, sent_at).await
-    }
-
-    /// Der Stand des Entwurfs, mit `written_at` (Sekunden seit 1970) als Datum.
-    pub(super) async fn compose_draft(
-        &self,
-        mail: &OutgoingMail<'_>,
-        written_at: i64,
-    ) -> Result<ReadyMail, DeliveryError> {
-        let form = Form::Draft(mail.entry.revision);
-        compose(self, mail, form, written_at).await
-    }
-}
 
 enum Found<'a> {
     Whole(WholeMail),

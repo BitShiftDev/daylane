@@ -472,6 +472,7 @@ mod tests {
             draft_key: None,
             gmail_draft_id: None,
             gmail_thread: None,
+            gmail_send: None,
             answers: None,
             updated_at: String::new(),
         }

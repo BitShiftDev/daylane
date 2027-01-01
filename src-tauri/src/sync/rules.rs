@@ -302,6 +302,7 @@ pub fn is_outage(error: &ProviderError) -> bool {
         | ProviderError::Broken(_)
         | ProviderError::Unsupported
         | ProviderError::SendAsDenied
+        | ProviderError::SendLimit { .. }
         | ProviderError::InvalidResponse(_) => false,
     }
 }

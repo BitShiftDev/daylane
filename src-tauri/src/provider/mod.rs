@@ -39,6 +39,10 @@ pub enum ProviderError {
     /// Zu viele Anfragen; frühestens nach `retry_after` erneut versuchen.
     #[error("{}", texts::provider::throttled(*retry_after))]
     Throttled { retry_after: Duration },
+    /// Vorerst nimmt der Anbieter keine weiteren Mails zum Senden an, frühestens nach
+    /// `retry_after` wieder. Alles andere geht.
+    #[error("{}", texts::provider::send_limit(*retry_after))]
+    SendLimit { retry_after: Duration },
     /// Der Anbieter erkennt die Anmeldung auch mit frischen Zugangsdaten nicht an.
     #[error("{0}")]
     Unauthorized(String),

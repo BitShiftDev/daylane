@@ -103,6 +103,8 @@ pub struct AccountState {
     pub(crate) next_upload: Mutex<()>,
     /// Eine Mail mit eigenem Zeitpunkt kam in die Outbox; siehe `background/send_later.rs`.
     pub(crate) outbox_scheduled: Notify,
+    /// Eine Mail ging hinaus, und erst der Abgleich bringt sie unter die Gesendeten.
+    pub(crate) sync_soon: Notify,
     /// Ob der lokale Kalender eingeschaltet ist; `None`, wo es ihn nicht gibt. Siehe
     /// `crate::local_calendar`.
     pub(crate) local_calendar: Option<AtomicBool>,
@@ -169,6 +171,7 @@ impl AccountState {
             upload_lock: Mutex::new(()),
             next_upload: Mutex::new(()),
             outbox_scheduled: Notify::new(),
+            sync_soon: Notify::new(),
             local_calendar: None,
             calendar_lock: Mutex::new(()),
             pending_lock: Mutex::new(()),

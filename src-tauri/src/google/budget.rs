@@ -2,6 +2,9 @@
 //!
 //! Gmail zählt jede Anfrage in Einheiten und erlaubt je Nutzer 6.000 in der Minute. Der
 //! Zähler gehört zur Sitzung: Alle Clients eines Kontos teilen ihn sich.
+//!
+//! Daneben dürfen nur so viele Mails am Tag hinaus. Ist das erschöpft, wartet nur das Senden, und
+//! vielleicht für Stunden ([`Budget::stop_sending`]).
 
 use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard};
@@ -20,6 +23,12 @@ const RESERVE: u32 = 1_200;
 const FIRST_PAUSE: Duration = Duration::from_secs(1);
 const MAX_PAUSE: Duration = Duration::from_secs(60);
 
+/// Dasselbe für das Senden.
+const FIRST_SEND_PAUSE: Duration = Duration::from_secs(60);
+const MAX_SEND_PAUSE: Duration = Duration::from_secs(60 * 60);
+/// Länger dauert ein Limit für den Tag nicht, auch wenn die Uhren auseinandergehen.
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
 #[derive(Default)]
 pub(super) struct Budget(Mutex<State>);
 
@@ -31,6 +40,11 @@ struct State {
     paused_until: Option<Instant>,
     /// Drosselungen, seit zuletzt etwas gelang.
     throttles: u32,
+    /// Vorher nimmt Gmail keine Mails zum Senden an, in Sekunden seit 1970: Im Ruhezustand des
+    /// Rechners liefe ein `Instant` nicht weiter.
+    sending_from: Option<i64>,
+    /// So oft war das Senden gesperrt, seit zuletzt eine Mail hinausging.
+    send_stops: u32,
 }
 
 impl State {
@@ -118,6 +132,33 @@ impl Budget {
         }
     }
 
+    /// Gmail nimmt vorerst keine Mails mehr an, vielleicht mit einer Angabe, wie lange. Gibt
+    /// zurück, wann es ab `now` (Sekunden seit 1970) weitergeht.
+    pub fn stop_sending(&self, told: Option<Duration>, now: i64) -> Duration {
+        let mut state = self.state();
+        let doubled = FIRST_SEND_PAUSE.saturating_mul(1 << state.send_stops.min(6));
+        let pause = told.unwrap_or(doubled.min(MAX_SEND_PAUSE));
+        let pause = pause.clamp(FIRST_PAUSE, DAY);
+        state.send_stops += 1;
+        state.sending_from = Some(now.saturating_add_unsigned(pause.as_secs()));
+        pause
+    }
+
+    /// Wie lange das Senden ab `now` noch warten muss; `None`: gar nicht.
+    pub fn sending_stopped(&self, now: i64) -> Option<Duration> {
+        let left = self.state().sending_from? - now;
+        // Wurde die Uhr zurückgestellt, gilt die Angabe nicht mehr.
+        let left = Duration::from_secs(u64::try_from(left).ok()?);
+        (!left.is_zero() && left <= DAY).then_some(left)
+    }
+
+    /// Gmail hat eine Mail gesendet.
+    pub fn sent(&self) {
+        let mut state = self.state();
+        state.send_stops = 0;
+        state.sending_from = None;
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         self.0.lock().expect("Sperre nicht vergiftet")
     }
@@ -171,5 +212,27 @@ mod tests {
         assert_eq!(pause(Some(Duration::from_secs(7))), 7);
         assert_eq!(seconds(budget.spare(1)).await, 7);
         assert_eq!(pause(Some(Duration::ZERO)), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn only_sending_waits_for_the_sending_limit() {
+        const NOW: i64 = 1_798_189_200;
+        let budget = Budget::default();
+        let left = |now| budget.sending_stopped(now).map(|left| left.as_secs());
+        assert_eq!(left(NOW), None);
+        let stop = |told| budget.stop_sending(told, NOW).as_secs();
+        assert_eq!(stop(Some(Duration::from_secs(7_200))), 7_200);
+        assert_eq!(seconds(budget.spend(1)).await, 0);
+        assert_eq!(left(NOW + 200), Some(7_000));
+        assert_eq!(left(NOW + 7_200), None);
+        // Die Uhr ging um Tage falsch.
+        assert_eq!(left(NOW - 200_000), None);
+
+        budget.sent();
+        assert_eq!(left(NOW), None);
+        for expected in [60, 120, 240, 480, 960, 1_920, 3_600, 3_600] {
+            assert_eq!(stop(None), expected);
+        }
+        assert_eq!(stop(Some(Duration::MAX)), 86_400);
     }
 }

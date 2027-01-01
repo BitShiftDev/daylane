@@ -1,4 +1,4 @@
-//! Ein Gmail-Postfach als [`MailProvider`]. Senden kann es noch nicht.
+//! Ein Gmail-Postfach als [`MailProvider`].
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -15,8 +15,8 @@ use super::drafts;
 use super::http::cost;
 use super::messages::{self, MailList};
 use super::places::{self, Place};
-use super::search;
-use crate::db::Db;
+use super::{search, sending};
+use crate::db::{Db, OutboxEntry};
 use crate::model::{
     LabelOp, MailFolder, MailboxChanges, Message, MessageBody, MessageFlags, Page,
     RemoteAttachment, RemoteDraftContent,
@@ -109,8 +109,8 @@ impl MailProvider for GoogleClient {
         content::body(self, message_id).await
     }
 
-    async fn send_mail(&self, _mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
-        Err(ProviderError::Unsupported.into())
+    async fn send_mail(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
+        Box::pin(sending::deliver(self, mail)).await
     }
 
     async fn save_draft(&self, mail: &OutgoingMail<'_>, halt: &Halt) -> Result<(), DeliveryError> {
@@ -122,8 +122,17 @@ impl MailProvider for GoogleClient {
         true
     }
 
+    fn sent_mail_needs_sync(&self) -> bool {
+        true
+    }
+
     fn keeps_draft_files(&self) -> bool {
         false
+    }
+
+    /// Gesendet bekommt die Mail eine neue ID; unter der alten liegt nie etwas, das hinausging.
+    fn draft_to_discard<'a>(&self, entry: &'a OutboxEntry) -> Option<&'a str> {
+        entry.remote_draft_id.as_deref()
     }
 
     async fn discard_draft(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {

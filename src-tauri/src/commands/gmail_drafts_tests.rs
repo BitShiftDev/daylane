@@ -25,7 +25,7 @@ use crate::sync::outbox::{Adoption, SenderChange, adopt_draft, change_sender, di
 /// Lange genug, damit währenddessen ein ganzer Abgleich läuft.
 const ON_THE_WAY: Duration = Duration::from_millis(250);
 
-fn person(address: &str) -> Recipient {
+pub(super) fn person(address: &str) -> Recipient {
     Recipient {
         name: None,
         address: Some(address.into()),
@@ -33,7 +33,7 @@ fn person(address: &str) -> Recipient {
 }
 
 /// Ein Entwurf, dessen Betreff und Text `text` ist.
-fn content(text: &str) -> DraftContent {
+pub(super) fn content(text: &str) -> DraftContent {
     DraftContent {
         subject: text.into(),
         to: vec![person("bernd@example.org"), person("noch nicht fert")],
@@ -97,7 +97,7 @@ impl Drafts {
         self.save_as(id, ComposeKind::New, None, content).await;
     }
 
-    async fn save_as(
+    pub(super) async fn save_as(
         &self,
         id: &str,
         kind: ComposeKind,
@@ -195,7 +195,7 @@ impl Drafts {
     }
 
     /// Weder hier noch dort gibt es einen Entwurf.
-    async fn nothing(&self) {
+    pub(super) async fn nothing(&self) {
         assert_eq!(self.gmail.drafts(), []);
         assert_eq!(self.folder().await, Vec::<String>::new());
         assert_eq!(self.listed().await, []);
@@ -203,7 +203,7 @@ impl Drafts {
 
     /// Führt `action` aus und gleicht ab, während die Antwort auf die Anfrage `n` daraus
     /// unterwegs ist. `false`, wenn es so viele nicht gab.
-    async fn syncing_at(&self, n: usize, action: impl Future<Output = ()>) -> bool {
+    pub(super) async fn syncing_at(&self, n: usize, action: impl Future<Output = ()>) -> bool {
         let (seen, mut told) = unbounded_channel();
         let count = AtomicUsize::new(0);
         self.gmail.mailbox().rewrite = Some(Box::new(move |_, answer| {
@@ -250,7 +250,7 @@ impl Drafts {
         self.gmail.mailbox().refuse = None;
     }
 
-    async fn close(self) {
+    pub(super) async fn close(self) {
         self.setup.pair.close().await;
     }
 }
@@ -735,7 +735,9 @@ async fn nothing_written_during_a_long_upload_is_replaced() {
         drafts.midway(move |mailbox| match browser {
             Browser::Edits => mailbox.edit_draft("r-1", &browser_draft("Aus dem Browser")),
             Browser::Deletes => assert!(mailbox.remove_draft("r-1")),
-            Browser::Sends => mailbox.send_draft("r-1"),
+            Browser::Sends => {
+                mailbox.send_draft("r-1");
+            }
         });
         drafts.gmail.take_uploads();
         assert_eq!(drafts.upload().await, SAVED);

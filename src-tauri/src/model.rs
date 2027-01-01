@@ -343,6 +343,20 @@ pub struct GmailThread {
     pub subject: String,
 }
 
+/// Woran nach einer Anfrage zum Senden zu sehen ist, ob Gmail die Mail verschickt hat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GmailSend {
+    /// Stand des Postfachs kurz davor.
+    pub history_id: String,
+    /// Kurz davor, in Sekunden seit 1970.
+    pub began_at: i64,
+    /// Unterhaltung, in der der Entwurf liegt.
+    pub thread_id: Option<String>,
+    /// Siehe [`crate::mail_header::content_key`].
+    pub key: i64,
+}
+
 /// Worauf eine Mail antwortet. Message-IDs ohne spitze Klammern.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

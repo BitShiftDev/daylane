@@ -39,6 +39,7 @@ pub(super) mod cost {
     pub const CREATE_DRAFT: u32 = 10;
     pub const UPDATE_DRAFT: u32 = 15;
     pub const DELETE_DRAFT: u32 = 10;
+    pub const SEND: u32 = 100;
 }
 
 /// Eine Antwort, mit der die Anfrage gelang.
@@ -49,6 +50,10 @@ pub(super) struct Answer {
 }
 
 impl Answer {
+    pub fn is_success(&self) -> bool {
+        (200..300).contains(&self.status)
+    }
+
     pub fn header(&self, name: &HeaderName) -> Option<&str> {
         self.headers.get(name)?.to_str().ok()
     }
@@ -115,7 +120,7 @@ impl GoogleClient {
         Ok(())
     }
 
-    fn url(&self, path: &[&str], query: &[(&str, &str)]) -> Url {
+    pub(super) fn url(&self, path: &[&str], query: &[(&str, &str)]) -> Url {
         self.url_below(&[], path, query)
     }
 
@@ -150,6 +155,27 @@ impl GoogleClient {
         request: RequestBuilder,
         accepted: u16,
     ) -> Result<Answer, ProviderError> {
+        let answer = self.ask(units, request).await?;
+        if answer.is_success() || answer.status == accepted {
+            self.budget.answered();
+            return Ok(answer);
+        }
+        let retry_after = answer.header(&RETRY_AFTER);
+        Err(match classify(answer.status, retry_after, &answer.body) {
+            Refusal::Throttled(told) => ProviderError::Throttled {
+                retry_after: self.budget.throttled(told),
+            },
+            Refusal::Error(e) => e,
+        })
+    }
+
+    /// Schickt die Anfrage, sobald das Limit es erlaubt, und liefert die Antwort, auch wenn Google
+    /// sie ablehnt. Nach `Network` ist offen, ob sie ankam.
+    pub(super) async fn ask(
+        &self,
+        units: u32,
+        request: RequestBuilder,
+    ) -> Result<Answer, ProviderError> {
         let mut is_retry = false;
         loop {
             self.budget.spend(units).await;
@@ -165,21 +191,10 @@ impl GoogleClient {
             }
             let headers = response.headers().clone();
             let body = response.text().await.map_err(network)?;
-            let answer = Answer {
+            return Ok(Answer {
                 status,
                 headers,
                 body,
-            };
-            if (200..300).contains(&status) || status == accepted {
-                self.budget.answered();
-                return Ok(answer);
-            }
-            let retry_after = answer.header(&RETRY_AFTER);
-            return Err(match classify(status, retry_after, &answer.body) {
-                Refusal::Throttled(told) => ProviderError::Throttled {
-                    retry_after: self.budget.throttled(told),
-                },
-                Refusal::Error(e) => e,
             });
         }
     }

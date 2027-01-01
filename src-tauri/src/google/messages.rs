@@ -171,8 +171,10 @@ pub(super) struct ListPage {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Listed {
     pub id: String,
+    pub thread_id: Option<String>,
 }
 
 /// Liest die nächste Seite einer Liste und vermerkt die Mails darauf, die noch niemand kennt.

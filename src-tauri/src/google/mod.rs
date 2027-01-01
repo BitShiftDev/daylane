@@ -1,7 +1,7 @@
 //! Zugang zu Google. Aus Gmail kommen Labels, Ordner, die Mails samt dem, was sich daran
 //! ändert, und die Treffer einer Suche. Gelesen, markiert und den Platz einer Mail kann Daylane
-//! dort ändern, eigene Labels vergeben und verwalten, dazu Entwürfe speichern. Senden, Termine
-//! und Kontakte gibt es noch nicht.
+//! dort ändern, eigene Labels vergeben und verwalten, dazu Entwürfe speichern und Mails senden.
+//! Termine und Kontakte gibt es noch nicht.
 //!
 //! Wie die Anmeldung selbst abläuft, steht in [`crate::auth`].
 
@@ -19,6 +19,7 @@ pub mod labels;
 mod messages;
 mod places;
 mod search;
+mod sending;
 mod source;
 #[cfg(test)]
 pub(crate) mod test_server;

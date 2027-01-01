@@ -187,6 +187,10 @@ impl MailProvider for AccountClient {
         either!(self, client => client.uploads_drafts_aside())
     }
 
+    fn sent_mail_needs_sync(&self) -> bool {
+        either!(self, client => client.sent_mail_needs_sync())
+    }
+
     fn keeps_draft_files(&self) -> bool {
         either!(self, client => client.keeps_draft_files())
     }

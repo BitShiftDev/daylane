@@ -12,6 +12,8 @@
 //! Outbox, was hinausgeht und woran es zu erkennen ist, siehe [`draft_key`]. Nie warten zwei
 //! Stände auf dasselbe. Was als Einziges passt, gilt als der eigene Stand; im Zweifel entsteht
 //! ein zweiter Entwurf.
+//!
+//! Auch zum Senden kommt die Mail erst in ihren Entwurf, siehe [`super::sending`].
 
 use std::collections::BTreeSet;
 
@@ -26,11 +28,13 @@ use super::places::{Place, set_labels};
 use super::upload::{self, Upload};
 use super::{GoogleClient, content, stored};
 use crate::civil::{format_utc, now_seconds};
-use crate::compose::{WholeMail, read_draft};
+use crate::compose::{Form, WholeMail, compose, read_draft};
 use crate::db::{self, DraftAttempt, MissingMail, OutboxEntry, StoredDraft};
-use crate::mail_header::{Header, draft_key};
+use crate::mail_header::{Header, content_key, draft_key};
 use crate::mail_structure::Part;
-use crate::model::{ComposeKind, GmailDraft, GmailThread, Message, RemoteDraftContent};
+use crate::model::{
+    ComposeKind, GmailDraft, GmailThread, Message, MessageBody, RemoteDraftContent,
+};
 use crate::provider::{DeliveryError, Halt, OutgoingMail, ProviderError};
 use crate::text::{collapse_whitespace, preview};
 
@@ -42,15 +46,15 @@ const PREVIEW_CHARS: usize = 200;
 
 /// Ein Entwurf, wie Gmail ihn nennt.
 #[derive(Debug, Deserialize)]
-struct Draft {
+pub(super) struct Draft {
     id: String,
-    message: DraftMail,
+    pub message: DraftMail,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct DraftMail {
-    id: String,
+pub(super) struct DraftMail {
+    pub id: String,
     thread_id: Option<String>,
     #[serde(default)]
     label_ids: BTreeSet<String>,
@@ -71,27 +75,57 @@ pub(super) async fn save(
     mail: &OutgoingMail<'_>,
     halt: &Halt,
 ) -> Result<(), DeliveryError> {
+    if mail.entry.draft_attempt.is_some() {
+        is_there(client, mail).await?;
+    }
+    if current(mail).await?.uploaded_revision >= mail.entry.revision {
+        // Er kam schon an, nur die Antwort nicht.
+        return Ok(());
+    }
+    let form = Form::Draft(mail.entry.revision);
+    store(client, mail, form, halt).await?;
+    Ok(())
+}
+
+/// Ob der Entwurf noch so bei Gmail liegt, wie Daylane ihn kennt; siehe [`locate`].
+pub(super) async fn is_there(
+    client: &GoogleClient,
+    mail: &OutgoingMail<'_>,
+) -> Result<bool, DeliveryError> {
+    let _labels = client.lock_labels().await;
+    Ok(locate(client, mail).await?.is_some())
+}
+
+/// Was jetzt im Entwurf liegt.
+pub(super) struct Stored {
+    pub draft_id: String,
+    /// Woran sie gesendet wiederzuerkennen ist.
+    pub content_key: i64,
+    pub thread_id: Option<String>,
+    /// Sonst hat jemand den Entwurf bei Gmail schon wieder geändert oder gelöscht.
+    pub is_current: bool,
+}
+
+/// Legt die Mail aus der Outbox in ihren Entwurf bei Gmail oder in einen neuen. Ein Stand, von dem
+/// offen ist, ob er ankam, sollte vorher geklärt sein ([`is_there`]).
+pub(super) async fn store(
+    client: &GoogleClient,
+    mail: &OutgoingMail<'_>,
+    form: Form,
+    halt: &Halt,
+) -> Result<Stored, DeliveryError> {
     let OutgoingMail {
         db,
         account_id,
         entry,
     } = *mail;
-    if current(mail).await?.draft_attempt.is_some() {
-        let _labels = client.lock_labels().await;
-        locate(client, mail).await?;
-    }
-    if current(mail).await?.uploaded_revision >= entry.revision {
-        // Er kam schon an, nur die Antwort nicht.
-        return Ok(());
-    }
-
     let mut written_at = now_seconds();
     let (ready, mut message, key) = loop {
         // Eine Weiterleitung holt dafür vielleicht erst große Anhänge.
         let ready = tokio::select! {
             biased;
             () = halt.raised() => return Err(DeliveryError::Overtaken),
-            ready = client.compose_draft(mail, written_at) => ready?.own_copy(),
+            ready = compose(client, mail, form, written_at) => ready?.own_copy(),
         };
         upload::require_fit(&ready)?;
         let mut message = Message::default();
@@ -136,7 +170,17 @@ pub(super) async fn save(
         thread: new_thread.as_ref(),
     };
     db::store_gmail_draft(db, account_id, &entry.id, &stored).await?;
-    Ok(())
+    Ok(Stored {
+        draft_id: draft.id,
+        content_key: content_key(&message, &body_of(&ready)),
+        thread_id: message.conversation_id,
+        is_current,
+    })
+}
+
+fn body_of(mail: &[u8]) -> MessageBody {
+    let root = Part::of_mail(mail).unwrap_or_default();
+    root.layout().body(|part| part.cut(mail))
 }
 
 /// Der Eintrag, wie er gerade in der Datenbank steht: Auch der Abgleich ändert daran etwas. Ist
@@ -482,7 +526,10 @@ async fn each_page(
 }
 
 /// Der Entwurf mit der ID seiner jetzigen Mail; `None`, wenn es ihn nicht mehr gibt.
-async fn get(client: &GoogleClient, draft_id: &str) -> Result<Option<Draft>, ProviderError> {
+pub(super) async fn get(
+    client: &GoogleClient,
+    draft_id: &str,
+) -> Result<Option<Draft>, ProviderError> {
     let (path, query) = (["drafts", draft_id], [("format", "minimal")]);
     match client.get(cost::MINIMAL, &path, &query).await {
         Ok(draft) => Ok(Some(draft)),
@@ -519,12 +566,13 @@ pub(super) async fn read(
 // ---------- Löschen ----------
 
 /// Löscht den Entwurf zu einer Mail der Outbox, auch einen Stand, von dem noch offen ist, ob er
-/// ankam. Was jemand bei Gmail daraus gemacht hat, bleibt liegen.
+/// ankam. Was jemand bei Gmail daraus gemacht hat, bleibt liegen. Ist offen, ob die Mail schon
+/// hinausging, schadet es nicht: Gesendet, gäbe es den Entwurf nicht mehr.
 pub(super) async fn discard(
     client: &GoogleClient,
     mail: &OutgoingMail<'_>,
 ) -> Result<(), DeliveryError> {
-    if mail.entry.send_attempted {
+    if mail.entry.accepted {
         return Ok(());
     }
     let _labels = client.lock_labels().await;
