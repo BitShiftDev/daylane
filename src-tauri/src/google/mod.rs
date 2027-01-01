@@ -21,6 +21,7 @@ mod search;
 mod source;
 #[cfg(test)]
 pub(crate) mod test_server;
+mod upload;
 
 pub(crate) use actions::with_changes;
 pub use client::GoogleClient;

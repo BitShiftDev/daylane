@@ -353,14 +353,31 @@ pub(crate) async fn blocking<T: Send + 'static>(
 /// HTTP-Client der App: nur HTTPS, begrenzte Wartezeiten, keine Weiterleitungen,
 /// damit das Bearer-Token nie an eine andere Adresse geht.
 pub fn http_client() -> reqwest::Client {
+    let builder = client_builder()
+        // Downloads haben eine längere Frist; hängt die Leitung, enden auch sie.
+        .read_timeout(Duration::from_secs(60));
+    built(builder)
+}
+
+/// Wie [`http_client`], aber für große Inhalte, die Daylane am Stück hochlädt. Solange sie
+/// unterwegs sind, kommt nichts zurück, und die Frist zwischen zwei Antworten bräche auf einer
+/// langsamen Leitung jeden Versuch ab. Eine tote Leitung beendet das Betriebssystem
+/// (`tcp_user_timeout`, bei reqwest von sich aus an).
+pub fn upload_client() -> reqwest::Client {
+    built(client_builder())
+}
+
+fn client_builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(60))
-        // Downloads haben eine längere Frist; hängt die Leitung, enden auch sie.
-        .read_timeout(Duration::from_secs(60))
         .user_agent(concat!("Daylane/", env!("CARGO_PKG_VERSION")))
+}
+
+fn built(builder: reqwest::ClientBuilder) -> reqwest::Client {
+    builder
         .build()
         .expect("HTTP-Client mit festen Einstellungen")
 }

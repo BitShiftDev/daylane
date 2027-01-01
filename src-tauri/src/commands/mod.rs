@@ -196,7 +196,7 @@ impl AppState {
                     client_id: signed_in.session.config().client_id.clone(),
                     scopes: signed_in.scopes,
                 };
-                let login = GoogleLogin::new(signed_in.session, grant);
+                let login = GoogleLogin::new(signed_in.session, self.uploads.clone(), grant);
                 (signed_in.account, login.into())
             }
             // Eine eigene App-Registrierung gibt es nur bei Microsoft, und ein
@@ -563,6 +563,8 @@ mod gmail_labels_tests;
 mod gmail_search_tests;
 #[cfg(test)]
 mod gmail_tests;
+#[cfg(test)]
+mod gmail_upload_tests;
 #[cfg(test)]
 mod google_tests;
 mod joint;

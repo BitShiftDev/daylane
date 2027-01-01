@@ -330,7 +330,9 @@ welche Befehle Daylane schickt.
 Server nach, auch ohne `MOVE`, ohne `UIDPLUS` und nach verlorenen Antworten.
 
 `imap/compose_tests.rs` beantwortet Mails, leitet sie weiter und liest danach nach, was
-hinausginge: Verweise, Zitat, Bilder und Anhänge.
+hinausginge: Verweise, Zitat, Bilder und Anhänge. `commands/gmail_compose_tests.rs` tut
+dasselbe mit Mails bei Gmail und vergleicht beides, `commands/gmail_upload_tests.rs` lädt sie
+hoch, auch mit Unterbrechung.
 
 Zum Senden steht in `smtp/test_server.rs` ein nachgebauter SMTP-Server. Er merkt sich, was
 ankommt, und lehnt auf Wunsch ab, legt auf oder nennt eine kleine Größengrenze.

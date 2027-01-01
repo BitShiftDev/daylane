@@ -369,6 +369,17 @@ Auf die Platte kommen Anhänge nur beim Speichern. Weicht der Aufbau von der Bü
 Liste ab, gilt der Aufbau. Nur wenn Gmail eine Mail nicht mehr kennt, verschwindet sie auch hier;
 jeder andere Fehler lässt sie stehen.
 
+*Eigene Mails bauen.* Senden kann ein Google-Konto noch nicht, doch die fertige Mail baut schon
+`compose`, wie für einen Mailserver (`google/source.rs`). Gmail liest die Empfänger aus den
+Kopfzeilen und bekommt deshalb die Fassung mit den Blindkopien. Eine Weiterleitung holt die
+Bezugsmail am Stück (`format=raw`), damit jeder Anhang genau so mitgeht, wie er verschickt wurde.
+Einer Antwort genügen der Aufbau und die Bilder im Zitat; große Anhänge bleiben bei Gmail.
+`google/upload.rs` lädt die Mail in einer Anfrage mit ihren Angaben hoch. Über 36.700.160 Bytes
+geht nichts hinaus, und die Meldung nennt die Grenze. Dafür gibt es einen eigenen HTTP-Client
+(`auth::upload_client`): Während eines Uploads antwortet niemand, und die Frist zwischen zwei
+Antworten bräche auf einer langsamen Leitung jeden Versuch ab. Ein abgebrochener Upload beginnt
+von vorn.
+
 *Vorabladung.* Bei allen Anbietern lädt Daylane nach jedem Abruf im Hintergrund die nächsten 50
 Texte im Posteingang und 20 in den Gesendeten, die neuesten zuerst, bis keiner mehr fehlt
 (`AccountState::prefetch_bodies`). Solange ältere Mails in den Listen fehlen oder ein Vergleich

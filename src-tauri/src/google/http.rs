@@ -13,9 +13,9 @@ use super::GoogleClient;
 use super::error::{Refusal, classify};
 use crate::provider::ProviderError;
 
-/// Frist für den Inhalt eines Anhangs, statt der kurzen für gewöhnliche Anfragen. Kommt gar
-/// nichts mehr an, bricht der Client schon früher ab (`auth::http_client`).
-pub(super) const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+/// Frist für große Inhalte, in beide Richtungen, statt der kurzen für gewöhnliche Anfragen.
+/// Hängt die Leitung, endet es schon früher (`auth::http_client`, `auth::upload_client`).
+pub(super) const TRANSFER_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 
 /// Was eine Anfrage kostet, siehe [`super::budget`].
 pub(super) mod cost {
@@ -57,14 +57,11 @@ impl GoogleClient {
         path: &[&str],
         query: &[(&str, &str)],
     ) -> Result<T, ProviderError> {
-        let request = |url| {
-            let request = self.login.http().get(url);
-            match timeout {
-                Some(timeout) => request.timeout(timeout),
-                None => request,
-            }
-        };
-        self.send(units, self.url(path, query), request)
+        let mut request = self.login.http().get(self.url(path, query));
+        if let Some(timeout) = timeout {
+            request = request.timeout(timeout);
+        }
+        self.send(units, request)
             .await
             .and_then(|body| parse(&body))
     }
@@ -76,8 +73,8 @@ impl GoogleClient {
         path: &[&str],
         body: &impl Serialize,
     ) -> Result<T, ProviderError> {
-        let request = |url| self.login.http().post(url).json(body);
-        self.send(units, self.url(path, &[]), request)
+        let request = self.login.http().post(self.url(path, &[])).json(body);
+        self.send(units, request)
             .await
             .and_then(|body| parse(&body))
     }
@@ -89,24 +86,30 @@ impl GoogleClient {
         path: &[&str],
         body: &impl Serialize,
     ) -> Result<T, ProviderError> {
-        let request = |url| self.login.http().patch(url).json(body);
-        self.send(units, self.url(path, &[]), request)
+        let request = self.login.http().patch(self.url(path, &[])).json(body);
+        self.send(units, request)
             .await
             .and_then(|body| parse(&body))
     }
 
     /// Löscht `users/me/…`. Die Antwort ist leer.
     pub(super) async fn delete(&self, units: u32, path: &[&str]) -> Result<(), ProviderError> {
-        let request = |url| self.login.http().delete(url);
-        self.send(units, self.url(path, &[]), request).await?;
+        let request = self.login.http().delete(self.url(path, &[]));
+        self.send(units, request).await?;
         Ok(())
     }
 
     fn url(&self, path: &[&str], query: &[(&str, &str)]) -> Url {
+        self.url_below(&[], path, query)
+    }
+
+    /// Wie `url`, mit `prefix` vor dem Pfad.
+    pub(super) fn url_below(&self, prefix: &[&str], path: &[&str], query: &[(&str, &str)]) -> Url {
         let mut url = self.login.gmail_url().clone();
         url.path_segments_mut()
             .expect("die Gmail-Adresse ist eine http(s)-Adresse")
             .pop_if_empty()
+            .extend(prefix)
             .extend(["gmail", "v1", "users", "me"])
             .extend(path);
         if !query.is_empty() {
@@ -115,19 +118,19 @@ impl GoogleClient {
         url
     }
 
-    /// Schickt die Anfrage, die `request` baut, und liefert den Text der Antwort.
-    async fn send(
+    /// Schickt die Anfrage und liefert den Text der Antwort.
+    pub(super) async fn send(
         &self,
         units: u32,
-        url: Url,
-        request: impl Fn(Url) -> RequestBuilder,
+        request: RequestBuilder,
     ) -> Result<String, ProviderError> {
         let mut is_retry = false;
         loop {
             self.budget.spend(units).await;
             let token = self.login.access_token().await?;
-            let request = request(url.clone()).bearer_auth(&token);
-            let response = request.send().await.map_err(network)?;
+            // Der Inhalt liegt im Speicher, und die Kopie teilt ihn sich mit dem Original.
+            let attempt = request.try_clone().expect("Inhalt im Speicher");
+            let response = attempt.bearer_auth(&token).send().await.map_err(network)?;
             let status = response.status().as_u16();
             if status == 401 && !is_retry {
                 self.login.invalidate(&token).await;
@@ -151,7 +154,7 @@ impl GoogleClient {
     }
 }
 
-fn parse<T: DeserializeOwned>(body: &str) -> Result<T, ProviderError> {
+pub(super) fn parse<T: DeserializeOwned>(body: &str) -> Result<T, ProviderError> {
     serde_json::from_str(body).map_err(|e| ProviderError::InvalidResponse(e.to_string()))
 }
 

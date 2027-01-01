@@ -20,7 +20,7 @@ use serde::Deserialize;
 use tokio::sync::OnceCell;
 use tokio::time::Instant;
 
-use super::http::{DOWNLOAD_TIMEOUT, cost};
+use super::http::{TRANSFER_TIMEOUT, cost};
 use super::{GoogleClient, stored};
 use crate::db;
 use crate::mail_structure::Part;
@@ -97,7 +97,7 @@ pub(super) async fn whole(client: &GoogleClient, id: &str) -> Result<Vec<u8>, Pr
         raw: String,
     }
     let query = [("format", "raw")];
-    let timeout = Some(DOWNLOAD_TIMEOUT);
+    let timeout = Some(TRANSFER_TIMEOUT);
     let answer: Raw = client
         .get_within(timeout, cost::FULL, &["messages", id], &query)
         .await?;
@@ -242,7 +242,7 @@ impl Mail {
                 }
                 let path = ["messages", &self.id, "attachments", attachment_id];
                 let answer: Attachment = client
-                    .get_within(Some(DOWNLOAD_TIMEOUT), cost::ATTACHMENT, &path, &[])
+                    .get_within(Some(TRANSFER_TIMEOUT), cost::ATTACHMENT, &path, &[])
                     .await?;
                 decode(&answer.data).ok_or_else(unreadable)
             }
