@@ -18,6 +18,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 const demo = resolve(process.argv[2] ?? "dist/demo", "browser");
 const shots = process.argv[3] && resolve(process.argv[3]);
 const WAIT_MS = 10_000;
+/** Strg im DevTools-Protokoll. */
+const CTRL = 2;
 /** So viele Durchläufe gehen gleichzeitig durch die Demo, jeder in einem eigenen Profil. */
 const AT_ONCE = 5;
 
@@ -133,6 +135,12 @@ function hidden(selector) {
 function hasValue(selector, value) {
   const have = document.querySelector(selector)?.value;
   return have === value ? null : `${selector} steht auf „${have}“ statt „${value}“`;
+}
+
+/** Steht das im Text der offenen Mail? */
+function inText(text) {
+  const shown = document.querySelector("app-compose-form [role=textbox][aria-multiline]")?.textContent ?? "";
+  return shown.includes(text) ? null : `„${text}“ fehlt in „${shown}“`;
 }
 
 /** Nach dem Wechsel der Sprache geht es dort weiter, wo die Wahl steht. */
@@ -289,9 +297,9 @@ class Page {
     );
   }
 
-  async key(key, code, keyCode) {
+  async key(key, code, keyCode, modifiers = 0) {
     for (const type of ["keyDown", "keyUp"]) {
-      await this.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: keyCode });
+      await this.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: keyCode, modifiers });
     }
     await sleep(200);
   }
@@ -343,6 +351,29 @@ async function signatures(page) {
   await page.click("Delete");
   await page.until(hasValue, "#settings-signature-newMail", "");
   await page.view("Vorgabe gelöscht");
+}
+
+/** Wechselt in der offenen Mail die Signatur, holt die alte zurück und geht zu den Einstellungen. */
+async function signatureMenu(page, name) {
+  const menu = "app-signature-menu .menu.open";
+  const chosen = (entry) => `app-signature-menu [role=menuitem]:nth-of-type(${entry}) [aria-label=selected]`;
+  await page.click("Signature");
+  await page.until(visible, menu);
+  await page.view(`${name}, Menü Signatur`);
+  await page.press(`${menu} [role=menuitem]:nth-of-type(3)`);
+  await page.until(hidden, menu);
+  await page.until(inText, "All the best");
+  // Die Schreibmarke steht wieder im Text, Strg+Z gilt also ihm.
+  await page.key("z", "KeyZ", 90, CTRL);
+  await page.click("Signature");
+  await page.until(hidden, chosen(3));
+  await page.press(`${menu} [role=menuitem]:nth-of-type(4)`);
+  await page.until(hidden, menu);
+  await page.click("Signature");
+  await page.until(visible, chosen(4));
+  await page.view(`${name} ohne Signatur`);
+  await page.click("Manage signatures…");
+  await page.until(visible, "app-signature-section");
 }
 
 /** Google neben Microsoft anmelden: Bis zum ersten Abruf fehlen seine Mails unter „Alle Konten“. */
@@ -450,6 +481,10 @@ const RUNS = {
       await page.key("Escape", "Escape", 27);
       await page.click("Keyboard shortcuts");
       await page.view("Tastenkürzel");
+      await page.key("Escape", "Escape", 27);
+      await page.press("app-arrived-group [data-key]");
+      await page.click("Reply");
+      await signatureMenu(page, "Antwort");
     },
   },
   "zeitspur-kalender": {
@@ -488,6 +523,8 @@ const RUNS = {
       await page.view("Kontakte");
       await page.click("New contact");
       await page.view("Kontaktformular");
+      await page.click("Mail");
+      await signatureMenu(page, "Neue Mail");
     },
   },
   "klassisch-kalender": {

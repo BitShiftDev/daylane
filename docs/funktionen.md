@@ -49,7 +49,8 @@ IMAP](#mailkonten-über-imap) (`src/app/features/account/`, im Kern
   Ungelesenes gibt oder seine Anmeldung abgelaufen ist.
 - **Schreiben:** Eine neue Mail beginnt mit dem gezeigten Konto; „Von“ wechselt
   es. Ein gespeicherter Entwurf zieht samt Anhängen um, und statt der
-  [Signatur](#signaturen) des alten Kontos steht dann die Vorgabe des neuen da. Antworten und Weiterleitungen kommen immer von dem Konto, in dem die Mail
+  bisherigen [Signatur](#signaturen) steht dann die Vorgabe des neuen Kontos da.
+  Antworten und Weiterleitungen kommen immer von dem Konto, in dem die Mail
   liegt. Ein offenes Formular behält sein Konto, auch wenn man umschaltet.
 - **Abgelaufene Anmeldung:** steht beim betroffenen Konto; nur dieses meldet man
   erneut an. Meldet sich dabei ein anderes an, ändert Daylane nichts und fragt,
@@ -158,8 +159,9 @@ stehen neben den Konten im selben Umschalter, mit eckigem statt rundem Zeichen
   Kontos, über das es läuft; auch Adressvorschläge kommen aus dessen Kontakten.
 - **Senden:** Neue Mails, Antworten und Weiterleitungen gehen im Namen des
   Postfachs hinaus. „Von“ bietet es neben den Konten an, und es hat eigene
-  Vorgaben für die [Signatur](#signaturen). Ohne das Recht dazu bleibt die Mail im Postausgang stehen und sagt,
-  was fehlt.
+  Vorgaben für die [Signatur](#signaturen); beim Schreiben stehen dieselben zur
+  Wahl wie überall. Ohne das Recht dazu bleibt die Mail im Postausgang stehen und
+  sagt, was fehlt.
 - **Nichts von selbst:** Andere sehen, was darin passiert. Deshalb sind „Neue
   Mails melden“, „Beim Öffnen als gelesen markieren“ und „Regeln anwenden“ je
   Postfach erst einmal aus, ebenso „Unter „Alle Konten“ mit anzeigen“. Auch das Einplanen auf der Zeitspur kennzeichnet
@@ -194,8 +196,25 @@ einem Namen. Sie gehören keinem Konto; eine lässt sich für mehrere verwenden
   löschen. Steht nur sie im Formular, gilt es als leer und wird nicht als Entwurf
   gespeichert. Schon gespeicherte Entwürfe bleiben, wie sie sind. Bilder kann sie
   nicht enthalten.
+- **Beim Schreiben wählen:** Das Menü „Signatur“ rechts über dem Mailtext zeigt alle
+  Signaturen mit Text und „Keine“, markiert die gewählte und führt zu den
+  Einstellungen (`src/app/features/mail/signature-menu.ts`). Es steht bei neuen Mails,
+  Antworten, Weiterleitungen und fortgesetzten Entwürfen, sobald es eine Signatur gibt.
+  Die Wahl gilt nur für diese Mail. Die neue tritt an die Stelle der alten, ein P.S.
+  darunter bleibt. Steht keine da, kommt sie ans Ende des eigenen Texts. Strg+Z nimmt
+  die Wahl zurück.
+- **Eigener Text bleibt:** Eine von Hand geänderte Signatur gilt als eigener Text. Sie
+  bleibt stehen, im Menü ist dann keine markiert, und eine gewählte kommt ans Ende.
+  Auch ein eigener Satz, der einer Signatur gleicht, bleibt. Daylane merkt sich dafür im
+  Editor, welche Absätze es eingesetzt hat (`signature-mark.ts`), auch wenn sich die
+  Signatur in den Einstellungen inzwischen ändert. Im HTML der Mail steht davon nichts;
+  in einem fortgesetzten Entwurf erkennt Daylane sie deshalb nur, wenn sie am Ende des
+  Texts steht und einer gespeicherten genau gleicht.
 - **Anderer Absender:** Wählt man unter „Von“ ein anderes Konto, tritt dessen Vorgabe
-  an ihre Stelle; eine geänderte Signatur bleibt, und Strg+Z nimmt den Tausch zurück.
+  an die Stelle der Signatur, auch einer selbst gewählten. So geht keine aus Versehen
+  vom falschen Absender hinaus. Haben beide Konten dieselbe Vorgabe, bleibt die Wahl.
+  Eine geänderte oder gelöschte Signatur bleibt, wie sie ist, ebenso „Keine“, und
+  Strg+Z nimmt den Tausch zurück.
 - **Aus 0.5.0** übernimmt Daylane die Signaturen beim ersten Start samt den passenden
   Vorgaben (`legacy-signatures.ts`). Gibt es mehrere, heißen sie wie die Adresse ihres
   Kontos.
@@ -780,7 +799,7 @@ damit Abmelden sie nicht löscht (`src-tauri/src/settings.rs`).
 | Konten | [Angemeldete Konten](#mehrere-konten), jedes einzeln abmelden (mit Rückfrage) oder erneut anmelden, weitere hinzufügen, auch mit eigener App-Registrierung oder [über IMAP](#mailkonten-über-imap); [geteilte Postfächer](#geteilte-postfächer) hinzufügen, entfernen und einstellen, was Daylane darin von selbst tut; [lokaler Kalender](#lokaler-kalender) eines IMAP-Kontos; eingeklappt unter „Technische Angaben“: Client-ID, Tenant, Vorschläge vom Anbieter und die Pfade der beiden Dateien |
 | Allgemein | [Sprache](#sprache), Oberfläche (Zeitspur oder klassisch), Design (wie im System, hell, dunkel), [Dayli](#dayli) anzeigen, Bereich beim Start (zuletzt genutzter, Mail, Kalender, Kontakte) |
 | Farben | [Eigene Farben](#eigene-farben) je Farbrolle, getrennt für hell und dunkel |
-| Mail | Nach Konversationen gruppieren, ungelesene Mails beim Öffnen als gelesen markieren (geteilte Postfächer haben dafür einen eigenen Schalter), Bedenkzeit nach „Senden“, [Signaturen](#signaturen) und die Vorgaben des gezeigten Kontos |
+| Mail | Nach Konversationen gruppieren, ungelesene Mails beim Öffnen als gelesen markieren (geteilte Postfächer haben dafür einen eigenen Schalter), Bedenkzeit nach „Senden“, [Signaturen](#signaturen) und die Vorgaben des gezeigten Kontos; welche in einer Mail steht, lässt sich beim Schreiben wechseln |
 | Abwesenheit | [Abwesenheitsnotiz](#abwesenheitsnotiz); liegt bei Microsoft, nicht in `settings.json` |
 | Regeln | [Mail-Regeln](#mail-regeln) anlegen, ordnen, pausieren und löschen, Verlauf, vorhandene Mails aufräumen, sichern und laden; liegen in der Datenbank, nicht in `settings.json`. Dazu, ob Daylane Regeln vorschlägt |
 | Kalender | Erster Tag der Woche, ab wann Tag und Woche gezeigt werden, Erinnerung neuer Termine und ganztägiger Termine |
