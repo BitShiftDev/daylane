@@ -73,6 +73,13 @@ pub fn gone() -> &'static str {
     }
 }
 
+pub fn label_gone() -> &'static str {
+    match language() {
+        De => "Das Label gibt es nicht mehr.",
+        En => "This label no longer exists.",
+    }
+}
+
 pub fn not_found() -> &'static str {
     match language() {
         De => "Ordner nicht gefunden",

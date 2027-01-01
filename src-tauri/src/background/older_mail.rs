@@ -150,25 +150,36 @@ impl AccountState {
             .await
     }
 
-    /// Holt den nächsten Abschnitt; `None`, wenn nichts mehr fehlt. Die Ordner wechseln sich
-    /// ab, `turn` sind die übrigen dieser Runde.
+    /// Holt den nächsten Abschnitt; `None`, wenn nichts mehr fehlt. Ordner und Labels wechseln
+    /// sich ab, `turn` sind die übrigen dieser Runde.
     pub(crate) async fn next_older_section(
         &self,
         turn: &mut Vec<String>,
     ) -> CommandResult<Option<MailSync>> {
-        if turn.is_empty() {
-            *turn = db::partly_synced_folders(&self.db, self.id()).await?;
-            turn.reverse();
-        }
-        let Some(folder_id) = turn.pop() else {
-            return Ok(None);
-        };
-        self.sign_out_signal
-            .run(async {
+        loop {
+            if turn.is_empty() {
+                *turn = db::partly_synced_lists(&self.db, self.id()).await?;
+                turn.reverse();
+            }
+            let Some(list_id) = turn.pop() else {
+                return Ok(None);
+            };
+            let section = self.sign_out_signal.run(async {
                 self.client()?.ready_for_older_messages().await;
-                self.sync_folder_locked(&folder_id).await.map(Some)
-            })
-            .await
+                self.sync_folder_locked(&list_id).await
+            });
+            match section.await {
+                // Ein Label kann unterdessen gelöscht sein; die übrigen warten nicht darauf.
+                Err(_) if !self.has_list(&list_id).await? => {}
+                result => return result.map(Some),
+            }
+        }
+    }
+
+    /// Ob es diesen Ordner oder dieses eigene Label gibt.
+    pub(super) async fn has_list(&self, id: &str) -> CommandResult<bool> {
+        Ok(db::folder_exists(&self.db, self.id(), id).await?
+            || db::own_label_exists(&self.db, self.id(), id).await?)
     }
 }
 

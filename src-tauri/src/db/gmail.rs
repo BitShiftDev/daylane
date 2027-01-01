@@ -35,17 +35,87 @@ pub async fn gmail_labels(db: &Db, account_id: &str) -> sqlx::Result<Vec<GmailLa
     .await
 }
 
+/// Ein eigenes Label und was lokal über seine Mails bekannt ist.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct OwnLabel {
+    #[sqlx(flatten)]
+    pub label: GmailLabel,
+    /// Ungelesene Mails, die es lokal gibt, ohne Gelöschte und Junk.
+    pub unread_count: i64,
+    /// Vielleicht fehlen noch Mails: Niemand hat das Label bisher geöffnet, seine Liste ist noch
+    /// nicht ganz da, oder es sind noch Mails zu holen, deren Labels niemand kennt.
+    pub older_missing: bool,
+}
+
 /// Die Labels, die jemand selbst angelegt hat, nach Name. Die übrigen gehören Gmail und sagen
 /// etwa, ob eine Mail gelesen ist.
-pub async fn own_labels(db: &Db, account_id: &str) -> sqlx::Result<Vec<GmailLabel>> {
-    sqlx::query_as(
-        "SELECT id, name, kind, list_visibility, message_visibility, text_color, background_color
-         FROM gmail_label WHERE account_id = ? AND kind = 'user'
-         ORDER BY name COLLATE NOCASE, id",
-    )
+pub async fn own_labels(db: &Db, account_id: &str) -> sqlx::Result<Vec<OwnLabel>> {
+    sqlx::query_as(concat!(
+        // `CROSS JOIN`: Ungelesene gibt es wenige, beschriftete Mails vielleicht sehr viele.
+        "WITH unread AS MATERIALIZED (
+             SELECT l.label_id, COUNT(*) AS mails FROM message m
+             CROSS JOIN message_label l ON l.account_id = ?1 AND l.message_id = m.id
+             WHERE m.account_id = ?1 AND m.is_read = 0 AND m.folder_id NOT IN ",
+        discarded_folders!(),
+        "    GROUP BY l.label_id
+         )
+         SELECT g.id, g.name, g.kind, g.list_visibility, g.message_visibility, g.text_color,
+                g.background_color, COALESCE(u.mails, 0) AS unread_count,
+                COALESCE(s.is_partial, 1)
+                    OR EXISTS (SELECT 1 FROM gmail_missing
+                               WHERE account_id = ?1 AND folder_id = ?2 AND is_unreadable = 0)
+                    AS older_missing
+         FROM gmail_label g
+         LEFT JOIN unread u ON u.label_id = g.id
+         LEFT JOIN sync_state s ON s.account_id = ?1 AND s.resource = 'messages:' || g.id
+         WHERE g.account_id = ?1 AND g.kind = 'user'
+         ORDER BY g.name COLLATE NOCASE, g.id",
+    ))
     .bind(account_id)
+    .bind(CHANGED_MAIL)
     .fetch_all(db)
     .await
+}
+
+/// Ob es dieses eigene Label gibt.
+pub async fn own_label_exists(db: &Db, account_id: &str, id: &str) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM gmail_label
+                        WHERE account_id = ? AND id = ? AND kind = 'user')",
+    )
+    .bind(account_id)
+    .bind(id)
+    .fetch_one(db)
+    .await
+}
+
+/// Jemand will die Mails dieses Labels sehen. Scheitert das Holen, etwa ohne Verbindung, geht es
+/// dank dieses Vermerks im Hintergrund weiter.
+pub async fn want_label_mail(db: &Db, account_id: &str, label_id: &str) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT OR IGNORE INTO sync_state (account_id, resource, delta_link, is_partial)
+         VALUES (?, ?, '', 1)",
+    )
+    .bind(account_id)
+    .bind(messages_resource(label_id))
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// IDs der Ordner und Labels, deren Liste schon gelesen ist oder gerade gelesen wird.
+pub async fn listed_mail(db: &Db, account_id: &str) -> sqlx::Result<HashSet<String>> {
+    let resources: Vec<String> = sqlx::query_scalar(
+        "SELECT resource FROM sync_state
+         WHERE account_id = ? AND resource GLOB ? AND delta_link <> ''",
+    )
+    .bind(account_id)
+    .bind(messages_resource("*"))
+    .fetch_all(db)
+    .await?;
+    let prefix = messages_resource("");
+    let ids = resources.iter().filter_map(|r| r.strip_prefix(&prefix));
+    Ok(ids.map(str::to_owned).collect())
 }
 
 /// IDs eigener Labels je Mail oder je Konversation; wer keine trägt, fehlt.
@@ -74,7 +144,7 @@ pub async fn own_labels_of_messages(
 
 /// Die eigenen Labels der Konversationen unter `ids`: alles, was eine ihrer Mails trägt. Bei
 /// Gmail gilt ein Label nur für die einzelne Mail, und eine Antwort bekommt es nicht. Welche
-/// Mails aus Sicht des Ordners zählen, sagt `visible_from_folder`.
+/// Mails aus Sicht des Ordners oder Labels zählen, sagt `visible_from_folder`.
 pub async fn own_labels_of_conversations(
     db: &Db,
     account_id: &str,
@@ -126,6 +196,7 @@ async fn used_labels(db: &Db, account_id: &str) -> sqlx::Result<Vec<String>> {
 /// Übernimmt die vollständige Liste der Labels. Was darin fehlt, gibt es bei Gmail
 /// nicht mehr; es verschwindet auch an den Mails, selbst wenn es in keiner Liste stand:
 /// Die Änderungen am Postfach nennen auch Labels, die gleich wieder gelöscht wurden.
+/// Mit ihm geht, was über seine Liste vermerkt ist.
 pub async fn set_gmail_labels(
     db: &Db,
     account_id: &str,
@@ -146,6 +217,8 @@ pub async fn set_gmail_labels(
         for sql in [
             "DELETE FROM message_label WHERE account_id = ? AND label_id = ?",
             "DELETE FROM gmail_label WHERE account_id = ? AND id = ?",
+            "DELETE FROM sync_state WHERE account_id = ? AND resource = 'messages:' || ?",
+            "DELETE FROM gmail_missing WHERE account_id = ? AND folder_id = ?",
         ] {
             sqlx::query(sql)
                 .bind(account_id)
@@ -364,7 +437,7 @@ pub async fn store_found_gmail(
 
 // ---------- Fehlende Mails ----------
 
-/// Steht in `gmail_missing` an der Stelle des Ordners, wenn eine Mail nicht über dessen Liste
+/// Steht in `gmail_missing` an der Stelle des Ordners oder Labels, wenn eine Mail nicht über dessen Liste
 /// bekannt wurde, sondern über die Änderungen am Postfach. Wo sie liegt, zeigt sich erst beim
 /// Holen. So kann kein Ordner heißen, siehe `google::places`.
 pub const CHANGED_MAIL: &str = "#changed";
@@ -380,10 +453,11 @@ pub struct MissingMail {
     pub is_new: bool,
 }
 
-/// Was zu einer Mail vermerkt ist, vielleicht in mehreren Ordnern.
+/// Was zu einer Mail vermerkt ist, vielleicht in mehreren Ordnern und Labels.
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct NotedMail {
     pub has_attachments: Option<bool>,
+    pub is_new: bool,
     pub is_unreadable: bool,
 }
 
@@ -402,7 +476,7 @@ pub async fn noted_mail(
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT message_id,
                 MAX(CASE attachments_unknown WHEN 0 THEN has_attachments END) AS has_attachments,
-                MAX(is_unreadable) AS is_unreadable
+                MAX(is_new) AS is_new, MAX(is_unreadable) AS is_unreadable
          FROM gmail_missing
          WHERE account_id = ?1 AND message_id IN (SELECT value FROM json_each(?2))
          GROUP BY message_id",
@@ -439,7 +513,7 @@ pub async fn note_changed_mail(
     Ok(())
 }
 
-/// Welche von `ids` schon gespeichert sind, gleich an welchem Platz, oder im Ordner
+/// Welche von `ids` schon gespeichert sind, gleich an welchem Platz, oder im Ordner oder Label
 /// `folder_id` oder unter [`CHANGED_MAIL`] als fehlend vermerkt.
 pub async fn known_gmail_messages(
     db: &Db,

@@ -266,7 +266,19 @@ impl Respond for Gmail {
 }
 
 impl Mailbox {
+    /// Nimmt einer Mail ein Label, ohne dass es unter den Änderungen steht, wie beim Löschen
+    /// des Labels.
+    pub(crate) fn forget_label(&mut self, id: &str, label: &str) {
+        let mail = self.mails.iter_mut().find(|m| m.id == id).unwrap();
+        mail.labels.retain(|l| l != label);
+    }
+
     fn answer(&mut self, path: &str, query: &[(String, String)]) -> ResponseTemplate {
+        let knows =
+            |id: &str| id.to_uppercase() == id || self.labels.iter().any(|(known, _)| known == id);
+        if path == "messages" && query.iter().any(|(k, id)| k == "labelIds" && !knows(id)) {
+            return refusal(400, "invalidArgument");
+        }
         let body = match path.split_once('/') {
             None if path == "profile" => Some(json!({
                 "emailAddress": "jana@example.org",

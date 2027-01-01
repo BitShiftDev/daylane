@@ -34,7 +34,7 @@ pub(crate) struct MailSync {
     pub(crate) new_in_inbox: Option<(String, Vec<String>)>,
     /// So viele neue Mails haben die Regeln verändert.
     pub(crate) sorted: usize,
-    /// In mindestens einem Ordner fehlen noch ältere Mails, oder ein Vergleich steht aus.
+    /// In mindestens einem Ordner oder Label fehlen noch ältere Mails, oder ein Vergleich steht aus.
     pub(crate) is_partial: bool,
     /// Es kann sich auch etwas in anderen Ordnern geändert haben als in den abgeglichenen.
     pub(crate) reaches_beyond: bool,
@@ -140,8 +140,8 @@ impl AccountState {
     }
 
     async fn lacks_older_mail(&self) -> sqlx::Result<bool> {
-        let folders = db::partly_synced_folders(&self.db, self.id()).await?;
-        Ok(!folders.is_empty() || db::comparison_is_due(&self.db, self.id()).await?)
+        let lists = db::partly_synced_lists(&self.db, self.id()).await?;
+        Ok(!lists.is_empty() || db::comparison_is_due(&self.db, self.id()).await?)
     }
 
     /// Nach einem Abgleich des Posteingangs: lässt die Regeln über die neuen
@@ -236,16 +236,19 @@ pub(crate) fn spawn_prefetch(account: Arc<AccountState>) {
 }
 
 impl AccountState {
-    /// Gleicht einen einzelnen Ordner ab.
+    /// Gleicht einen einzelnen Ordner ab oder die Mails eines eigenen Labels.
     pub(crate) async fn sync_folder_locked(&self, folder_id: &str) -> CommandResult<MailSync> {
         let _sync = self.sync_lock.lock().await;
         let account_id = self.id();
         let client = self.client()?;
-        if !db::folder_exists(&self.db, account_id, folder_id).await? {
+        if !self.has_list(folder_id).await? {
             return Err(CommandError::new(
                 ErrorKind::Other,
                 texts::folders::not_found(),
             ));
+        }
+        if !db::folder_exists(&self.db, account_id, folder_id).await? {
+            db::want_label_mail(&self.db, account_id, folder_id).await?;
         }
         self.follow_changes(&client).await?;
         let (report, inserted) =

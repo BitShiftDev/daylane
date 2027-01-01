@@ -9,7 +9,7 @@ use super::changes;
 use super::comparison::{self, Comparison};
 use super::content::{self, Recent};
 use super::http::cost;
-use super::messages::{self, FolderList};
+use super::messages::{self, MailList};
 use super::places::{self, Place};
 use super::search;
 use crate::db::Db;
@@ -22,8 +22,8 @@ use crate::provider::{DeliveryError, MailProvider, OutgoingMail, ProviderError, 
 /// Was zwischen zwei Abschnitten nur im Speicher steht. Geht es verloren, beginnt es von vorn.
 #[derive(Default)]
 pub(super) struct Progress {
-    /// Listen, die noch nicht zu Ende gelesen sind.
-    pub lists: HashMap<Place, FolderList>,
+    /// Listen, die noch nicht zu Ende gelesen sind, nach der ID ihres Platzes oder Labels.
+    pub lists: HashMap<String, MailList>,
     pub comparison: Option<Comparison>,
     /// Labels, deren Liste schon einmal leer war, obwohl Mails sie tragen.
     pub empty_lists: HashSet<String>,
