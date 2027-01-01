@@ -11,6 +11,7 @@ use crate::auth;
 use crate::background::pending::spawn_pending_changes;
 use crate::db;
 use crate::model::{MailAction, Message};
+use crate::sync::folder_ops::TRASH;
 use crate::sync::mail_ops::{self, ActionError};
 use crate::sync::rule_habits;
 use crate::texts;
@@ -74,7 +75,7 @@ impl AccountState {
         whole_conversations: bool,
         action: &MailAction,
     ) -> CommandResult<Vec<Message>> {
-        self.require_mail_changes()?;
+        self.require(|c| c.changes_mail)?;
         let messages = mail_ops::affected_messages(
             &self.db,
             self.id(),
@@ -86,6 +87,16 @@ impl AccountState {
         .await?;
         if messages.is_empty() && !ids.is_empty() {
             return Err(CommandError::new(ErrorKind::NotFound, texts::mail::gone()));
+        }
+        if *action == MailAction::Delete && !self.capabilities().deletes_forever {
+            let trash = db::well_known_folder(&self.db, self.id(), TRASH).await?;
+            let is_in_trash = |m: &Message| Some(&m.folder_id) == trash.as_ref();
+            if messages.iter().any(is_in_trash) {
+                return Err(CommandError::new(
+                    ErrorKind::Invalid,
+                    texts::mail::trash_empties_itself(),
+                ));
+            }
         }
         Ok(messages)
     }

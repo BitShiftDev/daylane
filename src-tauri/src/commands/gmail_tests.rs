@@ -12,12 +12,14 @@ use wiremock::matchers::path_regex;
 use wiremock::{Mock, Request, ResponseTemplate};
 
 use super::accounts_tests::snapshot;
+use super::gmail_actions_tests::act;
+use super::gmail_comparison_tests::synced;
 use super::google_tests::Setup;
 use super::*;
 use crate::db::Db;
 use crate::google::test_server::{Gmail, refusal};
 use crate::model::MailAction;
-use crate::provider::MailProvider;
+use crate::provider::{Capabilities, MailProvider};
 
 impl Setup {
     pub(super) fn db(&self) -> &Db {
@@ -358,41 +360,69 @@ async fn mail_that_is_gone_or_unreadable_stops_nothing() {
 }
 
 #[tokio::test]
-async fn changes_are_refused_before_anything_happens() {
-    let setup = Setup::new("gmail-nur-lesen").await;
-    setup.gmail.fill("m", 2, &["INBOX", "UNREAD"]);
-    let account = setup.added().await;
-    account.sync_mail_now().await.unwrap();
+async fn what_gmail_cannot_do_is_refused_before_anything_happens() {
+    let setup = Setup::new("gmail-abgelehnt").await;
+    setup.gmail.add("m-1", &["INBOX", "UNREAD"]);
+    setup.gmail.add("weg", &["TRASH"]);
+    setup.gmail.add("entwurf", &["DRAFT"]);
+    let account = synced(&setup).await;
     let before = snapshot(setup.db(), &setup.id).await;
-    assert!(!account.capabilities().changes_mail);
+    let capabilities = account.capabilities();
+    assert!(capabilities.changes_mail);
     assert!(!account.applies_rules(), "Regeln und Vorschläge");
 
-    let mails = ["m-1".to_owned()];
-    let to_folder = MailAction::Move {
-        folder_id: "SENT".into(),
+    let to_folder = |folder_id: &str| MailAction::Move {
+        folder_id: folder_id.into(),
     };
-    for action in [
-        MailAction::MarkRead,
-        MailAction::Archive,
-        MailAction::Delete,
-        to_folder,
+    for (id, folder, action, reason) in [
+        (
+            "weg",
+            "TRASH",
+            MailAction::Delete,
+            texts::mail::trash_empties_itself(),
+        ),
+        (
+            "m-1",
+            "INBOX",
+            to_folder("SENT"),
+            texts::mail::place_not_given(),
+        ),
+        (
+            "m-1",
+            "INBOX",
+            to_folder("DRAFT"),
+            texts::mail::place_not_given(),
+        ),
+        (
+            "m-1",
+            "INBOX",
+            to_folder("Label_1"),
+            texts::mail::no_target(),
+        ),
     ] {
-        let result = account.mail_to_change("INBOX", &mails, true, &action).await;
-        let error = result.err().unwrap();
+        let error = act(&account, folder, &[id], &action).await.err().unwrap();
         assert_eq!(error.kind, ErrorKind::Invalid, "{action:?}");
-        assert_eq!(error.message, texts::mail::read_only());
+        assert_eq!(error.message, reason, "{action:?}");
     }
-    let start = "2027-01-04T09:00:00Z";
-    assert!(account.plan_mail("m-1", start).await.is_err());
-    assert!(account.unplan_mail("m-1").await.is_err());
     let folders = account
         .change_folders(|_| async { panic!("Ordner geändert") as Result<(), _> })
         .await;
     assert_eq!(folders.err().unwrap().kind, ErrorKind::Invalid);
-    assert!(setup.pair.state.changeable(&setup.id).is_err());
-    assert!(setup.pair.state.changeable(&setup.pair.a).is_ok());
+    let missing: [fn(Capabilities) -> bool; 4] = [
+        |c| c.changes_folders,
+        |c| c.rules,
+        |c| c.sends,
+        |c| c.deletes_forever,
+    ];
+    for has in missing {
+        let state = &setup.pair.state;
+        let error = state.mailbox_able(&setup.id, has).err().unwrap();
+        assert_eq!(error.kind, ErrorKind::Invalid);
+        assert!(state.mailbox_able(&setup.pair.a, has).is_ok());
+    }
 
     assert_eq!(snapshot(setup.db(), &setup.id).await, before);
+    assert!(setup.gmail.take_modified().is_empty());
     setup.pair.close().await;
 }
 

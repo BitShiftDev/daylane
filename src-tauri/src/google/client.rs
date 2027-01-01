@@ -1,9 +1,12 @@
-//! Ein Gmail-Postfach als [`MailProvider`]. Es lässt sich bisher nur lesen.
+//! Ein Gmail-Postfach als [`MailProvider`]. Senden und Labels verwalten kann es noch nicht.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
+
 use super::account::Login;
+use super::actions;
 use super::budget::Budget;
 use super::changes;
 use super::comparison::{self, Comparison};
@@ -39,9 +42,17 @@ pub struct GoogleClient {
     pub(super) budget: Arc<Budget>,
     pub(super) progress: Arc<Mutex<Progress>>,
     pub(super) recent: Arc<Recent>,
+    pub(super) label_lock: Arc<AsyncMutex<()>>,
 }
 
 impl GoogleClient {
+    /// Wer Labels bekannter Mails bei Gmail erfragt oder ändert und danach speichert, hält dabei
+    /// diese Sperre. Die Outbox läuft neben dem Abgleich her; ohne sie überschriebe die ältere
+    /// Antwort die neuere, denn Gmail nennt jede Änderung nur einmal.
+    pub(super) async fn lock_labels(&self) -> OwnedMutexGuard<()> {
+        self.label_lock.clone().lock_owned().await
+    }
+
     pub(super) fn progress(&self) -> MutexGuard<'_, Progress> {
         self.progress.lock().expect("Sperre nicht vergiftet")
     }
@@ -109,24 +120,28 @@ impl MailProvider for GoogleClient {
         Err(ProviderError::Unsupported)
     }
 
-    async fn get_message(&self, _message_id: &str) -> Result<Option<Message>, ProviderError> {
-        Err(ProviderError::Unsupported)
+    async fn lock_mail_state(&self) -> Option<OwnedMutexGuard<()>> {
+        Some(self.lock_labels().await)
+    }
+
+    async fn get_message(&self, message_id: &str) -> Result<Option<Message>, ProviderError> {
+        actions::current(self, message_id).await
     }
 
     async fn update_message(
         &self,
-        _message_id: &str,
-        _flags: &MessageFlags,
+        message_id: &str,
+        flags: &MessageFlags,
     ) -> Result<Option<Message>, ProviderError> {
-        Err(ProviderError::Unsupported)
+        actions::update(self, message_id, flags).await
     }
 
     async fn move_message(
         &self,
-        _message_id: &str,
-        _destination_id: &str,
+        message_id: &str,
+        destination_id: &str,
     ) -> Result<Option<Message>, ProviderError> {
-        Err(ProviderError::Unsupported)
+        actions::move_to(self, message_id, destination_id).await
     }
 
     async fn create_mail_folder(

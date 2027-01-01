@@ -12,13 +12,6 @@ pub fn gone() -> &'static str {
     }
 }
 
-pub fn read_only() -> &'static str {
-    match language() {
-        De => "Daylane kann die Mails dieses Kontos bisher nur anzeigen.",
-        En => "Daylane can only display this account’s messages so far.",
-    }
-}
-
 pub fn search_replaced() -> &'static str {
     match language() {
         De => "Eine neue Suche hat diese beendet.",
@@ -46,6 +39,20 @@ pub fn no_target() -> &'static str {
     match language() {
         De => "Den Zielordner gibt es nicht.",
         En => "The target folder doesn’t exist.",
+    }
+}
+
+pub fn place_not_given() -> &'static str {
+    match language() {
+        De => "Dorthin lassen sich bei Gmail keine Mails verschieben.",
+        En => "Gmail doesn’t let you move messages there.",
+    }
+}
+
+pub fn trash_empties_itself() -> &'static str {
+    match language() {
+        De => "Im Papierkorb löscht Gmail Mails nach 30 Tagen selbst.",
+        En => "Gmail deletes messages in the trash after 30 days.",
     }
 }
 

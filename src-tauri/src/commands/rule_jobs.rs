@@ -173,7 +173,7 @@ pub async fn start_rule_run(
     rule_id: Option<String>,
     folder_id: String,
 ) -> CommandResult<RuleJob> {
-    let account = state.changeable(&account_id)?;
+    let account = state.mailbox_able(&account_id, |c| c.rules)?;
     if account.job_slot().as_ref().is_some_and(|s| s.job.active()) {
         return Err(busy());
     }
@@ -212,7 +212,7 @@ pub async fn undo_rule_run(
     account_id: String,
     run_id: String,
 ) -> CommandResult<RuleJob> {
-    let account = state.changeable(&account_id)?;
+    let account = state.mailbox_able(&account_id, |c| c.rules)?;
     let ids = db::undoable_in_run(&state.db, account.id(), &run_id).await?;
     let work = Work::Undo { ids };
     start(app, account, JobKind::Undo, run_id, work)

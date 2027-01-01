@@ -538,6 +538,8 @@ mod contacts;
 mod drafts;
 mod folders;
 #[cfg(test)]
+mod gmail_actions_tests;
+#[cfg(test)]
 mod gmail_changes_tests;
 #[cfg(test)]
 mod gmail_comparison_tests;
@@ -722,7 +724,7 @@ pub async fn queue_mail(
         state.settings().mail.send_delay_secs,
         now_seconds(),
     )?;
-    let account = state.account(&account_id)?;
+    let account = state.mailbox_able(&account_id, |c| c.sends)?;
     let account_id = account.id();
     let content = DraftContent {
         subject: mail.subject.trim().to_owned(),

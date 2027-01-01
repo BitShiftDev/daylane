@@ -41,7 +41,7 @@ impl AccountState {
     where
         F: Future<Output = Result<T, FolderError>>,
     {
-        self.require_mail_changes()?;
+        self.require(|c| c.changes_folders)?;
         self.sign_out_signal
             .run(async {
                 let _sync = self.sync_lock.lock().await;
@@ -122,7 +122,7 @@ pub async fn trash_mail_folder(
     account_id: String,
     folder_id: String,
 ) -> CommandResult<Trashed> {
-    let account = state.changeable(&account_id)?;
+    let account = state.mailbox_able(&account_id, |c| c.changes_folders)?;
     prepare_trash(&app, &account).await?;
     let (db, account_id) = (&state.db, account.id());
     account
@@ -160,7 +160,7 @@ pub async fn delete_mail_folder(
     account_id: String,
     folder_id: String,
 ) -> CommandResult<()> {
-    let account = state.changeable(&account_id)?;
+    let account = state.mailbox_able(&account_id, |c| c.changes_folders)?;
     process_pending_changes(&app, &account).await;
     let (db, account_id) = (&state.db, account.id());
     account

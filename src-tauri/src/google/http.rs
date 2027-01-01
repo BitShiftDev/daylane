@@ -3,8 +3,11 @@
 
 use std::time::Duration;
 
+use reqwest::RequestBuilder;
 use reqwest::header::RETRY_AFTER;
+use serde::Serialize;
 use serde::de::DeserializeOwned;
+use url::Url;
 
 use super::GoogleClient;
 use super::error::{Refusal, classify};
@@ -26,6 +29,8 @@ pub(super) mod cost {
     /// Die ganze Mail, mit oder ohne Anhänge.
     pub const FULL: u32 = 60;
     pub const ATTACHMENT: u32 = 20;
+    /// Labels geben und nehmen.
+    pub const MODIFY: u32 = 5;
     /// Nur ID und Labels; billiger als mit Kopfzeilen ist das nicht.
     pub const MINIMAL: u32 = 20;
 }
@@ -49,6 +54,28 @@ impl GoogleClient {
         path: &[&str],
         query: &[(&str, &str)],
     ) -> Result<T, ProviderError> {
+        let request = |url| {
+            let request = self.login.http().get(url);
+            match timeout {
+                Some(timeout) => request.timeout(timeout),
+                None => request,
+            }
+        };
+        self.send(units, self.url(path, query), request).await
+    }
+
+    /// Schickt `body` an `users/me/…`, sonst wie `get`.
+    pub(super) async fn post<T: DeserializeOwned>(
+        &self,
+        units: u32,
+        path: &[&str],
+        body: &impl Serialize,
+    ) -> Result<T, ProviderError> {
+        let request = |url| self.login.http().post(url).json(body);
+        self.send(units, self.url(path, &[]), request).await
+    }
+
+    fn url(&self, path: &[&str], query: &[(&str, &str)]) -> Url {
         let mut url = self.login.gmail_url().clone();
         url.path_segments_mut()
             .expect("die Gmail-Adresse ist eine http(s)-Adresse")
@@ -58,14 +85,21 @@ impl GoogleClient {
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query);
         }
+        url
+    }
+
+    /// Schickt die Anfrage, die `request` baut, und liest die Antwort.
+    async fn send<T: DeserializeOwned>(
+        &self,
+        units: u32,
+        url: Url,
+        request: impl Fn(Url) -> RequestBuilder,
+    ) -> Result<T, ProviderError> {
         let mut is_retry = false;
         loop {
             self.budget.spend(units).await;
             let token = self.login.access_token().await?;
-            let mut request = self.login.http().get(url.clone()).bearer_auth(&token);
-            if let Some(timeout) = timeout {
-                request = request.timeout(timeout);
-            }
+            let request = request(url.clone()).bearer_auth(&token);
             let response = request.send().await.map_err(network)?;
             let status = response.status().as_u16();
             if status == 401 && !is_retry {

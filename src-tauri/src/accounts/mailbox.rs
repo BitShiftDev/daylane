@@ -41,9 +41,9 @@ impl AccountState {
         self.mailbox.as_ref().is_none_or(|m| m.options().notify)
     }
 
-    /// Ob Daylane Regeln anwendet und vorschlägt; nur, wo sich Mails ändern lassen.
+    /// Ob Daylane Regeln anwendet und vorschlägt; im geteilten Postfach nur auf Wunsch.
     pub(crate) fn applies_rules(&self) -> bool {
-        self.capabilities().changes_mail && self.mailbox.as_ref().is_none_or(|m| m.options().rules)
+        self.capabilities().rules && self.mailbox.as_ref().is_none_or(|m| m.options().rules)
     }
 
     /// Ob es unter „Alle Konten“ steht; ein Konto selbst immer.

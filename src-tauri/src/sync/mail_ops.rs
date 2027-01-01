@@ -12,6 +12,9 @@
 //! - Löschen verschiebt nach „Gelöschte Elemente“; nur dort wird endgültig
 //!   gelöscht.
 //! - Eine eingeplante Mail verliert beim Wegräumen ihren Platz (`mail_plan`).
+//! - Bei Gmail folgt der Platz einer Mail aus ihren Labels. Eine Änderung nennt dort nur, wohin
+//!   sie will; wo die Mail dann liegt, sagt `db::relabeling`. Endgültig gelöscht wird nicht, und
+//!   Entwürfe bleiben, wie sie sind.
 //! - Danach gilt die Mail, wie der Anbieter sie zurückgibt. Bekommt sie beim
 //!   Verschieben eine neue ID (Graph ohne unveränderliche IDs), gelten
 //!   spätere Änderungen der neuen ID. Gibt es sie nicht mehr, verschwindet
@@ -24,6 +27,7 @@ use std::collections::HashSet;
 use super::pending::Step;
 use super::{SyncError, mail_plan, with_retry};
 use crate::db::{self, Db, NewPendingOp, PendingOp};
+use crate::google::Place;
 use crate::model::{MailAction, MailOp, Message, MessageFlags, PendingChange, change_categories};
 use crate::provider::{MailProvider, ProviderError};
 use crate::texts;
@@ -115,6 +119,10 @@ pub async fn queue_action(
     };
 
     let mut tx = db::begin_write(db).await?;
+    let is_gmail = db::is_gmail(&mut tx, account_id).await?;
+    if is_gmail && let MailAction::Move { folder_id } = action {
+        require_possible_place(&mut tx, account_id, messages, folder_id).await?;
+    }
     let mut changed = 0;
     for message in messages {
         let op = match action {
@@ -123,18 +131,24 @@ pub async fn queue_action(
             MailAction::Flag => MailOp::SetFlag { flagged: true },
             MailAction::Unflag => MailOp::SetFlag { flagged: false },
             // Nur in „Gelöschte Elemente“ wird endgültig gelöscht.
-            MailAction::Delete if destination.as_deref() == Some(message.folder_id.as_str()) => {
+            MailAction::Delete
+                if !is_gmail && destination.as_deref() == Some(message.folder_id.as_str()) =>
+            {
                 MailOp::Delete
             }
             MailAction::Archive | MailAction::Delete | MailAction::Move { .. } => MailOp::Move {
                 destination_id: destination.clone().unwrap_or_default(),
             },
         };
+        let leaves = match &destination {
+            Some(_) if is_gmail => db::relabeling(&mut tx, account_id, &message.id, &op)
+                .await?
+                .is_some_and(|relabeling| relabeling.moves()),
+            Some(destination) => *destination != message.folder_id,
+            None => false,
+        };
         // Wer eine eingeplante Mail wegräumt, ist mit ihr fertig.
-        if destination
-            .as_deref()
-            .is_some_and(|d| d != message.folder_id)
-        {
+        if leaves {
             mail_plan::clear(&mut tx, account_id, message, &mut next_id).await?;
         }
         if queue_one(&mut tx, account_id, &next_id(), message, op).await? {
@@ -145,6 +159,29 @@ pub async fn queue_action(
     Ok(changed)
 }
 
+/// „Gesendet“ und „Entwürfe“ sind bei Gmail Labels, die niemand vergeben kann. Nach „Gesendet“
+/// kommt deshalb nur zurück, was von dort stammt.
+async fn require_possible_place(
+    conn: &mut sqlx::SqliteConnection,
+    account_id: &str,
+    messages: &[Message],
+    folder_id: &str,
+) -> Result<(), ActionError> {
+    let refused = || ActionError::Invalid(texts::mail::place_not_given().into());
+    match Place::of_folder(folder_id) {
+        Some(Place::Sent) => {
+            for message in messages {
+                if !db::has_label(conn, account_id, &message.id, folder_id).await? {
+                    return Err(refused());
+                }
+            }
+            Ok(())
+        }
+        Some(Place::Drafts) => Err(refused()),
+        _ => Ok(()),
+    }
+}
+
 /// Wendet `op` lokal an und reiht sie ein; `false`, wenn sich nichts ändert.
 pub(super) async fn queue_one(
     conn: &mut sqlx::SqliteConnection,
@@ -153,7 +190,14 @@ pub(super) async fn queue_one(
     message: &Message,
     op: MailOp,
 ) -> sqlx::Result<bool> {
+    let is_gmail = db::is_gmail(conn, account_id).await?;
     match &op {
+        _ if is_gmail => {
+            let Some(change) = db::relabeling(conn, account_id, &message.id, &op).await? else {
+                return Ok(false);
+            };
+            db::show_relabeling(conn, account_id, &message.id, &change).await?;
+        }
         MailOp::SetRead { is_read } => {
             if message.is_read.unwrap_or(true) == *is_read {
                 return Ok(false);
@@ -217,6 +261,7 @@ pub(super) async fn apply<P: MailProvider>(
     op: &PendingOp,
     target: &str,
 ) -> Result<Option<String>, Step> {
+    let _state = provider.lock_mail_state().await;
     // Ab jetzt lässt sich die Änderung nicht mehr ersetzen; eine weitere
     // Aktion an der Mail folgt als eigene Änderung.
     if !op.started {
@@ -292,7 +337,7 @@ pub(super) async fn apply<P: MailProvider>(
             if new_id.is_some() {
                 db::retarget_ops(&mut tx, account_id, target, &message.id).await?;
             }
-            db::upsert_synced_message(&mut tx, account_id, &message).await?;
+            db::store_changed_message(&mut tx, account_id, &message).await?;
             if new_id.is_some() {
                 // Erst jetzt gibt es beide; das Protokoll der Regeln geht sonst mit der alten.
                 db::retarget_rule_log(&mut tx, account_id, target, &message.id).await?;
@@ -327,11 +372,12 @@ pub async fn discard<P: MailProvider>(
     if !matches!(op.op, PendingChange::Mail(_)) {
         return Ok(false);
     }
+    let _state = provider.lock_mail_state().await;
     let current = with_retry(|| provider.get_message(&op.target_id)).await?;
     let mut tx = db::begin_write(db).await?;
     db::delete_op(&mut tx, account_id, &op.id).await?;
     match current {
-        Some(message) => db::upsert_synced_message(&mut tx, account_id, &message).await?,
+        Some(message) => db::store_changed_message(&mut tx, account_id, &message).await?,
         None => db::delete_message_anywhere(&mut tx, account_id, &op.target_id).await?,
     }
     tx.commit().await?;

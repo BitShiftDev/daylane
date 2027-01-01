@@ -113,7 +113,7 @@ pub async fn save_mail_rule(
     name: String,
     definition: Definition,
 ) -> CommandResult<String> {
-    let account = state.account(&account_id)?;
+    let account = state.mailbox_able(&account_id, |c| c.rules)?;
     let account_id = account.id();
     let name = name.trim();
     validate_name(name).map_err(invalid)?;
@@ -156,7 +156,7 @@ pub async fn enable_mail_rule(
     id: String,
     enabled: bool,
 ) -> CommandResult<()> {
-    let account = state.account(&account_id)?;
+    let account = state.mailbox_able(&account_id, |c| c.rules)?;
     if !db::enable_mail_rule(&state.db, account.id(), &id, enabled).await? {
         return Err(gone());
     }
@@ -170,7 +170,7 @@ pub async fn order_mail_rules(
     account_id: String,
     ids: Vec<String>,
 ) -> CommandResult<()> {
-    let account = state.account(&account_id)?;
+    let account = state.mailbox_able(&account_id, |c| c.rules)?;
     db::order_mail_rules(&state.db, account.id(), &ids).await?;
     Ok(())
 }

@@ -100,8 +100,7 @@ async fn a_mail_account_gets_a_calendar_on_request() {
     // Alles Übrige gibt es weiterhin nicht.
     let only_calendar = Capabilities {
         calendar: true,
-        changes_mail: true,
-        ..Capabilities::default()
+        ..Capabilities::whole_mailbox()
     };
     assert_eq!(account.capabilities(), only_calendar);
     let calendars = db::list_calendars(&account.db, &id).await.unwrap();

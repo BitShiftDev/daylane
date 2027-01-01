@@ -336,6 +336,7 @@ async fn people_come_from_the_account() {
         accounts[0]["capabilities"],
         json!({ "calendar": true, "contacts": true, "categories": true,
             "sharedMailboxes": true, "autoReply": true, "changesMail": true,
+            "changesFolders": true, "rules": true, "sends": true, "deletesForever": true,
             "labels": false })
     );
     assert_eq!(accounts[0]["mailbox"], json!(null));
@@ -344,6 +345,7 @@ async fn people_come_from_the_account() {
         accounts[2]["capabilities"],
         json!({ "calendar": false, "contacts": false, "categories": true,
             "sharedMailboxes": false, "autoReply": false, "changesMail": true,
+            "changesFolders": true, "rules": true, "sends": true, "deletesForever": true,
             "labels": false })
     );
     assert_eq!(

@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, Mutex, RwLock};
 
+use tokio::sync::Mutex as AsyncMutex;
 use url::Url;
 
 use super::GoogleClient;
@@ -69,6 +70,7 @@ pub struct GoogleSession {
     budget: Arc<Budget>,
     progress: Arc<Mutex<Progress>>,
     recent: Arc<Recent>,
+    label_lock: Arc<AsyncMutex<()>>,
 }
 
 impl GoogleSession {
@@ -80,6 +82,7 @@ impl GoogleSession {
             budget: Arc::default(),
             progress: Arc::default(),
             recent: Arc::default(),
+            label_lock: Arc::default(),
         }
     }
 
@@ -102,6 +105,7 @@ impl GoogleSession {
             budget: self.budget.clone(),
             progress: self.progress.clone(),
             recent: self.recent.clone(),
+            label_lock: self.label_lock.clone(),
         }
     }
 

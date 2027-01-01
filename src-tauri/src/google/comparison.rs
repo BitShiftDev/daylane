@@ -26,10 +26,10 @@ use std::collections::{BTreeSet, HashMap};
 use serde::Deserialize;
 use tokio::task::JoinSet;
 
-use super::changes::{self, relabeled};
+use super::changes;
 use super::http::cost;
 use super::messages::{PARALLEL, SECTION, list_page};
-use super::places::{self, Place};
+use super::places::{self, Place, relabeled};
 use super::{GoogleClient, stored};
 use crate::db;
 use crate::model::{MailboxChanges, Message};
@@ -274,6 +274,7 @@ impl Comparison {
     /// Überträgt auf die gefundenen Mails, was die Listen über sie sagen.
     async fn relabel(&mut self, client: &GoogleClient) -> Result<usize, ProviderError> {
         let (db, account_id) = (&client.db, client.account_id.as_str());
+        let _labels = client.lock_labels().await;
         // In jedem Abschnitt neu: Seit dem vorigen kann ein Abruf weiter sein als die Listen.
         let since = changes::read(client, &self.start).await?;
         let mut changed = 0;
@@ -342,6 +343,7 @@ impl Comparison {
     /// Gmail nicht mehr kennt.
     async fn check(&mut self, client: &GoogleClient) -> Result<usize, ProviderError> {
         let (db, account_id) = (&client.db, client.account_id.as_str());
+        let _labels = client.lock_labels().await;
         let rest = self.unclear.len().saturating_sub(SECTION as usize);
         let ids: Vec<&str> = self.unclear[rest..].iter().map(String::as_str).collect();
         // Manche hat inzwischen schon ein Abruf entfernt.
@@ -409,7 +411,7 @@ pub(super) async fn ask(client: &GoogleClient, ids: Vec<String>) -> Answers {
 }
 
 /// Die Labels einer Mail, wie sie jetzt bei Gmail stehen.
-async fn current_labels(
+pub(super) async fn current_labels(
     client: &GoogleClient,
     id: &str,
 ) -> Result<BTreeSet<String>, ProviderError> {
