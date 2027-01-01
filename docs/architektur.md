@@ -63,7 +63,8 @@ flowchart LR
 | Anmeldung | `src-tauri/src/auth/` | OAuth 2.0 mit PKCE, Loopback-Empfänger, Token-Erneuerung, Schlüsselbund |
 | Graph-Client | `src-tauri/src/graph/` | Anbieter Microsoft: HTTP-Aufrufe an Graph, Parser, Wiederholung bei `429`/Offline; übersetzt Statuscodes in die Fehlerarten von `provider` |
 | Google-Client | `src-tauri/src/google/` | Anbieter Google: Sitzung, Profil und die Mails von Gmail samt Texten, Anhängen, Suche und Änderungen an Mails und Labels; senden kann er noch nicht |
-| IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest, sucht, verschiebt und löscht Mails, verwaltet Ordner, erzeugt eigene Mails, legt gesendete und Entwürfe ab |
+| IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest, sucht, verschiebt und löscht Mails, verwaltet Ordner, legt gesendete Mails und Entwürfe ab |
+| Eigene Mails | `src-tauri/src/compose/` | Baut aus einem Eintrag der Outbox eine fertige Mail nach MIME, mit Zitat, Verweisen und Anhängen der Bezugsmail; liest Entwürfe aus dem Postfach für den Editor |
 | Senden über SMTP | `src-tauri/src/smtp/` | Verschlüsselte Verbindung zum Server, über den ein IMAP-Konto sendet; übergibt ihm fertige Mails |
 | Serversuche | `src-tauri/src/mail_servers/` | Findet zu einer Mailadresse die Server zum Lesen (IMAP) und Senden (SMTP): eingebaute Liste, dann die Angaben unter der Domain des Anbieters |
 | Abgleich | `src-tauri/src/sync/` | Delta-Abgleich von Mails, Kalendern, Kontakten; Outbox für eigene Änderungen; wendet Mail-Regeln auf neue Mails an |
@@ -211,8 +212,8 @@ Eigene Änderungen kommen wie bei Microsoft aus der Outbox:
   nur, was sonst nirgends liegt. Das dauert Sekunden; gespeichert werden deshalb nur Mails,
   die Daylane noch nicht kennt, sonst stünde Verschobenes wieder am alten Platz.
 
-Eine Mail zum Senden baut Daylane selbst (`imap/compose.rs`), denn ein Mailserver nimmt
-nur fertige an. Die Schreibweise nach MIME übernimmt `mail-builder`, vom selben Projekt wie
+Eine Mail zum Senden baut Daylane selbst (`compose`), denn ein Mailserver nimmt nur
+fertige an. Die Schreibweise nach MIME übernimmt `mail-builder`, vom selben Projekt wie
 `mail-parser`:
 
 - *Message-ID* und Outbox-Eintrag gehören fest zusammen. Jeder Versuch trägt also dieselbe,
@@ -221,9 +222,10 @@ nur fertige an. Die Schreibweise nach MIME übernimmt `mail-builder`, vom selben
 - *Blindkopien* stehen nur in der Kopie für das eigene Postfach (`ReadyMail::own_copy`).
   Was hinausgeht, nennt sie nicht; der Server erfährt sie beim Senden als Empfänger.
 - *Zitat*, Verweise, Bilder im Zitat und weitergeleitete Anhänge kommen aus der Bezugsmail
-  (`imap/source.rs`). Das Zitat bleibt danach am Eintrag der Outbox. Fehlt die Bezugsmail
-  auf dem Server, geht eine Antwort trotzdem hinaus, wenn ihr Text lokal liegt, dann ohne
-  Bilder im Zitat. Eine Weiterleitung scheitert, statt ohne Anhänge zu gehen.
+  (`compose/source.rs`); der Anbieter liefert nur sie (`Sources`). Das Zitat bleibt danach
+  am Eintrag der Outbox. Fehlt die Bezugsmail auf dem Server, geht eine Antwort trotzdem
+  hinaus, wenn ihr Text lokal liegt, dann ohne Bilder im Zitat. Eine Weiterleitung scheitert,
+  statt ohne Anhänge zu gehen.
 - *Text ohne Gestaltung* liegt jeder Mail bei, für Programme, die kein HTML zeigen.
 
 Hinaus geht sie über SMTP (`smtp`), verschlüsselt ab dem ersten Byte oder per STARTTLS.
@@ -366,6 +368,17 @@ Bilder derselben Mail; die Antworten zu den letzten acht bleiben deshalb eine Mi
 Auf die Platte kommen Anhänge nur beim Speichern. Weicht der Aufbau von der Büroklammer in der
 Liste ab, gilt der Aufbau. Nur wenn Gmail eine Mail nicht mehr kennt, verschwindet sie auch hier;
 jeder andere Fehler lässt sie stehen.
+
+*Eigene Mails bauen.* Senden kann ein Google-Konto noch nicht, doch die fertige Mail baut schon
+`compose`, wie für einen Mailserver (`google/source.rs`). Gmail liest die Empfänger aus den
+Kopfzeilen und bekommt deshalb die Fassung mit den Blindkopien. Eine Weiterleitung holt die
+Bezugsmail am Stück (`format=raw`), damit jeder Anhang genau so mitgeht, wie er verschickt wurde.
+Einer Antwort genügen der Aufbau und die Bilder im Zitat; große Anhänge bleiben bei Gmail.
+`google/upload.rs` lädt die Mail in einer Anfrage mit ihren Angaben hoch. Über 36.700.160 Bytes
+geht nichts hinaus, und die Meldung nennt die Grenze. Dafür gibt es einen eigenen HTTP-Client
+(`auth::upload_client`): Während eines Uploads antwortet niemand, und die Frist zwischen zwei
+Antworten bräche auf einer langsamen Leitung jeden Versuch ab. Ein abgebrochener Upload beginnt
+von vorn.
 
 *Vorabladung.* Bei allen Anbietern lädt Daylane nach jedem Abruf im Hintergrund die nächsten 50
 Texte im Posteingang und 20 in den Gesendeten, die neuesten zuerst, bis keiner mehr fehlt

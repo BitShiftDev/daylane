@@ -1,6 +1,7 @@
-//! Eigene Mails erzeugen. Ein Mailserver nimmt nur fertige Mails an: Was bei Microsoft der
-//! Anbieter ergänzt (Zitat, Verweise, Anhänge einer Weiterleitung), kommt hier aus
-//! [`super::source`].
+//! Eigene Mails erzeugen. Mailserver und Gmail nehmen nur fertige Mails an: Was bei Microsoft
+//! der Anbieter ergänzt (Zitat, Verweise, Anhänge einer Weiterleitung), kommt hier aus der
+//! Bezugsmail ([`source`]). Jeder Anbieter liefert nur sie ([`Sources`]), alles andere ist
+//! überall gleich.
 //!
 //! ```text
 //! multipart/mixed           nur mit Anhängen
@@ -11,6 +12,9 @@
 //! │   └ image/…
 //! └ Anhänge
 //! ```
+
+mod draft;
+mod source;
 
 use std::collections::HashSet;
 
@@ -25,8 +29,10 @@ use mail_builder::headers::message_id::MessageId;
 use mail_builder::mime::{BodyPart, MimePart};
 use sha2::{Digest, Sha256};
 
-use super::ImapMailbox;
-use super::source::{self, Source};
+pub(crate) use draft::read as read_draft;
+use source::Source;
+pub(crate) use source::{SourceMail, Sources, WholeMail};
+
 use crate::auth::AuthError;
 use crate::db::{self, OutboxEntry};
 use crate::model::{Account, AttachedFile, ComposeKind, Recipient};
@@ -48,7 +54,7 @@ const MAX_LINE: usize = 998;
 const ATTACHED_MAIL: &str = "message/rfc822";
 const UNKNOWN_TYPE: &str = "application/octet-stream";
 
-/// Eine fertige Mail, wie sie an den Server geht.
+/// Eine fertige Mail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadyMail {
     /// Mit spitzen Klammern, wie im Datenmodell. Bei jedem Versuch dieselbe.
@@ -57,14 +63,15 @@ pub struct ReadyMail {
     pub sender: String,
     /// Adressen aller Empfänger, auch der Blindkopien, jede einmal.
     pub recipients: Vec<String>,
-    /// Was hinausgeht. Von Blindkopien steht darin nichts.
+    /// Was über einen Mailserver hinausgeht. Von Blindkopien steht darin nichts.
     pub content: Vec<u8>,
     /// Kopfzeile mit den Blindkopien; leer, wenn es keine gibt.
     blind_copies: Vec<u8>,
 }
 
 impl ReadyMail {
-    /// Dieselbe Mail für das eigene Postfach; nur hier stehen die Blindkopien.
+    /// Dieselbe Mail für das eigene Postfach; nur hier stehen die Blindkopien. Auch Gmail
+    /// bekommt zum Senden diese Fassung, denn die Empfänger liest es aus den Kopfzeilen.
     pub fn own_copy(&self) -> Vec<u8> {
         [&self.blind_copies[..], &self.content].concat()
     }
@@ -72,54 +79,34 @@ impl ReadyMail {
 
 /// Wofür eine Mail entsteht.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Form {
+pub(crate) enum Form {
     Outgoing,
     /// Ein Stand (`revision`) des Entwurfs. Unfertiges ist erlaubt.
     Draft(i64),
 }
 
-impl ImapMailbox {
-    /// Erzeugt die Mail aus der Outbox, mit `sent_at` (Sekunden seit 1970) als Datum. Bei
-    /// Antworten und Weiterleitungen holt Daylane dafür die Bezugsmail vom Server.
-    pub async fn compose(
-        &self,
-        mail: &OutgoingMail<'_>,
-        sent_at: i64,
-    ) -> Result<ReadyMail, DeliveryError> {
-        self.compose_as(mail, Form::Outgoing, sent_at).await
-    }
-
-    /// Wie [`Self::compose`], aber für „Entwürfe“ statt zum Senden.
-    pub(super) async fn compose_draft(
-        &self,
-        mail: &OutgoingMail<'_>,
-        written_at: i64,
-    ) -> Result<ReadyMail, DeliveryError> {
-        let form = Form::Draft(mail.entry.revision);
-        self.compose_as(mail, form, written_at).await
-    }
-
-    async fn compose_as(
-        &self,
-        mail: &OutgoingMail<'_>,
-        form: Form,
-        sent_at: i64,
-    ) -> Result<ReadyMail, DeliveryError> {
-        let account = db::get_account(mail.db, mail.account_id)
-            .await?
-            .ok_or(ProviderError::Auth(AuthError::ReauthRequired))?;
-        let source = match mail.entry.kind {
-            ComposeKind::New => mail
-                .entry
-                .answers
-                .as_ref()
-                .map(Source::of)
-                .unwrap_or_default(),
-            _ => source::load(self, mail).await?,
-        };
-        let own = own_files(mail).await?;
-        Ok(build(&account, mail.entry, form, own, source, sent_at)?)
-    }
+/// Erzeugt die Mail aus der Outbox, mit `written_at` (Sekunden seit 1970) als Datum. Bei
+/// Antworten und Weiterleitungen kommt dafür die Bezugsmail aus `sources`.
+pub(crate) async fn compose(
+    sources: &impl Sources,
+    mail: &OutgoingMail<'_>,
+    form: Form,
+    written_at: i64,
+) -> Result<ReadyMail, DeliveryError> {
+    let account = db::get_account(mail.db, mail.account_id)
+        .await?
+        .ok_or(ProviderError::Auth(AuthError::ReauthRequired))?;
+    let source = match mail.entry.kind {
+        ComposeKind::New => mail
+            .entry
+            .answers
+            .as_ref()
+            .map(Source::of)
+            .unwrap_or_default(),
+        _ => source::load(sources, mail).await?,
+    };
+    let own = own_files(mail).await?;
+    Ok(build(&account, mail.entry, form, own, source, written_at)?)
 }
 
 async fn own_files(mail: &OutgoingMail<'_>) -> sqlx::Result<Vec<AttachedFile>> {
@@ -222,14 +209,14 @@ fn build(
 // ---------- Kopf ----------
 
 /// Die Message-ID, unter der die Mail hinausgeht oder schon hinausging, mit spitzen Klammern.
-pub(super) fn outgoing_id(account: &Account, entry: &OutboxEntry) -> Result<String, ProviderError> {
+pub(crate) fn outgoing_id(account: &Account, entry: &OutboxEntry) -> Result<String, ProviderError> {
     any_id(account, entry, Form::Outgoing)
 }
 
 /// Die Message-ID, unter der der Stand `revision` in „Entwürfe“ liegt. Jeder hat eine eigene,
 /// und die Mail, die hinausgeht, noch eine andere: Manche Server, etwa Gmail, halten zwei Mails
 /// mit derselben für eine und behielten den alten Stand.
-pub(super) fn draft_id(
+pub(crate) fn draft_id(
     account: &Account,
     entry: &OutboxEntry,
     revision: i64,
@@ -315,7 +302,7 @@ fn one_line(text: &str) -> String {
 
 /// Ob sich eine Message-ID oder Content-ID unverändert schreiben lässt. Was in fremden
 /// Mails steht, hält sich nicht immer an die Regeln.
-pub(super) fn is_plain_id(id: &str) -> bool {
+fn is_plain_id(id: &str) -> bool {
     let fits = |c: char| c.is_ascii_graphic() && !matches!(c, '<' | '>');
     !id.is_empty() && id.len() <= 900 && id.chars().all(fits)
 }

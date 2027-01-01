@@ -10,19 +10,17 @@
 //! Wer einen Entwurf aus einem anderen Programm fortsetzt, bekommt ihn ganz, mit Anhängen und
 //! Verweisen: Der nächste Stand ersetzt die Mail, und was Daylane nicht kennt, ginge verloren.
 
-use super::compose::draft_id;
-use super::content::Mail;
 use super::filing::{append, moved_away};
 use super::line::Talk;
 use super::messages::{self, Purpose, Trace};
-use super::{ImapError, ImapMailbox, changes, fetch, source};
+use super::{ImapError, ImapMailbox, changes, fetch};
 use crate::auth::AuthError;
 use crate::civil::now_seconds;
+use crate::compose::{WholeMail, draft_id, read_draft};
 use crate::db::{self, DRAFTS, ImapFolder};
-use crate::mail_header::{self as header, Header};
-use crate::model::{BodyType, DraftRest, Message, MessageBody, RemoteDraftContent};
+use crate::mail_header as header;
+use crate::model::RemoteDraftContent;
 use crate::provider::{DeliveryError, MailProvider, OutgoingMail, ProviderError};
-use crate::sync::outbox::escape_html;
 use crate::texts;
 
 impl ImapMailbox {
@@ -109,31 +107,9 @@ impl ImapMailbox {
             return Ok(None);
         }
         let whole = found.contents.remove("").ok_or_else(unreadable)?;
-        let mut header = Header::read(&whole);
-        let answers = header::answers(&whole);
-        let mail = Mail::of_whole(uid, whole)?;
-        if mail.is_encrypted() {
-            let reason = texts::mail::draft_encrypted();
-            return Err(ProviderError::Rejected(reason.to_owned()));
-        }
-        let html = editable(&mail.body(&mut talk).await?);
-        let files = source::files(&mut talk, &mail, &html, true).await?;
-
-        let bcc = std::mem::take(&mut header.bcc);
-        let mut message = Message::default();
-        header.fill(&mut message);
-        Ok(Some(RemoteDraftContent {
-            subject: message.subject,
-            to: message.to_recipients.unwrap_or_default(),
-            cc: message.cc_recipients.unwrap_or_default(),
-            bcc,
-            body: MessageBody {
-                content_type: BodyType::Html,
-                content: html,
-            },
-            is_draft: flags.is_draft || place.folder.role.as_deref() == Some(DRAFTS),
-            rest: Some(DraftRest { files, answers }),
-        }))
+        let mail = WholeMail::read(whole).ok_or_else(unreadable)?;
+        let is_draft = flags.is_draft || place.folder.role.as_deref() == Some(DRAFTS);
+        read_draft(mail, is_draft).await.map(Some)
     }
 
     /// Entfernt den Entwurf vom Server, auch einen Stand, von dem noch offen ist, ob er dort
@@ -248,20 +224,6 @@ struct Version {
     uid: u32,
     /// Woran die Mail wiederzuerkennen ist, siehe [`header::match_key`].
     key: i64,
-}
-
-/// Der Text für den Editor. Reiner Text behält seine Zeilen; als `<pre>` wäre er dort Code.
-fn editable(body: &MessageBody) -> String {
-    match body.content_type {
-        BodyType::Html => source::without_charset(&body.content),
-        BodyType::Text => {
-            let lines: Vec<String> = body.content.trim_end().lines().map(escape_html).collect();
-            match lines.is_empty() {
-                true => String::new(),
-                false => format!("<p>{}</p>", lines.join("<br>")),
-            }
-        }
-    }
 }
 
 async fn version_key(mail: &OutgoingMail<'_>, revision: i64) -> Result<i64, DeliveryError> {

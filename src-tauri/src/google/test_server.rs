@@ -6,11 +6,13 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use base64::Engine;
 use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
+use mail_parser::{MessageParser, MessagePart};
 use serde_json::{Value, json};
 use wiremock::matchers::path_regex;
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 const PREFIX: &str = "/gmail/v1/users/me/";
+const UPLOADS: &str = "/upload/gmail/v1/users/me/";
 /// 2026-12-25T09:00:00Z; jede weitere Mail kam eine Minute später.
 const FIRST: i64 = 1_798_189_200;
 
@@ -57,12 +59,50 @@ pub(crate) struct Mailbox {
     requests: Vec<String>,
     /// Was an welcher Mail zu ändern war, in der Reihenfolge der Anfragen.
     modified: Vec<(String, Value)>,
+    uploads: Vec<Upload>,
     /// IDs der Mails, die ganz geholt wurden.
     whole: Vec<String>,
     /// So viele `attachmentId`s gab es schon; jede Antwort vergibt neue.
     attachment_ids: usize,
     /// Mail, `attachmentId` und Inhalt; ältere kennt Gmail nicht mehr.
     pub(crate) attachments: Vec<(String, String, Vec<u8>)>,
+}
+
+/// Eine hochgeladene Mail.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Upload {
+    /// Methode und Pfad, etwa `POST drafts`.
+    pub(crate) request: String,
+    pub(crate) about: Value,
+    pub(crate) mail: Vec<u8>,
+}
+
+impl Upload {
+    /// Liest die zwei Teile so streng, wie Google sie beschreibt.
+    fn read(path: &str, request: &Request) -> Self {
+        assert_eq!(request.url.query(), Some("uploadType=multipart"));
+        let content_type = request.headers["content-type"].to_str().unwrap();
+        let boundary = content_type.strip_prefix("multipart/related; boundary=");
+        let boundary = boundary.expect(content_type);
+        let strip = |body: &mut &[u8], expected: &str| {
+            let rest = body.strip_prefix(expected.as_bytes());
+            *body = rest.unwrap_or_else(|| panic!("Es fehlt {expected:?}"));
+        };
+        let mut body = &request.body[..];
+        let start = format!("--{boundary}\r\nContent-Type: application/json; charset=UTF-8");
+        strip(&mut body, &format!("{start}\r\n\r\n"));
+        let end = body.iter().position(|byte| *byte == b'\r').unwrap();
+        let about = serde_json::from_slice(&body[..end]).unwrap();
+        body = &body[end..];
+        let middle = format!("\r\n--{boundary}\r\nContent-Type: message/rfc822\r\n\r\n");
+        strip(&mut body, &middle);
+        let end = format!("\r\n--{boundary}--\r\n");
+        Self {
+            request: format!("{} {path}", request.method),
+            about,
+            mail: body.strip_suffix(end.as_bytes()).unwrap().to_vec(),
+        }
+    }
 }
 
 struct Mail {
@@ -116,6 +156,49 @@ pub(crate) fn multipart(id: &str, kind: &str, parts: &[Value]) -> Value {
     })
 }
 
+/// Der Aufbau einer ganzen Mail, wie Gmail ihn liefert: Text gleich darin, alles andere auf
+/// eine zweite Anfrage.
+fn payload_of(mail: &MessagePart<'_>, id: String) -> Value {
+    let headers = String::from_utf8_lossy(mail.raw_headers()).replace("\r\n ", " ");
+    let headers = headers.lines().filter_map(|line| line.split_once(": "));
+    let headers: Vec<_> = headers
+        .map(|(name, value)| json!({ "name": name, "value": value }))
+        .collect();
+    let content_type = mail.content_type().map_or("text/plain".to_owned(), |t| {
+        format!("{}/{}", t.ctype(), t.subtype().unwrap_or_default())
+    });
+    let mut payload = if mail.is_multipart() {
+        let parts = mail.children().enumerate();
+        let parts: Vec<_> = parts
+            .map(|(at, part)| {
+                let at = at.to_string();
+                let id = if id.is_empty() {
+                    at
+                } else {
+                    format!("{id}.{at}")
+                };
+                payload_of(&part, id)
+            })
+            .collect();
+        let kind = content_type.strip_prefix("multipart/").unwrap();
+        multipart(&id, kind, &parts)
+    } else if mail.is_message() {
+        file(&id, &content_type, mail.raw_body())
+    } else if content_type.starts_with("text/") && mail.attachment_name().is_none() {
+        part(&id, &content_type, &mail.decoded())
+    } else {
+        file(&id, &content_type, &mail.decoded())
+    };
+    payload["headers"] = json!(headers);
+    payload
+}
+
+/// Ob der Aufbau einer Mail ihre Kopfzeilen schon mitbringt, siehe [`Gmail::set_whole`].
+fn names_sender(payload: &Value) -> bool {
+    let mut headers = payload["headers"].as_array().unwrap().iter();
+    headers.any(|header| header["name"] == "From")
+}
+
 /// Gibt einem Teil eine weitere Kopfzeile.
 pub(crate) fn with_header(mut part: Value, name: &str, value: &str) -> Value {
     let headers = part["headers"].as_array_mut().unwrap();
@@ -143,14 +226,17 @@ impl Gmail {
             hides_labels: false,
             requests: Vec::new(),
             modified: Vec::new(),
+            uploads: Vec::new(),
             whole: Vec::new(),
             attachment_ids: 0,
             attachments: Vec::new(),
         })));
-        Mock::given(path_regex(format!("^{PREFIX}")))
-            .respond_with(gmail.clone())
-            .mount(server)
-            .await;
+        for prefix in [PREFIX, UPLOADS] {
+            Mock::given(path_regex(format!("^{prefix}")))
+                .respond_with(gmail.clone())
+                .mount(server)
+                .await;
+        }
         gmail
     }
 
@@ -209,6 +295,7 @@ impl Gmail {
     pub(crate) fn delete(&self, id: &str) {
         let mut mailbox = self.mailbox();
         mailbox.mails.retain(|m| m.id != id);
+        mailbox.attachments.retain(|(mail, ..)| mail != id);
         mailbox.note("messagesDeleted", id, None);
     }
 
@@ -247,6 +334,13 @@ impl Gmail {
         mail.payload = Some(payload);
     }
 
+    /// Gibt einer Mail genau diesen Inhalt, am Stück und als Aufbau.
+    pub(crate) fn set_whole(&self, id: &str, raw: &[u8]) {
+        let message = MessageParser::new().parse(raw).unwrap();
+        self.fill_in(id, payload_of(&message.root().root_part(), String::new()));
+        self.set_raw(id, raw);
+    }
+
     /// Was `format=raw` liefert.
     pub(crate) fn set_raw(&self, id: &str, raw: &[u8]) {
         let mut mailbox = self.mailbox();
@@ -257,6 +351,11 @@ impl Gmail {
     /// Die IDs der Mails, die seit dem letzten Aufruf ganz geholt wurden.
     pub(crate) fn take_whole(&self) -> Vec<String> {
         std::mem::take(&mut self.mailbox().whole)
+    }
+
+    /// Was seit dem letzten Aufruf hochgeladen wurde, auch Abgelehntes.
+    pub(crate) fn take_uploads(&self) -> Vec<Upload> {
+        std::mem::take(&mut self.mailbox().uploads)
     }
 
     /// Was seit dem letzten Aufruf gefragt wurde.
@@ -313,6 +412,9 @@ impl Respond for Gmail {
     fn respond(&self, request: &Request) -> ResponseTemplate {
         let auth = request.headers["authorization"].to_str().unwrap();
         assert!(auth.starts_with("Bearer "), "{auth}");
+        if let Some(path) = request.url.path().strip_prefix(UPLOADS) {
+            return self.mailbox().receive(path, request);
+        }
         let path = request.url.path().strip_prefix(PREFIX).unwrap();
         let query: Vec<(String, String)> = request.url.query_pairs().into_owned().collect();
         let mut mailbox = self.mailbox();
@@ -361,6 +463,19 @@ impl Respond for Gmail {
 }
 
 impl Mailbox {
+    fn receive(&mut self, path: &str, request: &Request) -> ResponseTemplate {
+        self.uploads.push(Upload::read(path, request));
+        let noted = format!("upload/{path}");
+        if let Some(refused) = self.refuse.as_ref().and_then(|refuse| refuse(&noted)) {
+            return refused;
+        }
+        let answer = ResponseTemplate::new(200).set_body_json(json!({ "id": "r-1" }));
+        match &self.rewrite {
+            Some(rewrite) => rewrite(&noted, answer),
+            None => answer,
+        }
+    }
+
     /// Nimmt einer Mail ein Label, ohne dass es unter den Änderungen steht, wie beim Löschen
     /// des Labels.
     pub(crate) fn forget_label(&mut self, id: &str, label: &str) {
@@ -652,8 +767,10 @@ impl Mailbox {
         self.attachments.retain(|(mail, ..)| mail != id);
         self.hide_files(id, &mut payload);
         self.whole.push(id.to_owned());
-        let headers = payload["headers"].as_array_mut().unwrap();
-        headers.append(answer["payload"]["headers"].as_array_mut().unwrap());
+        if !names_sender(&payload) {
+            let headers = payload["headers"].as_array_mut().unwrap();
+            headers.append(answer["payload"]["headers"].as_array_mut().unwrap());
+        }
         answer["payload"] = payload;
         answer
     }
@@ -668,7 +785,7 @@ impl Mailbox {
         if format == Some("minimal") {
             return Some(json!({ "id": id, "threadId": mail.thread_id, "labelIds": mail.labels }));
         }
-        let answer = json!({
+        let mut answer = json!({
             "id": id,
             "threadId": mail.thread_id,
             "labelIds": mail.labels,
@@ -679,6 +796,9 @@ impl Mailbox {
                 { "name": "Subject", "value": format!("Rechnung {id}") },
             ]},
         });
+        if let Some(payload) = mail.payload.as_ref().filter(|p| names_sender(p)) {
+            answer["payload"]["headers"] = payload["headers"].clone();
+        }
         match format {
             Some("full") => Some(self.whole(id, answer)),
             Some("metadata") => Some(answer),

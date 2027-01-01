@@ -78,7 +78,7 @@ pub fn too_large(size: u64, limit: Option<u64>) -> String {
 
 /// Ganze MB, bei kleinen Mengen KB. Die Mail rundet auf und die Grenze ab, damit nie zweimal
 /// dieselbe Zahl dasteht.
-fn quantity(bytes: u64, divide: fn(u64, u64) -> u64) -> String {
+pub(super) fn quantity(bytes: u64, divide: fn(u64, u64) -> u64) -> String {
     const MB: u64 = 1024 * 1024;
     match bytes {
         MB.. => format!("{} MB", divide(bytes, MB)),

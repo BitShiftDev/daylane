@@ -53,18 +53,13 @@ impl Mail {
     }
 
     /// Eine Mail, die Daylane schon ganz geholt hat.
-    pub fn of_whole(uid: u32, whole: Vec<u8>) -> Result<Self, ImapError> {
+    fn of_whole(uid: u32, whole: Vec<u8>) -> Result<Self, ImapError> {
         let root = Part::of_mail(&whole).ok_or_else(unreadable)?;
         Ok(Self {
             uid,
             root,
             whole: Some(whole),
         })
-    }
-
-    /// Nur wer den Schlüssel hat, kann sie lesen (OpenPGP oder S/MIME).
-    pub fn is_encrypted(&self) -> bool {
-        self.root.is_encrypted()
     }
 
     pub async fn body(&self, talk: &mut Talk<'_>) -> Result<MessageBody, ImapError> {

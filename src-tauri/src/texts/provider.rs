@@ -5,6 +5,7 @@
 use std::time::Duration;
 
 use super::language;
+use super::smtp::quantity;
 use crate::language::Language::{De, En};
 
 pub fn sync_state_invalid() -> &'static str {
@@ -144,6 +145,30 @@ pub fn invalid_link(reason: &str) -> String {
 }
 
 // ---------- Senden und Hochladen ----------
+
+/// `size` und `limit` in Bytes.
+pub fn over_gmail_limit(size: u64, limit: u64) -> String {
+    let size = quantity(size, u64::div_ceil);
+    let limit = quantity(limit, |bytes, unit| bytes / unit);
+    match language() {
+        De => format!(
+            "Die Mail ist mit {size} zu groß, Gmail nimmt höchstens {limit} an. Anhänge wachsen \
+             beim Senden um gut ein Drittel."
+        ),
+        En => format!(
+            "At {size}, the message is too large. Gmail accepts {limit} at most. Attachments \
+             grow by about a third when sent."
+        ),
+    }
+}
+
+/// Gmail lehnt ab, ohne seine Grenze zu nennen.
+pub fn too_large_for_gmail() -> &'static str {
+    match language() {
+        De => "Die Mail ist für dieses Gmail-Konto zu groß",
+        En => "The message is too large for this Gmail account",
+    }
+}
 
 pub fn reply_without_source() -> &'static str {
     match language() {
