@@ -316,6 +316,15 @@ den Abschnitten ist die Sperre des Kontos frei, und wie das Nachholen lässt er 
 Limits übrig. Bis er zu Ende ist, steht in `sync_state`, dass er aussteht. Wie weit er ist, weiß
 nur der Speicher; nach einem Neustart beginnt er von vorn.
 
+*Labels.* Eigene Labels (`gmail_label.kind = 'user'`) stehen neben dem Platz an den Mails. Eine Mail
+nennt nur ihre IDs; Namen, Farben und Sichtbarkeit liefert `mail_labels` für das ganze Konto, und
+`MailLabelStore` liest sie nach jedem Abruf neu. So gilt ein neuer Name überall, ohne dass sich an
+einer Mail etwas ändert. Bei Gmail gehört ein Label zur einzelnen Mail, und die Antwort darauf trägt
+es nicht. Die Zeile einer Konversation nennt deshalb die Labels aller Mails, die sie zählt. Je Liste
+ist das eine Abfrage für alle Mails und eine für alle Konversationen, und keine bei Konten, die keine
+Labels haben (`Capabilities::labels`). Die Farben kommen von Gmail; lässt sich die Schrift auf ihrer
+Fläche nicht lesen, nimmt die Oberfläche Schwarz oder Weiß (`readableOn`).
+
 *Suche.* `google/search.rs` fragt Gmail mit jedem Wort in Anführungszeichen, so ist `from:` oder
 `-` nur Text. Gmail nennt bis zu 50 IDs. Bekannte Mails bleiben, wie sie lokal sind, von den übrigen
 holt Daylane die Kopfzeilen; das kostet höchstens 1.010 Einheiten. Eine neue Suche beendet die

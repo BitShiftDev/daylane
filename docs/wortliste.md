@@ -109,6 +109,7 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | zurückholen (aus dem Postausgang) | bring back | |
 | schon unterwegs | already on its way | |
 | Kategorie | category | |
+| Label | label | nur bei Gmail; Namen werden nie übersetzt |
 
 ## Kalender
 
