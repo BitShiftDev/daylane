@@ -178,6 +178,12 @@ export class MailActionsStore {
     return this.labels.of(this.onlyAccount(entries) ?? undefined);
   }
 
+  /** Das Konto, dessen Labels sich den Zeilen geben lassen, auch wenn es noch keine hat. */
+  labelAccount(entries: readonly MailListEntry[]): string | null {
+    const accountId = this.onlyAccount(entries);
+    return accountId !== null && this.session.placesByLabel(accountId) ? accountId : null;
+  }
+
   /** Ob eine Mail Labels bekommen kann; Entwürfe lässt Gmail nicht ändern. */
   readonly takesLabels = (message: MessageSummary): boolean =>
     this.mail.roleOf(message) !== "drafts";

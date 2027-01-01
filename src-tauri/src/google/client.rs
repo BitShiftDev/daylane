@@ -1,4 +1,4 @@
-//! Ein Gmail-Postfach als [`MailProvider`]. Senden und Labels verwalten kann es noch nicht.
+//! Ein Gmail-Postfach als [`MailProvider`]. Senden kann es noch nicht.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};

@@ -699,6 +699,68 @@ pub enum MailOp {
     Delete,
 }
 
+/// Wann ein Label in der Ordnerleiste steht.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LabelVisibility {
+    Show,
+    /// Nur mit ungelesenen Mails.
+    ShowIfUnread,
+    Hide,
+}
+
+/// Farben eines Labels als `#rrggbb`. Gmail nimmt beide nur zusammen und nur aus seiner Palette.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabelColor {
+    pub text_color: String,
+    pub background_color: String,
+}
+
+/// Name eines Labels und das Label, unter dem es liegt; `None` auf oberster Ebene. Auch ein `/`
+/// im Namen gliedert.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabelPlace {
+    pub parent_id: Option<String>,
+    pub name: String,
+}
+
+/// Ein Label, das jemand anlegen will.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewLabel {
+    pub place: LabelPlace,
+    pub color: Option<LabelColor>,
+    pub sidebar: LabelVisibility,
+    pub in_lists: bool,
+}
+
+/// Was sich an einem Label ändern soll. Alles andere bleibt, wie es beim Anbieter ist.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LabelEdit {
+    pub place: Option<LabelPlace>,
+    /// So hieß es, als jemand anfing, es umzubenennen. Blieben beim ersten Versuch Labels
+    /// darunter zurück, findet der nächste sie daran.
+    pub former_name: Option<String>,
+    pub color: Option<LabelColor>,
+    /// Nimmt ihm seine Farbe; `color` gilt dann nicht.
+    pub removes_color: bool,
+    pub sidebar: Option<LabelVisibility>,
+    pub in_lists: Option<bool>,
+}
+
+/// Was mit einem Label verschwände.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabelLoss {
+    /// Mails, die es tragen; `None`, wenn der Anbieter es nicht sagt.
+    pub mails: Option<usize>,
+    /// IDs der Labels darunter.
+    pub below: Vec<String>,
+}
+
 /// Eigene Labels, die eine Mail bekommt und verliert. Andere bleiben, wie sie beim Anbieter sind.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

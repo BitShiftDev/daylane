@@ -229,7 +229,82 @@ export const mail = {
     choose: "Labels",
     search: "Label suchen",
     noMatch: "Kein Label heißt so.",
+    none: "Noch keine Labels.",
     apply: "Übernehmen",
+
+    actionsFor: (label: string) => `Aktionen für Label ${label}`,
+    newLabel: "Neues Label …",
+    newSublabel: "Neues Unterlabel …",
+    edit: "Bearbeiten …",
+    hide: "Ausblenden",
+    show: "Einblenden",
+    delete: "Löschen …",
+    /** Am Ende der Leiste: zeigt auch ausgeblendete und blendet sie wieder aus. */
+    showAll: "Alle Labels",
+    showFewer: "Weniger Labels",
+
+    /** Fenster zu Labels (`label-dialog.ts`). */
+    dialog: {
+      createTitle: "Neues Label",
+      editTitle: (label: string) => `Label „${label}“ bearbeiten`,
+      deleteTitle: (label: string) => `Label „${label}“ löschen?`,
+      inAccount: (account: string) => `Im Konto ${account}`,
+      name: "Name",
+      parent: "Liegt unter",
+      topLevel: "Keinem anderen Label",
+      color: "Farbe",
+      colors: {
+        none: "Ohne Farbe",
+        /** Eine Farbe, die es hier nicht zur Auswahl gibt. */
+        own: "Bisherige Farbe",
+        red: "Rot",
+        orange: "Orange",
+        yellow: "Gelb",
+        green: "Grün",
+        mint: "Minze",
+        teal: "Petrol",
+        blue: "Blau",
+        purple: "Lila",
+        pink: "Pink",
+        gray: "Grau",
+        lightRed: "Hellrot",
+        lightOrange: "Hellorange",
+        lightYellow: "Hellgelb",
+        lightGreen: "Hellgrün",
+        lightMint: "Helle Minze",
+        lightTeal: "Helles Petrol",
+        lightBlue: "Hellblau",
+        lightPurple: "Helllila",
+        lightPink: "Rosa",
+        lightGray: "Hellgrau",
+      },
+      sidebar: "In der Ordnerleiste",
+      visibility: {
+        show: "Zeigen",
+        showIfUnread: "Nur mit ungelesenen Mails zeigen",
+        hide: "Ausblenden",
+      },
+      inLists: "In Listen an den Mails zeigen",
+      create: "Anlegen",
+      save: "Speichern",
+      counting: "Gmail zählt die Mails …",
+      /** `mails` ist `null`, wenn Gmail die Zahl nicht nennt. */
+      mailsStay: (mails: number | null) =>
+        mails === null
+          ? "Die Mails mit diesem Label bleiben erhalten."
+          : mails === 0
+            ? "Keine Mail trägt dieses Label."
+            : plural(mails, {
+                one: "1 Mail trägt dieses Label. Die Mail bleibt erhalten.",
+                other: `${mails} Mails tragen dieses Label. Die Mails bleiben erhalten.`,
+              }),
+      belowToo: (n: number) =>
+        plural(n, {
+          one: "1 Unterlabel wird mit gelöscht.",
+          other: `${n} Unterlabels werden mit gelöscht.`,
+        }),
+      irreversible: "Das gilt sofort auch bei Gmail und lässt sich nicht rückgängig machen.",
+    },
   },
 
   folders: {

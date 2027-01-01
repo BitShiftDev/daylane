@@ -3,7 +3,7 @@ import { Service, computed, inject, linkedSignal, resource } from "@angular/core
 import { parseHex, readableOn, toHex } from "../../shared/contrast";
 import { Owned, groupBy, loadOwned, ownedKey } from "../account/owned";
 import { SessionStore } from "../account/session-store";
-import { LabelSummary, MailApi } from "./mail-api";
+import { LabelColor, LabelSummary, MailApi } from "./mail-api";
 
 /** Ein Label, wie es an einer Mail und in der Ordnerleiste steht. */
 export interface MailLabel
@@ -14,6 +14,8 @@ export interface MailLabel
   shortName: string;
   background: string;
   color: string;
+  /** Die Farben, wie sie beim Anbieter stehen; `null` ohne eigene. */
+  ownColor: LabelColor | null;
 }
 
 const NO_LABELS: readonly MailLabel[] = [];
@@ -79,6 +81,12 @@ export class MailLabelStore {
     }
   }
 
+  /** Liest die Labels eines Kontos neu und wartet darauf. */
+  async reread(accountId: string): Promise<void> {
+    const labels = (await loadOwned([accountId], (id) => this.api.mailLabels(id))).map(shown);
+    this.all.update((all) => [...all.filter((l) => l.accountId !== accountId), ...labels]);
+  }
+
   /** An Mails hat sich etwas geändert; damit vielleicht auch, wie viele ungelesen sind. */
   refresh(): void {
     if (this.accountIds().length > 0) {
@@ -102,5 +110,6 @@ function shown({
     color: background
       ? toHex(readableOn(background, parseHex(textColor ?? "")))
       : "var(--label-fg)",
+    ownColor: backgroundColor === null ? null : { textColor: textColor ?? "", backgroundColor },
   };
 }

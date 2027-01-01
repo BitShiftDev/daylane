@@ -17,6 +17,7 @@ import { LaneHeader } from "../lane/lane-header";
 import { LaneMail } from "../lane/lane-mail";
 import { LanePeople } from "../lane/lane-people";
 import { FolderDialog } from "../mail/folder-dialog";
+import { LabelDialog } from "../mail/label-dialog";
 import { MailShell } from "../mail/mail-shell";
 import { RuleDialog } from "../rules/rule-dialog";
 import { SettingsPage } from "../settings/settings-page";
@@ -47,6 +48,7 @@ import { WorkspaceStore } from "./workspace-store";
     CalendarShell,
     ContactsShell,
     FolderDialog,
+    LabelDialog,
     RuleDialog,
     SettingsPage,
     ShortcutHelp,
@@ -116,6 +118,7 @@ import { WorkspaceStore } from "./workspace-store";
     <app-shortcut-help [area]="helpArea()" [idle]="idleShortcuts()" />
     <app-rule-dialog />
     <app-folder-dialog />
+    <app-label-dialog />
     <!-- Die Einstellungen bringen ihr <main> selbst mit. -->
     @if (area() !== "settings") {
       <main class="area"><ng-container [ngTemplateOutlet]="content" /></main>

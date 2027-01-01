@@ -1,3 +1,8 @@
+/* Als Zeile im Text finge die Liste nach einem Dialog Klicks auf den Knopf an ihrem Ende ab. */
+:host {
+  display: block;
+}
+
 ul {
   list-style: none;
   margin: 0;
@@ -59,7 +64,7 @@ li {
   color: var(--selected-fg);
 }
 
-.new-folder {
+.below {
   display: flex;
   align-items: center;
   gap: 0.6rem;
@@ -73,13 +78,13 @@ li {
   text-align: left;
 }
 
-.new-folder:hover {
+.below:hover {
   background: color-mix(in srgb, var(--text) 6%, transparent);
   color: var(--text);
 }
 
 /* Das Menü steht über dem rechten Rand der Zeile, wo sonst die Zahl steht. */
-app-folder-menu {
+.row-menu {
   position: absolute;
   top: 50%;
   right: 0.25rem;
@@ -87,13 +92,13 @@ app-folder-menu {
   opacity: 0;
 }
 
-li:hover app-folder-menu,
-app-folder-menu:focus-within {
+li:hover .row-menu,
+.row-menu:focus-within {
   opacity: 1;
 }
 
-li:hover:has(app-folder-menu) .unread,
-li:has(app-folder-menu:focus-within) .unread {
+li:hover:has(.row-menu) .unread,
+li:has(.row-menu:focus-within) .unread {
   visibility: hidden;
 }
 

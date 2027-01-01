@@ -19,6 +19,7 @@ import { describeError } from "../../shared/command-error";
 import { Icon } from "../../shared/icons/icon";
 import { showMenu } from "../../shared/menu-popover";
 import { texts } from "../../texts/texts";
+import { LabelChanges } from "./label-changes";
 import { LabelChoice, LabelState, changeOf, matchingRows, nextState, statesOf } from "./label-choice";
 import { MailActionsStore } from "./mail-actions-store";
 import { LabelAction } from "./mail-api";
@@ -33,7 +34,8 @@ const CHECKED = { all: "true", some: "mixed", none: "false" } as const satisfies
 /**
  * Auswahl, welche Labels die gewählten Mails tragen: Suchfeld und darunter alle Labels des
  * Kontos mit Kästchen. Eines, das nur manche Mails tragen, hat einen Strich und ändert nichts,
- * bis es jemand anfasst. Erst „Übernehmen“ wendet alles zusammen an.
+ * bis es jemand anfasst. Erst „Übernehmen“ wendet alles zusammen an; ein neues Label bekommen die
+ * Mails, sobald es angelegt ist, mit allem, was bis dahin gewählt war.
  *
  * Mit der Tastatur: tippen sucht, Pfeiltasten wählen, die Leertaste hakt an, Enter übernimmt.
  * Im Suchfeld hakt Enter erst den obersten Treffer an. Esc schließt.
@@ -57,7 +59,7 @@ const CHECKED = { all: "true", some: "mixed", none: "false" } as const satisfies
     @if (problem(); as problem) {
       <p role="alert">{{ problem }}</p>
     }
-    <div #list class="labels" role="group" [attr.aria-label]="t.title" [attr.aria-busy]="!states()">
+    <div class="labels" role="group" [attr.aria-label]="t.title" [attr.aria-busy]="!states()">
       @for (row of rows(); track row.label.id) {
         @let state = stateOf(row.label.id);
         <button
@@ -83,9 +85,13 @@ const CHECKED = { all: "true", some: "mixed", none: "false" } as const satisfies
           <span class="name">{{ row.name }}</span>
         </button>
       } @empty {
-        <p class="none">{{ t.noMatch }}</p>
+        <p class="none">{{ query().trim() ? t.noMatch : t.none }}</p>
       }
     </div>
+    <button type="button" class="new" [disabled]="!states()" (click)="create()">
+      <dl-icon name="plus" [size]="18" />
+      {{ t.newLabel }}
+    </button>
     <footer>
       <button type="button" class="primary" [disabled]="!states()" (click)="confirm()">
         {{ t.apply }}
@@ -108,6 +114,8 @@ export class LabelPicker {
   protected readonly checked = CHECKED;
 
   private readonly actions = inject(MailActionsStore);
+  private readonly changes = inject(LabelChanges);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   /** Zeilen eines Kontos, denen die Auswahl gilt. */
@@ -118,7 +126,6 @@ export class LabelPicker {
   readonly closed = output<void>();
 
   private readonly field = viewChild.required<ElementRef<HTMLInputElement>>("field");
-  private readonly list = viewChild.required<ElementRef<HTMLElement>>("list");
 
   private readonly carried = resource({
     params: () => this.entries(),
@@ -153,7 +160,11 @@ export class LabelPicker {
     document.addEventListener(
       "pointerdown",
       ({ target }) => {
-        if (!this.host.contains(target as Node) && !this.anchor().contains(target as Node)) {
+        if (
+          !this.creating() &&
+          !this.host.contains(target as Node) &&
+          !this.anchor().contains(target as Node)
+        ) {
           this.closed.emit();
         }
       },
@@ -166,7 +177,7 @@ export class LabelPicker {
     };
     view.addEventListener("resize", follow, options);
     view.addEventListener("scroll", follow, options);
-    inject(DestroyRef).onDestroy(() => listening.abort());
+    this.destroyRef.onDestroy(() => listening.abort());
     // Erst nach dem Zeichnen hat die Auswahl ihre Größe; die Suche ändert sie.
     afterRenderEffect(() => {
       this.rows();
@@ -196,7 +207,26 @@ export class LabelPicker {
     });
   }
 
-  protected confirm(): void {
+  /** Das Fenster für ein neues Label liegt darüber. */
+  private creating(): boolean {
+    return this.changes.task() !== null;
+  }
+
+  protected create(): void {
+    const accountId = this.actions.labelAccount(this.entries());
+    if (accountId !== null) {
+      const name = this.query().trim();
+      const created = (id: string) => this.confirm([id]);
+      this.changes.start({ kind: "create", accountId, parentId: null, name, created });
+    }
+  }
+
+  /** Schließt und gibt den Mails das Gewählte, dazu `created`. */
+  protected confirm(created: readonly string[] = []): void {
+    // Die Zeilen können inzwischen andere sein.
+    if (this.destroyRef.destroyed) {
+      return;
+    }
     const states = this.states();
     if (!states) {
       return;
@@ -204,8 +234,9 @@ export class LabelPicker {
     // Was es inzwischen nicht mehr gibt, lässt sich auch nicht mehr vergeben.
     const { add, remove } = changeOf(states, this.touched(), this.labels());
     this.close();
-    if (add.length + remove.length > 0) {
-      this.acted.emit({ action: "label", add, remove, folderId: null });
+    const given = [...add, ...created];
+    if (given.length + remove.length > 0) {
+      this.acted.emit({ action: "label", add: given, remove, folderId: null });
     }
   }
 
@@ -222,7 +253,7 @@ export class LabelPicker {
     }
     const field = this.field().nativeElement;
     const inField = event.target === field;
-    const rows = [...this.list().nativeElement.querySelectorAll<HTMLElement>(".row")];
+    const rows = [...this.host.querySelectorAll<HTMLElement>(".row, .new")];
     const index = rows.indexOf(event.target as HTMLElement);
     const consumed = () => event.preventDefault();
     switch (event.key) {
@@ -242,7 +273,7 @@ export class LabelPicker {
             this.toggle(this.rows()[0].label.id);
             this.query.set("");
           }
-        } else if (inField || index >= 0) {
+        } else if (inField || (event.target as Element).matches(".row")) {
           consumed();
           this.confirm();
         }
@@ -251,7 +282,7 @@ export class LabelPicker {
       case "End":
         if (index >= 0) {
           consumed();
-          rows.at(event.key === "Home" ? 0 : -1)?.focus();
+          rows.filter((row) => row.matches(".row")).at(event.key === "Home" ? 0 : -1)?.focus();
         }
         return;
       default:
@@ -264,7 +295,7 @@ export class LabelPicker {
 
   /** Mit Tab hinaus schließt die Auswahl; wechselt nur das Fenster, bleibt sie. */
   protected onLeave({ relatedTarget }: FocusEvent): void {
-    if (relatedTarget instanceof Node && !this.host.contains(relatedTarget)) {
+    if (relatedTarget instanceof Node && !this.host.contains(relatedTarget) && !this.creating()) {
       this.closed.emit();
     }
   }

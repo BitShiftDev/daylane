@@ -110,6 +110,7 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | schon unterwegs | already on its way | |
 | Kategorie | category | |
 | Label | label | nur bei Gmail; Namen werden nie übersetzt |
+| Unterlabel | sublabel | |
 
 ## Kalender
 

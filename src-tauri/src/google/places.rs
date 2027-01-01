@@ -133,7 +133,7 @@ pub(super) fn relabeled(id: String, labels: BTreeSet<String>) -> Message {
 /// Ein Label in der Antwort von Gmail; die Zahlen fehlen in der Liste.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Label {
+pub(super) struct Label {
     id: String,
     #[serde(default)]
     name: String,
@@ -195,13 +195,22 @@ pub(super) async fn current_list(client: &GoogleClient) -> Result<Vec<GmailLabel
 /// Holt und speichert die Labels.
 pub(super) async fn fetch_labels(client: &GoogleClient) -> Result<Vec<GmailLabel>, ProviderError> {
     let labels = current_list(client).await?;
-    db::set_gmail_labels(&client.db, &client.account_id, &labels)
+    store_labels(client, &labels).await?;
+    Ok(labels)
+}
+
+/// Speichert, welche Labels es bei Gmail gibt, und vergisst alle anderen.
+pub(super) async fn store_labels(
+    client: &GoogleClient,
+    labels: &[GmailLabel],
+) -> Result<(), ProviderError> {
+    db::set_gmail_labels(&client.db, &client.account_id, labels)
         .await
         .map_err(stored)?;
     client.progress().lists.retain(|id, _| {
         Place::of_folder(id).is_some() || labels.iter().any(|label| label.id == *id)
     });
-    Ok(labels)
+    Ok(())
 }
 
 /// Gleicht die Labels ab und liefert die Ordner, an denen sich etwas geändert hat, beim ersten

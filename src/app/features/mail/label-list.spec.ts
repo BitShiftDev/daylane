@@ -156,11 +156,11 @@ describe.each<Layout>(["classic", "lane"])("Labels in der Ordnerleiste (%s)", (l
     expect(folders.compareDocumentPosition(list())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
-  it("nehmen ohne eigenes Label keinen Platz ein", async () => {
+  it("lassen sich anlegen, auch wenn es noch keine gibt", async () => {
     labels = [];
     await open();
-    expect(list().textContent).toBe("");
-    expect(list().children).toHaveLength(0);
+    expect(list().textContent.trim()).toBe("Labels");
+    expect(within(list()).getAllByRole("button").map((b) => b.title)).toEqual(["Neues Label …"]);
   });
 
   it("zeigen ihre Mails aus allen Ordnern, ohne das eigene Schild", async () => {
@@ -264,7 +264,7 @@ describe.each<Layout>(["classic", "lane"])("Labels in der Ordnerleiste (%s)", (l
     await synced(fixture);
     await waitFor(() => expect(title()).toBe("Posteingang"));
     await waitFor(() => expect(subjects()).toEqual(["Probe am Donnerstag", "Ohne Label"]));
-    expect(list().textContent).toBe("");
+    expect(shown()).toEqual([]);
   });
 
   it("verschwindet auch ein Label, dessen Löschung erst beim Öffnen auffällt", async () => {
@@ -313,9 +313,7 @@ describe.each<Layout>(["classic", "lane"])("Labels in der Ordnerleiste (%s)", (l
     expect(store().folderList().some((f) => ids.includes(f.id))).toBe(false);
     const targets = moveTargets(store().folderList(), null).map((t) => t.id);
     expect(targets.filter((id) => ids.includes(id))).toEqual([]);
-    expect(list().querySelector("app-folder-menu, [draggable]")).toBeNull();
-    // Ein eigenes Menü hätte das des Browsers verhindert.
-    expect(fireEvent.contextMenu(labelRows()[0])).toBe(true);
+    expect(list().querySelector("[draggable]")).toBeNull();
 
     const before = commands.calls.length;
     for (const key of ["e", "Delete", "Insert", "q", "u", "v", "r", "n", "1", "F2"]) {

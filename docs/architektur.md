@@ -62,7 +62,7 @@ flowchart LR
 | Anbieter | `src-tauri/src/provider/` | Schnittstelle für Mail, Kalender, Kontakte und Abwesenheitsnotiz; Fehlerarten und Fähigkeiten, ohne HTTP |
 | Anmeldung | `src-tauri/src/auth/` | OAuth 2.0 mit PKCE, Loopback-Empfänger, Token-Erneuerung, Schlüsselbund |
 | Graph-Client | `src-tauri/src/graph/` | Anbieter Microsoft: HTTP-Aufrufe an Graph, Parser, Wiederholung bei `429`/Offline; übersetzt Statuscodes in die Fehlerarten von `provider` |
-| Google-Client | `src-tauri/src/google/` | Anbieter Google: Sitzung, Profil und die Mails von Gmail samt Texten, Anhängen, Suche und Änderungen an Mails; senden kann er noch nicht |
+| Google-Client | `src-tauri/src/google/` | Anbieter Google: Sitzung, Profil und die Mails von Gmail samt Texten, Anhängen, Suche und Änderungen an Mails und Labels; senden kann er noch nicht |
 | IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest, sucht, verschiebt und löscht Mails, verwaltet Ordner, erzeugt eigene Mails, legt gesendete und Entwürfe ab |
 | Senden über SMTP | `src-tauri/src/smtp/` | Verschlüsselte Verbindung zum Server, über den ein IMAP-Konto sendet; übergibt ihm fertige Mails |
 | Serversuche | `src-tauri/src/mail_servers/` | Findet zu einer Mailadresse die Server zum Lesen (IMAP) und Senden (SMTP): eingebaute Liste, dann die Angaben unter der Domain des Anbieters |
@@ -331,8 +331,8 @@ Fläche nicht lesen, nimmt die Oberfläche Schwarz oder Weiß (`readableOn`).
 (`label-list.ts`), getrennt von `FolderSummary`. So tauchen sie in Regeln nicht auf, und zum
 Verschieben stehen sie als eigene Gruppe unter den Ordnern. Die Verschachtelung steckt bei Gmail nur im Namen: `label-tree.ts` hängt `Verein/Chor`
 unter `Verein` oder, wenn es das nicht gibt oder es ausgeblendet ist, unter das nächste Label darüber.
-Ob ein Label zu sehen ist, sagt Gmail (`LabelSummary.sidebar`); das geöffnete ist es immer, und das
-Suchfeld findet alle. Die Zahl der ungelesenen Mails zählt Daylane aus `message_label`, ohne
+Ob ein Label zu sehen ist, sagt Gmail (`LabelSummary.sidebar`); das geöffnete ist es immer, „Alle
+Labels“ am Ende der Liste zeigt auch die übrigen, und das Suchfeld findet alle. Die Zahl der ungelesenen Mails zählt Daylane aus `message_label`, ohne
 Papierkorb und Spam. Gmail nennt sie nur je Label und gegen eine eigene Anfrage. Sie umfasst
 deshalb nur, was schon da ist.
 
@@ -409,7 +409,28 @@ Label nicht mehr, lehnt der Kern die Aktion ab; verschwindet es, während sie wa
 Die Auswahl (`label-picker.ts`) öffnet an der offenen Mail und an mehreren gewählten auch die Taste
 `L`. Sie zeigt alle Labels des Kontos, auch in der Ordnerleiste ausgeblendete. Ein Label, das nur
 manche der Mails tragen, hat einen Strich und ändert nichts, bis es jemand anfasst
-(`label-choice.ts`). Bei Mails aus mehreren Konten und ohne eigene Labels gibt es keine Auswahl.
+(`label-choice.ts`). Bei Mails aus mehreren Konten gibt es keine Auswahl. „Neues Label …“ darin legt
+eines an, mit dem gesuchten Text als Vorgabe, und gibt es den Mails gleich.
+
+*Labels verwalten.* Anlegen, Umbenennen, Einfärben, Ausblenden und Löschen gehen wie Änderungen an
+Ordnern direkt an Gmail, nur mit Verbindung und unter der Sperre des Abgleichs (`google/labels.rs`).
+Lokal steht das Ergebnis erst, wenn Gmail zugestimmt hat. Jeder Schritt holt zuerst die Liste der
+Labels neu und prüft den Namen daran; Groß- und Kleinschreibung zählt dabei nicht. Geht beim Anlegen
+die Antwort verloren, sieht er dort nach, ob es das Label inzwischen gibt.
+
+- *Umbenennen* ändert auch die Namen der Labels darunter. Ob Gmail sie selbst mitnimmt, sagt Google
+  nicht. Daylane ändert deshalb erst das obere, holt die Liste noch einmal und ändert nur, was noch den
+  alten Anfang trägt. Bricht es dabei ab, steht lokal, was bei Gmail gilt, und die Meldung sagt, dass
+  noch etwas fehlt. Das Fenster nennt den Namen vom Anfang mit (`LabelEdit::former_name`); daran findet
+  derselbe Schritt beim zweiten Mal den Rest.
+- *Farben* nimmt Gmail nur aus seiner Palette und nur als Paar. `label-colors.ts` bietet 20 davon an,
+  die sich gut lesen lassen. Eine andere, im Browser gewählte bleibt, bis jemand eine neue wählt.
+- *Löschen* ist endgültig, „Rückgängig“ gibt es nicht. Vorher zählt Gmail die Mails, und die Rückfrage
+  nennt ihre Zahl und die der Labels darunter. Kamen seitdem welche dazu, geschieht nichts, und sie
+  fragt neu. Die untersten gehen zuerst: Bricht es ab, steht kein Label ohne das darüber da. Wartende
+  Änderungen an Mails gehen davor hinaus.
+
+An Gmail geht nur, was jemand geändert hat. Was sonst im Browser eingestellt ist, bleibt so.
 
 Abgleich und Warteliste laufen gleichzeitig. Damit keine ältere Antwort eine neuere überschreibt,
 hält jeder, der Labels bekannter Mails erfragt oder ändert, von der Anfrage bis zum Speichern eine

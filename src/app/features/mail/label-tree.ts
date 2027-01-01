@@ -67,8 +67,25 @@ export function labelRows(
 }
 
 /** Derselbe Baum mit allen Labels, auch denen, die in der Leiste fehlen. */
-export function allLabelRows(labels: readonly MailLabel[]): LabelRow[] {
-  return treeOf(labels, new Set());
+export function allLabelRows(
+  labels: readonly MailLabel[],
+  collapsed: ReadonlySet<string> = new Set(),
+): LabelRow[] {
+  return treeOf(labels, collapsed);
+}
+
+/** Wie viele Labels in der Leiste fehlen. */
+export function hiddenCount(labels: readonly MailLabel[], openId: string | null): number {
+  return labels.length - inSidebar(labels, openId).length;
+}
+
+/** Unter welchem aller Labels eines liegt, und der Rest seines Namens. */
+export function placeOf(
+  labels: readonly MailLabel[],
+  { id, name }: MailLabel,
+): { parentId: string | null; name: string } {
+  const placed = place(labels).find(({ label }) => label.id === id);
+  return { parentId: placed?.parent?.id ?? null, name: placed?.name ?? name };
 }
 
 function treeOf(labels: readonly MailLabel[], collapsed: ReadonlySet<string>): LabelRow[] {
@@ -90,9 +107,13 @@ function treeOf(labels: readonly MailLabel[], collapsed: ReadonlySet<string>): L
   return rowsBelow(null, 0);
 }
 
-/** Die Labels, unter denen das geöffnete steht. */
-export function labelsAbove(labels: readonly MailLabel[], openId: string | null): string[] {
-  const placed = place(inSidebar(labels, openId));
+/** Die Labels, unter denen das geöffnete steht; `all`, wenn auch ausgeblendete zu sehen sind. */
+export function labelsAbove(
+  labels: readonly MailLabel[],
+  openId: string | null,
+  all = false,
+): string[] {
+  const placed = place(all ? labels : inSidebar(labels, openId));
   const parents = new Map(placed.map(({ label, parent }) => [label.id, parent?.id]));
   const above: string[] = [];
   for (let id = parents.get(openId ?? ""); id !== undefined; id = parents.get(id)) {

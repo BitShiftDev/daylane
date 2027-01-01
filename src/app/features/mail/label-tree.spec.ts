@@ -9,6 +9,7 @@ function label(name: string, overrides: Partial<MailLabel> = {}): MailLabel {
     shortName: name,
     background: "",
     color: "",
+    ownColor: null,
     sidebar: "show",
     inLists: true,
     unreadCount: 0,

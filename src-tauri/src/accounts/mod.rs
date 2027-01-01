@@ -27,6 +27,7 @@ use crate::background::contacts::CONTACTS_INTERVAL;
 use crate::background::rule_jobs::JobSlot;
 use crate::db::Db;
 use crate::error::{CommandError, CommandResult, ErrorKind};
+use crate::google::GoogleClient;
 use crate::google::account::{GoogleSession, Login as GoogleLogin};
 pub(crate) use crate::graph::account::KeyringSession;
 use crate::graph::account::MicrosoftSession;
@@ -304,6 +305,16 @@ impl AccountState {
             }
             AccountSession::Google(session) => Ok(AccountClient::Google(session.client())),
             AccountSession::Imap(session) => Ok(AccountClient::Imap(session.client())),
+        }
+    }
+
+    /// Zugang zu Gmail, für das, was nur dort geht.
+    pub(crate) fn gmail(&self) -> CommandResult<GoogleClient> {
+        match self.session()? {
+            AccountSession::Google(session) => Ok(session.client()),
+            AccountSession::Microsoft(_) | AccountSession::Imap(_) => {
+                Err(ProviderError::Unsupported.into())
+            }
         }
     }
 
