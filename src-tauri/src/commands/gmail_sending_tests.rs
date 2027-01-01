@@ -1159,6 +1159,7 @@ async fn a_sending_limit_stops_only_sending() {
         let entry = drafts.entry(id).await.unwrap();
         assert_eq!(entry.status, OutboxStatus::Queued);
         assert!(!entry.send_attempted);
+        assert!(entry.at_send_limit);
         assert!(
             (7_190..=7_201).contains(&waits(&entry)),
             "{}",
@@ -1190,6 +1191,13 @@ async fn a_sending_limit_stops_only_sending() {
     drafts.answer_normally();
     assert_eq!(drafts.upload().await.sent, 0);
     assert_eq!(drafts.take_send_requests(), 0);
+    assert!(drafts.entry("a").await.unwrap().at_send_limit);
+    // Fehlt danach das Netz, liegt es nicht mehr am Limit.
+    drafts.go_offline();
+    drafts.wait().await;
+    assert_eq!(drafts.upload().await.sent, 0);
+    assert!(!drafts.entry("a").await.unwrap().at_send_limit);
+    drafts.go_online();
     drafts.wait().await;
     assert_eq!(drafts.upload().await.sent, 2);
     assert_eq!(drafts.sent_from_here(), 2);

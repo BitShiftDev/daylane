@@ -332,8 +332,12 @@ export const mail: MailTexts = {
     scheduled: (when) => `Will be sent ${when}`,
     sending: "Sending…",
     waiting: "Waiting for a connection",
+    limited: (when) =>
+      `Gmail isn’t accepting any more emails right now. Daylane will continue sending ${when}.`,
     unclear:
       "It’s unclear whether this message was sent: the connection dropped before the mail server replied. If you send it again, it may arrive twice.",
+    unclearAtGoogle:
+      "It’s unclear whether this message has already been sent. Its draft may have been changed or sent in Gmail, or the connection dropped. Check “Sent” in Gmail. If you send it again, it may arrive twice.",
     sendAgain: "Send again",
     fileAsSent: "File as sent",
     copyWaits: "Sent. The copy in “Sent” is still missing.",

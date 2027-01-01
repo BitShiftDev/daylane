@@ -530,6 +530,7 @@ export class DemoAccountBackend {
       accepted: false,
       attempts: 0,
       lastError: null,
+      atSendLimit: false,
       createdAt: now.toISOString(),
       nextAttemptAt: mail.sendAt ?? new Date(now.getTime() + sendDelaySecs * 1000).toISOString(),
       remoteDraftId: null,

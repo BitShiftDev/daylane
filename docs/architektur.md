@@ -441,12 +441,13 @@ ihren Entwurf hinaus, und jeder Schritt steht am Eintrag der Outbox, bevor der n
   die Mail unter dem, was seit ihrer Spur aus der Unterhaltung hinausging; reicht `history.list` nicht so
   weit zurück, unter den Gesendeten seit dieser Zeit. Findet sich nichts, hat jemand den Entwurf im
   Browser geändert oder lässt sich nicht nachsehen, ist der Ausgang unklar, und der Postausgang fragt wie
-  bei SMTP. „Erneut senden“ legt den Entwurf neu an.
+  bei SMTP, nennt aber auch den Browser als möglichen Grund. „Erneut senden“ legt den Entwurf neu an.
 - *Abgelehnt.* Die Mail bleibt mit dem Grund liegen. `failedPrecondition` kommt ein paar Mal wieder.
 - *Sendelimit.* Gmail begrenzt auch, wie viele Mails am Tag hinausgehen. Dann wartet nur das Senden
   (`ProviderError::SendLimit`), vielleicht für Stunden; Abgleich, Lesen und Entwürfe gehen weiter. Wann
   es weitergeht, steht im Header `Retry-After` oder nur in der Meldung. Fehlt beides, verdoppelt sich
-  die Pause von einer Minute bis zu einer Stunde.
+  die Pause von einer Minute bis zu einer Stunde. Den Grund hält `outbox.at_send_limit` fest, und der
+  Postausgang nennt ihn mit der Uhrzeit aus `next_attempt_at`.
 - *Im Browser gesendet, bevor Daylane es versucht.* Ob geplant, in der Bedenkzeit, ohne Netz oder am
   Sendelimit: Lag der Entwurf einer wartenden Mail schon bei Gmail und ist er weg, sieht Daylane erst nach.
   Ging genau diese Mail hinaus, ist sie fertig. Ging ein älterer oder im Browser geänderter Stand hinaus,

@@ -374,8 +374,14 @@ export const mail = {
     scheduled: (when: string) => `Wird ${when} gesendet`,
     sending: "Wird gesendet …",
     waiting: "Wartet auf Verbindung",
+    /** Das Google-Konto hat sein Sendelimit erreicht; `when` wie bei `scheduled`. */
+    limited: (when: string) =>
+      `Gmail nimmt gerade keine weiteren Mails an. Daylane sendet ${when} weiter.`,
     unclear:
       "Unklar, ob diese Mail hinausging: Die Verbindung brach ab, bevor der Mailserver antwortete. Sendest du sie erneut, kommt sie vielleicht doppelt an.",
+    /** Auch wenn jemand den Entwurf im Browser änderte oder sendete. */
+    unclearAtGoogle:
+      "Unklar, ob diese Mail schon hinausging. Vielleicht wurde ihr Entwurf in Gmail geändert oder gesendet, oder die Verbindung brach ab. Sieh in Gmail unter „Gesendet“ nach. Sendest du sie erneut, kommt sie vielleicht doppelt an.",
     sendAgain: "Erneut senden",
     fileAsSent: "Als gesendet ablegen",
     copyWaits: "Gesendet. Die Kopie in „Gesendet“ fehlt noch.",

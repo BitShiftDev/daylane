@@ -174,6 +174,8 @@ export interface OutboxItem {
   accepted: boolean;
   attempts: number;
   lastError: string | null;
+  /** Wartet, weil das Konto sein Sendelimit erreicht hat; weiter geht es um `nextAttemptAt`. */
+  atSendLimit: boolean;
   createdAt: string;
   /** Beim ersten Versuch das Ende der Bedenkzeit oder der gewählte Zeitpunkt. */
   nextAttemptAt: string;
