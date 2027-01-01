@@ -395,7 +395,8 @@ async fn locate(
 }
 
 /// Sucht einen neuen Entwurf unter denen, die Daylane noch nicht kennt: Die übrigen hat der
-/// Abgleich schon zugeordnet. Passen mehrere, bleibt es offen, welcher der eigene ist, und keiner
+/// Abgleich schon zugeordnet. Auch verworfene, die Gmail noch löschen soll, sind bekannt, obwohl
+/// ihre Mail hier schon fehlt. Passen mehrere, bleibt es offen, welcher der eigene ist, und keiner
 /// gilt als gefunden.
 async fn search(
     client: &GoogleClient,
@@ -408,9 +409,9 @@ async fn search(
     })
     .await?;
     let ids: Vec<&str> = drafts.iter().map(|d| d.message.id.as_str()).collect();
-    let known = db::labels_of_messages(&client.db, &client.account_id, &ids);
+    let known = db::known_or_changing_mails(&client.db, &client.account_id, &ids);
     let known = known.await.map_err(stored)?;
-    drafts.retain(|draft| !known.contains_key(&draft.message.id));
+    drafts.retain(|draft| !known.contains(&draft.message.id));
     drafts.truncate(SEARCHED);
     let wanted = drafts.iter().map(|draft| MissingMail {
         id: draft.message.id.clone(),

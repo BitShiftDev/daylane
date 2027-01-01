@@ -761,6 +761,26 @@ pub async fn labels_of_messages(
     Ok(found)
 }
 
+/// Welche der Mails unter `ids` es lokal gibt oder an welchen noch eine eigene Änderung aussteht,
+/// etwa das Löschen.
+pub async fn known_or_changing_mails(
+    db: &Db,
+    account_id: &str,
+    ids: &[&str],
+) -> sqlx::Result<HashSet<String>> {
+    let known: Vec<String> = sqlx::query_scalar(
+        "SELECT value FROM json_each(?2)
+         WHERE EXISTS (SELECT 1 FROM message WHERE account_id = ?1 AND id = value)
+            OR EXISTS (SELECT 1 FROM pending_op
+                       WHERE account_id = ?1 AND entity = 'mail' AND target_id = value)",
+    )
+    .bind(account_id)
+    .bind(json!(ids).to_string())
+    .fetch_all(db)
+    .await?;
+    Ok(known.into_iter().collect())
+}
+
 /// Speichert von den Suchtreffern `found` die, die es lokal noch nicht gibt, und nennt alle, wie
 /// sie jetzt lokal stehen. `None`, und nichts ist gespeichert, wenn der Abgleich inzwischen an
 /// einem anderen Stand ist als `as_of`, bis zu dem die Treffer stimmen. Nur mit der Sperre des
