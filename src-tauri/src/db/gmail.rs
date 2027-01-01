@@ -56,6 +56,27 @@ macro_rules! carries_label {
 }
 pub(super) use carries_label;
 
+/// Ordner für Entwürfe. Erwartet das Konto als `?1`.
+macro_rules! drafts_folders {
+    () => {
+        "(SELECT id FROM mail_folder WHERE account_id = ?1 AND well_known_name = 'drafts')"
+    };
+}
+pub(super) use drafts_folders;
+
+/// Ob die Mail `id` in der Ansicht des Labels `?2` steht: Sie trägt es und ist kein Entwurf. Der
+/// steht unter „Entwürfe“ und in der geöffneten Unterhaltung. Ohne Blick auf Papierkorb und Spam.
+macro_rules! listed_under_label {
+    () => {
+        concat!(
+            carries_label!(),
+            " AND folder_id NOT IN ",
+            drafts_folders!()
+        )
+    };
+}
+pub(super) use listed_under_label;
+
 /// Ein Label, wie Gmail es liefert.
 #[derive(Debug, Clone, Default, PartialEq, Eq, sqlx::FromRow)]
 pub struct GmailLabel {
@@ -106,7 +127,7 @@ pub async fn gmail_labels(db: &Db, account_id: &str) -> sqlx::Result<Vec<GmailLa
 pub struct OwnLabel {
     #[sqlx(flatten)]
     pub label: GmailLabel,
-    /// Ungelesene Mails, die es lokal gibt, ohne Gelöschte und Junk.
+    /// Ungelesene Mails, die es lokal gibt, ohne Gelöschte, Junk und Entwürfe.
     pub unread_count: i64,
     /// Vielleicht fehlen noch Mails: Niemand hat das Label bisher geöffnet, seine Liste ist noch
     /// nicht ganz da, oder es sind noch Mails zu holen, deren Labels niemand kennt.
@@ -132,6 +153,8 @@ pub async fn own_labels(db: &Db, account_id: &str) -> sqlx::Result<Vec<OwnLabel>
          ), unread AS MATERIALIZED (
              SELECT label_id, COUNT(*) AS mails FROM carried WHERE folder_id NOT IN ",
         discarded_folders!(),
+        "      AND folder_id NOT IN ",
+        drafts_folders!(),
         "    GROUP BY label_id
          )
          SELECT g.id, g.name, g.kind, g.list_visibility, g.message_visibility, g.text_color,
@@ -671,7 +694,7 @@ pub async fn supersede_unstarted(
 }
 
 /// IDs der Mails in der Ansicht eines Labels: alle, die es tragen, samt den eigenen Änderungen,
-/// außer in Papierkorb und Spam.
+/// außer in Papierkorb, Spam und „Entwürfe“.
 pub async fn labeled_ids(
     db: &Db,
     account_id: &str,
@@ -681,7 +704,7 @@ pub async fn labeled_ids(
         "SELECT id FROM message WHERE account_id = ?1 AND folder_id NOT IN ",
         discarded_folders!(),
         " AND ",
-        carries_label!()
+        listed_under_label!()
     ))
     .bind(account_id)
     .bind(label_id)

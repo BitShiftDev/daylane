@@ -77,7 +77,7 @@ describe.each<Layout>(["classic", "lane"])("Labels vergeben (%s)", (layout) => {
     });
   };
   const inLabel = (id: unknown) => (m: MessageSummary) =>
-    m.labels.includes(String(id)) && !CLEARED.includes(m.folderId);
+    m.labels.includes(String(id)) && ![...CLEARED, "DRAFT"].includes(m.folderId);
 
   /** Wie `mail_ops`: Ihren Platz wechselt nur, was auf der Liste steht, aus der die Aktion kommt. */
   function apply(args: Record<string, unknown>, accountId?: string): number {
@@ -478,10 +478,10 @@ describe.each<Layout>(["classic", "lane"])("Labels vergeben (%s)", (layout) => {
     expect(of("neu")).toMatchObject({ folderId: "INBOX", labels: [CLUB, TRAVEL] });
   });
 
-  describe("in der Ansicht eines Labels, mit der eigenen Antwort als neuester Mail", () => {
+  describe("in der Ansicht eines Labels, mit einem Entwurf unter der eigenen Antwort", () => {
     const places = () => mails.map((m) => `${m.id} ${m.folderId}`);
     const toolbarButton = (name: RegExp) => screen.queryByRole("button", { name });
-    const before = ["frage INBOX", "ohne INBOX", "weg TRASH", "entwurf DRAFT", "antwort SENT"];
+    const before = ["frage INBOX", "ohne INBOX", "weg TRASH", "antwort SENT", "entwurf DRAFT"];
 
     async function openRow() {
       const same = { conversationId: "c", subject: "Betreff antwort" };
@@ -489,8 +489,8 @@ describe.each<Layout>(["classic", "lane"])("Labels vergeben (%s)", (layout) => {
         mail("frage", "INBOX", { ...same, labels: [CLUB] }),
         mail("ohne", "INBOX", same),
         mail("weg", "TRASH", { ...same, labels: [CLUB] }),
-        mail("entwurf", "DRAFT", { ...same, labels: [CLUB] }),
         mail("antwort", "SENT", { ...same, labels: [CLUB] }),
+        mail("entwurf", "DRAFT", { ...same, labels: [CLUB] }),
       ];
       const fixture = await open(CLUB);
       await read("antwort", fixture);
@@ -502,11 +502,11 @@ describe.each<Layout>(["classic", "lane"])("Labels vergeben (%s)", (layout) => {
       const fixture = await openRow();
       await moveTo(TRAVEL, fixture);
       await waitFor(() =>
-        expect(places()).toEqual(["frage #archive", "ohne INBOX", "weg TRASH", "entwurf DRAFT", "antwort SENT"]),
+        expect(places()).toEqual(["frage #archive", "ohne INBOX", "weg TRASH", "antwort SENT", "entwurf DRAFT"]),
       );
       expect(labelsOf("frage", "ohne", "weg", "antwort")).toEqual([[TRAVEL], [TRAVEL], [CLUB], [TRAVEL]]);
-      // Der Entwurf trägt das Label weiter und bleibt allein zurück.
-      await waitFor(() => expect(rows()).toEqual(["entwurf"]));
+      // Der Entwurf trägt das Label weiter; allein ergibt er keine Zeile.
+      await waitFor(() => expect(rows()).toEqual([]));
       await undo(fixture);
       expect(places()).toEqual(before);
       expect(labelsOf("frage", "ohne", "weg", "antwort")).toEqual([[CLUB], [], [CLUB], [CLUB]]);
@@ -519,7 +519,7 @@ describe.each<Layout>(["classic", "lane"])("Labels vergeben (%s)", (layout) => {
       }
       await press("e", fixture);
       await waitFor(() =>
-        expect(places()).toEqual(["frage #archive", "ohne INBOX", "weg TRASH", "entwurf DRAFT", "antwort SENT"]),
+        expect(places()).toEqual(["frage #archive", "ohne INBOX", "weg TRASH", "antwort SENT", "entwurf DRAFT"]),
       );
       // Jetzt liegt alles dort, wohin „Archivieren“ es legt.
       await waitFor(() => expect(toolbarButton(/^Archivieren/)).toBeNull());
@@ -535,10 +535,10 @@ describe.each<Layout>(["classic", "lane"])("Labels vergeben (%s)", (layout) => {
       const fixture = await openRow();
       await press("Delete", fixture);
       await waitFor(() =>
-        expect(places()).toEqual(["frage TRASH", "ohne INBOX", "weg TRASH", "entwurf DRAFT", "antwort TRASH"]),
+        expect(places()).toEqual(["frage TRASH", "ohne INBOX", "weg TRASH", "antwort TRASH", "entwurf DRAFT"]),
       );
-      // Der Entwurf trägt das Label weiter und bleibt allein zurück.
-      await waitFor(() => expect(rows()).toEqual(["entwurf"]));
+      // Der Entwurf trägt das Label weiter; allein ergibt er keine Zeile.
+      await waitFor(() => expect(rows()).toEqual([]));
       await undo(fixture);
       expect(places()).toEqual(before);
       await waitFor(() => expect(rows()).toEqual(["antwort"]));

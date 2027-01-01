@@ -109,12 +109,10 @@ export class MailActionsStore {
   /**
    * Die neueste Mail der Zeile, so als läge sie in jedem der Ordner, die Verschieben, Archivieren
    * und Löschen betreffen. In der Ansicht eines Labels ist das oft die eigene Antwort in
-   * „Gesendet“, während die Mail davor noch im Posteingang liegt. Entwürfe daneben zählen nicht.
+   * „Gesendet“, während die Mail davor noch im Posteingang liegt.
    */
   private placesOf({ latest, folderIds }: MailListEntry): MessageSummary[] {
-    return folderIds
-      .map((folderId) => ({ ...latest, folderId }))
-      .filter((m) => m.folderId === latest.folderId || this.canChange(m));
+    return folderIds.map((folderId) => ({ ...latest, folderId }));
   }
 
   /** Jedes Konto der Mails hat ein Archiv, und nicht alle liegen schon dort. */
@@ -266,8 +264,8 @@ export class MailActionsStore {
 
   /**
    * Die Mails hinter Zeilen desselben Ordners, denen Verschieben, Archivieren und Löschen gelten:
-   * die aus diesem Ordner, in der Ansicht eines Labels alle, die es tragen. Spiegel von
-   * `mail_ops::affected_messages` im Rust-Kern.
+   * die aus diesem Ordner, in der Ansicht eines Labels alle, die es tragen und keine Entwürfe
+   * sind. Spiegel von `mail_ops::affected_messages` im Rust-Kern.
    */
   listedIn({ folderId, entries }: Place, messages: readonly MessageSummary[]): MessageSummary[] {
     const labelId = this.conversationLabel();
@@ -275,8 +273,7 @@ export class MailActionsStore {
     return messages.filter(
       (m) =>
         named.has(m.id) ||
-        // Entwürfe lässt Gmail, wie sie sind, auch mit dem Label.
-        (labelId ? m.labels.includes(labelId) && this.canChange(m) : m.folderId === folderId),
+        (labelId ? m.labels.includes(labelId) && this.takesLabels(m) : m.folderId === folderId),
     );
   }
 

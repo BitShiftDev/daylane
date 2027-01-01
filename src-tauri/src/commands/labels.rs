@@ -33,7 +33,7 @@ pub struct LabelSummary {
     sidebar: LabelVisibility,
     /// Steht auch in Listen an den Mails, nicht nur an der offenen.
     in_lists: bool,
-    /// Ungelesene Mails, soweit sie hier schon da sind, ohne Gelöschte und Junk.
+    /// Ungelesene Mails, soweit sie hier schon da sind, ohne Gelöschte, Junk und Entwürfe.
     unread_count: i64,
     /// Vielleicht fehlen noch Mails; auch, solange niemand das Label geöffnet hat.
     older_missing: bool,
@@ -65,8 +65,8 @@ pub async fn mail_labels(
     state.account(&account_id)?.own_labels().await
 }
 
-/// Neueste Mails mit einem eigenen Label, gleich in welchem Ordner, ohne Gelöschte und Junk. Was
-/// noch fehlt, holt `sync_folder` mit der ID des Labels.
+/// Neueste Mails mit einem eigenen Label, gleich in welchem Ordner, ohne Gelöschte, Junk und
+/// Entwürfe. Was noch fehlt, holt `sync_folder` mit der ID des Labels.
 #[tauri::command]
 pub async fn label_messages(
     state: State<'_, AppState>,

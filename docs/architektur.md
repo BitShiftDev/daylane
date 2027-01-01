@@ -334,18 +334,21 @@ Fläche nicht lesen, nimmt die Oberfläche Schwarz oder Weiß (`readableOn`).
 Verschieben stehen sie als eigene Gruppe unter den Ordnern. Die Verschachtelung steckt bei Gmail nur im Namen: `label-tree.ts` hängt `Verein/Chor`
 unter `Verein` oder, wenn es das nicht gibt oder es ausgeblendet ist, unter das nächste Label darüber.
 Ob ein Label zu sehen ist, sagt Gmail (`LabelSummary.sidebar`); das geöffnete ist es immer, „Alle
-Labels“ am Ende der Liste zeigt auch die übrigen, und das Suchfeld findet alle. Die Zahl der ungelesenen Mails zählt Daylane aus `message_label`, ohne
-Papierkorb und Spam. Gmail nennt sie nur je Label und gegen eine eigene Anfrage. Sie umfasst
-deshalb nur, was schon da ist.
+Labels“ am Ende der Liste zeigt auch die übrigen, und das Suchfeld findet alle. Die Zahl der
+ungelesenen Mails zählt Daylane aus `message_label`, ohne Papierkorb, Spam und Entwürfe. Gmail nennt
+sie nur je Label und gegen eine eigene Anfrage. Sie umfasst deshalb nur, was schon da ist.
 
 *Mails eines Labels.* `label_messages` und `label_conversations` zeigen eine Mail unter jedem ihrer
-Labels; gespeichert ist sie einmal, an ihrem Platz. Vom Archiv ist vielleicht noch nichts da. Beim
-Öffnen holt `sync_folder` deshalb auch für die ID eines Labels den ersten Abschnitt, und
-`messages:<ID>` in `sync_state` hält wie bei einem Ordner fest, wie weit seine Liste gelesen ist.
-Der Eintrag entsteht vor der ersten Anfrage, so geht es auch nach einem Ausfall von selbst
-weiter. Nachgeholt werden nur Labels, die schon jemand geöffnet hat, im Wechsel mit den Ordnern.
-Solange etwas fehlen kann, meldet ein Label `older_missing`, also auch vor dem ersten Öffnen. Verschwindet ein Label bei Gmail, geht mit ihm alles,
-was über seine Liste vermerkt ist; war es gerade offen, zeigt Daylane den Posteingang.
+Labels; gespeichert ist sie einmal, an ihrem Platz. Entwürfe zählen dort nicht: Die Zeile einer
+Konversation richtet sich nach der neuesten Mail mit dem Label, die kein Entwurf ist, und ihre Aktionen
+lassen Entwürfe liegen. Zu sehen sind sie in der geöffneten Konversation und unter „Entwürfe“. Vom
+Archiv ist vielleicht noch nichts da. Beim Öffnen holt `sync_folder` deshalb auch für die ID eines
+Labels den ersten Abschnitt, und `messages:<ID>` in `sync_state` hält wie bei einem Ordner fest, wie
+weit seine Liste gelesen ist. Der Eintrag entsteht vor der ersten Anfrage, so geht es auch nach einem
+Ausfall von selbst weiter. Nachgeholt werden nur Labels, die schon jemand geöffnet hat, im Wechsel mit
+den Ordnern. Solange etwas fehlen kann, meldet ein Label `older_missing`, also auch vor dem ersten
+Öffnen. Verschwindet ein Label bei Gmail, geht mit ihm alles, was über seine Liste vermerkt ist; war
+es gerade offen, zeigt Daylane den Posteingang.
 
 *Suche.* `google/search.rs` fragt Gmail mit jedem Wort in Anführungszeichen, so ist `from:` oder
 `-` nur Text. Gmail nennt bis zu 50 IDs. Bekannte Mails bleiben, wie sie lokal sind, von den übrigen

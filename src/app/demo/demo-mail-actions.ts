@@ -215,15 +215,10 @@ export class DemoMailActions {
   private isOn({ folderId, labelId }: DemoList, message: MessageSummary): boolean {
     return labelId === null
       ? message.folderId === folderId
-      : message.labels.includes(labelId) && !this.isDiscarded(message.folderId);
+      : message.labels.includes(labelId) && this.takesLabels(message.folderId);
   }
 
-  private isDiscarded(folderId: string): boolean {
-    const role = this.folders.find((f) => f.id === folderId)?.role;
-    return role === "deleteditems" || role === "junkemail";
-  }
-
-  /** Mails im Papierkorb, im Spam und Entwürfe bekommen kein Label mit, das der Konversation gilt. */
+  /** Mails im Papierkorb, im Spam und Entwürfe stehen bei keinem Label und bekommen keins mit der Konversation. */
   private takesLabels(folderId: string): boolean {
     const role = this.folders.find((f) => f.id === folderId)?.role ?? "";
     return !["deleteditems", "junkemail", "drafts"].includes(role);

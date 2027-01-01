@@ -98,8 +98,8 @@ impl<'a> Members<'a> {
 /// - Ungelesen und Kennzeichnen nur für die genannte (neueste) Mail,
 /// - Verschieben, Archivieren und Löschen für ihre Mails in diesem Ordner;
 ///   eigene Antworten in „Gesendete Elemente“ bleiben, wo sie sind. In der Ansicht eines Labels
-///   gelten sie allen, die es tragen, auch den eigenen Antworten. Zum Archivieren gehören
-///   auch eingeplante Mails, die schon dort liegen: Ihre Einplanung ist damit erledigt.
+///   gelten sie allen, die es tragen, auch den eigenen Antworten, aber keinem Entwurf. Zum
+///   Archivieren gehören auch eingeplante Mails, die schon dort liegen: Ihre Einplanung ist damit erledigt.
 /// - Labels gelten für alle ihre Mails; ihren Platz wechseln dabei nur die, die auch das
 ///   Verschieben träfe ([`queue_labels`]).
 pub async fn affected_messages(
