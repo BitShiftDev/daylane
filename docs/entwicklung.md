@@ -135,9 +135,9 @@ Weiterleiten funktionieren:
   Demo das alles ab.
 - „Drucken“ öffnet den Druckdialog des Browsers. „PDF“ lädt statt eines PDFs die
   Seite als HTML herunter, die der Kern drucken würde.
-- Im dunklen Design (Einstellungen oder System) erscheinen die Mails dunkel,
-  bis auf den Newsletter im Ordner „Newsletter“: Er bringt eigene Farben mit
-  und bleibt hell. „Junk-E-Mail“ ist leer und zeigt den leeren Zustand.
+- Im dunklen Design (Einstellungen oder System) erscheinen alle Mails dunkel. Der
+  Newsletter im Ordner „Newsletter“ bringt eigene Farben mit, an ihm lässt sich
+  das Umfärben prüfen, und der Knopf oben rechts zeigt ihn im Original. „Junk-E-Mail“ ist leer und zeigt den leeren Zustand.
 - Termine lassen sich anlegen (Knopf oder Zeitraum im Raster aufziehen),
   ändern, löschen und beantworten; Änderungen stehen kurz als „Wird mit
   Microsoft abgeglichen …“ da. Einen Termin mit `abgelehnt` im Titel lehnt
@@ -309,7 +309,8 @@ ein; fehlt irgendwo ein Eintrag oder ist einer übrig, nennt ihn
 `src-tauri/src/command_lists.rs`. Der Name muss dafür fest im Aufruf stehen.
 Dass sich zwei Konten nicht in die Quere kommen, prüfen
 `commands/accounts_tests.rs` im Kern und `accounts.spec.ts` in der Oberfläche.
-`mail-html.spec.ts` enthält die Sammlung bösartiger und kaputter Mails.
+`mail-html.spec.ts` enthält die Sammlung bösartiger und kaputter Mails. jsdom berechnet
+Stile nur zum Teil; das Umfärben (`mail-dark.spec.ts`) deshalb auch in der Demo ansehen.
 `npm run typecheck` prüft die Typen der Testdateien, `npm run test:scripts` die
 Prüfskripte unter `scripts/`.
 
@@ -480,10 +481,15 @@ nutzen dieselben Werte; sie unterscheiden sich in Aufbau, Schrift und Formen.
   Dokument (`mail-html.ts`), denn Variablen erreichen ihr iframe nicht.
 - Einen eigenen dunklen Stil der Mail nimmt `mail-light.ts` beim Bereinigen heraus.
   Ausgangspunkt ist also immer ihre helle Fassung.
+- Im dunklen Design färbt `mail-dark.ts` Mails mit eigenen Farben um, im geladenen
+  Dokument und nach dem Bereinigen. Es liest dort die berechneten Farben und setzt die neuen
+  als `style` mit `!important`; bis dahin bleibt das iframe verborgen. Farben von
+  `::before` und `::after` erreicht es nicht. Eine Mail mit 12.900 Elementen (457 KB,
+  150 Tabellen) braucht dafür etwa 0,2 s in Chromium und 0,3 s in WebKitGTK.
 - Fest bleiben Kalenderfarben aus Outlook samt der Schrift darauf, Labels aus
   Gmail (ohne eigene Farbe `--label-bg` und `--label-fg`), der Himmel der Zeitspur,
   die Markenfläche der Anmeldeseite, Logo und Anmeldeknopf von Microsoft und Google,
-  Mails mit eigenen Farben und der Druck.
+  im hellen Design Mails mit eigenen Farben und der Druck.
 
 `npm run check:colors` bricht ab, wenn anderswo eine feste Farbe steht oder eine
 Variable fehlt. Ausnahmen stehen mit Begründung in `scripts/check-colors.mjs`.

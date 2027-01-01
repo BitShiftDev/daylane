@@ -20,6 +20,10 @@ mit 0.5.0 nicht mehr öffnen. Die Anmeldung und alle Daten bleiben.
 - Die Titelleiste des Fensters hat Farbe und Schrift der App, in hell, dunkel und mit
   eigenen Farben, statt der grauen des Desktops
 - Die Anmeldeseite zeigt Tagesspur und Dayli auch, wenn die klassische Oberfläche gewählt ist
+- Im dunklen Design erscheinen alle Mails dunkel, auch solche mit eigenen Farben, die
+  bisher auf Weiß standen. Daylane passt ihre Farben an und achtet auf lesbare Schrift;
+  Bilder und kräftige Farben bleiben. Der Knopf oben rechts im Mailtext steht jetzt an
+  jeder Mail und zeigt das Original. Antworten, Weiterleiten und Drucken ändern sich nicht
 
 ### Behoben
 
