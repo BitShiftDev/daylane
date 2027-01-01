@@ -1,4 +1,5 @@
 import { signal } from "@angular/core";
+import { TestBed } from "@angular/core/testing";
 import { render, screen } from "@testing-library/angular";
 
 import { AppColors } from "../settings/app-colors";
@@ -23,6 +24,19 @@ async function renderBody(body: MessageBody, dark = false) {
   const frame = result.container.querySelector("iframe")!;
   return { ...result, frame, linkOpened, linkHovered };
 }
+
+/** Lädt `srcdoc`, das kann jsdom nicht. Ohne `done` stehen Bilder noch aus, und `load` fehlt. */
+function open(frame: HTMLIFrameElement, done = false) {
+  const parsed = new DOMParser().parseFromString(frame.getAttribute("srcdoc")!, "text/html");
+  const doc = frame.contentDocument!;
+  doc.replaceChild(doc.importNode(parsed.documentElement, true), doc.documentElement);
+  if (done) {
+    frame.dispatchEvent(new Event("load"));
+  }
+  return doc;
+}
+
+const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
 /** Füllt das Dokument des iframes und meldet es als geladen, wie der Browser. */
 async function load(frame: HTMLIFrameElement, html: string) {
@@ -131,7 +145,8 @@ describe("MailBody", () => {
     const { frame, fixture } = await renderBody({ contentType: "text", content: "Hallo" }, true);
 
     expect(frame.getAttribute("srcdoc")).toContain("color-scheme: dark");
-    expect(frame.classList).toContain("themed");
+    expect(frame.parentElement!.classList).toContain("themed");
+    expect(frame.classList).not.toContain("pending");
     const toggle = screen.getByRole("button", { name: "Mailtext hell anzeigen" });
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
 
@@ -156,13 +171,85 @@ describe("MailBody", () => {
     expect(frame.getAttribute("srcdoc")).toContain("background: #fffaf0");
   });
 
-  it("lässt Mails mit eigenen Farben hell, ohne Umschalter", async () => {
-    const { frame } = await renderBody(
-      { contentType: "html", content: '<p style="color: #8a4b12">Newsletter</p>' },
-      true,
-    );
+  describe("Mails mit eigenen Farben im dunklen Design", () => {
+    const COLORED: MessageBody = {
+      contentType: "html",
+      content: '<p style="color: #222222 !important">Newsletter</p>',
+    };
+    const toggle = () => screen.getByRole("button", { name: "Mailtext hell anzeigen" });
 
-    expect(frame.getAttribute("srcdoc")).toContain("color-scheme: light");
-    expect(screen.queryByRole("button", { name: "Mailtext hell anzeigen" })).toBeNull();
+    it("bleiben verborgen, bis sie dunkel sind, und warten nicht auf Bilder", async () => {
+      const { frame, fixture } = await renderBody(COLORED, true);
+      expect(frame.classList).toContain("pending");
+      expect(frame.parentElement!.classList).toContain("themed");
+
+      const paragraph = open(frame).querySelector("p")!;
+      await nextFrame();
+      await fixture.whenStable();
+
+      expect(paragraph.style.color).toBe("rgb(240, 236, 247)");
+      expect(paragraph.style.getPropertyPriority("color")).toBe("important");
+      expect(frame.classList).not.toContain("pending");
+      expect(toggle().getAttribute("aria-pressed")).toBe("false");
+    });
+
+    it("färbt nie das Dokument der vorigen Mail um", async () => {
+      const { frame, fixture } = await renderBody(COLORED, true);
+      const old = open(frame);
+      fixture.componentRef.setInput("body", { ...COLORED, content: COLORED.content + "<p>Neu</p>" });
+      await fixture.whenStable();
+      old.querySelector("p")!.removeAttribute("style");
+      frame.dispatchEvent(new Event("load"));
+      await nextFrame();
+      await fixture.whenStable();
+
+      expect(old.querySelector("p")!.hasAttribute("style")).toBe(false);
+      expect(frame.classList).toContain("pending");
+    });
+
+    it("meldet für das leere Dokument eines neuen iframes keinen Fehler", () => {
+      // So kommt `load` im Browser: beim Einfügen, bevor `body` gesetzt ist.
+      const fixture = TestBed.createComponent(MailBody);
+
+      expect(() => fixture.componentInstance["attach"](document.createElement("iframe"))).not.toThrow();
+      fixture.destroy();
+    });
+
+    it("zeigt auf Wunsch das Original, die nächste Mail wieder dunkel", async () => {
+      const { frame, fixture } = await renderBody(COLORED, true);
+      open(frame, true);
+
+      toggle().click();
+      await fixture.whenStable();
+      expect(frame.getAttribute("srcdoc")).toContain(COLORED.content);
+      expect(open(frame, true).querySelector("p")!.style.color).toBe("rgb(34, 34, 34)");
+      expect(frame.classList).not.toContain("pending");
+      expect(frame.parentElement!.classList).not.toContain("themed");
+      expect(toggle().getAttribute("aria-pressed")).toBe("true");
+
+      fixture.componentRef.setInput("body", { ...COLORED, content: COLORED.content + "<p>Neu</p>" });
+      await fixture.whenStable();
+      expect(frame.classList).toContain("pending");
+      expect(open(frame, true).querySelector("p")!.style.color).toBe("rgb(240, 236, 247)");
+    });
+
+    it("folgen den eigenen Farben der App und dem Wechsel des Designs", async () => {
+      const dark = signal(true);
+      const { container, fixture } = await render(MailBody, {
+        inputs: { body: COLORED },
+        providers: [{ provide: ColorScheme, useValue: { dark } }],
+      });
+      const frame = container.querySelector("iframe")!;
+      open(frame, true);
+
+      fixture.debugElement.injector.get(AppColors).try("dark", "text", "#ffeedd");
+      await fixture.whenStable();
+      expect(open(frame, true).querySelector("p")!.style.color).toBe("rgb(255, 238, 221)");
+
+      dark.set(false);
+      await fixture.whenStable();
+      expect(open(frame, true).querySelector("p")!.style.color).toBe("rgb(34, 34, 34)");
+      expect(screen.queryByRole("button", { name: "Mailtext hell anzeigen" })).toBeNull();
+    });
   });
 });

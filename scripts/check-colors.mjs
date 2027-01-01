@@ -20,7 +20,7 @@ const FIXED = new Map([
   ["src/app/features/account/google-button.ts", "Logo von Google, laut Vorgabe nur in diesen Farben"],
   ["src/app/features/calendar/calendar-format.ts", "Kalenderfarben aus Outlook"],
   ["src/app/features/mail/mail-print.ts", "Druck, immer dunkel auf weiß"],
-  ["src/app/features/mail/mail-html.ts", "Mails mit eigenen Farben, schwarz auf weiß"],
+  ["src/app/features/mail/mail-html.ts", "Mails mit eigenen Farben im hellen Design, schwarz auf weiß"],
   ["src/app/features/mail/mail-body.css", "Grund wie im Mail-Dokument"],
 ]);
 
