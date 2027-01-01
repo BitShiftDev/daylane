@@ -31,7 +31,7 @@ use crate::db::{self, DraftAttempt, MissingMail, OutboxEntry, StoredDraft};
 use crate::mail_header::{Header, draft_key};
 use crate::mail_structure::Part;
 use crate::model::{ComposeKind, GmailDraft, GmailThread, Message, RemoteDraftContent};
-use crate::provider::{DeliveryError, OutgoingMail, ProviderError};
+use crate::provider::{DeliveryError, Halt, OutgoingMail, ProviderError};
 use crate::text::{collapse_whitespace, preview};
 
 /// Unter so vielen Entwürfen, die Daylane nicht kennt, sucht es einen eigenen, die neuesten
@@ -65,10 +65,11 @@ struct Located {
 // ---------- Speichern ----------
 
 /// Bringt den Stand aus der Outbox zu Gmail. Solange er unterwegs ist, hält er den Abgleich
-/// nicht auf.
+/// nicht auf, und mit `halt` endet er.
 pub(super) async fn save(
     client: &GoogleClient,
     mail: &OutgoingMail<'_>,
+    halt: &Halt,
 ) -> Result<(), DeliveryError> {
     let OutgoingMail {
         db,
@@ -86,7 +87,12 @@ pub(super) async fn save(
 
     let mut written_at = now_seconds();
     let (ready, mut message, key) = loop {
-        let ready = client.compose_draft(mail, written_at).await?.own_copy();
+        // Eine Weiterleitung holt dafür vielleicht erst große Anhänge.
+        let ready = tokio::select! {
+            biased;
+            () = halt.raised() => return Err(DeliveryError::Overtaken),
+            ready = client.compose_draft(mail, written_at) => ready?.own_copy(),
+        };
         upload::require_fit(&ready)?;
         let mut message = Message::default();
         Header::read(&ready).fill(&mut message);
@@ -111,7 +117,7 @@ pub(super) async fn save(
     db::begin_gmail_draft(db, account_id, &entry.id, &attempt).await?;
     drop(labels);
 
-    let (draft, new_thread) = send(client, mail, &attempt, located.as_ref(), &ready).await?;
+    let (draft, new_thread) = send(client, mail, &attempt, located.as_ref(), &ready, halt).await?;
 
     let _labels = client.lock_labels().await;
     let followed = db::gmail_history_id(db, account_id).await? != state;
@@ -148,6 +154,7 @@ async fn send(
     attempt: &DraftAttempt<'_>,
     mut replaced: Option<&Located>,
     ready: &[u8],
+    halt: &Halt,
 ) -> Result<(Draft, Option<GmailThread>), DeliveryError> {
     let subject = &mail.entry.content.subject;
     let wanted = attempt.thread;
@@ -162,16 +169,16 @@ async fn send(
             Some(at) => {
                 let (path, units) = (["drafts", &at.draft_id], cost::UPDATE_DRAFT);
                 let upload = client.upload(Method::PUT, units, &path, &about, ready)?;
-                deliver(client, upload, replaced).await
+                deliver(client, upload, replaced, halt).await
             }
             None => {
                 let (path, units) = (["drafts"], cost::CREATE_DRAFT);
                 let upload = client.upload(Method::POST, units, &path, &about, ready)?;
-                deliver(client, upload, None).await
+                deliver(client, upload, None, halt).await
             }
         };
         match delivered {
-            Ok(Some(draft)) => {
+            Ok(Delivered::Draft(draft)) => {
                 let new = draft.message.thread_id.clone();
                 let new = new.filter(|_| wanted.is_some() && thread.is_none());
                 let new = new.map(|id| GmailThread {
@@ -180,12 +187,16 @@ async fn send(
                 });
                 return Ok((draft, new));
             }
+            Ok(Delivered::Halted) => {
+                db::drop_draft_attempt(mail.db, mail.account_id, &mail.entry.id).await?;
+                return Err(DeliveryError::Overtaken);
+            }
             // Vielleicht gibt es nur die Unterhaltung nicht mehr.
             Err(ProviderError::NotFound(_) | ProviderError::Rejected(_)) if thread.is_some() => {
                 thread = None;
             }
             // Inzwischen geändert, gelöscht oder gesendet: Dann wird es ein neuer.
-            Ok(None) | Err(ProviderError::NotFound(_)) if replaced.is_some() => {
+            Ok(Delivered::Replaced) | Err(ProviderError::NotFound(_)) if replaced.is_some() => {
                 let OutgoingMail { db, account_id, .. } = *mail;
                 db::lose_gmail_draft(db, account_id, &mail.entry.id).await?;
                 replaced = None;
@@ -197,7 +208,7 @@ async fn send(
                 db::begin_gmail_draft(db, account_id, &mail.entry.id, &attempt).await?;
             }
             // Angekommen ist er wohl. Der nächste Lauf sieht nach.
-            Ok(None) | Err(ProviderError::InvalidResponse(_)) => {
+            Ok(Delivered::Replaced) | Err(ProviderError::InvalidResponse(_)) => {
                 return Err(ProviderError::Reset.into());
             }
             Err(e) => {
@@ -210,8 +221,16 @@ async fn send(
     }
 }
 
-/// Bringt den Upload zu Ende. `None`, wenn bei Gmail nicht mehr liegt, was er ersetzen soll; dann
-/// bleibt dort alles, wie es ist.
+/// Was aus einem Upload wurde. Außer bei `Draft` bleibt bei Gmail alles, wie es ist.
+enum Delivered {
+    Draft(Draft),
+    /// Dort liegt nicht mehr, was er ersetzen soll.
+    Replaced,
+    /// Dieser Stand wird nicht mehr gebraucht.
+    Halted,
+}
+
+/// Bringt den Upload zu Ende.
 ///
 /// Gmail nimmt keine Bedingung an. Was jemand nach der letzten Frage schreibt, ersetzt der eigene
 /// Stand deshalb doch, aber es geht dann nur noch ein kleiner Teil hinaus.
@@ -219,20 +238,25 @@ async fn deliver(
     client: &GoogleClient,
     mut upload: Upload<'_>,
     replaced: Option<&Located>,
-) -> Result<Option<Draft>, ProviderError> {
+    halt: &Halt,
+) -> Result<Delivered, ProviderError> {
     loop {
-        upload.send_ahead().await?;
+        tokio::select! {
+            biased;
+            () = halt.raised() => return Ok(Delivered::Halted),
+            sent = upload.send_ahead() => sent?,
+        }
         // Nach einem kurzen ist die erste Frage noch frisch.
         if upload.is_long()
             && let Some(at) = replaced
         {
             let now = get(client, &at.draft_id).await?;
             if now.is_none_or(|now| now.message.id != at.message_id) {
-                return Ok(None);
+                return Ok(Delivered::Replaced);
             }
         }
         if let Some(draft) = upload.finish().await? {
-            return Ok(Some(draft));
+            return Ok(Delivered::Draft(draft));
         }
     }
 }

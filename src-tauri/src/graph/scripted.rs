@@ -20,7 +20,7 @@ use crate::model::{
     RemoteDraftContent, Schedule, TimeWindow, UploadProgress, ZonedTime,
 };
 use crate::provider::{
-    CalendarProvider, ContactsProvider, DeliveryError, MailProvider, OutgoingMail, Provider,
+    CalendarProvider, ContactsProvider, DeliveryError, Halt, MailProvider, OutgoingMail, Provider,
     ProviderError, SearchHits,
 };
 
@@ -652,7 +652,7 @@ impl MailProvider for ScriptedProvider {
         drafts::send(self, mail).await
     }
 
-    async fn save_draft(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
+    async fn save_draft(&self, mail: &OutgoingMail<'_>, _: &Halt) -> Result<(), DeliveryError> {
         drafts::save(self, mail).await
     }
 

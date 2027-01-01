@@ -284,33 +284,86 @@ pub const OUTBOX_CHANGED_EVENT: &str = "outbox-changed";
 const OUTBOX_WAIT: Duration = Duration::from_secs(30);
 
 impl AccountState {
-    /// Arbeitet die fälligen Mails der Outbox ab.
-    pub(crate) async fn process_outbox_now(&self) -> CommandResult<sync::OutboxReport> {
+    /// Sendet die fälligen Mails der Outbox, siehe [`sync::send_mails`].
+    pub(crate) async fn send_mails_now(&self) -> CommandResult<(sync::OutboxReport, bool)> {
         let _outbox = self.outbox_lock.lock().await;
-        Ok(sync::process_outbox(&self.db, &self.client()?, self.id()).await?)
+        let client = self.client()?;
+        Ok(sync::send_mails(&self.db, &client, self.id(), &self.turns).await?)
+    }
+
+    /// Lädt geänderte Entwürfe hoch. Wo das nebenher geht, hält es keine Mail auf und endet mit
+    /// dem Abmelden.
+    pub(crate) async fn upload_drafts_now(&self) -> CommandResult<usize> {
+        let client = self.client()?;
+        let upload =
+            async { Ok(sync::upload_drafts(&self.db, &client, self.id(), &self.turns).await?) };
+        if !client.uploads_drafts_aside() {
+            let _outbox = self.outbox_lock.lock().await;
+            return upload.await;
+        }
+        let Ok(next) = self.next_upload.try_lock() else {
+            // Es wartet schon jemand, und der sieht auch, was eben dazukam.
+            return Ok(0);
+        };
+        let upload = async {
+            let _uploading = self.upload_lock.lock().await;
+            drop(next);
+            upload.await
+        };
+        self.sign_out_signal.run(upload).await
+    }
+
+    /// Ein ganzer Lauf der Outbox.
+    #[cfg(test)]
+    pub(crate) async fn process_outbox_now(&self) -> CommandResult<sync::OutboxReport> {
+        let (mut report, goes_on) = self.send_mails_now().await?;
+        if goes_on {
+            report.drafts_uploaded = self.upload_drafts_now().await?;
+        }
+        Ok(report)
     }
 }
 
 /// Arbeitet die Outbox ab und meldet Änderungen der Oberfläche. Fehler der
 /// einzelnen Mails stehen in der Outbox; hier bleibt nur die Datenbank übrig.
-pub(crate) async fn process_outbox(app: &AppHandle, account: &AccountState) {
-    if let Ok(report) = account.process_outbox_now().await
-        && report.changed()
-    {
+/// Entwürfe, die nebenher hochgehen, sind am Ende vielleicht noch unterwegs.
+pub(crate) async fn process_outbox(app: &AppHandle, account: &Arc<AccountState>) {
+    let Ok((report, goes_on)) = account.send_mails_now().await else {
+        return;
+    };
+    if report.changed() {
         emit_for(app, account, OUTBOX_CHANGED_EVENT, ());
+    }
+    if !goes_on {
+        return;
+    }
+    let owned = account.clone();
+    let upload = async move { owned.upload_drafts_now().await };
+    if account.client().is_ok_and(|c| c.uploads_drafts_aside()) {
+        tauri::async_runtime::spawn(upload);
+    } else {
+        let _ = upload.await;
     }
 }
 
 /// Wie [`process_outbox`], vor einem Abgleich: Meist bringt er dann gleich mit, was gesendet ist.
 /// Eine große Mail ist vielleicht eine Stunde unterwegs; so lange wartet er nicht.
 pub(crate) async fn process_outbox_briefly(app: &AppHandle, account: &Arc<AccountState>) {
-    if account.outbox_lock.try_lock().is_err() {
-        // Sie ist noch vom vorigen Mal unterwegs.
-        return;
+    let (app, owned) = (app.clone(), account.clone());
+    let work = async move { process_outbox(&app, &owned).await };
+    account.wait_briefly(work).await;
+}
+
+impl AccountState {
+    /// Beginnt `work` an der Outbox und wartet höchstens [`OUTBOX_WAIT`]; danach läuft es ohne
+    /// Zuschauer weiter. Ist die Outbox noch vom vorigen Mal unterwegs, beginnt es nicht.
+    pub(crate) async fn wait_briefly(&self, work: impl Future<Output = ()> + Send + 'static) {
+        if self.outbox_lock.try_lock().is_err() {
+            return;
+        }
+        let working = tauri::async_runtime::spawn(work);
+        let _ = tokio::time::timeout(OUTBOX_WAIT, working).await;
     }
-    let (app, account) = (app.clone(), account.clone());
-    let sending = tauri::async_runtime::spawn(async move { process_outbox(&app, &account).await });
-    let _ = tokio::time::timeout(OUTBOX_WAIT, sending).await;
 }
 
 pub(crate) fn spawn_outbox(app: AppHandle, account: Arc<AccountState>) {

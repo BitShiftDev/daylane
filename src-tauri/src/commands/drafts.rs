@@ -84,6 +84,8 @@ pub async fn save_draft(
         .await?;
     }
     debug_assert_ne!(saved, DraftSaved::NotADraft);
+    // Was davon gerade hochgeladen wird, ist überholt.
+    account.turns.changed(&id);
     if upload_now {
         spawn_outbox(app, account);
     }
@@ -242,6 +244,7 @@ pub async fn change_draft_sender(
     }
     // Sonst lüde ein Lauf der Outbox den Entwurf noch beim alten Konto hoch.
     let _outbox = account.outbox_lock.lock().await;
+    let _turn = account.turns.take(&id).await;
     let changed = change_sender(
         &state.db,
         &account.client()?,

@@ -57,7 +57,9 @@ mod tests;
 
 pub use calendar::{months_around, sync_calendar_list, sync_events, window_around};
 pub use contacts::{sync_contact_folders, sync_contacts};
-pub use outbox::{OutboxReport, process_outbox};
+#[cfg(test)]
+pub use outbox::process_outbox;
+pub use outbox::{OutboxReport, send_mails, upload_drafts};
 pub use pending::{PendingReport, process_pending_ops};
 
 use std::collections::HashSet;

@@ -11,7 +11,7 @@ use crate::model::{
     RemoteAttachment, RemoteDraftContent,
 };
 use crate::provider::{
-    DeliveryError, MailProvider, OutgoingMail, Provider, ProviderError, SearchHits,
+    DeliveryError, Halt, MailProvider, OutgoingMail, Provider, ProviderError, SearchHits,
 };
 
 /// Ein Enum, denn als `dyn` gehen die Traits mit ihren `async`-Methoden nicht.
@@ -107,8 +107,8 @@ impl MailProvider for AccountClient {
         either!(self, client => client.send_mail(mail).await)
     }
 
-    async fn save_draft(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
-        either!(self, client => client.save_draft(mail).await)
+    async fn save_draft(&self, mail: &OutgoingMail<'_>, halt: &Halt) -> Result<(), DeliveryError> {
+        either!(self, client => client.save_draft(mail, halt).await)
     }
 
     async fn delete_message(&self, message_id: &str) -> Result<(), ProviderError> {
@@ -181,6 +181,10 @@ impl MailProvider for AccountClient {
 
     fn draft_to_discard<'a>(&self, entry: &'a OutboxEntry) -> Option<&'a str> {
         either!(self, client => client.draft_to_discard(entry))
+    }
+
+    fn uploads_drafts_aside(&self) -> bool {
+        either!(self, client => client.uploads_drafts_aside())
     }
 
     fn keeps_draft_files(&self) -> bool {

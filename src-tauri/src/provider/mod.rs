@@ -13,6 +13,7 @@ mod calendar;
 mod contacts;
 mod mail;
 mod outgoing;
+mod turns;
 
 use std::future::Future;
 use std::time::Duration;
@@ -23,6 +24,7 @@ pub use calendar::CalendarProvider;
 pub use contacts::ContactsProvider;
 pub use mail::{MailProvider, SearchHits};
 pub use outgoing::{DeliveryError, OutgoingMail};
+pub use turns::{Halt, Turns};
 
 use crate::model::AutoReply;
 use crate::texts;

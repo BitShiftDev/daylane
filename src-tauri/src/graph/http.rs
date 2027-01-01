@@ -25,7 +25,7 @@ use crate::model::{
     RemoteDraftContent, Schedule, TimeWindow, UploadProgress, ZonedTime,
 };
 use crate::provider::{
-    AutoReplyProvider, CalendarProvider, ContactsProvider, DeliveryError, MailProvider,
+    AutoReplyProvider, CalendarProvider, ContactsProvider, DeliveryError, Halt, MailProvider,
     OutgoingMail, Provider, ProviderError, SearchHits,
 };
 use crate::texts;
@@ -356,7 +356,7 @@ impl<T: AccessTokens> MailProvider for GraphClient<T> {
         drafts::send(self, mail).await
     }
 
-    async fn save_draft(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
+    async fn save_draft(&self, mail: &OutgoingMail<'_>, _: &Halt) -> Result<(), DeliveryError> {
         drafts::save(self, mail).await
     }
 

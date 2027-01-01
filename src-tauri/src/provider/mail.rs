@@ -4,7 +4,7 @@ use std::future::Future;
 
 use tokio::sync::OwnedMutexGuard;
 
-use super::{DeliveryError, OutgoingMail, ProviderError};
+use super::{DeliveryError, Halt, OutgoingMail, ProviderError};
 use crate::db::{self, OutboxEntry};
 use crate::model::{
     LabelOp, MailFolder, MailboxChanges, Message, MessageBody, MessageFlags, Page,
@@ -93,11 +93,18 @@ pub trait MailProvider: Sync {
     ) -> impl Future<Output = Result<(), DeliveryError>> + Send;
 
     /// Speichert einen Entwurf aus der Outbox beim Anbieter, beim zweiten Mal
-    /// über den vorigen Stand.
+    /// über den vorigen Stand. Mit `halt` kann ein langer Upload enden.
     fn save_draft(
         &self,
         mail: &OutgoingMail<'_>,
+        halt: &Halt,
     ) -> impl Future<Output = Result<(), DeliveryError>> + Send;
+
+    /// Ob Entwürfe neben allem anderen hochgeladen werden: Mails warten dann nicht darauf, und
+    /// [`Self::save_draft`] beachtet `halt`.
+    fn uploads_drafts_aside(&self) -> bool {
+        false
+    }
 
     /// Ob am Entwurf beim Anbieter Dateien hängen können, die Daylane nicht hat. Sonst
     /// bringt [`Self::draft_content`] sie alle mit.
