@@ -31,6 +31,8 @@ mit 0.5.0 nicht mehr öffnen. Die Anmeldung und alle Daten bleiben.
   abgeschnitten
 - „Erledigt“ nimmt einer eingeplanten Mail ihren Platz im Tag und die Kennzeichnung auch
   dann, wenn sie anderswo schon archiviert wurde
+- Mails, die einen eigenen dunklen Stil mitbringen, sind auf einem dunkel eingestellten
+  System lesbar. Bisher konnte dort weiße Schrift auf weißem Grund stehen
 
 ## [0.5.0] – 2026-12-26
 

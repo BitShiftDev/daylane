@@ -70,6 +70,17 @@ describe("printDocument", () => {
     expect(mail(doc).innerHTML).toContain("display: none");
   });
 
+  it("druckt Mails mit eigenem dunklen Stil in ihrer hellen Fassung", () => {
+    const doc = print({
+      detail: body(
+        "<style>p { color: #222222 } @media (prefers-color-scheme: dark) { p { color: #ffffff } }</style><p>Text</p>",
+      ),
+    });
+
+    expect(mail(doc).innerHTML).toContain("p { color: #222222 }");
+    expect(mail(doc).innerHTML).not.toContain("prefers-color-scheme");
+  });
+
   it("druckt externe Bilder nur, wenn sie freigegeben sind", () => {
     const remote = body('<img src="https://example.org/pixel.png">');
     const csp = (doc: Document) =>

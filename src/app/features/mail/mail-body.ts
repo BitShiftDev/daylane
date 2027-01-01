@@ -27,7 +27,8 @@ const OPENABLE = /^(?:https?|mailto):/i;
  *
  * Mails ohne eigene Farben erscheinen in denen der App, im dunklen Design also
  * dunkel; ein Knopf zeigt sie dann hell, etwa wenn ein Logo auf dunklem Grund
- * verschwindet. Mails mit eigenen Farben stehen immer auf Weiß.
+ * verschwindet. Mails mit eigenen Farben stehen immer auf Weiß, auch wenn sie
+ * selbst einen dunklen Stil mitbringen.
  *
  * `sandbox` erlaubt keine Skripte, keine Formulare, keine Popups und keine
  * Navigation des Hauptfensters. `allow-same-origin` braucht die App nur, um

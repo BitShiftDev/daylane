@@ -105,6 +105,46 @@ describe("sanitizeMailHtml", () => {
   });
 });
 
+describe("Mails mit eigenem dunklen Stil", () => {
+  const OWN_DARK =
+    "<html><head><style>p { color: #222222 }" +
+    "@media (prefers-color-scheme: dark) { p { color: #ffffff } }" +
+    "@media (max-width: 600px) { p { font-size: 18px } }</style></head><body><p>Beispieltext</p></body></html>";
+
+  it("behält nur die helle Fassung, andere Bedingungen bleiben", () => {
+    const css = clean(OWN_DARK).doc.querySelector("style")!.textContent;
+
+    expect(css).not.toContain("prefers-color-scheme");
+    expect(css).toContain("p { color: #222222 }");
+    expect(css).toContain("@media (max-width: 600px) { p { font-size: 18px } }");
+  });
+
+  it("gilt auch für Attribute", () => {
+    const { doc } = clean(
+      '<style media="(prefers-color-scheme: dark)">p { color: #fff }</style>' +
+        '<p style="color-scheme: dark; color: light-dark(#222, #fff)">x</p>',
+    );
+
+    expect(doc.querySelector("style")?.getAttribute("media")).toBe("(max-width: 0)");
+    expect(doc.querySelector("p")?.getAttribute("style")).toBe("--mail-color-scheme: dark; color: #222");
+  });
+
+  it("zählt externe Bilder der dunklen Fassung in light-dark() nicht", () => {
+    const { blockedRemote } = clean(
+      '<p style="background: light-dark(url(https://cdn.example/a.png), url(https://cdn.example/b.png))">x</p>',
+    );
+
+    expect(blockedRemote).toBe(1);
+  });
+
+  it("bleibt sicher, wenn beim Weglassen neues Markup entstünde", () => {
+    const { html, doc } = clean("<style>p{}<light-dark(/style><img src=x onerror=alert(1)>, x)</style><p>Text</p>");
+
+    expect(html).not.toMatch(/onerror/i);
+    expect(doc.querySelector("img")).toBeNull();
+  });
+});
+
 describe("plainTextHtml", () => {
   it("maskiert Markup und macht Webadressen klickbar", () => {
     const html = plainTextHtml(
