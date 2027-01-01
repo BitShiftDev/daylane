@@ -184,7 +184,7 @@ export class DemoAccountBackend {
       case "folder_messages":
         return this.inFolder(args["folderId"] as string);
       case "folder_conversations":
-        return this.conversations(args["folderId"] as string);
+        return this.conversations(this.inFolder(args["folderId"] as string));
       case "conversation_messages":
         return this.conversation(args["messageId"] as string);
       case "message_detail":
@@ -425,19 +425,24 @@ export class DemoAccountBackend {
   }
 
   inboxConversations(): ConversationSummary[] {
-    return this.conversations(this.folderId("inbox"));
+    return this.conversations(this.inboxMessages());
   }
 
   private inFolder(folderId: string): MessageSummary[] {
+    return this.newestFirst((m) => m.folderId === folderId);
+  }
+
+  protected newestFirst(belongs: (message: MessageSummary) => boolean): MessageSummary[] {
     return this.messages
-      .filter((m) => m.folderId === folderId)
+      .filter(belongs)
       .sort((a, b) => (b.receivedAt ?? "").localeCompare(a.receivedAt ?? ""));
   }
 
-  private conversations(folderId: string): ConversationSummary[] {
+  /** Die Konversationen zu `listed`, in deren Reihenfolge. */
+  protected conversations(listed: readonly MessageSummary[]): ConversationSummary[] {
     const seen = new Set<string>();
     const result: ConversationSummary[] = [];
-    for (const latest of this.inFolder(folderId)) {
+    for (const latest of listed) {
       const key = latest.conversationId ?? latest.id;
       if (seen.has(key)) {
         continue;

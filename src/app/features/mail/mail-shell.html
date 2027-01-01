@@ -27,6 +27,11 @@
         (selected)="openFolder($event)"
         (dropped)="dropOn($event)"
       />
+      <app-label-list
+        [labels]="store.labelList()"
+        [openId]="store.selectedFolderId()"
+        (selected)="openFolder($event)"
+      />
     }
   </nav>
 
@@ -234,6 +239,7 @@
       [folderId]="store.threadFolderId()"
       [folders]="store.threadFolders()"
       (linkOpened)="store.openLink($event)"
+      (labelOpened)="navigator.openFolder($event.id, $event.accountId)"
       (composed)="composeFor($event)"
     />
   } @else if (!store.selectedEntry()) {

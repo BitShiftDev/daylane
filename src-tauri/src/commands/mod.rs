@@ -295,7 +295,8 @@ pub async fn sync_mail(
     Ok(sync.summary)
 }
 
-/// Gleicht die Mails eines Ordners ab und meldet die Zahl der Änderungen.
+/// Gleicht die Mails eines Ordners oder eines eigenen Labels ab und meldet die Zahl der
+/// Änderungen.
 #[tauri::command]
 pub async fn sync_folder(
     app: AppHandle,
@@ -350,7 +351,7 @@ pub async fn mail_folders(
 impl AccountState {
     async fn shown_folders(&self) -> CommandResult<Vec<FolderSummary>> {
         let entries = db::list_folder_entries(&self.db, self.id()).await?;
-        let partial = db::partly_synced_folders(&self.db, self.id()).await?;
+        let partial = db::partly_synced_lists(&self.db, self.id()).await?;
         Ok(entries
             .into_iter()
             .filter(|e| e.folder.is_hidden != Some(true))
@@ -542,6 +543,8 @@ mod gmail_changes_tests;
 mod gmail_comparison_tests;
 #[cfg(test)]
 mod gmail_content_tests;
+#[cfg(test)]
+mod gmail_label_lists_tests;
 #[cfg(test)]
 mod gmail_labels_tests;
 #[cfg(test)]

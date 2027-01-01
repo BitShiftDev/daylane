@@ -9,7 +9,7 @@ use sqlx::sqlite::SqlitePoolOptions;
 use super::google_tests::Setup;
 use super::labels::LabelSummary;
 use super::*;
-use crate::db::GmailLabel;
+use crate::db::{GmailLabel, OwnLabel};
 
 fn own(id: &str, name: &str) -> (String, String) {
     (id.to_owned(), name.to_owned())
@@ -126,7 +126,8 @@ async fn the_list_names_colors_and_visibility() {
     let label = |id: &str, name: &str, colored: bool, sidebar: &str, in_lists: bool| {
         let color = |hex: &str| if colored { json!(hex) } else { Value::Null };
         json!({ "id": id, "name": name, "textColor": color("#ffffff"),
-            "backgroundColor": color("#16a765"), "sidebar": sidebar, "inLists": in_lists })
+            "backgroundColor": color("#16a765"), "sidebar": sidebar, "inLists": in_lists,
+            "unreadCount": 0, "olderMissing": true })
     };
     assert_eq!(
         serde_json::to_value(account.own_labels().await.unwrap()).unwrap(),
@@ -366,10 +367,14 @@ async fn long_lists_need_no_more_queries_than_short_ones() {
 
 #[test]
 fn labels_without_settings_are_visible_everywhere() {
-    let label = LabelSummary::from(GmailLabel {
-        id: "Label_1".to_owned(),
-        name: "Verein".to_owned(),
-        ..GmailLabel::default()
+    let label = LabelSummary::from(OwnLabel {
+        label: GmailLabel {
+            id: "Label_1".to_owned(),
+            name: "Verein".to_owned(),
+            ..GmailLabel::default()
+        },
+        unread_count: 0,
+        older_missing: false,
     });
     let label = serde_json::to_value(label).unwrap();
     assert_eq!(

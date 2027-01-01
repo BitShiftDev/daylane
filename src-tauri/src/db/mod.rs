@@ -381,18 +381,25 @@ async fn set_sync_state(
     Ok(())
 }
 
-/// Ordner, von denen noch Mails fehlen, der Posteingang zuerst. Er zählt auch dazu, solange
-/// Mails zu holen sind, deren Platz noch niemand kennt ([`CHANGED_MAIL`]).
-pub async fn partly_synced_folders(db: &Db, account_id: &str) -> sqlx::Result<Vec<String>> {
+/// Ordner und eigene Labels, von denen noch Mails fehlen, der Posteingang zuerst und Labels
+/// zuletzt. Der Posteingang zählt auch dazu, solange Mails zu holen sind, deren Platz noch
+/// niemand kennt ([`CHANGED_MAIL`]).
+pub async fn partly_synced_lists(db: &Db, account_id: &str) -> sqlx::Result<Vec<String>> {
     sqlx::query_scalar(
-        "SELECT f.id FROM mail_folder f
-         JOIN sync_state s ON s.account_id = f.account_id AND s.resource = 'messages:' || f.id
-         WHERE f.account_id = ?1
-           AND (s.is_partial = 1
-                OR (f.well_known_name = 'inbox'
-                    AND EXISTS (SELECT 1 FROM gmail_missing
-                                WHERE account_id = ?1 AND folder_id = ?2 AND is_unreadable = 0)))
-         ORDER BY COALESCE(f.well_known_name, '') <> 'inbox', f.id",
+        "SELECT id FROM (
+             SELECT f.id, COALESCE(f.well_known_name, '') <> 'inbox' AS turn FROM mail_folder f
+             JOIN sync_state s ON s.account_id = f.account_id AND s.resource = 'messages:' || f.id
+             WHERE f.account_id = ?1
+               AND (s.is_partial = 1
+                    OR (f.well_known_name = 'inbox'
+                        AND EXISTS (SELECT 1 FROM gmail_missing
+                                    WHERE account_id = ?1 AND folder_id = ?2
+                                      AND is_unreadable = 0)))
+             UNION ALL
+             SELECT g.id, 2 FROM gmail_label g
+             JOIN sync_state s ON s.account_id = g.account_id AND s.resource = 'messages:' || g.id
+             WHERE g.account_id = ?1 AND g.kind = 'user' AND s.is_partial = 1)
+         ORDER BY turn, id",
     )
     .bind(account_id)
     .bind(CHANGED_MAIL)
@@ -844,6 +851,32 @@ pub async fn list_messages(
     rows.iter().map(message_from_row).collect()
 }
 
+/// Mails mit einem Label, neueste zuerst, gleich in welchem Ordner; ohne Gelöschte und Junk.
+pub async fn list_label_messages(
+    db: &Db,
+    account_id: &str,
+    label_id: &str,
+    limit: i64,
+) -> sqlx::Result<Vec<Message>> {
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        message_columns!(),
+        " FROM message
+         WHERE account_id = ?1
+           AND id IN (SELECT message_id FROM message_label
+                      WHERE account_id = ?1 AND label_id = ?2)
+           AND folder_id NOT IN ",
+        discarded_folders!(),
+        " ORDER BY received_at DESC LIMIT ?3"
+    ))
+    .bind(account_id)
+    .bind(label_id)
+    .bind(limit)
+    .fetch_all(db)
+    .await?;
+    rows.iter().map(message_from_row).collect()
+}
+
 /// Eine Mail, gleich in welchem Ordner.
 pub async fn get_message(
     db: &Db,
@@ -1100,6 +1133,54 @@ pub struct ConversationEntry {
     pub is_flagged: bool,
 }
 
+/// Die Abfrage zu einer Liste von Konversationen im Konto `?1`, höchstens `?3`. `$listed` sagt,
+/// welche der Mails in `visible` auf der Liste `?2` stehen.
+macro_rules! conversations {
+    ($listed:literal) => {
+        concat!(
+            "WITH visible AS (
+                 SELECT m.id, m.folder_id, m.received_at, m.is_read, m.has_attachments,
+                        m.flag_status, COALESCE(m.conversation_id, '#' || m.id) AS conv, ",
+            same_mail!(),
+            " AS mail
+                 FROM message m
+                 WHERE m.account_id = ?1 AND ",
+            visible_from_folder!(),
+            "),
+             latest AS (
+                 SELECT id, conv, received_at,
+                        ROW_NUMBER() OVER (PARTITION BY conv
+                                           ORDER BY received_at DESC, id DESC) AS rank
+                 FROM visible WHERE ",
+            $listed,
+            "),
+             shown AS MATERIALIZED (
+                 SELECT id, conv FROM latest WHERE rank = 1
+                 ORDER BY received_at DESC, id DESC
+                 LIMIT ?3
+             ),
+             stats AS (
+                 SELECT conv,
+                        COUNT(DISTINCT mail) AS message_count,
+                        COUNT(DISTINCT CASE WHEN is_read = 0 THEN mail END) AS unread_count,
+                        MAX(COALESCE(has_attachments, 0)) AS any_attachments,
+                        MAX(COALESCE(flag_status = 'flagged', 0)) AS any_flagged
+                 FROM visible
+                 WHERE conv IN (SELECT conv FROM shown)
+                 GROUP BY conv
+             )
+             SELECT ",
+            message_columns!(),
+            ", message_count, unread_count, any_attachments, any_flagged
+             FROM (SELECT m.*, message_count, unread_count, any_attachments, any_flagged
+                   FROM shown
+                   JOIN message m ON m.account_id = ?1 AND m.id = shown.id
+                   JOIN stats USING (conv))
+             ORDER BY received_at DESC, id DESC"
+        )
+    };
+}
+
 /// Konversationen mit mindestens einer Mail im Ordner, neueste zuerst. Mails
 /// ohne Konversations-ID bilden je eine eigene Konversation.
 pub async fn list_conversations(
@@ -1108,50 +1189,37 @@ pub async fn list_conversations(
     folder_id: &str,
     limit: i64,
 ) -> sqlx::Result<Vec<ConversationEntry>> {
-    let rows = sqlx::query(concat!(
-        "WITH visible AS (
-             SELECT m.id, m.folder_id, m.received_at, m.is_read, m.has_attachments, m.flag_status,
-                    COALESCE(m.conversation_id, '#' || m.id) AS conv, ",
-        same_mail!(),
-        " AS mail
-             FROM message m
-             WHERE m.account_id = ?1 AND ",
-        visible_from_folder!(),
-        "),
-         latest AS (
-             SELECT id, conv, received_at,
-                    ROW_NUMBER() OVER (PARTITION BY conv ORDER BY received_at DESC, id DESC) AS rank
-             FROM visible WHERE folder_id = ?2
-         ),
-         shown AS MATERIALIZED (
-             SELECT id, conv FROM latest WHERE rank = 1
-             ORDER BY received_at DESC, id DESC
-             LIMIT ?3
-         ),
-         stats AS (
-             SELECT conv,
-                    COUNT(DISTINCT mail) AS message_count,
-                    COUNT(DISTINCT CASE WHEN is_read = 0 THEN mail END) AS unread_count,
-                    MAX(COALESCE(has_attachments, 0)) AS any_attachments,
-                    MAX(COALESCE(flag_status = 'flagged', 0)) AS any_flagged
-             FROM visible
-             WHERE conv IN (SELECT conv FROM shown)
-             GROUP BY conv
-         )
-         SELECT ",
-        message_columns!(),
-        ", message_count, unread_count, any_attachments, any_flagged
-         FROM (SELECT m.*, message_count, unread_count, any_attachments, any_flagged
-               FROM shown
-               JOIN message m ON m.account_id = ?1 AND m.id = shown.id
-               JOIN stats USING (conv))
-         ORDER BY received_at DESC, id DESC"
-    ))
-    .bind(account_id)
-    .bind(folder_id)
-    .bind(limit)
-    .fetch_all(db)
-    .await?;
+    let sql = conversations!("folder_id = ?2");
+    conversation_entries(db, sql, account_id, folder_id, limit).await
+}
+
+/// Konversationen, in denen mindestens eine Mail das Label trägt, nach der neuesten davon
+/// sortiert. Gelöschte und Junk-Mails zählen nicht.
+pub async fn list_label_conversations(
+    db: &Db,
+    account_id: &str,
+    label_id: &str,
+    limit: i64,
+) -> sqlx::Result<Vec<ConversationEntry>> {
+    let sql = conversations!(
+        "id IN (SELECT message_id FROM message_label WHERE account_id = ?1 AND label_id = ?2)"
+    );
+    conversation_entries(db, sql, account_id, label_id, limit).await
+}
+
+async fn conversation_entries(
+    db: &Db,
+    sql: &'static str,
+    account_id: &str,
+    list_id: &str,
+    limit: i64,
+) -> sqlx::Result<Vec<ConversationEntry>> {
+    let rows = sqlx::query(sql)
+        .bind(account_id)
+        .bind(list_id)
+        .bind(limit)
+        .fetch_all(db)
+        .await?;
     rows.iter()
         .map(|r| {
             Ok(ConversationEntry {
@@ -2151,7 +2219,7 @@ mod tests {
 
         assert_eq!(rows().await, known);
         for id in ["user-1", "imap-1", "google-1"] {
-            assert!(partly_synced_folders(&db, id).await.unwrap().is_empty());
+            assert!(partly_synced_lists(&db, id).await.unwrap().is_empty());
             assert_eq!(gmail_history_id(&db, id).await.unwrap(), None);
             assert!(gmail_labels(&db, id).await.unwrap().is_empty());
         }

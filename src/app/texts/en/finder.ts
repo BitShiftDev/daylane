@@ -8,6 +8,8 @@ export const finder: FinderTexts = {
   commands: "Commands",
   folders: "Folders",
   foldersIn: (account) => `Folders in ${account}`,
+  labels: "Labels",
+  labelsIn: (account) => `Labels in ${account}`,
   people: "People",
   mails: "Messages",
   unread: (n) => `${n} unread`,

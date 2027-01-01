@@ -16,7 +16,7 @@
 //! Neu ist, was ins Postfach kam (`messagesAdded`) und im Posteingang liegt, gleich ob es
 //! hier, über die Liste eines Ordners oder über die Suche geholt wurde.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde::Deserialize;
 
@@ -211,6 +211,15 @@ impl MailChange {
         self.labels.contains_key(label)
     }
 
+    /// Ob eine unbekannte Mail durch die Änderung auf eine der Listen gekommen sein kann, die in
+    /// `listed` stehen: die eines Platzes oder eines eigenen Labels.
+    fn joins(&self, listed: &HashSet<String>) -> bool {
+        let added = self.labels.iter().filter(|(_, is_added)| **is_added);
+        let mut own = added.filter(|(label, _)| Place::of_folder(label).is_none());
+        own.any(|(label, _)| listed.contains(label))
+            || self.new_places().iter().any(|p| listed.contains(p.id()))
+    }
+
     /// Wo eine unbekannte Mail jetzt liegen kann, wenn sie ihren Platz gewechselt hat.
     fn new_places(&self) -> Vec<Place> {
         let with = |has: bool| self.labels.iter().filter(move |(_, now)| **now == has);
@@ -249,7 +258,8 @@ async fn apply(client: &GoogleClient, history: History) -> Result<MailboxChanges
         .await
         .map_err(stored)?;
     let noted = db::noted_mail(db, account_id, &ids).await.map_err(stored)?;
-    let wanted = unknown_mail(client, &history, |id| {
+    let listed = db::listed_mail(db, account_id).await.map_err(stored)?;
+    let wanted = unknown_mail(client, &history, &listed, |id| {
         known.contains_key(id) || noted.contains_key(id)
     })
     .await?;
@@ -282,14 +292,14 @@ async fn apply(client: &GoogleClient, history: History) -> Result<MailboxChanges
                     arrived(&mut tx, account_id, &message, &mut done).await?;
                 }
             } else if let Some(noted) = noted.get(id)
-                && mail.is_new
+                && (mail.is_new || mail.joins(&listed))
                 && !noted.is_unreadable
             {
-                // Sie geht nun vor.
+                // Sie geht nun vor: Sonst käme sie erst, wenn ihr bisheriger Ordner so weit ist.
                 let mail = MissingMail {
                     id: id.to_owned(),
                     has_attachments: noted.has_attachments,
-                    is_new: true,
+                    is_new: mail.is_new || noted.is_new,
                 };
                 db::note_changed_mail(&mut tx, account_id, &mail).await?;
             }
@@ -304,29 +314,20 @@ async fn apply(client: &GoogleClient, history: History) -> Result<MailboxChanges
     save.await.map_err(stored)
 }
 
-/// Die Mails, die zu holen sind: neue und solche, die an einen Platz kamen, dessen Liste
+/// Die Mails, die zu holen sind: neue und solche, die auf eine der Listen `listed` kamen, die
 /// Daylane schon kennt oder gerade liest; an ihrer Stelle ist es dort vielleicht schon vorbei.
-/// Die übrigen bringt später die Liste ihres Ordners.
+/// Die übrigen bringt später die Liste ihres Ordners oder Labels.
 async fn unknown_mail(
     client: &GoogleClient,
     history: &History,
+    listed: &HashSet<String>,
     is_known: impl Fn(&str) -> bool,
 ) -> Result<Vec<MissingMail>, ProviderError> {
-    let mut listed = Vec::new();
-    for place in Place::ALL {
-        let resource = db::messages_resource(place.id());
-        let state = db::delta_link(&client.db, &client.account_id, &resource)
-            .await
-            .map_err(stored)?;
-        if state.is_some_and(|state| !state.is_empty()) {
-            listed.push(place);
-        }
-    }
     let mut wanted: Vec<MissingMail> = history
         .mails
         .iter()
         .filter(|mail| !mail.is_gone && !is_known(&mail.id))
-        .filter(|mail| mail.is_new || mail.new_places().iter().any(|p| listed.contains(p)))
+        .filter(|mail| mail.is_new || mail.joins(listed))
         .map(|mail| MissingMail {
             id: mail.id.clone(),
             has_attachments: None,

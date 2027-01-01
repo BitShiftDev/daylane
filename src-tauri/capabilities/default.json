@@ -36,6 +36,8 @@
     "allow-save-mail-pdf",
     "allow-folder-messages",
     "allow-folder-conversations",
+    "allow-label-messages",
+    "allow-label-conversations",
     "allow-joint-messages",
     "allow-joint-conversations",
     "allow-conversation-messages",

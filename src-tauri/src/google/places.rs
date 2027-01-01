@@ -73,7 +73,7 @@ impl Place {
     }
 
     /// Womit `messages.list` die Mails an diesem Platz findet.
-    pub fn list_query(self) -> Vec<(&'static str, &'static str)> {
+    fn list_query(self) -> Vec<(&'static str, &'static str)> {
         match self {
             // Spam und Papierkorb lässt Gmail hier von selbst weg.
             Self::Archive => vec![("q", "-in:inbox -in:sent -in:drafts")],
@@ -82,6 +82,15 @@ impl Place {
             }
             Self::Drafts | Self::Inbox | Self::Sent => vec![("labelIds", self.id())],
         }
+    }
+}
+
+/// Womit `messages.list` die Mails an einem Platz oder mit einem Label findet. Spam und
+/// Papierkorb lässt Gmail auch bei einem Label weg.
+pub(super) fn list_query(id: &str) -> Vec<(&'static str, &str)> {
+    match Place::of_folder(id) {
+        Some(place) => place.list_query(),
+        None => vec![("labelIds", id)],
     }
 }
 
@@ -163,6 +172,9 @@ pub(super) async fn fetch_labels(client: &GoogleClient) -> Result<Vec<GmailLabel
     db::set_gmail_labels(&client.db, &client.account_id, &labels)
         .await
         .map_err(stored)?;
+    client.progress().lists.retain(|id, _| {
+        Place::of_folder(id).is_some() || labels.iter().any(|label| label.id == *id)
+    });
     Ok(labels)
 }
 

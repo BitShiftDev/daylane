@@ -1,4 +1,4 @@
-//! Mails eines Ordners holen, in Abschnitten und die neuesten zuerst.
+//! Mails eines Ordners oder eines eigenen Labels holen, in Abschnitten und die neuesten zuerst.
 //!
 //! Gmail erlaubt etwa 300 Mails in der Minute. Der erste Abgleich eines großen Postfachs
 //! dauert deshalb lange, und jeder Abschnitt ist ein eigener Lauf (`Next::Later`):
@@ -8,15 +8,18 @@
 //! 2. Danach holt er die nächsten Mails, die vermerkt sind.
 //!
 //! Die Vermerke überstehen einen Neustart. Wo die Liste gerade steht, weiß nur der Speicher
-//! ([`FolderList`]), denn Gmails Seitenmarken gelten vielleicht nicht lange. Nach einem Neustart
+//! ([`MailList`]), denn Gmails Seitenmarken gelten vielleicht nicht lange. Nach einem Neustart
 //! beginnt sie von vorn, und was schon vermerkt ist, zählt nicht noch einmal.
 //!
 //! Danach fragt niemand mehr nach der Liste: Was neu kommt oder sich ändert, bringt
 //! [`super::changes`], und zwar vor jedem Abschnitt. Es achtet auch auf Mails, die in einen
-//! Ordner ziehen, dessen Liste an ihrer Stelle schon vorbei ist.
+//! Ordner ziehen oder ein Label bekommen, dessen Liste an ihrer Stelle schon vorbei ist.
 //!
 //! Was die Datenbank schon kennt, holt kein Abschnitt noch einmal, auch nicht, wenn es an
 //! einem anderen Platz liegt: Eine Mail an sich selbst steht in zwei Listen.
+//!
+//! Ein Label ist hier eine Liste wie die eines Ordners. Gespeichert ist eine Mail trotzdem nur
+//! einmal, an ihrem Platz; was das Label zeigt, ergibt sich aus `message_label`.
 
 use std::collections::HashSet;
 
@@ -25,7 +28,7 @@ use tokio::task::JoinSet;
 
 use super::content::{Mail, Payload, raw_headers};
 use super::http::cost;
-use super::places::{Place, set_labels};
+use super::places::{self, Place, set_labels};
 use super::{GoogleClient, stored};
 use crate::civil::format_utc;
 use crate::db::{self, MissingMail};
@@ -60,20 +63,26 @@ const HEADERS: [&str; 9] = [
     "X-Priority",
 ];
 
-/// Stand eines Ordners: Seine Liste ist noch nicht zu Ende gelesen.
+/// Stand eines Ordners oder Labels: Seine Liste ist noch nicht zu Ende gelesen.
 pub(super) const BEGUN: &str = "begun";
-/// Stand eines Ordners: Jede Mail ist gespeichert oder als fehlend vermerkt.
+/// Stand eines Ordners oder Labels: Jede Mail ist gespeichert oder als fehlend vermerkt.
 const LISTED: &str = "listed";
 
-/// Der nächste Abschnitt eines Ordners.
+/// Der nächste Abschnitt eines Ordners oder eines eigenen Labels.
 pub(super) async fn delta(
     client: &GoogleClient,
     folder_id: &str,
     cursor: Option<&str>,
 ) -> Result<Page<Message>, ProviderError> {
     let (db, account_id) = (&client.db, client.account_id.as_str());
-    let place = Place::of_folder(folder_id)
-        .ok_or_else(|| ProviderError::NotFound(texts::folders::gone().to_owned()))?;
+    let is_label = Place::of_folder(folder_id).is_none();
+    if is_label
+        && !db::own_label_exists(db, account_id, folder_id)
+            .await
+            .map_err(stored)?
+    {
+        return Err(label_gone());
+    }
     db::tidy_missing_mail(db, account_id, folder_id)
         .await
         .map_err(stored)?;
@@ -82,9 +91,17 @@ pub(super) async fn delta(
         Some(LISTED) => true,
         _ => {
             if cursor.is_none() {
-                client.progress().lists.remove(&place);
+                client.progress().lists.remove(folder_id);
             }
-            read_on(client, place).await?
+            match read_on(client, folder_id).await {
+                // Vielleicht hat es gerade jemand gelöscht.
+                Err(ProviderError::Rejected(_) | ProviderError::NotFound(_))
+                    if is_label && !is_at_gmail(client, folder_id).await? =>
+                {
+                    return Err(label_gone());
+                }
+                result => result?,
+            }
         }
     };
 
@@ -120,11 +137,21 @@ pub(super) async fn delta(
     })
 }
 
+fn label_gone() -> ProviderError {
+    ProviderError::NotFound(texts::folders::label_gone().to_owned())
+}
+
+/// Ob es das Label bei Gmail noch gibt. Wenn nicht, verschwindet dabei auch hier alles dazu.
+async fn is_at_gmail(client: &GoogleClient, label_id: &str) -> Result<bool, ProviderError> {
+    let labels = places::fetch_labels(client).await?;
+    Ok(labels.iter().any(|label| label.id == label_id))
+}
+
 // ---------- Listen ----------
 
-/// Wie weit die Liste eines Ordners gelesen ist.
+/// Wie weit die Liste eines Ordners oder Labels gelesen ist.
 #[derive(Default)]
-pub(super) struct FolderList {
+pub(super) struct MailList {
     /// Marke der nächsten Seite; `None`: die erste.
     next: Option<String>,
     /// Bisher gefundene Mails mit Anhang. An der einzelnen Mail stünde das nur, wenn man sie
@@ -150,29 +177,30 @@ pub(super) struct Listed {
 
 /// Liest die nächste Seite einer Liste und vermerkt die Mails darauf, die noch niemand kennt.
 /// Gibt zurück, ob die Liste zu Ende ist.
-async fn read_on(client: &GoogleClient, place: Place) -> Result<bool, ProviderError> {
-    let mut list = client.progress().lists.remove(&place).unwrap_or_default();
-    let mut result = list.read_page(client, place).await;
+async fn read_on(client: &GoogleClient, folder_id: &str) -> Result<bool, ProviderError> {
+    let known = client.progress().lists.remove(folder_id);
+    let mut list = known.unwrap_or_default();
+    let mut result = list.read_page(client, folder_id).await;
     if list.next.is_some() && matches!(result, Err(ProviderError::Rejected(_))) {
         // Die Marke gilt nicht mehr.
-        list = FolderList::default();
-        result = list.read_page(client, place).await;
+        list = MailList::default();
+        result = list.read_page(client, folder_id).await;
     }
     if !matches!(result, Ok(true)) {
-        client.progress().lists.insert(place, list);
+        client.progress().lists.insert(folder_id.to_owned(), list);
     }
     result
 }
 
-impl FolderList {
+impl MailList {
     /// Scheitert es, steht die Liste danach, wo sie war.
     async fn read_page(
         &mut self,
         client: &GoogleClient,
-        place: Place,
+        folder_id: &str,
     ) -> Result<bool, ProviderError> {
         let (db, account_id) = (&client.db, client.account_id.as_str());
-        let query = place.list_query();
+        let query = places::list_query(folder_id);
         let attached = async {
             if self.has_all_attachments {
                 return Ok(ListPage::default());
@@ -183,7 +211,7 @@ impl FolderList {
         let (page, attached) = tokio::try_join!(listed, attached)?;
 
         let ids: Vec<String> = page.messages.into_iter().map(|m| m.id).collect();
-        let known = db::known_gmail_messages(db, account_id, place.id(), &ids)
+        let known = db::known_gmail_messages(db, account_id, folder_id, &ids)
             .await
             .map_err(stored)?;
         let attached_ids = attached.messages.into_iter().map(|m| m.id);
@@ -197,7 +225,7 @@ impl FolderList {
                 is_new: false,
             })
             .collect();
-        db::add_missing_mail(db, account_id, place.id(), &missing)
+        db::add_missing_mail(db, account_id, folder_id, &missing)
             .await
             .map_err(stored)?;
         self.has_all_attachments |= attached.next_page_token.is_none();

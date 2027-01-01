@@ -30,6 +30,7 @@ import { ComposeStore } from "./compose-store";
 import { ConversationView } from "./conversation-view";
 import { FolderList } from "./folder-list";
 import { JointFolders } from "./joint-folders";
+import { LabelList } from "./label-list";
 import { MailAction } from "./mail-api";
 import { MailActionsStore, removes } from "./mail-actions-store";
 import { UNREADABLE_LIST, emptyListOf, noMailSelected } from "./mail-empty";
@@ -58,6 +59,7 @@ function hint(label: string, id: ShortcutId) {
   imports: [
     FolderList,
     JointFolders,
+    LabelList,
     MessageList,
     ConversationView,
     ComposeForm,
@@ -93,7 +95,7 @@ export class MailShell {
   protected readonly actions = inject(MailActionsStore);
 
   protected readonly desk = inject(MailDesk);
-  private readonly navigator = inject(ClassicNavigator);
+  protected readonly navigator = inject(ClassicNavigator);
 
   protected readonly panes = inject(PaneStore);
   protected readonly frame = inject(PaneFrame, { self: true });

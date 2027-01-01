@@ -2,6 +2,7 @@ import { Component, computed, inject, input, linkedSignal, output, signal, viewC
 
 import { texts } from "../../texts/texts";
 import { AccountTag } from "../account/account-tag";
+import { OwnedId } from "../account/owned";
 import { SessionStore } from "../account/session-store";
 import { FolderSummary, MessageSummary } from "./mail-api";
 import type { PrintMode } from "./mail-printer";
@@ -41,6 +42,7 @@ import { ComposeRequest, PersonLink, ThreadMessage } from "./thread-message";
             [replies]="!newestInToolbar() || !$last"
             (linkOpened)="linkOpened.emit($event)"
             (personOpened)="personOpened.emit($event)"
+            (labelOpened)="labelOpened.emit($event)"
             (linkHovered)="hoveredLink.set($event)"
             (composed)="composed.emit($event)"
           />
@@ -69,6 +71,8 @@ export class ConversationView {
   readonly newestInToolbar = input(false);
   readonly linkOpened = output<string>();
   readonly personOpened = output<PersonLink>();
+  /** Ein Schildchen an einer Mail ist angeklickt. */
+  readonly labelOpened = output<OwnedId>();
   readonly composed = output<ComposeRequest>();
 
   /** Konto der Konversation; `null`, solange nur eines zu sehen ist. */

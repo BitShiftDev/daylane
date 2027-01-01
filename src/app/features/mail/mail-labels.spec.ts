@@ -11,6 +11,7 @@ import {
   conversation,
   detail,
   folder,
+  label,
   message,
   settingsState,
   signedIn,
@@ -26,18 +27,6 @@ import { MailLabels } from "./mail-labels";
 import { MailStore } from "./mail-store";
 
 const OTHER_GMAIL: SignedInAccount = { ...GMAIL, id: "google-2", email: "lea@mail.example" };
-
-function label(id: string, name: string, overrides: Partial<LabelSummary> = {}): LabelSummary {
-  return {
-    id,
-    name,
-    textColor: null,
-    backgroundColor: null,
-    sidebar: "show",
-    inLists: true,
-    ...overrides,
-  };
-}
 
 /** Sichtbare Schilder mit ihrem Hinweis, `Chor (Verein/Chor)`. */
 function tags(root: ParentNode): string[] {

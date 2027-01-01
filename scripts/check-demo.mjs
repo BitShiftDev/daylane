@@ -547,6 +547,27 @@ const RUNS = {
       await page.key("Enter", "Enter", 13);
       await page.until(visible, "app-lane-folder [data-key]");
       await page.view("Treffer bei Gmail");
+      // „Travel“ hat noch niemand geöffnet; seine Mails kommen in zwei Abschnitten.
+      await page.press("app-label-list [title='Travel']");
+      await page.until(visible, "app-lane-folder dl-empty-state");
+      await page.view("Label lädt");
+      await page.until(visible, "app-lane-folder [data-key]");
+      await page.until(visible, "app-lane-folder .older");
+      await page.view("Label in der Ordnerleiste");
+      await page.until(hidden, "app-lane-folder .older");
+      await page.press("app-label-list [title='Club']");
+      await page.until(visible, "app-lane-folder [data-key]");
+      await page.press("app-lane-folder [data-key]");
+      await page.until(visible, "app-thread-message button.label");
+      await page.press("app-thread-message button.label[title='Club/Choir']");
+      await page.until(visible, "app-label-list [aria-current][title='Club/Choir']");
+      await page.view("Verschachteltes Label");
+      // Ausgeblendet ist es nur über das Suchfeld zu finden.
+      await page.type("app-lane-finder input", "library");
+      await page.until(visible, "app-lane-finder [role=option]");
+      await page.view("Label im Suchfeld");
+      await page.key("Enter", "Enter", 13);
+      await page.until(visible, "app-label-list [aria-current][title='Library']");
       await page.click("Arrived");
       await page.press("app-arrived-group input[type=checkbox]");
       await page.view("Auswahl zum Ansehen");
@@ -591,6 +612,16 @@ const RUNS = {
       await page.until(visible, "app-message-attachments button");
       await page.until(visible, "app-thread-message .label + .label + .label");
       await page.view("Mail mit Anhang und Labels");
+      await page.press("app-thread-message button.label[title='Club/Choir']");
+      await page.until(visible, "app-label-list [aria-current][title='Club/Choir']");
+      await page.view("Verschachteltes Label");
+      await page.press("app-label-list [title='Travel']");
+      await page.until(visible, "app-message-list dl-empty-state");
+      await page.view("Label lädt");
+      await page.until(visible, "app-message-list [data-key]");
+      await page.until(visible, "app-message-list .older");
+      await page.view("Label in der Ordnerleiste");
+      await page.until(hidden, "app-message-list .older");
       await page.click("Drafts");
       await page.until(visible, "app-message-list [data-key]");
       await page.view("Entwürfe");
