@@ -76,7 +76,6 @@ pub(super) async fn app_state(server: &MockServer, db: Db) -> AppState {
         config_path: PathBuf::new(),
         store: Ok(keyring()),
         http: http_client(),
-        uploads: http_client(),
         connector: OnceLock::new(),
         accounts: Accounts::default(),
         browser_round: std::sync::Mutex::new(None),

@@ -33,8 +33,6 @@ pub struct AppState {
     pub(crate) config_path: PathBuf,
     pub(crate) store: Result<Arc<KeyringStore>, String>,
     pub(crate) http: reqwest::Client,
-    /// Für große Inhalte, siehe [`auth::upload_client`].
-    pub(crate) uploads: reqwest::Client,
     /// Für Mailserver; entsteht mit dem ersten IMAP-Konto, siehe `connector`.
     pub(crate) connector: OnceLock<Connector>,
     /// Die angemeldeten Konten, jedes mit eigener Sitzung; siehe `accounts`.
@@ -70,7 +68,6 @@ impl AppState {
             config_path: config_dir.join(auth::config::CONFIG_FILE),
             store,
             http,
-            uploads: auth::upload_client(),
             connector: OnceLock::new(),
             accounts: Accounts::default(),
             browser_round: std::sync::Mutex::new(None),
@@ -327,7 +324,7 @@ impl AppState {
         let id = stored.account.id.clone();
         let (config, http) = (config.clone(), self.http.clone());
         let session = Session::restore(config, http, store.clone(), id.clone());
-        let login = GoogleLogin::new(session, self.uploads.clone(), stored.google.clone()?);
+        let login = GoogleLogin::new(session, stored.google.clone()?);
         Some(Arc::new(AccountState::google(self.db.clone(), id, login)))
     }
 

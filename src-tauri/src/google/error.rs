@@ -75,6 +75,8 @@ pub(super) fn classify(status: u16, retry_after: Option<&str>, body: &str) -> Re
         403 => ProviderError::Forbidden(text),
         404 => ProviderError::NotFound(text),
         409 => ProviderError::Conflict(text),
+        // Ein Upload in Teilen, den Gmail nicht mehr kennt; der nächste beginnt von vorn.
+        410 => ProviderError::Reset,
         // Weniger als üblich erlaubt etwa ein Admin.
         413 => ProviderError::Rejected(texts::provider::too_large_for_gmail().to_owned()),
         408 | 500.. => ProviderError::Unavailable(text),
@@ -122,6 +124,7 @@ mod tests {
         assert!(matches!(kind(403, "insufficientPermissions"), Forbidden(_)));
         assert!(matches!(kind(404, "notFound"), NotFound(_)));
         assert!(matches!(kind(409, "aborted"), Conflict(_)));
+        assert!(matches!(kind(410, "backendError"), Reset));
         assert!(matches!(kind(400, "invalidArgument"), Rejected(_)));
         assert!(matches!(kind(413, "uploadTooLarge"), Rejected(_)));
         for status in [500, 502, 503, 504] {

@@ -22,6 +22,9 @@ pub(crate) struct Gmail(Arc<Mutex<Mailbox>>);
 /// Antwort, die an die Stelle der eigentlichen tritt.
 type Refusal = Box<dyn Fn(&str) -> Option<ResponseTemplate> + Send>;
 
+/// Was im Browser geschieht, während ein Teil eines Uploads ankommt.
+type Meanwhile = Box<dyn Fn(&str, &mut Mailbox) + Send>;
+
 /// Was Gmail nach getaner Arbeit antwortet, statt der üblichen Antwort.
 type Rewrite = Box<dyn Fn(&str, ResponseTemplate) -> ResponseTemplate + Send>;
 
@@ -53,6 +56,8 @@ pub(crate) struct Mailbox {
     /// Bekommt denselben Pfad, nachdem die Anfrage schon gewirkt hat. So geht eine Antwort
     /// verloren, oder sie ist lange unterwegs.
     pub(crate) rewrite: Option<Rewrite>,
+    /// Bekommt zu jedem Teil eines Uploads seinen Pfad, siehe [`Mailbox::receive_part`].
+    pub(crate) meanwhile: Option<Meanwhile>,
     /// Änderungen beantwortet Gmail ohne die Labels der Mail.
     pub(crate) hides_labels: bool,
     /// Pfade, bei Listen mit ihrer Abfrage.
@@ -60,6 +65,14 @@ pub(crate) struct Mailbox {
     /// Was an welcher Mail zu ändern war, in der Reihenfolge der Anfragen.
     modified: Vec<(String, Value)>,
     uploads: Vec<Upload>,
+    /// Uploads in Teilen, von denen noch etwas fehlt, nach ihrer `upload_id`.
+    parts: Vec<Option<Parts>>,
+    /// Was Gmail auf die vollständigen antwortete, auch wenn die Antwort verloren ging.
+    completed: HashMap<String, ResponseTemplate>,
+    /// Von einem vollständigen Upload weiß Gmail danach nichts mehr.
+    pub(crate) forgets_uploads: bool,
+    /// So viel von einem Teil behält Gmail höchstens.
+    pub(crate) keeps: usize,
     /// Die Entwürfe, der älteste zuerst.
     drafts: Vec<Draft>,
     /// So viele Entwürfe und Mails darin gab es schon.
@@ -89,7 +102,6 @@ pub(crate) struct Upload {
 impl Upload {
     /// Liest die zwei Teile so streng, wie Google sie beschreibt.
     fn read(path: &str, request: &Request) -> Self {
-        assert_eq!(request.url.query(), Some("uploadType=multipart"));
         let content_type = request.headers["content-type"].to_str().unwrap();
         let boundary = content_type.strip_prefix("multipart/related; boundary=");
         let boundary = boundary.expect(content_type);
@@ -112,6 +124,13 @@ impl Upload {
             mail: body.strip_suffix(end.as_bytes()).unwrap().to_vec(),
         }
     }
+}
+
+/// Ein Upload in Teilen.
+struct Parts {
+    /// Was daraus wird; die Mail wächst mit jedem Teil.
+    upload: Upload,
+    size: usize,
 }
 
 /// Ein Entwurf. Die Mail darin liegt auch im Postfach.
@@ -240,10 +259,15 @@ impl Gmail {
             history_page: 500,
             refuse: None,
             rewrite: None,
+            meanwhile: None,
             hides_labels: false,
             requests: Vec::new(),
             modified: Vec::new(),
             uploads: Vec::new(),
+            parts: Vec::new(),
+            completed: HashMap::new(),
+            forgets_uploads: false,
+            keeps: usize::MAX,
             drafts: Vec::new(),
             created_drafts: 0,
             drafted: 0,
@@ -290,20 +314,12 @@ impl Gmail {
 
     /// Jemand schreibt im Browser an einem Entwurf weiter.
     pub(crate) fn edit_draft(&self, id: &str, raw: &[u8]) {
-        let mut mailbox = self.mailbox();
-        let message_id = mailbox.draft(id).unwrap().message_id.clone();
-        let thread_id = mailbox.thread_of(&message_id);
-        mailbox.store_draft(Some(id), Some(thread_id), raw.to_vec());
+        self.mailbox().edit_draft(id, raw);
     }
 
     /// Jemand sendet einen Entwurf im Browser.
     pub(crate) fn send_draft(&self, id: &str) {
-        let mut mailbox = self.mailbox();
-        let message_id = mailbox.draft(id).unwrap().message_id.clone();
-        let mail = mailbox.mails.iter().find(|m| m.id == message_id).unwrap();
-        let (thread_id, raw) = (mail.thread_id.clone(), mail.raw.clone());
-        mailbox.remove_draft(id);
-        mailbox.arrive(&thread_id, &format!("sent-{message_id}"), &["SENT"], raw);
+        self.mailbox().send_draft(id);
     }
 
     /// Jemand löscht einen Entwurf im Browser.
@@ -573,7 +589,21 @@ impl Mailbox {
         id.to_owned()
     }
 
-    fn remove_draft(&mut self, id: &str) -> bool {
+    pub(crate) fn edit_draft(&mut self, id: &str, raw: &[u8]) {
+        let message_id = self.draft(id).unwrap().message_id.clone();
+        let thread_id = self.thread_of(&message_id);
+        self.store_draft(Some(id), Some(thread_id), raw.to_vec());
+    }
+
+    pub(crate) fn send_draft(&mut self, id: &str) {
+        let message_id = self.draft(id).unwrap().message_id.clone();
+        let mail = self.mails.iter().find(|m| m.id == message_id).unwrap();
+        let (thread_id, raw) = (mail.thread_id.clone(), mail.raw.clone());
+        self.remove_draft(id);
+        self.arrive(&thread_id, &format!("sent-{message_id}"), &["SENT"], raw);
+    }
+
+    pub(crate) fn remove_draft(&mut self, id: &str) -> bool {
         let Some(draft) = self.draft(id).cloned() else {
             return false;
         };
@@ -648,16 +678,112 @@ impl Mailbox {
     }
 
     fn receive(&mut self, path: &str, request: &Request) -> ResponseTemplate {
-        self.uploads.push(Upload::read(path, request));
+        let query: HashMap<_, _> = request.url.query_pairs().into_owned().collect();
+        let upload = match (&*query["uploadType"], query.get("upload_id")) {
+            ("multipart", None) => Upload::read(path, request),
+            ("resumable", None) => return self.begin_parts(path, request),
+            ("resumable", Some(id)) => match self.receive_part(id, request) {
+                Ok(upload) => upload,
+                Err(answer) => return answer,
+            },
+            _ => panic!("{query:?}"),
+        };
+        self.uploads.push(upload);
         let noted = format!("upload/{path}");
         if let Some(refused) = self.refuse.as_ref().and_then(|refuse| refuse(&noted)) {
             return refused;
         }
         let answer = self.take_draft(path);
+        if let Some(id) = query.get("upload_id")
+            && !self.forgets_uploads
+        {
+            self.completed.insert(id.clone(), answer.clone());
+        }
         match &self.rewrite {
             Some(rewrite) => rewrite(&noted, answer),
             None => answer,
         }
+    }
+
+    /// Die Anmeldung eines Uploads in Teilen. Ob es den Entwurf gibt, zeigt sich erst am Ende.
+    fn begin_parts(&mut self, path: &str, request: &Request) -> ResponseTemplate {
+        let header = |name: &str| request.headers[name].to_str().unwrap();
+        assert_eq!(header("x-upload-content-type"), "message/rfc822");
+        assert_eq!(header("content-type"), "application/json; charset=UTF-8");
+        let refused = self.refuse.as_ref().and_then(|refuse| refuse("parts/new"));
+        if let Some(refused) = refused {
+            return refused;
+        }
+        let upload = Upload {
+            request: format!("{} {path}", request.method),
+            about: request.body_json().unwrap(),
+            mail: Vec::new(),
+        };
+        let size = header("x-upload-content-length").parse().unwrap();
+        self.parts.push(Some(Parts { upload, size }));
+        // So steht es in der Anleitung von Google, mit einem anderen Namen als dem des Servers.
+        let location = format!(
+            "https://www.googleapis.com{UPLOADS}{path}?uploadType=resumable&upload_id={}",
+            self.parts.len() - 1
+        );
+        ResponseTemplate::new(200).insert_header("location", location)
+    }
+
+    /// Ein Teil oder die Frage, was schon da ist. Liefert den Upload, sobald er vollständig ist.
+    /// Abgelehnt wird ein Teil als `parts/<erstes Byte>`, die Frage als `parts/?`.
+    fn receive_part(&mut self, id: &str, request: &Request) -> Result<Upload, ResponseTemplate> {
+        assert_eq!(request.method.as_str(), "PUT");
+        let range = request.headers["content-range"].to_str().unwrap();
+        let (range, size) = range
+            .strip_prefix("bytes ")
+            .unwrap()
+            .split_once('/')
+            .unwrap();
+        let range = range.split_once('-').map(|(start, end)| {
+            let [start, end] = [start, end].map(|at| at.parse::<usize>().unwrap());
+            start..end + 1
+        });
+        let noted = range
+            .as_ref()
+            .map_or("?".into(), |part| part.start.to_string());
+        let noted = format!("parts/{noted}");
+        self.requests.push(noted.clone());
+        if let Some(meanwhile) = self.meanwhile.take() {
+            meanwhile(&noted, self);
+            self.meanwhile = Some(meanwhile);
+        }
+        if let Some(refused) = self.refuse.as_ref().and_then(|refuse| refuse(&noted)) {
+            return Err(refused);
+        }
+        if let Some(answer) = self.completed.get(id) {
+            return Err(answer.clone());
+        }
+        let id: usize = id.parse().unwrap();
+        let Some(parts) = &mut self.parts[id] else {
+            return Err(refusal(404, "notFound"));
+        };
+        assert_eq!(size, parts.size.to_string());
+        let mail = &mut parts.upload.mail;
+        if let Some(part) = range {
+            assert_eq!((part.start, part.len()), (mail.len(), request.body.len()));
+            let is_last = part.end == parts.size;
+            assert!(is_last || part.len().is_multiple_of(256 * 1024), "{part:?}");
+            let kept = request.body.len().min(self.keeps);
+            mail.extend(&request.body[..kept]);
+        } else {
+            assert_eq!(request.body, b"");
+        }
+        if mail.len() == parts.size {
+            return Ok(self.parts[id].take().unwrap().upload);
+        }
+        let mut answer = ResponseTemplate::new(308);
+        if !mail.is_empty() {
+            answer = answer.insert_header("range", format!("bytes=0-{}", mail.len() - 1));
+        }
+        Err(match &self.rewrite {
+            Some(rewrite) => rewrite(&noted, answer),
+            None => answer,
+        })
     }
 
     /// Nimmt einer Mail ein Label, ohne dass es unter den Änderungen steht, wie beim Löschen

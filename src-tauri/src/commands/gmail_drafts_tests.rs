@@ -13,7 +13,7 @@ use super::google_tests::Setup;
 use super::*;
 use crate::compose::{WholeMail, read_draft};
 use crate::db::OutboxEntry;
-use crate::google::test_server::{Draft, Gmail, refusal};
+use crate::google::test_server::{Draft, Gmail, Mailbox, refusal};
 use crate::graph::scripted::ScriptedProvider;
 use crate::model::{FileInfo, RemoteDraftContent};
 use crate::provider::MailProvider;
@@ -109,6 +109,30 @@ impl Drafts {
 
     pub(super) async fn write(&self, id: &str, text: &str) {
         self.save(id, &content(text)).await;
+    }
+
+    /// Hängt eine Datei an, mit der ein Entwurf in mehreren Teilen hinausgeht.
+    pub(super) async fn attach_large(&self, id: &str) {
+        let file = FileInfo {
+            name: "Plan.bin",
+            content_type: "application/octet-stream",
+            content_id: None,
+        };
+        let (db, account_id) = (self.setup.db(), &self.setup.id);
+        let content = vec![b'p'; 600_000];
+        db::add_attachment(db, account_id, id, &format!("{id}-datei"), file, &content)
+            .await
+            .unwrap();
+    }
+
+    /// Sobald der erste Teil eines Uploads da ist, geschieht `then`, und erst danach geht es weiter.
+    pub(super) fn midway(&self, then: impl Fn(&mut Mailbox) + Send + 'static) {
+        let count = AtomicUsize::new(0);
+        self.gmail.mailbox().meanwhile = Some(Box::new(move |path, mailbox| {
+            if path == "parts/0" && count.fetch_add(1, Relaxed) == 0 {
+                then(mailbox);
+            }
+        }));
     }
 
     pub(super) async fn entry(&self, id: &str) -> Option<OutboxEntry> {
@@ -683,6 +707,44 @@ async fn a_draft_deleted_during_the_upload_is_created_again() {
     assert_eq!(entry.gmail_draft_id.as_deref(), Some("r-2"));
     assert_eq!(text_of(&drafts.gmail, "r-2").await, "Zweiter Stand");
     drafts.close().await;
+}
+
+/// Was jemand während eines langen Uploads im Browser tut, bleibt, und der eigene Stand auch.
+#[tokio::test]
+async fn nothing_written_during_a_long_upload_is_replaced() {
+    for (test, browser) in [
+        ("entwurf-lang-geaendert", Browser::Edits),
+        ("entwurf-lang-geloescht", Browser::Deletes),
+        ("entwurf-lang-gesendet", Browser::Sends),
+    ] {
+        let drafts = Drafts::new(test).await;
+        drafts.write("a", "Erster Stand").await;
+        drafts.attach_large("a").await;
+        assert_eq!(drafts.upload().await, SAVED);
+        drafts.only("a", "Erster Stand").await;
+        drafts.write("a", "Zweiter Stand").await;
+        drafts.midway(move |mailbox| match browser {
+            Browser::Edits => mailbox.edit_draft("r-1", &browser_draft("Aus dem Browser")),
+            Browser::Deletes => assert!(mailbox.remove_draft("r-1")),
+            Browser::Sends => mailbox.send_draft("r-1"),
+        });
+        drafts.gmail.take_uploads();
+        assert_eq!(drafts.upload().await, SAVED);
+        // Nur der neue Entwurf wurde fertig; der Upload an die alte Stelle nicht.
+        let uploads = drafts.gmail.take_uploads();
+        let requests: Vec<_> = uploads.iter().map(|u| u.request.as_str()).collect();
+        assert_eq!(requests, ["POST drafts"], "{browser:?}");
+        let own = drafts.entry("a").await.unwrap().gmail_draft_id.unwrap();
+        assert_eq!(text_of(&drafts.gmail, &own).await, "Zweiter Stand");
+        if browser == Browser::Edits {
+            assert_eq!(text_of(&drafts.gmail, "r-1").await, "Aus dem Browser");
+        }
+        drafts.sync().await;
+        let count = 1 + usize::from(browser == Browser::Edits);
+        assert_eq!(drafts.folder().await.len(), count);
+        assert_eq!(drafts.gmail.drafts().len(), count);
+        drafts.close().await;
+    }
 }
 
 /// Nach dem Hochladen ändert oder löscht jemand den Entwurf, und der Abgleich sieht das, bevor

@@ -196,7 +196,7 @@ impl AppState {
                     client_id: signed_in.session.config().client_id.clone(),
                     scopes: signed_in.scopes,
                 };
-                let login = GoogleLogin::new(signed_in.session, self.uploads.clone(), grant);
+                let login = GoogleLogin::new(signed_in.session, grant);
                 (signed_in.account, login.into())
             }
             // Eine eigene App-Registrierung gibt es nur bei Microsoft, und ein

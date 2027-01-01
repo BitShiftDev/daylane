@@ -21,16 +21,13 @@ pub type KeyringSession = Session<GoogleConfig, KeyringStore>;
 #[derive(Clone)]
 pub struct Login {
     session: Arc<KeyringSession>,
-    uploads: reqwest::Client,
     grant: GoogleGrant,
 }
 
 impl Login {
-    /// Über `uploads` gehen fertige Mails hinaus, siehe [`crate::auth::upload_client`].
-    pub fn new(session: KeyringSession, uploads: reqwest::Client, grant: GoogleGrant) -> Self {
+    pub fn new(session: KeyringSession, grant: GoogleGrant) -> Self {
         Self {
             session: Arc::new(session),
-            uploads,
             grant,
         }
     }
@@ -56,10 +53,6 @@ impl Login {
 
     pub(super) fn http(&self) -> &reqwest::Client {
         self.session.http()
-    }
-
-    pub(super) fn uploads(&self) -> &reqwest::Client {
-        &self.uploads
     }
 
     pub(super) fn gmail_url(&self) -> &Url {
@@ -145,7 +138,7 @@ mod tests {
             client_id: CLIENT_ID.to_owned(),
             scopes: String::new(),
         };
-        Login::new(session, http_client(), grant)
+        Login::new(session, grant)
     }
 
     #[tokio::test]
