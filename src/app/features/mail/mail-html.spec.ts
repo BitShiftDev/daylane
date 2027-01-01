@@ -125,7 +125,7 @@ describe("Mails mit eigenem dunklen Stil", () => {
         '<p style="color-scheme: dark; color: light-dark(#222, #fff)">x</p>',
     );
 
-    expect(doc.querySelector("style")?.getAttribute("media")).toBe("(max-width: 0)");
+    expect(doc.querySelector("style")?.getAttribute("media")).toBe("(min-width: 1000000px)");
     expect(doc.querySelector("p")?.getAttribute("style")).toBe("--mail-color-scheme: dark; color: #222");
   });
 

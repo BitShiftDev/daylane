@@ -2,21 +2,21 @@ import { lightCss } from "./mail-light";
 
 describe("lightCss", () => {
   it.each([
-    ["dunkel gilt nie", "@media (prefers-color-scheme: dark) { p { color: #fff } }", "@media (max-width: 0) { p { color: #fff } }"],
+    ["dunkel gilt nie", "@media (prefers-color-scheme: dark) { p { color: #fff } }", "@media (min-width: 1000000px) { p { color: #fff } }"],
     ["hell gilt immer", "@media (prefers-color-scheme: light) { p { color: #222 } }", "@media (min-width: 0) { p { color: #222 } }"],
-    ["Schreibweise und Abstände", "@MEDIA ( Prefers-Color-Scheme :DARK ){}", "@MEDIA (max-width: 0){}"],
+    ["Schreibweise und Abstände", "@MEDIA ( Prefers-Color-Scheme :DARK ){}", "@MEDIA (min-width: 1000000px){}"],
     [
       "mit weiteren Bedingungen",
       "@media screen and (prefers-color-scheme:dark) and (max-width: 600px) {}",
-      "@media screen and (max-width: 0) and (max-width: 600px) {}",
+      "@media screen and (min-width: 1000000px) and (max-width: 600px) {}",
     ],
     ["verneint", "@media not all and (prefers-color-scheme: light) {}", "@media not all and (min-width: 0) {}"],
     [
       "in einer Liste",
       "@media (prefers-color-scheme: dark), (max-width: 600px) {}",
-      "@media (max-width: 0), (max-width: 600px) {}",
+      "@media (min-width: 1000000px), (max-width: 600px) {}",
     ],
-    ["allein, wie im Attribut `media`", "(prefers-color-scheme: dark)", "(max-width: 0)"],
+    ["allein, wie im Attribut `media`", "(prefers-color-scheme: dark)", "(min-width: 1000000px)"],
   ])("legt die Abfrage des Farbschemas fest: %s", (_, css, expected) => {
     expect(lightCss(css)).toBe(expected);
   });

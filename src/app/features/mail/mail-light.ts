@@ -28,9 +28,12 @@ const CSS_PART = new RegExp(
   "gi",
 );
 
-/** Bedingungen, die in jedem Fenster und auf jedem Blatt gelten bzw. nie. */
+/**
+ * Bedingungen, die immer bzw. nie gelten. `(max-width: 0)` taugt nicht für
+ * „nie“: Beim PDF wertet WebKitGTK die Abfragen mit der Breite 0 aus.
+ */
 const ALWAYS = "(min-width: 0)";
-const NEVER = "(max-width: 0)";
+const NEVER = "(min-width: 1000000px)";
 
 /** Offene Klammer: eine beliebige oder `light-dark(` vor bzw. nach dem Komma. */
 type Open = "other" | "light" | "dark";
