@@ -3,10 +3,9 @@ import { Service, computed, inject, linkedSignal, signal } from "@angular/core";
 import { SessionStore } from "../account/session-store";
 import { MailUndo, UndoStep } from "../lane/mail-undo";
 import { ComposeStore } from "../mail/compose-store";
-import { moveTargets } from "../mail/folder-tree";
 import { MailAction } from "../mail/mail-api";
 import { FolderChanges } from "../mail/folder-changes";
-import { MailActionsStore, removes } from "../mail/mail-actions-store";
+import { MailActionsStore } from "../mail/mail-actions-store";
 import { MailListEntry, MailStore } from "../mail/mail-store";
 
 interface DeskUndo extends UndoStep {
@@ -55,9 +54,7 @@ export class MailDesk {
     if (this.session.joint()) {
       return new Set();
     }
-    const from = new Set(dragged.map((e) => e.latest.folderId));
-    const own = from.size === 1 ? [...from][0] : null;
-    return new Set(moveTargets(this.mail.folderList(), own).map((t) => t.id));
+    return new Set(this.actions.moveTargets(dragged)?.map((t) => t.id));
   });
 
   /**
@@ -70,7 +67,7 @@ export class MailDesk {
     { advance }: { advance: boolean },
   ): Promise<void> {
     const mails = this.actions
-      .changeable(entries)
+      .concerned(entries, action)
       .filter((e) => !e.draft && !this.leaving.has(e.key));
     if (mails.length === 0) {
       return;
@@ -78,13 +75,14 @@ export class MailDesk {
     const keys = new Set(mails.map((e) => e.key));
     const open = this.mail.selectedKey();
     const checked = this.mail.checkedKeys();
-    const affected = removes(action) && [...checked, open].some((k) => k !== null && keys.has(k));
+    const clears = this.actions.clearsRows(action);
+    const affected = clears && [...checked, open].some((k) => k !== null && keys.has(k));
     const next = this.mail.neighbourOutside(keys);
     const place = this.place();
 
     this.undoState.set(null);
     this.folderChanges.dismissUndo();
-    if (removes(action)) {
+    if (clears) {
       this.nextKeyState.set(next?.key ?? null);
       keys.forEach((key) => this.leaving.add(key));
     }

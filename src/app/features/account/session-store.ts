@@ -63,7 +63,7 @@ export class SessionStore {
   readonly several = computed(() => this.accounts().length > 1);
 
   /** Konten und Postfächer, aus denen sich Mails senden lassen. */
-  readonly senders = computed(() => this.accounts().filter((a) => this.sends(a.id)));
+  readonly senders = computed(() => this.accounts().filter((a) => this.allows("sends", a.id)));
 
   /** Was unter „Alle Konten“ steht: jedes Konto, von den geteilten Postfächern nur die eingeschalteten. */
   readonly jointAccounts = computed(() =>
@@ -86,9 +86,6 @@ export class SessionStore {
     const { lastAccount } = this.settings.settings().general;
     return accounts.find((a) => a.id === lastAccount) ?? accounts[0] ?? null;
   });
-
-  /** Die Mails und Ordner von `account` lassen sich nur ansehen. */
-  readonly readOnly = computed(() => this.account()?.capabilities.changesMail === false);
 
   /** IDs aller Konten, die die Oberfläche zeigt: eines oder unter „Alle Konten“ mehrere. */
   readonly shownIds = computed<readonly string[]>(
@@ -366,14 +363,17 @@ export class SessionStore {
     return this.byAge().find((a) => a.id === accountId);
   }
 
-  /** Ob sich Mails und Ordner dieses Kontos ändern lassen; sonst zeigt Daylane sie nur. */
-  changesMail(accountId: string): boolean {
-    return this.find(accountId)?.capabilities.changesMail !== false;
+  /** Ob ein Konto etwas kann, ohne Angabe das gezeigte. Ein unbekanntes schließt nichts aus. */
+  allows(
+    ability: "changesMail" | "changesFolders" | "rules" | "sends" | "deletesForever",
+    accountId = this.account()?.id,
+  ): boolean {
+    return this.find(accountId ?? "")?.capabilities[ability] !== false;
   }
 
-  /** Ob aus diesem Konto Mails und Antworten hinausgehen. Bei Google kann der Kern das noch nicht. */
-  sends(accountId: string): boolean {
-    return this.find(accountId)?.provider !== "google";
+  /** Ob der Platz einer Mail in diesem Konto aus ihren Labels folgt, siehe `Capabilities.labels`. */
+  placesByLabel(accountId: string): boolean {
+    return this.find(accountId)?.capabilities.labels === true;
   }
 
   /** Geteilte Postfächer dieses Kontos. */

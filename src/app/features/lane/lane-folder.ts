@@ -65,7 +65,7 @@ export class LaneFolder {
 
   protected readonly store = inject(FolderStore);
   protected readonly mail = inject(MailStore);
-  private readonly actions = inject(MailActionsStore);
+  protected readonly actions = inject(MailActionsStore);
   protected readonly session = inject(SessionStore);
   protected readonly compose = inject(ComposeStore);
   protected readonly sending = inject(SendUndo);
@@ -93,9 +93,7 @@ export class LaneFolder {
     }
     return describeSearch(search, this.store.entries()?.length ?? 0);
   });
-  protected readonly empty = computed(() => 
-    emptyListOf(this.mail, this.session.readOnly()),
-  );
+  protected readonly empty = computed(() => emptyListOf(this.mail));
   protected readonly unreadable = UNREADABLE_LIST;
 
   private readonly inline = inlineDrafts();

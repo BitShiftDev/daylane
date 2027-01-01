@@ -1,4 +1,4 @@
-<div class="toolbar" [class.forever]="inTrash()" role="toolbar" [attr.aria-label]="label()">
+<div class="toolbar" [class.forever]="forever()" role="toolbar" [attr.aria-label]="label()">
   @if (replyable()) {
     <button
       type="button"
@@ -23,7 +23,7 @@
       {{ t.archive }}
     </button>
   }
-  @if (changeable()) {
+  @if (deletable()) {
     <button
       type="button"
       class="quiet"
@@ -33,7 +33,7 @@
       (click)="deleteSelected()"
     >
       <dl-icon name="trash" [size]="18" />
-      {{ inTrash() ? t.deleteForever : t.delete }}
+      {{ forever() ? t.deleteForever : t.delete }}
     </button>
   }
   <div class="more">

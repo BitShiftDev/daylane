@@ -58,9 +58,10 @@ export class RulesSection {
   protected readonly all = texts.rules;
   protected readonly common = texts.common;
 
+  private readonly session = inject(SessionStore);
   protected readonly store = inject(RulesStore);
   /** In diesem Konto laufen keine Regeln; dann steht nur das da. */
-  protected readonly unavailable = inject(SessionStore).readOnly;
+  protected readonly unavailable = computed(() => !this.session.allows("rules"));
   protected readonly settings = inject(SettingsStore);
   private readonly mail = inject(MailStore);
   private readonly document = inject(DOCUMENT);

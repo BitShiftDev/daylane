@@ -156,6 +156,10 @@
     </button>
   }
 
+  @if (store.trashEmptiesItself() && !store.searching()) {
+    <p class="muted trash-note">{{ list.trashEmptiesItself }}</p>
+  }
+
   <div class="messages">
     @if (store.listEntries(); as entries) {
       <app-message-list
@@ -204,7 +208,6 @@
     @if (changeable().length > 0) {
       <app-mail-toolbar
         [entries]="changeable()"
-        [folders]="store.foldersFor(changeable())"
         (acted)="act(changeable(), $event)"
       />
     }
@@ -224,7 +227,6 @@
     @if (store.selectedEntry(); as entry) {
       <app-mail-toolbar
         [entries]="[entry]"
-        [folders]="store.threadFolders()"
         [changeable]="actions.canChange(entry.latest)"
         [replyable]="compose.canAnswer(entry.latest)"
         [printable]="true"

@@ -149,6 +149,10 @@ const ALL_CAPABILITIES: Capabilities = {
   sharedMailboxes: true,
   autoReply: true,
   changesMail: true,
+  changesFolders: true,
+  rules: true,
+  sends: true,
+  deletesForever: true,
   labels: false,
 };
 const MAIL_ONLY: Capabilities = {
@@ -158,6 +162,10 @@ const MAIL_ONLY: Capabilities = {
   sharedMailboxes: false,
   autoReply: false,
   changesMail: true,
+  changesFolders: true,
+  rules: true,
+  sends: true,
+  deletesForever: true,
   labels: false,
 };
 
@@ -212,7 +220,7 @@ export const MAIL_ACCOUNT: SignedInAccount = {
   capabilities: MAIL_ONLY,
 };
 
-/** Ein Google-Konto; seine Mails zeigt Daylane bisher nur. */
+/** Ein Google-Konto; senden, Ordner und Regeln fehlen ihm noch. */
 export const GOOGLE_ACCOUNT: SignedInAccount = {
   id: "google-1",
   provider: "google",
@@ -222,7 +230,14 @@ export const GOOGLE_ACCOUNT: SignedInAccount = {
   mailServer: null,
   mailbox: null,
   localCalendar: null,
-  capabilities: { ...MAIL_ONLY, changesMail: false, labels: true },
+  capabilities: {
+    ...MAIL_ONLY,
+    changesFolders: false,
+    rules: false,
+    sends: false,
+    deletesForever: false,
+    labels: true,
+  },
 };
 
 /** Dasselbe Konto mit eingeschaltetem lokalem Kalender. */

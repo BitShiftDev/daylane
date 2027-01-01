@@ -88,6 +88,10 @@
   color: var(--selected-fg);
 }
 
+.trash-note {
+  margin: 0 1rem 0.6rem;
+}
+
 .messages {
   flex: 1;
   min-height: 0;

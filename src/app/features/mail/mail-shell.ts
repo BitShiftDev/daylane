@@ -32,7 +32,7 @@ import { FolderList } from "./folder-list";
 import { JointFolders } from "./joint-folders";
 import { LabelList } from "./label-list";
 import { MailAction } from "./mail-api";
-import { MailActionsStore, removes } from "./mail-actions-store";
+import { MailActionsStore } from "./mail-actions-store";
 import { UNREADABLE_LIST, emptyListOf, noMailSelected } from "./mail-empty";
 import { MailNotices } from "./mail-notices";
 import type { PrintMode } from "./mail-printer";
@@ -138,9 +138,7 @@ export class MailShell {
   );
 
   /** Was die leere Liste zeigt: nach Ordner, Abruf oder Suche. */
-  protected readonly emptyList = computed(() =>
-    emptyListOf(this.store, this.session.readOnly()),
-  );
+  protected readonly emptyList = computed(() => emptyListOf(this.store));
 
   /** Die gewählten Zeilen, die sich ändern lassen. */
   protected readonly changeable = computed(() =>
@@ -176,7 +174,7 @@ export class MailShell {
     const list = this.messageList();
     const focused = list?.focusedKey();
     const keys = new Set(entries.map((e) => e.key));
-    if (list && focused && removes(action) && keys.has(focused)) {
+    if (list && focused && this.actions.clearsRows(action) && keys.has(focused)) {
       const next = this.store.neighbourOutside(keys);
       if (next) {
         list.focusEntry(next.key);

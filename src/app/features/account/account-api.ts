@@ -40,9 +40,20 @@ export interface Capabilities {
   /** Über dieses Konto lassen sich geteilte Postfächer hinzufügen. */
   sharedMailboxes: boolean;
   autoReply: boolean;
-  /** Mails und Ordner lassen sich ändern; sonst zeigt Daylane sie nur. */
+  /** Mails lassen sich ändern; sonst zeigt Daylane sie nur. */
   changesMail: boolean;
-  /** Mails tragen eigene Labels, die in keinem Ordner stehen. */
+  /** Ordner lassen sich anlegen, umbenennen und löschen. */
+  changesFolders: boolean;
+  /** Regeln sortieren neue Mails. */
+  rules: boolean;
+  /** Mails gehen hinaus; ohne das lassen sich auch Entwürfe nur lesen. */
+  sends: boolean;
+  /** Im Papierkorb löscht „Löschen“ endgültig; sonst räumt ihn nur der Anbieter. */
+  deletesForever: boolean;
+  /**
+   * Mails tragen eigene Labels, die in keinem Ordner stehen. Auch ihr Platz folgt aus Labels:
+   * Nach „Gesendet“ lässt sich nichts verschieben, und was dort liegt, ist schon archiviert.
+   */
   labels: boolean;
 }
 

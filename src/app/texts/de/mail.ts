@@ -106,7 +106,9 @@ export const mail = {
     clearSelection: "Auswahl aufheben",
     dragged: (n: number) => `${n} Einträge`,
     /** Neben einer Auswahl mit Mails, an denen sich nichts ändern lässt. */
-    readOnly: "Mails von Gmail kann Daylane bisher nur anzeigen.",
+    readOnly: "Entwürfe von Gmail kann Daylane bisher nur anzeigen.",
+    /** Zu Mails im Papierkorb von Gmail; endgültig löschen kann Daylane dort nichts. */
+    trashEmptiesItself: "Gelöschte Mails entfernt Gmail nach 30 Tagen von selbst.",
     /** Am Ende der Liste, solange der erste Abgleich noch nicht ganz fertig ist. */
     olderMissing: "Ältere Mails werden noch geladen …",
 

@@ -7,11 +7,12 @@ import { SessionStore } from "../account/session-store";
 import { PendingChanges } from "../areas/pending-changes";
 import { SettingsStore } from "../settings/settings-store";
 import { ComposeStore } from "./compose-store";
-import { MailAction, MailApi, MessageSummary } from "./mail-api";
+import { MoveTarget, moveTargets } from "./folder-tree";
+import { MailAction, MailApi } from "./mail-api";
 import { MAIL_CHANGES_EVENT, MailListEntry, MailStore } from "./mail-store";
 import { SendUndo } from "./send-undo";
 
-/** Aktionen, nach denen die Mail nicht mehr im Ordner steht. */
+/** Aktionen, nach denen die Mail in einem anderen Ordner liegt oder gelöscht ist. */
 export function removes(action: MailAction): boolean {
   return action.action === "archive" || action.action === "delete" || action.action === "move";
 }
@@ -61,15 +62,89 @@ export class MailActionsStore {
   }
 
   /**
-   * Ob sich an einer Mail etwas ändern lässt; die Mails mancher Konten zeigt Daylane nur
-   * (`Capabilities.changesMail`). Hier fragt alles, was Aktionen anbietet oder ausführt.
+   * Ob sich an einer Mail etwas ändern lässt; manche zeigt Daylane nur (`MailStore.canChange`).
+   * Hier fragt alles, was Aktionen anbietet oder ausführt.
    */
-  readonly canChange = ({ accountId }: MessageSummary): boolean =>
-    this.session.changesMail(accountId);
+  readonly canChange = this.mail.canChange;
 
-  /** Die Zeilen, für die `canChange` gilt; unter „Alle Konten“ können es weniger sein als gewählt. */
+  /** Die Zeilen, für die `canChange` gilt; es können weniger sein als gewählt. */
   changeable(entries: readonly MailListEntry[]): MailListEntry[] {
     return entries.filter((e) => this.canChange(e.latest));
+  }
+
+  /**
+   * Die Zeilen, bei denen eine Aktion möglich ist und etwas bewirken kann. Im Papierkorb löscht
+   * nicht jedes Konto endgültig, und bei Gmail liegt Gesendetes schon dort, wohin „Archivieren“
+   * es legte.
+   */
+  concerned(entries: readonly MailListEntry[], { action }: MailAction): MailListEntry[] {
+    return this.changeable(entries).filter(({ latest }) => {
+      switch (action) {
+        case "delete":
+          return this.mail.canTrash(latest) || this.session.allows("deletesForever", latest.accountId);
+        case "archive":
+          return this.mail.roleOf(latest) === "archive" || !this.mail.isArchived(latest);
+        default:
+          return true;
+      }
+    });
+  }
+
+  /** Jedes Konto der Mails hat ein Archiv, und nicht alle Zeilen liegen schon dort. */
+  canArchive(entries: readonly MailListEntry[]): boolean {
+    const mails = entries.map((e) => e.latest);
+    return (
+      mails.every((m) => this.mail.isArchived(m) || this.mail.canArchive(m)) &&
+      mails.some((m) => this.mail.canArchive(m))
+    );
+  }
+
+  canDelete(entries: readonly MailListEntry[]): boolean {
+    return this.concerned(entries, { action: "delete" }).length > 0;
+  }
+
+  /** Mindestens eine Zeile löscht „Löschen“ endgültig, weil sie schon in „Gelöschte Elemente“ liegt. */
+  deletesForever(entries: readonly MailListEntry[]): boolean {
+    return this.concerned(entries, { action: "delete" }).some((e) => !this.mail.canTrash(e.latest));
+  }
+
+  /**
+   * Wohin sich die Zeilen verschieben lassen, als Baum und ohne den Ordner, in dem sie alle schon
+   * stehen. `null` bei Mails aus mehreren Konten, denn Verschieben geht nur innerhalb von einem,
+   * und wenn sich an einer nichts ändern lässt.
+   */
+  moveTargets(entries: readonly MailListEntry[]): MoveTarget[] | null {
+    const places = byPlace(entries);
+    const accounts = new Set(places.map((p) => p.accountId));
+    if (accounts.size !== 1 || this.changeable(entries).length < entries.length) {
+      return null;
+    }
+    const [accountId] = accounts;
+    const folders = this.mail.foldersOf(accountId);
+    const targets = moveTargets(folders, places.length === 1 ? places[0].folderId : null);
+    if (!this.session.placesByLabel(accountId)) {
+      return targets;
+    }
+    // „Gesendet“ vergibt dort niemand, und von dort geht nichts ins Archiv.
+    const impossible = folders
+      .filter((f) => f.role === "sentitems" || (f.role === "archive" && !this.canArchive(entries)))
+      .map((f) => f.id);
+    return targets.filter((t) => !impossible.includes(t.id));
+  }
+
+  /**
+   * Ob Zeilen nach der Aktion nicht mehr in der gezeigten Liste stehen. Ein Label behält eine
+   * Mail, wohin sie auch kommt, außer in den Papierkorb oder den Spam.
+   */
+  clearsRows(action: MailAction): boolean {
+    if (!removes(action) || !this.mail.inLabel() || this.mail.searching()) {
+      return removes(action);
+    }
+    if (action.action !== "move") {
+      return action.action === "delete";
+    }
+    const target = this.mail.folderList().find((f) => f.id === action.folderId);
+    return target?.role === "deleteditems" || target?.role === "junkemail";
   }
 
   /**
@@ -125,7 +200,7 @@ export class MailActionsStore {
   async applyTo(entries: readonly MailListEntry[], action: MailAction): Promise<boolean> {
     const searching = this.mail.searching();
     const wholeConversations = this.mail.threaded() && !searching;
-    const places = byPlace(this.changeable(entries));
+    const places = byPlace(this.concerned(entries, action));
     if (places.length === 0) {
       return false;
     }

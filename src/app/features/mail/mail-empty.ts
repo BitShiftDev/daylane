@@ -82,8 +82,8 @@ export interface EmptyMailState {
   listState: MailListState;
   /** Noch hat das Konto keine Ordner. */
   withoutFolders?: boolean;
-  /** Die Mails lassen sich nur ansehen; Hinweise auf Aktionen fallen weg. */
-  readOnly?: boolean;
+  /** In `folder` lässt sich an Entwürfen nicht weiterschreiben; der Hinweis darauf fällt weg. */
+  onlyReadsDrafts?: boolean;
 }
 
 /** Was die Mailliste zeigt, wenn sie leer ist. */
@@ -100,8 +100,7 @@ export function emptyListView(state: EmptyMailState): EmptyView {
   }
   const byRole =
     (folder?.role && EMPTY_BY_ROLE[folder.role]) || (state.inLabel ? EMPTY_LABEL : EMPTY_FOLDER);
-  const aboutActions = folder?.role === "archive" || folder?.role === "drafts";
-  const view = state.readOnly && aboutActions ? { ...byRole, hint: undefined } : byRole;
+  const view = state.onlyReadsDrafts ? { ...byRole, hint: undefined } : byRole;
   // Ohne geglückten Abruf ist offen, ob wirklich nichts da ist; Dayli freut sich dann nicht.
   return listState === "known" ? view : { ...view, pose: "schaut" };
 }
@@ -110,9 +109,8 @@ export function emptyListView(state: EmptyMailState): EmptyView {
 export function emptyListOf(
   store: Pick<
     MailStore,
-    "selectedFolder" | "inLabel" | "searchStatus" | "listState" | "withoutFolders"
+    "selectedFolder" | "inLabel" | "inDrafts" | "searchStatus" | "listState" | "withoutFolders"
   >,
-  readOnly: boolean,
 ): EmptyView {
   return emptyListView({
     folder: store.selectedFolder(),
@@ -120,6 +118,6 @@ export function emptyListOf(
     search: store.searchStatus(),
     listState: store.listState(),
     withoutFolders: store.withoutFolders(),
-    readOnly,
+    onlyReadsDrafts: store.selectedFolder()?.role === "drafts" && !store.inDrafts(),
   });
 }
