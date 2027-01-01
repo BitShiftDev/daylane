@@ -20,8 +20,6 @@ pub(crate) const MAX_MAIL: usize = 36_700_160;
 impl GoogleClient {
     /// Lädt `mail` samt den Angaben `about` zu `users/me/…` hoch, sonst wie `post`. Ist sie zu
     /// groß, geht nichts hinaus.
-    // Erst Entwürfe und das Senden brauchen es.
-    #[cfg_attr(not(test), expect(dead_code))]
     pub(crate) async fn upload<T: DeserializeOwned>(
         &self,
         method: Method,
@@ -30,10 +28,7 @@ impl GoogleClient {
         about: &impl Serialize,
         mail: &[u8],
     ) -> Result<T, ProviderError> {
-        if mail.len() > MAX_MAIL {
-            let reason = texts::provider::over_gmail_limit(mail.len() as u64, MAX_MAIL as u64);
-            return Err(ProviderError::Rejected(reason));
-        }
+        require_fit(mail)?;
         let url = self.url_below(&["upload"], path, &[("uploadType", "multipart")]);
         let boundary = boundary();
         let request = self.login.uploads().request(method, url);
@@ -48,6 +43,15 @@ impl GoogleClient {
             .await
             .and_then(|body| parse(&body))
     }
+}
+
+/// Lehnt eine Mail ab, die Gmail zu groß wäre.
+pub(super) fn require_fit(mail: &[u8]) -> Result<(), ProviderError> {
+    if mail.len() > MAX_MAIL {
+        let reason = texts::provider::over_gmail_limit(mail.len() as u64, MAX_MAIL as u64);
+        return Err(ProviderError::Rejected(reason));
+    }
+    Ok(())
 }
 
 /// Trennt die beiden Teile; zufällig, damit es in keiner Mail steht.

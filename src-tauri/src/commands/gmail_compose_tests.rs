@@ -31,7 +31,7 @@ const RICH: &str = "From: =?utf-8?q?J=C3=B6rg?= <joerg@example.org>\nTo: jana@ex
     Content-Transfer-Encoding: base64\n\n{plan}\n--a\n\
     Content-Type: message/rfc822\n\nSubject: Innen\n\nHallo\n--a--\n";
 
-fn rich(plan: &[u8]) -> Vec<u8> {
+pub(super) fn rich(plan: &[u8]) -> Vec<u8> {
     let plan = STANDARD.encode(plan).into_bytes();
     let lines: Vec<_> = plan.chunks(76).map(String::from_utf8_lossy).collect();
     let mail = RICH.replace("{plan}", &lines.join("\n"));

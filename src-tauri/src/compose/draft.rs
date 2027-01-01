@@ -35,7 +35,11 @@ pub(crate) async fn read(
             content: html,
         },
         is_draft,
-        rest: Some(DraftRest { files, answers }),
+        rest: Some(DraftRest {
+            files,
+            answers,
+            gmail: None,
+        }),
     })
 }
 

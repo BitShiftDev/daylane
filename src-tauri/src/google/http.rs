@@ -36,6 +36,9 @@ pub(super) mod cost {
     /// Ein Label anlegen, ändern oder löschen. Für `patch` nennt Google nichts; gerechnet ist es
     /// wie `update`.
     pub const CHANGE_LABEL: u32 = 5;
+    pub const CREATE_DRAFT: u32 = 10;
+    pub const UPDATE_DRAFT: u32 = 15;
+    pub const DELETE_DRAFT: u32 = 10;
 }
 
 impl GoogleClient {

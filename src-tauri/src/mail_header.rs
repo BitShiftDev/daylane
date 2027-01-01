@@ -8,6 +8,7 @@ use mail_parser::{AddressList, DateTime, MessageParser};
 use sha2::{Digest, Sha256};
 
 use crate::model::{Answers, Message, Recipient};
+use crate::text::collapse_whitespace;
 
 /// Kopfzeilen, die Daylane über IMAP für die Liste holt.
 pub(crate) const FIELDS: &str = "DATE FROM SENDER TO CC SUBJECT MESSAGE-ID IN-REPLY-TO \
@@ -138,6 +139,24 @@ impl Header {
 /// Woran die Mail mit dieser Message-ID (mit spitzen Klammern) wiederzuerkennen ist.
 pub(crate) fn match_key(message_id: &str) -> i64 {
     checksum(&[message_id])
+}
+
+/// Woran ein eigener Entwurf bei Gmail wiederzuerkennen ist: Datum, Betreff und Empfänger. Ob
+/// Gmail die Message-ID behält, ist nicht sicher, und bliebe sie, trüge sie auch, was jemand
+/// danach im Browser schrieb.
+pub(crate) fn draft_key(message: &Message) -> i64 {
+    let recipients = [&message.to_recipients, &message.cc_recipients];
+    let recipients = recipients.map(|list| {
+        let addresses = list.iter().flatten().filter_map(|r| r.address.as_deref());
+        let addresses: Vec<String> = addresses.map(str::to_lowercase).collect();
+        addresses.join(",")
+    });
+    checksum(&[
+        message.sent_at.as_deref().unwrap_or_default(),
+        &collapse_whitespace(message.subject.as_deref().unwrap_or_default()),
+        &recipients[0],
+        &recipients[1],
+    ])
 }
 
 /// Message-ID einer Mail und worauf sie sich bezieht, die älteste zuerst, ohne spitze Klammern.
@@ -289,6 +308,21 @@ mod tests {
         assert_eq!(header.references.len(), MAX_REFERENCES);
         assert_eq!(header.references[0], checksum(&["0@x"]));
         assert_eq!(header.references.last(), Some(&checksum(&["e@x"])));
+    }
+
+    #[test]
+    fn an_own_draft_is_known_by_its_header() {
+        let key = |raw: &str| draft_key(&read(raw.as_bytes()).1);
+        let own = "Date: Fri, 25 Dec 2026 09:00:00 +0000\r\nSubject: Probe am\r\n Montag\r\n\
+            To: Bernd <Bernd@example.org>\r\nCc: doris@example.org\r\nMessage-ID: <1@x>\r\n\r\n";
+        // Gmail ordnet die Kopfzeilen vielleicht neu und ersetzt die Message-ID.
+        let at_gmail = "To: bernd@example.org\r\nCc: <doris@example.org>\r\n\
+            Subject: Probe am   Montag\r\nMessage-ID: <2@y>\r\n\
+            Date: Fri, 25 Dec 2026 10:00:00 +0100\r\n\r\n";
+        assert_eq!(key(own), key(at_gmail));
+        for (from, to) in [("09:00:00", "09:00:01"), ("Probe", "Chor"), ("Cc", "Bcc")] {
+            assert_ne!(key(own), key(&own.replace(from, to)));
+        }
     }
 
     #[test]

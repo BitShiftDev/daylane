@@ -3,8 +3,13 @@
 
 use sqlx::Row;
 
-use super::{Db, begin_write, from_json, to_json, upsert_synced_message};
-use crate::model::{Answers, ComposeKind, DraftContent, DraftRest, FileInfo, Message, Recipient};
+use super::{
+    Db, begin_write, from_json, gmail_drafts::set_adopted_gmail_draft, to_json,
+    upsert_synced_message,
+};
+use crate::model::{
+    Answers, ComposeKind, DraftContent, DraftRest, FileInfo, GmailThread, Message, Recipient,
+};
 use crate::texts;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,8 +56,15 @@ pub struct OutboxEntry {
     pub revision: i64,
     /// Stand, den der Entwurf beim Anbieter zuletzt bekommen hat.
     pub uploaded_revision: i64,
-    /// Stand, bei dem offen ist, ob er schon auf dem Mailserver liegt; nur bei IMAP.
+    /// Stand, bei dem offen ist, ob er schon beim Anbieter liegt; nur bei IMAP und Gmail.
     pub draft_attempt: Option<i64>,
+    /// Woran Gmail den Stand `draft_attempt` zeigt, siehe [`crate::mail_header::draft_key`].
+    pub draft_key: Option<i64>,
+    /// ID des Entwurfs bei Gmail; `remote_draft_id` ist dort die der Mail darin. `None`, solange
+    /// Daylane sie nicht kennt.
+    pub gmail_draft_id: Option<String>,
+    /// Unterhaltung bei Gmail, in die der Entwurf gehört.
+    pub gmail_thread: Option<GmailThread>,
     /// Nur bei einem übernommenen Entwurf, dessen Verweise nicht beim Anbieter bleiben.
     pub answers: Option<Answers>,
     pub updated_at: String,
@@ -63,7 +75,8 @@ macro_rules! outbox_columns {
         "id, kind, source_message_id, subject, to_recipients, cc_recipients, bcc_recipients, \
          body_html, quoted_html, remote_draft_id, send_attempted, accepted, status, attempts, \
          last_error, created_at, next_attempt_at, revision, uploaded_revision, \
-         draft_attempt, answers, updated_at"
+         draft_attempt, draft_key, gmail_draft_id, gmail_thread_id, gmail_thread_subject, \
+         answers, updated_at"
     };
 }
 
@@ -615,6 +628,9 @@ pub async fn adopt_whole_draft(
     let mut tx = begin_write(db).await?;
     let answers = Some(&rest.answers).filter(|answers| **answers != Answers::default());
     insert_adopted(&mut tx, account_id, id, remote_draft_id, content, answers).await?;
+    if let Some(draft) = &rest.gmail {
+        set_adopted_gmail_draft(&mut tx, account_id, id, remote_draft_id, draft).await?;
+    }
     for (n, file) in rest.files.iter().enumerate() {
         sqlx::query(
             "INSERT INTO outbox_attachment (account_id, outbox_id, id, name, content_type,
@@ -683,14 +699,15 @@ pub async fn draft_by_remote_id(
 }
 
 /// Ob ein Entwurf nur noch lokal liegt, obwohl der Mailserver ihn unverändert hatte: Ein
-/// anderes Programm hat ihn gesendet, gelöscht oder geändert, und das Geänderte ist bei IMAP
-/// eine neue Mail. Der lokale Stand ist dann überholt. Bei Microsoft behält der Entwurf seine ID.
+/// anderes Programm hat ihn gesendet, gelöscht oder geändert, und das Geänderte ist bei IMAP und
+/// Gmail eine neue Mail. Der lokale Stand ist dann überholt. Bei Microsoft behält der Entwurf
+/// seine ID.
 macro_rules! overtaken_draft {
     () => {
         "(status = 'draft' AND revision = uploaded_revision AND last_error IS NULL
           AND remote_draft_id IS NOT NULL
           AND EXISTS (SELECT 1 FROM account a
-                      WHERE a.id = outbox.account_id AND a.provider = 'imap')
+                      WHERE a.id = outbox.account_id AND a.provider IN ('imap', 'google'))
           AND NOT EXISTS (SELECT 1 FROM message m
                           WHERE m.account_id = outbox.account_id AND m.id = remote_draft_id))"
     };
@@ -1075,6 +1092,17 @@ fn entry_from_row(r: &sqlx::sqlite::SqliteRow) -> sqlx::Result<OutboxEntry> {
         revision: r.try_get("revision")?,
         uploaded_revision: r.try_get("uploaded_revision")?,
         draft_attempt: r.try_get("draft_attempt")?,
+        draft_key: r.try_get("draft_key")?,
+        gmail_draft_id: r.try_get("gmail_draft_id")?,
+        gmail_thread: match r.try_get("gmail_thread_id")? {
+            Some(id) => Some(GmailThread {
+                id,
+                subject: r
+                    .try_get::<Option<String>, _>("gmail_thread_subject")?
+                    .unwrap_or_default(),
+            }),
+            None => None,
+        },
         answers: from_json(r.try_get("answers")?)?,
         updated_at: r.try_get("updated_at")?,
     })

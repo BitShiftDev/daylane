@@ -552,6 +552,8 @@ mod gmail_compose_tests;
 #[cfg(test)]
 mod gmail_content_tests;
 #[cfg(test)]
+mod gmail_drafts_tests;
+#[cfg(test)]
 mod gmail_label_actions_tests;
 #[cfg(test)]
 mod gmail_label_changes_tests;

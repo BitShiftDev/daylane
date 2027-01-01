@@ -469,6 +469,9 @@ mod tests {
             revision: 0,
             uploaded_revision: 0,
             draft_attempt: None,
+            draft_key: None,
+            gmail_draft_id: None,
+            gmail_thread: None,
             answers: None,
             updated_at: String::new(),
         }

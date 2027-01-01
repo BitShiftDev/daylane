@@ -264,7 +264,7 @@ When would suit you to go through it?</p>`,
       }),
     },
   },
-  // Mit eigenen Farben: bleibt auch im dunklen Design hell.
+  // Mit eigenen Farben: Im dunklen Design passt Daylane sie an.
   newsletter: {
     toRecipients: [ALEX],
     ccRecipients: [],

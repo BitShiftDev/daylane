@@ -361,8 +361,9 @@ pub fn http_client() -> reqwest::Client {
 
 /// Wie [`http_client`], aber für große Inhalte, die Daylane am Stück hochlädt. Solange sie
 /// unterwegs sind, kommt nichts zurück, und die Frist zwischen zwei Antworten bräche auf einer
-/// langsamen Leitung jeden Versuch ab. Eine tote Leitung beendet das Betriebssystem
-/// (`tcp_user_timeout`, bei reqwest von sich aus an).
+/// langsamen Leitung jeden Versuch ab. Eine tote Leitung beendet das Betriebssystem: unter Linux
+/// und Android nach der Frist, die reqwest ihm dafür nennt (`tcp_user_timeout`), unter Windows und
+/// macOS nach seiner eigenen.
 pub fn upload_client() -> reqwest::Client {
     built(client_builder())
 }

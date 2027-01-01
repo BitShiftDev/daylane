@@ -24,7 +24,7 @@ use crate::db;
 use crate::error::ErrorKind;
 use calendar::emit_sync;
 use contacts::sync_contacts_if_due;
-use mail::{MAIL_SYNC_FAILED_EVENT, MAIL_SYNCED_EVENT, process_outbox, spawn_prefetch};
+use mail::{MAIL_SYNC_FAILED_EVENT, MAIL_SYNCED_EVENT, process_outbox_briefly, spawn_prefetch};
 use older_mail::load_older_mail;
 use pending::process_pending_changes;
 use send_later::send_scheduled;
@@ -148,7 +148,7 @@ async fn auto_sync(app: AppHandle, account: Arc<AccountState>, first: FirstSync)
             () = tokio::time::sleep(first_wait.unwrap_or(interval)) => first_wait = None,
             _ = settings_changed.changed() => continue,
         }
-        process_outbox(&app, &account).await;
+        process_outbox_briefly(&app, &account).await;
         // Eigene Änderungen an Mails und Terminen zuerst, damit der Abgleich sie mitbringt.
         let changed = process_pending_changes(&app, &account).await;
         let synced = account.sync_mail_now().await;
