@@ -384,7 +384,7 @@ async fn an_answer_is_saved_with_its_quote() {
     let Some(setup) = Setup::with_folders("").await else {
         return;
     };
-    setup.server.deliver("", &mail(1, &[]));
+    setup.server.deliver_an_hour_ago("", &mail(1, &[]));
     setup.sync("INBOX").await;
     let source = setup.mails("INBOX").await["Mail 1"].clone();
     let content = content("Meine Antwort");

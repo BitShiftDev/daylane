@@ -10,7 +10,7 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use tokio_rustls::rustls::RootCertStore;
 use tokio_rustls::rustls::pki_types::CertificateDer;
@@ -106,13 +106,21 @@ impl TestServer {
     /// Legt eine Mail in den Ordner (`""` ist der Posteingang), ungelesen und noch
     /// von keinem Programm gesehen.
     pub fn deliver(&self, folder: &str, mail: &str) {
-        self.store(folder, "new", "", [mail.to_owned()]);
+        self.store(folder, "new", "", SystemTime::now(), [mail.to_owned()]);
+    }
+
+    /// Wie [`Self::deliver`], aber schon vor einer Stunde angekommen. Die Eingangszeit hat nur
+    /// Sekunden; so steht die Mail sicher vor einer, die der Test gleich danach anlegt.
+    #[allow(dead_code, reason = "das Prüfprogramm braucht es nicht")]
+    pub fn deliver_an_hour_ago(&self, folder: &str, mail: &str) {
+        let received = SystemTime::now() - Duration::from_secs(3600);
+        self.store(folder, "new", "", received, [mail.to_owned()]);
     }
 
     /// Legt Mails in den Ordner, die schon ein anderes Programm gelesen hat.
     #[allow(dead_code, reason = "das Prüfprogramm braucht es nicht")]
     pub fn fill(&self, folder: &str, mails: impl IntoIterator<Item = String>) {
-        self.store(folder, "cur", ":2,S", mails);
+        self.store(folder, "cur", ":2,S", SystemTime::now(), mails);
     }
 
     fn store(
@@ -120,6 +128,7 @@ impl TestServer {
         folder: &str,
         part: &str,
         flags: &str,
+        received: SystemTime,
         mails: impl IntoIterator<Item = String>,
     ) {
         static COUNT: AtomicU32 = AtomicU32::new(0);
@@ -132,7 +141,11 @@ impl TestServer {
             // Gut verstreut, sonst sucht Dovecot bei vielen Mails in langen Ketten.
             let unique = u64::from(n).wrapping_mul(0x9e37_79b9_7f4a_7c15);
             let name = format!("{}.{unique:016x}.test{flags}", 1_700_000_000 + n);
-            fs::write(maildir.join(part).join(name), mail.replace('\n', "\r\n")).unwrap();
+            let path = maildir.join(part).join(name);
+            fs::write(&path, mail.replace('\n', "\r\n")).unwrap();
+            // Dovecot nimmt die Änderungszeit der Datei als Eingangszeit.
+            let file = fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(received).unwrap();
         }
         let user = account();
         if user != current_user() {
