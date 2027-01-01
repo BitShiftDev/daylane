@@ -39,6 +39,11 @@ mit 0.5.0 nicht mehr öffnen. Die Anmeldung und alle Daten bleiben.
   System lesbar. Bisher konnte dort weiße Schrift auf weißem Grund stehen
 - Drucken und PDF: Newsletter stehen in ihrer breiten Fassung auf dem Blatt, mit Spalten
   nebeneinander, statt in der für das Handy
+- Wechselt man beim Schreiben unter „Von“ das Konto, steht gleich dessen Signatur im Text.
+  Bisher blieb die alte zu sehen und konnte so auch hinausgehen. Eigener Text und
+  Schreibmarke bleiben, wo sie sind, und Strg+Z holt die alte Signatur zurück
+- „Senden“ direkt nach einem Wechsel unter „Von“ wartet, bis das neue Konto übernommen
+  ist. Bisher konnte die Mail noch vom alten hinausgehen
 
 ## [0.5.0] – 2026-12-26
 

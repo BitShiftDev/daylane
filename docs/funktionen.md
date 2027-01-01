@@ -180,11 +180,13 @@ sendet.
 ### Signatur
 
 Jedes Konto hat seine eigene Signatur; die Einstellungen zeigen die des
-gewählten Kontos. Sie steht unter neuen Mails und, wenn man es
-nicht abschaltet, unter Antworten und Weiterleitungen über dem Zitat. Sie
-gehört dort zum Text und lässt sich ändern oder löschen. Steht nur sie im
-Formular, gilt es als leer und wird nicht als Entwurf gespeichert. Schon
-gespeicherte Entwürfe bleiben, wie sie sind. Bilder kann sie nicht enthalten.
+gewählten Kontos. Sie steht unter neuen Mails und, wenn man es nicht abschaltet,
+unter Antworten und Weiterleitungen über dem Zitat. Sie gehört dort zum Text und
+lässt sich ändern oder löschen. Wählt man unter „Von“ ein anderes Konto, tritt
+dessen Signatur an ihre Stelle; eine geänderte bleibt, und Strg+Z nimmt den
+Tausch zurück. Steht nur sie im Formular, gilt es als leer und wird nicht als
+Entwurf gespeichert. Schon gespeicherte Entwürfe bleiben, wie sie sind. Bilder
+kann sie nicht enthalten.
 
 ### Bedenkzeit und später senden
 
