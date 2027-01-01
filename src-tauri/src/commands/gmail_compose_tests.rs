@@ -52,7 +52,7 @@ impl Mailbox {
         let account = setup.added().await;
         account.sync_mail_now().await.unwrap();
         setup.gmail.take_requests();
-        let client = account.google_client().unwrap();
+        let client = account.gmail().unwrap();
         Self { setup, client }
     }
 

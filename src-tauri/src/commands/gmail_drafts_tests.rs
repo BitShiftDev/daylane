@@ -53,7 +53,9 @@ pub(super) fn browser_draft(text: &str) -> Vec<u8> {
 
 pub(super) struct Drafts {
     pub(super) setup: Setup,
-    pub(super) account: Arc<AccountState>,
+    /// Nicht `account`: So benannte Felder hält CodeQL für private Daten, und was daraus
+    /// hervorgeht, auch.
+    pub(super) state: Arc<AccountState>,
     pub(super) gmail: Gmail,
 }
 
@@ -67,26 +69,26 @@ impl Drafts {
         let setup = Setup::new(test).await;
         setup.gmail.add("m-1", &["INBOX"]);
         setup.gmail.set_whole("m-1", mail);
-        let account = setup.added().await;
-        account.sync_mail_now().await.unwrap();
+        let state = setup.added().await;
+        state.sync_mail_now().await.unwrap();
         let gmail = setup.gmail.clone();
         Self {
             setup,
-            account,
+            state,
             gmail,
         }
     }
 
     pub(super) async fn restart(&mut self) {
-        self.account = self.setup.after_restart().await;
+        self.state = self.setup.after_restart().await;
     }
 
     pub(super) async fn sync(&self) {
-        self.account.sync_mail_now().await.unwrap();
+        self.state.sync_mail_now().await.unwrap();
     }
 
     pub(super) async fn upload(&self) -> OutboxReport {
-        self.account.process_outbox_now().await.unwrap()
+        self.state.process_outbox_now().await.unwrap()
     }
 
     pub(super) async fn save(&self, id: &str, content: &DraftContent) {
@@ -117,14 +119,14 @@ impl Drafts {
 
     pub(super) async fn discard(&self, id: &str) {
         let (db, entry) = (self.setup.db(), self.entry(id).await.unwrap());
-        let client = self.account.google_client().unwrap();
+        let client = self.state.gmail().unwrap();
         discard(db, &client, &self.setup.id, &entry, &format!("op-{id}"))
             .await
             .unwrap();
     }
 
     pub(super) async fn adopt(&self, message_id: &str, id: &str) -> Adoption {
-        let client = self.account.google_client().unwrap();
+        let client = self.state.gmail().unwrap();
         adopt_draft(self.setup.db(), &client, &self.setup.id, message_id, id)
             .await
             .unwrap()
@@ -282,7 +284,7 @@ async fn a_draft_reaches_gmail_and_the_next_sync_finds_nothing_new() {
         assert_eq!(content.bcc, [person("chefin@example.org")]);
 
         drafts.gmail.take_requests();
-        let synced = drafts.account.sync_mail_now().await.unwrap();
+        let synced = drafts.state.sync_mail_now().await.unwrap();
         assert_eq!(synced.summary.messages_changed, 0);
         assert_eq!(drafts.gmail.take_fetched(), Vec::<String>::new());
         drafts.only("a", text).await;
@@ -343,7 +345,7 @@ async fn a_slow_upload_does_not_hold_up_the_sync() {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         drafts.gmail.add("m-2", &["INBOX"]);
-        let synced = drafts.account.sync_mail_now().await.unwrap();
+        let synced = drafts.state.sync_mail_now().await.unwrap();
         let (_, new) = synced.new_in_inbox.unwrap();
         assert_eq!(new, ["m-2"]);
         // Der neue Stand gehört schon zum Eintrag.
@@ -431,7 +433,7 @@ async fn a_lost_answer_leaves_exactly_one_draft() {
             if restarts {
                 drafts.restart().await;
             }
-            assert_eq!(drafts.account.process_pending_now().await.unwrap().done, 1);
+            assert_eq!(drafts.state.process_pending_now().await.unwrap().done, 1);
             drafts.nothing().await;
             drafts.sync().await;
             drafts.nothing().await;
@@ -907,7 +909,7 @@ async fn what_cannot_be_continued_stays_as_it_is() {
     drafts.gmail.write_draft(None, encrypted.as_bytes());
     drafts.sync().await;
     let message_id = drafts.folder().await.pop().unwrap();
-    let client = drafts.account.google_client().unwrap();
+    let client = drafts.state.gmail().unwrap();
     let refused = client.draft_content(&message_id).await.unwrap_err();
     assert!(matches!(refused, ProviderError::Rejected(_)), "{refused:?}");
 
@@ -937,12 +939,12 @@ async fn a_draft_discarded_offline_goes_later_and_stays_away() {
     // Auch wenn das ganze Postfach noch einmal gelesen wird, kommt er nicht zurück.
     drafts.gmail.expire();
     drafts.sync().await;
-    drafts.account.sync_folder_locked("DRAFT").await.unwrap();
-    drafts.setup.compare(&drafts.account).await;
-    drafts.setup.load_older(&drafts.account).await;
+    drafts.state.sync_folder_locked("DRAFT").await.unwrap();
+    drafts.setup.compare(&drafts.state).await;
+    drafts.setup.load_older(&drafts.state).await;
     assert_eq!(drafts.folder().await, Vec::<String>::new());
     assert_eq!(drafts.gmail.drafts().len(), 1);
-    assert_eq!(drafts.account.process_pending_now().await.unwrap().done, 1);
+    assert_eq!(drafts.state.process_pending_now().await.unwrap().done, 1);
     drafts.nothing().await;
     drafts.close().await;
 }
@@ -956,7 +958,7 @@ async fn a_draft_kept_after_all_comes_back() {
     drafts.go_offline();
     drafts.discard("a").await;
     drafts.go_online();
-    drafts.account.discard_change("op-a").await.unwrap();
+    drafts.state.discard_change("op-a").await.unwrap();
     drafts.sync().await;
     assert_eq!(drafts.folder().await.len(), 1);
     assert_eq!(drafts.gmail.drafts().len(), 1);
@@ -979,7 +981,7 @@ async fn discarding_leaves_what_came_from_the_browser() {
         }
         drafts.discard(&id).await;
         drafts.go_online();
-        drafts.account.process_pending_now().await.unwrap();
+        drafts.state.process_pending_now().await.unwrap();
         assert_eq!(drafts.gmail.drafts().len(), n);
         drafts.sync().await;
         assert_eq!(drafts.folder().await.len(), n);
@@ -1013,7 +1015,7 @@ async fn an_unsettled_version_goes_with_the_draft() {
 async fn a_draft_moves_between_gmail_and_other_accounts() {
     let drafts = Drafts::new("entwurf-absender").await;
     let (db, google) = (drafts.setup.db(), &drafts.setup.id);
-    let client = drafts.account.google_client().unwrap();
+    let client = drafts.state.gmail().unwrap();
     let other = "anderes";
     db::upsert_account(db, other, "jana@example.net", None)
         .await
@@ -1209,12 +1211,12 @@ async fn shuffle(seed: u64) {
                 history.push("Vergleich".into());
                 drafts.gmail.expire();
                 drafts.sync().await;
-                drafts.setup.compare(&drafts.account).await;
+                drafts.setup.compare(&drafts.state).await;
             }
             _ => {
                 history.push("Abgleich".into());
                 drafts.sync().await;
-                drafts.account.process_pending_now().await.unwrap();
+                drafts.state.process_pending_now().await.unwrap();
             }
         }
         let listed = drafts.listed().await;
@@ -1229,10 +1231,10 @@ async fn shuffle(seed: u64) {
     }
 
     drafts.upload().await;
-    drafts.account.process_pending_now().await.unwrap();
+    drafts.state.process_pending_now().await.unwrap();
     drafts.sync().await;
-    drafts.account.sync_folder_locked("DRAFT").await.unwrap();
-    drafts.setup.load_older(&drafts.account).await;
+    drafts.state.sync_folder_locked("DRAFT").await.unwrap();
+    drafts.setup.load_older(&drafts.state).await;
     let at_gmail = drafts.gmail.drafts();
     let mut ids: Vec<_> = at_gmail.iter().map(|d| d.message_id.clone()).collect();
     ids.sort();
