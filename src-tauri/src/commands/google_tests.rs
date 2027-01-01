@@ -196,7 +196,6 @@ async fn google_account_joins_with_an_empty_mailbox() {
     assert_eq!(sync.summary.messages_changed, 0);
     assert!(!sync.is_partial);
 
-    // Senden lehnt es ab, statt es immer wieder zu versuchen.
     let mail = content("Hallo");
     db::insert_outbox(
         &state.db,
@@ -209,11 +208,10 @@ async fn google_account_joins_with_an_empty_mailbox() {
     )
     .await
     .unwrap();
-    added.process_outbox_now().await.unwrap();
+    assert_eq!(added.process_outbox_now().await.unwrap().sent, 1);
     let entry = db::get_outbox(&state.db, &setup.id, "o-9").await.unwrap();
-    let entry = entry.unwrap();
-    assert_eq!(entry.status, db::OutboxStatus::Failed);
-    assert_eq!(entry.last_error.unwrap(), texts::provider::unsupported());
+    assert_eq!(entry, None);
+    assert_eq!(setup.gmail.mailbox().sent.len(), 1);
     setup.pair.close().await;
 }
 

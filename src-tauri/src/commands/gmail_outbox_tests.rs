@@ -12,7 +12,6 @@ use super::accounts_tests::{app_state, content};
 use super::drafts::change_draft_sender;
 use super::gmail_drafts_tests::{Drafts, text_of};
 use super::*;
-use crate::db::OutboxStatus;
 
 /// Viel kürzer, als der Upload hängt, und länger, als eine volle Maschine braucht.
 const SOON: Duration = Duration::from_secs(2);
@@ -75,6 +74,8 @@ async fn sending_or_discarding_a_draft_ends_its_upload() {
         let drafts = large_draft(&format!("neben-senden-{is_known}"), is_known).await;
         let send = async {
             let (db, id) = (drafts.setup.db(), &drafts.setup.id);
+            // An der Anfrage, die gerade hängt, ändert das nichts.
+            drafts.go_online();
             let content = content("Fertig");
             assert!(db::queue_draft(db, id, "a", &content, None).await.unwrap());
             drafts.state.turns.changed("a");
@@ -82,12 +83,10 @@ async fn sending_or_discarding_a_draft_ends_its_upload() {
         };
         let (acted, ended) = while_stuck(&drafts, send).await;
         assert!(acted < SOON && ended < SOON, "{acted:?} {ended:?}");
-        // Senden kann Gmail noch nicht, versucht wurde es aber gleich.
-        let entry = drafts.entry("a").await.unwrap();
-        assert_eq!(entry.status, OutboxStatus::Failed);
-        assert_eq!(entry.draft_attempt, None);
-        assert_eq!(drafts.gmail.drafts().len(), usize::from(is_known));
-        assert_eq!(drafts.gmail.take_uploads(), []);
+        assert_eq!(drafts.entry("a").await, None);
+        assert_eq!(drafts.gmail.drafts(), []);
+        assert_eq!(drafts.gmail.mailbox().sent.len(), 1);
+        assert_eq!(drafts.gmail.take_uploads().len(), 1);
         drafts.setup.pair.close().await;
     }
 }
@@ -145,9 +144,8 @@ async fn other_mails_do_not_wait_for_an_upload() {
             .await
             .unwrap();
         drafts.state.send_mails_now().await.unwrap();
-        let status = drafts.entry("b").await.unwrap().status;
-        assert_eq!(status, OutboxStatus::Failed);
-        drafts.state.discard_mail("b").await.unwrap();
+        assert_eq!(drafts.entry("b").await, None);
+        assert_eq!(drafts.gmail.mailbox().sent.len(), 1);
         drafts.write("c", "Kleiner Entwurf").await;
         drafts.state.discard_mail("c").await.unwrap();
         drafts.sync().await;

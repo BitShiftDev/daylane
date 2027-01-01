@@ -62,7 +62,7 @@ flowchart LR
 | Anbieter | `src-tauri/src/provider/` | Schnittstelle für Mail, Kalender, Kontakte und Abwesenheitsnotiz; Fehlerarten und Fähigkeiten, ohne HTTP |
 | Anmeldung | `src-tauri/src/auth/` | OAuth 2.0 mit PKCE, Loopback-Empfänger, Token-Erneuerung, Schlüsselbund |
 | Graph-Client | `src-tauri/src/graph/` | Anbieter Microsoft: HTTP-Aufrufe an Graph, Parser, Wiederholung bei `429`/Offline; übersetzt Statuscodes in die Fehlerarten von `provider` |
-| Google-Client | `src-tauri/src/google/` | Anbieter Google: Sitzung, Profil und die Mails von Gmail samt Texten, Anhängen, Suche und Änderungen an Mails und Labels; speichert auch Entwürfe, senden kann er noch nicht |
+| Google-Client | `src-tauri/src/google/` | Anbieter Google: Sitzung, Profil und die Mails von Gmail samt Texten, Anhängen, Suche und Änderungen an Mails und Labels; speichert auch Entwürfe und sendet |
 | IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest, sucht, verschiebt und löscht Mails, verwaltet Ordner, legt gesendete Mails und Entwürfe ab |
 | Eigene Mails | `src-tauri/src/compose/` | Baut aus einem Eintrag der Outbox eine fertige Mail nach MIME, mit Zitat, Verweisen und Anhängen der Bezugsmail; liest Entwürfe aus dem Postfach für den Editor |
 | Senden über SMTP | `src-tauri/src/smtp/` | Verschlüsselte Verbindung zum Server, über den ein IMAP-Konto sendet; übergibt ihm fertige Mails |
@@ -150,11 +150,11 @@ sie selbst eingetragen hat (`account.own_registration`).
 das ist `microsoft`, `google` oder `imap`, und die Oberfläche bekommt es als `provider`.
 Der Zustand des Kontos (`AccountState`) wählt danach Anmeldung und Client (`AccountClient`) aus, sonst niemand. Was ein Anbieter nicht
 hat, etwa IMAP Kontakte, meldet er über `Capabilities`; die Oberfläche blendet es
-dann aus. Senden kann ein Google-Konto noch nicht; die Oberfläche bietet es deshalb nicht
-als Absender an (`SessionStore.senders`). Zum Senden und zum Speichern eines Entwurfs
-bekommt der Anbieter die
-vollständige Mail (`OutgoingMail`); wie sie hinausgeht, weiß nur er. Bei Microsoft geht das
-in Schritten über einen Entwurf (`graph/drafts.rs`), bei IMAP über SMTP. HTTP-Status und Graph-Codes
+dann aus. Senden ist bei einem Google-Konto noch nicht freigegeben (`Capabilities::sends`); die
+Oberfläche bietet es deshalb nicht als Absender an (`SessionStore.senders`). Zum Senden und zum
+Speichern eines Entwurfs bekommt der Anbieter die vollständige Mail (`OutgoingMail`); wie sie
+hinausgeht, weiß nur er. Bei Microsoft und Google geht das in Schritten über einen Entwurf
+(`graph/drafts.rs`, `google/sending.rs`), bei IMAP über SMTP. HTTP-Status und Graph-Codes
 bleiben in `graph` und `auth`; nach außen gibt es nur `ProviderError`.
 
 **IMAP.** Die Antworten eines Mailservers liest `imap-proto`, Verbindung und Befehle
@@ -369,8 +369,7 @@ Auf die Platte kommen Anhänge nur beim Speichern. Weicht der Aufbau von der Bü
 Liste ab, gilt der Aufbau. Nur wenn Gmail eine Mail nicht mehr kennt, verschwindet sie auch hier;
 jeder andere Fehler lässt sie stehen.
 
-*Eigene Mails bauen.* Senden kann ein Google-Konto noch nicht, doch die fertige Mail baut schon
-`compose`, wie für einen Mailserver (`google/source.rs`). Gmail liest die Empfänger aus den
+*Eigene Mails bauen.* Die fertige Mail baut `compose`, wie für einen Mailserver (`google/source.rs`). Gmail liest die Empfänger aus den
 Kopfzeilen und bekommt deshalb die Fassung mit den Blindkopien. Eine Weiterleitung holt die
 Bezugsmail am Stück (`format=raw`), damit jeder Anhang genau so mitgeht, wie er verschickt wurde.
 Einer Antwort genügen der Aufbau und die Bilder im Zitat; große Anhänge bleiben bei Gmail.
@@ -415,6 +414,31 @@ denn Gmail ersetzt die Mail; in Listen steht nur sie, und in `remote_draft_id` a
   Entwurf verschwindet dabei, außer er hat eigene Änderungen; dann wird er ein neuer.
 - *Löschen* ist bei Gmail sofort endgültig, und `delete_message` nimmt dort nur Entwürfe an. Einen
   Stand aus dem Browser löscht „Verwerfen“ nicht mit.
+
+*Senden* (`google/sending.rs`). Der Kern kann es, freigegeben ist es noch nicht. Eine Mail geht über
+ihren Entwurf hinaus, und jeder Schritt steht am Eintrag der Outbox, bevor der nächste beginnt:
+
+1. Die fertige Mail kommt in den Entwurf, auch wenn sie dort schon lag. Bis hierhin ist nichts gesendet.
+2. `send_attempted` und `gmail_send`: Daylane merkt sich den Stand des Postfachs, die Unterhaltung und
+   woran die Mail zu erkennen ist. Dann sendet `drafts.send` den Entwurf; die Anfrage nennt nur ihn.
+3. `accepted`: Gmail hat sie gesendet und den Entwurf gelöscht. Die gesendete Mail hat eine neue ID.
+   Der Abgleich bringt sie und beginnt dafür sofort (`AccountState::sync_soon`).
+
+- *Offener Ausgang.* Ging die Antwort verloren, sieht der nächste Versuch nach. Gibt es den Entwurf
+  noch, ging nichts hinaus, und denselben noch einmal zu senden ist sicher. Ist er weg, sucht Daylane
+  die Mail unter dem, was seitdem aus der Unterhaltung hinausging; reicht `history.list` nicht so weit
+  zurück, unter den Gesendeten seit dieser Zeit. Betreff, Empfänger und die Wörter des Textes müssen
+  stimmen. Message-ID und Datum zählen nicht, denn Gmail darf sie ersetzen. Findet sich nichts, hat
+  jemand den Entwurf im Browser geändert oder lässt sich nicht nachsehen, ist der Ausgang unklar, und
+  der Postausgang fragt wie bei SMTP. „Erneut senden“ legt den Entwurf neu an.
+- *Abgelehnt.* Die Mail bleibt mit dem Grund liegen. `failedPrecondition` kommt ein paar Mal wieder.
+  Sendet jemand sie inzwischen im Browser, geht sie von hier nicht noch einmal hinaus.
+- *Sendelimit.* Gmail begrenzt auch, wie viele Mails am Tag hinausgehen. Dann wartet nur das Senden
+  (`ProviderError::SendLimit`), vielleicht für Stunden; Abgleich, Lesen und Entwürfe gehen weiter. Wann
+  es weitergeht, steht im Header `Retry-After` oder nur in der Meldung. Fehlt beides, verdoppelt sich
+  die Pause von einer Minute bis zu einer Stunde.
+- *Im Browser gesendet, bevor Daylane es versucht.* Liegt der Entwurf einer geplanten Mail bei Gmail und
+  sendet ihn dort jemand, gilt er wie ein gelöschter: Zu ihrer Zeit geht die Mail auch von hier hinaus.
 
 *Vorabladung.* Bei allen Anbietern lädt Daylane nach jedem Abruf im Hintergrund die nächsten 50
 Texte im Posteingang und 20 in den Gesendeten, die neuesten zuerst, bis keiner mehr fehlt
@@ -487,7 +511,7 @@ Sperre je Konto (`MailProvider::lock_mail_state`): der Schritt mit den Änderung
 Senden und das Verwerfen einer eigenen Änderung. Die Zahlen an den Ordnern ändern sich gleich mit,
 je Label. Für das Archiv nennt Gmail keine; dort bleiben sie unbekannt.
 
-Ordner ändern, Regeln, Senden und endgültiges Löschen kann ein Google-Konto nicht
+Ordner ändern, Regeln, Senden und endgültiges Löschen bietet ein Google-Konto nicht
 (`Capabilities`); der Kern lehnt sie ab, und die Oberfläche bietet sie nicht an. Den Papierkorb
 leert Gmail nach 30 Tagen selbst, und das steht statt „Löschen“ da. Was mit welchen Mails geht,
 fragen alle Ansichten bei `MailActionsStore`. In der Ansicht eines Labels bleibt eine Mail nach dem

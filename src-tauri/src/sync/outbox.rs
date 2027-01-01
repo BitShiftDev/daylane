@@ -60,9 +60,9 @@ impl OutboxReport {
     }
 }
 
-/// Sendet alle fälligen Mails der Outbox. Ist das Netz weg oder drosselt der
-/// Anbieter, warten auch die übrigen Mails auf den nächsten Lauf, und die Entwürfe ebenso: Dann
-/// endet es mit `false`.
+/// Sendet alle fälligen Mails der Outbox. Ist das Netz weg oder drosselt der Anbieter, warten auch
+/// die übrigen Mails auf den nächsten Lauf, und die Entwürfe ebenso: Dann endet es mit `false`.
+/// Nimmt er nur keine Mails zum Senden mehr an, warten allein sie.
 pub async fn send_mails<P: MailProvider>(
     db: &Db,
     provider: &P,
@@ -120,6 +120,10 @@ pub async fn send_mails<P: MailProvider>(
                 db::retry_outbox_later(db, account_id, &entry.id, delay.as_secs(), &message)
                     .await?;
                 report.deferred += 1;
+                // Den übrigen sagt es der Anbieter gleich, und Entwürfe speichert er weiter.
+                if matches!(error, ProviderError::SendLimit { .. }) {
+                    continue;
+                }
                 // Offline oder gedrosselt: die übrigen Mails hätten dasselbe Problem.
                 return Ok((report, false));
             }
@@ -410,7 +414,9 @@ pub(crate) enum Retry {
 pub(crate) fn classify(error: &ProviderError, attempts: i64) -> Retry {
     match error {
         ProviderError::Declined(_) if attempts < DECLINED_RETRIES => Retry::Later(None),
-        ProviderError::Throttled { retry_after } => Retry::Later(Some(*retry_after)),
+        ProviderError::Throttled { retry_after } | ProviderError::SendLimit { retry_after } => {
+            Retry::Later(Some(*retry_after))
+        }
         // Ohne Zugriff aufs Postfach ist nichts abgelehnt; es wartet, bis er wieder da ist.
         ProviderError::Network(_)
         | ProviderError::Auth(_)

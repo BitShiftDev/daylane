@@ -566,6 +566,8 @@ mod gmail_outbox_tests;
 #[cfg(test)]
 mod gmail_search_tests;
 #[cfg(test)]
+mod gmail_sending_tests;
+#[cfg(test)]
 mod gmail_tests;
 #[cfg(test)]
 mod gmail_upload_tests;

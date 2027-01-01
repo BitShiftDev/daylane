@@ -288,7 +288,11 @@ impl AccountState {
     pub(crate) async fn send_mails_now(&self) -> CommandResult<(sync::OutboxReport, bool)> {
         let _outbox = self.outbox_lock.lock().await;
         let client = self.client()?;
-        Ok(sync::send_mails(&self.db, &client, self.id(), &self.turns).await?)
+        let (report, goes_on) = sync::send_mails(&self.db, &client, self.id(), &self.turns).await?;
+        if report.sent > 0 && client.sent_mail_needs_sync() {
+            self.sync_soon.notify_one();
+        }
+        Ok((report, goes_on))
     }
 
     /// Lädt geänderte Entwürfe hoch. Wo das nebenher geht, hält es keine Mail auf und endet mit

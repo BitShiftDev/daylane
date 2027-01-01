@@ -130,7 +130,8 @@ pub(crate) fn run_in_background(app: &AppHandle, account: &Arc<AccountState>, fi
 ///
 /// Ohne eigenen Server gibt es keine Push-Nachrichten von Graph, deshalb wird
 /// gefragt; den Abstand bestimmen die Einstellungen. Ändert er sich, beginnt
-/// die Wartezeit mit dem neuen Abstand von vorn. Den ersten Abruf des Kontos,
+/// die Wartezeit mit dem neuen Abstand von vorn. Bringt erst der Abgleich eine gesendete
+/// Mail, beginnt er gleich nach dem Senden. Den ersten Abruf des Kontos,
 /// das die Oberfläche zeigt, übernimmt sie; die übrigen beginnen kurz danach.
 /// Kalender und Kontakte nur, wenn das Konto sie hat.
 async fn auto_sync(app: AppHandle, account: Arc<AccountState>, first: FirstSync) {
@@ -147,6 +148,7 @@ async fn auto_sync(app: AppHandle, account: Arc<AccountState>, first: FirstSync)
             () = account.sign_out_signal.raised() => return,
             () = tokio::time::sleep(first_wait.unwrap_or(interval)) => first_wait = None,
             _ = settings_changed.changed() => continue,
+            () = account.sync_soon.notified() => {}
         }
         process_outbox_briefly(&app, &account).await;
         // Eigene Änderungen an Mails und Terminen zuerst, damit der Abgleich sie mitbringt.

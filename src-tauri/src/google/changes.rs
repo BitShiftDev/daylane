@@ -106,7 +106,7 @@ struct Record {
     labels_removed: Vec<Entry>,
 }
 
-/// Von der Mail nennt Gmail hier nur die ID verlässlich.
+/// Von der Mail nennt Gmail hier meist nur die IDs.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Entry {
@@ -120,6 +120,8 @@ struct Entry {
 #[derive(Debug, Default)]
 pub(super) struct MailChange {
     id: String,
+    /// Ihre Unterhaltung, sofern Gmail sie nennt.
+    thread_id: Option<String>,
     /// Sie kam ins Postfach.
     is_new: bool,
     /// Sie ist endgültig gelöscht.
@@ -143,7 +145,19 @@ impl History {
         self.positions.get(id).map(|at| &self.mails[*at])
     }
 
-    fn mail(&mut self, id: String) -> &mut MailChange {
+    /// Mails in der Unterhaltung `thread_id`, die es noch gibt und die seit dem Stand ins Postfach
+    /// oder unter die Gesendeten kamen.
+    pub fn sent_in(&self, thread_id: &str) -> Vec<String> {
+        let sent = self.mails.iter().filter(|mail| {
+            !mail.is_gone
+                && (mail.is_new || mail.labels.get(Place::Sent.id()) == Some(&true))
+                // Fehlt die Angabe, zeigt es die Mail selbst.
+                && mail.thread_id.as_deref().is_none_or(|id| id == thread_id)
+        });
+        sent.map(|mail| mail.id.clone()).collect()
+    }
+
+    fn mail(&mut self, Listed { id, thread_id }: Listed) -> &mut MailChange {
         let position = *self.positions.entry(id).or_insert_with_key(|id| {
             self.mails.push(MailChange {
                 id: id.clone(),
@@ -151,21 +165,23 @@ impl History {
             });
             self.mails.len() - 1
         });
-        &mut self.mails[position]
+        let mail = &mut self.mails[position];
+        mail.thread_id = thread_id.or(mail.thread_id.take());
+        mail
     }
 
     fn add(&mut self, record: Record) {
         for entry in record.messages_added {
-            self.mail(entry.message.id).is_new = true;
+            self.mail(entry.message).is_new = true;
         }
         for (entries, has) in [(record.labels_added, true), (record.labels_removed, false)] {
             for entry in entries {
                 let labels = entry.label_ids.into_iter().map(|label| (label, has));
-                self.mail(entry.message.id).labels.extend(labels);
+                self.mail(entry.message).labels.extend(labels);
             }
         }
         for entry in record.messages_deleted {
-            self.mail(entry.message.id).is_gone = true;
+            self.mail(entry.message).is_gone = true;
         }
     }
 }

@@ -11,6 +11,8 @@ use serde_json::{Value, json};
 use wiremock::matchers::path_regex;
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
+use crate::civil::now_seconds;
+
 const PREFIX: &str = "/gmail/v1/users/me/";
 const UPLOADS: &str = "/upload/gmail/v1/users/me/";
 /// 2026-12-25T09:00:00Z; jede weitere Mail kam eine Minute später.
@@ -82,6 +84,8 @@ pub(crate) struct Mailbox {
     pub(crate) draft_page: usize,
     /// Gibt jedem hochgeladenen Entwurf eine eigene Message-ID.
     pub(crate) replaces_message_ids: bool,
+    /// IDs der Mails, die über die Schnittstelle hinausgingen, nicht im Browser.
+    pub(crate) sent: Vec<String>,
     /// IDs der Mails, die ganz geholt wurden.
     whole: Vec<String>,
     /// So viele `attachmentId`s gab es schon; jede Antwort vergibt neue.
@@ -273,6 +277,7 @@ impl Gmail {
             drafted: 0,
             draft_page: 500,
             replaces_message_ids: false,
+            sent: Vec::new(),
             whole: Vec::new(),
             attachment_ids: 0,
             attachments: Vec::new(),
@@ -344,6 +349,13 @@ impl Gmail {
         let mailbox = self.mailbox();
         let raw = mailbox.mails.iter().map(|m| m.raw.clone());
         raw.filter(|raw| !raw.is_empty()).collect()
+    }
+
+    /// Alle gesendeten Mails am Stück.
+    pub(crate) fn raw_sent(&self) -> Vec<Vec<u8>> {
+        let mailbox = self.mailbox();
+        let sent = mailbox.mails.iter().filter(|m| m.has("SENT"));
+        sent.map(|m| m.raw.clone()).collect()
     }
 
     pub(crate) fn thread_of(&self, id: &str) -> String {
@@ -515,8 +527,10 @@ impl Respond for Gmail {
             (method.to_owned(), id, body)
         });
         let deleted = path.strip_prefix("drafts/").filter(|_| method == "DELETE");
+        let sent = (path == "drafts/send").then(|| request.body_json::<Value>().unwrap());
         if label_change.is_none() && deleted.is_none() {
-            let expected = if modified.is_some() { "POST" } else { "GET" };
+            let changes = modified.is_some() || sent.is_some();
+            let expected = if changes { "POST" } else { "GET" };
             assert_eq!(method, expected, "{path}");
         }
         mailbox.label_changes.extend(label_change.clone());
@@ -532,6 +546,7 @@ impl Respond for Gmail {
             _ if let Some((method, id, body)) = &label_change => {
                 mailbox.change_label(method, id, body)
             }
+            _ if let Some(sent) = &sent => mailbox.send(sent),
             _ if let Some(id) = deleted => match mailbox.remove_draft(id) {
                 true => ResponseTemplate::new(204),
                 false => refusal(404, "notFound"),
@@ -561,6 +576,11 @@ impl Mailbox {
             raw,
         });
         self.note("messagesAdded", id, None);
+    }
+
+    /// So viele Mails tragen ein Label.
+    pub(crate) fn count(&self, label: &str) -> usize {
+        self.mails.iter().filter(|mail| mail.has(label)).count()
     }
 
     pub(crate) fn has_draft(&self, id: &str) -> bool {
@@ -606,12 +626,43 @@ impl Mailbox {
         self.store_draft(Some(id), Some(thread_id), raw.to_vec());
     }
 
-    pub(crate) fn send_draft(&mut self, id: &str) {
+    /// Gesendet ist es eine neue Mail. Liefert ihre ID.
+    pub(crate) fn send_draft(&mut self, id: &str) -> String {
         let message_id = self.draft(id).unwrap().message_id.clone();
         let mail = self.mails.iter().find(|m| m.id == message_id).unwrap();
         let (thread_id, raw) = (mail.thread_id.clone(), mail.raw.clone());
+        let header = MessageParser::new().parse_headers(&raw[..]).unwrap();
+        let own = "jana@example.org";
+        let is_to_self = [header.to(), header.cc(), header.bcc()]
+            .into_iter()
+            .flatten()
+            .any(|to| to.contains(own));
+        let labels: &[&str] = if is_to_self {
+            &["SENT", "INBOX", "UNREAD"]
+        } else {
+            &["SENT"]
+        };
         self.remove_draft(id);
-        self.arrive(&thread_id, &format!("sent-{message_id}"), &["SENT"], raw);
+        let id = format!("sent-{message_id}");
+        self.arrive(&thread_id, &id, labels, raw);
+        let mail = self.mails.last_mut().unwrap();
+        mail.at = mail.at.max(now_seconds());
+        id
+    }
+
+    /// Was `drafts.send` tut. Die Anfrage nennt nur den Entwurf.
+    fn send(&mut self, request: &Value) -> ResponseTemplate {
+        let id = request["id"].as_str().unwrap();
+        assert_eq!(request.as_object().unwrap().len(), 1, "{request}");
+        if self.draft(id).is_none() {
+            return refusal(404, "notFound");
+        }
+        let id = self.send_draft(id);
+        self.sent.push(id.clone());
+        let mail = self.mails.last().unwrap();
+        ResponseTemplate::new(200).set_body_json(json!({
+            "id": id, "threadId": mail.thread_id, "labelIds": mail.labels,
+        }))
     }
 
     pub(crate) fn remove_draft(&mut self, id: &str) -> bool {
@@ -1035,6 +1086,9 @@ impl Mailbox {
                     "-in:sent" => !mail.has("SENT"),
                     "-in:drafts" => !mail.has("DRAFT"),
                     "has:attachment" => mail.has_attachments,
+                    term if let Some(at) = term.strip_prefix("after:") => {
+                        mail.at > at.parse::<i64>().unwrap()
+                    }
                     _ => panic!("Suche nach {term}"),
                 })
         };

@@ -16,6 +16,7 @@ use crate::compose::{WholeMail, read_draft};
 use crate::db::OutboxEntry;
 use crate::google::test_server::{Draft, Gmail, Mailbox, refusal};
 use crate::graph::scripted::ScriptedProvider;
+use crate::mail_header::{Header, draft_key};
 use crate::model::{FileInfo, RemoteDraftContent};
 use crate::provider::MailProvider;
 use crate::sync::OutboxReport;
@@ -24,7 +25,7 @@ use crate::sync::outbox::{Adoption, SenderChange, adopt_draft, change_sender, di
 /// Lange genug, damit währenddessen ein ganzer Abgleich läuft.
 const ON_THE_WAY: Duration = Duration::from_millis(250);
 
-fn person(address: &str) -> Recipient {
+pub(super) fn person(address: &str) -> Recipient {
     Recipient {
         name: None,
         address: Some(address.into()),
@@ -32,7 +33,7 @@ fn person(address: &str) -> Recipient {
 }
 
 /// Ein Entwurf, dessen Betreff und Text `text` ist.
-fn content(text: &str) -> DraftContent {
+pub(super) fn content(text: &str) -> DraftContent {
     DraftContent {
         subject: text.into(),
         to: vec![person("bernd@example.org"), person("noch nicht fert")],
@@ -96,7 +97,7 @@ impl Drafts {
         self.save_as(id, ComposeKind::New, None, content).await;
     }
 
-    async fn save_as(
+    pub(super) async fn save_as(
         &self,
         id: &str,
         kind: ComposeKind,
@@ -194,7 +195,7 @@ impl Drafts {
     }
 
     /// Weder hier noch dort gibt es einen Entwurf.
-    async fn nothing(&self) {
+    pub(super) async fn nothing(&self) {
         assert_eq!(self.gmail.drafts(), []);
         assert_eq!(self.folder().await, Vec::<String>::new());
         assert_eq!(self.listed().await, []);
@@ -202,7 +203,7 @@ impl Drafts {
 
     /// Führt `action` aus und gleicht ab, während die Antwort auf die Anfrage `n` daraus
     /// unterwegs ist. `false`, wenn es so viele nicht gab.
-    async fn syncing_at(&self, n: usize, action: impl Future<Output = ()>) -> bool {
+    pub(super) async fn syncing_at(&self, n: usize, action: impl Future<Output = ()>) -> bool {
         let (seen, mut told) = unbounded_channel();
         let count = AtomicUsize::new(0);
         self.gmail.mailbox().rewrite = Some(Box::new(move |_, answer| {
@@ -249,7 +250,7 @@ impl Drafts {
         self.gmail.mailbox().refuse = None;
     }
 
-    async fn close(self) {
+    pub(super) async fn close(self) {
         self.setup.pair.close().await;
     }
 }
@@ -273,6 +274,13 @@ pub(super) async fn text_of(gmail: &Gmail, draft_id: &str) -> String {
     crate::text::html_to_text(&draft.body.content)
         .trim()
         .to_owned()
+}
+
+/// Woran Daylane den Entwurf bei Gmail erkennt.
+fn read_key(gmail: &Gmail, draft_id: &str) -> i64 {
+    let mut message = Message::default();
+    Header::read(&gmail.raw_draft(draft_id)).fill(&mut message);
+    draft_key(&message)
 }
 
 // ---------- Speichern ----------
@@ -727,7 +735,9 @@ async fn nothing_written_during_a_long_upload_is_replaced() {
         drafts.midway(move |mailbox| match browser {
             Browser::Edits => mailbox.edit_draft("r-1", &browser_draft("Aus dem Browser")),
             Browser::Deletes => assert!(mailbox.remove_draft("r-1")),
-            Browser::Sends => mailbox.send_draft("r-1"),
+            Browser::Sends => {
+                mailbox.send_draft("r-1");
+            }
         });
         drafts.gmail.take_uploads();
         assert_eq!(drafts.upload().await, SAVED);
@@ -1012,6 +1022,36 @@ async fn a_draft_discarded_offline_goes_later_and_stays_away() {
     drafts.close().await;
 }
 
+/// Ein verworfener liegt noch bei Gmail, und ein gleicher neuer kam nicht an: Der neue übernimmt
+/// ihn nicht, sonst ginge er mit dem Löschen verloren.
+#[tokio::test]
+async fn a_new_draft_does_not_take_over_a_discarded_one() {
+    let drafts = Drafts::new("entwurf-statt-verworfen").await;
+    // Beide bekommen dasselbe Datum.
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let second = Duration::from_secs(1);
+    tokio::time::sleep(second - Duration::from_nanos(now.subsec_nanos().into())).await;
+    drafts.write("a", "Probe").await;
+    assert_eq!(drafts.upload().await, SAVED);
+    drafts.go_offline();
+    drafts.discard("a").await;
+    let mut content = content("Probe");
+    content.body_html = "<p>Ein anderer Text</p>".into();
+    drafts.save("b", &content).await;
+    drafts.upload().await;
+    let key = drafts.entry("b").await.unwrap().draft_key;
+    drafts.go_online();
+    let discarded = read_key(&drafts.gmail, "r-1");
+    assert_eq!(key, Some(discarded));
+
+    assert_eq!(drafts.upload().await, SAVED);
+    assert_eq!(drafts.state.process_pending_now().await.unwrap().done, 1);
+    drafts.only("b", "Ein anderer Text").await;
+    drafts.sync().await;
+    drafts.only("b", "Ein anderer Text").await;
+    drafts.close().await;
+}
+
 /// Jemand nimmt das Löschen zurück, bevor es Gmail erreicht.
 #[tokio::test]
 async fn a_draft_kept_after_all_comes_back() {
@@ -1133,7 +1173,7 @@ async fn a_draft_moves_between_gmail_and_other_accounts() {
 #[tokio::test]
 async fn no_text_is_lost_whatever_happens() {
     let runs = (1..=12_u64)
-        .chain([1102])
+        .chain([1102, 7031])
         .map(|seed| tokio::spawn(shuffle(seed)));
     for run in runs.collect::<Vec<_>>() {
         run.await.unwrap();

@@ -43,6 +43,8 @@ pub struct Turn {
 pub struct Halt {
     calls: watch::Receiver<Calls>,
     changes: u64,
+    /// Nur bei [`Halt::never`]; sonst hält ihn der `Turn`.
+    _sender: Option<watch::Sender<Calls>>,
 }
 
 impl Turns {
@@ -79,7 +81,12 @@ impl Turns {
             _lock: lock,
             _slot: slot,
         };
-        (turn, Halt { calls, changes })
+        let halt = Halt {
+            calls,
+            changes,
+            _sender: None,
+        };
+        (turn, halt)
     }
 
     /// Die Mail `id` hat sich eben geändert; was davon gerade hinausgeht, ist überholt.
@@ -91,10 +98,20 @@ impl Turns {
 }
 
 impl Halt {
+    /// Für einen Upload, den niemand beendet.
+    pub fn never() -> Self {
+        let (sender, calls) = watch::channel(Calls::default());
+        Self {
+            calls,
+            changes: 0,
+            _sender: Some(sender),
+        }
+    }
+
     /// Wartet, bis der Upload enden soll.
     pub async fn raised(&self) {
         let is_over = |calls: &Calls| calls.waiting > 0 || calls.changes != self.changes;
-        // Der Sender lebt so lange wie der `Turn` dazu.
+        // Der Sender lebt so lange wie der `Turn` dazu oder `self`.
         let _ = self.calls.clone().wait_for(is_over).await;
     }
 
@@ -175,6 +192,7 @@ mod tests {
         drop(turn);
         let (_turn, halt) = turns.take_for_upload("a").await;
         assert!(!is_raised(&halt).await);
+        assert!(!is_raised(&Halt::never()).await);
         assert_eq!(turns.slots().len(), 1);
     }
 }

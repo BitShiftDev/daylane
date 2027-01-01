@@ -106,6 +106,12 @@ pub trait MailProvider: Sync {
         false
     }
 
+    /// Ob eine gesendete Mail erst mit dem nächsten Abgleich unter den Gesendeten liegt und er
+    /// deshalb gleich folgen soll.
+    fn sent_mail_needs_sync(&self) -> bool {
+        false
+    }
+
     /// Ob am Entwurf beim Anbieter Dateien hängen können, die Daylane nicht hat. Sonst
     /// bringt [`Self::draft_content`] sie alle mit.
     fn keeps_draft_files(&self) -> bool {

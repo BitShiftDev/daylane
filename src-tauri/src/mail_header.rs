@@ -7,8 +7,8 @@
 use mail_parser::{AddressList, DateTime, MessageParser};
 use sha2::{Digest, Sha256};
 
-use crate::model::{Answers, Message, Recipient};
-use crate::text::collapse_whitespace;
+use crate::model::{Answers, BodyType, Message, MessageBody, Recipient};
+use crate::text::{collapse_whitespace, html_to_text};
 
 /// Kopfzeilen, die Daylane über IMAP für die Liste holt.
 pub(crate) const FIELDS: &str = "DATE FROM SENDER TO CC SUBJECT MESSAGE-ID IN-REPLY-TO \
@@ -145,18 +145,35 @@ pub(crate) fn match_key(message_id: &str) -> i64 {
 /// Gmail die Message-ID behält, ist nicht sicher, und bliebe sie, trüge sie auch, was jemand
 /// danach im Browser schrieb.
 pub(crate) fn draft_key(message: &Message) -> i64 {
+    let [subject, to, cc] = addressed(message);
+    let sent_at = message.sent_at.as_deref().unwrap_or_default();
+    checksum(&[sent_at, &subject, &to, &cc])
+}
+
+/// Woran eine gesendete Mail in ihrer Unterhaltung wiederzuerkennen ist: Betreff, Empfänger und
+/// die Wörter ihres Textes. Ob Gmail beim Senden das Datum behält, ist nicht sicher, und ohne den
+/// Text gleichen sich zwei Antworten an dieselben.
+pub(crate) fn content_key(message: &Message, body: &MessageBody) -> i64 {
+    let [subject, to, cc] = addressed(message);
+    let text = match body.content_type {
+        BodyType::Html => html_to_text(&body.content),
+        BodyType::Text => body.content.clone(),
+    };
+    let text: String = text.chars().filter(|c| c.is_alphanumeric()).collect();
+    checksum(&[&subject, &to, &cc, &text])
+}
+
+/// Betreff, Empfänger und Kopien, wie sie sich vergleichen lassen.
+fn addressed(message: &Message) -> [String; 3] {
     let recipients = [&message.to_recipients, &message.cc_recipients];
     let recipients = recipients.map(|list| {
         let addresses = list.iter().flatten().filter_map(|r| r.address.as_deref());
         let addresses: Vec<String> = addresses.map(str::to_lowercase).collect();
         addresses.join(",")
     });
-    checksum(&[
-        message.sent_at.as_deref().unwrap_or_default(),
-        &collapse_whitespace(message.subject.as_deref().unwrap_or_default()),
-        &recipients[0],
-        &recipients[1],
-    ])
+    let subject = collapse_whitespace(message.subject.as_deref().unwrap_or_default());
+    let [to, cc] = recipients;
+    [subject, to, cc]
 }
 
 /// Message-ID einer Mail und worauf sie sich bezieht, die älteste zuerst, ohne spitze Klammern.
@@ -323,6 +340,26 @@ mod tests {
         for (from, to) in [("09:00:00", "09:00:01"), ("Probe", "Chor"), ("Cc", "Bcc")] {
             assert_ne!(key(own), key(&own.replace(from, to)));
         }
+        // Gesendet zählt das Datum nicht, dafür der Text.
+        let key = |raw: &str, content_type, content: &str| {
+            let body = MessageBody {
+                content_type,
+                content: content.into(),
+            };
+            content_key(&read(raw.as_bytes()).1, &body)
+        };
+        let key_of_own = key(own, BodyType::Html, "<p>Bis\r\n Montag,</p><p>Jana</p>");
+        let at_gmail = at_gmail.replace("10:00:00", "17:30:00");
+        let html = "<div dir=\"ltr\">Bis&nbsp;Montag,<br>Jana</div>";
+        assert_eq!(key(&at_gmail, BodyType::Html, html), key_of_own);
+        let text = "Bis Montag,\n\nJana\n";
+        assert_eq!(key(&at_gmail, BodyType::Text, text), key_of_own);
+        for (from, to) in [("Probe", "Chor"), ("Cc", "Bcc"), ("bernd", "anna")] {
+            let other = at_gmail.replace(from, to);
+            assert_ne!(key(&other, BodyType::Html, html), key_of_own);
+        }
+        let other = html.replace("Montag", "Dienstag");
+        assert_ne!(key(&at_gmail, BodyType::Html, &other), key_of_own);
     }
 
     #[test]
