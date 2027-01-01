@@ -42,6 +42,8 @@ export interface Capabilities {
   autoReply: boolean;
   /** Mails und Ordner lassen sich ändern; sonst zeigt Daylane sie nur. */
   changesMail: boolean;
+  /** Mails tragen eigene Labels, die in keinem Ordner stehen. */
+  labels: boolean;
 }
 
 /** Der Server eines IMAP-Kontos; die Verbindung ist immer mit TLS verschlüsselt. */

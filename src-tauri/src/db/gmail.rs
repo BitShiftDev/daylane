@@ -7,8 +7,8 @@ use serde_json::json;
 use sqlx::{SqliteConnection, SqliteExecutor};
 
 use super::{
-    Db, begin_write, clear_delta_link, delta_link, find_message, message_exists, messages_resource,
-    set_partial_delta_link, upsert_synced_message,
+    Db, begin_write, clear_delta_link, delta_link, discarded_folders, find_message, message_exists,
+    messages_resource, set_partial_delta_link, upsert_synced_message, visible_from_folder,
 };
 use crate::model::Message;
 
@@ -33,6 +33,76 @@ pub async fn gmail_labels(db: &Db, account_id: &str) -> sqlx::Result<Vec<GmailLa
     .bind(account_id)
     .fetch_all(db)
     .await
+}
+
+/// Die Labels, die jemand selbst angelegt hat, nach Name. Die übrigen gehören Gmail und sagen
+/// etwa, ob eine Mail gelesen ist.
+pub async fn own_labels(db: &Db, account_id: &str) -> sqlx::Result<Vec<GmailLabel>> {
+    sqlx::query_as(
+        "SELECT id, name, kind, list_visibility, message_visibility, text_color, background_color
+         FROM gmail_label WHERE account_id = ? AND kind = 'user'
+         ORDER BY name COLLATE NOCASE, id",
+    )
+    .bind(account_id)
+    .fetch_all(db)
+    .await
+}
+
+/// IDs eigener Labels je Mail oder je Konversation; wer keine trägt, fehlt.
+pub type OwnLabelIds = HashMap<String, BTreeSet<String>>;
+
+/// Die eigenen Labels der Mails unter `ids`, in einer Abfrage. Ein Label, das `gmail_label`
+/// nicht kennt, fehlt. `CROSS JOIN` hält die Reihenfolge fest: Finge SQLite bei den Labels an,
+/// ginge es für eine kurze Liste alle beschrifteten Mails des Kontos durch.
+pub async fn own_labels_of_messages(
+    db: &Db,
+    account_id: &str,
+    ids: &[&str],
+) -> sqlx::Result<OwnLabelIds> {
+    let rows = sqlx::query_as(
+        "SELECT l.message_id, l.label_id FROM json_each(?2) j
+         CROSS JOIN message_label l ON l.account_id = ?1 AND l.message_id = j.value
+         CROSS JOIN gmail_label g ON g.account_id = ?1 AND g.id = l.label_id
+         WHERE g.kind = 'user'",
+    )
+    .bind(account_id)
+    .bind(json!(ids).to_string())
+    .fetch_all(db)
+    .await?;
+    Ok(grouped(rows))
+}
+
+/// Die eigenen Labels der Konversationen unter `ids`: alles, was eine ihrer Mails trägt. Bei
+/// Gmail gilt ein Label nur für die einzelne Mail, und eine Antwort bekommt es nicht. Welche
+/// Mails aus Sicht des Ordners zählen, sagt `visible_from_folder`.
+pub async fn own_labels_of_conversations(
+    db: &Db,
+    account_id: &str,
+    folder_id: &str,
+    ids: &[&str],
+) -> sqlx::Result<OwnLabelIds> {
+    let rows = sqlx::query_as(concat!(
+        "SELECT m.conversation_id, l.label_id FROM json_each(?3) j
+         CROSS JOIN message m ON m.account_id = ?1 AND m.conversation_id = j.value
+         CROSS JOIN message_label l ON l.account_id = ?1 AND l.message_id = m.id
+         CROSS JOIN gmail_label g ON g.account_id = ?1 AND g.id = l.label_id
+         WHERE g.kind = 'user' AND ",
+        visible_from_folder!(),
+    ))
+    .bind(account_id)
+    .bind(folder_id)
+    .bind(json!(ids).to_string())
+    .fetch_all(db)
+    .await?;
+    Ok(grouped(rows))
+}
+
+fn grouped(rows: Vec<(String, String)>) -> OwnLabelIds {
+    let mut labels = OwnLabelIds::new();
+    for (id, label) in rows {
+        labels.entry(id).or_default().insert(label);
+    }
+    labels
 }
 
 /// Alle Labels, die eine Mail des Kontos trägt. Jeder Schritt springt im Index zum nächsten

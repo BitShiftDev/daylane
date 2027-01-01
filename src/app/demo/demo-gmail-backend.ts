@@ -8,6 +8,7 @@ import {
   GMAIL_DETAILS,
   GMAIL_FOLDERS,
   GMAIL_INLINE_IMAGES,
+  GMAIL_LABELS,
   GMAIL_MESSAGES,
   READ_AT_GMAIL,
 } from "./demo-gmail-data";
@@ -71,6 +72,9 @@ export class DemoGmailBackend extends DemoAccountBackend {
         return args["includeServer"]
           ? this.searchEverywhere(cmd, args)
           : super.handle(cmd, args);
+      case "mail_labels":
+        // Sie kommen mit den Ordnern.
+        return this.data.folders.length > 0 ? GMAIL_LABELS : [];
       case "message_detail":
         return GMAIL_DETAILS[args["messageId"] as string] ?? super.handle(cmd, args);
       case "message_attachments":

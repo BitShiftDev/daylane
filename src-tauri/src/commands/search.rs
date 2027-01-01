@@ -37,10 +37,7 @@ pub async fn search_messages(
         Vec::new()
     };
     let local = db::search_messages(&state.db, account_id, &fts, SEARCH_LIMIT).await?;
-    Ok(merge(local, server)
-        .into_iter()
-        .map(|m| MessageSummary::of(account_id, m))
-        .collect())
+    account.summaries(merge(local, server)).await
 }
 
 impl AccountState {

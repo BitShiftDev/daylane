@@ -27,3 +27,14 @@ function luminance(rgb: Rgb): number {
   });
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
+
+const BLACK: Rgb = [0, 0, 0];
+const WHITE: Rgb = [255, 255, 255];
+
+/** Schrift für eine fremde Fläche: `wanted`, wenn man es darauf lesen kann, sonst Schwarz oder Weiß. */
+export function readableOn(background: Rgb, wanted: Rgb | null): Rgb {
+  if (wanted && contrast(background, wanted) >= MIN_CONTRAST) {
+    return wanted;
+  }
+  return contrast(background, BLACK) >= contrast(background, WHITE) ? BLACK : WHITE;
+}

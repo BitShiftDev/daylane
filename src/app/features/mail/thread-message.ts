@@ -11,6 +11,7 @@ import { ComposeKind, MailApi, MessageDetail, MessageSummary, Recipient } from "
 import { MailBody } from "./mail-body";
 import { hasInlineImages, inlineImageMap } from "./mail-html";
 import { MailCategories } from "./mail-categories";
+import { MailLabels } from "./mail-labels";
 import { MailPrinter, PrintMode } from "./mail-printer";
 import { MessageAttachments } from "./message-attachments";
 import { resourceError } from "./mail-store";
@@ -22,7 +23,7 @@ import { receivedFull, receivedLabel } from "./received-label";
  */
 @Component({
   selector: "app-thread-message",
-  imports: [MailBody, MailCategories, MailPrinter, MessageAttachments, Icon, NgTemplateOutlet, RuleNote],
+  imports: [MailBody, MailCategories, MailLabels, MailPrinter, MessageAttachments, Icon, NgTemplateOutlet, RuleNote],
   templateUrl: "./thread-message.html",
   styleUrl: "./thread-message.css",
   host: {

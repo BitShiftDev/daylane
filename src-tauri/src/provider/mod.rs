@@ -122,6 +122,8 @@ pub struct Capabilities {
     pub auto_reply: bool,
     /// Mails und Ordner lassen sich ändern; sonst zeigt Daylane sie nur.
     pub changes_mail: bool,
+    /// Mails tragen eigene Labels, die in keinem Ordner stehen.
+    pub labels: bool,
 }
 
 /// Alles, was ein Konto beim Anbieter hat: immer Mail, dazu vielleicht Kalender

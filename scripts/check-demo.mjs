@@ -532,13 +532,14 @@ const RUNS = {
       await page.view("Wartet auf Google");
       await page.until(visible, "app-arrived dl-empty-state");
       await page.view("Mails laden");
-      await page.until(visible, "app-arrived-group [data-key]");
+      await page.until(visible, "app-arrived-group [data-key] .label + .label + .more");
       await page.view("Angekommen");
       await page.click("Got it");
       await page.press("app-arrived-group [data-key]");
       await page.until(visible, "app-thread-message app-mail-body");
       await page.until(visible, "app-message-attachments button");
-      await page.view("Mail mit Anhang");
+      await page.until(visible, "app-thread-message .label + .label + .label");
+      await page.view("Mail mit Anhang und Labels");
       await page.click("Back", "Folders");
       await page.until(visible, "app-lane-folder .older");
       await page.view("Ältere Mails laden");
@@ -576,7 +577,8 @@ const RUNS = {
       await page.press("app-welcome .google-button");
       await page.until(visible, "app-message-list [data-key]");
       await page.until(visible, "app-message-list .older");
-      await page.view("Liste");
+      await page.until(visible, "app-message-list [data-key] .label + .label + .more");
+      await page.view("Liste mit Labels");
       // Im Archiv war noch niemand; die Mail kommt erst mit der Antwort von Gmail.
       await page.type("app-mail-shell .search input", "lease");
       await sleep(200);
@@ -587,7 +589,8 @@ const RUNS = {
       await page.press("app-message-list [data-key]");
       await page.until(visible, "app-thread-message app-mail-body");
       await page.until(visible, "app-message-attachments button");
-      await page.view("Mail mit Anhang");
+      await page.until(visible, "app-thread-message .label + .label + .label");
+      await page.view("Mail mit Anhang und Labels");
       await page.click("Drafts");
       await page.until(visible, "app-message-list [data-key]");
       await page.view("Entwürfe");

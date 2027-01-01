@@ -121,6 +121,7 @@ export const mail = {
     attachment: "Mit Anhang",
     flagged: "Markiert",
     categories: "Kategorien:",
+    labels: (names: string) => `Labels: ${names}.`,
   },
 
   /** Stand der Suche über den Treffern. */

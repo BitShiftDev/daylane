@@ -1,6 +1,7 @@
 import type {
   FolderSummary,
   InlineImage,
+  LabelSummary,
   MessageDetail,
   MessageSummary,
   Recipient,
@@ -22,6 +23,49 @@ export const GMAIL_FOLDERS: readonly FolderSummary[] = [
   folder("#archive", say({ de: "Archiv", en: "Archive" }), "archive"),
   folder("SPAM", say({ de: "Junk-E-Mail", en: "Junk Email" }), "junkemail"),
   folder("TRASH", say({ de: "Gelöschte Elemente", en: "Deleted Items" }), "deleteditems"),
+];
+
+function label(
+  id: string,
+  name: string,
+  colors: readonly [text: string, background: string] | null,
+  overrides: Partial<LabelSummary> = {},
+): LabelSummary {
+  return {
+    id,
+    name,
+    textColor: colors?.[0] ?? null,
+    backgroundColor: colors?.[1] ?? null,
+    sidebar: "show",
+    inLists: true,
+    ...overrides,
+  };
+}
+
+const CLUB = "Label_1";
+const CHOIR = "Label_2";
+const DATES = "Label_3";
+const MOVING = "Label_4";
+const LIBRARY_LABEL = "Label_5";
+const BILLS = "Label_6";
+const TRAVEL = "Label_7";
+
+/** Eigene Labels, mit Farben aus der Auswahl von Gmail. */
+export const GMAIL_LABELS: readonly LabelSummary[] = [
+  label(CLUB, say({ de: "Verein", en: "Club" }), ["#ffffff", "#a479e2"]),
+  label(CHOIR, say({ de: "Verein/Chor", en: "Club/Choir" }), ["#ffffff", "#0b804b"]),
+  label(DATES, say({ de: "Termine", en: "Dates" }), null),
+  label(MOVING, say({ de: "Umzug", en: "Move" }), ["#594c05", "#fbe983"]),
+  // Steht nur an der offenen Mail.
+  label(LIBRARY_LABEL, say({ de: "Bücherei", en: "Library" }), null, {
+    sidebar: "hide",
+    inLists: false,
+  }),
+  // So blass lässt sich die Schrift bei Gmail einstellen; Daylane nimmt eine lesbare.
+  label(BILLS, say({ de: "Rechnungen", en: "Bills" }), ["#ffffff", "#fad165"], {
+    sidebar: "showIfUnread",
+  }),
+  label(TRAVEL, say({ de: "Reisen", en: "Travel" }), ["#ffffff", "#285bac"]),
 ];
 
 const MIRA = {
@@ -80,7 +124,7 @@ export const GMAIL_MESSAGES: readonly MessageSummary[] = [
       de: "Hallo zusammen, im Anhang sind die Noten für die ersten drei Stücke. Probe ist wie immer am Donnerstag.",
       en: "Hello everyone, attached is the music for the first three pieces. We rehearse on Thursday as usual.",
     }),
-    { isRead: false, hasAttachments: true },
+    { isRead: false, hasAttachments: true, labels: [CLUB, CHOIR, DATES] },
   ),
   gmail(
     "umzug", "INBOX", 3, LENA,
@@ -95,7 +139,8 @@ export const GMAIL_MESSAGES: readonly MessageSummary[] = [
     "umzug-antwort", "SENT", 5, SELF,
     say({ de: "AW: Umzug am Samstag", en: "RE: Moving on Saturday" }),
     say({ de: "Ich helfe gern. Reicht neun Uhr?", en: "Happy to help. Is nine early enough?" }),
-    { conversationId: "gmail-conv-umzug" },
+    // Die Antwort darauf trägt das Label bei Gmail nicht; die Unterhaltung behält es.
+    { conversationId: "gmail-conv-umzug", labels: [MOVING] },
   ),
   gmail(
     "ausleihe", "INBOX", 9, LIBRARY,
@@ -104,6 +149,7 @@ export const GMAIL_MESSAGES: readonly MessageSummary[] = [
       de: "Zwei Bücher sind bald fällig. Verlängern kannst du sie online.",
       en: "Two books are due soon. You can renew them online.",
     }),
+    { labels: [LIBRARY_LABEL] },
   ),
   gmail(
     "garten", "INBOX", 1.5 * DAY, GARDEN,
@@ -121,6 +167,7 @@ export const GMAIL_MESSAGES: readonly MessageSummary[] = [
       de: "Die Bremsen sind neu eingestellt. Du kannst es ab heute abholen.",
       en: "The brakes have been adjusted. You can pick it up from today.",
     }),
+    { labels: [BILLS] },
   ),
   gmail(
     "protokoll", "INBOX", 12 * DAY, MIRA,
@@ -129,6 +176,7 @@ export const GMAIL_MESSAGES: readonly MessageSummary[] = [
       de: "Wir haben uns auf das Programm geeinigt. Die Liste steht unten.",
       en: "We agreed on the programme. The list is below.",
     }),
+    { labels: [CHOIR] },
   ),
   gmail(
     "feiertage", "INBOX", 19 * DAY, LIBRARY,
@@ -178,7 +226,7 @@ export const GMAIL_MESSAGES: readonly MessageSummary[] = [
       de: "Hinfahrt am Freitag um 14:12 Uhr, Wagen 7.",
       en: "Outward journey on Friday at 14:12, coach 7.",
     }),
-    { hasAttachments: true },
+    { hasAttachments: true, labels: [TRAVEL] },
   ),
   gmail(
     "mietvertrag", "#archive", 33 * DAY, LENA,

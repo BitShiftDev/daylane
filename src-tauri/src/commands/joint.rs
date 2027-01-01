@@ -21,7 +21,7 @@ impl AppState {
             let id = account.id();
             if let Some(inbox) = db::well_known_folder(&self.db, id, INBOX).await? {
                 let messages = db::list_messages(&self.db, id, &inbox, limit.into()).await?;
-                all.extend(messages.into_iter().map(|m| MessageSummary::of(id, m)));
+                all.extend(account.summaries(messages).await?);
             }
         }
         Ok(newest(all, limit, |m| m))
@@ -39,8 +39,7 @@ impl AppState {
         for account in self.joint_accounts() {
             let id = account.id();
             if let Some(inbox) = db::well_known_folder(&self.db, id, INBOX).await? {
-                let entries = db::list_conversations(&self.db, id, &inbox, limit.into()).await?;
-                all.extend(entries.into_iter().map(|e| ConversationSummary::of(id, e)));
+                all.extend(account.conversations(&inbox, limit).await?);
             }
         }
         Ok(newest(all, limit, |c| &c.latest))

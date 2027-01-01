@@ -1,6 +1,7 @@
 //! Ein nachgebautes Gmail für Tests, mit erfundenen Mails. Es antwortet wie das echte auf
 //! die Anfragen, die Daylane stellt, und merkt sie sich.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use base64::Engine;
@@ -22,6 +23,8 @@ type Refusal = Box<dyn Fn(&str) -> Option<ResponseTemplate> + Send>;
 pub(crate) struct Mailbox {
     /// ID und Name der eigenen Labels.
     pub(crate) labels: Vec<(String, String)>,
+    /// Felder eigener Labels, die anders sind als üblich, nach ID.
+    pub(crate) label_fields: HashMap<String, Value>,
     /// Die älteste zuerst.
     mails: Vec<Mail>,
     /// So viele kamen bisher an; danach richtet sich ihre Zeit.
@@ -48,6 +51,8 @@ pub(crate) struct Mailbox {
 
 struct Mail {
     id: String,
+    /// Die Unterhaltung, zu der sie gehört.
+    thread_id: String,
     /// Sekunden seit 1970.
     at: i64,
     labels: Vec<String>,
@@ -107,6 +112,7 @@ impl Gmail {
     pub(crate) async fn start(server: &MockServer) -> Self {
         let gmail = Self(Arc::new(Mutex::new(Mailbox {
             labels: Vec::new(),
+            label_fields: HashMap::new(),
             mails: Vec::new(),
             arrived: 0,
             history_id: 1_000,
@@ -132,11 +138,22 @@ impl Gmail {
 
     /// Legt eine Mail ins Postfach, neuer als alle bisherigen.
     pub(crate) fn add(&self, id: &str, labels: &[&str]) {
+        self.add_to(&format!("t-{id}"), id, labels);
+    }
+
+    /// Wie [`Self::add`], als Antwort auf die Mail `to`.
+    pub(crate) fn reply(&self, to: &str, id: &str, labels: &[&str]) {
+        let thread_id = self.mailbox().thread_of(to);
+        self.add_to(&thread_id, id, labels);
+    }
+
+    fn add_to(&self, thread_id: &str, id: &str, labels: &[&str]) {
         let mut mailbox = self.mailbox();
         let at = FIRST + 60 * mailbox.arrived;
         mailbox.arrived += 1;
         mailbox.mails.push(Mail {
             id: id.to_owned(),
+            thread_id: thread_id.to_owned(),
             at,
             labels: labels.iter().map(|l| (*l).to_owned()).collect(),
             has_attachments: false,
@@ -272,9 +289,15 @@ impl Mailbox {
         }
     }
 
+    fn thread_of(&self, id: &str) -> String {
+        let mail = self.mails.iter().find(|m| m.id == id);
+        // Endgültig gelöscht ist sie schon weg.
+        mail.map_or_else(|| format!("t-{id}"), |m| m.thread_id.clone())
+    }
+
     /// An den Mails stehen nur ihre IDs, wie laut Google üblich.
     fn note(&mut self, kind: &str, id: &str, labels: Option<&[&str]>) {
-        let message = json!({ "id": id, "threadId": format!("t-{id}") });
+        let message = json!({ "id": id, "threadId": self.thread_of(id) });
         let mut entry = json!({ "message": message });
         if let Some(labels) = labels {
             entry["labelIds"] = json!(labels);
@@ -307,8 +330,13 @@ impl Mailbox {
 
     fn label_list(&self) -> Value {
         let own = self.labels.iter().map(|(id, name)| {
-            json!({ "id": id, "name": name, "type": "user",
-                "color": { "textColor": "#ffffff", "backgroundColor": "#16a765" } })
+            let mut label = json!({ "id": id, "name": name, "type": "user",
+                "color": { "textColor": "#ffffff", "backgroundColor": "#16a765" } });
+            let fields = self.label_fields.get(id).and_then(Value::as_object);
+            for (field, value) in fields.into_iter().flatten() {
+                label[field] = value.clone();
+            }
+            label
         });
         let system = [
             "INBOX", "SENT", "DRAFT", "SPAM", "TRASH", "UNREAD", "STARRED",
@@ -349,7 +377,7 @@ impl Mailbox {
             .iter()
             .skip(start)
             .take(size)
-            .map(|m| json!({ "id": m.id, "threadId": format!("t-{}", m.id) }))
+            .map(|m| json!({ "id": m.id, "threadId": m.thread_id }))
             .collect();
         // Leere Angaben lässt Gmail weg.
         let mut answer = json!({ "resultSizeEstimate": found.len() });
@@ -416,12 +444,11 @@ impl Mailbox {
             return Some(json!({ "id": id, "raw": URL_SAFE.encode(&mail.raw) }));
         }
         if format == Some("minimal") {
-            let thread_id = format!("t-{id}");
-            return Some(json!({ "id": id, "threadId": thread_id, "labelIds": mail.labels }));
+            return Some(json!({ "id": id, "threadId": mail.thread_id, "labelIds": mail.labels }));
         }
         let answer = json!({
             "id": id,
-            "threadId": format!("t-{id}"),
+            "threadId": mail.thread_id,
             "labelIds": mail.labels,
             "snippet": format!("Anfang von {id}"),
             "internalDate": format!("{}000", mail.at),

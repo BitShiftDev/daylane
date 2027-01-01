@@ -82,6 +82,7 @@ describe("MailStore", () => {
         unreadCount: 1,
         hasAttachments: false,
         isFlagged: false,
+        labels: [],
       },
     ]);
     expect(commands.calls.find((c) => c.cmd === "folder_conversations")?.args).toEqual({

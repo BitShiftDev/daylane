@@ -23,6 +23,20 @@ export interface FolderSummary {
   olderMissing: boolean;
 }
 
+/** Ein eigenes Label; Mails nennen nur seine ID. */
+export interface LabelSummary {
+  id: string;
+  /** Ganzer Name; `Verein/Chor` liegt unter `Verein`. */
+  name: string;
+  /** `#rrggbb`, wie beim Anbieter; `null` ohne eigene Farbe. */
+  textColor: string | null;
+  backgroundColor: string | null;
+  /** Wann es in der Ordnerleiste steht. */
+  sidebar: "show" | "showIfUnread" | "hide";
+  /** Steht auch in Listen an den Mails, nicht nur an der offenen. */
+  inLists: boolean;
+}
+
 /** Woher ein gelöschter Ordner kam; `parentId` ist `null` auf oberster Ebene. */
 export interface FolderOrigin {
   name: string;
@@ -44,6 +58,8 @@ export interface MessageSummary {
   isFlagged: boolean;
   preview: string | null;
   categories: string[];
+  /** IDs der eigenen Labels dieser Mail. */
+  labels: string[];
   /** Vermutlich von einem Menschen, nach der Adresse des Absenders. */
   fromPerson: boolean;
 }
@@ -57,6 +73,8 @@ export interface ConversationSummary {
   unreadCount: number;
   hasAttachments: boolean;
   isFlagged: boolean;
+  /** IDs der eigenen Labels aller Mails, die `messageCount` zählt. */
+  labels: string[];
 }
 
 export interface Recipient {
@@ -277,6 +295,11 @@ export class MailApi {
 
   mailFolders(accountId: string): Promise<FolderSummary[]> {
     return invoke("mail_folders", { accountId });
+  }
+
+  /** Eigene Labels eines Kontos, nach Name. */
+  mailLabels(accountId: string): Promise<LabelSummary[]> {
+    return invoke("mail_labels", { accountId });
   }
 
   /** Legt einen Ordner an, ohne `parentId` auf oberster Ebene, und gibt seine ID zurück. */

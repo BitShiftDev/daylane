@@ -65,7 +65,7 @@ impl Setup {
     }
 
     /// Ab jetzt ist im Browser das Konto `sub` angemeldet.
-    async fn account(google: &MockServer, sub: &str, email: &str) {
+    pub(super) async fn account(google: &MockServer, sub: &str, email: &str) {
         let info = json!({ "sub": sub, "email": email, "name": "Jana Beispiel" });
         Mock::given(path("/userinfo"))
             .respond_with(ResponseTemplate::new(200).set_body_json(info))
@@ -101,7 +101,23 @@ impl Setup {
         microsoft: bool,
         google: Result<GoogleConfig, ConfigError>,
     ) -> AppState {
-        let mut state = app_state(&self.pair.server, self.pair.state.db.clone()).await;
+        let db = self.pair.state.db.clone();
+        self.started_with(db, microsoft, google).await
+    }
+
+    /// Alle Konten, wenn Daylane über `db` auf dieselbe Datei zugreift.
+    pub(super) async fn through(&self, db: Db) -> AppState {
+        let google = Ok(config(&self.google, CLIENT_ID));
+        self.started_with(db, true, google).await
+    }
+
+    async fn started_with(
+        &self,
+        db: Db,
+        microsoft: bool,
+        google: Result<GoogleConfig, ConfigError>,
+    ) -> AppState {
+        let mut state = app_state(&self.pair.server, db).await;
         state.accounts = Default::default();
         state.google = google;
         if !microsoft {
@@ -160,7 +176,11 @@ async fn google_account_joins_with_an_empty_mailbox() {
         ]
     );
     assert_eq!(added.provider(), ProviderKind::Google);
-    assert_eq!(added.capabilities(), Capabilities::default());
+    let only_shows = Capabilities {
+        labels: true,
+        ..Capabilities::default()
+    };
+    assert_eq!(added.capabilities(), only_shows);
     assert!(added.registration().is_none() && added.mail_server().is_none());
     assert!(added.microsoft_session().is_err() && added.imap_session().is_err());
     let known = stored(&state.db, &setup.id).await.unwrap();

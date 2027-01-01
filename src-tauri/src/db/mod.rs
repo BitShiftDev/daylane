@@ -1076,6 +1076,7 @@ macro_rules! visible_from_folder {
         )
     };
 }
+use visible_from_folder;
 
 /// Was eine Mail von anderen in der Konversation unterscheidet. Bei IMAP liegt dieselbe
 /// oft in mehreren Ordnern, bei Gmail in einem je Label; dort ist es die Message-ID, und

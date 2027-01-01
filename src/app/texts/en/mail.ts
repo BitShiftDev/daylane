@@ -107,6 +107,7 @@ export const mail: MailTexts = {
     attachment: "Has attachment",
     flagged: "Flagged",
     categories: "Categories:",
+    labels: (names: string) => `Labels: ${names}.`,
   },
 
   results: {
