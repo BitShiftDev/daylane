@@ -28,8 +28,8 @@ export interface ComposeDraft {
   subject: string;
   /** Eigener Text als HTML; leer bei einem neuen Formular. */
   body: string;
-  /** Vorbelegter Text (Signatur); steht nur er da, gilt die Mail als leer. */
-  emptyBody: string;
+  /** Vorbelegte Texte (Signatur, auch die früherer Absender); steht nur einer da, gilt die Mail als leer. */
+  emptyBodies: readonly string[];
   attachments: AttachmentItem[];
   /** Am Entwurf beim Anbieter hängen Dateien, die nur dort liegen. */
   hasRemoteAttachments: boolean;
@@ -95,24 +95,8 @@ export function replyRecipients(
 let nextId = 1;
 
 /** Text einer neuen Mail: eine leere Zeile zum Schreiben, darunter die Signatur. */
-function bodyWith(signature: string): string {
+export function bodyWith(signature: string): string {
   return signature ? `<p></p>${signature}` : "";
-}
-
-/**
- * Derselbe Text mit der Signatur eines anderen Kontos. Wer die alte Signatur
- * geändert hat, behält sie; ohne alte kommt die neue unter den Text.
- */
-export function withSignature(body: string, before: string, after: string): string {
-  if (!before) {
-    return body ? body + after : bodyWith(after);
-  }
-  const at = body.lastIndexOf(before);
-  if (at === -1) {
-    return body;
-  }
-  const rest = body.slice(0, at) + after + body.slice(at + before.length);
-  return rest === "<p></p>" ? "" : rest;
 }
 
 /** Neue Mail, auf Wunsch mit `signature` (HTML) unter dem Text. */
@@ -130,7 +114,7 @@ export function newDraft(accountId: string, signature = ""): ComposeDraft {
     bcc: "",
     subject: "",
     body,
-    emptyBody: body,
+    emptyBodies: [body],
     attachments: [],
     hasRemoteAttachments: false,
   };

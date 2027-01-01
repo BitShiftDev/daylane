@@ -1,6 +1,7 @@
 import { ApplicationRef, Component, inject } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { render, screen } from "@testing-library/angular";
+import type { Editor } from "@tiptap/core";
 
 import {
   ACCOUNT,
@@ -10,13 +11,15 @@ import {
   OTHER_ACCOUNT,
   detail,
   message,
+  outboxItem,
   settingsState,
   signedIn,
   status,
 } from "../../testing/mock-commands";
 import { SettingsStore } from "../settings/settings-store";
-import { ComposeForm } from "./compose-form";
+import { AUTOSAVE_DELAY_MS, ComposeForm } from "./compose-form";
 import { ComposeStore } from "./compose-store";
+import type { OutgoingMail } from "./mail-api";
 
 /** Das offene Formular, wie der Lesebereich es einbindet. */
 @Component({
@@ -51,6 +54,7 @@ describe("Absender einer Mail", () => {
       .returns("outbox_items", [])
       .returns("save_draft", "d-1")
       .returns("change_draft_sender", null)
+      .returns("queue_mail", outboxItem())
       .returns("discard_outbox_item", null);
   });
 
@@ -81,6 +85,112 @@ describe("Absender einer Mail", () => {
     from.value = accountId;
     from.dispatchEvent(new Event("change"));
   }
+
+  /** Der Text, wie er im Editor zu sehen ist. */
+  const shownText = () => screen.getByRole("textbox", { name: "Text der Mail" });
+  const editor = () => (shownText() as HTMLElement & { editor: Editor }).editor;
+  const sentMail = () => commands.calls.find((c) => c.cmd === "queue_mail");
+
+  async function writeTo(address: string): Promise<void> {
+    const to = screen.getByRole<HTMLInputElement>("combobox", { name: "An" });
+    to.value = address;
+    to.dispatchEvent(new Event("input"));
+    await TestBed.inject(ApplicationRef).whenStable();
+  }
+
+  it.each(["", "Bis morgen"])("sendet den gezeigten Text mit neuer Signatur, danach getippt: „%s“", async (typed) => {
+    const compose = await openForm((c) => c.openNew());
+    await writeTo("anna.berger@example.org");
+    editor().commands.insertContentAt(1, "Hallo ");
+
+    choose(OTHER_ACCOUNT.id);
+    await vi.waitFor(() => expect(compose.draft()?.accountId).toBe(OTHER_ACCOUNT.id));
+    await TestBed.inject(ApplicationRef).whenStable();
+    expect(shownText().textContent).toBe("Hallo Alex");
+    if (typed) {
+      editor().commands.insertContentAt(7, typed);
+    }
+    const shown = editor().getHTML();
+    screen.getByRole("button", { name: "Senden" }).click();
+
+    await vi.waitFor(() => expect(sentMail()).toBeTruthy());
+    expect(sentMail()?.accountId).toBe(OTHER_ACCOUNT.id);
+    const { bodyHtml } = sentMail()!.args["mail"] as OutgoingMail;
+    expect(bodyHtml).toBe(shown);
+    expect(bodyHtml).toContain(`${typed}</p><p>Alex</p>`);
+  });
+
+  it("sendet aus dem neuen Konto, auch wenn der Wechsel beim Senden noch läuft", async () => {
+    await openForm((c) => c.openNew());
+    await writeTo("anna.berger@example.org");
+
+    choose(OTHER_ACCOUNT.id);
+    screen.getByRole("button", { name: "Senden" }).click();
+
+    await vi.waitFor(() => expect(sentMail()).toBeTruthy());
+    expect(sentMail()?.accountId).toBe(OTHER_ACCOUNT.id);
+    expect((sentMail()!.args["mail"] as OutgoingMail).bodyHtml).toBe("<p></p><p>Alex</p>");
+  });
+
+  it("sendet nicht, wenn der laufende Wechsel scheitert", async () => {
+    commands.fails("change_draft_sender", { kind: "other", message: "Der Datenträger ist voll." });
+    await openForm((c) => c.openNew());
+    await writeTo("anna.berger@example.org");
+
+    choose(OTHER_ACCOUNT.id);
+    const send = screen.getByRole<HTMLButtonElement>("button", { name: "Senden" });
+    send.click();
+
+    expect(await screen.findByText(/Der Datenträger ist voll/)).toBeTruthy();
+    await TestBed.inject(ApplicationRef).whenStable();
+    expect(send.disabled).toBe(false);
+    expect(sentMail()).toBeUndefined();
+    expect(shownText().textContent).toContain("Arbeit");
+  });
+
+  it("nimmt bei zwei schnellen Wechseln den letzten", async () => {
+    const compose = await openForm((c) => c.openNew());
+    await writeSubject("Angebot");
+
+    choose(OTHER_ACCOUNT.id);
+    choose(ACCOUNT.id);
+    await vi.waitFor(() =>
+      expect(commands.calls.filter((c) => c.cmd === "change_draft_sender")).toHaveLength(2),
+    );
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(compose.draft()?.accountId).toBe(ACCOUNT.id);
+    expect(shownText().textContent).toBe("Alex, Arbeit");
+  });
+
+  it("macht aus einem leeren Formular keinen Entwurf, auch nicht mit „Rückgängig“", async () => {
+    const compose = await openForm((c) => c.openNew());
+    choose(OTHER_ACCOUNT.id);
+    await vi.waitFor(() => expect(compose.draft()?.accountId).toBe(OTHER_ACCOUNT.id));
+    await TestBed.inject(ApplicationRef).whenStable();
+    vi.useFakeTimers();
+    try {
+      for (const signature of ["Alex", "Alex, Arbeit"]) {
+        expect(shownText().textContent).toBe(signature);
+        await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 2);
+        editor().commands.undo();
+      }
+      await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 2);
+    } finally {
+      vi.useRealTimers();
+    }
+    screen.getByRole("button", { name: "Schließen und als Entwurf behalten" }).click();
+    await TestBed.inject(ApplicationRef).whenStable();
+    expect(commands.calls.some((c) => c.cmd === "save_draft")).toBe(false);
+  });
+
+  it("behält eine geänderte Signatur", async () => {
+    const compose = await openForm((c) => c.openNew());
+    editor().commands.insertContentAt(editor().state.doc.content.size - 1, " (Vertretung)");
+    choose(OTHER_ACCOUNT.id);
+    await vi.waitFor(() => expect(compose.draft()?.accountId).toBe(OTHER_ACCOUNT.id));
+    expect(shownText().textContent).toContain("Alex, Arbeit (Vertretung)");
+  });
 
   it("zieht den gespeicherten Entwurf um und tauscht die Signatur", async () => {
     const compose = await openForm((c) => c.openNew());

@@ -13,7 +13,6 @@ import {
   draftFromDetail,
   newDraft,
   reopenedDraft,
-  withSignature,
 } from "./compose-draft";
 import {
   ComposeKind,
@@ -188,21 +187,14 @@ export class ComposeStore {
   }
 
   /**
-   * Dieselbe offene Mail, ab jetzt aus dem Konto `accountId` und mit dessen
-   * Signatur. `draft` ist ihr Stand im Formular; einen gespeicherten Entwurf
-   * hat der Aufrufer schon umgezogen.
+   * Dieselbe offene Mail, ab jetzt aus einem anderen Konto. `draft` ist ihr
+   * Stand im Formular, schon mit dem neuen Konto und dessen Signatur; auch einen
+   * gespeicherten Entwurf hat der Aufrufer umgezogen.
    */
-  changeSender(draft: ComposeDraft, accountId: string): void {
-    if (this.draft()?.id !== draft.id) {
-      return;
+  changeSender(draft: ComposeDraft): void {
+    if (this.draft()?.id === draft.id) {
+      this.draftState.set(draft);
     }
-    const [before, after] = [this.signatures.of(draft.accountId), this.signatures.of(accountId)];
-    this.draftState.set({
-      ...draft,
-      accountId,
-      body: withSignature(draft.body, before, after),
-      emptyBody: withSignature(draft.emptyBody, before, after),
-    });
   }
 
   /** Öffnet einen lokalen Entwurf zum Weiterbearbeiten. */

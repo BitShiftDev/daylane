@@ -22,7 +22,8 @@ import { StepFocus } from "../../shared/step-focus";
 import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import { toCoreUtc } from "../calendar/calendar-time";
-import { ComposeDraft } from "./compose-draft";
+import { SignatureStore } from "../settings/signature-store";
+import { ComposeDraft, bodyWith } from "./compose-draft";
 import { ComposeStore } from "./compose-store";
 import { formatSize } from "./file-size";
 import { dataUrl, isInlineImage, shownWidth } from "./inline-image";
@@ -97,6 +98,7 @@ export class ComposeForm {
   protected readonly session = inject(SessionStore);
   private readonly compose = inject(ComposeStore);
   private readonly sending = inject(SendUndo);
+  private readonly signatures = inject(SignatureStore);
   private readonly api = inject(MailApi);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -122,6 +124,8 @@ export class ComposeForm {
     return { to: d.to, cc: d.cc, bcc: d.bcc, subject: d.subject, body: d.body };
   });
 
+  /** Konto, aus dem die Mail geht; wechselt sofort, `draft` erst mit der nächsten Anzeige. */
+  private readonly accountId = linkedSignal(() => this.draft().accountId);
   /** ID des gespeicherten Entwurfs; entsteht beim ersten Speichern. */
   private readonly outboxId = linkedSignal(() => this.draft().outboxId);
   protected readonly attachments = linkedSignal<AttachmentItem[]>(() => this.draft().attachments);
@@ -156,6 +160,8 @@ export class ComposeForm {
   private saving: Promise<void> = Promise.resolve();
   /** Laufendes Anhängen; „Verwerfen“ wartet darauf, damit „Rückgängig“ alle Anhänge kennt. */
   private attachRun: Promise<unknown> = Promise.resolve();
+  /** Laufender Wechsel des Absenders; „Senden“ wartet darauf. `false`, wenn er scheitert. */
+  private moving: Promise<boolean> | null = null;
   private dirty = false;
   /** Gesendet, verworfen oder geschlossen: nichts mehr speichern. */
   private finished = false;
@@ -279,26 +285,53 @@ export class ComposeForm {
 
   /** Schickt die Mail von einem anderen Konto; ein gespeicherter Entwurf zieht dorthin um. */
   protected async changeSender(field: HTMLSelectElement): Promise<void> {
-    const accountId = field.value;
+    const moving = this.moveTo(field.value, field);
+    this.moving = moving;
+    await moving;
+    if (this.moving === moving) {
+      this.moving = null;
+    }
+  }
+
+  private async moveTo(accountId: string, field: HTMLSelectElement): Promise<boolean> {
     clearTimeout(this.saveTimer);
     this.senderError.set(null);
     await this.attachRun;
     await this.persist(false);
+    let moved = false;
     // In der Reihe mit dem Speichern, damit kein Entwurf beim alten Konto neu entsteht.
     this.saving = this.saving.then(async () => {
-      const draft = this.draft();
+      if (this.destroyRef.destroyed) {
+        return;
+      }
+      const from = this.accountId();
       const id = this.outboxId();
       try {
         if (id) {
-          await this.api.changeDraftSender(draft.accountId, id, accountId);
+          await this.api.changeDraftSender(from, id, accountId);
         }
-        this.compose.changeSender(this.currentDraft(), accountId);
+        this.accountId.set(accountId);
+        this.changeSignature(from, accountId);
+        moved = true;
       } catch (error) {
-        field.value = draft.accountId;
+        field.value = from;
         this.senderError.set(toCommandError(error));
       }
     });
     await this.saving;
+    return moved;
+  }
+
+  /** Ersetzt die Signatur im Text; ohne eigenen Text bleibt die Mail dabei leer. */
+  private changeSignature(from: string, to: string): void {
+    const signature = this.signatures.of(to);
+    const untouched = this.hasNoText();
+    this.editor()?.replaceSection(this.signatures.of(from), signature);
+    const draft = this.currentDraft();
+    this.compose.changeSender({
+      ...draft,
+      emptyBodies: [...draft.emptyBodies, bodyWith(signature), ...(untouched ? [draft.body] : [])],
+    });
   }
 
   /** Schließt das Formular; Getipptes bleibt als Entwurf erhalten. */
@@ -394,7 +427,7 @@ export class ComposeForm {
       try {
         const id = await this.ensureSaved();
         const { contentId, ...item } = await this.api.addAttachment(
-          this.draft().accountId,
+          this.accountId(),
           id,
           file,
           true,
@@ -449,7 +482,7 @@ export class ComposeForm {
       this.attaching.update((names) => [...names, file.name]);
       try {
         const id = await this.ensureSaved();
-        const item = await this.api.addAttachment(this.draft().accountId, id, file);
+        const item = await this.api.addAttachment(this.accountId(), id, file);
         this.attachments.update((list) => [...list, item]);
       } catch (error) {
         this.attachmentError.set(
@@ -468,7 +501,7 @@ export class ComposeForm {
     }
     this.attachmentError.set(null);
     try {
-      await this.api.removeAttachment(this.draft().accountId, id, attachment.id);
+      await this.api.removeAttachment(this.accountId(), id, attachment.id);
       this.attachments.update((list) => list.filter((a) => a.id !== attachment.id));
     } catch (error) {
       this.attachmentError.set(describeError(toCommandError(error)));
@@ -479,13 +512,18 @@ export class ComposeForm {
     const done = this.offerDone() && !this.onlySend;
     this.sendError.set(null);
     clearTimeout(this.saveTimer);
+    // Gerade einen anderen Absender gewählt: Nie aus dem alten Konto senden.
+    if (this.moving && !(await this.moving)) {
+      return undefined;
+    }
     // Ein Bild, das gerade noch abgelegt wird, soll mit.
     await this.attachRun;
     await this.saving;
     const value = this.model();
     const draft = this.draft();
+    const accountId = this.accountId();
     try {
-      const item = await this.outbox.queue(draft.accountId, {
+      const item = await this.outbox.queue(accountId, {
         id: this.outboxId(),
         kind: draft.kind,
         sourceMessageId: draft.sourceMessageId,
@@ -497,7 +535,7 @@ export class ComposeForm {
         sendAt: this.sendAt && toCoreUtc(this.sendAt),
       });
       this.finished = true;
-      this.sending.offer(draft.accountId, item, this.sendAt !== null);
+      this.sending.offer(accountId, item, this.sendAt !== null);
       if (this.outboxId()) {
         this.compose.notifyDraftsChanged();
       }
@@ -550,7 +588,7 @@ export class ComposeForm {
       const draft = this.draft();
       try {
         const id = await this.api.saveDraft(
-          draft.accountId,
+          this.accountId(),
           {
             id: this.outboxId(),
             kind: draft.kind,
@@ -581,10 +619,17 @@ export class ComposeForm {
     return {
       ...this.draft(),
       ...this.model(),
+      accountId: this.accountId(),
       outboxId: this.outboxId(),
       attachments: this.attachments(),
       unsaved: this.saveError() !== null,
     };
+  }
+
+  /** Im Text steht höchstens eine Signatur. */
+  private hasNoText(): boolean {
+    const { body } = this.model();
+    return !body || this.draft().emptyBodies.includes(body);
   }
 
   /** Noch nichts eingegeben, was sich zu speichern lohnt. */
@@ -594,7 +639,7 @@ export class ComposeForm {
     // Bei Antworten sind Empfänger und Betreff vorbelegt; erst Text zählt.
     const prefilled = draft.kind !== "new";
     return (
-      (!v.body || v.body === draft.emptyBody) &&
+      this.hasNoText() &&
       this.attachments().length === 0 &&
       (prefilled || (!v.to.trim() && !v.cc.trim() && !v.bcc.trim() && !v.subject.trim()))
     );

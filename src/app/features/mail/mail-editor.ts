@@ -13,7 +13,9 @@ import {
   viewChild,
 } from "@angular/core";
 import { FormValueControl } from "@angular/forms/signals";
-import { Editor } from "@tiptap/core";
+import { Editor, createDocument } from "@tiptap/core";
+import { closeHistory } from "@tiptap/pm/history";
+import { Fragment, Node } from "@tiptap/pm/model";
 import { StarterKit } from "@tiptap/starter-kit";
 
 import { Icon } from "../../shared/icons/icon";
@@ -97,7 +99,10 @@ const LINK_SCHEMES = ["http:", "https:", "mailto:"];
 export class MailEditor implements FormValueControl<string> {
   protected readonly t = texts.compose.editor;
 
-  /** HTML des Texts; `""`, solange er leer ist. */
+  /**
+   * HTML des Texts; `""`, solange er leer ist. Von außen zählt nur der Startwert,
+   * danach ändert sich der Text über den Editor, etwa mit `replaceSection`.
+   */
   readonly value = model("");
   /** Name des Eingabefelds für Screenreader. */
   readonly label = input(texts.compose.body);
@@ -140,6 +145,34 @@ export class MailEditor implements FormValueControl<string> {
   /** Setzt ein abgelegtes Bild an der Schreibmarke ein; `images` muss es schon kennen. */
   insertImage(image: PlacedImage): void {
     this.editor?.chain().focus().insertInlineImage(image).run();
+  }
+
+  /**
+   * Ersetzt den Abschnitt `before` durch `after`, beides HTML, und lässt alles
+   * andere samt Schreibmarke stehen. Gesucht wird von unten nach genau diesen
+   * Absätzen; fehlen sie oder hat sie jemand geändert, passiert nichts. Ohne
+   * `before` kommt `after` ans Ende. Strg+Z nimmt nur diesen Schritt zurück.
+   */
+  replaceSection(before: string, after: string): void {
+    const editor = this.editor;
+    if (!editor || before === after) {
+      return;
+    }
+    const { doc, schema, tr } = editor.state;
+    const size = doc.content.size;
+    const found = before
+      ? lastSection(doc, createDocument(before, schema).content)
+      : { from: size, to: size };
+    if (!found) {
+      return;
+    }
+    // Ganz ohne Absatz geht es nicht; aus `""` wird ein leerer.
+    const all = found.from === 0 && found.to === size;
+    const content = after || all ? createDocument(after, schema).content : Fragment.empty;
+    tr.replaceWith(found.from, found.to, content).setMeta("preventAutolink", true);
+    // Davor und danach Getipptes ist für Strg+Z jeweils ein eigener Schritt.
+    editor.view.dispatch(closeHistory(tr));
+    editor.view.dispatch(closeHistory(editor.state.tr));
   }
 
   protected imagesChosen(input: HTMLInputElement): void {
@@ -272,6 +305,19 @@ export class MailEditor implements FormValueControl<string> {
         }),
     });
   }
+}
+
+/** Wo die Absätze von `section` zuletzt genau so und in dieser Folge in `doc` stehen. */
+function lastSection(doc: Node, section: Fragment): { from: number; to: number } | null {
+  let to = doc.content.size;
+  for (let end = doc.childCount; end >= section.childCount; end--) {
+    const from = to - section.size;
+    if (section.content.every((node, i) => node.eq(doc.child(end - section.childCount + i)))) {
+      return { from, to };
+    }
+    to -= doc.child(end - 1).nodeSize;
+  }
+  return null;
 }
 
 function inactive(): Record<Format, boolean> {
