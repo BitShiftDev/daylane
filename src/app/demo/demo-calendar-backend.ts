@@ -331,6 +331,8 @@ export class DemoCalendarBackend {
       subject,
       folderName: null,
       folderRole: null,
+      addedLabels: [],
+      removedLabels: [],
       status: "queued" as const,
       attempts: 0,
       lastError: null,

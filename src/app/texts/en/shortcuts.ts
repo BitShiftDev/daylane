@@ -49,6 +49,7 @@ export const shortcuts: ShortcutsTexts = {
     mailFlag: "Flag or remove flag",
     mailArchive: "Archive",
     mailDelete: "Delete",
+    mailLabel: "Add and remove labels (Gmail only)",
     mailMove: "Move (choose a folder)",
     mailPlan: "Schedule the open message in one of the suggested slots (timeline only)",
     mailNext: "Open next message",

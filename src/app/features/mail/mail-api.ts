@@ -226,7 +226,16 @@ export type MailAction =
   | { action: "unflag" }
   | { action: "archive" }
   | { action: "delete" }
-  | { action: "move"; folderId: string };
+  | { action: "move"; folderId: string }
+  | LabelAction;
+
+/** Gibt und nimmt eigene Labels; mit `folderId` zieht die Mail dabei um. */
+export interface LabelAction {
+  action: "label";
+  add: string[];
+  remove: string[];
+  folderId: string | null;
+}
 
 /** Größte Datei, die Graph als Anhang annimmt; Spiegel von `MAX_ATTACHMENT_SIZE`. */
 export const MAX_ATTACHMENT_SIZE = 150 * 1024 * 1024;

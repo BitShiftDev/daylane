@@ -9,7 +9,9 @@ export function showMenu(menu: HTMLElement, button: HTMLElement): void {
   const anchor = button.getBoundingClientRect();
   const { width, height } = menu.getBoundingClientRect();
   const below = anchor.bottom + height + MARGIN <= window.innerHeight;
-  menu.style.top = `${below ? anchor.bottom : Math.max(MARGIN, anchor.top - height)}px`;
+  // Der Knopf kann selbst unter dem Rand liegen, wenn eine Taste das Menü öffnet.
+  const bottom = Math.min(anchor.top, window.innerHeight - MARGIN);
+  menu.style.top = `${below ? anchor.bottom : Math.max(MARGIN, bottom - height)}px`;
   menu.style.left = `${Math.min(anchor.left, window.innerWidth - width - MARGIN)}px`;
 }
 

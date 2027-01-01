@@ -164,6 +164,8 @@ export class ShortcutHelp {
   protected readonly shortcuts = inject(ShortcutService);
   /** Bereich, dessen Kürzel gleich nach „Allgemein“ kommen. */
   readonly area = input<ShortcutGroup | null>(null);
+  /** Kürzel, die mit keinem der Konten etwas bewirken; sie fehlen. */
+  readonly idle = input<readonly ShortcutId[]>([]);
 
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>("dialog");
 
@@ -178,7 +180,7 @@ export class ShortcutHelp {
       label: this.t.groups[id],
       note: id === "mail" ? this.t.mailNote : null,
       rows: definitions
-        .filter(([, d]) => d.group === id)
+        .filter(([shortcut, d]) => d.group === id && !this.idle().includes(shortcut))
         .map(([shortcut, d]) => ({
           label: shortcutDescription(shortcut),
           inList: !!d.inList,

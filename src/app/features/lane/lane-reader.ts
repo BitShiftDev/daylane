@@ -26,6 +26,8 @@ import { LaneNavigator } from "./lane-navigator";
         [folders]="mail.threadFolders()"
         [linksPeople]="true"
         (linkOpened)="mail.openLink($event)"
+        [changesLabels]="changesLabels()"
+        (labelRemoved)="labelRemoved.emit($event)"
         (labelOpened)="navigator.openFolder($event.id, $event.accountId)"
         (personOpened)="navigator.openPerson($event.address, $event.name)"
         (composed)="compose.openFor($event.kind, $event.message, $event.detail)"
@@ -63,6 +65,10 @@ export class LaneReader {
   readonly freeTimes = input<ReturnType<FreeSlots["offer"]>>(null);
   /** Hinweis, wenn die Mail nicht mehr da ist, wo man sie geöffnet hat. */
   readonly gone = input(texts.lane.reader.goneFromFolder);
+
+  /** Labels lassen sich an der Mail entfernen. */
+  readonly changesLabels = input(false);
+  readonly labelRemoved = output<string>();
 
   /** Die Antwort ist unterwegs; `true` mit „erledigen“. */
   readonly sent = output<boolean>();

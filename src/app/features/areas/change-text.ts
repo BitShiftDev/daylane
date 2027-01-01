@@ -26,6 +26,11 @@ export function describeRejection(change: PendingChange): string {
         return rejected.archive(name, reason);
       }
       return rejected.move(name, change.folderName ?? unknownFolder, reason);
+    case "label":
+      // Wer sie in ein Label verschob, hat sie dabei archiviert.
+      return change.folderRole === "archive" && change.addedLabels.length === 1
+        ? rejected.move(name, change.addedLabels[0], reason)
+        : rejected.label(name, change.addedLabels, change.removedLabels, reason);
     default:
       return rejected[change.action](name, reason);
   }

@@ -32,7 +32,7 @@ import { FolderList } from "./folder-list";
 import { JointFolders } from "./joint-folders";
 import { LabelList } from "./label-list";
 import { MailAction } from "./mail-api";
-import { MailActionsStore } from "./mail-actions-store";
+import { MailActionsStore, removalOf } from "./mail-actions-store";
 import { UNREADABLE_LIST, emptyListOf, noMailSelected } from "./mail-empty";
 import { MailNotices } from "./mail-notices";
 import type { PrintMode } from "./mail-printer";
@@ -51,7 +51,7 @@ function hint(label: string, id: ShortcutId) {
 /**
  * Mailansicht: Ordnerleiste, Mailliste und Lesebereich mit dem Verlauf, bei
  * Mehrfachauswahl nur mit den Aktionen. Im engen Fenster wechseln sich Liste
- * und Lesebereich ab. Mails lassen sich auf einen Ordner ziehen. Die
+ * und Lesebereich ab. Mails lassen sich auf einen Ordner oder ein Label ziehen. Die
  * Tastenkürzel hängen hier, die zum Bewegen in der Liste an der Liste.
  */
 @Component({
@@ -195,6 +195,20 @@ export class MailShell {
     }
   }
 
+  /** An der offenen Mail lassen sich Labels direkt entfernen. */
+  protected readonly labelsChangeable = computed(() => {
+    const entry = this.store.selectedEntry();
+    return entry !== null && this.actions.canChange(entry.latest);
+  });
+
+  /** Gilt wie jede Aktion der Zeile, in einer Konversation also allen ihren Mails. */
+  protected removeLabel(labelId: string): void {
+    const entry = this.store.selectedEntry();
+    if (entry) {
+      this.act([entry], removalOf(labelId));
+    }
+  }
+
   protected actOnRow(key: string, action: MailAction): void {
     this.act(this.entriesFor([key]), action);
   }
@@ -249,6 +263,11 @@ export class MailShell {
         this.byKey(
           () => null,
           (toolbar) => toolbar.openMove(),
+        ),
+      mailLabel: () =>
+        this.byKey(
+          () => null,
+          (toolbar) => toolbar.openLabels(),
         ),
       mailUndo: () => this.sending.undoLatest(this.desk.undoStep() && (() => this.undo())),
       mailNext: () => this.openAdjacent(1),

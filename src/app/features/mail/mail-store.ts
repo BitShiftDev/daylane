@@ -253,7 +253,7 @@ export class MailStore {
 
   /**
    * Was sich wählen lässt: Ordner und eigene Labels, unter „Alle Konten“ nur der gemeinsame
-   * Posteingang. In `folderList` stehen Labels nicht, denn dorthin lässt sich nichts verschieben.
+   * Posteingang. In `folderList` stehen Labels nicht, denn eine Mail liegt nie in einem.
    */
   private readonly choices = computed<FolderSummary[]>(() => {
     if (!this.session.joint()) {
@@ -303,6 +303,11 @@ export class MailStore {
   readonly inLabel = computed(
     () =>
       !this.session.joint() && this.labelList().some((label) => label.id === this.selectedFolderId()),
+  );
+
+  /** Das Label, dessen Mails gerade in der Liste stehen. */
+  readonly openLabelId = computed(() =>
+    this.inLabel() && !this.searching() ? this.selectedFolderId() : null,
   );
 
   /** Liste nach Konversationen gruppiert (Standard) oder jede Mail einzeln; aus den Einstellungen. */
@@ -975,6 +980,11 @@ export class MailStore {
           case "flag":
           case "unflag":
             return [{ ...m, isFlagged: action.action === "flag" }];
+          case "label": {
+            const rest = m.labels.filter((id) => !action.remove.includes(id));
+            const labels = [...new Set([...rest, ...action.add])];
+            return action.folderId === null ? [{ ...m, labels }] : [];
+          }
           default:
             return [];
         }

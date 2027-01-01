@@ -10,6 +10,7 @@ import {
 
 import { Icon } from "../../shared/icons/icon";
 import { texts } from "../../texts/texts";
+import { DropRows } from "./drop-rows";
 import { FolderChanges } from "./folder-changes";
 import { FolderMenu } from "./folder-menu";
 import { folderRows, trashedFolders } from "./folder-tree";
@@ -49,39 +50,11 @@ export class FolderList {
 
   protected readonly trashed = computed(() => trashedFolders(this.folders()));
 
-  /** Ordner unter den gezogenen Mails. */
-  protected readonly over = linkedSignal<unknown, string | null>({
-    source: this.dropTargets,
-    computation: () => null,
-  });
+  protected readonly drops = new DropRows(this.dropTargets, (id) => this.dropped.emit(id));
 
   protected readonly rows = computed(() =>
     folderRows(this.folders(), this.collapsed()),
   );
-
-  protected accepts(folderId: string): boolean {
-    return this.dropTargets()?.has(folderId) ?? false;
-  }
-
-  protected dragOver(event: DragEvent, folderId: string): void {
-    if (this.accepts(folderId)) {
-      event.preventDefault();
-      this.over.set(folderId);
-    }
-  }
-
-  protected leave(folderId: string): void {
-    if (this.over() === folderId) {
-      this.over.set(null);
-    }
-  }
-
-  protected drop(event: DragEvent, folderId: string): void {
-    if (this.accepts(folderId)) {
-      event.preventDefault();
-      this.dropped.emit(folderId);
-    }
-  }
 
   /** Rechtsklick oder Menütaste auf einer Zeile. */
   protected openMenu(event: Event, folderId: string): void {

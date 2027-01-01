@@ -146,12 +146,19 @@
   bottom: 1.5rem;
   left: 50%;
   z-index: 6;
+  width: max-content;
   max-width: calc(100% - 3rem);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: 0.5rem;
   translate: -50%;
   pointer-events: none;
+}
+
+/* Ein langer Betreff wird gekürzt, statt den Hinweis aus dem Fenster zu schieben. */
+.undo > * {
+  max-width: 100%;
 }
 
 /* Enges Fenster: Aktionen zur Mehrfachauswahl stehen über der Liste. */

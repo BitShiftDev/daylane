@@ -8,13 +8,25 @@ import { PendingChanges } from "../areas/pending-changes";
 import { SettingsStore } from "../settings/settings-store";
 import { ComposeStore } from "./compose-store";
 import { MoveTarget, moveTargets } from "./folder-tree";
-import { MailAction, MailApi } from "./mail-api";
+import { allLabelRows } from "./label-tree";
+import { LabelAction, MailAction, MailApi, MessageSummary } from "./mail-api";
+import { MailLabel, MailLabelStore } from "./mail-label-store";
 import { MAIL_CHANGES_EVENT, MailListEntry, MailStore } from "./mail-store";
 import { SendUndo } from "./send-undo";
 
 /** Aktionen, nach denen die Mail in einem anderen Ordner liegt oder gelöscht ist. */
 export function removes(action: MailAction): boolean {
-  return action.action === "archive" || action.action === "delete" || action.action === "move";
+  return (
+    action.action === "archive" ||
+    action.action === "delete" ||
+    action.action === "move" ||
+    (action.action === "label" && action.folderId !== null)
+  );
+}
+
+/** Nimmt Mails ein Label und lässt sie, wo sie sind. */
+export function removalOf(labelId: string): LabelAction {
+  return { action: "label", add: [], remove: [labelId], folderId: null };
 }
 
 /** Zeilen, die in demselben Ordner desselben Kontos stehen. */
@@ -36,7 +48,7 @@ export function byPlace(entries: readonly MailListEntry[]): Place[] {
 }
 
 /**
- * Mail-Aktionen: Gelesen und Ungelesen, Kennzeichnen, Verschieben,
+ * Mail-Aktionen: Gelesen und Ungelesen, Kennzeichnen, Labels, Verschieben,
  * Archivieren und Löschen, für eine Zeile oder mehrere. Sie wirken sofort, der
  * Rust-Kern schickt sie im Hintergrund an den Anbieter; was er ablehnt, steht
  * in `changes`.
@@ -49,6 +61,7 @@ export class MailActionsStore {
   private readonly sending = inject(SendUndo);
   private readonly session = inject(SessionStore);
   private readonly settings = inject(SettingsStore);
+  private readonly labels = inject(MailLabelStore);
 
   /** Änderungen an Mails, die noch nicht beim Anbieter sind. */
   readonly changes = new PendingChanges("mail", () => this.mail.refresh());
@@ -114,12 +127,11 @@ export class MailActionsStore {
    * und wenn sich an einer nichts ändern lässt.
    */
   moveTargets(entries: readonly MailListEntry[]): MoveTarget[] | null {
-    const places = byPlace(entries);
-    const accounts = new Set(places.map((p) => p.accountId));
-    if (accounts.size !== 1 || this.changeable(entries).length < entries.length) {
+    const accountId = this.onlyAccount(entries);
+    if (accountId === null) {
       return null;
     }
-    const [accountId] = accounts;
+    const places = byPlace(entries);
     const folders = this.mail.foldersOf(accountId);
     const targets = moveTargets(folders, places.length === 1 ? places[0].folderId : null);
     if (!this.session.placesByLabel(accountId)) {
@@ -132,19 +144,100 @@ export class MailActionsStore {
     return targets.filter((t) => !impossible.includes(t.id));
   }
 
+  /** Das eine Konto, zu dem alle Zeilen gehören; `null`, wenn sich an einer nichts ändern lässt. */
+  private onlyAccount(entries: readonly MailListEntry[]): string | null {
+    const accounts = new Set(entries.map((e) => e.latest.accountId));
+    const [accountId] = accounts;
+    return accounts.size === 1 && this.changeable(entries).length === entries.length
+      ? accountId
+      : null;
+  }
+
+  /**
+   * Die Labels, die sich den Zeilen geben und nehmen lassen, auch in der Leiste ausgeblendete.
+   * Leer bei Mails aus mehreren Konten und wo es keine gibt.
+   */
+  labelsFor(entries: readonly MailListEntry[]): readonly MailLabel[] {
+    return this.labels.of(this.onlyAccount(entries) ?? undefined);
+  }
+
+  /** Ob eine Mail Labels bekommen kann; Entwürfe lässt Gmail nicht ändern. */
+  readonly takesLabels = (message: MessageSummary): boolean =>
+    this.mail.roleOf(message) !== "drafts";
+
+  /** Welche Labels jede Mail hinter den Zeilen trägt, soweit sie welche bekommen kann. */
+  async labelsOf(entries: readonly MailListEntry[]): Promise<(readonly string[])[]> {
+    const messages = await this.messagesOf(entries);
+    return messages.filter(this.takesLabels).map((m) => m.labels);
+  }
+
+  /** Alle Mails hinter den Zeilen, bei Konversationen aus der Sicht ihres Ordners. */
+  async messagesOf(entries: readonly MailListEntry[]): Promise<MessageSummary[]> {
+    const threads = await Promise.all(
+      entries.map(({ latest, messageCount }) =>
+        messageCount > 1
+          ? this.api.conversationMessages(latest.accountId, latest.folderId, latest.id)
+          : [latest],
+      ),
+    );
+    return threads.flat();
+  }
+
+  /** Dieselben Labels als Ziele zum Verschieben, ohne das gerade geöffnete. */
+  labelTargets(entries: readonly MailListEntry[]): MoveTarget[] {
+    return allLabelRows(this.labelsFor(entries))
+      .filter(({ label }) => label.id !== this.mail.openLabelId())
+      .map(({ label, name, depth }) => ({
+        id: label.id,
+        label: "\u2003".repeat(depth) + name,
+        title: label.name,
+      }));
+  }
+
+  /**
+   * Die Aktion, die Zeilen eines Kontos zu `targetId` bringt, einem Ordner oder Label. In ein
+   * Label zu verschieben heißt: Es kommt dazu, und die Mail wandert ins Archiv. Aus der Ansicht
+   * eines Labels heraus verliert sie dieses.
+   */
+  moveTo(entries: readonly MailListEntry[], targetId: string): MailAction {
+    const accountId = entries[0]?.latest.accountId;
+    if (!this.labels.of(accountId).some((label) => label.id === targetId)) {
+      return { action: "move", folderId: targetId };
+    }
+    const from = this.mail.openLabelId();
+    const archive = this.mail.foldersOf(accountId).find((f) => f.role === "archive");
+    return {
+      action: "label",
+      add: [targetId],
+      remove: from && from !== targetId ? [from] : [],
+      folderId: archive?.id ?? null,
+    };
+  }
+
   /**
    * Ob Zeilen nach der Aktion nicht mehr in der gezeigten Liste stehen. Ein Label behält eine
-   * Mail, wohin sie auch kommt, außer in den Papierkorb oder den Spam.
+   * Mail, wohin sie auch kommt, außer in den Papierkorb oder den Spam, und bis es ihr jemand
+   * nimmt.
    */
   clearsRows(action: MailAction): boolean {
-    if (!removes(action) || !this.mail.inLabel() || this.mail.searching()) {
+    const openLabel = this.mail.openLabelId();
+    if (openLabel !== null && action.action === "label" && action.remove.includes(openLabel)) {
+      return true;
+    }
+    if (!removes(action) || this.mail.searching()) {
       return removes(action);
     }
-    if (action.action !== "move") {
-      return action.action === "delete";
+    const target = "folderId" in action ? this.roleOf(action.folderId) : null;
+    if (openLabel !== null) {
+      return action.action === "delete" || target === "deleteditems" || target === "junkemail";
     }
-    const target = this.mail.folderList().find((f) => f.id === action.folderId);
-    return target?.role === "deleteditems" || target?.role === "junkemail";
+    // Ins Label und ins Archiv: Was schon dort liegt, bleibt, ebenso Gesendetes.
+    const own = this.mail.selectedFolder()?.role;
+    return !(action.action === "label" && target === "archive" && (own === "archive" || own === "sentitems"));
+  }
+
+  private roleOf(folderId: string | null) {
+    return this.mail.folderList().find((f) => f.id === folderId)?.role ?? null;
   }
 
   /**

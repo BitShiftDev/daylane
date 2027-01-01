@@ -18,6 +18,7 @@ import { ShortcutId, ariaShortcuts, shortcutLabel, withShortcut } from "../../sh
 import { texts } from "../../texts/texts";
 import { RuleStarter } from "../rules/rule-starter";
 import { trashName } from "./folder-names";
+import { LabelPicker } from "./label-picker";
 import { MailActionsStore } from "./mail-actions-store";
 import { ComposeKind, MailAction } from "./mail-api";
 import type { PrintMode } from "./mail-printer";
@@ -30,11 +31,11 @@ function hint(label: string, id: ShortcutId) {
 
 export type ReplyKind = Exclude<ComposeKind, "new">;
 
-/** Unterscheidet im Menü Zielordner von den übrigen Einträgen. */
+/** Unterscheidet im Menü Zielordner und Labels von den übrigen Einträgen. */
 const FOLDER_PREFIX = "folder:";
 
 /** Eintrag im Menü „Mehr“. */
-type MenuChoice = "replyAll" | "forward" | "move" | "read" | "flag" | "rule" | "print" | "pdf";
+type MenuChoice = "replyAll" | "forward" | "move" | "labels" | "read" | "flag" | "rule" | "print" | "pdf";
 
 interface MenuEntry {
   id: MenuChoice;
@@ -52,13 +53,14 @@ interface MenuEntry {
  */
 @Component({
   selector: "app-mail-toolbar",
-  imports: [Icon, StepFocus, Menu, MenuItem, MenuTrigger],
+  imports: [Icon, LabelPicker, StepFocus, Menu, MenuItem, MenuTrigger],
   templateUrl: "./mail-toolbar.html",
   styleUrl: "./mail-toolbar.css",
 })
 export class MailToolbar {
   protected readonly t = texts.mail.actions;
   protected readonly question = texts.mail.deleteForever;
+  protected readonly labelTexts = texts.mail.labels;
   protected readonly cancel = texts.common.cancel;
   protected readonly hints = {
     reply: hint(this.t.reply, "mailReply"),
@@ -86,9 +88,12 @@ export class MailToolbar {
   private readonly trigger = viewChild(MenuTrigger);
   private readonly menu = viewChild(Menu);
 
+  /** Nach einem Abruf sind es neue Objekte, aber dieselben Zeilen. */
+  private readonly rowKeys = computed(() => this.entries().map((e) => e.key).join("\n"));
+
   /** Rückfrage vor dem endgültigen Löschen; eine andere Auswahl hebt sie auf. */
   protected readonly confirming = linkedSignal({
-    source: () => this.entries().map((e) => e.key).join("\n"),
+    source: this.rowKeys,
     computation: () => false,
   });
 
@@ -110,6 +115,17 @@ export class MailToolbar {
   protected readonly targets = computed(() =>
     this.changeable() ? this.actions.moveTargets(this.entries()) : null,
   );
+
+  /** Labels darunter, in die sich verschieben lässt; leer, wo es keine gibt. */
+  protected readonly labelTargets = computed(() => this.actions.labelTargets(this.entries()));
+  private readonly labels = computed(() =>
+    this.changeable() ? this.actions.labelsFor(this.entries()) : [],
+  );
+  /** Die Auswahl der Labels ist offen; andere Zeilen schließen sie. */
+  protected readonly choosingLabels = linkedSignal({
+    source: this.rowKeys,
+    computation: () => false,
+  });
 
   protected readonly confirmText = computed(() => {
     const deleted = this.actions.concerned(this.entries(), { action: "delete" });
@@ -149,6 +165,9 @@ export class MailToolbar {
       ? ([
           { id: "move", label: this.t.move, icon: "folder-move", key: "mailMove" },
         ] as const)
+      : []),
+    ...(this.labels().length > 0
+      ? ([{ id: "labels", label: this.t.labels, icon: "label", key: "mailLabel" }] as const)
       : []),
     ...(this.changeable() ? this.markEntries() : []),
     ...(this.ruleSource()
@@ -232,6 +251,16 @@ export class MailToolbar {
     return true;
   }
 
+  /** Öffnet die Auswahl der Labels; `false`, wo es keine gibt. */
+  openLabels(): boolean {
+    if (this.labels().length === 0) {
+      return false;
+    }
+    // Ein eben geschlossenes Menü gibt erst noch den Fokus an seinen Knopf zurück.
+    afterNextRender(() => this.choosingLabels.set(true), { injector: this.injector });
+    return true;
+  }
+
   /**
    * Geht das Menü unter dem ruhenden Mauszeiger auf, nähme es sonst den Ordner
    * darunter statt des ersten, und Enter verschöbe dorthin.
@@ -251,7 +280,8 @@ export class MailToolbar {
 
   protected choose(value: string | undefined): void {
     if (value?.startsWith(FOLDER_PREFIX)) {
-      this.acted.emit({ action: "move", folderId: value.slice(FOLDER_PREFIX.length) });
+      const target = value.slice(FOLDER_PREFIX.length);
+      this.acted.emit(this.actions.moveTo(this.entries(), target));
       return;
     }
     switch (value as MenuChoice | undefined) {
@@ -263,6 +293,9 @@ export class MailToolbar {
         break;
       case "move":
         this.openMove();
+        break;
+      case "labels":
+        this.openLabels();
         break;
       case "read":
         this.acted.emit({ action: this.unread() ? "markRead" : "markUnread" });

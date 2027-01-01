@@ -120,6 +120,8 @@ const NO_TARGET_ROLES = new Set<FolderRole>(["drafts", "outbox"]);
 export interface MoveTarget {
   id: string;
   label: string;
+  /** Bei einem Label der ganze Name, denn in der Zeile steht nur, was darüber noch fehlt. */
+  title?: string;
 }
 
 /**

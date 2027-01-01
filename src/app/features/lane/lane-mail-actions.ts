@@ -1,9 +1,10 @@
-import { Component, ElementRef, computed, inject, input, output, viewChild } from "@angular/core";
+import { Component, ElementRef, computed, inject, input, linkedSignal, output, viewChild } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
 import { SelectMenus } from "../../shared/select-menu";
 import { ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { texts } from "../../texts/texts";
+import { LabelPicker } from "../mail/label-picker";
 import { MailActionsStore } from "../mail/mail-actions-store";
 import { MailAction } from "../mail/mail-api";
 import { MailListEntry } from "../mail/mail-store";
@@ -11,13 +12,13 @@ import { RuleStarter } from "../rules/rule-starter";
 
 /**
  * Aktionen für die offene Mail (als Karte daneben) oder die ausgewählten
- * (als Leiste unten): „Erledigt“ zuerst, dazu Löschen, Verschieben, Gelesen,
+ * (als Leiste unten): „Erledigt“ zuerst, dazu Löschen, Verschieben, Labels, Gelesen,
  * Kennzeichnen, eine Regel daraus und die Gruppe des Absenders. Die Tastenkürzel hängen an
  * `Arrived`, weil sie auch für die Zeile mit dem Fokus gelten.
  */
 @Component({
   selector: "app-lane-mail-actions",
-  imports: [Icon],
+  imports: [Icon, LabelPicker],
   template: `
     @if (changeable() && canFile()) {
       <button
@@ -76,8 +77,37 @@ import { RuleStarter } from "../rules/rule-starter";
         @for (folder of targets; track folder.id) {
           <option [value]="folder.id">{{ folder.label }}</option>
         }
+        @if (labelTargets().length > 0) {
+          <optgroup [label]="labelTexts.title">
+            @for (one of labelTargets(); track one.id) {
+              <option [value]="one.id" [title]="one.title">{{ one.label }}</option>
+            }
+          </optgroup>
+        }
       </select>
     </label>
+    }
+    @if (labels().length > 0) {
+      <button
+        #labelButton
+        type="button"
+        aria-haspopup="dialog"
+        [title]="title(labelTexts.choose, 'mailLabel')"
+        [attr.aria-keyshortcuts]="keys('mailLabel')"
+        [attr.aria-expanded]="choosingLabels()"
+        (click)="choosingLabels.set(!choosingLabels())"
+      >
+        <dl-icon name="label" [size]="18" />
+        {{ t.labels }}
+      </button>
+      @if (choosingLabels()) {
+        <app-label-picker
+          [entries]="entries()"
+          [anchor]="labelButton"
+          (acted)="acted.emit($event)"
+          (closed)="choosingLabels.set(false)"
+        />
+      }
     }
     @if (changeable() && !deletable()) {
       <p class="note">{{ trashNote }}</p>
@@ -119,6 +149,7 @@ export class LaneMailActions {
 
   protected readonly t = texts.mail.actions;
   protected readonly own = texts.lane.actions;
+  protected readonly labelTexts = texts.mail.labels;
   /** Nur im Papierkorb, den der Anbieter selbst leert, fehlt „Löschen“. */
   protected readonly trashNote = texts.mail.list.trashEmptiesItself;
   protected readonly arrived = texts.lane.arrived;
@@ -135,6 +166,18 @@ export class LaneMailActions {
   protected readonly targets = computed(() =>
     this.changeable() ? this.actions.moveTargets(this.entries()) : null,
   );
+  protected readonly labelTargets = computed(() => this.actions.labelTargets(this.entries()));
+  /** Labels zur Auswahl; leer, wo es keine gibt. */
+  protected readonly labels = computed(() =>
+    this.changeable() ? this.actions.labelsFor(this.entries()) : [],
+  );
+  /** Nach einem Abruf sind es neue Objekte, aber dieselben Zeilen. */
+  private readonly rowKeys = computed(() => this.entries().map((e) => e.key).join("\n"));
+  /** Die Auswahl der Labels ist offen; andere Mails schließen sie. */
+  protected readonly choosingLabels = linkedSignal({
+    source: this.rowKeys,
+    computation: () => false,
+  });
   /** Ohne Adresse lässt sich ein Absender nicht merken. */
   protected readonly sortable = computed(
     () => this.person() !== null && this.entries().some((e) => e.latest.fromAddress),
@@ -156,11 +199,20 @@ export class LaneMailActions {
     return true;
   }
 
+  /** L: Öffnet die Auswahl der Labels. */
+  openLabels(): boolean {
+    if (this.labels().length === 0) {
+      return false;
+    }
+    this.choosingLabels.set(true);
+    return true;
+  }
+
   protected move(select: HTMLSelectElement): void {
-    const folderId = select.value;
+    const target = select.value;
     select.value = "";
-    if (folderId) {
-      this.acted.emit({ action: "move", folderId });
+    if (target) {
+      this.acted.emit(this.actions.moveTo(this.entries(), target));
     }
   }
 }

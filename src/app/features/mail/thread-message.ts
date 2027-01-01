@@ -45,6 +45,8 @@ export class ThreadMessage {
   readonly linksPeople = input(false);
   /** Antworten, Weiterleiten und Drucken in der Mail; ohne, wenn sie schon in einer Leiste darüber stehen. */
   readonly replies = input(true);
+  /** Labels haben einen Knopf zum Entfernen, der `labelRemoved` meldet. */
+  readonly changesLabels = input(false);
   /** Bezugszeitpunkt für „heute“; im Test fest vorgegeben. */
   readonly now = input<Date>(new Date());
 
@@ -52,6 +54,7 @@ export class ThreadMessage {
   readonly linkOpened = output<string>();
   readonly personOpened = output<PersonLink>();
   readonly labelOpened = output<OwnedId>();
+  readonly labelRemoved = output<string>();
   readonly linkHovered = output<string | null>();
   /** Antworten oder Weiterleiten; mit den geladenen Empfängern für „Allen antworten“. */
   readonly composed = output<ComposeRequest>();

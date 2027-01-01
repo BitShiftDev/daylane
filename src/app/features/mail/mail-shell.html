@@ -30,7 +30,9 @@
       <app-label-list
         [labels]="store.labelList()"
         [openId]="store.selectedFolderId()"
+        [dropTargets]="desk.dropTargets()"
         (selected)="openFolder($event)"
+        (dropped)="dropOn($event)"
       />
     }
   </nav>
@@ -240,6 +242,8 @@
       [newestInToolbar]="true"
       [folderId]="store.threadFolderId()"
       [folders]="store.threadFolders()"
+      [changesLabels]="labelsChangeable()"
+      (labelRemoved)="removeLabel($event)"
       (linkOpened)="store.openLink($event)"
       (labelOpened)="navigator.openFolder($event.id, $event.accountId)"
       (composed)="composeFor($event)"

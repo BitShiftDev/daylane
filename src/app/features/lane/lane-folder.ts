@@ -22,7 +22,7 @@ import { JointFolders } from "../mail/joint-folders";
 import { LabelList } from "../mail/label-list";
 import { ComposeKind, MailAction } from "../mail/mail-api";
 import { UNREADABLE_LIST, emptyListOf } from "../mail/mail-empty";
-import { MailActionsStore } from "../mail/mail-actions-store";
+import { MailActionsStore, removalOf } from "../mail/mail-actions-store";
 import { MailListEntry, MailStore, describeSearch } from "../mail/mail-store";
 import { SendUndo } from "../mail/send-undo";
 import { ArrivedGroup } from "./arrived-group";
@@ -77,6 +77,8 @@ export class LaneFolder {
   private readonly actionBar = viewChild(LaneMailActions);
 
   protected readonly hints = mailHints();
+  /** Entfernt ein Label von der offenen Mail. */
+  protected readonly removal = removalOf;
 
   protected readonly heading = computed(() =>
     this.mail.searching()
@@ -143,6 +145,7 @@ export class LaneFolder {
           action: entries.every((e) => e.isFlagged) ? "unflag" : "flag",
         })),
       mailMove: () => this.actionBar()?.openMove() ?? false,
+      mailLabel: () => this.actionBar()?.openLabels() ?? false,
       mailClearSelection: () => this.stepBack(),
       mailUndo: () =>
         this.sending.undoLatest(this.store.undoStep() && (() => this.store.undo())),

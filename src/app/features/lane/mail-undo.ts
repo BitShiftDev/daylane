@@ -2,8 +2,9 @@ import { Service, inject } from "@angular/core";
 
 import type { Texts } from "../../texts/de";
 import { texts } from "../../texts/texts";
-import { MailAction, MailApi, MessageSummary } from "../mail/mail-api";
-import { Place, byPlace, removes } from "../mail/mail-actions-store";
+import { LabelAction, MailAction, MailApi, MessageSummary } from "../mail/mail-api";
+import { MailActionsStore, Place, byPlace, removes } from "../mail/mail-actions-store";
+import { MailLabelStore } from "../mail/mail-label-store";
 import { MailListEntry, MailStore } from "../mail/mail-store";
 import { conversationSubject } from "../mail/subject";
 import { PlanApi } from "./plan-api";
@@ -23,11 +24,19 @@ export interface Reversal {
   run: () => Promise<void>;
 }
 
+/** Eine Gegenaktion und die Mails, denen sie gilt. */
+interface Reverse {
+  action: MailAction;
+  ids: string[];
+}
+
 /** Gegenaktionen zu Mail-Aktionen, damit sich jede zurücknehmen lässt. */
 @Service()
 export class MailUndo {
   private readonly api = inject(MailApi);
   private readonly mail = inject(MailStore);
+  private readonly actions = inject(MailActionsStore);
+  private readonly labels = inject(MailLabelStore);
   private readonly planApi = inject(PlanApi);
   private readonly plans = inject(PlanStore);
 
@@ -67,12 +76,14 @@ export class MailUndo {
     if (action.action === "delete" && this.folder(accountId, folderId)?.role === "deleteditems") {
       return null;
     }
-    const reverse = await this.reverse(accountId, entries, action, folderId);
-    if (!reverse) {
+    const steps = await this.reverse(accountId, entries, action, folderId);
+    if (steps.length === 0) {
       return null;
     }
     return async () => {
-      await this.api.applyMailAction(accountId, folderId, reverse.ids, false, reverse.action);
+      for (const step of steps) {
+        await this.api.applyMailAction(accountId, folderId, step.ids, false, step.action);
+      }
       for (const plan of planned) {
         await this.planApi.plan(accountId, plan.messageId, plan.start);
       }
@@ -94,10 +105,10 @@ export class MailUndo {
     entries: readonly MailListEntry[],
     action: MailAction,
     folderId: string,
-  ): Promise<{ action: MailAction; ids: string[] } | null> {
+  ): Promise<Reverse[]> {
     const latest = entries.map((e) => e.latest);
     const ids = (messages: MessageSummary[]) => messages.map((m) => m.id);
-    let step: { action: MailAction; ids: string[] };
+    let step: Reverse;
     switch (action.action) {
       case "markUnread":
         step = { action: { action: "markRead" }, ids: ids(latest.filter((m) => m.isRead)) };
@@ -108,9 +119,12 @@ export class MailUndo {
       default: {
         let messages: MessageSummary[];
         try {
-          messages = await this.withConversations(accountId, entries, folderId);
+          messages = await this.actions.messagesOf(entries);
         } catch {
-          return null;
+          return [];
+        }
+        if (action.action === "label") {
+          return this.reverseLabels(latest, messages, action, folderId);
         }
         if (action.action === "markRead") {
           step = { action: { action: "markUnread" }, ids: ids(messages.filter((m) => !m.isRead)) };
@@ -124,22 +138,41 @@ export class MailUndo {
         }
       }
     }
-    return step.ids.length > 0 ? step : null;
+    return step.ids.length > 0 ? [step] : [];
   }
 
-  private async withConversations(
-    accountId: string,
-    entries: readonly MailListEntry[],
+  /**
+   * Jede Mail bekommt ihre Labels und ihren Platz zurück. Was sie schon trug oder nicht trug,
+   * ändert sich nicht und steht deshalb auch nicht in der Gegenaktion.
+   */
+  private reverseLabels(
+    latest: readonly MessageSummary[],
+    messages: readonly MessageSummary[],
+    { add, remove, folderId: target }: LabelAction,
     folderId: string,
-  ): Promise<MessageSummary[]> {
-    const threads = await Promise.all(
-      entries.map((e) =>
-        e.messageCount > 1
-          ? this.api.conversationMessages(accountId, folderId, e.latest.id)
-          : [e.latest],
-      ),
-    );
-    return threads.flat();
+  ): Reverse[] {
+    const steps = new Map<string, Reverse>();
+    const archives = this.folder(latest[0]?.accountId, target ?? "")?.role === "archive";
+    for (const message of messages.filter(this.actions.takesLabels)) {
+      const { id, labels } = message;
+      const moves =
+        target !== null &&
+        message.folderId !== target &&
+        !(archives && this.mail.isArchived(message)) &&
+        (message.folderId === folderId || latest.some((m) => m.id === id));
+      const action: LabelAction = {
+        action: "label",
+        add: remove.filter((label) => labels.includes(label)),
+        remove: add.filter((label) => !labels.includes(label)),
+        folderId: moves ? message.folderId : null,
+      };
+      if (!moves && action.add.length + action.remove.length === 0) {
+        continue;
+      }
+      const key = JSON.stringify(action);
+      steps.set(key, { action, ids: [...(steps.get(key)?.ids ?? []), id] });
+    }
+    return [...steps.values()];
   }
 
   private outcome(action: MailAction, accountId: string | undefined): Outcome {
@@ -160,6 +193,18 @@ export class MailUndo {
       case "move": {
         const name = this.folder(accountId, action.folderId)?.name;
         return name ? outcomes.movedTo(name) : outcomes.moved;
+      }
+      case "label": {
+        const [added, removed] = [action.add, action.remove].map((ids) =>
+          this.labels.find(accountId ?? "", ids).map((label) => label.name),
+        );
+        if (added.length === 1 && action.folderId !== null) {
+          return outcomes.movedTo(added[0]);
+        }
+        if (added.length + removed.length !== 1) {
+          return outcomes.relabeled;
+        }
+        return added.length === 1 ? outcomes.labeled(added[0]) : outcomes.unlabeled(removed[0]);
       }
     }
   }

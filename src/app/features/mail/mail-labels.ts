@@ -1,5 +1,6 @@
 import { Component, computed, inject, input, output } from "@angular/core";
 
+import { Icon } from "../../shared/icons/icon";
 import { texts } from "../../texts/texts";
 import { MailLabelStore } from "./mail-label-store";
 
@@ -12,18 +13,35 @@ const LIST_LIMIT = 2;
  */
 @Component({
   selector: "app-mail-labels",
+  imports: [Icon],
   template: `
     @if (asLinks()) {
       @for (one of shown(); track one.id) {
-        <button
-          type="button"
-          class="label"
+        <span
+          class="label link"
           [style.background]="one.background"
           [style.color]="one.color"
           [title]="one.name"
-          [attr.aria-label]="t.open(one.name)"
-          (click)="opened.emit(one.id)"
-        >{{ one.shortName }}</button>
+        >
+          <button
+            type="button"
+            class="open"
+            [attr.aria-label]="t.open(one.name)"
+            (click)="opened.emit(one.id)"
+          >{{ one.shortName }}</button>
+          @if (removable()) {
+            @let remove = t.remove(one.name, inConversation());
+            <button
+              type="button"
+              class="remove"
+              [title]="remove"
+              [attr.aria-label]="remove"
+              (click)="removed.emit(one.id)"
+            >
+              <dl-icon name="close" [size]="12" />
+            </button>
+          }
+        </span>
       }
     } @else if (names(); as names) {
       <span class="visually-hidden">{{ spoken(names) }} </span>
@@ -62,12 +80,40 @@ const LIST_LIMIT = 2;
       vertical-align: bottom;
       white-space: nowrap;
     }
-    button.label {
+    .link {
+      display: inline-flex;
+      max-width: 12rem;
+      padding: 0;
+    }
+    .link button {
       min-height: 1.5rem;
       border: none;
+      border-radius: 6px;
+      background: none;
+      color: inherit;
+      font: inherit;
     }
-    button.label:hover {
+    /* Innen, sonst schneidet das Schild ihn ab. */
+    .link button:focus-visible {
+      outline-color: currentColor;
+      outline-offset: -2px;
+    }
+    .link button:hover {
       box-shadow: inset 0 0 0 2px color-mix(in srgb, currentColor 55%, transparent);
+    }
+    .open {
+      overflow: hidden;
+      min-width: 0;
+      padding: 0 0.45em;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .remove {
+      display: grid;
+      flex: none;
+      place-items: center;
+      width: 1.5rem;
+      padding: 0;
     }
     .more {
       margin-inline-end: 0.3rem;
@@ -90,6 +136,11 @@ export class MailLabels {
   /** Ein Klick auf ein Schild meldet `opened` mit seiner ID; in Listen gehört er der Zeile. */
   readonly asLinks = input(false);
   readonly opened = output<string>();
+  /** Neben jedem Link steht ein Knopf, der `removed` mit der ID meldet. */
+  readonly removable = input(false);
+  /** Entfernen gilt der ganzen Konversation; der Knopf sagt das. */
+  readonly inConversation = input(false);
+  readonly removed = output<string>();
 
   private readonly all = computed(() =>
     this.store

@@ -428,6 +428,8 @@ export function pendingChange(overrides: Partial<PendingChange> = {}): PendingCh
     action: "move",
     folderName: "Projekte",
     folderRole: null,
+    addedLabels: [],
+    removedLabels: [],
     subject: "Abstimmung Projektplan Q1",
     status: "failed",
     attempts: 1,

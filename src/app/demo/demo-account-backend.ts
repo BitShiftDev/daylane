@@ -119,8 +119,11 @@ export class DemoAccountBackend {
     this.messages = data.messages;
     this.folderChanges = new DemoFolders(data.folders, data.messages);
     this.calendar = new DemoCalendarBackend(data, offline);
-    this.actions = new DemoMailActions(data, offline, (m, destination) =>
-      this.placeOf(m, destination),
+    this.actions = new DemoMailActions(
+      data,
+      offline,
+      (m, destination) => this.placeOf(m, destination),
+      (ids) => this.nameLabels(ids),
     );
     this.contacts = new DemoContacts(data, offline);
     this.changes = { mail: this.actions, calendar: this.calendar, contacts: this.contacts };
@@ -141,6 +144,11 @@ export class DemoAccountBackend {
   /** Wo eine Mail liegt, die jemand nach `destination` verschiebt. */
   protected placeOf(_message: MessageSummary, destination: string): string {
     return destination;
+  }
+
+  /** Namen eigener Labels; nur Gmail hat welche. */
+  protected nameLabels(_ids: readonly string[]): string[] {
+    return [];
   }
 
   /** Ob es eigene Termine gibt, die beim Abmelden verloren gingen. */

@@ -117,6 +117,10 @@ export class DemoGmailBackend extends DemoAccountBackend {
     return fromAddress === this.data.account.email;
   }
 
+  protected override nameLabels(ids: readonly string[]): string[] {
+    return GMAIL_LABELS.filter(({ id }) => ids.includes(id)).map(({ name }) => name);
+  }
+
   private refuseImpossible(ids: readonly string[], action: MailAction): Promise<never> | null {
     const mails = this.data.messages.filter((m) => ids.includes(m.id));
     if (action.action === "delete" && mails.some((m) => m.folderId === "TRASH")) {
@@ -125,7 +129,7 @@ export class DemoGmailBackend extends DemoAccountBackend {
         en: "Gmail deletes messages in the trash after 30 days.",
       });
     }
-    const target = action.action === "move" ? action.folderId : null;
+    const target = "folderId" in action ? action.folderId : null;
     return target === "DRAFT" || (target === "SENT" && !mails.every((m) => this.isSent(m)))
       ? refuse("invalid", {
           de: "Dorthin lassen sich bei Gmail keine Mails verschieben.",

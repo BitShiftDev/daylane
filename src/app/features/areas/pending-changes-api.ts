@@ -20,7 +20,8 @@ export type ChangeAction =
   | "flag"
   | "unflag"
   | "categorize"
-  | "move";
+  | "move"
+  | "label";
 
 /** Eine eigene Änderung an Mail, Termin oder Kontakt, die noch nicht beim Anbieter ist. */
 export interface PendingChange {
@@ -32,6 +33,9 @@ export interface PendingChange {
   /** Zielordner beim Verschieben. */
   folderName: string | null;
   folderRole: FolderRole | null;
+  /** Namen der Labels, die eine Mail bekommt, und derer, die sie verliert. */
+  addedLabels: string[];
+  removedLabels: string[];
   /** `failed`: vom Anbieter abgelehnt; wartet auf „Erneut versuchen“ oder „Verwerfen“. */
   status: "queued" | "failed";
   attempts: number;

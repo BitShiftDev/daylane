@@ -63,7 +63,10 @@
 } @empty {
   @if (mail.selectedKey()) {
     <div class="sheet">
-      <app-lane-reader />
+      <app-lane-reader
+        [changesLabels]="openedChangeable().length > 0"
+        (labelRemoved)="store.apply(openedChangeable(), removal($event))"
+      />
       @if (openedChangeable().length > 0) {
         <aside [attr.aria-label]="t.openedActions">
           <app-lane-mail-actions
