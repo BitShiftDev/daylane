@@ -23,7 +23,7 @@ import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import { toCoreUtc } from "../calendar/calendar-time";
 import { SignatureStore } from "../settings/signature-store";
-import { ComposeDraft, bodyWith } from "./compose-draft";
+import { ComposeDraft } from "./compose-draft";
 import { ComposeStore } from "./compose-store";
 import { formatSize } from "./file-size";
 import { dataUrl, isInlineImage, shownWidth } from "./inline-image";
@@ -35,6 +35,8 @@ import { RecipientField } from "./recipient-field";
 import { parseRecipients } from "./recipients";
 import { SendLater } from "./send-later";
 import { SendUndo } from "./send-undo";
+import { SignatureMenu } from "./signature-menu";
+import { PlacedSignature, TextSignature, UNKNOWN_SIGNATURE } from "./signature-mark";
 
 /** So lange nach der letzten Eingabe wird der Entwurf gespeichert. */
 export const AUTOSAVE_DELAY_MS = 1500;
@@ -79,7 +81,16 @@ function recipientError(line: string) {
  */
 @Component({
   selector: "app-compose-form",
-  imports: [FormField, FormRoot, MailEditor, RecipientField, Icon, SendLater, StepFocus],
+  imports: [
+    FormField,
+    FormRoot,
+    Icon,
+    MailEditor,
+    RecipientField,
+    SendLater,
+    SignatureMenu,
+    StepFocus,
+  ],
   templateUrl: "./compose-form.html",
   styleUrl: "./compose-form.css",
   host: {
@@ -126,6 +137,11 @@ export class ComposeForm {
 
   /** Konto, aus dem die Mail geht; wechselt sofort, `draft` erst mit der nächsten Anzeige. */
   private readonly accountId = linkedSignal(() => this.draft().accountId);
+  /** Signatur im Text, wie der Editor sie meldet. */
+  protected readonly signature = linkedSignal<TextSignature | null>(
+    () => this.draft().signature ?? UNKNOWN_SIGNATURE,
+  );
+  private readonly defaultSignature = linkedSignal(() => this.draft().defaultSignature);
   /** ID des gespeicherten Entwurfs; entsteht beim ersten Speichern. */
   private readonly outboxId = linkedSignal(() => this.draft().outboxId);
   protected readonly attachments = linkedSignal<AttachmentItem[]>(() => this.draft().attachments);
@@ -234,6 +250,9 @@ export class ComposeForm {
 
   constructor() {
     afterNextRender(() => {
+      if (!this.draft().signature) {
+        this.recognizeSignature();
+      }
       this.focusFirstField();
       void this.loadImages();
     });
@@ -310,8 +329,7 @@ export class ComposeForm {
         if (id) {
           await this.api.changeDraftSender(from, id, accountId);
         }
-        this.accountId.set(accountId);
-        this.changeSignature(from, accountId);
+        this.changeAccount(accountId);
         moved = true;
       } catch (error) {
         field.value = from;
@@ -322,16 +340,39 @@ export class ComposeForm {
     return moved;
   }
 
-  /** Ersetzt die Vorgabe des einen Kontos im Text durch die des anderen; nur neue Mails wechseln es. Ohne eigenen Text bleibt die Mail dabei leer. */
-  private changeSignature(from: string, to: string): void {
-    const signature = this.signatures.textFor(to, "newMail");
-    const untouched = this.hasNoText();
-    this.editor()?.replaceSection(this.signatures.textFor(from, "newMail"), signature);
-    const draft = this.currentDraft();
-    this.compose.changeSender({
-      ...draft,
-      emptyBodies: [...draft.emptyBodies, bodyWith(signature), ...(untouched ? [draft.body] : [])],
-    });
+  /**
+   * Das neue Konto bringt seine Vorgabe mit, auch statt einer selbst gewählten
+   * Signatur: So geht keine aus Versehen vom falschen Absender hinaus. Haben beide
+   * dieselbe Vorgabe, bleibt die Wahl. Nur neue Mails wechseln das Konto.
+   */
+  private changeAccount(accountId: string): void {
+    this.accountId.set(accountId);
+    const next = this.signatures.defaultFor(accountId, "newMail");
+    const { placed, open } = this.signature() ?? UNKNOWN_SIGNATURE;
+    const same = this.defaultSignature() === (next?.id ?? null);
+    // Auch dieselbe kann inzwischen einen neuen Text haben.
+    if (placed ? !same || placed.id === next?.id : open) {
+      this.editor()?.setSignature(next, true);
+    }
+    this.defaultSignature.set(next?.id ?? null);
+    this.compose.changeSender(this.currentDraft());
+  }
+
+  /** Setzt die im Menü gewählte Signatur ein, `null` steht für „Keine“. Danach geht es im Text weiter. */
+  protected chooseSignature(signature: PlacedSignature | null): void {
+    const editor = this.editor();
+    editor?.setSignature(signature);
+    editor?.refocus();
+  }
+
+  /** Bei gleichem Text zählt die Vorgabe des Kontos. */
+  private recognizeSignature(): void {
+    const preset = this.defaultSignature();
+    const saved = this.signatures.usable();
+    this.editor()?.recognizeSignature([
+      ...saved.filter((s) => s.id === preset),
+      ...saved.filter((s) => s.id !== preset),
+    ]);
   }
 
   /** Schließt das Formular; Getipptes bleibt als Entwurf erhalten. */
@@ -535,6 +576,7 @@ export class ComposeForm {
         sendAt: this.sendAt && toCoreUtc(this.sendAt),
       });
       this.finished = true;
+      this.compose.noteSent({ ...this.currentDraft(), outboxId: item.id });
       this.sending.offer(accountId, item, this.sendAt !== null);
       if (this.outboxId()) {
         this.compose.notifyDraftsChanged();
@@ -621,15 +663,11 @@ export class ComposeForm {
       ...this.model(),
       accountId: this.accountId(),
       outboxId: this.outboxId(),
+      signature: this.signature(),
+      defaultSignature: this.defaultSignature(),
       attachments: this.attachments(),
       unsaved: this.saveError() !== null,
     };
-  }
-
-  /** Im Text steht höchstens eine Signatur. */
-  private hasNoText(): boolean {
-    const { body } = this.model();
-    return !body || this.draft().emptyBodies.includes(body);
   }
 
   /** Noch nichts eingegeben, was sich zu speichern lohnt. */
@@ -639,7 +677,8 @@ export class ComposeForm {
     // Bei Antworten sind Empfänger und Betreff vorbelegt; erst Text zählt.
     const prefilled = draft.kind !== "new";
     return (
-      this.hasNoText() &&
+      // Eine Signatur, egal welche, ist noch kein eigener Text.
+      (this.signature()?.alone ?? false) &&
       this.attachments().length === 0 &&
       (prefilled || (!v.to.trim() && !v.cc.trim() && !v.bcc.trim() && !v.subject.trim()))
     );

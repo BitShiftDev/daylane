@@ -166,6 +166,7 @@ Weiterleiten funktionieren:
   `daylane.demo.settings`; löschen setzt sie zurück.
 - Unter Einstellungen → Mail liegen drei Signaturen („Arbeit“, „Kurz“, „Privat“) mit
   Vorgaben für das Arbeits- und das private Konto (`src/app/demo/demo-signatures.ts`).
+  Beim Schreiben wechselt sie das Menü „Signatur“ rechts über dem Mailtext.
 - Die Demo startet mit der Zeitspur, samt Einführung beim ersten Mal. Die
   klassische Oberfläche wählt man in den Einstellungen. „Angebot Teamausflug“ ist älter als sieben Tage und steht
   deshalb nicht in „Angekommen“, nur im Posteingang.

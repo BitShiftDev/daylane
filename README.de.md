@@ -64,7 +64,7 @@ Die Oberfläche gibt es auf Deutsch und Englisch, umschaltbar in den Einstellung
   nebeneinander, oben im Fenster umschaltbar oder alle zusammen in einem
   Posteingang, einem Kalender und einer Suche
 - **Signaturen:** Beliebig viele, jede mit einem Namen. Für jedes Konto wählst du
-  eine für neue Mails und eine für Antworten
+  eine für neue Mails und eine für Antworten, und beim Schreiben wechselst du sie
 - **Geteilte Postfächer:** Lesen, ablegen und im Namen des Postfachs senden, im
   selben Umschalter
 - **Ordner und Druck:** Ordner anlegen, umbenennen und löschen; Mails drucken

@@ -108,6 +108,9 @@ export class ComposeStore {
   /** Gespeicherter Entwurf, der schon als gelöscht gilt; die Entwurfsliste lässt ihn weg. */
   readonly discardedId = computed(() => this.discardedState()?.outboxId ?? null);
 
+  /** Zuletzt gesendete Mail, damit „Rückgängig“ ihre Signatur nicht am Text erraten muss. */
+  private sent: ComposeDraft | null = null;
+
   /** Formulare, die schon weg sind und noch speichern. */
   private settling: Promise<unknown> = Promise.resolve();
 
@@ -164,7 +167,7 @@ export class ComposeStore {
       return;
     }
     this.openErrorState.set(null);
-    const signature = this.signatures.textFor(account.id, "replies");
+    const signature = this.signatures.defaultFor(account.id, "replies");
     this.draftState.set(draftFor(account, kind, source, detail, signature));
   }
 
@@ -206,6 +209,11 @@ export class ComposeStore {
   /** Holt eine Mail zurück, die noch nicht gesendet ist, und öffnet sie wieder. */
   recall(accountId: string, outboxId: string): Promise<void> {
     return this.load(accountId, (id) => this.api.recallOutboxItem(id, outboxId));
+  }
+
+  /** `draft` liegt jetzt unter seiner `outboxId` im Postausgang. */
+  noteSent(draft: ComposeDraft): void {
+    this.sent = draft;
   }
 
   /** Ein Entwurf wurde gespeichert, gesendet oder verworfen. */
@@ -287,7 +295,17 @@ export class ComposeStore {
     const shownId = this.session.requireAccountId();
     const senders = this.session.senders();
     const accountId = (senders.find((a) => a.id === shownId) ?? senders[0]).id;
-    return newDraft(accountId, this.signatures.textFor(accountId, "newMail"));
+    return newDraft(accountId, this.signatures.defaultFor(accountId, "newMail"));
+  }
+
+  private savedDraft(accountId: string, detail: DraftDetail): ComposeDraft {
+    const use = detail.kind === "new" ? "newMail" : "replies";
+    const preset = this.signatures.defaultFor(accountId, use);
+    const draft = draftFromDetail(accountId, detail, preset?.id);
+    const { sent } = this;
+    return sent?.outboxId === draft.outboxId && sent.body === draft.body
+      ? { ...draft, signature: sent.signature, defaultSignature: sent.defaultSignature }
+      : draft;
   }
 
   private forgetDiscarded(): void {
@@ -322,7 +340,7 @@ export class ComposeStore {
         // Über die Suche doch wieder geöffnet: Dann gilt das Verwerfen nicht mehr.
         this.forgetDiscarded();
       }
-      this.draftState.set(draftFromDetail(accountId, detail));
+      this.draftState.set(this.savedDraft(accountId, detail));
       // Ein übernommener Entwurf aus Outlook steht jetzt auch lokal.
       this.notifyDraftsChanged();
     } catch (error) {

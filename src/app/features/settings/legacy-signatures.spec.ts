@@ -40,8 +40,8 @@ describe("Umzug der Signaturen aus 0.5.0", () => {
 
   const shown = (store: SignatureStore) => store.list().map(({ name, html }) => [name, html]);
   const texts = (store: SignatureStore, accountId: string) => [
-    store.textFor(accountId, "newMail"),
-    store.textFor(accountId, "replies"),
+    store.defaultFor(accountId, "newMail")?.html ?? "",
+    store.defaultFor(accountId, "replies")?.html ?? "",
   ];
   /** Was danach in der Datei steht. */
   const saved = () => JSON.parse(JSON.stringify(commands.savedSettings())) as Settings;

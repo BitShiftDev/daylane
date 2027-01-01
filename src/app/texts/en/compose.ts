@@ -70,6 +70,12 @@ export const compose: ComposeTexts = {
   sendsAt: (subject, when) => `${subject ? `“${subject}”` : "The message"} will be sent ${when}`,
   discarded: (subject) => (subject ? `“${subject}” discarded` : "Message discarded"),
 
+  signature: {
+    label: "Signature",
+    chosen: "selected",
+    manage: "Manage signatures…",
+  },
+
   editor: {
     toolbar: (field) => `Formatting: ${field}`,
     bold: "Bold (Ctrl+B)",

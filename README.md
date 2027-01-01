@@ -62,7 +62,7 @@ The interface is available in English and German; you can switch in the settings
   organisations side by side. Switch between them at the top of the window, or see
   them all together in one inbox, one calendar and one search
 - **Signatures:** As many as you like, each with a name. For each account you choose
-  one for new messages and one for replies
+  one for new messages and one for replies, and you can switch while writing
 - **Shared mailboxes:** Read, file and send on behalf of the mailbox, in the same
   switcher
 - **Folders and printing:** Create, rename and delete folders; print messages or

@@ -16,7 +16,9 @@ mit 0.5.0 nicht mehr öffnen. Die Anmeldung und alle Daten bleiben.
   blendet den Kalender nur aus, Abmelden löscht ihn, und Daylane warnt davor
 - Mehrere Signaturen: Unter Einstellungen → Mail beliebig viele anlegen, jede mit einem
   Namen. Für jedes Konto gibt es eine Vorgabe für neue Mails und eine für Antworten und
-  Weiterleitungen. Vorhandene Signaturen bleiben und stehen unter denselben Mails wie bisher
+  Weiterleitungen, und beim Schreiben wechselt das Menü „Signatur“ sie für diese eine Mail.
+  Eigener Text bleibt dabei immer stehen, auch eine von Hand geänderte Signatur. Vorhandene
+  Signaturen bleiben und stehen unter denselben Mails wie bisher
 
 ### Geändert
 
@@ -44,7 +46,9 @@ mit 0.5.0 nicht mehr öffnen. Die Anmeldung und alle Daten bleiben.
   nebeneinander, statt in der für das Handy
 - Wechselt man beim Schreiben unter „Von“ das Konto, steht gleich dessen Signatur im Text.
   Bisher blieb die alte zu sehen und konnte so auch hinausgehen. Eigener Text und
-  Schreibmarke bleiben, wo sie sind, und Strg+Z holt die alte Signatur zurück
+  Schreibmarke bleiben, wo sie sind, und Strg+Z holt die alte Signatur zurück. Das gilt auch,
+  wenn sich die Signatur oder die Vorgabe in den Einstellungen geändert hat, während die Mail
+  offen war
 - „Senden“ direkt nach einem Wechsel unter „Von“ wartet, bis das neue Konto übernommen
   ist. Bisher konnte die Mail noch vom alten hinausgehen
 

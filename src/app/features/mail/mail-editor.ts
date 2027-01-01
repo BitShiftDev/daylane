@@ -13,9 +13,8 @@ import {
   viewChild,
 } from "@angular/core";
 import { FormValueControl } from "@angular/forms/signals";
-import { Editor, createDocument } from "@tiptap/core";
+import { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
-import { Fragment, Node } from "@tiptap/pm/model";
 import { StarterKit } from "@tiptap/starter-kit";
 
 import { Icon } from "../../shared/icons/icon";
@@ -31,6 +30,15 @@ import {
   takePastedImages,
 } from "./inline-image";
 import type { InlineImages } from "./mail-html";
+import {
+  PlacedSignature,
+  SignatureMark,
+  TextSignature,
+  describeSignature,
+  placeSignature,
+  recognizeSignature,
+  restoreSignature,
+} from "./signature-mark";
 
 /** Formatierungen der Werkzeugleiste. */
 type Format = "bold" | "italic" | "underline" | "bulletList" | "orderedList" | "blockquote";
@@ -53,7 +61,8 @@ const LINK_SCHEMES = ["http:", "https:", "mailto:"];
  * ist `""`. Eingefügtes HTML reduziert Tiptap auf die erlaubten Elemente,
  * Skripte und Formulare fallen dabei weg. Bilder gibt es nur mit `images`: Der
  * Editor meldet sie mit `imagesAdded`, und wer sie ablegt, setzt sie mit
- * `insertImage` ein.
+ * `insertImage` ein. Was in `<app-mail-editor>` steht, kommt rechts in die
+ * Werkzeugleiste.
  */
 @Component({
   selector: "app-mail-editor",
@@ -91,6 +100,7 @@ const LINK_SCHEMES = ["http:", "https:", "mailto:"];
       <button type="button" class="quiet" [title]="t.redoHint" (click)="redo()">
         <dl-icon name="redo" [size]="16" [label]="t.redo" />
       </button>
+      <ng-content />
     </div>
     <div #surface class="surface"></div>
   `,
@@ -101,9 +111,14 @@ export class MailEditor implements FormValueControl<string> {
 
   /**
    * HTML des Texts; `""`, solange er leer ist. Von außen zählt nur der Startwert,
-   * danach ändert sich der Text über den Editor, etwa mit `replaceSection`.
+   * danach ändert sich der Text über den Editor, etwa mit `setSignature`.
    */
   readonly value = model("");
+  /**
+   * Signatur im Text; `null`, wenn der Text keine hat, die man wechseln kann.
+   * Von außen zählt wie bei `value` nur der Startwert.
+   */
+  readonly signature = model<TextSignature | null>(null);
   /** Name des Eingabefelds für Screenreader. */
   readonly label = input(texts.compose.body);
   /** Bilder zu den Verweisen im Text; `null`, wenn der Text keine Bilder haben kann. */
@@ -137,6 +152,11 @@ export class MailEditor implements FormValueControl<string> {
     this.editor?.commands.focus("start", { scrollIntoView: false });
   }
 
+  /** Kehrt in den Text zurück, dorthin, wo die Schreibmarke zuletzt stand. */
+  refocus(): void {
+    this.editor?.commands.focus(null, { scrollIntoView: false });
+  }
+
   /** Fügt Text an der Schreibmarke ein, als Text und nicht als HTML. */
   insert(text: string): void {
     this.editor?.chain().focus().insertContent({ type: "text", text }).run();
@@ -147,32 +167,31 @@ export class MailEditor implements FormValueControl<string> {
     this.editor?.chain().focus().insertInlineImage(image).run();
   }
 
-  /**
-   * Ersetzt den Abschnitt `before` durch `after`, beides HTML, und lässt alles
-   * andere samt Schreibmarke stehen. Gesucht wird von unten nach genau diesen
-   * Absätzen; fehlen sie oder hat sie jemand geändert, passiert nichts. Ohne
-   * `before` kommt `after` ans Ende. Strg+Z nimmt nur diesen Schritt zurück.
-   */
-  replaceSection(before: string, after: string): void {
+  /** Sucht am Ende des Texts nach einer aus `saved`, für einen fortgesetzten Entwurf. */
+  recognizeSignature(saved: readonly PlacedSignature[]): void {
     const editor = this.editor;
-    if (!editor || before === after) {
-      return;
+    const placed = editor && recognizeSignature(editor.state, saved);
+    if (placed) {
+      const found = { placed, changed: false, open: false, alone: false };
+      editor.view.dispatch(restoreSignature(editor.state, found));
+      this.readSignature(editor);
     }
-    const { doc, schema, tr } = editor.state;
-    const size = doc.content.size;
-    const found = before
-      ? lastSection(doc, createDocument(before, schema).content)
-      : { from: size, to: size };
-    if (!found) {
-      return;
+  }
+
+  /**
+   * Tauscht die unveränderte Signatur an Ort und Stelle, sonst kommt `next` ans
+   * Ende; `null` entfernt sie. Alles andere samt Schreibmarke bleibt stehen.
+   * Strg+Z nimmt nur diesen Schritt zurück. `open`: Ohne Signatur darf danach ein
+   * anderer Absender wieder seine Vorgabe einsetzen.
+   */
+  setSignature(next: PlacedSignature | null, open = false): void {
+    const editor = this.editor;
+    const tr = editor && placeSignature(editor.state, next, open);
+    if (tr) {
+      // Davor und danach Getipptes ist für Strg+Z jeweils ein eigener Schritt.
+      editor.view.dispatch(closeHistory(tr));
+      editor.view.dispatch(closeHistory(editor.state.tr));
     }
-    // Ganz ohne Absatz geht es nicht; aus `""` wird ein leerer.
-    const all = found.from === 0 && found.to === size;
-    const content = after || all ? createDocument(after, schema).content : Fragment.empty;
-    tr.replaceWith(found.from, found.to, content).setMeta("preventAutolink", true);
-    // Davor und danach Getipptes ist für Strg+Z jeweils ein eigener Schritt.
-    editor.view.dispatch(closeHistory(tr));
-    editor.view.dispatch(closeHistory(editor.state.tr));
   }
 
   protected imagesChosen(input: HTMLInputElement): void {
@@ -259,7 +278,8 @@ export class MailEditor implements FormValueControl<string> {
 
   private createEditor(): void {
     const withImages = untracked(this.images) !== null;
-    this.editor = new Editor({
+    const signature = untracked(this.signature);
+    const editor = new Editor({
       element: this.surface().nativeElement,
       extensions: [
         StarterKit.configure({
@@ -274,6 +294,7 @@ export class MailEditor implements FormValueControl<string> {
           },
         }),
         ...(withImages ? [InlineImageNode.configure({ source: this.imageSource })] : []),
+        ...(signature ? [SignatureMark] : []),
       ],
       content: untracked(this.value),
       editorProps: {
@@ -293,7 +314,12 @@ export class MailEditor implements FormValueControl<string> {
           handleDrop: (_view, event, _slice, moved) => !moved && this.dropImages(event),
         }),
       },
-      onUpdate: ({ editor }) => this.value.set(editor.isEmpty ? "" : editor.getHTML()),
+      onUpdate: ({ editor }) => {
+        this.value.set(editor.isEmpty ? "" : editor.getHTML());
+        if (signature) {
+          this.readSignature(editor);
+        }
+      },
       onTransaction: ({ editor }) =>
         this.active.set({
           bold: editor.isActive("bold"),
@@ -304,20 +330,16 @@ export class MailEditor implements FormValueControl<string> {
           blockquote: editor.isActive("blockquote"),
         }),
     });
-  }
-}
-
-/** Wo die Absätze von `section` zuletzt genau so und in dieser Folge in `doc` stehen. */
-function lastSection(doc: Node, section: Fragment): { from: number; to: number } | null {
-  let to = doc.content.size;
-  for (let end = doc.childCount; end >= section.childCount; end--) {
-    const from = to - section.size;
-    if (section.content.every((node, i) => node.eq(doc.child(end - section.childCount + i)))) {
-      return { from, to };
+    this.editor = editor;
+    if (signature) {
+      editor.view.dispatch(restoreSignature(editor.state, signature));
+      this.readSignature(editor);
     }
-    to -= doc.child(end - 1).nodeSize;
   }
-  return null;
+
+  private readSignature(editor: Editor): void {
+    this.signature.set(describeSignature(editor.state.doc));
+  }
 }
 
 function inactive(): Record<Format, boolean> {
