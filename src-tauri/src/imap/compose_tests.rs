@@ -1,9 +1,9 @@
 //! Antworten und Weiterleitungen auf Mails, die auf einem echten Server liegen.
 
-use super::ReadyMail;
 use super::mailbox_tests::{ACCOUNT, Setup, mail};
 use super::test_proxy::Quirks;
 use super::test_server::USER;
+use crate::compose::ReadyMail;
 use crate::db::{self, OutboxEntry};
 use crate::model::{ComposeKind, DraftContent, FileInfo, Recipient, RemoteAttachment};
 use crate::provider::{DeliveryError, MailProvider, OutgoingMail, ProviderError};

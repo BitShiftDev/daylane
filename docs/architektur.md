@@ -63,7 +63,8 @@ flowchart LR
 | Anmeldung | `src-tauri/src/auth/` | OAuth 2.0 mit PKCE, Loopback-Empfänger, Token-Erneuerung, Schlüsselbund |
 | Graph-Client | `src-tauri/src/graph/` | Anbieter Microsoft: HTTP-Aufrufe an Graph, Parser, Wiederholung bei `429`/Offline; übersetzt Statuscodes in die Fehlerarten von `provider` |
 | Google-Client | `src-tauri/src/google/` | Anbieter Google: Sitzung, Profil und die Mails von Gmail samt Texten, Anhängen, Suche und Änderungen an Mails und Labels; senden kann er noch nicht |
-| IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest, sucht, verschiebt und löscht Mails, verwaltet Ordner, erzeugt eigene Mails, legt gesendete und Entwürfe ab |
+| IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest, sucht, verschiebt und löscht Mails, verwaltet Ordner, legt gesendete Mails und Entwürfe ab |
+| Eigene Mails | `src-tauri/src/compose/` | Baut aus einem Eintrag der Outbox eine fertige Mail nach MIME, mit Zitat, Verweisen und Anhängen der Bezugsmail; liest Entwürfe aus dem Postfach für den Editor |
 | Senden über SMTP | `src-tauri/src/smtp/` | Verschlüsselte Verbindung zum Server, über den ein IMAP-Konto sendet; übergibt ihm fertige Mails |
 | Serversuche | `src-tauri/src/mail_servers/` | Findet zu einer Mailadresse die Server zum Lesen (IMAP) und Senden (SMTP): eingebaute Liste, dann die Angaben unter der Domain des Anbieters |
 | Abgleich | `src-tauri/src/sync/` | Delta-Abgleich von Mails, Kalendern, Kontakten; Outbox für eigene Änderungen; wendet Mail-Regeln auf neue Mails an |
@@ -211,8 +212,8 @@ Eigene Änderungen kommen wie bei Microsoft aus der Outbox:
   nur, was sonst nirgends liegt. Das dauert Sekunden; gespeichert werden deshalb nur Mails,
   die Daylane noch nicht kennt, sonst stünde Verschobenes wieder am alten Platz.
 
-Eine Mail zum Senden baut Daylane selbst (`imap/compose.rs`), denn ein Mailserver nimmt
-nur fertige an. Die Schreibweise nach MIME übernimmt `mail-builder`, vom selben Projekt wie
+Eine Mail zum Senden baut Daylane selbst (`compose`), denn ein Mailserver nimmt nur
+fertige an. Die Schreibweise nach MIME übernimmt `mail-builder`, vom selben Projekt wie
 `mail-parser`:
 
 - *Message-ID* und Outbox-Eintrag gehören fest zusammen. Jeder Versuch trägt also dieselbe,
@@ -221,9 +222,10 @@ nur fertige an. Die Schreibweise nach MIME übernimmt `mail-builder`, vom selben
 - *Blindkopien* stehen nur in der Kopie für das eigene Postfach (`ReadyMail::own_copy`).
   Was hinausgeht, nennt sie nicht; der Server erfährt sie beim Senden als Empfänger.
 - *Zitat*, Verweise, Bilder im Zitat und weitergeleitete Anhänge kommen aus der Bezugsmail
-  (`imap/source.rs`). Das Zitat bleibt danach am Eintrag der Outbox. Fehlt die Bezugsmail
-  auf dem Server, geht eine Antwort trotzdem hinaus, wenn ihr Text lokal liegt, dann ohne
-  Bilder im Zitat. Eine Weiterleitung scheitert, statt ohne Anhänge zu gehen.
+  (`compose/source.rs`); der Anbieter liefert nur sie (`Sources`). Das Zitat bleibt danach
+  am Eintrag der Outbox. Fehlt die Bezugsmail auf dem Server, geht eine Antwort trotzdem
+  hinaus, wenn ihr Text lokal liegt, dann ohne Bilder im Zitat. Eine Weiterleitung scheitert,
+  statt ohne Anhänge zu gehen.
 - *Text ohne Gestaltung* liegt jeder Mail bei, für Programme, die kein HTML zeigen.
 
 Hinaus geht sie über SMTP (`smtp`), verschlüsselt ab dem ersten Byte oder per STARTTLS.

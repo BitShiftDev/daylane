@@ -12,13 +12,13 @@
 //!    die wird wiederholt.
 //! 4. Ganz zum Schluss verschwindet der Entwurf, aus dem sie entstand.
 
-use super::compose::{ReadyMail, outgoing_id};
 use super::filing::{self, moved_away};
 use super::line::Talk;
 use super::messages::{self, Purpose};
 use super::{Command, ImapMailbox, Server, fetch};
 use crate::auth::AuthError;
 use crate::civil::now_seconds;
+use crate::compose::{ReadyMail, outgoing_id};
 use crate::db::{self, ImapFolder, SENT_ITEMS, SentCopy};
 use crate::provider::{DeliveryError, OutgoingMail, ProviderError};
 use crate::smtp::{self, SmtpError};

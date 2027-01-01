@@ -6,6 +6,7 @@ pub mod civil;
 #[cfg(test)]
 mod command_lists;
 pub mod commands;
+pub mod compose;
 pub mod db;
 pub mod error;
 pub mod google;

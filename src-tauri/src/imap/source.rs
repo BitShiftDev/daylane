@@ -1,275 +1,65 @@
-//! Was eine Antwort oder Weiterleitung aus ihrer Bezugsmail übernimmt: Zitat samt Bildern,
-//! Verweise und beim Weiterleiten die Anhänge.
+//! Eigene Mails erzeugen ([`crate::compose`]), mit der Bezugsmail vom Mailserver.
 
-use jiff::Timestamp;
-use jiff::tz::TimeZone;
-
-use super::compose::is_plain_id;
+use super::ImapMailbox;
 use super::content::Mail;
 use super::line::Talk;
-use super::{ImapError, ImapMailbox};
-use crate::db;
-use crate::inline::{embedded_image_type, referenced_ids};
-use crate::model::{
-    Answers, AttachedFile, AttachmentKind, BodyType, ComposeKind, Message, MessageBody, Recipient,
-};
+use crate::compose::{Form, ReadyMail, SourceMail, Sources, compose};
+use crate::model::{MessageBody, RemoteAttachment};
 use crate::provider::{DeliveryError, OutgoingMail, ProviderError};
-use crate::sync::outbox::{after_body_tag, as_html, escape_html, insert_above_quote};
-use crate::texts;
 
-/// Leer bei einer neuen Mail.
-#[derive(Debug, Default)]
-pub(super) struct Source {
-    /// Ohne spitze Klammern.
-    pub message_id: Option<String>,
-    /// Worauf sich die Bezugsmail selbst bezieht, die älteste zuerst.
-    pub references: Vec<String>,
-    pub quoted_html: Option<String>,
-    /// Bilder im Zitat und weitergeleitete Anhänge.
-    pub files: Vec<AttachedFile>,
-}
+impl ImapMailbox {
+    /// Erzeugt die Mail aus der Outbox, mit `sent_at` (Sekunden seit 1970) als Datum.
+    pub async fn compose(
+        &self,
+        mail: &OutgoingMail<'_>,
+        sent_at: i64,
+    ) -> Result<ReadyMail, DeliveryError> {
+        compose(self, mail, Form::Outgoing, sent_at).await
+    }
 
-impl Source {
-    /// Für einen übernommenen Entwurf, der sein Zitat schon im Text hat.
-    pub fn of(answers: &Answers) -> Self {
-        Self {
-            message_id: answers.in_reply_to.clone(),
-            references: answers.references.clone(),
-            ..Self::default()
-        }
+    /// Wie [`Self::compose`], aber für „Entwürfe“ statt zum Senden.
+    pub(super) async fn compose_draft(
+        &self,
+        mail: &OutgoingMail<'_>,
+        written_at: i64,
+    ) -> Result<ReadyMail, DeliveryError> {
+        let form = Form::Draft(mail.entry.revision);
+        compose(self, mail, form, written_at).await
     }
 }
 
-/// Holt alles vom Server, was nicht schon lokal liegt. Das Zitat entsteht nur einmal und
-/// bleibt danach am Eintrag der Outbox.
-pub(super) async fn load(
-    mailbox: &ImapMailbox,
-    mail: &OutgoingMail<'_>,
-) -> Result<Source, DeliveryError> {
-    let OutgoingMail {
-        db,
-        account_id,
-        entry,
-    } = *mail;
-    let is_forward = entry.kind == ComposeKind::Forward;
-    let Some(id) = entry.source_message_id.as_deref() else {
-        let reason = texts::provider::reply_without_source();
-        return Err(ProviderError::Rejected(reason.to_owned()).into());
-    };
-    let local = db::get_message(db, account_id, id).await?;
-
-    let mut talk = mailbox.talk().await;
-    let found = mailbox.mail(&mut talk, id).await?;
-    if found.is_none() && is_forward {
-        // Ohne sie fehlten die Anhänge, und niemand merkte es.
-        return Err(gone().into());
-    }
-
-    let mut source = Source::default();
-    if let Some(found) = &found {
-        (source.message_id, source.references) = match found.conversation(&mut talk).await {
-            Ok(ids) => ids,
-            Err(e) if e.is_about_a_mail() => Default::default(),
-            Err(e) => return Err(provider(e)),
-        };
-    }
-    if source.message_id.is_none() {
-        let id = local
-            .as_ref()
-            .and_then(|m| m.internet_message_id.as_deref());
-        source.message_id = id.map(|id| id.trim_matches(['<', '>']).to_owned());
-    }
-
-    let quoted = match &entry.quoted_html {
-        Some(quoted) => quoted.clone(),
-        None => {
-            let body = match (db::message_body(db, account_id, id).await?, &found) {
-                (Some(body), _) => body,
-                (None, Some(found)) => found.body(&mut talk).await.map_err(provider)?,
-                (None, None) => return Err(gone().into()),
-            };
-            let quoted = quote(&local.ok_or_else(gone)?, &body, &TimeZone::system());
-            db::set_outbox_quoted(db, account_id, &entry.id, &quoted).await?;
-            quoted
-        }
-    };
-
-    if let Some(found) = &found {
-        source.files = files(&mut talk, found, &quoted, is_forward).await?;
-    }
-    source.quoted_html = Some(quoted);
-    Ok(source)
+/// Eine Mail im geöffneten Ordner. Solange jemand aus ihr liest, gehört ihm die Verbindung.
+struct Opened<'a> {
+    talk: Talk<'a>,
+    mail: Mail,
 }
 
-/// Die Bilder, die `html` zeigt, und auf Wunsch auch alle übrigen Anhänge der Mail.
-pub(super) async fn files(
-    talk: &mut Talk<'_>,
-    mail: &Mail,
-    html: &str,
-    with_others: bool,
-) -> Result<Vec<AttachedFile>, ProviderError> {
-    let shown = referenced_ids(&MessageBody {
-        content_type: BodyType::Html,
-        content: html.to_owned(),
-    });
-    let mut files = Vec::new();
-    for attachment in mail.attachments() {
-        let image_type = embedded_image_type(&attachment, &shown);
-        let content_id = attachment.content_id.filter(|id| is_plain_id(id));
-        let (media_type, content_id) = match (image_type, content_id) {
-            (Some(image_type), Some(id)) => (Some(image_type.to_owned()), Some(id)),
-            _ if with_others => (attachment.content_type, None),
-            _ => continue,
-        };
-        let content = mail.attachment(talk, &attachment.id).await?;
-        let mut name = attachment.name;
-        if attachment.kind == AttachmentKind::Item && !name.ends_with(".eml") {
-            name.push_str(".eml");
-        }
-        files.push(AttachedFile {
-            name,
-            media_type: media_type.unwrap_or_default(),
-            content_id,
-            content: content.ok_or_else(gone)?,
-        });
-    }
-    Ok(files)
-}
-
-fn gone() -> ProviderError {
-    ProviderError::NotFound(texts::mail::gone().to_owned())
-}
-
-fn provider(e: ImapError) -> DeliveryError {
-    ProviderError::from(e).into()
-}
-
-/// Die Bezugsmail als Seite, mit Trennlinie und Angaben zu ihr darüber, wie es Outlook macht.
-fn quote(source: &Message, body: &MessageBody, zone: &TimeZone) -> String {
-    let people = |list: Option<&Vec<Recipient>>| {
-        let list = list.into_iter().flatten();
-        list.map(person).collect::<Vec<_>>().join("; ")
-    };
-    let sent_at = source.sent_at.as_ref().or(source.received_at.as_ref());
-    let sent_at = sent_at.and_then(|at| at.parse::<Timestamp>().ok());
-    let values = [
-        source.from.as_ref().map(person).unwrap_or_default(),
-        sent_at
-            .map(|at| texts::mail::quoted_time(at.to_zoned_datetime(zone.clone()).datetime()))
-            .unwrap_or_default(),
-        people(source.to_recipients.as_ref()),
-        people(source.cc_recipients.as_ref()),
-        source.subject.clone().unwrap_or_default(),
-    ];
-    let lines: Vec<String> = texts::mail::quote_labels()
-        .iter()
-        .zip(&values)
-        .filter(|(_, value)| !value.trim().is_empty())
-        .map(|(label, value)| format!("<b>{label}:</b> {}", escape_html(value)))
-        .collect();
-    let head = format!("<hr><p>{}</p>", lines.join("<br>"));
-
-    let html = without_charset(&as_html(body));
-    let page = match after_body_tag(&html) {
-        Some(_) => html,
-        None => format!("<html><body>{html}</body></html>"),
-    };
-    insert_above_quote(&head, &page)
-}
-
-fn person(person: &Recipient) -> String {
-    match (person.name.as_deref(), person.address.as_deref()) {
-        (Some(name), Some(address)) if name != address => format!("{name} <{address}>"),
-        (name, address) => address.or(name).unwrap_or_default().to_owned(),
+impl Sources for ImapMailbox {
+    async fn source(&self, id: &str) -> Result<Option<impl SourceMail>, ProviderError> {
+        let mut talk = self.talk().await;
+        let mail = self.mail(&mut talk, id).await?;
+        Ok(mail.map(|mail| Opened { talk, mail }))
     }
 }
 
-/// Die eigene Mail ist immer UTF-8; nennt die zitierte Seite in `<meta>` etwas anderes,
-/// zeigten manche Programme falsche Umlaute.
-pub(super) fn without_charset(html: &str) -> String {
-    let lower = html.to_ascii_lowercase();
-    let mut kept = String::with_capacity(html.len());
-    let mut from = 0;
-    for (start, _) in lower.match_indices("<meta") {
-        let Some(len) = lower[start..].find('>') else {
-            break;
-        };
-        let end = start + len + 1;
-        if start >= from && lower[start..end].contains("charset") {
-            kept.push_str(&html[from..start]);
-            from = end;
-        }
-    }
-    kept.push_str(&html[from..]);
-    kept
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::texts::tests_support::in_english_of;
-
-    fn source() -> Message {
-        let person = |name: &str, address: &str| Recipient {
-            name: Some(name.into()),
-            address: Some(address.into()),
-        };
-        Message {
-            subject: Some("Plan <neu>".into()),
-            from: Some(person("Bernd", "bernd@example.org")),
-            to_recipients: Some(vec![
-                person("Anna", "anna@example.org"),
-                person("cara@example.org", "cara@example.org"),
-            ]),
-            cc_recipients: Some(Vec::new()),
-            sent_at: Some("2026-12-25T09:05:00Z".into()),
-            ..Message::default()
+impl SourceMail for Opened<'_> {
+    async fn conversation(&mut self) -> Result<(Option<String>, Vec<String>), ProviderError> {
+        match self.mail.conversation(&mut self.talk).await {
+            // Ohne Verweise geht es auch, und die eigene ID liegt meist lokal.
+            Err(e) if e.is_about_a_mail() => Ok(Default::default()),
+            result => Ok(result?),
         }
     }
 
-    fn body(content_type: BodyType, content: &str) -> MessageBody {
-        MessageBody {
-            content_type,
-            content: content.into(),
-        }
+    async fn body(&mut self) -> Result<MessageBody, ProviderError> {
+        Ok(self.mail.body(&mut self.talk).await?)
     }
 
-    fn berlin() -> TimeZone {
-        TimeZone::fixed(jiff::tz::offset(1))
+    fn attachments(&self) -> Vec<RemoteAttachment> {
+        self.mail.attachments()
     }
 
-    #[test]
-    fn the_quote_says_whose_mail_it_is() {
-        let text = body(BodyType::Text, "1 < 2");
-        assert_eq!(
-            quote(&source(), &text, &berlin()),
-            "<html><body><div><hr><p><b>Von:</b> Bernd &lt;bernd@example.org&gt;<br>\
-             <b>Gesendet:</b> Freitag, 25. Dezember 2026 10:05<br>\
-             <b>An:</b> Anna &lt;anna@example.org&gt;; cara@example.org<br>\
-             <b>Betreff:</b> Plan &lt;neu&gt;</p></div>\
-             <pre style=\"white-space: pre-wrap\">1 &lt; 2</pre></body></html>"
-        );
-        let _english = in_english_of("US");
-        let english = quote(&source(), &text, &berlin());
-        assert!(
-            english.contains("<b>Sent:</b> Friday, December 25, 2026 10:05 AM<br><b>To:</b>"),
-            "{english}"
-        );
-    }
-
-    #[test]
-    fn a_page_keeps_its_style_but_not_its_charset() {
-        let page = "<HTML><head><META http-equiv=\"Content-Type\" content=\"text/html; \
-                    charset=iso-8859-1\"><meta name=x><style>p{}</style></head>\
-                    <BODY class=a><p>Hallo</p></BODY></HTML>";
-        let quoted = quote(&source(), &body(BodyType::Html, page), &berlin());
-        assert!(
-            quoted.starts_with(
-                "<HTML><head><meta name=x><style>p{}</style></head><BODY class=a><div><hr>"
-            ),
-            "{quoted}"
-        );
-        assert!(quoted.ends_with("</div><p>Hallo</p></BODY></HTML>"));
-        assert_eq!(without_charset("<meta charset=x"), "<meta charset=x");
+    async fn attachment(&mut self, id: &str) -> Result<Option<Vec<u8>>, ProviderError> {
+        Ok(self.mail.attachment(&mut self.talk, id).await?)
     }
 }

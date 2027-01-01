@@ -9,14 +9,14 @@
 //!   die Verbindung bleibt benutzbar.
 //! - [`ImapMailbox`] macht daraus ein Postfach. Nur auf eigenen Wunsch ändert es etwas
 //!   auf dem Server, und endgültig löscht es nur Mails, die es einzeln nennt.
-//! - [`ImapMailbox::compose`] erzeugt eine eigene Mail, fertig zum Senden. Hinaus geht sie
-//!   über [`crate::smtp`], ihre Kopie legt `sending` in „Gesendet“.
+//! - [`ImapMailbox::compose`] erzeugt eine eigene Mail, fertig zum Senden; wie, steht in
+//!   [`crate::compose`]. Hinaus geht sie über [`crate::smtp`], ihre Kopie legt `sending` in
+//!   „Gesendet“.
 
 mod account;
 mod changes;
 #[cfg(test)]
 mod changes_tests;
-mod compose;
 #[cfg(test)]
 mod compose_tests;
 mod connection;
@@ -57,7 +57,6 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
 pub use account::ImapSession;
-pub use compose::ReadyMail;
 pub(crate) use connection::connect;
 pub use connection::{Capabilities, Connection, Connector, Server, SignIn};
 pub use error::ImapError;
