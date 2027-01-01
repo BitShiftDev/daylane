@@ -334,6 +334,7 @@ pub struct GmailDraft {
     /// `None`, wenn es den Entwurf so schon nicht mehr gibt.
     pub id: Option<String>,
     pub thread: Option<GmailThread>,
+    pub trace: Option<GmailTrace>,
 }
 
 /// Eine Unterhaltung bei Gmail. Mit einem anderen Betreff beginnt dort eine neue.
@@ -343,18 +344,21 @@ pub struct GmailThread {
     pub subject: String,
 }
 
-/// Woran nach einer Anfrage zum Senden zu sehen ist, ob Gmail die Mail verschickt hat.
+/// Woran sich zeigt, ob eine Mail aus ihrem Entwurf bei Gmail heraus hinausging, von hier oder im
+/// Browser. Gilt für den Stand, der dort zuletzt lag oder gerade dorthin unterwegs ist.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct GmailSend {
-    /// Stand des Postfachs kurz davor.
+pub struct GmailTrace {
+    /// Stand des Postfachs, bevor Daylane den Entwurf speicherte.
     pub history_id: String,
     /// Kurz davor, in Sekunden seit 1970.
     pub began_at: i64,
-    /// Unterhaltung, in der der Entwurf liegt.
+    /// Unterhaltung, in der der Entwurf liegt; `None`, solange Daylane sie nicht kennt.
     pub thread_id: Option<String>,
     /// Siehe [`crate::mail_header::content_key`].
     pub key: i64,
+    /// IDs anderer Mails, die seitdem von hier hinausgingen; um diese geht es nicht.
+    pub others: Vec<String>,
 }
 
 /// Worauf eine Mail antwortet. Message-IDs ohne spitze Klammern.

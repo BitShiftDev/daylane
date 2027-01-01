@@ -246,6 +246,14 @@ impl Drafts {
         self.gmail.mailbox().refuse = Some(Box::new(|_| Some(ResponseTemplate::new(503))));
     }
 
+    /// Nur Uploads scheitern, bevor sie etwas bewirken.
+    pub(super) fn refuse_uploads(&self) {
+        self.gmail.mailbox().refuse = Some(Box::new(|path| {
+            let is_upload = path.starts_with("upload/");
+            is_upload.then(|| ResponseTemplate::new(503))
+        }));
+    }
+
     pub(super) fn go_online(&self) {
         self.gmail.mailbox().refuse = None;
     }
@@ -563,8 +571,9 @@ async fn equal_drafts_waiting_together_are_told_apart() {
         drafts.gmail.mailbox().rewrite = None;
         save("b").await;
         save("a").await;
-        drafts.go_offline();
+        drafts.refuse_uploads();
         drafts.upload().await;
+        drafts.go_offline();
         let key = async |id| drafts.entry(id).await.unwrap().draft_key.unwrap();
         assert_ne!(key("a").await, key("b").await);
 
@@ -922,7 +931,7 @@ async fn a_reply_to_a_deleted_conversation_starts_a_new_one() {
 // ---------- Fortsetzen ----------
 
 /// Im Browser begonnen, als Antwort, mit Bild, Datei, angehängter Mail und Blindkopie.
-fn rich_draft() -> Vec<u8> {
+pub(super) fn rich_draft() -> Vec<u8> {
     let mail = String::from_utf8(rich(b"%PDF")).unwrap();
     let mail = mail.replace(
         "Subject: =?utf-8?q?",
@@ -1038,6 +1047,7 @@ async fn a_new_draft_does_not_take_over_a_discarded_one() {
     let mut content = content("Probe");
     content.body_html = "<p>Ein anderer Text</p>".into();
     drafts.save("b", &content).await;
+    drafts.refuse_uploads();
     drafts.upload().await;
     let key = drafts.entry("b").await.unwrap().draft_key;
     drafts.go_online();

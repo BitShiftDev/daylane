@@ -11,6 +11,7 @@ use std::ops::Range;
 use mail_parser::{Charset, Encoding, MessageParser, MessagePart, PartKind};
 
 use crate::model::{AttachmentKind, BodyType, MessageBody, RemoteAttachment};
+use crate::text::collapse_whitespace;
 use crate::texts;
 
 /// Ein Teil einer Mail.
@@ -315,6 +316,19 @@ impl<'a> Layout<'a> {
             );
             !in_text && !is_signature
         })
+    }
+
+    /// Name und Größe jedes Anhangs, auch der Bilder im Text. `size` nennt sie ohne Kodierung. Eine
+    /// angehängte Mail hat beides nicht, denn jeder Anbieter nennt dafür etwas anderes.
+    pub fn files(&self, size: impl Fn(&Part) -> usize) -> Vec<(String, usize)> {
+        let files = self.attachments.iter().map(|part| {
+            if part.media_type == "message/rfc822" {
+                return Default::default();
+            }
+            let name = part.name.as_deref().unwrap_or_default();
+            (collapse_whitespace(name), size(part))
+        });
+        files.collect()
     }
 
     /// Setzt den Text zusammen; `content` liefert der Reihe nach den noch kodierten Inhalt

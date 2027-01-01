@@ -145,16 +145,19 @@ impl History {
         self.positions.get(id).map(|at| &self.mails[*at])
     }
 
-    /// Mails in der Unterhaltung `thread_id`, die es noch gibt und die seit dem Stand ins Postfach
-    /// oder unter die Gesendeten kamen.
-    pub fn sent_in(&self, thread_id: &str) -> Vec<String> {
-        let sent = self.mails.iter().filter(|mail| {
-            !mail.is_gone
-                && (mail.is_new || mail.labels.get(Place::Sent.id()) == Some(&true))
-                // Fehlt die Angabe, zeigt es die Mail selbst.
-                && mail.thread_id.as_deref().is_none_or(|id| id == thread_id)
+    /// Mails, die es noch gibt und die seit dem Stand ins Postfach oder unter die Gesendeten kamen;
+    /// mit `thread_id` nur die dieser Unterhaltung.
+    pub fn arrived_in(&self, thread_id: Option<&str>) -> Vec<String> {
+        // Fehlt die Angabe, zeigt es die Mail selbst.
+        let belongs = |mail: &MailChange| {
+            let (wanted, known) = (thread_id, mail.thread_id.as_deref());
+            wanted.is_none() || known.is_none() || known == wanted
+        };
+        let arrived = self.mails.iter().filter(|mail| {
+            let has_arrived = mail.is_new || mail.labels.get(Place::Sent.id()) == Some(&true);
+            !mail.is_gone && has_arrived && belongs(mail)
         });
-        sent.map(|mail| mail.id.clone()).collect()
+        arrived.map(|mail| mail.id.clone()).collect()
     }
 
     fn mail(&mut self, Listed { id, thread_id }: Listed) -> &mut MailChange {

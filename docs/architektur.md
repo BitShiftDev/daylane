@@ -419,26 +419,37 @@ denn Gmail ersetzt die Mail; in Listen steht nur sie, und in `remote_draft_id` a
 ihren Entwurf hinaus, und jeder Schritt steht am Eintrag der Outbox, bevor der nächste beginnt:
 
 1. Die fertige Mail kommt in den Entwurf, auch wenn sie dort schon lag. Bis hierhin ist nichts gesendet.
-2. `send_attempted` und `gmail_send`: Daylane merkt sich den Stand des Postfachs, die Unterhaltung und
-   woran die Mail zu erkennen ist. Dann sendet `drafts.send` den Entwurf; die Anfrage nennt nur ihn.
+2. `send_attempted`: Ab jetzt ist offen, ob sie hinausging. Dann sendet `drafts.send` den Entwurf; die
+   Anfrage nennt nur ihn.
 3. `accepted`: Gmail hat sie gesendet und den Entwurf gelöscht. Die gesendete Mail hat eine neue ID.
    Der Abgleich bringt sie und beginnt dafür sofort (`AccountState::sync_soon`).
 
+- *Spur des Entwurfs* (`gmail_trace`). Mit jedem Speichern, nicht erst beim Senden, merkt sich Daylane
+  den Stand des Postfachs, die Unterhaltung und woran die Mail zu erkennen ist: an Betreff, Empfängern
+  samt Blindkopien, den Wörtern des Textes, Namen und Größen der Anhänge. Message-ID und Datum zählen
+  nicht, denn Gmail darf sie ersetzen. Auch ein im Browser begonnener Entwurf bekommt eine Spur, und sie
+  bleibt, wenn es den Entwurf nicht mehr gibt. Was Daylane selbst sendet, steht an den übrigen Einträgen
+  als fremd; so gilt von zwei gleichen Mails nicht die eine für die andere.
 - *Offener Ausgang.* Ging die Antwort verloren, sieht der nächste Versuch nach. Gibt es den Entwurf
   noch, ging nichts hinaus, und denselben noch einmal zu senden ist sicher. Ist er weg, sucht Daylane
-  die Mail unter dem, was seitdem aus der Unterhaltung hinausging; reicht `history.list` nicht so weit
-  zurück, unter den Gesendeten seit dieser Zeit. Betreff, Empfänger und die Wörter des Textes müssen
-  stimmen. Message-ID und Datum zählen nicht, denn Gmail darf sie ersetzen. Findet sich nichts, hat
-  jemand den Entwurf im Browser geändert oder lässt sich nicht nachsehen, ist der Ausgang unklar, und
-  der Postausgang fragt wie bei SMTP. „Erneut senden“ legt den Entwurf neu an.
+  die Mail unter dem, was seit ihrer Spur aus der Unterhaltung hinausging; reicht `history.list` nicht so
+  weit zurück, unter den Gesendeten seit dieser Zeit. Findet sich nichts, hat jemand den Entwurf im
+  Browser geändert oder lässt sich nicht nachsehen, ist der Ausgang unklar, und der Postausgang fragt wie
+  bei SMTP. „Erneut senden“ legt den Entwurf neu an.
 - *Abgelehnt.* Die Mail bleibt mit dem Grund liegen. `failedPrecondition` kommt ein paar Mal wieder.
-  Sendet jemand sie inzwischen im Browser, geht sie von hier nicht noch einmal hinaus.
 - *Sendelimit.* Gmail begrenzt auch, wie viele Mails am Tag hinausgehen. Dann wartet nur das Senden
   (`ProviderError::SendLimit`), vielleicht für Stunden; Abgleich, Lesen und Entwürfe gehen weiter. Wann
   es weitergeht, steht im Header `Retry-After` oder nur in der Meldung. Fehlt beides, verdoppelt sich
   die Pause von einer Minute bis zu einer Stunde.
-- *Im Browser gesendet, bevor Daylane es versucht.* Liegt der Entwurf einer geplanten Mail bei Gmail und
-  sendet ihn dort jemand, gilt er wie ein gelöschter: Zu ihrer Zeit geht die Mail auch von hier hinaus.
+- *Im Browser gesendet, bevor Daylane es versucht.* Ob geplant, in der Bedenkzeit, ohne Netz oder am
+  Sendelimit: Lag der Entwurf einer wartenden Mail schon bei Gmail und ist er weg, sieht Daylane erst nach.
+  Ging genau diese Mail hinaus, ist sie fertig. Ging ein älterer oder im Browser geänderter Stand hinaus,
+  fragt der Postausgang. Als solcher zählt in der Unterhaltung, was denselben Betreff oder einen Empfänger
+  mit ihr gemeinsam hat. Blieb die Antwort auf das Speichern aus, kennt Daylane die Unterhaltung vielleicht
+  nicht; dann sucht es unter allen Gesendeten, und beides muss passen. Findet sich nichts, hat jemand den
+  Entwurf gelöscht, und die Mail geht hinaus. Verschwindet er, während die fertige Mail hochgeht, entsteht
+  kein neuer (`DraftVanished`), und der nächste Lauf sieht ebenso nach. Liegt er nur geändert noch da,
+  bleibt er liegen, und die Mail geht über einen neuen hinaus.
 
 *Vorabladung.* Bei allen Anbietern lädt Daylane nach jedem Abruf im Hintergrund die nächsten 50
 Texte im Posteingang und 20 in den Gesendeten, die neuesten zuerst, bis keiner mehr fehlt

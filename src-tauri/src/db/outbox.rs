@@ -8,7 +8,7 @@ use super::{
     upsert_synced_message,
 };
 use crate::model::{
-    Answers, ComposeKind, DraftContent, DraftRest, FileInfo, GmailSend, GmailThread, Message,
+    Answers, ComposeKind, DraftContent, DraftRest, FileInfo, GmailThread, GmailTrace, Message,
     Recipient,
 };
 use crate::texts;
@@ -66,9 +66,9 @@ pub struct OutboxEntry {
     pub gmail_draft_id: Option<String>,
     /// Unterhaltung bei Gmail, in die der Entwurf gehört.
     pub gmail_thread: Option<GmailThread>,
-    /// Die Mail liegt so, wie sie hinausgehen soll, als Entwurf bei Gmail, und Daylane hat sie dort
-    /// schon einmal senden wollen.
-    pub gmail_send: Option<GmailSend>,
+    /// Die Mail lag schon als Entwurf bei Gmail oder ist dorthin unterwegs. Bleibt, auch wenn es den
+    /// Entwurf nicht mehr gibt: Vielleicht hat ihn jemand im Browser gesendet.
+    pub gmail_trace: Option<GmailTrace>,
     /// Nur bei einem übernommenen Entwurf, dessen Verweise nicht beim Anbieter bleiben.
     pub answers: Option<Answers>,
     pub updated_at: String,
@@ -80,7 +80,7 @@ macro_rules! outbox_columns {
          body_html, quoted_html, remote_draft_id, send_attempted, accepted, status, attempts, \
          last_error, created_at, next_attempt_at, revision, uploaded_revision, \
          draft_attempt, draft_key, gmail_draft_id, gmail_thread_id, gmail_thread_subject, \
-         gmail_send, answers, updated_at"
+         gmail_trace, answers, updated_at"
     };
 }
 
@@ -348,7 +348,7 @@ pub async fn requeue_outbox(db: &Db, account_id: &str, id: &str) -> sqlx::Result
     let result = sqlx::query(
         "UPDATE outbox SET status = 'queued',
              send_attempted = CASE WHEN status = 'unclear' THEN 0 ELSE send_attempted END,
-             gmail_send = CASE WHEN status = 'unclear' THEN NULL ELSE gmail_send END,
+             gmail_trace = CASE WHEN status = 'unclear' THEN NULL ELSE gmail_trace END,
              next_attempt_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
          WHERE account_id = ? AND id = ? AND status <> 'draft'",
     )
@@ -594,7 +594,7 @@ pub async fn queue_draft(
     }
     update_content(&mut tx, account_id, id, content).await?;
     sqlx::query(
-        "UPDATE outbox SET status = 'queued', attempts = 0, last_error = NULL, gmail_send = NULL,
+        "UPDATE outbox SET status = 'queued', attempts = 0, last_error = NULL,
              next_attempt_at = coalesce(?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
          WHERE account_id = ? AND id = ?",
     )
@@ -1108,7 +1108,7 @@ fn entry_from_row(r: &sqlx::sqlite::SqliteRow) -> sqlx::Result<OutboxEntry> {
             }),
             None => None,
         },
-        gmail_send: from_json(r.try_get("gmail_send")?)?,
+        gmail_trace: from_json(r.try_get("gmail_trace")?)?,
         answers: from_json(r.try_get("answers")?)?,
         updated_at: r.try_get("updated_at")?,
     })

@@ -13,7 +13,7 @@ use super::{
     Db, begin_write, delete_message_anywhere, forget_missing_mail, message_exists, to_json,
 };
 use crate::mail_header::draft_key;
-use crate::model::{GmailDraft, GmailSend, GmailThread, Message};
+use crate::model::{GmailDraft, GmailThread, GmailTrace, Message};
 
 /// Ein Stand, der gleich hinausgeht.
 pub struct DraftAttempt<'a> {
@@ -23,6 +23,7 @@ pub struct DraftAttempt<'a> {
     /// Der Entwurf, den er ersetzt; `None`, wenn er ein neuer wird.
     pub draft_id: Option<&'a str>,
     pub thread: Option<&'a GmailThread>,
+    pub trace: &'a GmailTrace,
 }
 
 /// Ob schon ein Stand, von dem offen ist, ob er ankam, an `key` zu erkennen wäre.
@@ -45,7 +46,7 @@ pub async fn begin_gmail_draft(
 ) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE outbox SET draft_attempt = ?, draft_key = ?, gmail_draft_id = ?,
-             gmail_thread_id = ?, gmail_thread_subject = ?
+             gmail_thread_id = ?, gmail_thread_subject = ?, gmail_trace = ?
          WHERE account_id = ? AND id = ?",
     )
     .bind(attempt.revision)
@@ -53,6 +54,7 @@ pub async fn begin_gmail_draft(
     .bind(attempt.draft_id)
     .bind(attempt.thread.map(|thread| &thread.id))
     .bind(attempt.thread.map(|thread| &thread.subject))
+    .bind(to_json(&Some(attempt.trace)))
     .bind(account_id)
     .bind(outbox_id)
     .execute(db)
@@ -99,7 +101,14 @@ pub async fn store_gmail_draft(
     } else if !message_exists(&mut tx, account_id, id).await? {
         store_labeled(&mut tx, account_id, stored.message).await?;
     }
-    replace(&mut tx, account_id, outbox_id, id, stored.revision).await?;
+    replace(
+        &mut tx,
+        account_id,
+        outbox_id,
+        stored.message,
+        stored.revision,
+    )
+    .await?;
     sqlx::query(
         "UPDATE outbox SET gmail_draft_id = ?,
              gmail_thread_id = COALESCE(?, gmail_thread_id),
@@ -117,7 +126,8 @@ pub async fn store_gmail_draft(
 }
 
 /// Den Entwurf gibt es bei Gmail nicht mehr so, wie Daylane ihn kennt. Der lokale wird beim
-/// nächsten Speichern ein neuer, in derselben Unterhaltung.
+/// nächsten Speichern ein neuer, in derselben Unterhaltung. `gmail_trace` bleibt: Vor dem Senden
+/// zeigt sich daran, ob der Entwurf gelöscht oder im Browser gesendet wurde.
 pub async fn lose_gmail_draft(db: &Db, account_id: &str, outbox_id: &str) -> sqlx::Result<()> {
     let mut tx = begin_write(db).await?;
     lose(&mut tx, account_id, outbox_id).await?;
@@ -138,32 +148,29 @@ async fn lose(conn: &mut SqliteConnection, account_id: &str, outbox_id: &str) ->
     Ok(())
 }
 
-/// Gleich soll Gmail die Mail senden: Ab jetzt ist offen, ob sie hinausging.
-pub async fn begin_gmail_send(
+/// Die Mail ging als `sent_id` hinaus; sie geht nie wieder hinaus, und ihren Entwurf gibt es nicht
+/// mehr. Die übrigen Einträge halten sie nicht für die eigene.
+pub async fn finish_gmail_send(
     db: &Db,
     account_id: &str,
     outbox_id: &str,
-    send: &GmailSend,
+    sent_id: &str,
 ) -> sqlx::Result<()> {
-    sqlx::query(
-        "UPDATE outbox SET send_attempted = 1, gmail_send = ? WHERE account_id = ? AND id = ?",
-    )
-    .bind(to_json(&Some(send)))
-    .bind(account_id)
-    .bind(outbox_id)
-    .execute(db)
-    .await?;
-    Ok(())
-}
-
-/// Die Mail ging hinaus; sie geht nie wieder hinaus, und ihren Entwurf gibt es nicht mehr.
-pub async fn finish_gmail_send(db: &Db, account_id: &str, outbox_id: &str) -> sqlx::Result<()> {
     let mut tx = begin_write(db).await?;
     forget_previous(&mut tx, account_id, outbox_id, None).await?;
     sqlx::query(
         "UPDATE outbox SET accepted = 1, remote_draft_id = NULL, gmail_draft_id = NULL
          WHERE account_id = ? AND id = ?",
     )
+    .bind(account_id)
+    .bind(outbox_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE outbox SET gmail_trace = json_insert(gmail_trace, '$.others[#]', ?)
+         WHERE account_id = ? AND id <> ? AND gmail_trace IS NOT NULL",
+    )
+    .bind(sent_id)
     .bind(account_id)
     .bind(outbox_id)
     .execute(&mut *tx)
@@ -197,7 +204,7 @@ pub(super) async fn claim_gmail_draft(
     .fetch_all(&mut *conn)
     .await?;
     if let [(outbox_id, revision)] = &waiting[..] {
-        replace(conn, account_id, outbox_id, &message.id, *revision).await?;
+        replace(conn, account_id, outbox_id, message, *revision).await?;
     }
     Ok(())
 }
@@ -212,12 +219,14 @@ pub(super) async fn set_adopted_gmail_draft(
     draft: &GmailDraft,
 ) -> sqlx::Result<()> {
     sqlx::query(
-        "UPDATE outbox SET gmail_draft_id = ?, gmail_thread_id = ?, gmail_thread_subject = ?
+        "UPDATE outbox SET gmail_draft_id = ?, gmail_thread_id = ?, gmail_thread_subject = ?,
+             gmail_trace = ?
          WHERE account_id = ? AND id = ?",
     )
     .bind(&draft.id)
     .bind(draft.thread.as_ref().map(|thread| &thread.id))
     .bind(draft.thread.as_ref().map(|thread| &thread.subject))
+    .bind(to_json(&draft.trace))
     .bind(account_id)
     .bind(outbox_id)
     .execute(&mut *conn)
@@ -253,24 +262,26 @@ pub(super) async fn set_adopted_gmail_draft(
     Ok(())
 }
 
-/// Der Eintrag steht ab jetzt für die Mail `message_id`, den Stand `revision`.
+/// Der Eintrag steht ab jetzt für die Mail `message`, den Stand `revision`.
 async fn replace(
     conn: &mut SqliteConnection,
     account_id: &str,
     outbox_id: &str,
-    message_id: &str,
+    message: &Message,
     revision: i64,
 ) -> sqlx::Result<()> {
-    forget_previous(conn, account_id, outbox_id, Some(message_id)).await?;
+    forget_previous(conn, account_id, outbox_id, Some(&message.id)).await?;
     // Zu holen ist sie nicht mehr.
-    forget_missing_mail(conn, account_id, message_id).await?;
+    forget_missing_mail(conn, account_id, &message.id).await?;
     sqlx::query(
         "UPDATE outbox SET remote_draft_id = ?, draft_attempt = NULL, draft_key = NULL,
-             uploaded_revision = MAX(uploaded_revision, ?), last_error = NULL
+             uploaded_revision = MAX(uploaded_revision, ?), last_error = NULL,
+             gmail_trace = json_set(gmail_trace, '$.threadId', ?)
          WHERE account_id = ? AND id = ?",
     )
-    .bind(message_id)
+    .bind(&message.id)
     .bind(revision)
+    .bind(&message.conversation_id)
     .bind(account_id)
     .bind(outbox_id)
     .execute(&mut *conn)
@@ -366,6 +377,13 @@ mod tests {
             key: draft_key(&draft("", subject)),
             draft_id: None,
             thread: None,
+            trace: &GmailTrace {
+                history_id: "7".into(),
+                began_at: 0,
+                thread_id: None,
+                key: 0,
+                others: Vec::new(),
+            },
         };
         begin_gmail_draft(db, ACCOUNT, outbox_id, &attempt)
             .await

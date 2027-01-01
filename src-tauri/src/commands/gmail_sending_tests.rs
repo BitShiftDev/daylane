@@ -11,7 +11,7 @@ use tokio::sync::mpsc::unbounded_channel;
 use wiremock::ResponseTemplate;
 
 use super::gmail_actions_tests::Dice;
-use super::gmail_drafts_tests::{Drafts, browser_draft, person, read};
+use super::gmail_drafts_tests::{Drafts, browser_draft, person, read, rich_draft};
 use super::*;
 use crate::civil::{format_utc, format_wall};
 use crate::db::{OutboxEntry, OutboxStatus};
@@ -610,6 +610,397 @@ async fn what_cannot_be_looked_up_stays_open() {
     drafts.close().await;
 }
 
+// ---------- Im Browser gesendet, bevor Daylane es versucht ----------
+
+/// Dieselbe Mail, auch an Emil.
+fn with_copy_to(raw: &[u8]) -> Vec<u8> {
+    let raw = String::from_utf8_lossy(raw);
+    let copied = match raw.contains("\nCc: ") {
+        true => raw.replacen("\nCc: ", "\nCc: emil@example.org, ", 1),
+        false => format!("Cc: emil@example.org\r\n{raw}"),
+    };
+    copied.into_bytes()
+}
+
+/// Worauf eine Mail wartet, deren Entwurf schon bei Gmail liegt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wait {
+    /// Auf ihre Zeit: geplant oder in der Bedenkzeit.
+    Time,
+    Network,
+    Limit,
+}
+
+/// Woher der Entwurf stammt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    New,
+    Reply,
+    /// Im Browser begonnen und hier fortgesetzt.
+    Browser,
+}
+
+/// Was im Browser mit dem Entwurf geschieht.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Act {
+    Sends,
+    /// Bei Gmail liegt noch ein älterer Stand, und der geht hinaus.
+    SendsOlder,
+    /// Kommt jemand dazu oder ist der Betreff ein anderer, ist es nicht mehr dieselbe Mail.
+    SendsWithCopy,
+    SendsRenamed,
+    Deletes,
+}
+
+impl Drafts {
+    /// Der Entwurf `a` liegt bei Gmail, und die Mail wartet.
+    async fn let_wait(&self, wait: Wait, origin: Origin, act: Act) {
+        let (db, account_id) = (self.setup.db(), &self.setup.id);
+        let mut content = content("AW: Chorprobe");
+        match origin {
+            Origin::New => self.save("a", &content).await,
+            Origin::Reply => {
+                self.save_as("a", ComposeKind::Reply, Some("m-1"), &content)
+                    .await;
+            }
+            Origin::Browser => {
+                self.gmail.write_draft(None, &browser_draft("Chorprobe"));
+                self.sync().await;
+                let message_id = self.gmail.drafts()[0].message_id.clone();
+                self.adopt(&message_id, "a").await;
+                content = self.entry("a").await.unwrap().content;
+            }
+        }
+        self.upload().await;
+        if act == Act::SendsOlder {
+            content.body_html.push_str("<p>Und noch ein Satz</p>");
+        }
+        let later = format!("{}.000Z", format_wall(now_seconds() + 3_600));
+        let at = (wait == Wait::Time).then_some(later.as_str());
+        let queued = db::queue_draft(db, account_id, "a", &content, at).await;
+        assert!(queued.unwrap());
+        match wait {
+            Wait::Time => {}
+            Wait::Network => self.go_offline(),
+            Wait::Limit => self.refuse_send(|| limit("Zu viel").insert_header("retry-after", "1")),
+        }
+        self.upload().await;
+        assert_eq!(self.state_of("a").await, State::Waiting);
+        self.answer_normally();
+    }
+
+    fn do_in_browser(&self, act: Act) {
+        let raw = self.gmail.raw_draft("r-1");
+        match act {
+            Act::Sends | Act::SendsOlder => {}
+            Act::SendsWithCopy => self.gmail.edit_draft("r-1", &with_copy_to(&raw)),
+            Act::SendsRenamed => {
+                let raw = String::from_utf8(raw).unwrap();
+                let raw = raw.replace("Subject: ", "Subject: Neu: ");
+                self.gmail.edit_draft("r-1", raw.as_bytes());
+            }
+            Act::Deletes => return self.gmail.delete_draft("r-1"),
+        }
+        self.gmail.send_draft("r-1");
+    }
+}
+
+#[tokio::test]
+async fn what_went_out_in_the_browser_does_not_go_out_again() {
+    use Act::*;
+    let mut runs = Vec::new();
+    for wait in [Wait::Time, Wait::Network, Wait::Limit] {
+        for act in [Sends, SendsOlder, SendsWithCopy, SendsRenamed, Deletes] {
+            // Vor dem Sendelimit kam die fertige Mail schon in den Entwurf.
+            if (wait, act) != (Wait::Limit, SendsOlder) {
+                runs.push(tokio::spawn(send_in_browser(wait, act)));
+            }
+        }
+    }
+    for run in runs {
+        run.await.unwrap();
+    }
+}
+
+async fn send_in_browser(wait: Wait, act: Act) {
+    use Act::*;
+    for (n, origin) in [Origin::New, Origin::Reply, Origin::Browser]
+        .into_iter()
+        .enumerate()
+    {
+        // Ohne Abgleich und Neustart, mit einem von beiden, mit beiden und ohne Verlauf. Bei drei
+        // Arten von Entwürfen kommt jede Variante einmal vor.
+        for variant in [n, (n + 2) % 4] {
+            let (syncs, restarts) = (variant & 1 != 0, variant & 2 != 0);
+            let what = format!("{wait:?} {act:?} {origin:?} {syncs} {restarts}");
+            let mut drafts = Drafts::new(&format!("browser-{what}")).await;
+            drafts.gmail.mailbox().replaces_message_ids = n % 2 == variant % 2;
+            drafts.let_wait(wait, origin, act).await;
+            drafts.do_in_browser(act);
+            if variant == 3 {
+                drafts.gmail.expire();
+            }
+            if syncs {
+                drafts.sync().await;
+            }
+            if restarts {
+                drafts.restart().await;
+            }
+            if wait == Wait::Limit {
+                tokio::time::sleep(Duration::from_millis(1_100)).await;
+            }
+            drafts.gmail.take_requests();
+            let (state, from_here) = match act {
+                Sends => (State::Sent, 0),
+                Deletes => (State::Sent, 1),
+                _ => (State::Unclear, 0),
+            };
+            assert_eq!(drafts.next_try("a").await, state, "{what}");
+            assert_eq!(drafts.take_send_requests(), from_here, "{what}");
+            assert_eq!(drafts.sent_from_here(), from_here, "{what}");
+            assert_eq!(drafts.count_sent(), 1, "{what}");
+            assert_eq!(drafts.gmail.drafts(), [], "{what}");
+            if state == State::Unclear {
+                // Von selbst ändert sich daran nichts, auf Wunsch geht sie noch einmal hinaus.
+                assert_eq!(drafts.next_try("a").await, state, "{what}");
+                let (db, account_id) = (drafts.setup.db(), &drafts.setup.id);
+                assert!(db::requeue_outbox(db, account_id, "a").await.unwrap());
+                assert_eq!(drafts.next_try("a").await, State::Sent, "{what}");
+                assert_eq!(drafts.sent_from_here(), 1, "{what}");
+            }
+            drafts.sync().await;
+            drafts.nothing().await;
+            drafts.close().await;
+        }
+    }
+}
+
+/// Was im Text nicht auffällt: Im Browser ging die Mail ohne den Anhang oder ohne die Blindkopie
+/// hinaus, die erst hier dazukamen.
+#[tokio::test]
+async fn a_missing_file_or_blind_copy_is_noticed() {
+    for is_file in [true, false] {
+        let drafts = Drafts::new(&format!("browser-ohne-{is_file}")).await;
+        let mut content = content("Probe");
+        if !is_file {
+            content.bcc.clear();
+        }
+        drafts.save("a", &content).await;
+        drafts.upload().await;
+        match is_file {
+            true => drafts.attach_large("a").await,
+            false => content.bcc = vec![person("chefin@example.org")],
+        }
+        drafts.queue("a", ComposeKind::New, &content).await;
+        drafts.gmail.send_draft("r-1");
+        assert_eq!(drafts.next_try("a").await, State::Unclear, "{is_file}");
+        assert_eq!(drafts.count_sent(), 1, "{is_file}");
+        drafts.close().await;
+    }
+}
+
+/// Mit Anhängen, Bildern im Text und Umlauten ist es unverändert immer noch dieselbe Mail, auch
+/// wenn sie hier inzwischen fortgesetzt und neu gebaut wurde.
+#[tokio::test]
+async fn a_rich_mail_is_recognized() {
+    for is_uploaded in [false, true] {
+        let drafts = Drafts::new(&format!("browser-reich-{is_uploaded}")).await;
+        let draft = drafts.gmail.write_draft(Some("m-1"), &rich_draft());
+        drafts.sync().await;
+        let message_id = drafts.gmail.drafts()[0].message_id.clone();
+        drafts.adopt(&message_id, "a").await;
+        let content = drafts.entry("a").await.unwrap().content;
+        if is_uploaded {
+            drafts.save("a", &content).await;
+            assert_eq!(drafts.upload().await.drafts_uploaded, 1);
+        }
+        drafts.queue("a", ComposeKind::New, &content).await;
+        drafts.gmail.send_draft(&draft);
+        assert_eq!(drafts.next_try("a").await, State::Sent, "{is_uploaded}");
+        assert_eq!((drafts.count_sent(), drafts.sent_from_here()), (1, 0));
+        drafts.close().await;
+    }
+}
+
+/// Die fertige Mail ist lange unterwegs, und im Browser geht derweil hinaus, was im Entwurf lag.
+/// Das fällt vor dem letzten Teil auf oder erst, wenn Gmail ihn ablehnt.
+#[tokio::test]
+async fn sending_in_the_browser_during_the_upload_is_noticed() {
+    for part in ["parts/0", "parts/786432"] {
+        for act in [Act::Sends, Act::SendsWithCopy, Act::Deletes] {
+            for syncs in [false, true] {
+                let what = format!("{part} {act:?} {syncs}");
+                let drafts = Drafts::new(&format!("browser-unterwegs-{what}")).await;
+                let content = content("Probe");
+                drafts.save("a", &content).await;
+                drafts.attach_large("a").await;
+                drafts.upload().await;
+                drafts.queue("a", ComposeKind::New, &content).await;
+                drafts.gmail.mailbox().meanwhile = Some(Box::new(move |path, mailbox| {
+                    if path != part || !mailbox.has_draft("r-1") {
+                        return;
+                    }
+                    if act == Act::SendsWithCopy {
+                        let raw = mailbox.raw_draft("r-1");
+                        mailbox.edit_draft("r-1", &with_copy_to(&raw));
+                    }
+                    if act == Act::Deletes {
+                        mailbox.remove_draft("r-1");
+                    } else {
+                        mailbox.send_draft("r-1");
+                    }
+                }));
+                assert_eq!(drafts.upload().await.deferred, 1, "{what}");
+                assert_eq!(drafts.gmail.drafts(), [], "{what}");
+                if syncs {
+                    drafts.sync().await;
+                }
+                let (state, from_here) = match act {
+                    Act::Sends => (State::Sent, 0),
+                    Act::Deletes => (State::Sent, 1),
+                    _ => (State::Unclear, 0),
+                };
+                assert_eq!(drafts.next_try("a").await, state, "{what}");
+                assert_eq!(drafts.sent_from_here(), from_here, "{what}");
+                assert_eq!(drafts.count_sent(), 1, "{what}");
+                drafts.close().await;
+            }
+        }
+    }
+}
+
+/// Zwischen dem Speichern und der Anfrage zum Senden ist es noch einmal knapp.
+#[tokio::test]
+async fn sending_in_the_browser_just_before_is_noticed() {
+    for was_draft in [false, true] {
+        let drafts = Drafts::new(&format!("browser-knapp-{was_draft}")).await;
+        if was_draft {
+            drafts.save("a", &content("Probe")).await;
+            drafts.upload().await;
+        }
+        drafts.queue_new("a").await;
+        drafts.gmail.mailbox().rewrite = Some(Box::new(|path, answer| {
+            let is_upload = path.starts_with("upload/");
+            answer.set_delay(Duration::from_millis(if is_upload { 500 } else { 0 }))
+        }));
+        drafts.gmail.take_uploads();
+        let send = async {
+            while drafts.gmail.take_uploads().is_empty() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            drafts.gmail.send_draft("r-1");
+        };
+        let (report, ()) = tokio::join!(drafts.upload(), send);
+        assert_eq!(report.deferred, 1);
+        drafts.answer_normally();
+        assert_eq!(drafts.next_try("a").await, State::Sent, "{was_draft}");
+        assert_eq!((drafts.count_sent(), drafts.sent_from_here()), (1, 0));
+        drafts.close().await;
+    }
+}
+
+/// Der Entwurf kam an, die Antwort darauf nicht, und im Browser geht er hinaus, bevor Daylane
+/// wieder fragt. Seine Unterhaltung kennt es dann nicht.
+#[tokio::test]
+async fn a_draft_sent_before_its_answer_is_found_in_any_conversation() {
+    for act in [Act::Sends, Act::SendsWithCopy, Act::Deletes] {
+        for variant in 0..4 {
+            let (syncs, expires) = (variant & 1 != 0, variant & 2 != 0);
+            let what = format!("{act:?} {syncs} {expires}");
+            let drafts = Drafts::new(&format!("browser-antwort-{what}")).await;
+            drafts.queue_new("a").await;
+            drafts.lose_answer("upload/drafts");
+            assert_eq!(drafts.upload().await.deferred, 1);
+            drafts.answer_normally();
+            drafts.do_in_browser(act);
+            drafts.gmail.add("m-2", &["INBOX"]);
+            drafts.gmail.add("m-3", &["SENT"]);
+            if expires {
+                drafts.gmail.expire();
+            }
+            if syncs {
+                drafts.sync().await;
+            }
+            let (state, from_here) = match act {
+                Act::Sends => (State::Sent, 0),
+                Act::Deletes => (State::Sent, 1),
+                _ => (State::Unclear, 0),
+            };
+            assert_eq!(drafts.next_try("a").await, state, "{what}");
+            assert_eq!(drafts.sent_from_here(), from_here, "{what}");
+            assert_eq!(drafts.count_sent(), 2, "{what}");
+            drafts.close().await;
+        }
+    }
+}
+
+/// Zwei gleiche Mails sollen beide hinaus. Die erste ging von hier; die zweite gilt deshalb nicht
+/// als im Browser gesendet.
+#[tokio::test]
+async fn what_went_out_from_here_is_not_taken_for_another_mail() {
+    for kind in [ComposeKind::New, ComposeKind::Reply] {
+        for has_arrived in [false, true] {
+            let what = format!("{kind:?} {has_arrived}");
+            let drafts = Drafts::new(&format!("browser-gleiche-{what}")).await;
+            drafts.queue("a", kind, &content("AW: Chorprobe")).await;
+            match has_arrived {
+                true => drafts.refuse_send(|| refusal(400, "failedPrecondition")),
+                false => drafts.refuse_uploads(),
+            }
+            assert_eq!(drafts.upload().await.deferred, 1);
+            drafts.answer_normally();
+            drafts.queue("b", kind, &content("AW: Chorprobe")).await;
+            assert_eq!(drafts.upload().await.sent, 1, "{what}");
+            if has_arrived {
+                drafts.gmail.delete_draft("r-1");
+            }
+            assert_eq!(drafts.next_try("a").await, State::Sent, "{what}");
+            assert_eq!(drafts.sent_from_here(), 2, "{what}");
+            drafts.close().await;
+        }
+    }
+}
+
+/// Wer den Entwurf löscht und dann jemand anderem etwas anderes schreibt, hat die Mail nicht
+/// gesendet.
+#[tokio::test]
+async fn another_mail_of_the_conversation_changes_nothing() {
+    let drafts = Drafts::new("browser-andere").await;
+    drafts
+        .let_wait(Wait::Time, Origin::Reply, Act::Deletes)
+        .await;
+    drafts.gmail.delete_draft("r-1");
+    let forwarded = browser_draft("WG: Chorprobe");
+    let forwarded = String::from_utf8(forwarded).unwrap();
+    let forwarded = forwarded.replace("bernd@", "emil@");
+    let draft = drafts.gmail.write_draft(Some("m-1"), forwarded.as_bytes());
+    drafts.gmail.send_draft(&draft);
+    assert_eq!(drafts.next_try("a").await, State::Sent);
+    assert_eq!((drafts.count_sent(), drafts.sent_from_here()), (2, 1));
+    drafts.close().await;
+}
+
+/// Lässt sich nicht nachsehen, heißt die Mail weder gesendet noch gescheitert.
+#[tokio::test]
+async fn a_waiting_mail_stays_open_when_nobody_can_look() {
+    for (status, state) in [(503, State::Waiting), (403, State::Unclear)] {
+        let drafts = Drafts::new(&format!("browser-blind-{status}")).await;
+        drafts.let_wait(Wait::Time, Origin::New, Act::Sends).await;
+        drafts.gmail.send_draft("r-1");
+        drafts.gmail.mailbox().refuse = Some(Box::new(move |path| {
+            let is_look = path.starts_with("history");
+            is_look.then(|| refusal(status, "forbidden"))
+        }));
+        assert_eq!(drafts.next_try("a").await, state, "{status}");
+        drafts.answer_normally();
+        if state == State::Waiting {
+            assert_eq!(drafts.next_try("a").await, State::Sent);
+        }
+        assert_eq!((drafts.count_sent(), drafts.sent_from_here()), (1, 0));
+        drafts.close().await;
+    }
+}
+
 // ---------- Ablehnungen und Limits ----------
 
 #[tokio::test]
@@ -805,12 +1196,13 @@ async fn shuffle(seed: u64) {
     };
     for step in 0..60 {
         // Auf dem Stapel wären die Schritte zusammen zu groß.
-        let action: Pin<Box<dyn Future<Output = ()> + Send + '_>> = match mess.dice.roll(12) {
+        let action: Pin<Box<dyn Future<Output = ()> + Send + '_>> = match mess.dice.roll(13) {
             0..=2 => Box::pin(mess.write(step)),
             3..=5 => Box::pin(mess.break_off()),
             6 => Box::pin(mess.get_refused()),
             7 | 8 => Box::pin(mess.use_browser()),
             9 => Box::pin(mess.decide()),
+            10 => Box::pin(mess.send_during_upload()),
             _ => Box::pin(mess.sync()),
         };
         action.await;
@@ -901,23 +1293,32 @@ impl Mess {
                 "gelöscht"
             }
             _ => {
-                let text = read(gmail.raw_draft(&draft.id)).await.body.content;
-                let thread = gmail.thread_of(&draft.message_id);
-                let mut mails = self.mails.iter_mut();
-                if let Some(mail) = mails.find(|mail| text.contains(&mail.word)) {
-                    // Wollte Daylane diesen Entwurf noch nie senden, gilt er als weg, wie ein
-                    // gelöschter.
-                    let entry = self.drafts.entry(&mail.id).await;
-                    let send = entry.and_then(|entry| entry.gmail_send);
-                    if send.is_none_or(|send| send.thread_id != Some(thread)) {
-                        mail.allowed += 1;
-                    }
+                // Auch wer vorher noch etwas ändert, hat damit diese Mail gesendet.
+                if self.dice.roll(2) == 0 {
+                    gmail.edit_draft(&draft.id, &with_copy_to(&gmail.raw_draft(&draft.id)));
                 }
                 gmail.send_draft(&draft.id);
                 "gesendet"
             }
         };
         self.history.push(format!("Gmail: {} {how}", draft.id));
+    }
+
+    /// Eine große Mail ist unterwegs, und im Browser geht hinaus, was noch in ihrem Entwurf liegt.
+    async fn send_during_upload(&mut self) {
+        let drafts = &self.drafts;
+        drafts.midway(|mailbox| {
+            if let Some(draft) = mailbox.replacing()
+                && mailbox.has_draft(&draft)
+            {
+                mailbox.send_draft(&draft);
+            }
+        });
+        drafts.wait().await;
+        let report = drafts.upload().await;
+        drafts.gmail.mailbox().meanwhile = None;
+        self.history
+            .push(format!("Gesendet beim Hochladen: {report:?}"));
     }
 
     /// Was der Nutzer mit Mails tut, die noch da sind.

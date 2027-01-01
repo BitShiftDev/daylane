@@ -26,15 +26,13 @@ use super::http::cost;
 use super::messages::{self, LIST_PAGE};
 use super::places::{Place, set_labels};
 use super::upload::{self, Upload};
-use super::{GoogleClient, content, stored};
+use super::{GoogleClient, changes, content, stored};
 use crate::civil::{format_utc, now_seconds};
 use crate::compose::{Form, WholeMail, compose, read_draft};
 use crate::db::{self, DraftAttempt, MissingMail, OutboxEntry, StoredDraft};
 use crate::mail_header::{Header, content_key, draft_key};
 use crate::mail_structure::Part;
-use crate::model::{
-    ComposeKind, GmailDraft, GmailThread, Message, MessageBody, RemoteDraftContent,
-};
+use crate::model::{ComposeKind, GmailDraft, GmailThread, GmailTrace, Message, RemoteDraftContent};
 use crate::provider::{DeliveryError, Halt, OutgoingMail, ProviderError};
 use crate::text::{collapse_whitespace, preview};
 
@@ -64,6 +62,7 @@ pub(super) struct DraftMail {
 struct Located {
     draft_id: String,
     message_id: String,
+    thread_id: Option<String>,
 }
 
 // ---------- Speichern ----------
@@ -83,7 +82,7 @@ pub(super) async fn save(
         return Ok(());
     }
     let form = Form::Draft(mail.entry.revision);
-    store(client, mail, form, halt).await?;
+    store(client, mail, form, halt, false).await?;
     Ok(())
 }
 
@@ -99,20 +98,22 @@ pub(super) async fn is_there(
 /// Was jetzt im Entwurf liegt.
 pub(super) struct Stored {
     pub draft_id: String,
-    /// Woran sie gesendet wiederzuerkennen ist.
-    pub content_key: i64,
-    pub thread_id: Option<String>,
     /// Sonst hat jemand den Entwurf bei Gmail schon wieder geändert oder gelöscht.
     pub is_current: bool,
 }
 
 /// Legt die Mail aus der Outbox in ihren Entwurf bei Gmail oder in einen neuen. Ein Stand, von dem
 /// offen ist, ob er ankam, sollte vorher geklärt sein ([`is_there`]).
+///
+/// Verschwindet der Entwurf, während die fertige Mail hochgeht, entsteht kein neuer
+/// ([`DeliveryError::DraftVanished`]): Vielleicht ging er im Browser hinaus. Dasselbe gilt mit
+/// `only_known`, wenn er eben noch da war und schon vorher fehlt.
 pub(super) async fn store(
     client: &GoogleClient,
     mail: &OutgoingMail<'_>,
     form: Form,
     halt: &Halt,
+    only_known: bool,
 ) -> Result<Stored, DeliveryError> {
     let OutgoingMail {
         db,
@@ -139,19 +140,32 @@ pub(super) async fn store(
     };
 
     let labels = client.lock_labels().await;
+    let history_id = changes::profile(client).await?.history_id;
+    // Erst jetzt nachsehen: Was später mit dem Entwurf geschieht, nennt der Verlauf.
     let located = locate(client, mail).await?;
+    if only_known && located.is_none() {
+        return Err(DeliveryError::DraftVanished);
+    }
     let state = db::gmail_history_id(db, account_id).await?;
     let thread = thread_of(mail).await?;
+    let thread_id = match &located {
+        Some(at) => at.thread_id.clone(),
+        None => thread.as_ref().map(|thread| thread.id.clone()),
+    };
+    let trace = trace_of(history_id, &ready, thread_id);
     let attempt = DraftAttempt {
         revision: entry.revision,
         key,
         draft_id: located.as_ref().map(|at| at.draft_id.as_str()),
         thread: thread.as_ref(),
+        trace: &trace,
     };
     db::begin_gmail_draft(db, account_id, &entry.id, &attempt).await?;
     drop(labels);
 
-    let (draft, new_thread) = send(client, mail, &attempt, located.as_ref(), &ready, halt).await?;
+    let replaced = located.as_ref();
+    let sent = send(client, mail, form, &attempt, replaced, &ready, halt).await;
+    let (draft, new_thread) = sent?;
 
     let _labels = client.lock_labels().await;
     let followed = db::gmail_history_id(db, account_id).await? != state;
@@ -172,15 +186,29 @@ pub(super) async fn store(
     db::store_gmail_draft(db, account_id, &entry.id, &stored).await?;
     Ok(Stored {
         draft_id: draft.id,
-        content_key: content_key(&message, &body_of(&ready)),
-        thread_id: message.conversation_id,
         is_current,
     })
 }
 
-fn body_of(mail: &[u8]) -> MessageBody {
+/// Woran eine ganze Mail wiederzuerkennen ist, siehe [`content_key`].
+pub(super) fn key_of(mail: &[u8]) -> i64 {
     let root = Part::of_mail(mail).unwrap_or_default();
-    root.layout().body(|part| part.cut(mail))
+    let layout = root.layout();
+    let body = layout.body(|part| part.cut(mail));
+    let files = layout.files(|part| part.decode(part.cut(mail)).len());
+    content_key(&Header::read(mail), &body, &files)
+}
+
+/// Woran sich zeigt, ob der Entwurf mit dem Inhalt `mail` hinausging. `history_id` nennt das
+/// Postfach, bevor feststand, dass es den Entwurf noch gibt.
+fn trace_of(history_id: String, mail: &[u8], thread_id: Option<String>) -> GmailTrace {
+    GmailTrace {
+        history_id,
+        began_at: now_seconds(),
+        thread_id,
+        key: key_of(mail),
+        others: Vec::new(),
+    }
 }
 
 /// Der Eintrag, wie er gerade in der Datenbank steht: Auch der Abgleich ändert daran etwas. Ist
@@ -195,6 +223,7 @@ async fn current(mail: &OutgoingMail<'_>) -> sqlx::Result<OutboxEntry> {
 async fn send(
     client: &GoogleClient,
     mail: &OutgoingMail<'_>,
+    form: Form,
     attempt: &DraftAttempt<'_>,
     mut replaced: Option<&Located>,
     ready: &[u8],
@@ -243,6 +272,10 @@ async fn send(
             Ok(Delivered::Replaced) | Err(ProviderError::NotFound(_)) if replaced.is_some() => {
                 let OutgoingMail { db, account_id, .. } = *mail;
                 db::lose_gmail_draft(db, account_id, &mail.entry.id).await?;
+                if form == Form::Outgoing {
+                    // Vielleicht ging sie im Browser hinaus; das klärt der nächste Lauf.
+                    return Err(DeliveryError::DraftVanished);
+                }
                 replaced = None;
                 thread = wanted;
                 let attempt = DraftAttempt {
@@ -401,10 +434,10 @@ async fn locate(
             thread: None,
         };
         db::store_gmail_draft(db, account_id, &entry.id, &stored).await?;
-        let message_id = message.id.clone();
         Ok::<_, DeliveryError>(Some(Located {
             draft_id,
-            message_id,
+            message_id: message.id.clone(),
+            thread_id: message.conversation_id.clone(),
         }))
     };
     let Some(message_id) = &entry.remote_draft_id else {
@@ -425,6 +458,7 @@ async fn locate(
             return Ok(Some(Located {
                 draft_id: draft.id,
                 message_id: draft.message.id,
+                thread_id: draft.message.thread_id,
             }));
         }
         if let Some((revision, key)) = attempt
@@ -545,11 +579,13 @@ pub(super) async fn read(
     client: &GoogleClient,
     message_id: &str,
 ) -> Result<Option<RemoteDraftContent>, ProviderError> {
+    let state = changes::profile(client).await?.history_id;
     let raw = match content::raw(client, message_id).await {
         Ok(raw) => raw,
         Err(ProviderError::NotFound(_)) => return Ok(None),
         Err(e) => return Err(e),
     };
+    let trace = trace_of(state, &raw.content, raw.thread_id.clone());
     let mail = WholeMail::read(raw.content).ok_or_else(content::unreadable)?;
     let is_draft = raw.label_ids.contains(Place::Drafts.id());
     let mut draft = read_draft(mail, is_draft).await?;
@@ -558,6 +594,7 @@ pub(super) async fn read(
         rest.gmail = Some(GmailDraft {
             id: find(client, message_id).await?.map(|draft| draft.id),
             thread: raw.thread_id.map(|id| GmailThread { id, subject }),
+            trace: Some(trace),
         });
     }
     Ok(Some(draft))

@@ -25,10 +25,10 @@ const MAX_REFERENCES: usize = 100;
 pub(crate) struct Header {
     /// Mit spitzen Klammern, wie im Datenmodell.
     message_id: Option<String>,
-    subject: String,
+    pub subject: String,
     from: Option<Recipient>,
-    to: Vec<Recipient>,
-    cc: Vec<Recipient>,
+    pub to: Vec<Recipient>,
+    pub cc: Vec<Recipient>,
     /// Nur, wenn die ganze Mail da ist; in [`FIELDS`] steht `BCC` nicht.
     pub bcc: Vec<Recipient>,
     sent_at: Option<String>,
@@ -150,30 +150,35 @@ pub(crate) fn draft_key(message: &Message) -> i64 {
     checksum(&[sent_at, &subject, &to, &cc])
 }
 
-/// Woran eine gesendete Mail in ihrer Unterhaltung wiederzuerkennen ist: Betreff, Empfänger und
-/// die Wörter ihres Textes. Ob Gmail beim Senden das Datum behält, ist nicht sicher, und ohne den
-/// Text gleichen sich zwei Antworten an dieselben.
-pub(crate) fn content_key(message: &Message, body: &MessageBody) -> i64 {
-    let [subject, to, cc] = addressed(message);
+/// Woran eine gesendete Mail wiederzuerkennen ist: Betreff, Empfänger samt Blindkopien, die Wörter
+/// ihres Textes und die Anhänge (`files`, Name und Größe). Ob Gmail beim Senden das Datum behält,
+/// ist nicht sicher, und ohne den Text gleichen sich zwei Antworten an dieselben.
+pub(crate) fn content_key(header: &Header, body: &MessageBody, files: &[(String, usize)]) -> i64 {
+    let subject = collapse_whitespace(&header.subject);
+    let [to, cc, bcc] = [&header.to, &header.cc, &header.bcc].map(|list| addresses(list));
     let text = match body.content_type {
         BodyType::Html => html_to_text(&body.content),
         BodyType::Text => body.content.clone(),
     };
     let text: String = text.chars().filter(|c| c.is_alphanumeric()).collect();
-    checksum(&[&subject, &to, &cc, &text])
+    let files = files.iter().map(|(name, size)| format!("{size} {name}"));
+    let files = files.collect::<Vec<_>>().join("\n");
+    checksum(&[&subject, &to, &cc, &bcc, &text, &files])
 }
 
 /// Betreff, Empfänger und Kopien, wie sie sich vergleichen lassen.
 fn addressed(message: &Message) -> [String; 3] {
     let recipients = [&message.to_recipients, &message.cc_recipients];
-    let recipients = recipients.map(|list| {
-        let addresses = list.iter().flatten().filter_map(|r| r.address.as_deref());
-        let addresses: Vec<String> = addresses.map(str::to_lowercase).collect();
-        addresses.join(",")
-    });
+    let recipients = recipients.map(|list| addresses(list.as_deref().unwrap_or_default()));
     let subject = collapse_whitespace(message.subject.as_deref().unwrap_or_default());
     let [to, cc] = recipients;
     [subject, to, cc]
+}
+
+fn addresses(list: &[Recipient]) -> String {
+    let addresses = list.iter().filter_map(|r| r.address.as_deref());
+    let addresses: Vec<String> = addresses.map(str::to_lowercase).collect();
+    addresses.join(",")
 }
 
 /// Message-ID einer Mail und worauf sie sich bezieht, die älteste zuerst, ohne spitze Klammern.
@@ -346,7 +351,7 @@ mod tests {
                 content_type,
                 content: content.into(),
             };
-            content_key(&read(raw.as_bytes()).1, &body)
+            content_key(&Header::read(raw.as_bytes()), &body, &[])
         };
         let key_of_own = key(own, BodyType::Html, "<p>Bis\r\n Montag,</p><p>Jana</p>");
         let at_gmail = at_gmail.replace("10:00:00", "17:30:00");
@@ -360,6 +365,26 @@ mod tests {
         }
         let other = html.replace("Montag", "Dienstag");
         assert_ne!(key(&at_gmail, BodyType::Html, &other), key_of_own);
+        let blind = format!("Bcc: chefin@example.org\r\n{at_gmail}");
+        assert_ne!(key(&blind, BodyType::Html, html), key_of_own);
+        let with = |files: &[(&str, usize)]| {
+            let files: Vec<_> = files.iter().map(|(name, n)| ((*name).into(), *n)).collect();
+            let body = MessageBody {
+                content_type: BodyType::Text,
+                content: String::new(),
+            };
+            content_key(&Header::default(), &body, &files)
+        };
+        let keys = [
+            with(&[]),
+            with(&[("Plan.pdf", 7)]),
+            with(&[("Plan.pdf", 8)]),
+            with(&[("Chor.pdf", 7)]),
+        ];
+        assert_eq!(
+            keys.iter().collect::<std::collections::HashSet<_>>().len(),
+            4
+        );
     }
 
     #[test]
