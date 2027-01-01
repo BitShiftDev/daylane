@@ -2,6 +2,7 @@
 //! der Outbox.
 
 use std::sync::{Arc, MutexGuard};
+use std::time::Duration;
 
 use serde::Serialize;
 use tauri::AppHandle;
@@ -279,6 +280,9 @@ impl AccountState {
 /// Ereignis, wenn sich die Outbox verändert hat (gesendet, verschoben, abgelehnt).
 pub const OUTBOX_CHANGED_EVENT: &str = "outbox-changed";
 
+/// So lange wartet ein Abgleich höchstens auf die Outbox.
+const OUTBOX_WAIT: Duration = Duration::from_secs(30);
+
 impl AccountState {
     /// Arbeitet die fälligen Mails der Outbox ab.
     pub(crate) async fn process_outbox_now(&self) -> CommandResult<sync::OutboxReport> {
@@ -295,6 +299,18 @@ pub(crate) async fn process_outbox(app: &AppHandle, account: &AccountState) {
     {
         emit_for(app, account, OUTBOX_CHANGED_EVENT, ());
     }
+}
+
+/// Wie [`process_outbox`], vor einem Abgleich: Meist bringt er dann gleich mit, was gesendet ist.
+/// Eine große Mail ist vielleicht eine Stunde unterwegs; so lange wartet er nicht.
+pub(crate) async fn process_outbox_briefly(app: &AppHandle, account: &Arc<AccountState>) {
+    if account.outbox_lock.try_lock().is_err() {
+        // Sie ist noch vom vorigen Mal unterwegs.
+        return;
+    }
+    let (app, account) = (app.clone(), account.clone());
+    let sending = tauri::async_runtime::spawn(async move { process_outbox(&app, &account).await });
+    let _ = tokio::time::timeout(OUTBOX_WAIT, sending).await;
 }
 
 pub(crate) fn spawn_outbox(app: AppHandle, account: Arc<AccountState>) {
