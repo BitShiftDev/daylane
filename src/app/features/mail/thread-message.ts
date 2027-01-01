@@ -45,6 +45,8 @@ export class ThreadMessage {
   readonly linksPeople = input(false);
   /** Antworten, Weiterleiten und Drucken in der Mail; ohne, wenn sie schon in einer Leiste darüber stehen. */
   readonly replies = input(true);
+  /** Ein Entwurf; auf ihn antwortet niemand. */
+  readonly isDraft = input(false);
   /** Labels haben einen Knopf zum Entfernen, der `labelRemoved` meldet. */
   readonly changesLabels = input(false);
   /** Bezugszeitpunkt für „heute“; im Test fest vorgegeben. */
@@ -72,7 +74,9 @@ export class ThreadMessage {
     { equal: (a, b) => a.accountId === b.accountId && a.id === b.id },
   );
 
-  protected readonly canAnswer = computed(() => this.composing.canAnswer(this.message()));
+  protected readonly canAnswer = computed(
+    () => !this.isDraft() && this.composing.canAnswer(this.message()),
+  );
 
   /** Empfänger und Text, nur solange die Mail aufgeklappt ist. */
   protected readonly detail = resource({

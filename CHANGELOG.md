@@ -51,6 +51,9 @@ mit 0.5.0 nicht mehr öffnen. Die Anmeldung und alle Daten bleiben.
   offen war
 - „Senden“ direkt nach einem Wechsel unter „Von“ wartet, bis das neue Konto übernommen
   ist. Bisher konnte die Mail noch vom alten hinausgehen
+- Liegt in einer Unterhaltung ein angefangener Entwurf, gehen „Antworten“, „Allen antworten“
+  und „Weiterleiten“ an die neueste Mail darüber. Bisher galten sie dem Entwurf und
+  zitierten den eigenen angefangenen Text
 
 ## [0.5.0] – 2026-12-26
 

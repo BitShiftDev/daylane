@@ -310,13 +310,13 @@ export class MailShell {
 
   /**
    * Antworten oder Weiterleiten per Kürzel: auf die neueste Mail der offenen
-   * Konversation, mit ihren Empfängern für „Allen antworten“. Nicht, solange
-   * ein Formular offen ist.
+   * Konversation (`MailStore.answerable`), mit ihren Empfängern für „Allen antworten“.
+   * Nicht, solange ein Formular offen ist.
    */
   protected composeFromThread(kind: ReplyKind): boolean {
     const possible = this.compose.open().length === 0 && !this.focusedRow();
-    const message = possible ? this.store.threadMessages()?.at(-1) : null;
-    if (!message || !this.compose.canAnswer(message)) {
+    const message = possible ? this.store.answerable() : null;
+    if (!message) {
       return false;
     }
     void this.compose.openForMessage(kind, message);

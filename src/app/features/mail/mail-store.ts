@@ -603,6 +603,17 @@ export class MailStore {
       : messages;
   }
 
+  /**
+   * Die Mail, der „Antworten“ und „Weiterleiten“ gelten: die neueste der offenen Konversation.
+   * Ein Entwurf darunter zählt nicht. `null`, wenn es keine gibt oder das Konto nicht sendet.
+   */
+  readonly answerable = computed(() => {
+    const newest = this.threadMessages()
+      ?.filter((m) => this.roleOf(m) !== "drafts")
+      .at(-1);
+    return newest && this.compose.canAnswer(newest) ? newest : null;
+  });
+
   /** Warum der Verlauf fehlt, als `CommandError` des Rust-Kommandos. */
   readonly threadError = computed(() => resourceError(this.thread.error()));
 
