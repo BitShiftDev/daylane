@@ -29,6 +29,8 @@ mit 0.5.0 nicht mehr öffnen. Die Anmeldung und alle Daten bleiben.
 - Anmeldeseite: In großen Fenstern klafft keine Lücke mehr zwischen der Anmeldung bei
   Microsoft und „Kein Microsoft-Konto?“, und die Karte „Kontakte“ ist unten nicht mehr
   abgeschnitten
+- „Erledigt“ nimmt einer eingeplanten Mail ihren Platz im Tag und die Kennzeichnung auch
+  dann, wenn sie anderswo schon archiviert wurde
 
 ## [0.5.0] – 2026-12-26
 

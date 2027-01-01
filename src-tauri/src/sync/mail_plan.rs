@@ -5,7 +5,8 @@
 //!   sie, der Platz im Tag gehört aber nur einem.
 //! - War die Mail schon gekennzeichnet, bleibt sie es auch ohne Platz.
 //! - Wird sie archiviert, gelöscht oder verschoben, verliert sie Platz und
-//!   Kennzeichnung (`mail_ops::queue_action` ruft dafür `clear` auf).
+//!   Kennzeichnung, auch wenn sie schon am Ziel liegt (`mail_ops::queue_action`
+//!   ruft dafür `clear` auf).
 
 use sqlx::SqliteConnection;
 

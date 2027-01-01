@@ -388,13 +388,6 @@ pub struct Relabeling {
     after: BTreeSet<String>,
 }
 
-impl Relabeling {
-    /// Ob die Mail danach an einem anderen Platz liegt.
-    pub fn moves(&self) -> bool {
-        Place::of_mail(&self.before) != Place::of_mail(&self.after)
-    }
-}
-
 /// Was `op` an der Mail änderte; `None`, wenn nichts oder wenn es die Mail lokal nicht gibt.
 pub async fn relabeling(
     conn: &mut SqliteConnection,

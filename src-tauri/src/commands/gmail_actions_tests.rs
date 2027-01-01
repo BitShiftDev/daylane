@@ -817,6 +817,42 @@ async fn planning_marks_the_mail_and_filing_ends_it() {
 }
 
 #[tokio::test]
+async fn done_ends_the_plan_of_mail_archived_in_the_browser() {
+    let setup = Setup::new("gmail-erledigt").await;
+    let gmail = &setup.gmail;
+    gmail.add("m", &["INBOX"]);
+    gmail.add("an-mich", &["INBOX", "SENT"]);
+    gmail.add("frage", &["INBOX", "SENT"]);
+    let account = synced(&setup).await;
+    let all = ["m", "an-mich", "frage"];
+    for id in all {
+        let start = "2027-01-04T09:00:00Z";
+        assert!(account.plan_mail(id, start).await.unwrap());
+    }
+    sent(&account).await;
+    for id in all {
+        gmail.unlabel(id, &["INBOX"]);
+    }
+    gmail.reply("frage", "nachtrag", &["INBOX"]);
+    account.sync_mail_now().await.unwrap();
+    assert_eq!(setup.mails("SENT").await, ["frage", "an-mich"]);
+
+    // Die Ansicht zeigt sie noch im Posteingang.
+    let archive = MailAction::Archive;
+    let done = act(&account, "INBOX", &["m", "an-mich"], &archive).await;
+    assert_eq!(done.unwrap(), 2);
+    let done = act_on(&account, "INBOX", &["nachtrag"], true, &archive).await;
+    assert_eq!(done.unwrap(), 2);
+    assert_eq!(setup.count("mail_plan").await, 0);
+    sent(&account).await;
+    assert!(gmail.labels_of("m").unwrap().is_empty());
+    assert_eq!(gmail.labels_of("an-mich").unwrap(), ["SENT"]);
+    assert_eq!(gmail.labels_of("frage").unwrap(), ["SENT"]);
+    assert_settled(&setup, &account, &["m", "an-mich", "frage", "nachtrag"]).await;
+    setup.pair.close().await;
+}
+
+#[tokio::test]
 async fn moving_mail_into_the_inbox_is_no_news() {
     let setup = Setup::new("gmail-zurueck").await;
     let gmail = &setup.gmail;

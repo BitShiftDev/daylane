@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use sqlx::{Row, SqliteConnection};
 
 use super::Db;
+use crate::provider::ProviderKind;
 
 /// Eine eingeplante Mail mit dem, was die Zeitspur von ihr zeigt.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,5 +105,24 @@ pub async fn planned_messages(
             .bind(account_id)
             .fetch_all(db)
             .await?;
+    Ok(ids.into_iter().collect())
+}
+
+/// Eingeplante Mails, die schon dort liegen, wohin „Archivieren“ sie legt: im Archiv, bei Gmail
+/// auch in „Gesendet“.
+pub async fn archived_plans(db: &Db, account_id: &str) -> sqlx::Result<HashSet<String>> {
+    let ids: Vec<String> = sqlx::query_scalar(
+        "SELECT p.message_id FROM mail_plan p
+         JOIN account a ON a.id = p.account_id
+         JOIN message m ON m.account_id = p.account_id AND m.id = p.message_id
+         JOIN mail_folder f ON f.account_id = m.account_id AND f.id = m.folder_id
+         WHERE p.account_id = ?
+           AND (f.well_known_name = 'archive'
+                OR (a.provider = ? AND f.well_known_name = 'sentitems'))",
+    )
+    .bind(account_id)
+    .bind(ProviderKind::Google.name())
+    .fetch_all(db)
+    .await?;
     Ok(ids.into_iter().collect())
 }

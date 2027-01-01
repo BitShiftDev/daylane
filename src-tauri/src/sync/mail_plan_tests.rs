@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::model::{MailAction, MailOp, PendingChange};
-use crate::sync::mail_ops::{ActionError, queue_action};
+use crate::sync::mail_ops::{ActionError, affected_messages, queue_action};
 use crate::sync::mail_plan::{plan, unplan};
 
 const ACCOUNT: &str = "acc-1";
@@ -138,6 +138,66 @@ async fn archiving_clears_plan_and_flag() {
         .await
         .unwrap();
     assert!(plans(&db).await.is_empty());
+}
+
+/// Jemand hat die Mail anderswo weggeräumt, oder die Ansicht ist noch nicht so weit.
+#[tokio::test]
+async fn done_ends_the_plan_of_mail_that_is_already_filed() {
+    for provider in ["microsoft", "imap"] {
+        let db = setup().await;
+        sqlx::query("UPDATE account SET provider = ?")
+            .bind(provider)
+            .execute(&db)
+            .await
+            .unwrap();
+        plan(&db, ACCOUNT, "a", TEN, true, "op-1").await.unwrap();
+        plan(&db, ACCOUNT, "flagged", NOON, true, "op-2")
+            .await
+            .unwrap();
+        add(&db, "b", Some("c1"), "2026-12-22T07:00:00Z", "notFlagged").await;
+        add(&db, "c", Some("c1"), "2026-12-22T08:00:00Z", "notFlagged").await;
+        sqlx::query("DELETE FROM pending_op")
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE message SET folder_id = 'archive' WHERE id IN ('a', 'flagged')")
+            .execute(&db)
+            .await
+            .unwrap();
+        let done = async |id: &str, whole, action: &MailAction| {
+            let ids = [id.to_owned()];
+            let mails = affected_messages(&db, ACCOUNT, "inbox", &ids, whole, action)
+                .await
+                .unwrap();
+            let mut n = 10;
+            let next_id = || {
+                n += 1;
+                format!("op-{id}-{n}")
+            };
+            queue_action(&db, ACCOUNT, &mails, action, next_id)
+                .await
+                .unwrap()
+        };
+        let planned = async || db::planned_messages(&db, ACCOUNT).await.unwrap().len();
+
+        // Einzeln gilt es nur der einen Mail, mit der Konversation auch der eingeplanten.
+        assert_eq!(done("b", false, &MailAction::Archive).await, 1);
+        assert_eq!(planned().await, 2);
+        assert_eq!(done("c", true, &MailAction::Archive).await, 2, "{provider}");
+        assert_eq!(planned().await, 1);
+        assert!(!is_flagged(&db, "a").await);
+        let unflag = MailOp::SetFlag { flagged: false };
+        assert!(ops(&db).await.contains(&unflag), "{provider}");
+
+        // Die eigene Kennzeichnung bleibt; auch ein gewählter Ordner statt des Archivs zählt.
+        let before = ops(&db).await;
+        let folder_id = "archive".to_owned();
+        let to_folder = MailAction::Move { folder_id };
+        assert_eq!(done("flagged", true, &to_folder).await, 0);
+        assert_eq!(planned().await, 0);
+        assert!(is_flagged(&db, "flagged").await);
+        assert_eq!(ops(&db).await, before);
+    }
 }
 
 #[tokio::test]

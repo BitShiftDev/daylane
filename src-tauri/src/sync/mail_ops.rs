@@ -32,6 +32,7 @@ use crate::model::{MailAction, MailOp, Message, MessageFlags, PendingChange, cha
 use crate::provider::{MailProvider, ProviderError};
 use crate::texts;
 
+const INBOX: &str = "inbox";
 const ARCHIVE: &str = "archive";
 const DELETED_ITEMS: &str = "deleteditems";
 
@@ -50,7 +51,8 @@ pub enum ActionError {
 /// - Gelesen und Kennzeichnung entfernen gelten für alle ihre Mails,
 /// - Ungelesen und Kennzeichnen nur für die genannte (neueste) Mail,
 /// - Verschieben, Archivieren und Löschen für ihre Mails in `folder_id`;
-///   eigene Antworten in „Gesendete Elemente“ bleiben, wo sie sind.
+///   eigene Antworten in „Gesendete Elemente“ bleiben, wo sie sind. Zum Archivieren gehören
+///   auch eingeplante Mails, die schon dort liegen: Ihre Einplanung ist damit erledigt.
 pub async fn affected_messages(
     db: &Db,
     account_id: &str,
@@ -59,6 +61,11 @@ pub async fn affected_messages(
     whole_conversations: bool,
     action: &MailAction,
 ) -> sqlx::Result<Vec<Message>> {
+    let archived = if whole_conversations && *action == MailAction::Archive {
+        db::archived_plans(db, account_id).await?
+    } else {
+        HashSet::new()
+    };
     let mut seen = HashSet::new();
     let mut found = Vec::new();
     for id in message_ids {
@@ -73,7 +80,9 @@ pub async fn affected_messages(
                 .collect()
         };
         for message in messages {
-            let in_folder = message.folder_id == folder_id || message.id == *id;
+            let in_folder = message.folder_id == folder_id
+                || message.id == *id
+                || archived.contains(&message.id);
             let removes = matches!(
                 action,
                 MailAction::Archive | MailAction::Delete | MailAction::Move { .. }
@@ -88,7 +97,7 @@ pub async fn affected_messages(
 
 /// Wendet eine Aktion auf die Mails lokal an und reiht je Mail eine
 /// Änderung ein. `next_id` liefert die IDs der Änderungen. Gibt die Zahl
-/// der Mails zurück, an denen sich etwas ändert.
+/// der Mails zurück, an denen sich etwas ändert, das zum Anbieter muss.
 pub async fn queue_action(
     db: &Db,
     account_id: &str,
@@ -117,6 +126,7 @@ pub async fn queue_action(
         }
         _ => None,
     };
+    let inbox = role(INBOX).await?;
 
     let mut tx = db::begin_write(db).await?;
     let is_gmail = db::is_gmail(&mut tx, account_id).await?;
@@ -140,20 +150,14 @@ pub async fn queue_action(
                 destination_id: destination.clone().unwrap_or_default(),
             },
         };
-        let leaves = match &destination {
-            Some(_) if is_gmail => db::relabeling(&mut tx, account_id, &message.id, &op)
-                .await?
-                .is_some_and(|relabeling| relabeling.moves()),
-            Some(destination) => *destination != message.folder_id,
-            None => false,
-        };
-        // Wer eine eingeplante Mail wegräumt, ist mit ihr fertig.
-        if leaves {
-            mail_plan::clear(&mut tx, account_id, message, &mut next_id).await?;
-        }
-        if queue_one(&mut tx, account_id, &next_id(), message, op).await? {
-            changed += 1;
-        }
+        // Nur im Posteingang behält eine Mail ihren Platz im Tag. Liegt sie schon am Ziel, hat
+        // sie jemand anderswo weggeräumt; fertig ist man mit ihr trotzdem.
+        let stays = destination.is_none()
+            || (destination == inbox && Some(&message.folder_id) == inbox.as_ref());
+        let unplanned =
+            !stays && mail_plan::clear(&mut tx, account_id, message, &mut next_id).await?;
+        let queued = queue_one(&mut tx, account_id, &next_id(), message, op).await?;
+        changed += usize::from(unplanned || queued);
     }
     tx.commit().await?;
     Ok(changed)
