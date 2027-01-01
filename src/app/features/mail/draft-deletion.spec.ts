@@ -1,4 +1,5 @@
 import { DeferBlockBehavior, TestBed } from "@angular/core/testing";
+import type { Editor } from "@tiptap/core";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/angular";
 
 import {
@@ -16,7 +17,9 @@ import { FolderStore } from "../lane/folder-store";
 import type { Layout } from "../settings/settings-api";
 import { SettingsStore } from "../settings/settings-store";
 import { Workspace } from "../workspace/workspace";
+import { ComposeStore } from "./compose-store";
 import type { DraftItem, MessageSummary } from "./mail-api";
+import { MailActionsStore } from "./mail-actions-store";
 import { MailStore } from "./mail-store";
 
 const GMAIL: SignedInAccount = {
@@ -185,6 +188,54 @@ describe.each<Layout>(["classic", "lane"])("Entwürfe aus der Liste löschen (%s
     within(question).getByRole("button", { name: "Endgültig löschen" }).click();
     await waitFor(() => expect(removed()).toEqual([["browser"]]));
     await waitFor(() => expect(rows()).not.toContain("browser"));
+  });
+
+  it.each(["new", "reply"] as const)("schützt den Entwurf im offenen Formular (%s)", async (kind) => {
+    const fixture = await open(GMAIL);
+    const compose = TestBed.inject(ComposeStore);
+    // Der Kern legt ihn erst mit dem Speichern an.
+    commands.handles("save_draft", () => {
+      drafts = [LOCAL, { ...LOCAL, id: "neu", remoteDraftId: "hochgeladen-neu" }];
+      mails = [...mails, { ...mails[0], id: "hochgeladen-neu", subject: "Gerade begonnen" }];
+      return "neu";
+    });
+    if (kind === "new") {
+      compose.openNew();
+    } else {
+      compose.openFor("reply", mails.find((m) => m.id === "mail")!, null);
+    }
+    const text = await screen.findByRole("textbox", { name: "Text der Mail" });
+    (text as HTMLElement & { editor: Editor }).editor.commands.insertContent("Hallo");
+    await screen.findByText("Entwurf gespeichert", {}, { timeout: 3000 });
+    compose.notifyDraftsChanged();
+    const store = TestBed.inject(MailStore);
+    const listed = (key: string) => (store.listEntries() ?? []).filter((e) => e.key === key);
+    const deletable = (key: string) => TestBed.inject(MailActionsStore).canDelete(listed(key));
+    await waitFor(() => expect(listed("draft:neu")).toHaveLength(1));
+    await fixture.whenStable();
+
+    expect(deletable("draft:neu")).toBe(false);
+    expect(deletable("draft:d-1")).toBe(true);
+    expect(deletable("browser")).toBe(true);
+    if (layout === "classic") {
+      // Die Zeitspur zeigt neben dem Formular keine Liste.
+      expect(row("draft:neu").querySelector(".quick")).toBeNull();
+      expect(row("draft:d-1").querySelector(".quick")).not.toBeNull();
+      await pressDelete("draft:neu");
+      await fixture.whenStable();
+      expect(screen.queryByText(QUESTION)).toBeNull();
+    }
+
+    // In der Suche steht sein Stand beim Anbieter, ohne dass man ihn erkennt.
+    store.searchNow("begonnen");
+    await waitFor(() => expect(listed("hochgeladen-neu")).toHaveLength(1));
+    expect(deletable("hochgeladen-neu")).toBe(false);
+    expect(removed()).toEqual([]);
+
+    compose.close();
+    store.clearSearch();
+    await waitFor(() => expect(rows()).toContain("draft:neu"));
+    expect(deletable("draft:neu")).toBe(true);
   });
 
   it("ändert bei anderen Anbietern nichts", async () => {

@@ -91,9 +91,7 @@ export class MailActionsStore {
    */
   actionable(entries: readonly MailListEntry[]): MailListEntry[] {
     const changeable = this.changeable(entries);
-    return changeable.length > 0
-      ? changeable
-      : entries.filter((e) => this.mail.onlyDeletes(e.latest));
+    return changeable.length > 0 ? changeable : entries.filter((e) => this.deletesDraft(e));
   }
 
   /**
@@ -105,7 +103,7 @@ export class MailActionsStore {
     return entries.filter((entry) => {
       const { latest } = entry;
       if (!this.canChange(latest)) {
-        return action === "delete" && this.mail.onlyDeletes(latest);
+        return action === "delete" && this.deletesDraft(entry);
       }
       switch (action) {
         case "delete":
@@ -153,13 +151,23 @@ export class MailActionsStore {
   }
 
   /** Ob eine Zeile „Löschen“ anbietet: in den Papierkorb oder einen Entwurf, endgültig. */
-  readonly canDeleteRow = ({ latest, draft }: MailListEntry): boolean =>
-    this.mail.onlyDeletes(latest) ? !this.isOpen(draft) : !draft && this.mail.canTrash(latest);
+  readonly canDeleteRow = (entry: MailListEntry): boolean =>
+    this.mail.onlyDeletes(entry.latest)
+      ? this.deletesDraft(entry)
+      : !entry.draft && this.mail.canTrash(entry.latest);
 
-  /** Der Entwurf steht gerade im Formular; verworfen wird er dort. */
-  private isOpen(draft: MailListEntry["draft"]): boolean {
-    const id = draft && "outboxId" in draft ? draft.outboxId : null;
-    return id !== null && this.compose.open().some((open) => open.outboxId === id);
+  /** Ein Entwurf, der sich löschen lässt; der im offenen Formular wird dort verworfen. */
+  private deletesDraft({ latest, draft }: MailListEntry): boolean {
+    if (!this.mail.onlyDeletes(latest)) {
+      return false;
+    }
+    const openId = this.compose.openId();
+    if (openId === null || this.compose.draft()?.accountId !== latest.accountId) {
+      return true;
+    }
+    // Nur unter „Entwürfe“ ist klar, welcher offen ist. Ein Treffer der Suche kann dessen Stand
+    // beim Anbieter sein, und mit ihm ginge der lokale samt Anhängen.
+    return draft !== undefined && !("outboxId" in draft && draft.outboxId === openId);
   }
 
   /**
