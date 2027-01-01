@@ -374,11 +374,14 @@ jeder andere Fehler lässt sie stehen.
 Kopfzeilen und bekommt deshalb die Fassung mit den Blindkopien. Eine Weiterleitung holt die
 Bezugsmail am Stück (`format=raw`), damit jeder Anhang genau so mitgeht, wie er verschickt wurde.
 Einer Antwort genügen der Aufbau und die Bilder im Zitat; große Anhänge bleiben bei Gmail.
-`google/upload.rs` lädt die Mail in einer Anfrage mit ihren Angaben hoch. Über 36.700.160 Bytes
-geht nichts hinaus, und die Meldung nennt die Grenze. Dafür gibt es einen eigenen HTTP-Client
-(`auth::upload_client`): Während eines Uploads antwortet niemand, und die Frist zwischen zwei
-Antworten bräche auf einer langsamen Leitung jeden Versuch ab. Ein abgebrochener Upload beginnt
-von vorn.
+Über 36.700.160 Bytes geht nichts hinaus, und die Meldung nennt die Grenze.
+
+*Hochladen* (`google/upload.rs`). Bis 256 KB geht eine Mail mit ihren Angaben in einer Anfrage hinaus,
+darüber in Teilen (`uploadType=resumable`). Erst mit dem letzten gilt sie, und der ist immer klein. Die
+davor werden auf einer schnellen Leitung größer, bis 4 MB. Nach jedem sagt Gmail, wie viel es hat.
+Fällt die Leitung aus, fragt Daylane danach und macht dort weiter; kommt eine Minute lang nichts Neues
+an, endet der Upload, und der nächste Lauf beginnt von vorn. Die Adresse für die Teile nennt Gmail,
+doch das Token geht immer nur an den eigenen Host der Schnittstelle.
 
 *Entwürfe* (`google/drafts.rs`). Der Kern kann sie speichern, fortsetzen und löschen; die Oberfläche
 bietet es erst mit dem Senden an. Ein Entwurf hat bei Gmail zwei IDs. Seine eigene bleibt und steht
@@ -391,13 +394,20 @@ denn Gmail ersetzt die Mail; in Listen steht nur sie, und in `remote_draft_id` a
   die neue Mail hinein und die alte hinaus. Was die Liste zeigt, weiß Daylane aus der Mail, die es
   hochlud; holen muss es sie nicht.
 - *Während des Hochladens* läuft der Abgleich weiter, denn eine große Datei braucht vielleicht eine
-  Stunde. Deshalb steht vorher in `draft_attempt` und `draft_key`, welcher Stand unterwegs ist und
+  Stunde. Auch andere Mails aus dem Postausgang warten nicht darauf: Entwürfe haben bei Gmail eine eigene
+  Sperre (`MailProvider::uploads_drafts_aside`). Wer den Entwurf selbst sendet, verwirft, verlegt oder
+  ändert, beendet den Upload über `provider/turns.rs`; geändert geht er mit dem nächsten Lauf hinaus.
+  Ist der letzte Teil schon unterwegs, hat er noch fünf Sekunden.
+- *Wiedererkennen.* Die Antwort kann verloren gehen, oder der Abgleich sieht den neuen Stand zuerst. Deshalb steht vorher in `draft_attempt` und `draft_key`, welcher Stand unterwegs ist und
   woran er zu erkennen ist: an Datum, Betreff und Empfängern. Sieht der Abgleich ihn vor der Antwort,
   gehört er gleich zum Eintrag. Ging die Antwort verloren, sucht ihn der nächste Lauf, statt ihn noch
   einmal hochzuladen. Damit zwei gleiche Entwürfe aus derselben Sekunde unterscheidbar bleiben,
   bekommt der zweite ein Datum eine Sekunde später, solange der erste offen ist. Passt nichts genau
-  oder mehreres, entsteht ein zweiter Entwurf; einen fremden übernimmt Daylane nie. Nur was jemand nach dem Vergleich und vor dem Ende des Hochladens im Browser
-  schreibt, geht verloren: Eine Bedingung nimmt Gmail beim Ersetzen nicht an.
+  oder mehreres, entsteht ein zweiter Entwurf; einen fremden übernimmt Daylane nie.
+- *Im Browser geändert, während ein Stand unterwegs ist.* Eine Bedingung nimmt Gmail beim Ersetzen nicht
+  an. Kurz vor dem letzten Teil fragt Daylane deshalb noch einmal, welche Mail im Entwurf liegt. Ist es
+  eine andere, gibt es den Upload auf, und der eigene Stand geht als neuer Entwurf hinaus. Verloren geht
+  nur, was jemand zwischen dieser Frage und dem Ende des letzten Teils schreibt.
 - *Unterhaltung.* Antworten und Weiterleitungen bekommen die `threadId` der Bezugsmail, fortgesetzte
   Entwürfe behalten ihre (`gmail_thread_id`). Mit einem anderen Betreff geht sie nicht mit, „AW:“ und
   Ähnliches davor zählen nicht. Kennt Gmail die Unterhaltung nicht mehr, beginnt eine neue.

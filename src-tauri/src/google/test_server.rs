@@ -563,6 +563,10 @@ impl Mailbox {
         self.note("messagesAdded", id, None);
     }
 
+    pub(crate) fn has_draft(&self, id: &str) -> bool {
+        self.draft(id).is_some()
+    }
+
     fn draft(&self, id: &str) -> Option<&Draft> {
         self.drafts.iter().find(|draft| draft.id == id)
     }
@@ -587,6 +591,13 @@ impl Mailbox {
         let former = std::mem::replace(&mut draft.message_id, message_id);
         self.remove(&former);
         id.to_owned()
+    }
+
+    /// Der Entwurf, den der jüngste Upload in Teilen ersetzen soll.
+    pub(crate) fn replacing(&self) -> Option<String> {
+        let parts = self.parts.last()?.as_ref()?;
+        let draft = parts.upload.request.strip_prefix("PUT drafts/")?;
+        Some(draft.to_owned())
     }
 
     pub(crate) fn edit_draft(&mut self, id: &str, raw: &[u8]) {
