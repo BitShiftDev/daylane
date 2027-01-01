@@ -272,8 +272,8 @@ die bisherige auf dem Server und hat sich hier nichts geändert, ist der lokale 
 **Gmail.** Gmail kennt keine Ordner; eine Mail trägt beliebig viele Labels. Daylane gibt ihr
 daraus einen *Platz* unter sechs Ordnern (`google/places.rs`). Es gilt das erste Label, das
 sie trägt: Papierkorb, Spam, Entwürfe, Posteingang, Gesendet. Ohne eines davon liegt sie im
-Archiv, das bei Gmail kein Label ist. Eigene Labels sind keine Ordner. Alle Labels einer Mail
-stehen daneben in `message_label`.
+Archiv, das bei Gmail kein Label ist. Eigene Labels sind keine Ordner: `mail_folder` kennt nur die
+sechs Plätze. Alle Labels einer Mail stehen daneben in `message_label`.
 
 *Abschnitte.* Gmail zählt Anfragen in Einheiten und erlaubt je Nutzer 6.000 in der Minute, das
 reicht für etwa 300 Mails. Der Abgleich holt deshalb 50 auf einmal, die neuesten zuerst
@@ -300,7 +300,9 @@ bis zu 16 auf einmal ganz: Eine Anfrage bringt Angaben, Text und Aufbau. Bei meh
 ersten Abgleich nur die Angaben, die neuesten Mails zuerst, und der Rest steht in `gmail_missing`.
 Als neu gilt, was ins Postfach kam und im Posteingang liegt, gleich ob dieser Schritt oder die
 Liste eines Ordners es brachte. Eine Mail, die jemand in den Posteingang zurücklegt, ist nicht
-neu. Die Liste eines Ordners liest Daylane nur beim ersten Abgleich.
+neu. Die Liste eines Ordners liest Daylane nur beim ersten Abgleich. Zieht danach eine Mail dorthin,
+die hier noch niemand kennt, holt dieser Schritt sie, ebenfalls ohne Meldung. Für Labels, die
+schon jemand geöffnet hat, gilt dasselbe.
 
 *Vergleich.* Google hält das Buch meist mindestens eine Woche vor. Reicht es nicht so weit
 zurück, merkt sich Daylane den jetzigen Stand und liest die Listen der Ordner von vorn: Neues ist
@@ -324,6 +326,24 @@ es nicht. Die Zeile einer Konversation nennt deshalb die Labels aller Mails, die
 ist das eine Abfrage für alle Mails und eine für alle Konversationen, und keine bei Konten, die keine
 Labels haben (`Capabilities::labels`). Die Farben kommen von Gmail; lässt sich die Schrift auf ihrer
 Fläche nicht lesen, nimmt die Oberfläche Schwarz oder Weiß (`readableOn`).
+
+*Labels in der Ordnerleiste.* Unter den Ordnern stehen die Labels als eigene Liste
+(`label-list.ts`), getrennt von `FolderSummary`. So tauchen sie weder als Ziel zum Verschieben noch
+in Regeln auf. Die Verschachtelung steckt bei Gmail nur im Namen: `label-tree.ts` hängt `Verein/Chor`
+unter `Verein` oder, wenn es das nicht gibt oder es ausgeblendet ist, unter das nächste Label darüber.
+Ob ein Label zu sehen ist, sagt Gmail (`LabelSummary.sidebar`); das geöffnete ist es immer, und das
+Suchfeld findet alle. Die Zahl der ungelesenen Mails zählt Daylane aus `message_label`, ohne
+Papierkorb und Spam. Gmail nennt sie nur je Label und gegen eine eigene Anfrage. Sie umfasst
+deshalb nur, was schon da ist.
+
+*Mails eines Labels.* `label_messages` und `label_conversations` zeigen eine Mail unter jedem ihrer
+Labels; gespeichert ist sie einmal, an ihrem Platz. Vom Archiv ist vielleicht noch nichts da. Beim
+Öffnen holt `sync_folder` deshalb auch für die ID eines Labels den ersten Abschnitt, und
+`messages:<ID>` in `sync_state` hält wie bei einem Ordner fest, wie weit seine Liste gelesen ist.
+Der Eintrag entsteht vor der ersten Anfrage, so geht es auch nach einem Ausfall von selbst
+weiter. Nachgeholt werden nur Labels, die schon jemand geöffnet hat, im Wechsel mit den Ordnern.
+Solange etwas fehlen kann, meldet ein Label `older_missing`, also auch vor dem ersten Öffnen. Verschwindet ein Label bei Gmail, geht mit ihm alles,
+was über seine Liste vermerkt ist; war es gerade offen, zeigt Daylane den Posteingang.
 
 *Suche.* `google/search.rs` fragt Gmail mit jedem Wort in Anführungszeichen, so ist `from:` oder
 `-` nur Text. Gmail nennt bis zu 50 IDs. Bekannte Mails bleiben, wie sie lokal sind, von den übrigen
