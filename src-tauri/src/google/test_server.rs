@@ -338,10 +338,7 @@ impl Gmail {
 
     /// Die Mail in einem Entwurf, am Stück.
     pub(crate) fn raw_draft(&self, id: &str) -> Vec<u8> {
-        let mailbox = self.mailbox();
-        let message_id = &mailbox.draft(id).unwrap().message_id;
-        let mail = mailbox.mails.iter().find(|m| m.id == *message_id);
-        mail.unwrap().raw.clone()
+        self.mailbox().raw_draft(id)
     }
 
     /// Alle Mails, die es am Stück gibt, auch gesendete.
@@ -611,6 +608,12 @@ impl Mailbox {
         let former = std::mem::replace(&mut draft.message_id, message_id);
         self.remove(&former);
         id.to_owned()
+    }
+
+    pub(crate) fn raw_draft(&self, id: &str) -> Vec<u8> {
+        let message_id = &self.draft(id).unwrap().message_id;
+        let mail = self.mails.iter().find(|m| m.id == *message_id);
+        mail.unwrap().raw.clone()
     }
 
     /// Der Entwurf, den der jüngste Upload in Teilen ersetzen soll.

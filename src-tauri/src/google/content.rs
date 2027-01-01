@@ -23,6 +23,7 @@ use tokio::time::Instant;
 use super::http::{DOWNLOAD_TIMEOUT, cost};
 use super::{GoogleClient, stored};
 use crate::db;
+use crate::mail_header::{Header, content_key};
 use crate::mail_structure::Part;
 use crate::model::{MessageBody, RemoteAttachment};
 use crate::provider::ProviderError;
@@ -51,6 +52,24 @@ pub(super) async fn body(
     Ok(Some(mail.root.layout().body(|part| {
         contents.get(&part.section).map_or(&[][..], Vec::as_slice)
     })))
+}
+
+/// Kopf einer Mail und woran sie wiederzuerkennen ist, siehe [`content_key`]; `None`, wenn Gmail sie
+/// nicht mehr kennt.
+pub(super) async fn recognize(
+    client: &GoogleClient,
+    id: &str,
+) -> Result<Option<(Header, i64)>, ProviderError> {
+    let Some(body) = body(client, id).await? else {
+        return Ok(None);
+    };
+    let mail = open(client, id).await?;
+    Ok(mail.map(|mail| {
+        let header = Header::read(mail.header.as_bytes());
+        let files = mail.root.layout().files(|part| part.size);
+        let key = content_key(&header, &body, &files);
+        (header, key)
+    }))
 }
 
 /// Anhänge einer Mail; `None`, wenn Gmail sie nicht mehr kennt.
