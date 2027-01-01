@@ -176,11 +176,12 @@ async fn google_account_joins_with_an_empty_mailbox() {
         ]
     );
     assert_eq!(added.provider(), ProviderKind::Google);
-    let only_shows = Capabilities {
+    let expected = Capabilities {
+        changes_mail: true,
         labels: true,
         ..Capabilities::default()
     };
-    assert_eq!(added.capabilities(), only_shows);
+    assert_eq!(added.capabilities(), expected);
     assert!(added.registration().is_none() && added.mail_server().is_none());
     assert!(added.microsoft_session().is_err() && added.imap_session().is_err());
     let known = stored(&state.db, &setup.id).await.unwrap();

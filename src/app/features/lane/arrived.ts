@@ -120,9 +120,7 @@ export class Arrived {
   });
 
   /** Vor dem ersten Abruf gibt es keinen Posteingang, den „Angekommen“ zeigen könnte. */
-  protected readonly beforeMail = computed(() =>
-    emptyListOf(this.mail, this.session.readOnly()),
-  );
+  protected readonly beforeMail = computed(() => emptyListOf(this.mail));
 
   /** Ausgewählte Mails, die sich ändern lassen. */
   protected readonly changeable = computed(() =>

@@ -35,7 +35,7 @@ fn refuse_nothing(setup: &Setup) {
 }
 
 /// Das Konto mit allen Mails; danach kennt Gmail keine Änderungen mehr.
-async fn synced(setup: &Setup) -> Arc<AccountState> {
+pub(super) async fn synced(setup: &Setup) -> Arc<AccountState> {
     let account = setup.added().await;
     account.sync_mail_now().await.unwrap();
     for folder in ["#archive", "TRASH", "SPAM", "DRAFT"] {

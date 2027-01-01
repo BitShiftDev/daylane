@@ -23,7 +23,7 @@ use serde::Deserialize;
 use super::client::Progress;
 use super::http::cost;
 use super::messages::{self, Fetched, LIST_PAGE, Listed, SECTION, SECTION_COST};
-use super::places::{Place, set_labels};
+use super::places::{Place, relabeled};
 use super::{GoogleClient, stored};
 use crate::db::{self, CHANGED_MAIL, MissingMail};
 use crate::model::{MailboxChanges, Message};
@@ -48,6 +48,7 @@ pub(super) async fn follow(client: &GoogleClient) -> Result<MailboxChanges, Prov
             .map_err(stored)?;
         return Ok(MailboxChanges::default());
     };
+    let labels = client.lock_labels().await;
     let mut done = match read(client, &start).await {
         Ok(history) => apply(client, history).await?,
         // So weit reicht das Buch nicht mehr zurück, auch nicht für das, was schon begonnen hat.
@@ -61,6 +62,7 @@ pub(super) async fn follow(client: &GoogleClient) -> Result<MailboxChanges, Prov
         }
         Err(e) => return Err(e),
     };
+    drop(labels);
     report_found(client, &mut done).await.map_err(stored)?;
     match fetch_noted(client).await {
         Ok(mails) => store(client, mails, &mut done).await.map_err(stored)?,
@@ -223,7 +225,7 @@ impl MailChange {
     /// Wo eine unbekannte Mail jetzt liegen kann, wenn sie ihren Platz gewechselt hat.
     fn new_places(&self) -> Vec<Place> {
         let with = |has: bool| self.labels.iter().filter(move |(_, now)| **now == has);
-        let added: Vec<String> = with(true).map(|(label, _)| label.clone()).collect();
+        let added = with(true).map(|(label, _)| label.clone()).collect();
         let place = Place::of_mail(&added);
         if place != Place::Archive {
             return vec![place];
@@ -238,16 +240,6 @@ impl MailChange {
             others.collect()
         }
     }
-}
-
-/// Eine bekannte Mail mit neuen Labels und dem, was daraus folgt. Alles andere bleibt offen.
-pub(super) fn relabeled(id: String, labels: BTreeSet<String>) -> Message {
-    let mut message = Message {
-        id,
-        ..Message::default()
-    };
-    set_labels(&mut message, labels.into_iter().collect());
-    message
 }
 
 /// Speichert die Änderungen und den neuen Stand, alles oder nichts.

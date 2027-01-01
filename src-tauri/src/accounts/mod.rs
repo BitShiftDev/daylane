@@ -249,13 +249,13 @@ impl AccountState {
         let own = match &self.session {
             AccountSession::Microsoft(session) => session.capabilities(),
             AccountSession::Google(_) => Capabilities {
+                changes_mail: true,
                 labels: true,
                 ..Capabilities::default()
             },
             AccountSession::Imap(_) => Capabilities {
                 calendar: self.has_local_calendar(),
-                changes_mail: true,
-                ..Capabilities::default()
+                ..Capabilities::whole_mailbox()
             },
         };
         if self.mailbox.is_none() {
@@ -263,20 +263,19 @@ impl AccountState {
         }
         Capabilities {
             categories: own.categories,
-            changes_mail: own.changes_mail,
-            ..Capabilities::default()
+            ..Capabilities::whole_mailbox()
         }
     }
 
-    /// Scheitert, wenn sich Mails und Ordner dieses Kontos nur lesen lassen. Gehört vor alles,
-    /// was daran etwas ändert, auch wenn es erst einmal lokal bleibt.
-    pub(crate) fn require_mail_changes(&self) -> CommandResult<()> {
-        if self.capabilities().changes_mail {
+    /// Scheitert, wenn das Konto nicht kann, wonach `has` fragt. Gehört vor alles, was daran
+    /// etwas ändert, auch wenn es erst einmal lokal bleibt.
+    pub(crate) fn require(&self, has: impl FnOnce(Capabilities) -> bool) -> CommandResult<()> {
+        if has(self.capabilities()) {
             return Ok(());
         }
         Err(CommandError::new(
             ErrorKind::Invalid,
-            texts::mail::read_only(),
+            texts::provider::unsupported(),
         ))
     }
 

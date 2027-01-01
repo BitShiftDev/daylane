@@ -1,5 +1,7 @@
 //! Zugang eines Kontos zu seinem Anbieter, gleich welchem.
 
+use tokio::sync::OwnedMutexGuard;
+
 use crate::db::OutboxEntry;
 use crate::google::GoogleClient;
 use crate::graph::account::MicrosoftClient;
@@ -111,6 +113,10 @@ impl MailProvider for AccountClient {
 
     async fn delete_message(&self, message_id: &str) -> Result<(), ProviderError> {
         either!(self, client => client.delete_message(message_id).await)
+    }
+
+    async fn lock_mail_state(&self) -> Option<OwnedMutexGuard<()>> {
+        either!(self, client => client.lock_mail_state().await)
     }
 
     async fn get_message(&self, message_id: &str) -> Result<Option<Message>, ProviderError> {

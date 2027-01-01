@@ -22,6 +22,7 @@ import { SettingsStore } from "../settings/settings-store";
 import { texts } from "../../texts/texts";
 import { Workspace } from "../workspace/workspace";
 import type { FolderSummary, RemoteAttachment } from "./mail-api";
+import { FolderChanges } from "./folder-changes";
 import { MailActionsStore } from "./mail-actions-store";
 import { MailStore } from "./mail-store";
 
@@ -69,11 +70,8 @@ const TEXT = detail({
   },
 });
 
-/** Was etwas ändert oder sendet. */
-const CHANGES = [
-  "apply_mail_action",
-  "plan_mail",
-  "unplan_mail",
+/** Was in einem Google-Konto noch nicht geht. */
+const MISSING = [
   "create_mail_folder",
   "rename_mail_folder",
   "trash_mail_folder",
@@ -82,25 +80,17 @@ const CHANGES = [
   "adopt_draft",
   "save_draft",
   "queue_mail",
+  "save_mail_rule",
 ];
-/** Alle Tasten für Mails, samt den Ziffern zum Einplanen. */
+/** Tasten zum Schreiben. */
 const KEYS: [string, KeyboardEventInit?][] = [
-  ["e"],
-  ["Delete"],
-  ["Insert"],
-  ["q"],
-  ["u"],
-  ["v"],
   ["r"],
   ["R", { shiftKey: true }],
   ["F", { shiftKey: true }],
-  ["p", { ctrlKey: true }],
   ["n"],
-  ["1"],
 ];
 const LOADING_OLDER = "Ältere Mails werden noch geladen …";
 const NOT_FETCHED = `Das Postfach ${GMAIL.email} ist noch nicht abgerufen. Seine Mails erscheinen hier von selbst.`;
-const READ_ONLY = "Mails von Gmail kann Daylane bisher nur anzeigen.";
 
 describe.each<Layout>(["classic", "lane"])("Gmail-Postfach (%s)", (layout) => {
   let commands: MockCommands;
@@ -179,16 +169,15 @@ describe.each<Layout>(["classic", "lane"])("Gmail-Postfach (%s)", (layout) => {
       await fixture.whenStable();
     }
   }
-  const changes = () => commands.calls.filter((c) => CHANGES.includes(c.cmd));
+  const missing = () => commands.calls.filter((c) => MISSING.includes(c.cmd));
   /** Beschriftungen aller Schaltflächen und Menüeinträge. */
   const buttons = () =>
     [...document.querySelectorAll("button, [role=menuitem]")].map(
       (el) => el.getAttribute("aria-label") ?? el.textContent!.trim(),
     );
-  const OFFERS =
-    /Archiv(ieren)?$|Erledigt|Löschen|Verschieben|Als (un)?gelesen|ennzeichn|Antworten|Weiterleiten|Neue Mail|Neuer Ordner|Aktionen für/;
-  /** Der Ordner „Archiv“ ist keine Aktion. */
-  const offers = () => buttons().filter((name) => name !== "Archiv" && OFFERS.test(name));
+  const OFFERS = /^(Archivieren|Löschen)$/;
+  const NOT_YET = /ntworten|Weiterleiten|Neue Mail|Neuer Ordner|Aktionen für|Regel/;
+  const offers = (pattern: RegExp) => buttons().filter((name) => pattern.test(name));
 
   /** Text der offenen Mail, samt eingesetzten Bildern. */
   const mailText = () =>
@@ -221,35 +210,30 @@ describe.each<Layout>(["classic", "lane"])("Gmail-Postfach (%s)", (layout) => {
     await waitFor(() => expect(mailText()).toContain("Probe ist am Donnerstag."));
   });
 
-  it("öffnet eine Mail, ohne etwas zu ändern oder anzubieten", async () => {
+  it("öffnet eine Mail als gelesen und bietet an, was geht", async () => {
     const fixture = await open("INBOX");
     await read("Noten fürs Konzert", fixture);
 
     await waitFor(() => expect(mailText()).not.toBe(""));
-    expect(offers()).toEqual([]);
+    await waitFor(() =>
+      expect(commands.calls.find((c) => c.cmd === "apply_mail_action")).toMatchObject({
+        accountId: GMAIL.id,
+        args: { messageIds: [NOTES.id], action: { action: "markRead" } },
+      }),
+    );
+    expect(offers(OFFERS)).toEqual(["Archivieren", "Löschen"]);
+    expect(offers(NOT_YET)).toEqual([]);
 
     await pressAll(fixture);
-    expect(changes()).toEqual([]);
+    expect(missing()).toEqual([]);
     expect(document.querySelector("app-compose-form")).toBeNull();
-    // Der Kern bleibt auch dann außen vor, wenn eine Ansicht es doch versucht.
-    const actions = TestBed.inject(MailActionsStore);
-    const entries = TestBed.inject(MailStore).listEntries()!;
-    expect(await actions.applyTo(entries, { action: "delete" })).toBe(false);
-    expect(changes()).toEqual([]);
-    expect(actions.error()).toBeNull();
   });
 
-  it("bietet auch in der Liste und an Ordnern nichts an", async () => {
-    const fixture = await open("INBOX");
+  it("bietet an Ordnern nichts an", async () => {
+    await open("INBOX");
     await waitFor(() => expect(row("Noten fürs Konzert")).toBeTruthy());
-    const mail = row("Noten fürs Konzert");
-    expect(mail.closest("[draggable=true]")).toBeNull();
-    expect(document.querySelector("app-message-list .quick")).toBeNull();
-    expect(offers()).toEqual([]);
-
-    mail.focus();
-    await pressAll(fixture);
-    expect(changes()).toEqual([]);
+    expect(offers(NOT_YET)).toEqual([]);
+    expect(TestBed.inject(FolderChanges).possible()).toBe(false);
   });
 
   it("zeigt Entwürfe zum Lesen statt im Formular", async () => {
@@ -257,7 +241,14 @@ describe.each<Layout>(["classic", "lane"])("Gmail-Postfach (%s)", (layout) => {
     await read("Geschenk für Mira", fixture);
     await waitFor(() => expect(mailText()).toContain("Probe ist am Donnerstag."));
     expect(document.querySelector("app-compose-form")).toBeNull();
-    expect(changes()).toEqual([]);
+    expect(missing()).toEqual([]);
+    expect(commands.count("apply_mail_action")).toBe(0);
+    // Der Kern bleibt auch dann außen vor, wenn eine Ansicht es doch versucht.
+    const actions = TestBed.inject(MailActionsStore);
+    const entries = TestBed.inject(MailStore).listEntries()!;
+    expect(await actions.applyTo(entries, { action: "delete" })).toBe(false);
+    expect(commands.count("apply_mail_action")).toBe(0);
+    expect(actions.error()).toBeNull();
   });
 
   it("sagt am Ende der Liste, dass ältere Mails nachkommen, bis alle da sind", async () => {
@@ -297,7 +288,7 @@ describe.each<Layout>(["classic", "lane"])("Gmail-Postfach (%s)", (layout) => {
         ),
     );
 
-    it("ändert eine gemischte Auswahl nur, was sich ändern lässt", async () => {
+    it("ändert mit einer gemischten Auswahl die Mails beider Konten", async () => {
       const fixture = await open();
       await waitFor(() => expect(row("Projektplan")).toBeTruthy());
       if (layout === "lane") {
@@ -311,7 +302,6 @@ describe.each<Layout>(["classic", "lane"])("Gmail-Postfach (%s)", (layout) => {
         fireEvent.click(row("Noten fürs Konzert"), { ctrlKey: true });
       }
       await fixture.whenStable();
-      expect(screen.getByText(READ_ONLY)).toBeTruthy();
       const before = commands.calls.length;
 
       fireEvent.keyDown(document.body, { key: "e" });
@@ -320,32 +310,27 @@ describe.each<Layout>(["classic", "lane"])("Gmail-Postfach (%s)", (layout) => {
         expect(
           commands.calls.slice(before).filter((c) => c.cmd === "apply_mail_action"),
         ).toMatchObject([
+          { accountId: GMAIL.id, args: { messageIds: [NOTES.id], action: { action: "archive" } } },
           { accountId: ACCOUNT.id, args: { messageIds: [PLAN.id], action: { action: "archive" } } },
         ]),
       );
     });
 
-    it("lässt nur die Mails des anderen ziehen, beantworten und als gelesen gelten", async () => {
+    it("lässt alle Mails ziehen und nur die des anderen beantworten", async () => {
       const fixture = await open();
       await waitFor(() => expect(row("Projektplan")).toBeTruthy());
       expect(row("Projektplan").closest("[draggable=true]")).toBeTruthy();
-      expect(row("Noten fürs Konzert").closest("[draggable=true]")).toBeNull();
+      expect(row("Noten fürs Konzert").closest("[draggable=true]")).toBeTruthy();
 
       await read("Noten fürs Konzert", fixture);
       await waitFor(() => expect(mailText()).not.toBe(""));
       expect(screen.queryByRole("button", { name: /^Antworten/ })).toBeNull();
-      expect(commands.count("apply_mail_action")).toBe(0);
 
       TestBed.inject(MailActionsStore).open(
         TestBed.inject(MailStore).listEntries()!.find((e) => e.latest.id === PLAN.id)!.key,
       );
       await fixture.whenStable();
-      await waitFor(() => expect(commands.count("apply_mail_action")).toBe(1));
-      expect(commands.calls.find((c) => c.cmd === "apply_mail_action")).toMatchObject({
-        accountId: ACCOUNT.id,
-        args: { action: { action: "markRead" } },
-      });
-      expect(offers()).not.toEqual([]);
+      expect(await screen.findByRole("button", { name: /^Antworten/ })).toBeTruthy();
     });
 
     it("sagt, dass die Mails von Gmail noch fehlen, bis der erste Abruf fertig ist", async () => {

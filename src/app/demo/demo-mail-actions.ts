@@ -16,8 +16,6 @@ const APPLY_DELAY_MS = 1200;
 /** In diesen Ordner lässt die Demo nichts verschieben, wie Graph ohne Berechtigung. */
 export const DEMO_REJECTING_FOLDER = "news-id";
 
-const INBOX = "inbox-id";
-
 /** Eine wartende Änderung samt dem Stand der Mail davor, für „Verwerfen“. */
 interface DemoChange extends PendingChange {
   before: MessageSummary;
@@ -43,6 +41,8 @@ export class DemoMailActions {
   constructor(
     private readonly data: DemoAccount,
     private readonly offline: boolean,
+    /** Wo eine Mail liegt, die nach `destination` soll. */
+    private readonly placeOf: (message: MessageSummary, destination: string) => string,
   ) {
     ({ folders: this.folders, messages: this.messages } = data);
   }
@@ -75,7 +75,8 @@ export class DemoMailActions {
         this.unplan(id);
       }
       const message = this.messages.find((m) => m.id === id)!;
-      if (this.applyOne(message, action, destination)) {
+      const place = destination && this.placeOf(message, destination);
+      if (this.applyOne(message, action, place)) {
         changed++;
       }
     }
@@ -93,7 +94,7 @@ export class DemoMailActions {
 
   /** Wie `db::mail_plans`: nur im Posteingang und nur, solange nichts Neueres kam. */
   plans(): MailPlan[] {
-    const inbox = this.messages.filter((m) => m.folderId === INBOX);
+    const inbox = this.messages.filter((m) => this.isInInbox(m));
     return inbox.flatMap((m) => {
       const plan = this.planned.get(m.id);
       const superseded = inbox.some(
@@ -107,7 +108,7 @@ export class DemoMailActions {
   }
 
   plan(messageId: string, start: string): null | Promise<never> {
-    const message = this.messages.find((m) => m.id === messageId && m.folderId === INBOX);
+    const message = this.messages.find((m) => m.id === messageId && this.isInInbox(m));
     if (!message) {
       return reject("invalid", say({
         de: "Einplanen lassen sich nur Mails im Posteingang.",
@@ -130,6 +131,10 @@ export class DemoMailActions {
       this.applyOne(message, { action: "unflag" }, null);
     }
     return null;
+  }
+
+  private isInInbox({ folderId }: MessageSummary): boolean {
+    return this.folders.some((f) => f.id === folderId && f.role === "inbox");
   }
 
   isPlanned(messageId: string): boolean {

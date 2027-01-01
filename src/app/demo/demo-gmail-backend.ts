@@ -1,6 +1,7 @@
 import type {
   FolderSummary,
   LabelSummary,
+  MailAction,
   MessageSummary,
   SyncSummary,
 } from "../features/mail/mail-api";
@@ -29,11 +30,8 @@ const SECTION = 2;
 /** So lange nach dem ersten Abruf liest jemand „bei Gmail“ eine Mail. */
 const READ_ELSEWHERE_MS = 8000;
 
-/** Mails und Ordner lassen sich nur ansehen; siehe `AccountState::require_mail_changes`. */
+/** Ordner lassen sich nicht ändern; siehe `Capabilities::changes_folders` im Kern. */
 const CHANGES = new Set([
-  "apply_mail_action",
-  "plan_mail",
-  "unplan_mail",
   "create_mail_folder",
   "rename_mail_folder",
   "trash_mail_folder",
@@ -49,7 +47,8 @@ const UNSUPPORTED = new Set(["adopt_draft", "queue_mail"]);
  * Ordner und die neuesten Mails, ältere kommen in Abschnitten nach. Einen Ordner neben
  * Posteingang und Gesendeten füllt erst das Öffnen, ein Label ebenso, auch in Abschnitten.
  * Die Suche „beim Anbieter“ findet auch, was noch fehlt. Eine Mail wird nach einer Weile
- * „bei Gmail“ gelesen.
+ * „bei Gmail“ gelesen. Mails lassen sich ändern wie dort: Was selbst geschrieben ist, liegt
+ * archiviert in „Gesendet“, und den Papierkorb leert nur Gmail.
  */
 export class DemoGmailBackend extends DemoAccountBackend {
   /** Was noch nicht abgeglichen ist, die neuesten zuerst. */
@@ -60,8 +59,8 @@ export class DemoGmailBackend extends DemoAccountBackend {
   override handle(cmd: string, args: Record<string, unknown>): unknown {
     if (CHANGES.has(cmd)) {
       return refuse("invalid", {
-        de: "Daylane kann die Mails dieses Kontos bisher nur anzeigen.",
-        en: "Daylane can only display this account’s messages so far.",
+        de: "Das bietet der Anbieter für dieses Konto nicht an",
+        en: "The provider doesn’t offer this for this account",
       });
     }
     if (UNSUPPORTED.has(cmd)) {
@@ -71,6 +70,11 @@ export class DemoGmailBackend extends DemoAccountBackend {
       });
     }
     switch (cmd) {
+      case "apply_mail_action":
+        return (
+          this.refuseImpossible(args["messageIds"] as string[], args["action"] as MailAction) ??
+          super.handle(cmd, args)
+        );
       case "sync_mail":
         return this.data.folders.length > 0 ? super.handle(cmd, args) : this.firstSync();
       case "sync_folder":
@@ -99,6 +103,35 @@ export class DemoGmailBackend extends DemoAccountBackend {
       default:
         return super.handle(cmd, args);
     }
+  }
+
+  protected override placeOf(message: MessageSummary, destination: string): string {
+    if (message.folderId === "DRAFT") {
+      return message.folderId;
+    }
+    return destination === "#archive" && this.isSent(message) ? "SENT" : destination;
+  }
+
+  /** Was jemand selbst schreibt, trägt bei Gmail immer das Label von „Gesendet“. */
+  private isSent({ fromAddress }: MessageSummary): boolean {
+    return fromAddress === this.data.account.email;
+  }
+
+  private refuseImpossible(ids: readonly string[], action: MailAction): Promise<never> | null {
+    const mails = this.data.messages.filter((m) => ids.includes(m.id));
+    if (action.action === "delete" && mails.some((m) => m.folderId === "TRASH")) {
+      return refuse("invalid", {
+        de: "Im Papierkorb löscht Gmail Mails nach 30 Tagen selbst.",
+        en: "Gmail deletes messages in the trash after 30 days.",
+      });
+    }
+    const target = action.action === "move" ? action.folderId : null;
+    return target === "DRAFT" || (target === "SENT" && !mails.every((m) => this.isSent(m)))
+      ? refuse("invalid", {
+          de: "Dorthin lassen sich bei Gmail keine Mails verschieben.",
+          en: "Gmail doesn’t let you move messages there.",
+        })
+      : null;
   }
 
   private async firstSync(): Promise<SyncSummary> {

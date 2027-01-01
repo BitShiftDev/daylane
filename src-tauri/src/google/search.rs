@@ -9,14 +9,11 @@
 //! Postfachs ([`SearchHits::as_of`]): Ist der Abgleich beim Speichern weiter, holt
 //! [`catch_up`] erst nach, was seither geschah.
 
-use std::collections::BTreeSet;
-
 use super::http::cost;
 use super::messages::{self, ListPage};
 use super::places::set_labels;
 use super::{GoogleClient, changes, comparison, stored};
 use crate::db::{self, MissingMail};
-use crate::model::Message;
 use crate::provider::{ProviderError, SearchHits};
 
 /// So viele Treffer liefert eine Suche höchstens. Kennt Daylane keinen davon, kostet sie 1.010
@@ -103,7 +100,7 @@ pub(super) async fn catch_up(
                 Some(change) if change.is_gone => false,
                 Some(change) => {
                     let before = message.labels.take().unwrap_or_default();
-                    relabel(message, change.applied_to(&before.into_iter().collect()));
+                    set_labels(message, change.applied_to(&before.into_iter().collect()));
                     true
                 }
                 None => true,
@@ -115,7 +112,7 @@ pub(super) async fn catch_up(
             hits.messages
                 .retain_mut(|message| match answers.labels.remove(&message.id) {
                     Some(labels) => {
-                        relabel(message, labels);
+                        set_labels(message, labels);
                         true
                     }
                     None => false,
@@ -126,10 +123,6 @@ pub(super) async fn catch_up(
     }
     hits.as_of = state.or(hits.as_of);
     Ok(hits)
-}
-
-fn relabel(message: &mut Message, labels: BTreeSet<String>) {
-    set_labels(message, labels.into_iter().collect());
 }
 
 #[cfg(test)]

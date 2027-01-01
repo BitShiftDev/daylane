@@ -82,7 +82,7 @@ pub async fn unplan_mail(
 
 impl AccountState {
     pub(super) async fn plan_mail(&self, id: &str, start: &str) -> CommandResult<bool> {
-        self.require_mail_changes()?;
+        self.require(|c| c.changes_mail)?;
         if parse_utc(start).is_none() {
             return Err(CommandError::new(
                 ErrorKind::Invalid,
@@ -94,7 +94,7 @@ impl AccountState {
     }
 
     pub(super) async fn unplan_mail(&self, id: &str) -> CommandResult<bool> {
-        self.require_mail_changes()?;
+        self.require(|c| c.changes_mail)?;
         let op_id = auth::pkce::random_token();
         Ok(mail_plan::unplan(&self.db, self.id(), id, &op_id).await?)
     }

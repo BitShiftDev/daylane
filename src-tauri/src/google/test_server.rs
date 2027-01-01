@@ -20,6 +20,9 @@ pub(crate) struct Gmail(Arc<Mutex<Mailbox>>);
 /// Antwort, die an die Stelle der eigentlichen tritt.
 type Refusal = Box<dyn Fn(&str) -> Option<ResponseTemplate> + Send>;
 
+/// Was Gmail nach getaner Arbeit antwortet, statt der üblichen Antwort.
+type Rewrite = Box<dyn Fn(&str, ResponseTemplate) -> ResponseTemplate + Send>;
+
 pub(crate) struct Mailbox {
     /// ID und Name der eigenen Labels.
     pub(crate) labels: Vec<(String, String)>,
@@ -39,8 +42,15 @@ pub(crate) struct Mailbox {
     pub(crate) history_page: usize,
     /// Bekommt den Pfad hinter `users/me/`, bei Listen mit ihrer Abfrage.
     pub(crate) refuse: Option<Refusal>,
+    /// Bekommt denselben Pfad, nachdem die Anfrage schon gewirkt hat. So geht eine Antwort
+    /// verloren, oder sie ist lange unterwegs.
+    pub(crate) rewrite: Option<Rewrite>,
+    /// Änderungen beantwortet Gmail ohne die Labels der Mail.
+    pub(crate) hides_labels: bool,
     /// Pfade, bei Listen mit ihrer Abfrage.
     requests: Vec<String>,
+    /// Was an welcher Mail zu ändern war, in der Reihenfolge der Anfragen.
+    modified: Vec<(String, Value)>,
     /// IDs der Mails, die ganz geholt wurden.
     whole: Vec<String>,
     /// So viele `attachmentId`s gab es schon; jede Antwort vergibt neue.
@@ -120,7 +130,10 @@ impl Gmail {
             oldest_history_id: 0,
             history_page: 500,
             refuse: None,
+            rewrite: None,
+            hides_labels: false,
             requests: Vec::new(),
+            modified: Vec::new(),
             whole: Vec::new(),
             attachment_ids: 0,
             attachments: Vec::new(),
@@ -166,18 +179,21 @@ impl Gmail {
 
     /// Gibt einer Mail Labels.
     pub(crate) fn label(&self, id: &str, labels: &[&str]) {
-        let mut mailbox = self.mailbox();
-        let mail = mailbox.mails.iter_mut().find(|m| m.id == id).unwrap();
-        mail.labels.extend(labels.iter().map(|l| (*l).to_owned()));
-        mailbox.note("labelsAdded", id, Some(labels));
+        self.mailbox().change(id, labels, &[]);
     }
 
     /// Nimmt einer Mail Labels.
     pub(crate) fn unlabel(&self, id: &str, labels: &[&str]) {
-        let mut mailbox = self.mailbox();
-        let mail = mailbox.mails.iter_mut().find(|m| m.id == id).unwrap();
-        mail.labels.retain(|l| !labels.contains(&l.as_str()));
-        mailbox.note("labelsRemoved", id, Some(labels));
+        self.mailbox().change(id, &[], labels);
+    }
+
+    /// Die Labels einer Mail; `None`, wenn es sie nicht mehr gibt.
+    pub(crate) fn labels_of(&self, id: &str) -> Option<Vec<String>> {
+        let mailbox = self.mailbox();
+        let mail = mailbox.mails.iter().find(|m| m.id == id)?;
+        let mut labels = mail.labels.clone();
+        labels.sort();
+        Some(labels)
     }
 
     /// Löscht eine Mail endgültig.
@@ -239,6 +255,11 @@ impl Gmail {
         std::mem::take(&mut self.mailbox().requests)
     }
 
+    /// Die Änderungen an Mails seit dem letzten Aufruf, auch abgelehnte.
+    pub(crate) fn take_modified(&self) -> Vec<(String, Value)> {
+        std::mem::take(&mut self.mailbox().modified)
+    }
+
     /// Wie `take_requests`, aber nur die IDs der geholten Mails.
     pub(crate) fn take_fetched(&self) -> Vec<String> {
         let requests = self.take_requests();
@@ -249,7 +270,6 @@ impl Gmail {
 
 impl Respond for Gmail {
     fn respond(&self, request: &Request) -> ResponseTemplate {
-        assert_eq!(request.method.as_str(), "GET", "Daylane liest nur");
         let auth = request.headers["authorization"].to_str().unwrap();
         assert!(auth.starts_with("Bearer "), "{auth}");
         let path = request.url.path().strip_prefix(PREFIX).unwrap();
@@ -260,8 +280,27 @@ impl Respond for Gmail {
             _ => path.to_owned(),
         };
         let refused = mailbox.refuse.as_ref().and_then(|refuse| refuse(&noted));
-        mailbox.requests.push(noted);
-        refused.unwrap_or_else(|| mailbox.answer(path, &query))
+        mailbox.requests.push(noted.clone());
+        let modified = path
+            .strip_prefix("messages/")
+            .and_then(|path| path.strip_suffix("/modify"));
+        let method = if modified.is_some() { "POST" } else { "GET" };
+        assert_eq!(request.method.as_str(), method, "{path}");
+        let change: Option<Value> = modified.map(|_| request.body_json().unwrap());
+        if let (Some(id), Some(change)) = (modified, &change) {
+            mailbox.modified.push((id.to_owned(), change.clone()));
+        }
+        if let Some(refused) = refused {
+            return refused;
+        }
+        let answer = match (modified, &change) {
+            (Some(id), Some(change)) => mailbox.modify(id, change),
+            _ => mailbox.answer(path, &query),
+        };
+        match &mailbox.rewrite {
+            Some(rewrite) => rewrite(&noted, answer),
+            None => answer,
+        }
     }
 }
 
@@ -271,6 +310,49 @@ impl Mailbox {
     pub(crate) fn forget_label(&mut self, id: &str, label: &str) {
         let mail = self.mails.iter_mut().find(|m| m.id == id).unwrap();
         mail.labels.retain(|l| l != label);
+    }
+
+    /// Gibt und nimmt einer Mail Labels. Unter den Änderungen steht nur, was sich wirklich ändert.
+    fn change(&mut self, id: &str, add: &[&str], remove: &[&str]) {
+        let mail = self.mails.iter_mut().find(|m| m.id == id).unwrap();
+        let added: Vec<&str> = add.iter().copied().filter(|l| !mail.has(l)).collect();
+        let removed: Vec<&str> = remove.iter().copied().filter(|l| mail.has(l)).collect();
+        mail.labels.extend(added.iter().map(|l| (*l).to_owned()));
+        mail.labels.retain(|l| !removed.contains(&l.as_str()));
+        for (kind, labels) in [("labelsAdded", added), ("labelsRemoved", removed)] {
+            if !labels.is_empty() {
+                self.note(kind, id, Some(&labels));
+            }
+        }
+    }
+
+    /// Lehnt ab, was auch Gmail ablehnt: `SENT` und `DRAFT` vergibt niemand, und an Entwürfen
+    /// ändert sich nichts.
+    fn modify(&mut self, id: &str, change: &Value) -> ResponseTemplate {
+        let Some(mail) = self.mails.iter().find(|m| m.id == id) else {
+            return refusal(404, "notFound");
+        };
+        let labels = |key: &str| -> Vec<&str> {
+            let labels = change.get(key).and_then(Value::as_array);
+            labels
+                .into_iter()
+                .flatten()
+                .map(|l| l.as_str().unwrap())
+                .collect()
+        };
+        let (add, remove) = (labels("addLabelIds"), labels("removeLabelIds"));
+        let given = ["INBOX", "SPAM", "TRASH", "UNREAD", "STARRED"];
+        let knows = |id: &&str| given.contains(id) || self.labels.iter().any(|(own, _)| own == id);
+        if mail.has("DRAFT") || !add.iter().chain(&remove).all(knows) {
+            return refusal(400, "invalidArgument");
+        }
+        self.change(id, &add, &remove);
+        let mail = self.mails.iter().find(|m| m.id == id).unwrap();
+        let mut answer = json!({ "id": id, "threadId": mail.thread_id });
+        if !self.hides_labels && !mail.labels.is_empty() {
+            answer["labelIds"] = json!(mail.labels);
+        }
+        ResponseTemplate::new(200).set_body_json(answer)
     }
 
     fn answer(&mut self, path: &str, query: &[(String, String)]) -> ResponseTemplate {

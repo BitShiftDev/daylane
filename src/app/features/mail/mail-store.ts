@@ -211,19 +211,34 @@ export class MailStore {
 
   /** Ein Entwurf, an dem sich weiterschreiben lässt; sonst ist er eine Mail wie jede andere. */
   isDraft(message: MessageSummary): boolean {
-    return this.roleOf(message) === "drafts" && this.session.changesMail(message.accountId);
+    return this.roleOf(message) === "drafts" && this.session.allows("sends", message.accountId);
+  }
+
+  /** Ob sich an der Mail etwas ändern lässt. Entwürfe, an denen man nicht weiterschreiben kann, gehören nicht dazu. */
+  readonly canChange = (message: MessageSummary): boolean =>
+    this.session.allows("changesMail", message.accountId) &&
+    (this.roleOf(message) !== "drafts" || this.isDraft(message));
+
+  /**
+   * Die Mail liegt schon dort, wohin „Archivieren“ sie legt. Folgt der Platz aus Labels, gilt
+   * das auch für „Gesendet“.
+   */
+  isArchived(message: MessageSummary): boolean {
+    const role = this.roleOf(message);
+    return (
+      role === "archive" || (role === "sentitems" && this.session.placesByLabel(message.accountId))
+    );
   }
 
   /** Das Konto der Mail hat ein Archiv, und sie liegt noch nicht darin. */
   readonly canArchive = (message: MessageSummary): boolean =>
-    this.session.changesMail(message.accountId) &&
-    this.roleOf(message) !== "archive" &&
+    this.canChange(message) &&
+    !this.isArchived(message) &&
     this.foldersOf(message.accountId).some((f) => f.role === "archive");
 
   /** „Löschen“ verschiebt die Mail nur; in „Gelöschte Elemente“ wäre es endgültig. */
   readonly canTrash = (message: MessageSummary): boolean =>
-    this.session.changesMail(message.accountId) &&
-    this.roleOf(message) !== "deleteditems";
+    this.canChange(message) && this.roleOf(message) !== "deleteditems";
 
   /** Von keinem gezeigten Konto ist ein Ordner da, etwa bis zum Ende des ersten Abrufs. */
   readonly withoutFolders = computed(
@@ -295,10 +310,16 @@ export class MailStore {
 
   /**
    * Der Entwurfsordner ist gewählt; er zeigt jede Mail einzeln und die lokalen Entwürfe.
-   * Wo sich nichts ändern lässt, ist er ein Ordner wie jeder andere.
+   * Wo man an Entwürfen nicht weiterschreiben kann, ist er ein Ordner wie jeder andere.
    */
   readonly inDrafts = computed(
-    () => this.selectedFolder()?.role === "drafts" && !this.session.readOnly(),
+    () => this.selectedFolder()?.role === "drafts" && this.session.allows("sends"),
+  );
+
+  /** Der gewählte Ordner ist ein Papierkorb, den nur der Anbieter leert. */
+  readonly trashEmptiesItself = computed(
+    () =>
+      this.selectedFolder()?.role === "deleteditems" && !this.session.allows("deletesForever"),
   );
 
   /** So viele Zeilen liest die Liste; wächst mit `loadMore`, bis Ordner oder Gruppierung wechseln. */

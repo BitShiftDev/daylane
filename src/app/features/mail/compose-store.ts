@@ -132,7 +132,7 @@ export class ComposeStore {
 
   /** Ob sich diese Mail beantworten und weiterleiten lässt; das geht aus ihrem eigenen Konto. */
   canAnswer({ accountId }: MessageSummary): boolean {
-    return this.session.sends(accountId);
+    return this.session.allows("sends", accountId);
   }
 
   /** Ohne `canWrite` ändert sich nichts. */

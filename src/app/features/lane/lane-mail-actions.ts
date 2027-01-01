@@ -4,8 +4,8 @@ import { Icon } from "../../shared/icons/icon";
 import { SelectMenus } from "../../shared/select-menu";
 import { ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { texts } from "../../texts/texts";
-import { moveTargets } from "../mail/folder-tree";
-import { FolderSummary, MailAction } from "../mail/mail-api";
+import { MailActionsStore } from "../mail/mail-actions-store";
+import { MailAction } from "../mail/mail-api";
 import { MailListEntry } from "../mail/mail-store";
 import { RuleStarter } from "../rules/rule-starter";
 
@@ -31,7 +31,7 @@ import { RuleStarter } from "../rules/rule-starter";
         {{ fileLabel() ?? own.done }}
       </button>
     }
-    @if (changeable()) {
+    @if (deletable()) {
       <button
         type="button"
         [title]="title(t.delete, 'mailDelete')"
@@ -41,6 +41,8 @@ import { RuleStarter } from "../rules/rule-starter";
         <dl-icon name="trash" [size]="18" />
         {{ forever() ? t.deleteForever : t.delete }}
       </button>
+    }
+    @if (changeable()) {
       <button
         type="button"
         [title]="unread() ? title(t.markRead, 'mailRead') : title(t.markUnread, 'mailUnread')"
@@ -77,6 +79,9 @@ import { RuleStarter } from "../rules/rule-starter";
       </select>
     </label>
     }
+    @if (changeable() && !deletable()) {
+      <p class="note">{{ trashNote }}</p>
+    }
     @if (ruleSource(); as message) {
       <button type="button" class="rule" (click)="rules.fromMail(message)">
         <dl-icon name="settings" [size]="18" />
@@ -95,15 +100,11 @@ export class LaneMailActions {
   readonly entries = input.required<readonly MailListEntry[]>();
   /** Die Mails lassen sich ändern (`MailActionsStore.canChange`); sonst bleibt nur das Umsortieren. */
   readonly changeable = input(true);
-  /** Ordner des Kontos, in dem die Mails liegen. */
-  readonly folders = input<readonly FolderSummary[]>([]);
   /** Alle Absender stehen unter „Von Menschen“; `null` bietet das Umsortieren nicht an. */
   readonly person = input<boolean | null>(null);
   /** Beschriftung statt „Erledigt“, in Ordnern „Archivieren“. */
   readonly fileLabel = input<string>();
   readonly canFile = input(true);
-  /** Die Mails liegen in „Gelöschte Elemente“; Löschen ist dann endgültig. */
-  readonly forever = input(false);
 
   readonly done = output<void>();
   readonly acted = output<MailAction>();
@@ -113,29 +114,27 @@ export class LaneMailActions {
   private readonly target = viewChild<ElementRef<HTMLSelectElement>>("target");
 
   protected readonly rules = inject(RuleStarter);
+  private readonly actions = inject(MailActionsStore);
   private readonly selectMenus = inject(SelectMenus);
 
   protected readonly t = texts.mail.actions;
   protected readonly own = texts.lane.actions;
+  /** Nur im Papierkorb, den der Anbieter selbst leert, fehlt „Löschen“. */
+  protected readonly trashNote = texts.mail.list.trashEmptiesItself;
   protected readonly arrived = texts.lane.arrived;
   protected readonly title = withShortcut;
   protected readonly keys = ariaShortcuts;
 
   protected readonly unread = computed(() => this.entries().some((e) => e.unreadCount > 0));
   protected readonly flagged = computed(() => this.entries().every((e) => e.isFlagged));
-  /**
-   * Suchtreffer können in verschiedenen Ordnern liegen; dann fehlt keiner als
-   * Ziel. `null` bei Mails aus mehreren Konten: Verschieben geht nur innerhalb von einem.
-   * `null` auch, wenn sich nichts ändern lässt.
-   */
-  protected readonly targets = computed(() => {
-    const accounts = new Set(this.entries().map((e) => e.latest.accountId));
-    if (!this.changeable() || accounts.size > 1) {
-      return null;
-    }
-    const ids = new Set(this.entries().map((e) => e.latest.folderId));
-    return moveTargets(this.folders(), ids.size === 1 ? [...ids][0] : null);
-  });
+  protected readonly deletable = computed(
+    () => this.changeable() && this.actions.canDelete(this.entries()),
+  );
+  /** „Löschen“ löscht mindestens eine der Mails endgültig. */
+  protected readonly forever = computed(() => this.actions.deletesForever(this.entries()));
+  protected readonly targets = computed(() =>
+    this.changeable() ? this.actions.moveTargets(this.entries()) : null,
+  );
   /** Ohne Adresse lässt sich ein Absender nicht merken. */
   protected readonly sortable = computed(
     () => this.person() !== null && this.entries().some((e) => e.latest.fromAddress),

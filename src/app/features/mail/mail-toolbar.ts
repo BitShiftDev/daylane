@@ -18,11 +18,10 @@ import { ShortcutId, ariaShortcuts, shortcutLabel, withShortcut } from "../../sh
 import { texts } from "../../texts/texts";
 import { RuleStarter } from "../rules/rule-starter";
 import { trashName } from "./folder-names";
-import { moveTargets } from "./folder-tree";
-import { byPlace } from "./mail-actions-store";
+import { MailActionsStore } from "./mail-actions-store";
 import { ComposeKind, MailAction } from "./mail-api";
 import type { PrintMode } from "./mail-printer";
-import { MailListEntry, OwnedFolder } from "./mail-store";
+import { MailListEntry, MailStore } from "./mail-store";
 
 /** `title` und `aria-keyshortcuts` eines Knopfs, der auch ein Kürzel hat. */
 function hint(label: string, id: ShortcutId) {
@@ -69,11 +68,11 @@ export class MailToolbar {
 
   private readonly injector = inject(Injector);
   private readonly rules = inject(RuleStarter);
+  private readonly mail = inject(MailStore);
+  private readonly actions = inject(MailActionsStore);
 
   /** Gewählte Zeilen der Mailliste, mindestens eine. */
   readonly entries = input.required<MailListEntry[]>();
-  /** Ordner der Konten, in denen die Zeilen liegen. */
-  readonly folders = input<OwnedFolder[]>([]);
   /** Die Zeilen lassen sich ändern (`MailActionsStore.canChange`). */
   readonly changeable = input(true);
   /** Es gibt eine Mail, auf die man antworten kann. */
@@ -95,51 +94,31 @@ export class MailToolbar {
 
   protected readonly label = computed(() => this.t.forSelection(this.entries().length));
 
-  /** Je Ordner eine Zeile; Suchtreffer können in verschiedenen Ordnern und Konten liegen. */
-  private readonly places = computed(() => byPlace(this.entries()));
-
-  private readonly roles = computed(() =>
-    this.places().map(
-      ({ accountId, folderId }) =>
-        this.folders().find((f) => f.id === folderId && f.accountId === accountId)?.role ?? null,
-    ),
-  );
-
-  /** Mindestens eine Zeile liegt in „Gelöschte Elemente“: Löschen ist dann endgültig. */
-  protected readonly inTrash = computed(() => this.roles().includes("deleteditems"));
-
-  /** Jedes Konto der Zeilen hat ein Archiv, und nicht alle stehen schon darin. */
+  /** „Löschen“ löscht mindestens eine Zeile endgültig. */
+  protected readonly forever = computed(() => this.actions.deletesForever(this.entries()));
   protected readonly archive = computed(
-    () =>
-      this.changeable() &&
-      this.places().every(({ accountId }) =>
-        this.folders().some((f) => f.role === "archive" && f.accountId === accountId),
-      ) && this.roles().some((role) => role !== "archive"),
+    () => this.changeable() && this.actions.canArchive(this.entries()),
+  );
+  protected readonly deletable = computed(
+    () => this.changeable() && this.actions.canDelete(this.entries()),
   );
 
   protected readonly unread = computed(() => this.entries().some((e) => e.unreadCount > 0));
   protected readonly flagged = computed(() => this.entries().every((e) => e.isFlagged));
 
-  /** Verschieben geht nur innerhalb eines Kontos. */
-  private readonly movable = computed(
-    () => this.changeable() && new Set(this.places().map((p) => p.accountId)).size === 1,
+  /** Zielordner als Baum, eingerückt nach Tiefe; `null`, wenn sich hier nichts verschieben lässt. */
+  protected readonly targets = computed(() =>
+    this.changeable() ? this.actions.moveTargets(this.entries()) : null,
   );
 
-  /** Zielordner als Baum, eingerückt nach Tiefe; ohne den Ordner, in dem alle Zeilen stehen. */
-  protected readonly targets = computed(() => {
-    const places = this.places();
-    return this.movable()
-      ? moveTargets(this.folders(), places.length === 1 ? places[0].folderId : null)
-      : [];
+  protected readonly confirmText = computed(() => {
+    const deleted = this.actions.concerned(this.entries(), { action: "delete" });
+    return deleteQuestion(
+      deleted,
+      deleted.some((e) => this.mail.canTrash(e.latest)),
+      trashName(this.mail.foldersFor(deleted)),
+    );
   });
-
-  protected readonly confirmText = computed(() =>
-    deleteQuestion(
-      this.entries(),
-      this.roles().some((r) => r !== "deleteditems"),
-      trashName(this.folders()),
-    ),
-  );
 
   /** Statt „Mehr“ stehen im Menü die Zielordner; nach dem Schließen gilt wieder „Mehr“. */
   protected readonly choosingFolder = linkedSignal<boolean, boolean>({
@@ -166,7 +145,7 @@ export class MailToolbar {
           { id: "forward", label: this.t.forward, icon: "forward", key: "mailForward" },
         ] as const)
       : []),
-    ...(this.movable()
+    ...(this.targets()
       ? ([
           { id: "move", label: this.t.move, icon: "folder-move", key: "mailMove" },
         ] as const)
@@ -200,9 +179,12 @@ export class MailToolbar {
     return true;
   }
 
-  /** Löscht, in „Gelöschte Elemente“ erst nach der Rückfrage; ihren Fokus setzt `dlStep`. */
+  /** Löscht, endgültig erst nach der Rückfrage; ihren Fokus setzt `dlStep`. `false`, wo es nicht geht. */
   deleteSelected(): boolean {
-    if (this.changeable() && this.inTrash()) {
+    if (!this.deletable()) {
+      return false;
+    }
+    if (this.forever()) {
       this.confirming.set(true);
       return true;
     }
@@ -235,7 +217,7 @@ export class MailToolbar {
 
   /** Öffnet das Menü mit den Zielordnern. */
   openMove(): boolean {
-    if (!this.movable()) {
+    if (!this.targets()) {
       return false;
     }
     this.choosingFolder.set(true);

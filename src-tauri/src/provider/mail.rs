@@ -2,6 +2,8 @@
 
 use std::future::Future;
 
+use tokio::sync::OwnedMutexGuard;
+
 use super::{DeliveryError, OutgoingMail, ProviderError};
 use crate::db::{self, OutboxEntry};
 use crate::model::{
@@ -130,8 +132,15 @@ pub trait MailProvider: Sync {
         message_id: &str,
     ) -> impl Future<Output = Result<(), ProviderError>> + Send;
 
+    /// Hält den Abgleich davon ab, Mails zu speichern, solange das Ergebnis lebt. Gehört um
+    /// jede eigene Änderung und ihre Antwort, sonst überschriebe die ältere Auskunft die
+    /// neuere. `None`, wo ein späterer Abgleich jede Mail wieder nennt.
+    fn lock_mail_state(&self) -> impl Future<Output = Option<OwnedMutexGuard<()>>> + Send {
+        async { None }
+    }
+
     /// Eine Mail samt dem Ordner, in dem sie liegt. `None`, wenn es sie nicht
-    /// mehr gibt.
+    /// mehr gibt. Wie bei jeder eigenen Änderung kann die Antwort nur Labels nennen.
     fn get_message(
         &self,
         message_id: &str,

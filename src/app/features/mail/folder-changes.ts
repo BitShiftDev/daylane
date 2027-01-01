@@ -43,7 +43,7 @@ export class FolderChanges {
   private readonly session = inject(SessionStore);
 
   /** Die Ordner des gezeigten Kontos lassen sich ändern; sonst bietet nichts es an. */
-  readonly possible = computed(() => !this.session.readOnly());
+  readonly possible = computed(() => this.session.allows("changesFolders"));
 
   private readonly taskState = linkedSignal<unknown, FolderTask | null>({
     source: () => this.session.view(),

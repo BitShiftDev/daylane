@@ -1,5 +1,9 @@
 //! Was Daylane sich zu einem Gmail-Postfach merkt: die Labels, welche Mail welche
 //! trägt, und die Mails, die noch zu holen sind.
+//!
+//! `message_label` nennt die Labels, wie Gmail sie zuletzt nannte. Darüber liegen die eigenen
+//! Änderungen, die in `pending_op` warten oder abgelehnt sind. Aus beidem zusammen folgen
+//! Platz, gelesen und markiert einer Mail in `message`.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -7,10 +11,13 @@ use serde_json::json;
 use sqlx::{SqliteConnection, SqliteExecutor};
 
 use super::{
-    Db, begin_write, clear_delta_link, delta_link, discarded_folders, find_message, message_exists,
-    messages_resource, set_partial_delta_link, upsert_synced_message, visible_from_folder,
+    Db, adjust_folder_counts, begin_write, clear_delta_link, delta_link, discarded_folders,
+    find_message, message_exists, messages_resource, pending_mail_ops, set_partial_delta_link,
+    upsert_message, upsert_synced_message, visible_from_folder,
 };
-use crate::model::Message;
+use crate::google::{Place, UNREAD, show_labels, with_changes};
+use crate::model::{MailOp, Message};
+use crate::provider::ProviderKind;
 
 /// Ein Label, wie Gmail es liefert.
 #[derive(Debug, Clone, Default, PartialEq, Eq, sqlx::FromRow)]
@@ -348,6 +355,124 @@ pub async fn comparison_is_due(db: &Db, account_id: &str) -> sqlx::Result<bool> 
 
 pub async fn finish_comparison(db: &Db, account_id: &str) -> sqlx::Result<()> {
     clear_delta_link(db, account_id, COMPARISON).await
+}
+
+/// Speichert eine Mail mit ihren Labels, wie Gmail sie nennt. Was daraus folgt, richtet sich
+/// auch nach den eigenen Änderungen, die noch ausstehen.
+pub(super) async fn upsert_labeled_message(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message: &Message,
+) -> sqlx::Result<()> {
+    let labels = message.labels.iter().flatten().cloned().collect();
+    let waiting = pending_mail_ops(conn, account_id, &message.id).await?;
+    let mut message = message.clone();
+    show_labels(&mut message, &with_changes(&labels, &waiting));
+    upsert_message(conn, account_id, &message).await
+}
+
+/// Ob die Mails dieses Kontos ihren Platz aus Labels haben.
+pub async fn is_gmail(conn: &mut SqliteConnection, account_id: &str) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM account WHERE id = ? AND provider = ?)")
+        .bind(account_id)
+        .bind(ProviderKind::Google.name())
+        .fetch_one(&mut *conn)
+        .await
+}
+
+/// Was eine eigene Änderung an einer Mail von Gmail bewirkt.
+#[derive(Debug)]
+pub struct Relabeling {
+    /// Die Labels davor, samt den eigenen Änderungen, die noch ausstehen.
+    before: BTreeSet<String>,
+    after: BTreeSet<String>,
+}
+
+impl Relabeling {
+    /// Ob die Mail danach an einem anderen Platz liegt.
+    pub fn moves(&self) -> bool {
+        Place::of_mail(&self.before) != Place::of_mail(&self.after)
+    }
+}
+
+/// Was `op` an der Mail änderte; `None`, wenn nichts oder wenn es die Mail lokal nicht gibt.
+pub async fn relabeling(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message_id: &str,
+    op: &MailOp,
+) -> sqlx::Result<Option<Relabeling>> {
+    if !message_exists(conn, account_id, message_id).await? {
+        return Ok(None);
+    }
+    let labels = stored_labels(conn, account_id, message_id).await?;
+    let waiting = pending_mail_ops(conn, account_id, message_id).await?;
+    let before = with_changes(&labels, &waiting);
+    let after = with_changes(&before, [op]);
+    Ok((before != after).then_some(Relabeling { before, after }))
+}
+
+/// Zeigt eine Mail schon so, wie sie nach einer eigenen Änderung bei Gmail steht. In
+/// `message_label` bleibt, was Gmail bisher sagt.
+pub async fn show_relabeling(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message_id: &str,
+    Relabeling { before, after }: &Relabeling,
+) -> sqlx::Result<()> {
+    let mut shown = Message::default();
+    show_labels(&mut shown, after);
+    sqlx::query(
+        "UPDATE message SET folder_id = ?, is_read = ?, flag_status = ?
+         WHERE account_id = ? AND id = ?",
+    )
+    .bind(shown.folder_id)
+    .bind(shown.is_read)
+    .bind(shown.flag_status)
+    .bind(account_id)
+    .bind(message_id)
+    .execute(&mut *conn)
+    .await?;
+    // Gmail zählt je Label: Eine Mail an sich selbst zählt in beiden Ordnern.
+    for place in Place::ALL {
+        let count = |labels: &BTreeSet<String>| {
+            let is_there = labels.contains(place.id());
+            let is_unread = is_there && labels.contains(UNREAD);
+            (i64::from(is_there), i64::from(is_unread))
+        };
+        let (then, now) = (count(before), count(after));
+        if then != now {
+            let (total, unread) = (now.0 - then.0, now.1 - then.1);
+            adjust_folder_counts(conn, account_id, place.id(), total, unread).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Ob Gmail zuletzt sagte, dass die Mail dieses Label trägt.
+pub async fn has_label(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message_id: &str,
+    label: &str,
+) -> sqlx::Result<bool> {
+    let labels = stored_labels(conn, account_id, message_id).await?;
+    Ok(labels.contains(label))
+}
+
+async fn stored_labels(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message_id: &str,
+) -> sqlx::Result<BTreeSet<String>> {
+    let labels: Vec<String> = sqlx::query_scalar(
+        "SELECT label_id FROM message_label WHERE account_id = ? AND message_id = ?",
+    )
+    .bind(account_id)
+    .bind(message_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(labels.into_iter().collect())
 }
 
 /// Überträgt neue Labels samt dem, was aus ihnen folgt, auf eine Mail, die es lokal gibt. Fehlt

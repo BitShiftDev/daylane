@@ -62,7 +62,7 @@ flowchart LR
 | Anbieter | `src-tauri/src/provider/` | Schnittstelle für Mail, Kalender, Kontakte und Abwesenheitsnotiz; Fehlerarten und Fähigkeiten, ohne HTTP |
 | Anmeldung | `src-tauri/src/auth/` | OAuth 2.0 mit PKCE, Loopback-Empfänger, Token-Erneuerung, Schlüsselbund |
 | Graph-Client | `src-tauri/src/graph/` | Anbieter Microsoft: HTTP-Aufrufe an Graph, Parser, Wiederholung bei `429`/Offline; übersetzt Statuscodes in die Fehlerarten von `provider` |
-| Google-Client | `src-tauri/src/google/` | Anbieter Google: Sitzung, Profil und die Mails von Gmail samt Texten, Anhängen und Suche, bisher nur zum Lesen |
+| Google-Client | `src-tauri/src/google/` | Anbieter Google: Sitzung, Profil und die Mails von Gmail samt Texten, Anhängen, Suche und Änderungen an Mails; senden kann er noch nicht |
 | IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest, sucht, verschiebt und löscht Mails, verwaltet Ordner, erzeugt eigene Mails, legt gesendete und Entwürfe ab |
 | Senden über SMTP | `src-tauri/src/smtp/` | Verschlüsselte Verbindung zum Server, über den ein IMAP-Konto sendet; übergibt ihm fertige Mails |
 | Serversuche | `src-tauri/src/mail_servers/` | Findet zu einer Mailadresse die Server zum Lesen (IMAP) und Senden (SMTP): eingebaute Liste, dann die Angaben unter der Domain des Anbieters |
@@ -378,17 +378,37 @@ Gmail über IMAP erlaubt 2.500 MB Download am Tag. Kam in 24 Stunden 1 GB vom Se
 dort bis zum nächsten Zeitraum nur noch die neuesten Texte vorab
 (`MailProvider::has_room_for_older_texts`). Diese Zählung beginnt nach einem Neustart von vorn.
 
-*Bisher nur lesen.* Die Fähigkeit `changes_mail` ist aus: Der Kern lehnt Aktionen,
-Ordneränderungen und das Einplanen ab, und die Oberfläche bietet sie nicht an. Ob sich eine
-Mail ändern lässt, fragen dort alle Ansichten an einer Stelle, `MailActionsStore.canChange`,
-bei Ordnern `SessionStore.readOnly`. Öffnen markiert eine Mail von Gmail deshalb nicht als
-gelesen, und unter „Alle Konten“ wirkt eine Aktion nur auf die Mails der übrigen Konten. Absender lassen
-sich in „Angekommen“ umsortieren, denn das merkt sich nur Daylane. Regeln laufen für das Konto
-nicht.
+*Ändern.* Eine Aktion gibt einer Mail Labels und nimmt ihr welche (`google/actions.rs`,
+`messages.modify`). Archivieren heißt, ihr Posteingang, Spam und Papierkorb zu nehmen. Jede Anfrage
+nennt das Ziel vollständig, deshalb schadet es nicht, sie nach einer verlorenen Antwort zu
+wiederholen. Gesendet wird über dieselbe Warteliste wie bei den anderen Anbietern
+(`sync/mail_ops.rs`), eine Anfrage je Mail zu 5 Einheiten. Wohin eine Mail damit kommt, folgt erst
+aus allen ihren Labels: Eine an sich selbst liegt archiviert in „Gesendet“. „Gesendet“ und
+„Entwürfe“ vergibt Gmail nicht. Nach „Gesendet“ kommt deshalb nur zurück, was von dort stammt, und
+Entwürfe bleiben, wie sie sind.
+
+`message_label` nennt die Labels, wie Gmail sie zuletzt nannte. Darüber liegen die eigenen
+Änderungen, die noch warten oder abgelehnt sind, und aus beidem zusammen rechnet `db/gmail.rs` Platz,
+gelesen und markiert. So geht nichts verloren, was jemand in derselben Zeit im Browser ändert, denn
+Gmail nennt jede Änderung nur einmal. Nach der Antwort gelten alle Labels, die sie nennt; nennt sie
+keine, fragt Daylane nach. Kennt Gmail die Mail nicht mehr, verschwindet sie hier. Angelegt wird aus
+einer Antwort nie eine, denn sie enthält weder Absender noch Betreff.
+
+Abgleich und Warteliste laufen gleichzeitig. Damit keine ältere Antwort eine neuere überschreibt,
+hält jeder, der Labels bekannter Mails erfragt oder ändert, von der Anfrage bis zum Speichern eine
+Sperre je Konto (`MailProvider::lock_mail_state`): der Schritt mit den Änderungen, der Vergleich, das
+Senden und das Verwerfen einer eigenen Änderung. Die Zahlen an den Ordnern ändern sich gleich mit,
+je Label. Für das Archiv nennt Gmail keine; dort bleiben sie unbekannt.
+
+Ordner ändern, Regeln, Senden und endgültiges Löschen kann ein Google-Konto nicht
+(`Capabilities`); der Kern lehnt sie ab, und die Oberfläche bietet sie nicht an. Den Papierkorb
+leert Gmail nach 30 Tagen selbst, und das steht statt „Löschen“ da. Was mit welchen Mails geht,
+fragen alle Ansichten bei `MailActionsStore`. In der Ansicht eines Labels bleibt eine Mail nach dem
+Archivieren stehen, denn das Label trägt sie weiter; im Papierkorb und im Spam zeigt es sie nicht.
 
 **Fähigkeiten.** Jedes Konto meldet, was es kann (`provider::Capabilities`):
-Kalender, Kontakte, Kategorien, geteilte Postfächer, Abwesenheitsnotiz und ob sich Mails
-ändern lassen. Mail bringt jedes mit. Der Kern gleicht nur ab, was es gibt, und lehnt übrige Kommandos
+Kalender, Kontakte, Kategorien, geteilte Postfächer, Abwesenheitsnotiz, Regeln, Senden und ob sich
+Mails und Ordner ändern und Mails endgültig löschen lassen. Mail bringt jedes mit. Der Kern gleicht nur ab, was es gibt, und lehnt übrige Kommandos
 ab (`AppState::capable`). Die Oberfläche bekommt die Fähigkeiten mit dem Konto und
 blendet danach Bereiche, Befehle, Einstellungen und Felder aus, statt sie leer zu
 zeigen. Was kein Konto kann, fehlt ganz.

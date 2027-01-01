@@ -23,9 +23,11 @@ Für die echte App braucht es eine Client-ID (siehe
 ### Google-Konto ausprobieren
 
 Release-Pakete enthalten keine Client-ID von Google, und ohne sie ist von Google nichts zu
-sehen. Bisher zeigt ein Google-Konto nur seine Mails, samt Texten, Anhängen und
-eigenen Labels; diese stehen auch in der Ordnerleiste. Die Suche umfasst das ganze Postfach bei Gmail, auch was hier noch fehlt. Termine
-und Kontakte fehlen noch, und weder ändern noch senden lässt sich etwas. Der erste Abgleich holt
+sehen. Ein Google-Konto zeigt seine Mails, samt Texten, Anhängen und
+eigenen Labels; diese stehen auch in der Ordnerleiste. Die Suche umfasst das ganze Postfach bei Gmail, auch was hier noch fehlt.
+Mails lassen sich lesen, markieren, archivieren, verschieben, in den Papierkorb legen und
+einplanen; das ändert das echte Postfach. Senden, Entwürfe, Regeln, das Ändern von Labels, Termine
+und Kontakte fehlen noch. Der erste Abgleich holt
 etwa 300 Mails in der Minute. Was bei Gmail danach gelesen, verschoben oder gelöscht wird,
 übernimmt der nächste Abruf. Lief Daylane länger als etwa eine Woche nicht, vergleicht es danach
 im Hintergrund das ganze Postfach. Für eigene Versuche
@@ -197,7 +199,7 @@ Weitere Zustände über den Parameter `demo`:
 | `http://localhost:1420/?demo=offline` | Abruf ohne Verbindung; gesendete Mails warten im Postausgang |
 | `http://localhost:1420/?demo=imap` | Ein IMAP-Konto als einziges, ohne Kalender und Kontakte; unter Einstellungen → Konten lassen sich sein lokaler Kalender einschalten und weitere hinzufügen, das Microsoft-Konto ist das der Arbeit |
 | `http://localhost:1420/?demo=imap-passwort` | Wie `imap`, der Server nimmt das Passwort gleich nach dem Start nicht mehr an |
-| `http://localhost:1420/?demo=google` | Anmeldeseite mit „Mit Google anmelden“ neben Microsoft; danach ein Gmail-Postfach, das sich nur ansehen lässt; die ersten Mails kommen nach gut einer Sekunde, ältere nach und nach, und eine wird nach einer Weile „bei Gmail“ gelesen; an den Mails stehen eigene Labels, „Bücherei“ nur an der offenen; dieselben Labels stehen unter den Ordnern, „Rechnungen“ nur, solange etwas ungelesen ist, und „Bücherei“ gar nicht, sie findet nur das Suchfeld; die Mails von „Reisen“ kommen erst beim Öffnen, in zwei Abschnitten; die Suche nach „Mietvertrag“ findet eine Mail aus dem Archiv, bevor es jemand geöffnet hat |
+| `http://localhost:1420/?demo=google` | Anmeldeseite mit „Mit Google anmelden“ neben Microsoft; danach ein Gmail-Postfach, dessen Mails sich ändern lassen; senden geht noch nicht; die Einkaufsliste ist eine Mail an sich selbst und liegt archiviert in „Gesendete Elemente“; unter „Gelöschte Elemente“ fehlt „Löschen“, und die Absage für Dienstag lässt sich von dort wieder zu den gesendeten legen; die ersten Mails kommen nach gut einer Sekunde, ältere nach und nach, und eine wird nach einer Weile „bei Gmail“ gelesen; an den Mails stehen eigene Labels, „Bücherei“ nur an der offenen; dieselben Labels stehen unter den Ordnern, „Rechnungen“ nur, solange etwas ungelesen ist, und „Bücherei“ gar nicht, sie findet nur das Suchfeld; die Mails von „Reisen“ kommen erst beim Öffnen, in zwei Abschnitten; die Suche nach „Mietvertrag“ findet eine Mail aus dem Archiv, bevor es jemand geöffnet hat |
 | `http://localhost:1420/?demo=nur-google` | Dasselbe Postfach ohne Client-ID für Microsoft: Google steht über dem Hinweis zur Einrichtung |
 | `http://localhost:1420/?demo=google-gesperrt` | Die Anmeldung bei Google scheitert an einer Sperre durch die Organisation |
 

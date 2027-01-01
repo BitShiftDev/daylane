@@ -405,7 +405,11 @@ export class DemoBackend {
           sharedMailboxes:
             provider === "microsoft" && !mailbox && account.id !== PRIVATE_ACCOUNT.id,
           autoReply: provider === "microsoft" && !mailbox,
-          changesMail: provider !== "google",
+          changesMail: true,
+          changesFolders: provider !== "google",
+          rules: provider !== "google",
+          sends: provider !== "google",
+          deletesForever: provider !== "google",
           labels: provider === "google",
         },
       })),

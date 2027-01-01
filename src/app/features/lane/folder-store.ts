@@ -88,7 +88,7 @@ export class FolderStore {
       entries &&
       deleteQuestion(
         entries,
-        entries.some((e) => this.roleOf(e) !== "deleteditems"),
+        entries.some((e) => this.mail.canTrash(e.latest)),
         trashName(this.mail.foldersFor(entries)),
       )
     );
@@ -159,26 +159,13 @@ export class FolderStore {
     return true;
   }
 
-  /** Mindestens eine Zeile liegt in „Gelöschte Elemente“; Löschen ist dann endgültig. */
-  anyInTrash(entries: readonly MailListEntry[]): boolean {
-    return entries.some((e) => this.roleOf(e) === "deleteditems");
-  }
-
-  /** Jedes Konto der Mails hat ein Archiv, und nicht alle Zeilen stehen schon darin. */
-  canArchive(entries: readonly MailListEntry[]): boolean {
-    return (
-      entries.every((e) => this.roleOf(e) === "archive" || this.mail.canArchive(e.latest)) &&
-      entries.some((e) => this.roleOf(e) !== "archive")
-    );
-  }
-
   /** Wendet eine Aktion an; endgültiges Löschen fragt erst nach (`deleteQuestion`). */
   async apply(entries: readonly MailListEntry[], action: MailAction): Promise<void> {
-    const mails = this.actions.changeable(entries).filter((e) => !e.draft);
-    if (action.action === "archive" && !this.canArchive(mails)) {
+    const mails = this.actions.concerned(entries, action).filter((e) => !e.draft);
+    if (action.action === "archive" && !this.actions.canArchive(mails)) {
       return;
     }
-    if (action.action === "delete" && this.anyInTrash(mails)) {
+    if (action.action === "delete" && this.actions.deletesForever(mails)) {
       this.deletingState.set(mails);
       return;
     }
@@ -230,8 +217,10 @@ export class FolderStore {
     this.undoState.set(null);
     this.folderChanges.dismissUndo();
     const prepared = this.undoing.prepare(entries, action);
-    if (removes(action)) {
+    if (this.actions.clearsRows(action)) {
       this.takeAway(entries);
+    }
+    if (removes(action)) {
       this.plans.remove(entries.map((e) => e.latest));
     }
     const reversal = await prepared;
@@ -259,9 +248,5 @@ export class FolderStore {
   private leaveMail(): void {
     this.compose.close();
     this.mail.clearSelection();
-  }
-
-  private roleOf(entry: MailListEntry) {
-    return this.mail.roleOf(entry.latest);
   }
 }

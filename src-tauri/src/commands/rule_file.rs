@@ -119,7 +119,7 @@ pub async fn import_mail_rules(
     account_id: String,
     rules: Vec<RuleToLoad>,
 ) -> CommandResult<usize> {
-    let account = state.account(&account_id)?;
+    let account = state.mailbox_able(&account_id, |c| c.rules)?;
     let account_id = account.id();
     let targets = rule_targets(&state.db, account_id).await?;
     let rules = checked(rules, &targets, account.capabilities()).map_err(invalid)?;

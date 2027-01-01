@@ -51,7 +51,7 @@ pub async fn save_draft(
     draft: DraftInput,
     upload_now: bool,
 ) -> CommandResult<String> {
-    let account = state.account(&account_id)?;
+    let account = state.mailbox_able(&account_id, |c| c.sends)?;
     let account_id = account.id();
     let content = DraftContent {
         subject: draft.subject.trim().to_owned(),
@@ -195,7 +195,7 @@ pub async fn adopt_draft(
     account_id: String,
     message_id: String,
 ) -> CommandResult<DraftDetail> {
-    let account = state.account(&account_id)?;
+    let account = state.mailbox_able(&account_id, |c| c.sends)?;
     let account_id = account.id();
     if let Some(entry) = db::draft_by_remote_id(&state.db, account_id, &message_id).await? {
         return detail(&state, account_id, entry, false).await;
@@ -236,7 +236,7 @@ pub async fn change_draft_sender(
     sender_id: String,
 ) -> CommandResult<()> {
     let account = state.account(&account_id)?;
-    let sender = state.account(&sender_id)?;
+    let sender = state.mailbox_able(&sender_id, |c| c.sends)?;
     if account.id() == sender.id() {
         return Ok(());
     }

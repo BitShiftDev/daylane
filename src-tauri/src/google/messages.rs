@@ -21,7 +21,7 @@
 //! Ein Label ist hier eine Liste wie die eines Ordners. Gespeichert ist eine Mail trotzdem nur
 //! einmal, an ihrem Platz; was das Label zeigt, ergibt sich aus `message_label`.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use serde::Deserialize;
 use tokio::task::JoinSet;
@@ -393,7 +393,7 @@ async fn fetch_one(client: &GoogleClient, mail: &MissingMail) -> Result<Fetched,
 struct Answer {
     thread_id: Option<String>,
     #[serde(default)]
-    label_ids: Vec<String>,
+    label_ids: BTreeSet<String>,
     #[serde(default)]
     snippet: String,
     /// Millisekunden seit 1970, als Text.
@@ -445,7 +445,7 @@ mod tests {
 
     #[test]
     fn every_field_comes_from_gmail() {
-        let labels = ["INBOX", "UNREAD", "STARRED", "IMPORTANT", "Label_3"];
+        let labels = ["IMPORTANT", "INBOX", "Label_3", "STARRED", "UNREAD"];
         let value = json!({
             "id": "m-1",
             "threadId": "t-1",

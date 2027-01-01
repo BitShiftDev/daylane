@@ -50,8 +50,7 @@ impl MicrosoftSession {
             categories: true,
             shared_mailboxes: !is_private(self.current().account_id()),
             auto_reply: true,
-            changes_mail: true,
-            labels: false,
+            ..Capabilities::whole_mailbox()
         }
     }
 

@@ -243,6 +243,25 @@ pub async fn pending_mail_kinds(
     Ok(kinds.into_iter().collect())
 }
 
+/// Alles, was an der Mail `message_id` aussteht, auch Abgelehntes, das älteste zuerst.
+pub async fn pending_mail_ops(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message_id: &str,
+) -> sqlx::Result<Vec<MailOp>> {
+    let payloads: Vec<String> = sqlx::query_scalar(
+        "SELECT payload FROM pending_op
+         WHERE account_id = ? AND entity = 'mail' AND target_id = ? ORDER BY seq",
+    )
+    .bind(account_id)
+    .bind(message_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let ops = payloads.iter().map(|payload| serde_json::from_str(payload));
+    ops.collect::<Result<_, _>>()
+        .map_err(|e| sqlx::Error::Decode(Box::new(e)))
+}
+
 /// Ersetzt eine wartende, noch nicht gesendete Änderung derselben Art an
 /// der Mail `target_id`, etwa „gelesen“ durch „ungelesen“ oder das Ziel
 /// einer Verschiebung. `false`, wenn es keine gibt; dann folgt die Änderung

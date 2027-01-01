@@ -931,7 +931,7 @@ fn is_unread(message: &Message) -> bool {
 }
 
 /// Passt die Zähler eines Ordners an, bis der nächste Ordnerabgleich die
-/// Werte des Anbieters bringt.
+/// Werte des Anbieters bringt. Nennt er keine, bleibt es dabei.
 async fn adjust_folder_counts(
     conn: &mut SqliteConnection,
     account_id: &str,
@@ -941,8 +941,8 @@ async fn adjust_folder_counts(
 ) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE mail_folder SET
-             total_count  = MAX(0, COALESCE(total_count, 0) + ?),
-             unread_count = MAX(0, COALESCE(unread_count, 0) + ?)
+             total_count  = MAX(0, total_count + ?),
+             unread_count = MAX(0, unread_count + ?)
          WHERE account_id = ? AND id = ?",
     )
     .bind(total)
@@ -1054,11 +1054,16 @@ pub async fn remove_message_locally(
 /// Änderung), ohne eigene Änderungen zu überschreiben, die noch ausstehen:
 /// Wird sie verschoben oder gelöscht, bleibt sie unverändert; sonst behalten
 /// „gelesen“, Kennzeichnung und Kategorien ihren lokalen Wert, wenn sich dort etwas ändert.
+/// Mails von Gmail nennen ihre Labels; dort geht nichts verloren, siehe
+/// [`upsert_labeled_message`].
 pub async fn upsert_synced_message(
     conn: &mut SqliteConnection,
     account_id: &str,
     message: &Message,
 ) -> sqlx::Result<()> {
+    if message.labels.is_some() {
+        return gmail::upsert_labeled_message(conn, account_id, message).await;
+    }
     let pending = pending_mail_kinds(conn, account_id, &message.id).await?;
     if pending.contains("move") || pending.contains("delete") {
         return Ok(());
@@ -1074,6 +1079,20 @@ pub async fn upsert_synced_message(
         message.categories = None;
     }
     upsert_message(conn, account_id, &message).await
+}
+
+/// Speichert eine Mail, wie der Anbieter sie nach einer eigenen Änderung nennt. Gmail nennt nur
+/// Labels; verschwand die Mail inzwischen lokal, entstünde daraus eine ohne Absender und Betreff.
+pub async fn store_changed_message(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message: &Message,
+) -> sqlx::Result<()> {
+    if message.labels.is_some() {
+        relabel_message(conn, account_id, message).await?;
+        return Ok(());
+    }
+    upsert_synced_message(conn, account_id, message).await
 }
 
 /// Wie `delete_message_in_folder`, außer an der Mail steht eine eigene

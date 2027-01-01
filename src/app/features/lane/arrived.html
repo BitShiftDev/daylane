@@ -89,7 +89,6 @@
           <app-lane-mail-actions
             [entries]="opened()"
             [changeable]="actions.changeable(opened()).length > 0"
-            [folders]="mail.foldersFor(opened())"
             [person]="isPersons(opened())"
             (done)="store.done(opened())"
             (acted)="store.apply(opened(), $event)"
@@ -202,7 +201,6 @@
         class="row"
         [entries]="changeable().length > 0 ? changeable() : selected"
         [changeable]="changeable().length > 0"
-        [folders]="mail.foldersFor(changeable())"
         [person]="isPersons(selected)"
         (done)="store.done(changeable())"
         (acted)="store.apply(changeable(), $event)"

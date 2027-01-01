@@ -68,9 +68,7 @@
         <aside [attr.aria-label]="t.openedActions">
           <app-lane-mail-actions
             [entries]="openedChangeable()"
-            [folders]="mail.foldersFor(openedChangeable())"
-            [canFile]="store.canArchive(openedChangeable())"
-            [forever]="store.anyInTrash(openedChangeable())"
+            [canFile]="actions.canArchive(openedChangeable())"
             [fileLabel]="mailTexts.actions.archive"
             (done)="store.apply(openedChangeable(), { action: 'archive' })"
             (acted)="store.apply(openedChangeable(), $event)"
@@ -106,6 +104,9 @@
             <span role="status">{{ status() }}</span>
             <button type="button" class="quiet" (click)="mail.clearSearch()">{{ mailTexts.list.clearSearch }}</button>
           </p>
+        }
+        @if (mail.trashEmptiesItself() && !mail.searching()) {
+          <p class="status">{{ mailTexts.list.trashEmptiesItself }}</p>
         }
         @if (store.entries(); as entries) {
           @if (entries.length > 0) {
@@ -156,9 +157,7 @@
         <app-lane-mail-actions
           class="row"
           [entries]="selectedChangeable()"
-          [folders]="mail.foldersFor(selectedChangeable())"
-          [canFile]="store.canArchive(selectedChangeable())"
-          [forever]="store.anyInTrash(selectedChangeable())"
+          [canFile]="actions.canArchive(selectedChangeable())"
           [fileLabel]="mailTexts.actions.archive"
           (done)="store.apply(selectedChangeable(), { action: 'archive' })"
           (acted)="store.apply(selectedChangeable(), $event)"

@@ -1,10 +1,11 @@
 //! Zugang zu Google. Aus Gmail kommen Labels, Ordner, die Mails samt dem, was sich daran
-//! ändert, und die Treffer einer Suche. Termine und Kontakte gibt es noch nicht, und ändern
-//! lässt sich von hier aus nichts.
+//! ändert, und die Treffer einer Suche. Gelesen, markiert und den Platz einer Mail kann Daylane
+//! dort ändern. Senden, Termine und Kontakte gibt es noch nicht.
 //!
 //! Wie die Anmeldung selbst abläuft, steht in [`crate::auth`].
 
 pub mod account;
+mod actions;
 mod budget;
 mod changes;
 mod client;
@@ -18,7 +19,9 @@ mod search;
 #[cfg(test)]
 pub(crate) mod test_server;
 
+pub(crate) use actions::with_changes;
 pub use client::GoogleClient;
+pub(crate) use places::{Place, UNREAD, show_labels};
 
 use serde::Deserialize;
 use url::Url;

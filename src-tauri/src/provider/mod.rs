@@ -120,10 +120,32 @@ pub struct Capabilities {
     pub shared_mailboxes: bool,
     /// Der Anbieter verschickt eine Abwesenheitsnotiz.
     pub auto_reply: bool,
-    /// Mails und Ordner lassen sich ändern; sonst zeigt Daylane sie nur.
+    /// Mails lassen sich ändern (gelesen, markiert, Platz); sonst zeigt Daylane sie nur.
     pub changes_mail: bool,
+    /// Ordner lassen sich anlegen, umbenennen und löschen.
+    pub changes_folders: bool,
+    /// Daylane kann Regeln anwenden und vorschlagen.
+    pub rules: bool,
+    /// Mails und Entwürfe gehen aus diesem Konto hinaus.
+    pub sends: bool,
+    /// Mails lassen sich endgültig löschen; sonst leert nur der Anbieter den Papierkorb.
+    pub deletes_forever: bool,
     /// Mails tragen eigene Labels, die in keinem Ordner stehen.
     pub labels: bool,
+}
+
+impl Capabilities {
+    /// Alles, was ein Postfach können kann, und sonst nichts.
+    pub fn whole_mailbox() -> Self {
+        Self {
+            changes_mail: true,
+            changes_folders: true,
+            rules: true,
+            sends: true,
+            deletes_forever: true,
+            ..Self::default()
+        }
+    }
 }
 
 /// Alles, was ein Konto beim Anbieter hat: immer Mail, dazu vielleicht Kalender

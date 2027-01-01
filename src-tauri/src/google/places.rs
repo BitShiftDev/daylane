@@ -2,6 +2,8 @@
 //! Daylane gibt jeder Mail einen Platz unter sechs Ordnern und merkt sich ihre Labels
 //! daneben. Eigene Labels sind keine Ordner.
 
+use std::collections::BTreeSet;
+
 use serde::Deserialize;
 
 use super::http::cost;
@@ -11,9 +13,14 @@ use crate::model::{Change, MailFolder, Message, Next, Page};
 use crate::provider::ProviderError;
 use crate::texts;
 
+/// Trägt jede ungelesene Mail.
+pub(crate) const UNREAD: &str = "UNREAD";
+/// Trägt jede markierte Mail.
+pub(super) const STARRED: &str = "STARRED";
+
 /// Der Platz einer Mail; seine ID ist die des Labels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum Place {
+pub(crate) enum Place {
     Trash,
     Spam,
     Drafts,
@@ -67,8 +74,8 @@ impl Place {
     }
 
     /// Der Platz einer Mail mit diesen Labels.
-    pub fn of_mail(labels: &[String]) -> Self {
-        let has = |place: &Self| labels.iter().any(|label| label == place.id());
+    pub fn of_mail(labels: &BTreeSet<String>) -> Self {
+        let has = |place: &Self| labels.contains(place.id());
         Self::ALL.into_iter().find(has).unwrap_or(Self::Archive)
     }
 
@@ -94,19 +101,33 @@ pub(super) fn list_query(id: &str) -> Vec<(&'static str, &str)> {
     }
 }
 
-/// Überträgt auf eine Mail, was ihre Labels sagen: Platz, gelesen, markiert, Entwurf.
-pub(super) fn set_labels(message: &mut Message, labels: Vec<String>) {
-    let has = |label: &str| labels.iter().any(|l| l == label);
-    let flag = if has("STARRED") {
+/// Überträgt auf eine Mail, was Labels über sie sagen: Platz, gelesen, markiert, Entwurf.
+pub(crate) fn show_labels(message: &mut Message, labels: &BTreeSet<String>) {
+    let flag = if labels.contains(STARRED) {
         "flagged"
     } else {
         "notFlagged"
     };
-    message.folder_id = Place::of_mail(&labels).id().to_owned();
-    message.is_read = Some(!has("UNREAD"));
-    message.is_draft = Some(has("DRAFT"));
+    message.folder_id = Place::of_mail(labels).id().to_owned();
+    message.is_read = Some(!labels.contains(UNREAD));
+    message.is_draft = Some(labels.contains(Place::Drafts.id()));
     message.flag_status = Some(flag.to_owned());
-    message.labels = Some(labels);
+}
+
+/// Gibt einer Mail genau diese Labels, samt dem, was daraus folgt.
+pub(super) fn set_labels(message: &mut Message, labels: BTreeSet<String>) {
+    show_labels(message, &labels);
+    message.labels = Some(labels.into_iter().collect());
+}
+
+/// Eine bekannte Mail mit neuen Labels und dem, was daraus folgt. Alles andere bleibt offen.
+pub(super) fn relabeled(id: String, labels: BTreeSet<String>) -> Message {
+    let mut message = Message {
+        id,
+        ..Message::default()
+    };
+    set_labels(&mut message, labels);
+    message
 }
 
 /// Ein Label in der Antwort von Gmail; die Zahlen fehlen in der Liste.
@@ -258,7 +279,7 @@ mod tests {
             (&["INBOX", "TRASH"], "deleteditems"),
             (&["Label_7", "STARRED", "CATEGORY_UPDATES"], "archive"),
         ] {
-            let labels: Vec<String> = labels.iter().map(|l| (*l).to_owned()).collect();
+            let labels = labels.iter().map(|l| (*l).to_owned()).collect();
             let place = Place::of_mail(&labels);
             assert_eq!(place.role(), role, "{labels:?}");
             assert_eq!(Place::with_role(role), Some(place));

@@ -382,7 +382,7 @@ export class ArrivedStore {
 
   /** Führt eine andere Aktion aus der Leiste aus. */
   apply(entries: MailListEntry[], action: MailAction): Promise<void> {
-    const mails = this.actions.changeable(entries);
+    const mails = this.actions.concerned(entries, action);
     return this.run([{ entries: mails, action }], this.undoing.describe(mails, action));
   }
 

@@ -119,7 +119,9 @@ export class DemoAccountBackend {
     this.messages = data.messages;
     this.folderChanges = new DemoFolders(data.folders, data.messages);
     this.calendar = new DemoCalendarBackend(data, offline);
-    this.actions = new DemoMailActions(data, offline);
+    this.actions = new DemoMailActions(data, offline, (m, destination) =>
+      this.placeOf(m, destination),
+    );
     this.contacts = new DemoContacts(data, offline);
     this.changes = { mail: this.actions, calendar: this.calendar, contacts: this.contacts };
     this.habits = new DemoRuleHabits(data);
@@ -134,6 +136,11 @@ export class DemoAccountBackend {
       categorize: (id, add, remove) => this.actions.categorize(id, add, remove),
     });
     this.autoReply = new DemoAutoReply(offline);
+  }
+
+  /** Wo eine Mail liegt, die jemand nach `destination` verschiebt. */
+  protected placeOf(_message: MessageSummary, destination: string): string {
+    return destination;
   }
 
   /** Ob es eigene Termine gibt, die beim Abmelden verloren gingen. */
