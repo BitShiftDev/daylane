@@ -93,8 +93,11 @@
     [formField]="f.body"
     [label]="t.body"
     [images]="images()"
+    [(signature)]="signature"
     (imagesAdded)="addImages($event)"
-  />
+  >
+    <app-signature-menu [signature]="signature()" (chosen)="chooseSignature($event)" />
+  </app-mail-editor>
 
   @if (listedAttachments().length > 0 || attaching().length > 0) {
     <ul class="attachments" [attr.aria-label]="t.attachments">

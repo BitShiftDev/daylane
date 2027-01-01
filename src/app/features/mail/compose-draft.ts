@@ -9,6 +9,7 @@ import {
   Recipient,
 } from "./mail-api";
 import { formatRecipients } from "./recipients";
+import type { PlacedSignature, TextSignature } from "./signature-mark";
 
 /** Vorbelegung des Verfassen-Formulars. Empfänger als Zeile, wie man sie tippt. */
 export interface ComposeDraft {
@@ -28,8 +29,10 @@ export interface ComposeDraft {
   subject: string;
   /** Eigener Text als HTML; leer bei einem neuen Formular. */
   body: string;
-  /** Vorbelegte Texte (Signatur, auch die früherer Absender); steht nur einer da, gilt die Mail als leer. */
-  emptyBodies: readonly string[];
+  /** Signatur in `body`; `null` bei einem fortgesetzten Entwurf, bis das Formular nach ihr gesucht hat. */
+  signature: TextSignature | null;
+  /** ID der Vorgabe, mit der die Mail begann oder die der letzte Wechsel des Absenders brachte. */
+  defaultSignature: string | null;
   attachments: AttachmentItem[];
   /** Am Entwurf beim Anbieter hängen Dateien, die nur dort liegen. */
   hasRemoteAttachments: boolean;
@@ -94,14 +97,8 @@ export function replyRecipients(
 
 let nextId = 1;
 
-/** Text einer neuen Mail: eine leere Zeile zum Schreiben, darunter die Signatur. */
-export function bodyWith(signature: string): string {
-  return signature ? `<p></p>${signature}` : "";
-}
-
-/** Neue Mail, auf Wunsch mit `signature` (HTML) unter dem Text. */
-export function newDraft(accountId: string, signature = ""): ComposeDraft {
-  const body = bodyWith(signature);
+/** Neue Mail, auf Wunsch mit `signature` unter einer leeren Zeile zum Schreiben. */
+export function newDraft(accountId: string, signature: PlacedSignature | null = null): ComposeDraft {
   return {
     id: nextId++,
     accountId,
@@ -113,8 +110,14 @@ export function newDraft(accountId: string, signature = ""): ComposeDraft {
     cc: "",
     bcc: "",
     subject: "",
-    body,
-    emptyBodies: [body],
+    body: signature ? `<p></p>${signature.html}` : "",
+    signature: {
+      placed: signature && { id: signature.id, html: signature.html, index: 1 },
+      changed: false,
+      open: signature === null,
+      alone: true,
+    },
+    defaultSignature: signature?.id ?? null,
     attachments: [],
     hasRemoteAttachments: false,
   };
@@ -125,8 +128,12 @@ export function reopenedDraft(draft: ComposeDraft): ComposeDraft {
   return { ...draft, id: nextId++, unsaved: true };
 }
 
-/** Ein gespeicherter Entwurf zum Weiterbearbeiten. */
-export function draftFromDetail(accountId: string, detail: DraftDetail): ComposeDraft {
+/** Ein gespeicherter Entwurf zum Weiterbearbeiten; `defaultSignature` ist die Vorgabe seines Kontos. */
+export function draftFromDetail(
+  accountId: string,
+  detail: DraftDetail,
+  defaultSignature: string | null = null,
+): ComposeDraft {
   return {
     ...newDraft(accountId),
     kind: detail.kind,
@@ -138,6 +145,8 @@ export function draftFromDetail(accountId: string, detail: DraftDetail): Compose
     bcc: formatRecipients(detail.bcc),
     subject: detail.subject,
     body: detail.bodyHtml,
+    signature: null,
+    defaultSignature,
     attachments: detail.attachments,
     hasRemoteAttachments: detail.hasRemoteAttachments,
   };
@@ -149,7 +158,7 @@ export function draftFor(
   kind: Exclude<ComposeKind, "new">,
   source: MessageSummary,
   detail: MessageDetail | null,
-  signature = "",
+  signature: PlacedSignature | null = null,
 ): ComposeDraft {
   if (kind === "forward") {
     return {

@@ -38,10 +38,10 @@ describe("SignatureStore", () => {
     store.setDefault(ACCOUNT.id, "replies", SHORT.id);
     store.setDefault(OTHER_ACCOUNT.id, "newMail", SHORT.id);
 
-    expect(store.textFor(ACCOUNT.id, "newMail")).toBe(WORK.html);
-    expect(store.textFor(ACCOUNT.id, "replies")).toBe(SHORT.html);
-    expect(store.textFor(OTHER_ACCOUNT.id, "newMail")).toBe(SHORT.html);
-    expect(store.textFor(OTHER_ACCOUNT.id, "replies")).toBe("");
+    expect(store.defaultFor(ACCOUNT.id, "newMail")).toEqual(WORK);
+    expect(store.defaultFor(ACCOUNT.id, "replies")).toEqual(SHORT);
+    expect(store.defaultFor(OTHER_ACCOUNT.id, "newMail")).toEqual(SHORT);
+    expect(store.defaultFor(OTHER_ACCOUNT.id, "replies")).toBeNull();
     expect(store.accountsWith(SHORT.id)).toEqual([ACCOUNT.id, OTHER_ACCOUNT.id]);
   });
 

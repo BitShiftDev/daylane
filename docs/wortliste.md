@@ -106,6 +106,7 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | Abwesenheitsnotiz | automatic reply | wie in Outlook; der Abschnitt „Abwesenheit“ heißt „Automatic replies“ |
 | Signatur | signature | |
 | Vorgabe (Signatur) | default | je Konto, für neue Mails und für Antworten; „Keine“ heißt „None“ |
+| Signaturen verwalten | manage signatures | Eintrag im Menü „Signatur“ beim Schreiben |
 | Bezugsmail | original message | worauf man antwortet oder was man weiterleitet |
 | zurückholen (aus dem Postausgang) | bring back | |
 | schon unterwegs | already on its way | |
