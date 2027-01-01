@@ -83,6 +83,26 @@ input {
   color: var(--selected-fg);
 }
 
+.new {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0 0.35rem 0.35rem;
+  padding: 0.4rem 0.6rem;
+  border: none;
+  background: none;
+  text-align: left;
+}
+
+.new:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.new:focus-visible {
+  outline-offset: -2px;
+}
+
 .box {
   display: grid;
   flex: none;

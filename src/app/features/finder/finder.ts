@@ -38,6 +38,7 @@ import { nextFullHour } from "../calendar/event-form-model";
 import { ContactsStore } from "../contacts/contacts-store";
 import { ComposeStore } from "../mail/compose-store";
 import { folderRows } from "../mail/folder-tree";
+import { LabelChanges } from "../mail/label-changes";
 import { MailActionsStore } from "../mail/mail-actions-store";
 import { MailApi, MessageSummary } from "../mail/mail-api";
 import { MailLabelStore } from "../mail/mail-label-store";
@@ -83,6 +84,7 @@ export class Finder {
   private readonly mail = inject(MailStore);
   private readonly labels = inject(MailLabelStore);
   private readonly actions = inject(MailActionsStore);
+  private readonly labelChanges = inject(LabelChanges);
   private readonly app = inject(ApplicationRef);
   private readonly compose = inject(ComposeStore);
   private readonly contacts = inject(ContactsStore);
@@ -228,12 +230,24 @@ export class Finder {
         stays: true,
       },
       ...onlyIf(
-        this.actions.labelsFor(this.mail.selectedEntries()).length > 0,
+        this.actions.labelAccount(this.mail.selectedEntries()) !== null,
         {
           ...this.command("mailLabel", "label", this.t.changeLabels, () => this.changeLabels()),
           stays: true,
         },
       ),
+      ...this.session
+        .shownIds()
+        .filter((accountId) => this.session.placesByLabel(accountId))
+        .map((accountId) => ({
+          id: `command:newLabel:${accountId}`,
+          icon: "label" as const,
+          ...this.t.newLabel,
+          accountId,
+          stays: true,
+          run: () =>
+            this.labelChanges.start({ kind: "create", accountId, parentId: null, name: "" }),
+        })),
       this.command("areaMail", "inbox", home, home.run),
       ...onlyIf(
         calendar,

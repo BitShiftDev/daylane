@@ -1,0 +1,68 @@
+.account {
+  color: var(--muted);
+}
+
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+legend {
+  padding: 0 0 0.5rem;
+  font-weight: 600;
+}
+
+.colors {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 2rem));
+  justify-content: space-between;
+  gap: 0.5rem 0.25rem;
+}
+
+.swatch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  height: 2rem;
+  /* Manche Farben von Gmail sind fast so hell wie das Blatt. */
+  border: 1px solid color-mix(in srgb, var(--text) 35%, transparent);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.swatch:has(:checked) {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.swatch:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+/* „Ohne Farbe“ und die bisherige stehen mit Namen über den übrigen. */
+.swatch.named {
+  display: flex;
+  grid-column: 1 / -1;
+  justify-self: start;
+  gap: 0.4rem;
+  padding: 0 0.7rem;
+  font-weight: 400;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 400;
+}
+
+.check input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}

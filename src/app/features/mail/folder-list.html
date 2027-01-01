@@ -37,12 +37,12 @@
           </span>
         }
       </button>
-      <app-folder-menu [folder]="folder" [trashed]="trashed().has(folder.id)" />
+      <app-folder-menu class="row-menu" [folder]="folder" [trashed]="trashed().has(folder.id)" />
     </li>
   }
 </ul>
 @if (changes.possible()) {
-  <button type="button" class="new-folder" (click)="changes.start({ kind: 'create', parent: null })">
+  <button type="button" class="below" (click)="changes.start({ kind: 'create', parent: null })">
     <dl-icon name="plus" [size]="18" />
     {{ t.newFolder }}
   </button>

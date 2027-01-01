@@ -202,7 +202,78 @@ export const mail: MailTexts = {
     choose: "Labels",
     search: "Find a label",
     noMatch: "No label has that name.",
+    none: "No labels yet.",
     apply: "Apply",
+
+    actionsFor: (label) => `Actions for label ${label}`,
+    newLabel: "New label…",
+    newSublabel: "New sublabel…",
+    edit: "Edit…",
+    hide: "Hide",
+    show: "Show",
+    delete: "Delete…",
+    showAll: "All labels",
+    showFewer: "Fewer labels",
+
+    dialog: {
+      createTitle: "New label",
+      editTitle: (label) => `Edit label “${label}”`,
+      deleteTitle: (label) => `Delete label “${label}”?`,
+      inAccount: (account) => `In the account ${account}`,
+      name: "Name",
+      parent: "Nested under",
+      topLevel: "No other label",
+      color: "Color",
+      colors: {
+        none: "No color",
+        own: "Current color",
+        red: "Red",
+        orange: "Orange",
+        yellow: "Yellow",
+        green: "Green",
+        mint: "Mint",
+        teal: "Teal",
+        blue: "Blue",
+        purple: "Purple",
+        pink: "Pink",
+        gray: "Gray",
+        lightRed: "Light red",
+        lightOrange: "Light orange",
+        lightYellow: "Light yellow",
+        lightGreen: "Light green",
+        lightMint: "Light mint",
+        lightTeal: "Light teal",
+        lightBlue: "Light blue",
+        lightPurple: "Light purple",
+        lightPink: "Light pink",
+        lightGray: "Light gray",
+      },
+      sidebar: "In the folder column",
+      visibility: {
+        show: "Show",
+        showIfUnread: "Show only with unread messages",
+        hide: "Hide",
+      },
+      inLists: "Show on messages in lists",
+      create: "Create",
+      save: "Save",
+      counting: "Gmail is counting the messages…",
+      mailsStay: (mails) =>
+        mails === null
+          ? "The messages with this label will be kept."
+          : mails === 0
+            ? "No message has this label."
+            : plural(mails, {
+                one: "1 message has this label. The message will be kept.",
+                other: `${mails} messages have this label. The messages will be kept.`,
+              }),
+      belowToo: (n) =>
+        plural(n, {
+          one: "1 sublabel will be deleted as well.",
+          other: `${n} sublabels will be deleted as well.`,
+        }),
+      irreversible: "This takes effect in Gmail right away and can’t be undone.",
+    },
   },
 
   folders: {

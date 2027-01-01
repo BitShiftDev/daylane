@@ -624,10 +624,10 @@ describe.each<Layout>(["classic", "lane"])("Labels vergeben (%s)", (layout) => {
     expect(store().undoStep()?.text).toBe("„Betreff lea“ mit dem Label „Lea Verein“ versehen");
   });
 
-  it("gibt es ohne eigene Labels und bei anderen Konten nicht zur Auswahl", async () => {
-    mails = [mail("neu", "INBOX")];
-    labels = [];
-    const fixture = await open();
+  it("gibt es bei anderen Konten nicht zur Auswahl", async () => {
+    commands.returns("auth_status", status({ accounts: [ACCOUNT] }));
+    mails = [mail("neu", "inbox-id", { accountId: ACCOUNT.id })];
+    const fixture = await open("inbox-id");
     await read("neu", fixture);
     await press("l", fixture);
     expect(picker()).toBeNull();

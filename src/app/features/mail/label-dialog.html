@@ -1,0 +1,105 @@
+@if (changes.task(); as task) {
+  <dialog
+    #dialog
+    aria-labelledby="label-dialog-title"
+    (cancel)="cancel($event)"
+    (keydown)="$event.stopPropagation()"
+  >
+    <form (submit)="submit($event)">
+      <h2 id="label-dialog-title">{{ title() }}</h2>
+      @if (account(); as account) {
+        <p class="account">{{ t.inAccount(account) }}</p>
+      }
+      @if (task.kind === "delete") {
+        @if (consequence(); as consequence) {
+          <p role="status">{{ consequence }}</p>
+        }
+      } @else {
+        @let form = this.form();
+        <label for="label-name">{{ t.name }}</label>
+        <input
+          #name
+          id="label-name"
+          type="text"
+          autocomplete="off"
+          [maxLength]="maxLength"
+          [value]="form.name"
+          [attr.aria-invalid]="changes.error() ? 'true' : null"
+          [attr.aria-describedby]="changes.error() ? 'label-error' : null"
+          (input)="set({ name: name.value })"
+        />
+        <label for="label-parent">{{ t.parent }}</label>
+        <select #parent id="label-parent" (change)="set({ parentId: parent.value || null })">
+          <option value="" [selected]="form.parentId === null">{{ t.topLevel }}</option>
+          @for (choice of parents(); track choice.id) {
+            <option [value]="choice.id" [title]="choice.title" [selected]="choice.id === form.parentId">
+              {{ choice.name }}
+            </option>
+          }
+        </select>
+        <fieldset>
+          <legend>{{ t.color }}</legend>
+          <div class="colors">
+            @for (choice of colors(); track choice.name) {
+              <label
+                class="swatch"
+                [class.named]="isNamed(choice)"
+                [title]="t.colors[choice.name]"
+                [style.background]="choice.background"
+                [style.color]="choice.color"
+              >
+                <input
+                  class="visually-hidden"
+                  type="radio"
+                  name="label-color"
+                  [value]="choice.name"
+                  [attr.aria-label]="t.colors[choice.name]"
+                  [checked]="sameColor(choice.value, form.color)"
+                  (change)="set({ color: choice.value })"
+                />
+                @if (sameColor(choice.value, form.color)) {
+                  <dl-icon name="check" [size]="16" />
+                }
+                @if (isNamed(choice)) {
+                  {{ t.colors[choice.name] }}
+                }
+              </label>
+            }
+          </div>
+        </fieldset>
+        <label for="label-sidebar">{{ t.sidebar }}</label>
+        <select #sidebar id="label-sidebar" (change)="set({ sidebar: visibilities[sidebar.selectedIndex] })">
+          @for (visibility of visibilities; track visibility) {
+            <option [value]="visibility" [selected]="visibility === form.sidebar">
+              {{ t.visibility[visibility] }}
+            </option>
+          }
+        </select>
+        <label class="check">
+          <input
+            #inLists
+            type="checkbox"
+            [checked]="form.inLists"
+            (change)="set({ inLists: inLists.checked })"
+          />
+          {{ t.inLists }}
+        </label>
+      }
+      @if (changes.error(); as error) {
+        <p id="label-error" class="error" role="alert">{{ describeError(error) }}</p>
+      }
+      <div class="buttons">
+        @if (task.kind === "delete") {
+          <button type="submit" class="danger" [disabled]="busy() || changes.loss() === null">
+            {{ deleteLabel }}
+          </button>
+        } @else {
+          <button type="submit" class="primary" [disabled]="busy()">
+            {{ task.kind === "create" ? t.create : t.save }}
+          </button>
+        }
+        <button #cancelButton type="button" (click)="cancel($event)">{{ cancelLabel }}</button>
+      </div>
+    </form>
+  </dialog>
+}

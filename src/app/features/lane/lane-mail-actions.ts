@@ -87,7 +87,7 @@ import { RuleStarter } from "../rules/rule-starter";
       </select>
     </label>
     }
-    @if (labels().length > 0) {
+    @if (takesLabels()) {
       <button
         #labelButton
         type="button"
@@ -167,9 +167,8 @@ export class LaneMailActions {
     this.changeable() ? this.actions.moveTargets(this.entries()) : null,
   );
   protected readonly labelTargets = computed(() => this.actions.labelTargets(this.entries()));
-  /** Labels zur Auswahl; leer, wo es keine gibt. */
-  protected readonly labels = computed(() =>
-    this.changeable() ? this.actions.labelsFor(this.entries()) : [],
+  protected readonly takesLabels = computed(
+    () => this.changeable() && this.actions.labelAccount(this.entries()) !== null,
   );
   /** Nach einem Abruf sind es neue Objekte, aber dieselben Zeilen. */
   private readonly rowKeys = computed(() => this.entries().map((e) => e.key).join("\n"));
@@ -201,7 +200,7 @@ export class LaneMailActions {
 
   /** L: Öffnet die Auswahl der Labels. */
   openLabels(): boolean {
-    if (this.labels().length === 0) {
+    if (!this.takesLabels()) {
       return false;
     }
     this.choosingLabels.set(true);

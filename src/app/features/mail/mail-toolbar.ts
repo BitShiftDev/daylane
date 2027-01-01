@@ -118,8 +118,8 @@ export class MailToolbar {
 
   /** Labels darunter, in die sich verschieben lässt; leer, wo es keine gibt. */
   protected readonly labelTargets = computed(() => this.actions.labelTargets(this.entries()));
-  private readonly labels = computed(() =>
-    this.changeable() ? this.actions.labelsFor(this.entries()) : [],
+  private readonly takesLabels = computed(
+    () => this.changeable() && this.actions.labelAccount(this.entries()) !== null,
   );
   /** Die Auswahl der Labels ist offen; andere Zeilen schließen sie. */
   protected readonly choosingLabels = linkedSignal({
@@ -166,7 +166,7 @@ export class MailToolbar {
           { id: "move", label: this.t.move, icon: "folder-move", key: "mailMove" },
         ] as const)
       : []),
-    ...(this.labels().length > 0
+    ...(this.takesLabels()
       ? ([{ id: "labels", label: this.t.labels, icon: "label", key: "mailLabel" }] as const)
       : []),
     ...(this.changeable() ? this.markEntries() : []),
@@ -251,9 +251,9 @@ export class MailToolbar {
     return true;
   }
 
-  /** Öffnet die Auswahl der Labels; `false`, wo es keine gibt. */
+  /** Öffnet die Auswahl der Labels; `false`, wo es keine geben kann. */
   openLabels(): boolean {
-    if (this.labels().length === 0) {
+    if (!this.takesLabels()) {
       return false;
     }
     // Ein eben geschlossenes Menü gibt erst noch den Fokus an seinen Knopf zurück.

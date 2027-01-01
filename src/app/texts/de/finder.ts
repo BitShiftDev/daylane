@@ -23,6 +23,7 @@ export const finder = {
   newEvent: { title: "Neuer Termin", also: "anlegen Kalender" },
   newContact: { title: "Neuer Kontakt", also: "anlegen Person" },
   syncMail: { title: "Mails abrufen", also: "aktualisieren synchronisieren" },
+  newLabel: { title: "Neues Label", also: "anlegen erstellen Gmail" },
   changeLabels: { title: "Labels der offenen Mail ändern", also: "geben vergeben entfernen Gmail" },
   day: { title: "Heute im Kalender", also: "Tag Tagesansicht" },
   week: { title: "Woche im Kalender", also: "Wochenansicht" },
