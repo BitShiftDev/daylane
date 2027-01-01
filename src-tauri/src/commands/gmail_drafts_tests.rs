@@ -2,7 +2,7 @@
 //! löschen. Gmail ist nachgebaut (`google::test_server`), die Entwürfe sind erfunden.
 
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tokio::sync::mpsc::unbounded_channel;
 use wiremock::ResponseTemplate;
@@ -117,14 +117,14 @@ impl Drafts {
 
     pub(super) async fn discard(&self, id: &str) {
         let (db, entry) = (self.setup.db(), self.entry(id).await.unwrap());
-        let client = self.account.gmail().unwrap();
+        let client = self.account.google_client().unwrap();
         discard(db, &client, &self.setup.id, &entry, &format!("op-{id}"))
             .await
             .unwrap();
     }
 
     pub(super) async fn adopt(&self, message_id: &str, id: &str) -> Adoption {
-        let client = self.account.gmail().unwrap();
+        let client = self.account.google_client().unwrap();
         adopt_draft(self.setup.db(), &client, &self.setup.id, message_id, id)
             .await
             .unwrap()
@@ -506,6 +506,66 @@ async fn a_strange_draft_is_never_taken_for_the_own() {
     drafts.close().await;
 }
 
+/// Zwei gleiche Entwürfe aus derselben Sekunde, offen ist von beiden, ob sie ankamen, und nur der
+/// erste kam an: Der zweite bekommt ihn nicht, auch wenn der erste inzwischen verworfen ist.
+#[tokio::test]
+async fn equal_drafts_waiting_together_are_told_apart() {
+    for discards in [false, true] {
+        let drafts = Drafts::new(&format!("entwurf-gleich-{discards}")).await;
+        // Was zuletzt geändert wurde, kommt zuletzt dran.
+        let save = async |id: &str| {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            let mut content = content("Probe");
+            content.body_html = format!("<p>Text {id}</p>");
+            drafts.save(id, &content).await;
+        };
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let second = Duration::from_secs(1);
+        tokio::time::sleep(second - Duration::from_nanos(now.subsec_nanos().into())).await;
+        save("a").await;
+        drafts.lose_answer("upload/drafts");
+        drafts.upload().await;
+        drafts.gmail.mailbox().rewrite = None;
+        save("b").await;
+        save("a").await;
+        drafts.go_offline();
+        drafts.upload().await;
+        let key = async |id| drafts.entry(id).await.unwrap().draft_key.unwrap();
+        assert_ne!(key("a").await, key("b").await);
+
+        if discards {
+            drafts.discard("a").await;
+        }
+        drafts.go_online();
+        drafts.upload().await;
+        drafts.sync().await;
+        assert_eq!(drafts.gmail.drafts().len(), 2);
+        let kept = if discards { &["b"][..] } else { &["a", "b"] };
+        for id in kept {
+            let own = drafts.entry(id).await.unwrap().gmail_draft_id.unwrap();
+            let text = text_of(&drafts.gmail, &own).await;
+            assert_eq!(text, format!("Text {id}"));
+        }
+        drafts.close().await;
+    }
+}
+
+/// Passen zwei Entwürfe auf den offenen Stand, gilt keiner als der eigene.
+#[tokio::test]
+async fn two_matching_drafts_leave_it_open() {
+    let drafts = Drafts::new("entwurf-zwei-passen").await;
+    drafts.write("a", "Probe").await;
+    drafts.lose_answer("upload/drafts");
+    drafts.upload().await;
+    drafts.gmail.mailbox().rewrite = None;
+    let copy = String::from_utf8(drafts.gmail.raw_draft("r-1")).unwrap();
+    drafts.gmail.write_draft(None, copy.as_bytes());
+    drafts.upload().await;
+    let own = drafts.entry("a").await.unwrap().gmail_draft_id.unwrap();
+    assert_eq!(own, "r-3");
+    drafts.close().await;
+}
+
 // ---------- Im Browser geändert ----------
 
 /// Was im Browser mit einem Entwurf geschieht, den Daylane kennt.
@@ -847,7 +907,7 @@ async fn what_cannot_be_continued_stays_as_it_is() {
     drafts.gmail.write_draft(None, encrypted.as_bytes());
     drafts.sync().await;
     let message_id = drafts.folder().await.pop().unwrap();
-    let client = drafts.account.gmail().unwrap();
+    let client = drafts.account.google_client().unwrap();
     let refused = client.draft_content(&message_id).await.unwrap_err();
     assert!(matches!(refused, ProviderError::Rejected(_)), "{refused:?}");
 
@@ -953,7 +1013,7 @@ async fn an_unsettled_version_goes_with_the_draft() {
 async fn a_draft_moves_between_gmail_and_other_accounts() {
     let drafts = Drafts::new("entwurf-absender").await;
     let (db, google) = (drafts.setup.db(), &drafts.setup.id);
-    let client = drafts.account.gmail().unwrap();
+    let client = drafts.account.google_client().unwrap();
     let other = "anderes";
     db::upsert_account(db, other, "jana@example.net", None)
         .await
@@ -1007,7 +1067,9 @@ async fn a_draft_moves_between_gmail_and_other_accounts() {
 /// einer gesendeten Mail, außer jemand hat den Entwurf gelöscht, in dem es stand.
 #[tokio::test]
 async fn no_text_is_lost_whatever_happens() {
-    let runs = (1..=12_u64).map(|seed| tokio::spawn(shuffle(seed)));
+    let runs = (1..=12_u64)
+        .chain([1102])
+        .map(|seed| tokio::spawn(shuffle(seed)));
     for run in runs.collect::<Vec<_>>() {
         run.await.unwrap();
     }

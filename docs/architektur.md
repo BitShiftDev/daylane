@@ -394,8 +394,9 @@ denn Gmail ersetzt die Mail; in Listen steht nur sie, und in `remote_draft_id` a
   Stunde. Deshalb steht vorher in `draft_attempt` und `draft_key`, welcher Stand unterwegs ist und
   woran er zu erkennen ist: an Datum, Betreff und Empfängern. Sieht der Abgleich ihn vor der Antwort,
   gehört er gleich zum Eintrag. Ging die Antwort verloren, sucht ihn der nächste Lauf, statt ihn noch
-  einmal hochzuladen. Passt nichts genau, entsteht ein zweiter Entwurf; einen fremden übernimmt
-  Daylane nie. Nur was jemand nach dem Vergleich und vor dem Ende des Hochladens im Browser
+  einmal hochzuladen. Damit zwei gleiche Entwürfe aus derselben Sekunde unterscheidbar bleiben,
+  bekommt der zweite ein Datum eine Sekunde später, solange der erste offen ist. Passt nichts genau
+  oder mehreres, entsteht ein zweiter Entwurf; einen fremden übernimmt Daylane nie. Nur was jemand nach dem Vergleich und vor dem Ende des Hochladens im Browser
   schreibt, geht verloren: Eine Bedingung nimmt Gmail beim Ersetzen nicht an.
 - *Unterhaltung.* Antworten und Weiterleitungen bekommen die `threadId` der Bezugsmail, fortgesetzte
   Entwürfe behalten ihre (`gmail_thread_id`). Mit einem anderen Betreff geht sie nicht mit, „AW:“ und

@@ -23,6 +23,18 @@ pub struct DraftAttempt<'a> {
     pub thread: Option<&'a GmailThread>,
 }
 
+/// Ob schon ein Stand, von dem offen ist, ob er ankam, an `key` zu erkennen wäre.
+pub async fn is_gmail_draft_awaited(db: &Db, account_id: &str, key: i64) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM outbox
+         WHERE account_id = ? AND draft_key = ? AND draft_attempt IS NOT NULL)",
+    )
+    .bind(account_id)
+    .bind(key)
+    .fetch_one(db)
+    .await
+}
+
 pub async fn begin_gmail_draft(
     db: &Db,
     account_id: &str,

@@ -309,7 +309,7 @@ impl AccountState {
     }
 
     /// Zugang zu Gmail, für das, was nur dort geht.
-    pub(crate) fn gmail(&self) -> CommandResult<GoogleClient> {
+    pub(crate) fn google_client(&self) -> CommandResult<GoogleClient> {
         match self.session()? {
             AccountSession::Google(session) => Ok(session.client()),
             AccountSession::Microsoft(_) | AccountSession::Imap(_) => {

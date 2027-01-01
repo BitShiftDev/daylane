@@ -31,7 +31,7 @@ async fn upload(client: &GoogleClient, mail: &[u8]) -> Result<Value, ProviderErr
 async fn client(setup: &Setup) -> GoogleClient {
     setup.gmail.add("1", &["INBOX"]);
     assert_eq!(setup.gmail.write_draft(Some("1"), MAIL), "r-1");
-    setup.added().await.gmail().unwrap()
+    setup.added().await.google_client().unwrap()
 }
 
 #[tokio::test]

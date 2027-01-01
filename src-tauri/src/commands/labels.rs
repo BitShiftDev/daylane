@@ -167,7 +167,7 @@ impl AccountState {
         self.sign_out_signal
             .run(async {
                 let _sync = self.sync_lock.lock().await;
-                Ok(change(self.gmail()?).await?)
+                Ok(change(self.google_client()?).await?)
             })
             .await
     }

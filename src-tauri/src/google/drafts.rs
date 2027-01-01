@@ -8,8 +8,9 @@
 //!
 //! Ein großer Entwurf ist lange unterwegs. Der Abgleich läuft dabei weiter und sieht den neuen
 //! Stand vielleicht zuerst, oder die Antwort geht verloren. Deshalb steht vorher am Eintrag der
-//! Outbox, was hinausgeht und woran es zu erkennen ist, siehe [`draft_key`]. Was
-//! passt, gilt als der eigene Stand; im Zweifel entsteht ein zweiter Entwurf.
+//! Outbox, was hinausgeht und woran es zu erkennen ist, siehe [`draft_key`]. Nie warten zwei
+//! Stände auf dasselbe. Was als Einziges passt, gilt als der eigene Stand; im Zweifel entsteht
+//! ein zweiter Entwurf.
 
 use std::collections::BTreeSet;
 
@@ -81,10 +82,19 @@ pub(super) async fn save(
         return Ok(());
     }
 
-    let ready = client.compose_draft(mail, now_seconds()).await?.own_copy();
-    upload::require_fit(&ready)?;
-    let mut message = Message::default();
-    Header::read(&ready).fill(&mut message);
+    let mut written_at = now_seconds();
+    let (ready, mut message, key) = loop {
+        let ready = client.compose_draft(mail, written_at).await?.own_copy();
+        upload::require_fit(&ready)?;
+        let mut message = Message::default();
+        Header::read(&ready).fill(&mut message);
+        let key = draft_key(&message);
+        if !db::is_gmail_draft_awaited(db, account_id, key).await? {
+            break (ready, message, key);
+        }
+        // Zwei offene Stände aus derselben Sekunde wären nicht zu unterscheiden.
+        written_at += 1;
+    };
 
     let labels = client.lock_labels().await;
     let located = locate(client, mail).await?;
@@ -92,7 +102,7 @@ pub(super) async fn save(
     let thread = thread_of(mail).await?;
     let attempt = DraftAttempt {
         revision: entry.revision,
-        key: draft_key(&message),
+        key,
         draft_id: located.as_ref().map(|at| at.draft_id.as_str()),
         thread: thread.as_ref(),
     };
@@ -332,7 +342,8 @@ async fn locate(
 }
 
 /// Sucht einen neuen Entwurf unter denen, die Daylane noch nicht kennt: Die übrigen hat der
-/// Abgleich schon zugeordnet.
+/// Abgleich schon zugeordnet. Passen mehrere, bleibt es offen, welcher der eigene ist, und keiner
+/// gilt als gefunden.
 async fn search(
     client: &GoogleClient,
     key: i64,
@@ -354,10 +365,14 @@ async fn search(
         is_new: false,
     });
     let (found, failure) = messages::fetch_until_failure(client, wanted.collect()).await?;
-    let found = found.iter().find(|mail| draft_key(&mail.message) == key);
-    let Some(id) = found.map(|mail| mail.message.id.as_str()) else {
-        return failure.map_or(Ok(None), Err);
+    if let Some(failure) = failure {
+        return Err(failure);
+    }
+    let mut matching = found.iter().filter(|mail| draft_key(&mail.message) == key);
+    let (Some(mail), None) = (matching.next(), matching.next()) else {
+        return Ok(None);
     };
+    let id = mail.message.id.as_str();
     // Erst ganz zeigt sie, ob sie Anhänge hat.
     let message = fetch(client, id).await?;
     let draft = drafts.iter().find(|draft| draft.message.id == id);
