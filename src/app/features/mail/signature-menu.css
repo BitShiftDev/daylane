@@ -1,0 +1,79 @@
+:host {
+  display: flex;
+  margin-left: auto;
+}
+
+button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.3rem 0.5rem;
+}
+
+.menu {
+  position: fixed;
+  inset: auto;
+  display: none;
+  width: max-content;
+  min-width: 12rem;
+  max-width: min(22rem, calc(100vw - 1rem));
+  max-height: min(24rem, 60vh);
+  margin: 0;
+  padding: 0.35rem;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 10px 30px var(--menu-shadow);
+}
+
+.menu.open {
+  display: block;
+}
+
+[role="menuitem"] {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.7rem 0.5rem 0.5rem;
+  border-radius: 8px;
+  outline: none;
+  cursor: pointer;
+}
+
+[role="menuitem"]:focus,
+[role="menuitem"]:hover {
+  background: var(--selected-bg);
+  color: var(--selected-fg);
+}
+
+[role="menuitem"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.check {
+  display: flex;
+  flex: none;
+  width: 1rem;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.manage {
+  position: relative;
+  margin-top: 0.7rem;
+}
+
+.manage::before {
+  position: absolute;
+  inset: -0.35rem 0 auto;
+  border-top: 1px solid var(--line);
+  content: "";
+}

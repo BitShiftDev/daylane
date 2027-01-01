@@ -33,6 +33,8 @@ export class SignatureStore {
 
   /** In der Reihenfolge, in der sie dazukamen. */
   readonly list = computed(() => this.current().signatureList);
+  /** Signaturen, die einen Text haben. */
+  readonly usable = computed(() => this.list().filter(({ html }) => html !== ""));
 
   constructor() {
     // Liste, Vorgaben und die leeren alten Felder kommen zusammen in die Datei, in einem Schritt.
@@ -44,10 +46,10 @@ export class SignatureStore {
     });
   }
 
-  /** HTML, das unter einer Mail aus diesem Konto steht; leer bei „Keine“. */
-  textFor(accountId: string, use: SignatureUse): string {
+  /** Signatur, die unter einer Mail aus diesem Konto steht; `null` bei „Keine“ und ohne Text. */
+  defaultFor(accountId: string, use: SignatureUse): Signature | null {
     const id = this.defaultsOf(accountId)[use];
-    return this.list().find((s) => s.id === id)?.html ?? "";
+    return this.usable().find((s) => s.id === id) ?? null;
   }
 
   defaultsOf(accountId: string): SignatureDefaults {

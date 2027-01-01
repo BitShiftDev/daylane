@@ -82,6 +82,13 @@ export const compose = {
     `${subject ? `„${subject}“` : "Die Mail"} wird ${when} gesendet`,
   discarded: (subject: string) => (subject ? `„${subject}“ verworfen` : "Mail verworfen"),
 
+  /** Menü rechts in der Werkzeugleiste. */
+  signature: {
+    label: "Signatur",
+    chosen: "gewählt",
+    manage: "Signaturen verwalten …",
+  },
+
   /** Werkzeugleiste des Editors, auch für Signatur, Abwesenheitsnotiz und Termine. */
   editor: {
     toolbar: (field: string) => `Formatierung: ${field}`,
