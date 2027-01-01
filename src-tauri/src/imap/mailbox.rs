@@ -14,7 +14,7 @@ use crate::db::{self, Db, ImapFolder, ImapLocation, OutboxEntry};
 use crate::model::{
     MailFolder, Message, MessageBody, MessageFlags, Page, RemoteAttachment, RemoteDraftContent,
 };
-use crate::provider::{DeliveryError, MailProvider, OutgoingMail, ProviderError, SearchHits};
+use crate::provider::{DeliveryError, Halt, MailProvider, OutgoingMail, ProviderError, SearchHits};
 use crate::texts;
 
 /// Ab so vielen Bytes am Tag lädt Daylane von Gmail vorab keine älteren Texte mehr. Google
@@ -531,7 +531,7 @@ impl MailProvider for ImapMailbox {
         self.deliver(mail).await
     }
 
-    async fn save_draft(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
+    async fn save_draft(&self, mail: &OutgoingMail<'_>, _: &Halt) -> Result<(), DeliveryError> {
         self.store_draft(mail).await
     }
 

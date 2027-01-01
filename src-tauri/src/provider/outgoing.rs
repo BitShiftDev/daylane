@@ -44,6 +44,8 @@ pub enum DeliveryError {
     Db(sqlx::Error),
     /// Der Entwurf wurde beim Anbieter gelöscht; der nächste Lauf legt ihn neu an.
     DraftVanished,
+    /// Der Entwurf wird gerade gesendet, verworfen oder geändert; dieser Stand ist überholt.
+    Overtaken,
     /// Ob die Mail hinausging, lässt sich nicht klären; das entscheidet der Nutzer.
     Unclear,
 }

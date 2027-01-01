@@ -28,7 +28,7 @@ use crate::db::{self, Db, OutboxAttachment, OutboxEntry, OutboxStatus};
 use crate::model::{
     BodyType, ComposeKind, DraftContent, MailOp, Message, MessageBody, RemoteAttachment,
 };
-use crate::provider::{DeliveryError, MailProvider, OutgoingMail, ProviderError};
+use crate::provider::{DeliveryError, MailProvider, OutgoingMail, ProviderError, Turns};
 use crate::texts;
 
 /// Erste Wartezeit nach einem vorübergehenden Fehler; verdoppelt sich je Versuch.
@@ -61,14 +61,22 @@ impl OutboxReport {
 }
 
 /// Sendet alle fälligen Mails der Outbox. Ist das Netz weg oder drosselt der
-/// Anbieter, warten auch die übrigen Mails auf den nächsten Lauf.
-pub async fn process_outbox<P: MailProvider>(
+/// Anbieter, warten auch die übrigen Mails auf den nächsten Lauf, und die Entwürfe ebenso: Dann
+/// endet es mit `false`.
+pub async fn send_mails<P: MailProvider>(
     db: &Db,
     provider: &P,
     account_id: &str,
-) -> Result<OutboxReport, sqlx::Error> {
+    turns: &Turns,
+) -> Result<(OutboxReport, bool), sqlx::Error> {
     let mut report = OutboxReport::default();
-    for entry in db::due_outbox(db, account_id).await? {
+    for due in db::due_outbox(db, account_id).await? {
+        let _turn = turns.take(&due.id).await;
+        // Ging sie gerade noch als Entwurf hinaus, steht erst jetzt fest, was daraus wurde.
+        let entry = db::get_outbox(db, account_id, &due.id).await?;
+        let Some(entry) = entry.filter(|entry| entry.status == OutboxStatus::Queued) else {
+            continue;
+        };
         let mail = OutgoingMail {
             db,
             account_id,
@@ -95,6 +103,8 @@ pub async fn process_outbox<P: MailProvider>(
                 report.deferred += 1;
                 continue;
             }
+            // Das gibt es nur beim Speichern.
+            Err(DeliveryError::Overtaken) => continue,
             Err(DeliveryError::Unclear) => {
                 db::doubt_outbox(db, account_id, &entry.id).await?;
                 report.unclear += 1;
@@ -111,7 +121,7 @@ pub async fn process_outbox<P: MailProvider>(
                     .await?;
                 report.deferred += 1;
                 // Offline oder gedrosselt: die übrigen Mails hätten dasselbe Problem.
-                return Ok(report);
+                return Ok((report, false));
             }
             Retry::Never => {
                 // Der Anbieter hat die Anfrage abgelehnt, also nichts gesendet.
@@ -122,7 +132,27 @@ pub async fn process_outbox<P: MailProvider>(
         }
     }
 
-    for mut entry in db::dirty_drafts(db, account_id).await? {
+    Ok((report, true))
+}
+
+/// Speichert alle geänderten Entwürfe beim Anbieter; liefert, wie viele es wurden. Was sich
+/// währenddessen ändert, kommt mit dem nächsten Lauf.
+pub async fn upload_drafts<P: MailProvider>(
+    db: &Db,
+    provider: &P,
+    account_id: &str,
+    turns: &Turns,
+) -> Result<usize, sqlx::Error> {
+    let mut uploaded = 0;
+    for dirty in db::dirty_drafts(db, account_id).await? {
+        let (_turn, halt) = turns.take_for_upload(&dirty.id).await;
+        let entry = db::get_outbox(db, account_id, &dirty.id).await?;
+        let is_dirty = |entry: &OutboxEntry| {
+            entry.status == OutboxStatus::Draft && entry.revision > entry.uploaded_revision
+        };
+        let Some(mut entry) = entry.filter(is_dirty) else {
+            continue;
+        };
         // Ein Entwurf darf halb getippte Adressen enthalten; der Anbieter nicht.
         let content = &mut entry.content;
         for list in [&mut content.to, &mut content.cc, &mut content.bcc] {
@@ -133,14 +163,20 @@ pub async fn process_outbox<P: MailProvider>(
             account_id,
             entry: &entry,
         };
-        match provider.save_draft(&mail).await {
+        let saved = tokio::select! {
+            saved = provider.save_draft(&mail, &halt) => saved,
+            () = halt.overdue(), if provider.uploads_drafts_aside() => Err(DeliveryError::Overtaken),
+        };
+        match saved {
             Ok(()) => {
                 db::set_draft_uploaded(db, account_id, &entry.id, entry.revision, None).await?;
-                report.drafts_uploaded += 1;
+                uploaded += 1;
             }
             Err(DeliveryError::Db(e)) => return Err(e),
             // Beim nächsten Lauf neu anlegen; der Entwurf bleibt geändert.
             Err(DeliveryError::DraftVanished) => lose_draft(db, account_id, &entry.id).await?,
+            // Er bleibt geändert, oder es gibt ihn gleich nicht mehr.
+            Err(DeliveryError::Overtaken) => {}
             // Das gibt es nur beim Senden.
             Err(DeliveryError::Unclear) => {}
             // Entwürfe zählen ihre Versuche nicht; die nächste Änderung ist der nächste.
@@ -160,6 +196,21 @@ pub async fn process_outbox<P: MailProvider>(
                 }
             },
         }
+    }
+    Ok(uploaded)
+}
+
+/// Ein ganzer Lauf, in dem niemand dazwischenkommt.
+#[cfg(test)]
+pub async fn process_outbox<P: MailProvider>(
+    db: &Db,
+    provider: &P,
+    account_id: &str,
+) -> Result<OutboxReport, sqlx::Error> {
+    let turns = Turns::default();
+    let (mut report, goes_on) = send_mails(db, provider, account_id, &turns).await?;
+    if goes_on {
+        report.drafts_uploaded = upload_drafts(db, provider, account_id, &turns).await?;
     }
     Ok(report)
 }

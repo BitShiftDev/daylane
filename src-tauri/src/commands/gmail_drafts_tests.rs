@@ -1,7 +1,8 @@
 //! Entwürfe bei Gmail: speichern, verlorene Antworten, Änderungen im Browser, fortsetzen und
 //! löschen. Gmail ist nachgebaut (`google::test_server`), die Entwürfe sind erfunden.
 
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tokio::sync::mpsc::unbounded_channel;
@@ -13,7 +14,7 @@ use super::google_tests::Setup;
 use super::*;
 use crate::compose::{WholeMail, read_draft};
 use crate::db::OutboxEntry;
-use crate::google::test_server::{Draft, Gmail, refusal};
+use crate::google::test_server::{Draft, Gmail, Mailbox, refusal};
 use crate::graph::scripted::ScriptedProvider;
 use crate::model::{FileInfo, RemoteDraftContent};
 use crate::provider::MailProvider;
@@ -109,6 +110,30 @@ impl Drafts {
 
     pub(super) async fn write(&self, id: &str, text: &str) {
         self.save(id, &content(text)).await;
+    }
+
+    /// Hängt eine Datei an, mit der ein Entwurf in mehreren Teilen hinausgeht.
+    pub(super) async fn attach_large(&self, id: &str) {
+        let file = FileInfo {
+            name: "Plan.bin",
+            content_type: "application/octet-stream",
+            content_id: None,
+        };
+        let (db, account_id) = (self.setup.db(), &self.setup.id);
+        let content = vec![b'p'; 600_000];
+        db::add_attachment(db, account_id, id, &format!("{id}-datei"), file, &content)
+            .await
+            .unwrap();
+    }
+
+    /// Sobald der erste Teil eines Uploads da ist, geschieht `then`, und erst danach geht es weiter.
+    pub(super) fn midway(&self, then: impl Fn(&mut Mailbox) + Send + 'static) {
+        let count = AtomicUsize::new(0);
+        self.gmail.mailbox().meanwhile = Some(Box::new(move |path, mailbox| {
+            if path == "parts/0" && count.fetch_add(1, Relaxed) == 0 {
+                then(mailbox);
+            }
+        }));
     }
 
     pub(super) async fn entry(&self, id: &str) -> Option<OutboxEntry> {
@@ -685,6 +710,44 @@ async fn a_draft_deleted_during_the_upload_is_created_again() {
     drafts.close().await;
 }
 
+/// Was jemand während eines langen Uploads im Browser tut, bleibt, und der eigene Stand auch.
+#[tokio::test]
+async fn nothing_written_during_a_long_upload_is_replaced() {
+    for (test, browser) in [
+        ("entwurf-lang-geaendert", Browser::Edits),
+        ("entwurf-lang-geloescht", Browser::Deletes),
+        ("entwurf-lang-gesendet", Browser::Sends),
+    ] {
+        let drafts = Drafts::new(test).await;
+        drafts.write("a", "Erster Stand").await;
+        drafts.attach_large("a").await;
+        assert_eq!(drafts.upload().await, SAVED);
+        drafts.only("a", "Erster Stand").await;
+        drafts.write("a", "Zweiter Stand").await;
+        drafts.midway(move |mailbox| match browser {
+            Browser::Edits => mailbox.edit_draft("r-1", &browser_draft("Aus dem Browser")),
+            Browser::Deletes => assert!(mailbox.remove_draft("r-1")),
+            Browser::Sends => mailbox.send_draft("r-1"),
+        });
+        drafts.gmail.take_uploads();
+        assert_eq!(drafts.upload().await, SAVED);
+        // Nur der neue Entwurf wurde fertig; der Upload an die alte Stelle nicht.
+        let uploads = drafts.gmail.take_uploads();
+        let requests: Vec<_> = uploads.iter().map(|u| u.request.as_str()).collect();
+        assert_eq!(requests, ["POST drafts"], "{browser:?}");
+        let own = drafts.entry("a").await.unwrap().gmail_draft_id.unwrap();
+        assert_eq!(text_of(&drafts.gmail, &own).await, "Zweiter Stand");
+        if browser == Browser::Edits {
+            assert_eq!(text_of(&drafts.gmail, "r-1").await, "Aus dem Browser");
+        }
+        drafts.sync().await;
+        let count = 1 + usize::from(browser == Browser::Edits);
+        assert_eq!(drafts.folder().await.len(), count);
+        assert_eq!(drafts.gmail.drafts().len(), count);
+        drafts.close().await;
+    }
+}
+
 /// Nach dem Hochladen ändert oder löscht jemand den Entwurf, und der Abgleich sieht das, bevor
 /// die Antwort da ist.
 #[tokio::test]
@@ -1099,7 +1162,12 @@ async fn shuffle(seed: u64) {
                 content.body_html.push_str(&format!("<p>{word}</p>"));
                 history.push(format!("{id} += {word}"));
                 words.push(word);
+                let is_new = listed.get(n).is_none();
                 drafts.save(&id, &content).await;
+                if is_new && dice.roll(2) == 0 {
+                    history.push(format!("{id} ist groß"));
+                    drafts.attach_large(&id).await;
+                }
             }
             3 | 4 => {
                 let how = *dice.pick(&[&"gut", &"gut", &"verloren", &"offline"]);
@@ -1114,36 +1182,15 @@ async fn shuffle(seed: u64) {
                 drafts.gmail.mailbox().rewrite = None;
             }
             5 => {
-                // Auch im Browser geht es währenddessen weiter.
-                let edits = dice.roll(2) == 0;
-                history.push(format!(
-                    "Hochladen und Abgleich zugleich, += {word}: {edits}"
-                ));
-                drafts.gmail.mailbox().rewrite = Some(Box::new(|path, answer| {
-                    let is_late = path.starts_with("upload/");
-                    answer.set_delay(Duration::from_millis(if is_late { 150 } else { 0 }))
-                }));
-                drafts.gmail.take_uploads();
-                let is_done = AtomicUsize::new(0);
-                let upload = async {
-                    drafts.upload().await;
-                    is_done.store(1, Relaxed);
+                let action = *dice.pick(&[&"nichts", &"Browser", &"weiter", &"verwerfen"]);
+                history.push(format!("Hochladen und Abgleich zugleich, {word}: {action}"));
+                let during = During {
+                    action,
+                    word: &word,
+                    words: &mut words,
+                    deleted: &mut deleted,
                 };
-                // Was jemand zwischen dem Vergleich und dem Ende des Hochladens schreibt, ersetzt
-                // der eigene Stand; davor schützt nichts.
-                let meanwhile = async {
-                    while is_done.load(Relaxed) == 0 && drafts.gmail.take_uploads().is_empty() {
-                        tokio::time::sleep(Duration::from_millis(5)).await;
-                    }
-                    let newest = drafts.gmail.drafts().pop();
-                    if edits && let Some(draft) = newest {
-                        append(&drafts.gmail, &draft.id, &word).await;
-                        words.push(word);
-                    }
-                    drafts.sync().await;
-                };
-                tokio::join!(upload, meanwhile);
-                drafts.gmail.mailbox().rewrite = None;
+                upload_while(&drafts, during).await;
             }
             6 | 7 => {
                 let at_gmail = drafts.gmail.drafts();
@@ -1262,10 +1309,106 @@ async fn shuffle(seed: u64) {
     drafts.close().await;
 }
 
+/// Was geschieht, während Entwürfe hochgehen.
+struct During<'a> {
+    action: &'a str,
+    word: &'a str,
+    words: &'a mut Vec<String>,
+    deleted: &'a mut String,
+}
+
+/// Lädt alles hoch und gleicht dabei ab. Ist etwas Großes dabei, geschieht `during` nach dem ersten
+/// Teil, sonst schreibt jemand im Browser gleich nach dem Hochladen weiter.
+async fn upload_while(drafts: &Drafts, during: During<'_>) {
+    let During {
+        action,
+        word,
+        words,
+        deleted,
+    } = during;
+    let mut texts = HashMap::new();
+    for draft in drafts.gmail.drafts() {
+        let text = text_of(&drafts.gmail, &draft.id).await;
+        texts.insert(draft.id, text);
+    }
+    let is_written = Arc::new(AtomicBool::new(false));
+    {
+        let mut mailbox = drafts.gmail.mailbox();
+        mailbox.rewrite = Some(Box::new(|path, answer| {
+            let millis = match path {
+                path if path.starts_with("upload/") => 150,
+                path if path.starts_with("parts/") => 50,
+                _ => 0,
+            };
+            answer.set_delay(Duration::from_millis(millis))
+        }));
+        if action == "Browser" {
+            let (is_written, word) = (is_written.clone(), word.to_owned());
+            mailbox.meanwhile = Some(Box::new(move |path, mailbox| {
+                // Der letzte Teil ersetzt den Entwurf; was davor geschieht, bleibt.
+                if path == "parts/0"
+                    && let Some(id) = mailbox.replacing()
+                    && let Some(text) = texts.get(&id)
+                    && mailbox.has_draft(&id)
+                    && !is_written.swap(true, Relaxed)
+                {
+                    mailbox.edit_draft(&id, &appended(text, &word));
+                }
+            }));
+        }
+    }
+    drafts.gmail.take_uploads();
+    drafts.gmail.take_requests();
+    let is_done = AtomicBool::new(false);
+    let upload = async {
+        drafts.upload().await;
+        is_done.store(true, Relaxed);
+    };
+    let meanwhile = async {
+        let mut has_part = false;
+        while !is_done.load(Relaxed) && !has_part && drafts.gmail.take_uploads().is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            let requests = drafts.gmail.take_requests();
+            has_part = requests.iter().any(|path| path == "parts/0");
+        }
+        let newest = drafts.gmail.drafts().pop();
+        // Der zuletzt geänderte ist oft gerade unterwegs.
+        let own = drafts.listed().await.into_iter().next();
+        match (action, newest, own) {
+            ("Browser", Some(draft), _) if !has_part && !is_written.swap(true, Relaxed) => {
+                append(&drafts.gmail, &draft.id, word).await;
+            }
+            ("weiter", _, Some(mut entry)) => {
+                entry.content.body_html.push_str(&format!("<p>{word}</p>"));
+                drafts.save(&entry.id, &entry.content).await;
+                drafts.state.turns.changed(&entry.id);
+                words.push(word.to_owned());
+            }
+            ("verwerfen", _, Some(entry)) => {
+                deleted.push_str(&entry.content.body_html);
+                drafts.state.discard_mail(&entry.id).await.unwrap();
+            }
+            _ => {}
+        }
+        drafts.sync().await;
+    };
+    tokio::join!(upload, meanwhile);
+    if is_written.load(Relaxed) {
+        words.push(word.to_owned());
+    }
+    drafts.gmail.mailbox().rewrite = None;
+    drafts.gmail.mailbox().meanwhile = None;
+}
+
 /// Jemand hängt im Browser ein Wort an.
 async fn append(gmail: &Gmail, draft_id: &str, word: &str) {
     let text = text_of(gmail, draft_id).await;
+    gmail.edit_draft(draft_id, &appended(&text, word));
+}
+
+/// Was danach im Entwurf steht.
+fn appended(text: &str, word: &str) -> Vec<u8> {
     let mail = String::from_utf8(browser_draft("Probe 0")).unwrap();
     let mail = mail.replace("\r\n\r\nProbe 0", &format!("\r\n\r\n{text}\r\n{word}"));
-    gmail.edit_draft(draft_id, mail.as_bytes());
+    mail.into_bytes()
 }

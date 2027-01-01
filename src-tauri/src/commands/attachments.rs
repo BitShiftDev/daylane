@@ -145,6 +145,7 @@ pub async fn add_attachment(
             texts::mail::draft_gone(),
         ));
     }
+    account.turns.changed(&header.outbox_id);
     Ok(AttachmentItem {
         id,
         name,
@@ -164,6 +165,7 @@ pub async fn remove_attachment(
 ) -> CommandResult<()> {
     let account = state.account(&account_id)?;
     db::remove_attachment(&state.db, account.id(), &outbox_id, &attachment_id).await?;
+    account.turns.changed(&outbox_id);
     Ok(())
 }
 

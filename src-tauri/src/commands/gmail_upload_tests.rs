@@ -1,7 +1,8 @@
 //! Fertige Mails zu Gmail hochladen. Gmail ist nachgebaut (`google::test_server`), die Mails
 //! sind erfunden.
 
-use std::time::Duration;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::time::{Duration, Instant};
 
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -19,12 +20,21 @@ use crate::google::test_server::refusal;
 /// So viel nimmt Gmail laut Google an.
 const LIMIT: usize = 36_700_160;
 
+/// So groß ist der kleinste Teil, in dem eine Mail hinausgeht.
+const PART: usize = 256 * 1024;
+
 const MAIL: &[u8] = b"Bcc: doris@example.org\r\nSubject: Hallo\r\n\r\nText\r\n--\r\nJana\r\n";
 
 async fn upload(client: &GoogleClient, mail: &[u8]) -> Result<Value, ProviderError> {
     let about = json!({ "message": { "threadId": "t-1" } });
     let path = ["drafts", "r-1"];
-    client.upload(Method::PUT, 15, &path, &about, mail).await
+    let mut upload = client.upload(Method::PUT, 15, &path, &about, mail)?;
+    loop {
+        upload.send_ahead().await?;
+        if let Some(answer) = upload.finish().await? {
+            return Ok(answer);
+        }
+    }
 }
 
 /// Im Postfach liegt dazu der Entwurf `r-1` in der Unterhaltung `t-1`.
@@ -88,19 +98,156 @@ async fn an_expired_token_is_replaced_once() {
     setup.pair.close().await;
 }
 
-/// Solange eine große Mail unterwegs ist, antwortet niemand.
+/// Eine Mail mit `size` Bytes, an der jede vertauschte Stelle auffiele.
+fn long_mail(size: usize) -> Vec<u8> {
+    let lines = (0..).flat_map(|n| format!("Zeile {n}\r\n").into_bytes());
+    MAIL.iter().copied().chain(lines).take(size).collect()
+}
+
+/// Die Anfragen nach Teilen seit dem letzten Aufruf: das erste Byte oder `?`.
+fn take_parts(setup: &Setup) -> Vec<String> {
+    let requests = setup.gmail.take_requests();
+    let parts = requests.iter().filter_map(|r| r.strip_prefix("parts/"));
+    parts.map(str::to_owned).collect()
+}
+
+/// Lässt die erste Anfrage nach dem Teil ab `start` scheitern: bevor sie etwas bewirkt oder
+/// danach.
+fn interrupt(setup: &Setup, start: usize, is_kept: bool) {
+    let request = format!("parts/{start}");
+    let count = AtomicUsize::new(0);
+    let is_hit = move |path: &str| path == request && count.fetch_add(1, Relaxed) == 0;
+    let mut mailbox = setup.gmail.mailbox();
+    if is_kept {
+        mailbox.rewrite = Some(Box::new(move |path, answer| match is_hit(path) {
+            true => ResponseTemplate::new(503),
+            false => answer,
+        }));
+    } else {
+        mailbox.refuse = Some(Box::new(move |path| {
+            is_hit(path).then(|| ResponseTemplate::new(503))
+        }));
+    }
+}
+
 #[tokio::test]
-async fn a_slow_line_gets_more_time_than_other_requests() {
-    let mut setup = Setup::new("hochladen-langsam").await;
-    let impatient = reqwest::Client::builder()
-        .no_proxy()
-        .read_timeout(Duration::from_secs(1));
-    setup.pair.state.http = impatient.build().unwrap();
+async fn a_long_mail_arrives_in_parts() {
+    let setup = Setup::new("hochladen-teile").await;
     let client = client(&setup).await;
-    setup.gmail.mailbox().rewrite = Some(Box::new(|_, answer| {
-        answer.set_delay(Duration::from_millis(1_500))
+    for size in [PART, PART + 1, 2 * PART, 7 * PART + 5, 40 * PART] {
+        let mail = long_mail(size);
+        upload(&client, &mail).await.unwrap();
+        let uploads = setup.gmail.take_uploads();
+        assert_eq!(uploads.len(), 1);
+        assert_eq!(uploads[0].request, "PUT drafts/r-1");
+        assert_eq!(uploads[0].about["message"]["threadId"], "t-1");
+        assert!(uploads[0].mail == mail, "{size}");
+        let parts = take_parts(&setup);
+        // Der letzte ist immer klein, die davor werden größer.
+        assert_eq!(parts.is_empty(), size == PART);
+        if let Some(last) = parts.last() {
+            assert!(size - last.parse::<usize>().unwrap() <= PART);
+            assert!(parts.len() <= 10, "{parts:?}");
+        }
+    }
+    setup.pair.close().await;
+}
+
+/// Solange der letzte Teil fehlt, merkt bei Gmail niemand etwas.
+#[tokio::test]
+async fn nothing_changes_before_the_last_part() {
+    let setup = Setup::new("hochladen-vorher").await;
+    let client = client(&setup).await;
+    let (before, mail) = (setup.gmail.drafts(), long_mail(3 * PART));
+    let path = ["drafts", "r-1"];
+    let about = json!({});
+    let mut upload = client
+        .upload(Method::PUT, 15, &path, &about, &mail)
+        .unwrap();
+    upload.send_ahead().await.unwrap();
+    assert_eq!(setup.gmail.drafts(), before);
+    let answer: Option<Value> = upload.finish().await.unwrap();
+    assert_eq!(answer.unwrap()["id"], "r-1");
+    assert_ne!(setup.gmail.drafts(), before);
+    setup.pair.close().await;
+}
+
+#[tokio::test]
+async fn a_long_mail_continues_where_it_stopped() {
+    let setup = Setup::new("hochladen-weiter").await;
+    let client = client(&setup).await;
+    let mail = long_mail(4 * PART);
+    let at = |n: usize| (n * PART).to_string();
+    for (start, is_kept, expected) in [
+        (0, false, vec![at(0), "?".into(), at(0), at(1), at(3)]),
+        (
+            1,
+            false,
+            vec![at(0), at(1), "?".into(), at(1), at(2), at(3)],
+        ),
+        (1, true, vec![at(0), at(1), "?".into(), at(3)]),
+        (3, false, vec![at(0), at(1), at(3), "?".into(), at(3)]),
+    ] {
+        interrupt(&setup, start * PART, is_kept);
+        upload(&client, &mail).await.unwrap();
+        assert_eq!(take_parts(&setup), expected, "{start} {is_kept}");
+        assert!(setup.gmail.take_uploads()[0].mail == mail);
+        setup.gmail.mailbox().refuse = None;
+        setup.gmail.mailbox().rewrite = None;
+    }
+
+    // Gmail behält nicht immer den ganzen Teil.
+    setup.gmail.mailbox().keeps = PART;
+    upload(&client, &mail).await.unwrap();
+    assert_eq!(take_parts(&setup), [at(0), at(1), at(2), at(3)]);
+    assert!(setup.gmail.take_uploads()[0].mail == mail);
+    setup.pair.close().await;
+}
+
+/// Die letzte Antwort geht verloren. Meist sagt Gmail auf Nachfrage, was daraus wurde.
+#[tokio::test]
+async fn a_lost_last_answer_is_asked_for() {
+    let setup = Setup::new("hochladen-antwort").await;
+    let client = client(&setup).await;
+    setup.gmail.mailbox().rewrite = Some(Box::new(|path, answer| match path {
+        "upload/drafts/r-1" => ResponseTemplate::new(503),
+        _ => answer,
     }));
-    upload(&client, MAIL).await.unwrap();
+    let mail = long_mail(2 * PART);
+    assert_eq!(upload(&client, &mail).await.unwrap()["id"], "r-1");
+    setup.gmail.mailbox().forgets_uploads = true;
+    let error = upload(&client, &mail).await.unwrap_err();
+    assert!(matches!(error, ProviderError::Unavailable(_)), "{error:?}");
+    assert_eq!(setup.gmail.take_uploads().len(), 2);
+    setup.pair.close().await;
+}
+
+/// Eine Minute ohne Fortschritt genügt; eine Sekunde dauert hier ein Zehntel.
+#[tokio::test]
+async fn an_upload_without_progress_ends_after_a_minute() {
+    let setup = Setup::new("hochladen-steht").await;
+    let client = client(&setup).await;
+    let mail = long_mail(3 * PART);
+    for is_silent in [false, true] {
+        let answer = move || {
+            let delay = Duration::from_secs(if is_silent { 60 } else { 0 });
+            ResponseTemplate::new(503).set_delay(delay)
+        };
+        setup.gmail.mailbox().refuse = Some(Box::new(move |path| {
+            let is_stuck = path.starts_with("parts/") && !matches!(path, "parts/0" | "parts/new");
+            is_stuck.then(answer)
+        }));
+        let start = Instant::now();
+        let error = upload(&client, &mail).await.unwrap_err();
+        let seconds = start.elapsed().as_secs_f64() * 10.0;
+        assert!((55.0..120.0).contains(&seconds), "{seconds}");
+        let is_outage = matches!(
+            error,
+            ProviderError::Unavailable(_) | ProviderError::Network(_)
+        );
+        assert!(is_outage, "{error:?}");
+        assert_eq!(setup.gmail.take_uploads(), []);
+    }
     setup.pair.close().await;
 }
 
@@ -155,7 +302,7 @@ async fn interrupting(midway: Midway) -> (Url, JoinHandle<Vec<u8>>) {
 
 #[tokio::test]
 async fn an_interrupted_upload_starts_over() {
-    let mail = vec![b'x'; 20_000_000];
+    let mail = vec![b'x'; 200_000];
     let has_mail = |body: &[u8]| body.iter().filter(|byte| **byte == b'x').count() >= mail.len();
     for (test, midway) in [
         ("hochladen-mitten-401", Midway::Unauthorized),

@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use reqwest::RequestBuilder;
-use reqwest::header::RETRY_AFTER;
+use reqwest::header::{HeaderMap, HeaderName, RETRY_AFTER};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use url::Url;
@@ -13,9 +13,9 @@ use super::GoogleClient;
 use super::error::{Refusal, classify};
 use crate::provider::ProviderError;
 
-/// Frist für große Inhalte, in beide Richtungen, statt der kurzen für gewöhnliche Anfragen.
-/// Hängt die Leitung, endet es schon früher (`auth::http_client`, `auth::upload_client`).
-pub(super) const TRANSFER_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+/// Frist für große Inhalte statt der kurzen für gewöhnliche Anfragen. Hängt die Leitung, endet es
+/// schon früher (`auth::http_client`).
+pub(super) const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 
 /// Was eine Anfrage kostet, siehe [`super::budget`].
 pub(super) mod cost {
@@ -39,6 +39,19 @@ pub(super) mod cost {
     pub const CREATE_DRAFT: u32 = 10;
     pub const UPDATE_DRAFT: u32 = 15;
     pub const DELETE_DRAFT: u32 = 10;
+}
+
+/// Eine Antwort, mit der die Anfrage gelang.
+pub(super) struct Answer {
+    pub status: u16,
+    headers: HeaderMap,
+    pub body: String,
+}
+
+impl Answer {
+    pub fn header(&self, name: &HeaderName) -> Option<&str> {
+        self.headers.get(name)?.to_str().ok()
+    }
 }
 
 impl GoogleClient {
@@ -127,6 +140,16 @@ impl GoogleClient {
         units: u32,
         request: RequestBuilder,
     ) -> Result<String, ProviderError> {
+        Ok(self.exchange(units, request, 200).await?.body)
+    }
+
+    /// Wie `send`, mit der ganzen Antwort. Außer den üblichen gilt auch `accepted` als gelungen.
+    pub(super) async fn exchange(
+        &self,
+        units: u32,
+        request: RequestBuilder,
+        accepted: u16,
+    ) -> Result<Answer, ProviderError> {
         let mut is_retry = false;
         loop {
             self.budget.spend(units).await;
@@ -140,14 +163,19 @@ impl GoogleClient {
                 is_retry = true;
                 continue;
             }
-            let retry_after = response.headers().get(RETRY_AFTER).cloned();
+            let headers = response.headers().clone();
             let body = response.text().await.map_err(network)?;
-            if (200..300).contains(&status) {
+            let answer = Answer {
+                status,
+                headers,
+                body,
+            };
+            if (200..300).contains(&status) || status == accepted {
                 self.budget.answered();
-                return Ok(body);
+                return Ok(answer);
             }
-            let retry_after = retry_after.as_ref().and_then(|v| v.to_str().ok());
-            return Err(match classify(status, retry_after, &body) {
+            let retry_after = answer.header(&RETRY_AFTER);
+            return Err(match classify(status, retry_after, &answer.body) {
                 Refusal::Throttled(told) => ProviderError::Throttled {
                     retry_after: self.budget.throttled(told),
                 },

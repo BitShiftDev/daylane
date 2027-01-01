@@ -33,7 +33,9 @@ pub(crate) use crate::graph::account::KeyringSession;
 use crate::graph::account::MicrosoftSession;
 use crate::imap::{Access, ImapSession};
 use crate::model::{MailServer, MailboxChanges};
-use crate::provider::{AutoReplyProvider, Capabilities, MailProvider, ProviderError, ProviderKind};
+use crate::provider::{
+    AutoReplyProvider, Capabilities, MailProvider, ProviderError, ProviderKind, Turns,
+};
 use crate::texts;
 pub(crate) use client::AccountClient;
 use interrupt::{LatestSearch, SignOutSignal};
@@ -93,6 +95,12 @@ pub struct AccountState {
     pub(crate) prefetch_lock: Mutex<HashSet<String>>,
     /// Verhindert, dass die Outbox doppelt abgearbeitet oder währenddessen verändert wird.
     pub(crate) outbox_lock: Mutex<()>,
+    /// Wer gerade an welcher Mail der Outbox arbeitet.
+    pub(crate) turns: Turns,
+    /// Lädt der Anbieter Entwürfe neben allem anderen hoch, dann mit dieser Sperre statt mit
+    /// `outbox_lock`. `next_upload` hat, wer als Nächster darauf wartet; mehr braucht es nicht.
+    pub(crate) upload_lock: Mutex<()>,
+    pub(crate) next_upload: Mutex<()>,
     /// Eine Mail mit eigenem Zeitpunkt kam in die Outbox; siehe `background/send_later.rs`.
     pub(crate) outbox_scheduled: Notify,
     /// Ob der lokale Kalender eingeschaltet ist; `None`, wo es ihn nicht gibt. Siehe
@@ -157,6 +165,9 @@ impl AccountState {
             older_mail: Notify::new(),
             prefetch_lock: Mutex::default(),
             outbox_lock: Mutex::new(()),
+            turns: Turns::default(),
+            upload_lock: Mutex::new(()),
+            next_upload: Mutex::new(()),
             outbox_scheduled: Notify::new(),
             local_calendar: None,
             calendar_lock: Mutex::new(()),

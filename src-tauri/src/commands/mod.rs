@@ -196,7 +196,7 @@ impl AppState {
                     client_id: signed_in.session.config().client_id.clone(),
                     scopes: signed_in.scopes,
                 };
-                let login = GoogleLogin::new(signed_in.session, self.uploads.clone(), grant);
+                let login = GoogleLogin::new(signed_in.session, grant);
                 (signed_in.account, login.into())
             }
             // Eine eigene App-Registrierung gibt es nur bei Microsoft, und ein
@@ -562,6 +562,8 @@ mod gmail_label_lists_tests;
 #[cfg(test)]
 mod gmail_labels_tests;
 #[cfg(test)]
+mod gmail_outbox_tests;
+#[cfg(test)]
 mod gmail_search_tests;
 #[cfg(test)]
 mod gmail_tests;
@@ -754,7 +756,11 @@ pub async fn queue_mail(
         None => false,
     };
     let id = match (from_draft, mail.id) {
-        (true, Some(id)) => id,
+        (true, Some(id)) => {
+            // Als Entwurf geht sie nicht mehr hinaus.
+            account.turns.changed(&id);
+            id
+        }
         // Ohne (noch vorhandenen) Entwurf entsteht die Mail neu.
         _ => {
             let id = auth::pkce::random_token();
@@ -842,21 +848,26 @@ pub async fn discard_outbox_item(
     account_id: String,
     id: String,
 ) -> CommandResult<()> {
-    let account = state.account(&account_id)?;
-    let _outbox = account.outbox_lock.lock().await;
-    let account_id = account.id();
-    let Some(entry) = db::get_outbox(&state.db, account_id, &id).await? else {
-        return Ok(());
-    };
-    if entry.remote_draft_id.is_none() && entry.draft_attempt.is_none() {
-        // Der Anbieter kennt sie nicht; das geht auch ohne Anmeldung.
-        db::delete_outbox(&state.db, account_id, &id).await?;
-        return Ok(());
+    state.account(&account_id)?.discard_mail(&id).await
+}
+
+impl AccountState {
+    async fn discard_mail(&self, id: &str) -> CommandResult<()> {
+        let _outbox = self.outbox_lock.lock().await;
+        let _turn = self.turns.take(id).await;
+        let Some(entry) = db::get_outbox(&self.db, self.id(), id).await? else {
+            return Ok(());
+        };
+        if entry.remote_draft_id.is_none() && entry.draft_attempt.is_none() {
+            // Der Anbieter kennt sie nicht; das geht auch ohne Anmeldung.
+            db::delete_outbox(&self.db, self.id(), id).await?;
+            return Ok(());
+        }
+        let client = self.client()?;
+        let op_id = auth::pkce::random_token();
+        outbox::discard(&self.db, &client, self.id(), &entry, &op_id).await?;
+        Ok(())
     }
-    let client = account.client()?;
-    let op_id = auth::pkce::random_token();
-    outbox::discard(&state.db, &client, account_id, &entry, &op_id).await?;
-    Ok(())
 }
 
 /// Beendet die App, auch wenn sie bei geschlossenem Fenster weiterliefe.

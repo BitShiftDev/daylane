@@ -21,7 +21,7 @@ use crate::model::{
     LabelOp, MailFolder, MailboxChanges, Message, MessageBody, MessageFlags, Page,
     RemoteAttachment, RemoteDraftContent,
 };
-use crate::provider::{DeliveryError, MailProvider, OutgoingMail, ProviderError, SearchHits};
+use crate::provider::{DeliveryError, Halt, MailProvider, OutgoingMail, ProviderError, SearchHits};
 
 /// Was zwischen zwei Abschnitten nur im Speicher steht. Geht es verloren, beginnt es von vorn.
 #[derive(Default)]
@@ -113,8 +113,13 @@ impl MailProvider for GoogleClient {
         Err(ProviderError::Unsupported.into())
     }
 
-    async fn save_draft(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
-        drafts::save(self, mail).await
+    async fn save_draft(&self, mail: &OutgoingMail<'_>, halt: &Halt) -> Result<(), DeliveryError> {
+        // Der Zustand unterwegs ist groß; auf dem Stapel läge er mehrmals.
+        Box::pin(drafts::save(self, mail, halt)).await
+    }
+
+    fn uploads_drafts_aside(&self) -> bool {
+        true
     }
 
     fn keeps_draft_files(&self) -> bool {
