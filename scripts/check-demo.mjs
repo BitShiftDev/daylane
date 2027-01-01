@@ -570,7 +570,13 @@ const RUNS = {
       await page.until(visible, "app-label-list [aria-current][title='Library']");
       await page.click("Arrived");
       await page.press("app-arrived-group input[type=checkbox]");
-      await page.view("Auswahl zum Ansehen");
+      await page.view("Auswahl");
+      await page.click("Folders", "Deleted Items");
+      await page.until(visible, "app-lane-folder [data-key]");
+      await page.view("Papierkorb");
+      await page.press("app-lane-folder [data-key]");
+      await page.until(visible, "app-thread-message app-mail-body");
+      await page.view("Gelöschte Mail");
       await page.click("Settings");
       await page.view("Konten");
       await page.click("Rules");
@@ -625,6 +631,15 @@ const RUNS = {
       await page.click("Drafts");
       await page.until(visible, "app-message-list [data-key]");
       await page.view("Entwürfe");
+      await page.click("Deleted Items");
+      await page.until(visible, "app-message-list [data-key]");
+      await page.press("app-message-list [data-key]");
+      await page.until(visible, "app-thread-message app-mail-body");
+      await page.view("Papierkorb");
+      await page.click("More");
+      await page.view("Befehle im Papierkorb");
+      await page.press("app-mail-toolbar [role=menuitem]");
+      await page.view("Ziele zum Verschieben");
     },
   },
   "google-gesperrt": {

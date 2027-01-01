@@ -172,6 +172,15 @@ export const GMAIL_MESSAGES: readonly MessageSummary[] = [
     }),
     { isRead: false },
   ),
+  // An sich selbst: Archiviert liegt sie in „Gesendet“.
+  gmail(
+    "einkauf", "INBOX", 2.2 * DAY, SELF,
+    say({ de: "Einkaufsliste für Samstag", en: "Shopping list for Saturday" }),
+    say({
+      de: "Umzugskartons, Klebeband, zwei Kästen Wasser und Brötchen für alle.",
+      en: "Moving boxes, tape, two crates of water and rolls for everyone.",
+    }),
+  ),
   gmail(
     "fahrrad", "INBOX", 3 * DAY, SHOP,
     say({ de: "Dein Fahrrad ist fertig", en: "Your bike is ready" }),
@@ -303,6 +312,14 @@ export const GMAIL_MESSAGES: readonly MessageSummary[] = [
     "katalog", "TRASH", 4 * DAY, GARDEN,
     say({ de: "Der neue Katalog ist da", en: "The new catalogue is here" }),
     say({ de: "Blättern lohnt sich, auch ohne Garten.", en: "Worth a browse, even without a garden." }),
+  ),
+  gmail(
+    "absage", "TRASH", 7 * DAY, SELF,
+    say({ de: "Dienstag klappt leider nicht", en: "Tuesday won’t work after all" }),
+    say({
+      de: "Können wir die Probe im kleinen Kreis auf Mittwoch legen?",
+      en: "Could we move the small rehearsal to Wednesday?",
+    }),
   ),
 ];
 

@@ -54,8 +54,8 @@
   box-shadow: 0 10px 30px var(--menu-shadow);
 }
 
-/* Lässt sich an der Mail nichts ändern, steht „Mehr“ allein ganz links. */
-.more:first-child .menu {
+/* Mit wenigen Knöpfen davor steht „Mehr“ so weit links, dass das Menü sonst hinausragte. */
+.more:nth-child(-n + 3) .menu {
   right: auto;
   left: 0;
 }
