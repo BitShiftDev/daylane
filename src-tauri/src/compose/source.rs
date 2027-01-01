@@ -19,10 +19,12 @@ use crate::texts;
 
 /// Ein Postfach, aus dem Bezugsmails kommen.
 pub(crate) trait Sources: Sync {
-    /// Die Mail `id`; `None`, wenn es sie dort nicht mehr gibt.
+    /// Die Mail `id`; `None`, wenn es sie dort nicht mehr gibt. Für eine Weiterleitung wird
+    /// jeder Anhang gebraucht, für eine Antwort nur, was das Zitat zeigt.
     fn source(
         &self,
         id: &str,
+        is_forward: bool,
     ) -> impl Future<Output = Result<Option<impl SourceMail>, ProviderError>> + Send;
 }
 
@@ -128,7 +130,7 @@ pub(super) async fn load(
     };
     let local = db::get_message(db, account_id, id).await?;
 
-    let mut found = sources.source(id).await?;
+    let mut found = sources.source(id, is_forward).await?;
     if found.is_none() && is_forward {
         // Ohne sie fehlten die Anhänge, und niemand merkte es.
         return Err(gone().into());
@@ -160,7 +162,11 @@ pub(super) async fn load(
     };
 
     if let Some(found) = &mut found {
-        source.files = files(found, &quoted, is_forward).await?;
+        source.files = match files(found, &quoted, is_forward).await {
+            // Seit eben gibt es sie nicht mehr. Für eine Antwort ist das wie vorhin schon.
+            Err(ProviderError::NotFound(_)) if !is_forward => Vec::new(),
+            result => result?,
+        };
     }
     source.quoted_html = Some(quoted);
     Ok(source)

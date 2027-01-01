@@ -548,6 +548,8 @@ mod gmail_changes_tests;
 #[cfg(test)]
 mod gmail_comparison_tests;
 #[cfg(test)]
+mod gmail_compose_tests;
+#[cfg(test)]
 mod gmail_content_tests;
 #[cfg(test)]
 mod gmail_label_actions_tests;

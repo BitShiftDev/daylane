@@ -35,7 +35,11 @@ struct Opened<'a> {
 }
 
 impl Sources for ImapMailbox {
-    async fn source(&self, id: &str) -> Result<Option<impl SourceMail>, ProviderError> {
+    async fn source(
+        &self,
+        id: &str,
+        _is_forward: bool,
+    ) -> Result<Option<impl SourceMail>, ProviderError> {
         let mut talk = self.talk().await;
         let mail = self.mail(&mut talk, id).await?;
         Ok(mail.map(|mail| Opened { talk, mail }))

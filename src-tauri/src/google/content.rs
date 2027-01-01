@@ -59,10 +59,7 @@ pub(super) async fn attachments(
     id: &str,
 ) -> Result<Option<Vec<RemoteAttachment>>, ProviderError> {
     let mail = open(client, id).await?;
-    Ok(mail.map(|mail| {
-        let layout = mail.root.layout();
-        layout.attachments.iter().map(|p| p.attachment()).collect()
-    }))
+    Ok(mail.map(|mail| mail.attachments()))
 }
 
 /// Inhalt eines Teils; `None`, wenn es ihn oder die Mail nicht gibt.
@@ -93,7 +90,24 @@ pub(super) async fn part_content(
     }
 }
 
-async fn open(client: &GoogleClient, id: &str) -> Result<Option<Arc<Mail>>, ProviderError> {
+/// Die ganze Mail, wie sie verschickt wurde.
+pub(super) async fn whole(client: &GoogleClient, id: &str) -> Result<Vec<u8>, ProviderError> {
+    #[derive(Deserialize)]
+    struct Raw {
+        raw: String,
+    }
+    let query = [("format", "raw")];
+    let timeout = Some(DOWNLOAD_TIMEOUT);
+    let answer: Raw = client
+        .get_within(timeout, cost::FULL, &["messages", id], &query)
+        .await?;
+    decode(&answer.raw).ok_or_else(unreadable)
+}
+
+pub(super) async fn open(
+    client: &GoogleClient,
+    id: &str,
+) -> Result<Option<Arc<Mail>>, ProviderError> {
     #[derive(Deserialize)]
     struct Whole {
         #[serde(default)]
@@ -161,7 +175,9 @@ pub(super) fn raw_headers(headers: &[HeaderLine]) -> String {
 /// Eine Mail mit ihrem Aufbau.
 #[derive(Debug)]
 pub(super) struct Mail {
-    id: String,
+    pub id: String,
+    /// Ihre eigenen Kopfzeilen, siehe [`raw_headers`].
+    pub header: String,
     root: Part,
     /// Nach Nummer des Teils.
     contents: HashMap<String, Content>,
@@ -181,12 +197,23 @@ enum Content {
 impl Mail {
     pub fn new(id: String, payload: Payload) -> Self {
         let mut contents = HashMap::new();
+        let header = raw_headers(&payload.headers);
         let root = part(payload, &mut contents);
-        Self { id, root, contents }
+        Self {
+            id,
+            header,
+            root,
+            contents,
+        }
     }
 
     pub fn has_attachments(&self) -> bool {
         self.root.layout().has_attachments()
+    }
+
+    pub fn attachments(&self) -> Vec<RemoteAttachment> {
+        let layout = self.root.layout();
+        layout.attachments.iter().map(|p| p.attachment()).collect()
     }
 
     /// Der Text, wenn er ganz in der Antwort stand.
@@ -230,16 +257,7 @@ impl Mail {
         client: &GoogleClient,
         part_id: &str,
     ) -> Result<Vec<u8>, ProviderError> {
-        #[derive(Deserialize)]
-        struct Raw {
-            raw: String,
-        }
-        let path = ["messages", &self.id];
-        let query = [("format", "raw")];
-        let answer: Raw = client
-            .get_within(Some(DOWNLOAD_TIMEOUT), cost::FULL, &path, &query)
-            .await?;
-        let mail = decode(&answer.raw).ok_or_else(unreadable)?;
+        let mail = whole(client, &self.id).await?;
         let root = Part::of_mail(&mail).ok_or_else(unreadable)?;
         let part = section(part_id).and_then(|section| root.find(&section));
         let part = part.ok_or_else(unreadable)?;
@@ -312,7 +330,7 @@ fn decode(data: &str) -> Option<Vec<u8>> {
     ENGINE.decode(data.trim()).ok()
 }
 
-fn unreadable() -> ProviderError {
+pub(super) fn unreadable() -> ProviderError {
     ProviderError::InvalidResponse(texts::provider::unreadable_mail().to_owned())
 }
 

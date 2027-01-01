@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use base64::Engine;
 use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
+use mail_parser::{MessageParser, MessagePart};
 use serde_json::{Value, json};
 use wiremock::matchers::path_regex;
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
@@ -116,6 +117,49 @@ pub(crate) fn multipart(id: &str, kind: &str, parts: &[Value]) -> Value {
     })
 }
 
+/// Der Aufbau einer ganzen Mail, wie Gmail ihn liefert: Text gleich darin, alles andere auf
+/// eine zweite Anfrage.
+fn payload_of(mail: &MessagePart<'_>, id: String) -> Value {
+    let headers = String::from_utf8_lossy(mail.raw_headers()).replace("\r\n ", " ");
+    let headers = headers.lines().filter_map(|line| line.split_once(": "));
+    let headers: Vec<_> = headers
+        .map(|(name, value)| json!({ "name": name, "value": value }))
+        .collect();
+    let content_type = mail.content_type().map_or("text/plain".to_owned(), |t| {
+        format!("{}/{}", t.ctype(), t.subtype().unwrap_or_default())
+    });
+    let mut payload = if mail.is_multipart() {
+        let parts = mail.children().enumerate();
+        let parts: Vec<_> = parts
+            .map(|(at, part)| {
+                let at = at.to_string();
+                let id = if id.is_empty() {
+                    at
+                } else {
+                    format!("{id}.{at}")
+                };
+                payload_of(&part, id)
+            })
+            .collect();
+        let kind = content_type.strip_prefix("multipart/").unwrap();
+        multipart(&id, kind, &parts)
+    } else if mail.is_message() {
+        file(&id, &content_type, mail.raw_body())
+    } else if content_type.starts_with("text/") && mail.attachment_name().is_none() {
+        part(&id, &content_type, &mail.decoded())
+    } else {
+        file(&id, &content_type, &mail.decoded())
+    };
+    payload["headers"] = json!(headers);
+    payload
+}
+
+/// Ob der Aufbau einer Mail ihre Kopfzeilen schon mitbringt, siehe [`Gmail::set_whole`].
+fn names_sender(payload: &Value) -> bool {
+    let mut headers = payload["headers"].as_array().unwrap().iter();
+    headers.any(|header| header["name"] == "From")
+}
+
 /// Gibt einem Teil eine weitere Kopfzeile.
 pub(crate) fn with_header(mut part: Value, name: &str, value: &str) -> Value {
     let headers = part["headers"].as_array_mut().unwrap();
@@ -209,6 +253,7 @@ impl Gmail {
     pub(crate) fn delete(&self, id: &str) {
         let mut mailbox = self.mailbox();
         mailbox.mails.retain(|m| m.id != id);
+        mailbox.attachments.retain(|(mail, ..)| mail != id);
         mailbox.note("messagesDeleted", id, None);
     }
 
@@ -245,6 +290,13 @@ impl Gmail {
         let mut mailbox = self.mailbox();
         let mail = mailbox.mails.iter_mut().find(|m| m.id == id).unwrap();
         mail.payload = Some(payload);
+    }
+
+    /// Gibt einer Mail genau diesen Inhalt, am Stück und als Aufbau.
+    pub(crate) fn set_whole(&self, id: &str, raw: &[u8]) {
+        let message = MessageParser::new().parse(raw).unwrap();
+        self.fill_in(id, payload_of(&message.root().root_part(), String::new()));
+        self.set_raw(id, raw);
     }
 
     /// Was `format=raw` liefert.
@@ -652,8 +704,10 @@ impl Mailbox {
         self.attachments.retain(|(mail, ..)| mail != id);
         self.hide_files(id, &mut payload);
         self.whole.push(id.to_owned());
-        let headers = payload["headers"].as_array_mut().unwrap();
-        headers.append(answer["payload"]["headers"].as_array_mut().unwrap());
+        if !names_sender(&payload) {
+            let headers = payload["headers"].as_array_mut().unwrap();
+            headers.append(answer["payload"]["headers"].as_array_mut().unwrap());
+        }
         answer["payload"] = payload;
         answer
     }
@@ -668,7 +722,7 @@ impl Mailbox {
         if format == Some("minimal") {
             return Some(json!({ "id": id, "threadId": mail.thread_id, "labelIds": mail.labels }));
         }
-        let answer = json!({
+        let mut answer = json!({
             "id": id,
             "threadId": mail.thread_id,
             "labelIds": mail.labels,
@@ -679,6 +733,9 @@ impl Mailbox {
                 { "name": "Subject", "value": format!("Rechnung {id}") },
             ]},
         });
+        if let Some(payload) = mail.payload.as_ref().filter(|p| names_sender(p)) {
+            answer["payload"]["headers"] = payload["headers"].clone();
+        }
         match format {
             Some("full") => Some(self.whole(id, answer)),
             Some("metadata") => Some(answer),

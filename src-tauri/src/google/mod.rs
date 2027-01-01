@@ -18,6 +18,7 @@ pub mod labels;
 mod messages;
 mod places;
 mod search;
+mod source;
 #[cfg(test)]
 pub(crate) mod test_server;
 
