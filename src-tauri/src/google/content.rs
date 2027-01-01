@@ -8,7 +8,7 @@
 //! Öffnet jemand eine Mail, fragt die Oberfläche Text, Anhänge und Bilder getrennt ab. Die
 //! letzten Antworten bleiben dafür kurz im Speicher ([`Recent`]).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -92,16 +92,35 @@ pub(super) async fn part_content(
 
 /// Die ganze Mail, wie sie verschickt wurde.
 pub(super) async fn whole(client: &GoogleClient, id: &str) -> Result<Vec<u8>, ProviderError> {
+    Ok(raw(client, id).await?.content)
+}
+
+/// Eine ganze Mail und was Gmail dazu nennt.
+pub(super) struct Raw {
+    pub content: Vec<u8>,
+    pub thread_id: Option<String>,
+    pub label_ids: BTreeSet<String>,
+}
+
+pub(super) async fn raw(client: &GoogleClient, id: &str) -> Result<Raw, ProviderError> {
     #[derive(Deserialize)]
-    struct Raw {
+    #[serde(rename_all = "camelCase")]
+    struct Answer {
         raw: String,
+        thread_id: Option<String>,
+        #[serde(default)]
+        label_ids: BTreeSet<String>,
     }
     let query = [("format", "raw")];
     let timeout = Some(TRANSFER_TIMEOUT);
-    let answer: Raw = client
+    let answer: Answer = client
         .get_within(timeout, cost::FULL, &["messages", id], &query)
         .await?;
-    decode(&answer.raw).ok_or_else(unreadable)
+    Ok(Raw {
+        content: decode(&answer.raw).ok_or_else(unreadable)?,
+        thread_id: answer.thread_id,
+        label_ids: answer.label_ids,
+    })
 }
 
 pub(super) async fn open(

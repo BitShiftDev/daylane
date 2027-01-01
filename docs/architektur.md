@@ -62,7 +62,7 @@ flowchart LR
 | Anbieter | `src-tauri/src/provider/` | Schnittstelle für Mail, Kalender, Kontakte und Abwesenheitsnotiz; Fehlerarten und Fähigkeiten, ohne HTTP |
 | Anmeldung | `src-tauri/src/auth/` | OAuth 2.0 mit PKCE, Loopback-Empfänger, Token-Erneuerung, Schlüsselbund |
 | Graph-Client | `src-tauri/src/graph/` | Anbieter Microsoft: HTTP-Aufrufe an Graph, Parser, Wiederholung bei `429`/Offline; übersetzt Statuscodes in die Fehlerarten von `provider` |
-| Google-Client | `src-tauri/src/google/` | Anbieter Google: Sitzung, Profil und die Mails von Gmail samt Texten, Anhängen, Suche und Änderungen an Mails und Labels; senden kann er noch nicht |
+| Google-Client | `src-tauri/src/google/` | Anbieter Google: Sitzung, Profil und die Mails von Gmail samt Texten, Anhängen, Suche und Änderungen an Mails und Labels; speichert auch Entwürfe, senden kann er noch nicht |
 | IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest, sucht, verschiebt und löscht Mails, verwaltet Ordner, legt gesendete Mails und Entwürfe ab |
 | Eigene Mails | `src-tauri/src/compose/` | Baut aus einem Eintrag der Outbox eine fertige Mail nach MIME, mit Zitat, Verweisen und Anhängen der Bezugsmail; liest Entwürfe aus dem Postfach für den Editor |
 | Senden über SMTP | `src-tauri/src/smtp/` | Verschlüsselte Verbindung zum Server, über den ein IMAP-Konto sendet; übergibt ihm fertige Mails |
@@ -267,9 +267,9 @@ einer eigenen Änderung in `pending_op` und holt sich nach, auch bei Microsoft.
 Wer einen Entwurf aus einem anderen Programm fortsetzt, bekommt ihn ganz: Anhänge und Bilder
 kommen in `outbox_attachment`, die Verweise auf die Unterhaltung in `outbox.answers`. Was dort
 fehlte, ginge mit dem nächsten Stand verloren. Verschlüsselte Entwürfe lehnt Daylane deshalb
-ab. Umgekehrt legt ein anderes Programm, das einen Entwurf ändert, eine neue Mail ab. Fehlt
-die bisherige auf dem Server und hat sich hier nichts geändert, ist der lokale Entwurf
-überholt: Die Liste zeigt ihn nicht mehr, und der nächste Start löscht ihn.
+ab. Umgekehrt legt ein anderes Programm, das einen Entwurf ändert, eine neue Mail ab, und auch
+im Browser bekommt ein Entwurf bei Gmail eine neue. Fehlt die bisherige und hat sich hier
+nichts geändert, ist der lokale Entwurf überholt: Die Liste zeigt ihn nicht mehr, und der nächste Start löscht ihn.
 
 **Gmail.** Gmail kennt keine Ordner; eine Mail trägt beliebig viele Labels. Daylane gibt ihr
 daraus einen *Platz* unter sechs Ordnern (`google/places.rs`). Es gilt das erste Label, das
@@ -379,6 +379,31 @@ geht nichts hinaus, und die Meldung nennt die Grenze. Dafür gibt es einen eigen
 (`auth::upload_client`): Während eines Uploads antwortet niemand, und die Frist zwischen zwei
 Antworten bräche auf einer langsamen Leitung jeden Versuch ab. Ein abgebrochener Upload beginnt
 von vorn.
+
+*Entwürfe* (`google/drafts.rs`). Der Kern kann sie speichern, fortsetzen und löschen; die Oberfläche
+bietet es erst mit dem Senden an. Ein Entwurf hat bei Gmail zwei IDs. Seine eigene bleibt und steht
+in `outbox.gmail_draft_id`. Die der Mail darin wechselt mit jedem Speichern, hier wie im Browser,
+denn Gmail ersetzt die Mail; in Listen steht nur sie, und in `remote_draft_id` auch.
+
+- *Speichern.* Vorher fragt Daylane, welche Mail im Entwurf liegt (20 Einheiten). Ist es die bekannte,
+  ersetzt der neue Stand sie. Hat jemand den Entwurf im Browser geändert, gelöscht oder gesendet,
+  bleibt es dabei, und der eigene Stand wird ein neuer Entwurf. Danach wechseln in einer Transaktion
+  die neue Mail hinein und die alte hinaus. Was die Liste zeigt, weiß Daylane aus der Mail, die es
+  hochlud; holen muss es sie nicht.
+- *Während des Hochladens* läuft der Abgleich weiter, denn eine große Datei braucht vielleicht eine
+  Stunde. Deshalb steht vorher in `draft_attempt` und `draft_key`, welcher Stand unterwegs ist und
+  woran er zu erkennen ist: an Datum, Betreff und Empfängern. Sieht der Abgleich ihn vor der Antwort,
+  gehört er gleich zum Eintrag. Ging die Antwort verloren, sucht ihn der nächste Lauf, statt ihn noch
+  einmal hochzuladen. Passt nichts genau, entsteht ein zweiter Entwurf; einen fremden übernimmt
+  Daylane nie. Nur was jemand nach dem Vergleich und vor dem Ende des Hochladens im Browser
+  schreibt, geht verloren: Eine Bedingung nimmt Gmail beim Ersetzen nicht an.
+- *Unterhaltung.* Antworten und Weiterleitungen bekommen die `threadId` der Bezugsmail, fortgesetzte
+  Entwürfe behalten ihre (`gmail_thread_id`). Mit einem anderen Betreff geht sie nicht mit, „AW:“ und
+  Ähnliches davor zählen nicht. Kennt Gmail die Unterhaltung nicht mehr, beginnt eine neue.
+- *Fortsetzen* geht wie bei IMAP, mit allem, was im Entwurf steht. Ein älterer Eintrag zu demselben
+  Entwurf verschwindet dabei, außer er hat eigene Änderungen; dann wird er ein neuer.
+- *Löschen* ist bei Gmail sofort endgültig, und `delete_message` nimmt dort nur Entwürfe an. Einen
+  Stand aus dem Browser löscht „Verwerfen“ nicht mit.
 
 *Vorabladung.* Bei allen Anbietern lädt Daylane nach jedem Abruf im Hintergrund die nächsten 50
 Texte im Posteingang und 20 in den Gesendeten, die neuesten zuerst, bis keiner mehr fehlt

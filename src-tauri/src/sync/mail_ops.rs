@@ -15,8 +15,8 @@
 //!   gelöscht.
 //! - Eine eingeplante Mail verliert beim Wegräumen ihren Platz (`mail_plan`).
 //! - Bei Gmail folgt der Platz einer Mail aus ihren Labels. Eine Änderung nennt dort nur, wohin
-//!   sie will; wo die Mail dann liegt, sagt `db::relabeling`. Endgültig gelöscht wird nicht, und
-//!   Entwürfe bleiben, wie sie sind.
+//!   sie will; wo die Mail dann liegt, sagt `db::relabeling`. Endgültig gelöscht werden dort nur
+//!   Entwürfe, die jemand verwirft; sonst bleiben sie, wie sie sind.
 //! - Danach gilt die Mail, wie der Anbieter sie zurückgibt. Bekommt sie beim
 //!   Verschieben eine neue ID (Graph ohne unveränderliche IDs), gelten
 //!   spätere Änderungen der neuen ID. Gibt es sie nicht mehr, verschwindet
@@ -28,7 +28,7 @@ use std::collections::HashSet;
 
 use super::pending::Step;
 use super::{SyncError, mail_plan, with_retry};
-use crate::db::{self, Db, NewPendingOp, PendingOp};
+use crate::db::{self, Db, MissingMail, NewPendingOp, PendingOp};
 use crate::google::Place;
 use crate::model::{
     LabelOp, MailAction, MailOp, Message, MessageFlags, PendingChange, change_categories,
@@ -316,7 +316,7 @@ pub(super) async fn queue_one(
 ) -> sqlx::Result<bool> {
     let is_gmail = db::is_gmail(conn, account_id).await?;
     match &op {
-        _ if is_gmail => {
+        _ if is_gmail && op != MailOp::Delete => {
             let Some(change) = db::relabeling(conn, account_id, &message.id, &op).await? else {
                 return Ok(false);
             };
@@ -506,6 +506,18 @@ pub async fn discard<P: MailProvider>(
     let mut tx = db::begin_write(db).await?;
     db::delete_op(&mut tx, account_id, &op.id).await?;
     match current {
+        // Mehr als ihre Labels nennt Gmail nicht; der nächste Abgleich holt sie.
+        Some(message)
+            if message.labels.is_some()
+                && !db::message_exists(&mut tx, account_id, &message.id).await? =>
+        {
+            let missing = MissingMail {
+                id: message.id,
+                has_attachments: None,
+                is_new: false,
+            };
+            db::note_changed_mail(&mut tx, account_id, &missing).await?;
+        }
         Some(message) => db::store_changed_message(&mut tx, account_id, &message).await?,
         None => db::delete_message_anywhere(&mut tx, account_id, &op.target_id).await?,
     }

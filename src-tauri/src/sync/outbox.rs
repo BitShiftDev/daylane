@@ -302,6 +302,9 @@ async fn remove_at_provider<P: MailProvider>(
     if provider.discard_draft(&mail).await.is_ok() {
         return Ok(());
     }
+    // Vielleicht hat sich gerade gezeigt, welche Mail sein letzter Stand ist.
+    let current = db::get_outbox(db, account_id, &entry.id).await?;
+    let entry = current.as_ref().unwrap_or(entry);
     let Some(draft_id) = provider.draft_to_discard(entry) else {
         return Ok(());
     };

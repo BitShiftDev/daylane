@@ -23,6 +23,16 @@ impl GoogleClient {
     ) -> Result<ReadyMail, DeliveryError> {
         compose(self, mail, Form::Outgoing, sent_at).await
     }
+
+    /// Der Stand des Entwurfs, mit `written_at` (Sekunden seit 1970) als Datum.
+    pub(super) async fn compose_draft(
+        &self,
+        mail: &OutgoingMail<'_>,
+        written_at: i64,
+    ) -> Result<ReadyMail, DeliveryError> {
+        let form = Form::Draft(mail.entry.revision);
+        compose(self, mail, form, written_at).await
+    }
 }
 
 enum Found<'a> {

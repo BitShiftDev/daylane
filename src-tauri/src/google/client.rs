@@ -11,6 +11,7 @@ use super::budget::Budget;
 use super::changes;
 use super::comparison::{self, Comparison};
 use super::content::{self, Recent};
+use super::drafts;
 use super::http::cost;
 use super::messages::{self, MailList};
 use super::places::{self, Place};
@@ -112,12 +113,20 @@ impl MailProvider for GoogleClient {
         Err(ProviderError::Unsupported.into())
     }
 
-    async fn save_draft(&self, _mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
-        Err(ProviderError::Unsupported.into())
+    async fn save_draft(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
+        drafts::save(self, mail).await
     }
 
-    async fn delete_message(&self, _message_id: &str) -> Result<(), ProviderError> {
-        Err(ProviderError::Unsupported)
+    fn keeps_draft_files(&self) -> bool {
+        false
+    }
+
+    async fn discard_draft(&self, mail: &OutgoingMail<'_>) -> Result<(), DeliveryError> {
+        drafts::discard(self, mail).await
+    }
+
+    async fn delete_message(&self, message_id: &str) -> Result<(), ProviderError> {
+        drafts::delete(self, message_id).await
     }
 
     async fn lock_mail_state(&self) -> Option<OwnedMutexGuard<()>> {
@@ -182,9 +191,9 @@ impl MailProvider for GoogleClient {
 
     async fn draft_content(
         &self,
-        _message_id: &str,
+        message_id: &str,
     ) -> Result<Option<RemoteDraftContent>, ProviderError> {
-        Err(ProviderError::Unsupported)
+        drafts::read(self, message_id).await
     }
 
     async fn list_attachments(

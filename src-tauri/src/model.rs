@@ -324,6 +324,23 @@ pub struct RemoteDraftContent {
 pub struct DraftRest {
     pub files: Vec<AttachedFile>,
     pub answers: Answers,
+    /// Nur bei Gmail.
+    pub gmail: Option<GmailDraft>,
+}
+
+/// Was Gmail zu einem Entwurf außerhalb der Mail führt.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GmailDraft {
+    /// `None`, wenn es den Entwurf so schon nicht mehr gibt.
+    pub id: Option<String>,
+    pub thread: Option<GmailThread>,
+}
+
+/// Eine Unterhaltung bei Gmail. Mit einem anderen Betreff beginnt dort eine neue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GmailThread {
+    pub id: String,
+    pub subject: String,
 }
 
 /// Worauf eine Mail antwortet. Message-IDs ohne spitze Klammern.

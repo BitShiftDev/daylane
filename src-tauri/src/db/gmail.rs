@@ -12,10 +12,10 @@ use serde_json::json;
 use sqlx::{SqliteConnection, SqliteExecutor};
 
 use super::{
-    Db, adjust_folder_counts, begin_write, clear_delta_link, delete_op, delta_link,
-    discarded_folders, drop_unstarted_ops_of_kind, find_message, message_exists, messages_resource,
-    pending_mail_ops, set_op_content, set_partial_delta_link, unstarted_mail_op, upsert_message,
-    upsert_synced_message, visible_from_folder,
+    Db, adjust_folder_counts, begin_write, claim_gmail_draft, clear_delta_link, delete_op,
+    delta_link, discarded_folders, drop_unstarted_ops_of_kind, find_message, message_exists,
+    messages_resource, pending_mail_ops, set_op_content, set_partial_delta_link, unstarted_mail_op,
+    upsert_message, upsert_synced_message, visible_from_folder,
 };
 use crate::google::{Place, UNREAD, show_labels, with_changes};
 use crate::model::{LabelOp, LabelVisibility, MailOp, Message};
@@ -503,9 +503,35 @@ pub async fn finish_comparison(db: &Db, account_id: &str) -> sqlx::Result<()> {
     clear_delta_link(db, account_id, COMPARISON).await
 }
 
-/// Speichert eine Mail mit ihren Labels, wie Gmail sie nennt. Was daraus folgt, richtet sich
-/// auch nach den eigenen Änderungen, die noch ausstehen.
+/// Speichert eine Mail mit ihren Labels, wie Gmail sie nennt, außer es ist ein Entwurf, der
+/// inzwischen verworfen oder ersetzt ist. Ein eigener, auf den die Outbox noch wartet, gehört
+/// danach zu seinem Eintrag.
 pub(super) async fn upsert_labeled_message(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message: &Message,
+) -> sqlx::Result<()> {
+    let id = message.id.as_str();
+    let waiting = pending_mail_ops(conn, account_id, id).await?;
+    if waiting.contains(&MailOp::Delete) {
+        return forget_missing_mail(conn, account_id, id).await;
+    }
+    let mut labels = message.labels.iter().flatten();
+    if labels.any(|label| label == Place::Drafts.id()) && message.sent_at.is_some() {
+        // Wer eine Mail holt, hat sie vermerkt, und der Vermerk ging mit dem Entwurf.
+        if !message_exists(conn, account_id, id).await?
+            && noted_mail(&mut *conn, account_id, &[id]).await?.is_empty()
+        {
+            return Ok(());
+        }
+        claim_gmail_draft(conn, account_id, message).await?;
+    }
+    store_labeled(conn, account_id, message).await
+}
+
+/// Speichert eine Mail samt dem, was aus ihren Labels und den eigenen Änderungen folgt, die
+/// noch ausstehen.
+pub(super) async fn store_labeled(
     conn: &mut SqliteConnection,
     account_id: &str,
     message: &Message,
@@ -759,7 +785,6 @@ pub async fn store_found_gmail(
     for message in found {
         let id = message.id.as_str();
         if !message_exists(&mut tx, account_id, id).await? {
-            upsert_synced_message(&mut tx, account_id, message).await?;
             if noted_mail(&mut *tx, account_id, &[id]).await?.is_empty() {
                 let mail = MissingMail {
                     id: id.to_owned(),
@@ -768,6 +793,7 @@ pub async fn store_found_gmail(
                 };
                 note_changed_mail(&mut tx, account_id, &mail).await?;
             }
+            upsert_synced_message(&mut tx, account_id, message).await?;
         }
         stored.extend(find_message(&mut tx, account_id, id).await?);
     }

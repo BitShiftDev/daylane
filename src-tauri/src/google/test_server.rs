@@ -60,6 +60,15 @@ pub(crate) struct Mailbox {
     /// Was an welcher Mail zu ändern war, in der Reihenfolge der Anfragen.
     modified: Vec<(String, Value)>,
     uploads: Vec<Upload>,
+    /// Die Entwürfe, der älteste zuerst.
+    drafts: Vec<Draft>,
+    /// So viele Entwürfe und Mails darin gab es schon.
+    created_drafts: usize,
+    drafted: usize,
+    /// So viele Entwürfe passen höchstens auf eine Seite.
+    pub(crate) draft_page: usize,
+    /// Gibt jedem hochgeladenen Entwurf eine eigene Message-ID.
+    pub(crate) replaces_message_ids: bool,
     /// IDs der Mails, die ganz geholt wurden.
     whole: Vec<String>,
     /// So viele `attachmentId`s gab es schon; jede Antwort vergibt neue.
@@ -105,6 +114,13 @@ impl Upload {
     }
 }
 
+/// Ein Entwurf. Die Mail darin liegt auch im Postfach.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Draft {
+    pub(crate) id: String,
+    pub(crate) message_id: String,
+}
+
 struct Mail {
     id: String,
     /// Die Unterhaltung, zu der sie gehört.
@@ -115,7 +131,7 @@ struct Mail {
     has_attachments: bool,
     /// Findet nur die Suche bei Gmail.
     text: String,
-    /// Der Aufbau; sonst steht nur ein kurzer Text darin.
+    /// Der Aufbau; sonst folgt er aus `raw`, und ohne beides steht nur ein kurzer Text darin.
     payload: Option<Value>,
     raw: Vec<u8>,
 }
@@ -160,6 +176,7 @@ pub(crate) fn multipart(id: &str, kind: &str, parts: &[Value]) -> Value {
 /// eine zweite Anfrage.
 fn payload_of(mail: &MessagePart<'_>, id: String) -> Value {
     let headers = String::from_utf8_lossy(mail.raw_headers()).replace("\r\n ", " ");
+    let headers = headers.replace("\r\n\t", " ");
     let headers = headers.lines().filter_map(|line| line.split_once(": "));
     let headers: Vec<_> = headers
         .map(|(name, value)| json!({ "name": name, "value": value }))
@@ -227,6 +244,11 @@ impl Gmail {
             requests: Vec::new(),
             modified: Vec::new(),
             uploads: Vec::new(),
+            drafts: Vec::new(),
+            created_drafts: 0,
+            drafted: 0,
+            draft_page: 500,
+            replaces_message_ids: false,
             whole: Vec::new(),
             attachment_ids: 0,
             attachments: Vec::new(),
@@ -256,20 +278,60 @@ impl Gmail {
     }
 
     fn add_to(&self, thread_id: &str, id: &str, labels: &[&str]) {
+        self.mailbox().arrive(thread_id, id, labels, Vec::new());
+    }
+
+    /// Jemand schreibt im Browser einen Entwurf, als Antwort auf `to` oder neu. Liefert seine ID.
+    pub(crate) fn write_draft(&self, to: Option<&str>, raw: &[u8]) -> String {
         let mut mailbox = self.mailbox();
-        let at = FIRST + 60 * mailbox.arrived;
-        mailbox.arrived += 1;
-        mailbox.mails.push(Mail {
-            id: id.to_owned(),
-            thread_id: thread_id.to_owned(),
-            at,
-            labels: labels.iter().map(|l| (*l).to_owned()).collect(),
-            has_attachments: false,
-            text: String::new(),
-            payload: None,
-            raw: Vec::new(),
-        });
-        mailbox.note("messagesAdded", id, None);
+        let thread_id = to.map(|to| mailbox.thread_of(to));
+        mailbox.store_draft(None, thread_id, raw.to_vec())
+    }
+
+    /// Jemand schreibt im Browser an einem Entwurf weiter.
+    pub(crate) fn edit_draft(&self, id: &str, raw: &[u8]) {
+        let mut mailbox = self.mailbox();
+        let message_id = mailbox.draft(id).unwrap().message_id.clone();
+        let thread_id = mailbox.thread_of(&message_id);
+        mailbox.store_draft(Some(id), Some(thread_id), raw.to_vec());
+    }
+
+    /// Jemand sendet einen Entwurf im Browser.
+    pub(crate) fn send_draft(&self, id: &str) {
+        let mut mailbox = self.mailbox();
+        let message_id = mailbox.draft(id).unwrap().message_id.clone();
+        let mail = mailbox.mails.iter().find(|m| m.id == message_id).unwrap();
+        let (thread_id, raw) = (mail.thread_id.clone(), mail.raw.clone());
+        mailbox.remove_draft(id);
+        mailbox.arrive(&thread_id, &format!("sent-{message_id}"), &["SENT"], raw);
+    }
+
+    /// Jemand löscht einen Entwurf im Browser.
+    pub(crate) fn delete_draft(&self, id: &str) {
+        assert!(self.mailbox().remove_draft(id));
+    }
+
+    pub(crate) fn drafts(&self) -> Vec<Draft> {
+        self.mailbox().drafts.clone()
+    }
+
+    /// Die Mail in einem Entwurf, am Stück.
+    pub(crate) fn raw_draft(&self, id: &str) -> Vec<u8> {
+        let mailbox = self.mailbox();
+        let message_id = &mailbox.draft(id).unwrap().message_id;
+        let mail = mailbox.mails.iter().find(|m| m.id == *message_id);
+        mail.unwrap().raw.clone()
+    }
+
+    /// Alle Mails, die es am Stück gibt, auch gesendete.
+    pub(crate) fn raw_mails(&self) -> Vec<Vec<u8>> {
+        let mailbox = self.mailbox();
+        let raw = mailbox.mails.iter().map(|m| m.raw.clone());
+        raw.filter(|raw| !raw.is_empty()).collect()
+    }
+
+    pub(crate) fn thread_of(&self, id: &str) -> String {
+        self.mailbox().thread_of(id)
     }
 
     /// Gibt einer Mail Labels.
@@ -293,10 +355,7 @@ impl Gmail {
 
     /// Löscht eine Mail endgültig.
     pub(crate) fn delete(&self, id: &str) {
-        let mut mailbox = self.mailbox();
-        mailbox.mails.retain(|m| m.id != id);
-        mailbox.attachments.retain(|(mail, ..)| mail != id);
-        mailbox.note("messagesDeleted", id, None);
+        self.mailbox().remove(id);
     }
 
     /// Vergisst alle bisherigen Änderungen.
@@ -420,9 +479,12 @@ impl Respond for Gmail {
         let mut mailbox = self.mailbox();
         let method = request.method.as_str();
         let noted = match request.url.query() {
-            // Nur an Labels geht dieselbe Adresse mit verschiedenen Methoden.
+            // Nur an Labels und Entwürfe geht dieselbe Adresse mit verschiedenen Methoden.
             _ if path.starts_with("labels") && method != "GET" => format!("{method} {path}"),
-            Some(query) if matches!(path, "messages" | "history") => format!("{path}?{query}"),
+            _ if method == "DELETE" => format!("{method} {path}"),
+            Some(query) if matches!(path, "messages" | "history" | "drafts") => {
+                format!("{path}?{query}")
+            }
             _ => path.to_owned(),
         };
         let refused = mailbox.refuse.as_ref().and_then(|refuse| refuse(&noted));
@@ -436,7 +498,8 @@ impl Respond for Gmail {
             let body = request.body_json().unwrap_or_default();
             (method.to_owned(), id, body)
         });
-        if label_change.is_none() {
+        let deleted = path.strip_prefix("drafts/").filter(|_| method == "DELETE");
+        if label_change.is_none() && deleted.is_none() {
             let expected = if modified.is_some() { "POST" } else { "GET" };
             assert_eq!(method, expected, "{path}");
         }
@@ -453,6 +516,10 @@ impl Respond for Gmail {
             _ if let Some((method, id, body)) = &label_change => {
                 mailbox.change_label(method, id, body)
             }
+            _ if let Some(id) = deleted => match mailbox.remove_draft(id) {
+                true => ResponseTemplate::new(204),
+                false => refusal(404, "notFound"),
+            },
             _ => mailbox.answer(path, &query),
         };
         match &mailbox.rewrite {
@@ -463,13 +530,130 @@ impl Respond for Gmail {
 }
 
 impl Mailbox {
+    /// Legt eine Mail ins Postfach, neuer als alle bisherigen.
+    fn arrive(&mut self, thread_id: &str, id: &str, labels: &[&str], raw: Vec<u8>) {
+        let at = FIRST + 60 * self.arrived;
+        self.arrived += 1;
+        self.mails.push(Mail {
+            id: id.to_owned(),
+            thread_id: thread_id.to_owned(),
+            at,
+            labels: labels.iter().map(|l| (*l).to_owned()).collect(),
+            has_attachments: false,
+            text: String::new(),
+            payload: None,
+            raw,
+        });
+        self.note("messagesAdded", id, None);
+    }
+
+    fn draft(&self, id: &str) -> Option<&Draft> {
+        self.drafts.iter().find(|draft| draft.id == id)
+    }
+
+    /// Legt eine Mail als Entwurf ab. Die bisherige Mail des Entwurfs `id` verschwindet.
+    fn store_draft(&mut self, id: Option<&str>, thread_id: Option<String>, raw: Vec<u8>) -> String {
+        self.drafted += 1;
+        let message_id = format!("d-{}", self.drafted);
+        let thread_id = thread_id.unwrap_or_else(|| format!("t-{message_id}"));
+        self.arrive(&thread_id, &message_id, &["DRAFT"], raw);
+        let Some(id) = id else {
+            self.created_drafts += 1;
+            let id = format!("r-{}", self.created_drafts);
+            let draft = Draft {
+                id: id.clone(),
+                message_id,
+            };
+            self.drafts.push(draft);
+            return id;
+        };
+        let draft = self.drafts.iter_mut().find(|draft| draft.id == id).unwrap();
+        let former = std::mem::replace(&mut draft.message_id, message_id);
+        self.remove(&former);
+        id.to_owned()
+    }
+
+    fn remove_draft(&mut self, id: &str) -> bool {
+        let Some(draft) = self.draft(id).cloned() else {
+            return false;
+        };
+        self.drafts.retain(|draft| draft.id != id);
+        self.remove(&draft.message_id);
+        true
+    }
+
+    fn remove(&mut self, id: &str) {
+        let thread_id = self.thread_of(id);
+        self.mails.retain(|m| m.id != id);
+        self.attachments.retain(|(mail, ..)| mail != id);
+        self.note_in(&thread_id, "messagesDeleted", id, None);
+    }
+
+    /// Was `drafts.create` und `drafts.update` tun. Ohne `threadId` beginnt eine neue
+    /// Unterhaltung.
+    fn take_draft(&mut self, path: &str) -> ResponseTemplate {
+        let Upload {
+            request,
+            about,
+            mail,
+        } = self.uploads.last().unwrap();
+        let thread_id = about["message"]["threadId"].as_str().map(str::to_owned);
+        let (is_new, mut raw) = (request.starts_with("POST "), mail.clone());
+        let id = path.strip_prefix("drafts/");
+        assert_eq!(is_new, id.is_none(), "{request}");
+        let knows = |thread: &String| self.mails.iter().any(|m| m.thread_id == *thread);
+        if id.is_some_and(|id| self.draft(id).is_none())
+            || thread_id.as_ref().is_some_and(|thread| !knows(thread))
+        {
+            return refusal(404, "notFound");
+        }
+        if self.replaces_message_ids {
+            raw = with_message_id(&raw, &format!("eigene-{}@gmail.example", self.drafted + 1));
+        }
+        let id = self.store_draft(id, thread_id, raw);
+        let draft = self.named_draft(&id).unwrap();
+        ResponseTemplate::new(200).set_body_json(draft)
+    }
+
+    fn named_draft(&self, id: &str) -> Option<Value> {
+        let draft = self.draft(id)?;
+        let mail = self.mails.iter().find(|m| m.id == draft.message_id)?;
+        Some(json!({ "id": id, "message": {
+            "id": mail.id, "threadId": mail.thread_id, "labelIds": mail.labels,
+        }}))
+    }
+
+    fn list_drafts(&self, query: &[(String, String)]) -> Value {
+        let value = |key: &str| query.iter().find(|(k, _)| k == key).map(|(_, v)| &**v);
+        let start: usize = value("pageToken").map_or(0, |token| token.parse().unwrap());
+        let size: usize = value("maxResults").unwrap().parse().unwrap();
+        let size = size.min(self.draft_page);
+        let page = self.drafts.iter().rev().skip(start).take(size);
+        let page: Vec<Value> = page
+            .map(|draft| {
+                let mut named = self.named_draft(&draft.id).unwrap();
+                // In der Liste stehen nur die IDs.
+                named["message"].as_object_mut().unwrap().remove("labelIds");
+                named
+            })
+            .collect();
+        let mut answer = json!({ "resultSizeEstimate": self.drafts.len() });
+        if !page.is_empty() {
+            answer["drafts"] = json!(page);
+        }
+        if start + size < self.drafts.len() {
+            answer["nextPageToken"] = json!((start + size).to_string());
+        }
+        answer
+    }
+
     fn receive(&mut self, path: &str, request: &Request) -> ResponseTemplate {
         self.uploads.push(Upload::read(path, request));
         let noted = format!("upload/{path}");
         if let Some(refused) = self.refuse.as_ref().and_then(|refuse| refuse(&noted)) {
             return refused;
         }
-        let answer = ResponseTemplate::new(200).set_body_json(json!({ "id": "r-1" }));
+        let answer = self.take_draft(path);
         match &self.rewrite {
             Some(rewrite) => rewrite(&noted, answer),
             None => answer,
@@ -613,6 +797,11 @@ impl Mailbox {
             None if path == "labels" => Some(self.label_list()),
             None if path == "messages" => Some(self.list(query)),
             None if path == "history" => self.changes(query),
+            None if path == "drafts" => Some(self.list_drafts(query)),
+            Some(("drafts", id)) => {
+                assert!(query.contains(&("format".to_owned(), "minimal".to_owned())));
+                self.named_draft(id)
+            }
             Some(("labels", id)) => Some(self.label(id)),
             Some(("messages", id)) => match id.split_once("/attachments/") {
                 Some((id, attachment)) => self.attachment(id, attachment),
@@ -634,7 +823,12 @@ impl Mailbox {
 
     /// An den Mails stehen nur ihre IDs, wie laut Google üblich.
     fn note(&mut self, kind: &str, id: &str, labels: Option<&[&str]>) {
-        let message = json!({ "id": id, "threadId": self.thread_of(id) });
+        let thread_id = self.thread_of(id);
+        self.note_in(&thread_id, kind, id, labels);
+    }
+
+    fn note_in(&mut self, thread_id: &str, kind: &str, id: &str, labels: Option<&[&str]>) {
+        let message = json!({ "id": id, "threadId": thread_id });
         let mut entry = json!({ "message": message });
         if let Some(labels) = labels {
             entry["labelIds"] = json!(labels);
@@ -751,7 +945,7 @@ impl Mailbox {
 
     fn whole(&mut self, id: &str, mut answer: Value) -> Value {
         let mail = self.mails.iter().find(|m| m.id == id).unwrap();
-        let mut payload = mail.payload.clone().unwrap_or_else(|| {
+        let mut payload = mail.payload().unwrap_or_else(|| {
             let text = part(
                 "0",
                 "text/plain; charset=UTF-8",
@@ -780,7 +974,12 @@ impl Mailbox {
         let format = format.map(|(_, format)| format.as_str());
         let mail = self.mails.iter().find(|m| m.id == id)?;
         if format == Some("raw") {
-            return Some(json!({ "id": id, "raw": URL_SAFE.encode(&mail.raw) }));
+            return Some(json!({
+                "id": id,
+                "threadId": mail.thread_id,
+                "labelIds": mail.labels,
+                "raw": URL_SAFE.encode(&mail.raw),
+            }));
         }
         if format == Some("minimal") {
             return Some(json!({ "id": id, "threadId": mail.thread_id, "labelIds": mail.labels }));
@@ -796,7 +995,7 @@ impl Mailbox {
                 { "name": "Subject", "value": format!("Rechnung {id}") },
             ]},
         });
-        if let Some(payload) = mail.payload.as_ref().filter(|p| names_sender(p)) {
+        if let Some(payload) = mail.payload().filter(names_sender) {
             answer["payload"]["headers"] = payload["headers"].clone();
         }
         match format {
@@ -808,6 +1007,14 @@ impl Mailbox {
 }
 
 impl Mail {
+    fn payload(&self) -> Option<Value> {
+        let read = || {
+            let message = MessageParser::new().parse(&self.raw)?;
+            Some(payload_of(&message.root().root_part(), String::new()))
+        };
+        self.payload.clone().or_else(read)
+    }
+
     fn has(&self, label: &str) -> bool {
         self.labels.iter().any(|l| l == label)
     }
@@ -827,6 +1034,19 @@ impl Mail {
         ));
         all.windows(phrase.len()).any(|found| found == phrase)
     }
+}
+
+/// Dieselbe Mail mit einer anderen Message-ID.
+fn with_message_id(raw: &[u8], id: &str) -> Vec<u8> {
+    let end = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+    let header = String::from_utf8_lossy(&raw[..end]);
+    let header = header.lines();
+    let mut header: Vec<&str> = header
+        .filter(|line| !line.to_lowercase().starts_with("message-id:"))
+        .collect();
+    let own = format!("Message-ID: <{id}>");
+    header.push(&own);
+    [header.join("\r\n").as_bytes(), &raw[end..]].concat()
 }
 
 /// Zerlegt eine Suche. Was in Anführungszeichen steht, bleibt samt ihnen beisammen.
