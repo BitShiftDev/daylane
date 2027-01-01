@@ -789,8 +789,8 @@ async fn whole_conversations_leave_drafts_and_own_replies_alone() {
         shown(&setup, "entwurf").await.unwrap(),
         "DRAFT ungelesen notFlagged [DRAFT UNREAD]"
     );
-    // Auch einzeln ändert sich an ihm nichts.
-    for action in [MailAction::MarkRead, MailAction::Flag, MailAction::Delete] {
+    // Auch einzeln ändert sich an ihm nichts; löschen lässt er sich nur, wenn er selbst gemeint ist.
+    for action in [MailAction::MarkRead, MailAction::Flag, MailAction::Archive] {
         let changed = act(&account, "DRAFT", &["entwurf"], &action).await;
         assert_eq!(changed.unwrap(), 0, "{action:?}");
     }

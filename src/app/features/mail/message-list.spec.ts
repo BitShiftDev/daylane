@@ -232,7 +232,7 @@ describe("MessageList", () => {
     const titles = () => [...container.querySelectorAll<HTMLElement>(".quick > span")].map((q) => q.title);
     expect(titles()).toEqual(["Kennzeichnen (Einfg)", "Archivieren (E)", "Löschen (Entf)"]);
 
-    await rerender({ inputs: { canArchive: () => false, canTrash: () => false }, partialUpdate: true });
+    await rerender({ inputs: { canArchive: () => false, canDelete: () => false }, partialUpdate: true });
     expect(titles()).toEqual(["Kennzeichnen (Einfg)"]);
 
     await rerender({ inputs: { checkedKeys: new Set(["x", "y"]) }, partialUpdate: true });

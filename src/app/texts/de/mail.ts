@@ -69,6 +69,7 @@ export const mail = {
   deleteForever: {
     label: "Endgültig löschen bestätigen",
     message: "Diese Mail endgültig löschen?",
+    draft: "Diesen Entwurf endgültig löschen?",
     conversation: (trash: string) =>
       `Die Mails dieser Konversation in ${trash} endgültig löschen?`,
     entries: (n: number) => `Die ${n} gewählten Einträge endgültig löschen?`,

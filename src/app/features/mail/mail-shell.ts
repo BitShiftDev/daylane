@@ -15,6 +15,7 @@ import { rescueFocus } from "../../shared/focus-rescue";
 import { Icon } from "../../shared/icons/icon";
 import { ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { registerShortcuts } from "../../shared/shortcuts/shortcut-service";
+import { StepFocus } from "../../shared/step-focus";
 import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import { syncOnOpen } from "../account/sync-on-open";
@@ -71,6 +72,7 @@ function hint(label: string, id: ShortcutId) {
     Icon,
     NgTemplateOutlet,
     PaneDivider,
+    StepFocus,
     UndoToast,
   ],
   hostDirectives: [PaneFrame],
@@ -86,6 +88,7 @@ export class MailShell {
   protected readonly list = texts.mail.list;
   protected readonly accounts = texts.accounts;
   protected readonly retry = texts.common.retry;
+  protected readonly cancel = texts.common.cancel;
 
   protected readonly store = inject(MailStore);
   protected readonly session = inject(SessionStore);
@@ -140,9 +143,9 @@ export class MailShell {
   /** Was die leere Liste zeigt: nach Ordner, Abruf oder Suche. */
   protected readonly emptyList = computed(() => emptyListOf(this.store));
 
-  /** Die gewählten Zeilen, die sich ändern lassen. */
-  protected readonly changeable = computed(() =>
-    this.actions.changeable(this.store.selectedEntries()),
+  /** Die gewählten Zeilen, für die es Aktionen gibt. */
+  protected readonly actionable = computed(() =>
+    this.actions.actionable(this.store.selectedEntries()),
   );
 
   /** Zeile im Lesebereich bei Mehrfachauswahl. */
@@ -210,7 +213,26 @@ export class MailShell {
   }
 
   protected actOnRow(key: string, action: MailAction): void {
-    this.act(this.entriesFor([key]), action);
+    const [row] = this.entriesFor([key]);
+    if (row && !(action.action === "delete" && this.askToDelete(row))) {
+      this.act([row], action);
+    }
+  }
+
+  /** Fragt nach, bevor ein Entwurf aus der Liste endgültig verschwindet; `false` bei allem anderen. */
+  private askToDelete(row: MailListEntry): boolean {
+    const asks = this.store.onlyDeletes(row.latest) && this.actions.canDeleteRow(row);
+    if (asks) {
+      this.desk.askToDelete(row);
+    }
+    return asks;
+  }
+
+  protected confirmDeletion(): void {
+    const row = this.desk.confirmDeletion();
+    if (row) {
+      this.act([row], { action: "delete" });
+    }
   }
 
   /** Zieht die Zeile, mit ihr die ganze Mehrfachauswahl, wenn sie dazugehört. */
@@ -237,12 +259,17 @@ export class MailShell {
           (row) => (this.actions.canArchiveRow(row) ? { action: "archive" } : null),
           (toolbar) => toolbar.archiveSelected(),
         ),
-      mailDelete: () =>
-        this.byKey(
-          // Endgültig löscht nur die Leiste, nach einer Rückfrage.
+      mailDelete: () => {
+        const row = this.focusedRow();
+        if (row && this.askToDelete(row)) {
+          return true;
+        }
+        return this.byKey(
+          // Endgültig löscht sonst nur die Leiste, nach einer Rückfrage.
           (row) => (this.store.canTrash(row.latest) ? { action: "delete" } : null),
           (toolbar) => toolbar.deleteSelected(),
-        ),
+        );
+      },
       mailRead: () =>
         this.byKey(
           (row) => (row.unreadCount > 0 ? { action: "markRead" } : null),
@@ -274,6 +301,10 @@ export class MailShell {
       mailSearch: () => this.focusSearch(),
       mailSync: () => void this.store.syncAll(),
       mailClearSelection: () => {
+        if (this.desk.deletionQuestion()) {
+          this.desk.cancelDeletion();
+          return true;
+        }
         if (!this.store.multiSelection()) {
           return false;
         }
@@ -286,7 +317,7 @@ export class MailShell {
     // verschwindet ein geschlossenes Formular oder „Rückgängig“. Der Fokus
     // kehrt dann in die Liste zurück.
     rescueFocus(
-      () => [this.store.selectedKey(), this.compose.open().length, this.desk.undoStep(), this.sending.step()],
+      () => [this.store.selectedKey(), this.compose.open().length, this.desk.undoStep(), this.sending.step(), this.desk.deletionQuestion()],
       () => {
         // Was das Suchfeld öffnet, übernimmt den Fokus erst, wenn es da ist.
         if (!this.navigator.arrival()) {

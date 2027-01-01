@@ -4,10 +4,9 @@ import { SessionStore } from "../account/session-store";
 import { ComposeStore } from "../mail/compose-store";
 import { MailAction } from "../mail/mail-api";
 import { FolderChanges } from "../mail/folder-changes";
-import { trashName } from "../mail/folder-names";
 import { MailActionsStore, removes } from "../mail/mail-actions-store";
 import { MailListEntry, MailStore } from "../mail/mail-store";
-import { deleteQuestion } from "../mail/mail-toolbar";
+import { questionFor } from "../mail/mail-toolbar";
 import { MailUndo, UndoStep } from "./mail-undo";
 import { PlanStore } from "./plan-store";
 import { RowSelection } from "./row-selection";
@@ -84,14 +83,7 @@ export class FolderStore {
   /** Frage vor dem endgültigen Löschen; `null`, solange keins ansteht. */
   readonly deleteQuestion = computed(() => {
     const entries = this.deletingState();
-    return (
-      entries &&
-      deleteQuestion(
-        entries,
-        entries.some((e) => this.mail.canTrash(e.latest)),
-        trashName(this.mail.foldersFor(entries)),
-      )
-    );
+    return entries && questionFor(this.mail, entries);
   });
 
   /** Zeigt die Ordner, auf Wunsch gleich einen bestimmten. */
@@ -161,7 +153,7 @@ export class FolderStore {
 
   /** Wendet eine Aktion an; endgültiges Löschen fragt erst nach (`deleteQuestion`). */
   async apply(entries: readonly MailListEntry[], action: MailAction): Promise<void> {
-    const mails = this.actions.concerned(entries, action).filter((e) => !e.draft);
+    const mails = this.actions.applicable(entries, action);
     if (action.action === "archive" && !this.actions.canArchive(mails)) {
       return;
     }

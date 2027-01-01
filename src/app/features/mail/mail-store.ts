@@ -219,10 +219,23 @@ export class MailStore {
     return this.roleOf(message) === "drafts" && this.session.allows("sends", message.accountId);
   }
 
-  /** Ob sich an der Mail etwas ändern lässt. Entwürfe, an denen man nicht weiterschreiben kann, gehören nicht dazu. */
+  /**
+   * Ein Entwurf, der sich nur löschen lässt, und das endgültig: Wo der Platz einer Mail aus ihren
+   * Labels folgt, nimmt er keine an und kommt deshalb auch nicht in den Papierkorb.
+   */
+  readonly onlyDeletes = (message: MessageSummary): boolean =>
+    this.session.allows("changesMail", message.accountId) &&
+    this.isDraft(message) &&
+    this.session.placesByLabel(message.accountId);
+
+  /**
+   * Ob sich an der Mail etwas ändern lässt. Entwürfe, an denen man nicht weiterschreiben kann oder
+   * die sich nur löschen lassen (`onlyDeletes`), gehören nicht dazu.
+   */
   readonly canChange = (message: MessageSummary): boolean =>
     this.session.allows("changesMail", message.accountId) &&
-    (this.roleOf(message) !== "drafts" || this.isDraft(message));
+    (this.roleOf(message) !== "drafts" ||
+      (this.isDraft(message) && !this.session.placesByLabel(message.accountId)));
 
   /**
    * Die Mail liegt schon dort, wohin „Archivieren“ sie legt. Folgt der Platz aus Labels, gilt

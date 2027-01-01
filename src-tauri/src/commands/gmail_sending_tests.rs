@@ -10,13 +10,14 @@ use serde_json::json;
 use tokio::sync::mpsc::unbounded_channel;
 use wiremock::ResponseTemplate;
 
-use super::gmail_actions_tests::Dice;
+use super::gmail_actions_tests::{Dice, act_on};
 use super::gmail_drafts_tests::{Drafts, browser_draft, person, read, rich_draft};
 use super::*;
 use crate::civil::{format_utc, format_wall};
 use crate::db::{OutboxEntry, OutboxStatus};
 use crate::google::test_server::refusal;
 use crate::mail_header::Header;
+use crate::model::MailAction;
 use crate::sync::OutboxReport;
 
 const SEND: &str = "drafts/send";
@@ -135,6 +136,23 @@ fn limit(message: &str) -> ResponseTemplate {
 }
 
 // ---------- Ohne Zwischenfälle ----------
+
+#[tokio::test]
+async fn the_draft_of_a_waiting_mail_is_not_deleted_from_a_list() {
+    let drafts = Drafts::new("senden-entwurf-loeschen").await;
+    drafts.write("a", "Probe").await;
+    drafts.upload().await;
+    let [draft] = &drafts.folder().await[..] else {
+        panic!("Genau einen Entwurf erwartet");
+    };
+    drafts.queue_new("a").await;
+
+    let refused = act_on(&drafts.state, "DRAFT", &[draft], false, &MailAction::Delete).await;
+    assert!(matches!(refused.unwrap_err().kind, ErrorKind::Invalid));
+    assert_eq!(drafts.gmail.drafts().len(), 1);
+    assert_eq!(drafts.setup.count("pending_op").await, 0);
+    drafts.close().await;
+}
 
 #[tokio::test]
 async fn every_kind_of_mail_goes_out_exactly_once() {

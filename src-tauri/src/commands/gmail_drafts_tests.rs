@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc::unbounded_channel;
 use wiremock::ResponseTemplate;
 
-use super::gmail_actions_tests::Dice;
+use super::gmail_actions_tests::{Dice, act_on, send, sent};
 use super::gmail_compose_tests::rich;
 use super::google_tests::Setup;
 use super::*;
@@ -17,7 +17,7 @@ use crate::db::OutboxEntry;
 use crate::google::test_server::{Draft, Gmail, Mailbox, refusal};
 use crate::graph::scripted::ScriptedProvider;
 use crate::mail_header::{Header, draft_key};
-use crate::model::{FileInfo, RemoteDraftContent};
+use crate::model::{FileInfo, MailAction, RemoteDraftContent};
 use crate::provider::MailProvider;
 use crate::sync::OutboxReport;
 use crate::sync::outbox::{Adoption, SenderChange, adopt_draft, change_sender, discard};
@@ -618,6 +618,36 @@ enum Browser {
     Edits,
     Deletes,
     Sends,
+}
+
+#[tokio::test]
+async fn a_draft_from_the_browser_is_deleted_for_good_but_never_with_its_conversation() {
+    let drafts = Drafts::new("entwurf-loeschen").await;
+    let (gmail, state) = (&drafts.gmail, &drafts.state);
+    gmail.write_draft(None, &browser_draft("Erster"));
+    gmail.write_draft(Some("d-1"), &browser_draft("Zweiter"));
+    drafts.sync().await;
+    assert_eq!(drafts.folder().await, ["d-1", "d-2"]);
+
+    // Gemeint ist nur der genannte, auch wenn ein zweiter in derselben Unterhaltung liegt.
+    drafts.go_offline();
+    let done = act_on(state, "DRAFT", &["d-1"], true, &MailAction::Delete).await;
+    assert_eq!(done.unwrap(), 1);
+    assert_eq!(drafts.folder().await, ["d-2"]);
+    send(state).await;
+    assert_eq!(gmail.drafts().len(), 2);
+
+    // Bis Gmail es weiß, bringt ihn auch der Abgleich nicht zurück.
+    drafts.go_online();
+    drafts.sync().await;
+    assert_eq!(drafts.folder().await, ["d-2"]);
+    super::gmail_actions_tests::retry(state).await;
+    assert_eq!(sent(state).await, 1);
+    let left: Vec<_> = gmail.drafts().into_iter().map(|d| d.message_id).collect();
+    assert_eq!(left, ["d-2"]);
+    drafts.sync().await;
+    assert_eq!(drafts.folder().await, ["d-2"]);
+    drafts.close().await;
 }
 
 impl Browser {

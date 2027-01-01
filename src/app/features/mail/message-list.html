@@ -70,12 +70,14 @@
               {{ row.subject }}
             </span>
             <span class="preview"><app-mail-categories [categories]="row.categories" [limit]="2" /><app-mail-labels [accountId]="row.accountId" [labels]="row.labels" [inList]="true" />{{ row.preview }}</span>
-            @if (row.canChange && checkedKeys().size === 0) {
+            @if ((row.canChange || row.canDelete) && checkedKeys().size === 0) {
               <!-- Nur für die Maus: Eine Option darf nichts Bedienbares enthalten. Per Tastatur gehen E, Entf und Einfg. -->
               <span class="quick" aria-hidden="true">
-                <span [title]="row.isFlagged ? hints.unflag : hints.flag" (click)="quick($event, row.key, row.isFlagged ? 'unflag' : 'flag')">
-                  <dl-icon name="flag" [size]="16" />
-                </span>
+                @if (row.canChange) {
+                  <span [title]="row.isFlagged ? hints.unflag : hints.flag" (click)="quick($event, row.key, row.isFlagged ? 'unflag' : 'flag')">
+                    <dl-icon name="flag" [size]="16" />
+                  </span>
+                }
                 @if (row.canArchive) {
                   <span [title]="hints.archive" (click)="quick($event, row.key, 'archive')">
                     <dl-icon name="archive" [size]="16" />

@@ -48,7 +48,7 @@ interface MenuEntry {
  * Die eine Aktionsleiste über dem Lesebereich: Antworten, Archivieren und
  * Löschen, alles Seltenere unter „Mehr“, für eine Zeile oder eine
  * Mehrfachauswahl (dann ohne Antworten). Sie bietet nur an, was dort geht. In „Gelöschte Elemente“ wird endgültig
- * gelöscht, erst nach einer Rückfrage. Die Tastenkürzel hängen an `MailShell`,
+ * gelöscht, erst nach einer Rückfrage, ebenso Entwürfe, für die es keinen Papierkorb gibt. Die Tastenkürzel hängen an `MailShell`,
  * weil sie auch für die Zeile mit dem Fokus gelten.
  */
 @Component({
@@ -104,9 +104,7 @@ export class MailToolbar {
   protected readonly archive = computed(
     () => this.changeable() && this.actions.canArchive(this.entries()),
   );
-  protected readonly deletable = computed(
-    () => this.changeable() && this.actions.canDelete(this.entries()),
-  );
+  protected readonly deletable = computed(() => this.actions.canDelete(this.entries()));
 
   protected readonly unread = computed(() => this.entries().some((e) => e.unreadCount > 0));
   protected readonly flagged = computed(() => this.entries().every((e) => e.isFlagged));
@@ -127,14 +125,9 @@ export class MailToolbar {
     computation: () => false,
   });
 
-  protected readonly confirmText = computed(() => {
-    const deleted = this.actions.concerned(this.entries(), { action: "delete" });
-    return deleteQuestion(
-      deleted,
-      deleted.some((e) => this.mail.canTrash(e.latest)),
-      trashName(this.mail.foldersFor(deleted)),
-    );
-  });
+  protected readonly confirmText = computed(() =>
+    questionFor(this.mail, this.actions.concerned(this.entries(), { action: "delete" })),
+  );
 
   /** Statt „Mehr“ stehen im Menü die Zielordner; nach dem Schließen gilt wieder „Mehr“. */
   protected readonly choosingFolder = linkedSignal<boolean, boolean>({
@@ -329,9 +322,21 @@ export class MailToolbar {
   }
 }
 
+/** Rückfrage vor dem endgültigen Löschen von `entries`. */
+export function questionFor(mail: MailStore, entries: readonly MailListEntry[]): string {
+  if (entries.length === 1 && mail.onlyDeletes(entries[0].latest)) {
+    return texts.mail.deleteForever.draft;
+  }
+  return deleteQuestion(
+    entries,
+    entries.some((e) => mail.canTrash(e.latest)),
+    trashName(mail.foldersFor(entries)),
+  );
+}
+
 /**
- * Rückfrage vor dem endgültigen Löschen; `mixed`, wenn nicht alle Zeilen in
- * „Gelöschte Elemente“ stehen, und `trash`, wie der Ordner dort heißt (`trashName`).
+ * Die Frage zu Mails; `mixed`, wenn nicht alle Zeilen in „Gelöschte Elemente“ stehen, und
+ * `trash`, wie der Ordner dort heißt (`trashName`).
  */
 export function deleteQuestion(
   entries: readonly MailListEntry[],

@@ -63,6 +63,7 @@ export const mail: MailTexts = {
   deleteForever: {
     label: "Confirm permanent deletion",
     message: "Delete this message permanently?",
+    draft: "Delete this draft permanently?",
     conversation: (trash) => `Permanently delete this conversation’s messages in ${trash}?`,
     entries: (n) => `Permanently delete the ${n} selected items?`,
     mixed: (n, trash) =>

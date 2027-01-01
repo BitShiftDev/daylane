@@ -7,6 +7,7 @@ import { MailAction } from "../mail/mail-api";
 import { FolderChanges } from "../mail/folder-changes";
 import { MailActionsStore } from "../mail/mail-actions-store";
 import { MailListEntry, MailStore } from "../mail/mail-store";
+import { questionFor } from "../mail/mail-toolbar";
 
 interface DeskUndo extends UndoStep {
   /** Ordner und Suche, in denen die Zeile offen war; `null`, wenn sie es nicht war. */
@@ -36,12 +37,21 @@ export class MailDesk {
   );
 
   private readonly nextKeyState = signal<string | null>(null);
-  /** Nachbar der zuletzt weggeräumten Zeilen; dorthin kann der Fokus. */
+  /** Nachbar der zuletzt weggeräumten Zeilen oder die Zeile einer Rückfrage; dorthin kann der Fokus. */
   readonly nextKey = this.nextKeyState.asReadonly();
 
   /** Zeilen, die gerade weggeräumt werden; ein zweiter Tastendruck trifft sie nicht noch einmal. */
   private readonly leaving = new Set<string>();
 
+  private readonly deletingState = linkedSignal<unknown, MailListEntry | null>({
+    source: () => [this.place(), this.session.view(), this.mail.selectedKey(), this.mail.checkedKeys()],
+    computation: () => null,
+  });
+  /** Frage, bevor ein Entwurf aus der Liste endgültig verschwindet; `null`, solange keine ansteht. */
+  readonly deletionQuestion = computed(() => {
+    const entry = this.deletingState();
+    return entry && questionFor(this.mail, [entry]);
+  });
 
   private readonly draggedState = signal<readonly MailListEntry[]>([]);
   /** Ordner und Labels, auf denen die gezogenen Mails liegen dürfen; `null`, solange nichts gezogen wird. */
@@ -59,7 +69,7 @@ export class MailDesk {
   });
 
   /**
-   * Wendet eine Aktion an, auf Entwürfe und Mails zum bloßen Ansehen nicht. Verschwindet dabei die
+   * Wendet eine Aktion an, wo sie möglich ist (`MailActionsStore.applicable`). Verschwindet dabei die
    * offene Zeile, öffnet sich mit `advance` die nächste, sonst keine.
    */
   async act(
@@ -67,9 +77,7 @@ export class MailDesk {
     action: MailAction,
     { advance }: { advance: boolean },
   ): Promise<void> {
-    const mails = this.actions
-      .concerned(entries, action)
-      .filter((e) => !e.draft && !this.leaving.has(e.key));
+    const mails = this.actions.applicable(entries, action).filter((e) => !this.leaving.has(e.key));
     if (mails.length === 0) {
       return;
     }
@@ -111,6 +119,23 @@ export class MailDesk {
     } finally {
       keys.forEach((key) => this.leaving.delete(key));
     }
+  }
+
+  askToDelete(entry: MailListEntry): void {
+    this.deletingState.set(entry);
+    // Nach „Abbrechen“ kehrt der Fokus auf diese Zeile zurück.
+    this.nextKeyState.set(entry.key);
+  }
+
+  /** Beendet die Rückfrage und gibt zurück, was jetzt zu löschen ist. */
+  confirmDeletion(): MailListEntry | null {
+    const entry = this.deletingState();
+    this.deletingState.set(null);
+    return entry;
+  }
+
+  cancelDeletion(): void {
+    this.deletingState.set(null);
   }
 
   /** Nimmt die letzte Aktion zurück; eine dabei offene Mail öffnet sich wieder. */

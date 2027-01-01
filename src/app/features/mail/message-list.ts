@@ -107,7 +107,7 @@ export class MessageList {
   readonly canChange = input<(message: MessageSummary) => boolean>(() => true);
   /** Ob eine Zeile „Archivieren“ bzw. „Löschen“ anbietet. */
   readonly canArchive = input<(entry: MailListEntry) => boolean>(() => false);
-  readonly canTrash = input<(message: MessageSummary) => boolean>(() => true);
+  readonly canDelete = input<(entry: MailListEntry) => boolean>((entry) => !entry.draft);
   /** Name des Ordners einer Mail; gesetzt, zeigt ihn jede Zeile (Suchtreffer). */
   readonly folderName = input<((message: MessageSummary) => string | null) | null>(null);
   /** Was die leere Liste zeigt. */
@@ -176,7 +176,7 @@ export class MessageList {
     const folderName = this.folderName();
     const canChange = this.canChange();
     const canArchive = this.canArchive();
-    const canTrash = this.canTrash();
+    const canDelete = this.canDelete();
     const groups = this.sectioned() ? this.entries().map((e) => dayGroup(e.latest.receivedAt, now)) : [];
     // Steht alles unter „Älter“, sagt die Überschrift nichts.
     const sectioned = groups.some((g) => g !== "older");
@@ -192,7 +192,7 @@ export class MessageList {
         accountId: m.accountId,
         canChange: !e.draft && canChange(m),
         canArchive: canArchive(e),
-        canDelete: canTrash(m),
+        canDelete: canDelete(e),
         isRead: e.unreadCount === 0,
         hasAttachments: e.hasAttachments,
         isFlagged: e.isFlagged,

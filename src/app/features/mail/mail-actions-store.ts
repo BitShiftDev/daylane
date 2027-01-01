@@ -86,13 +86,27 @@ export class MailActionsStore {
   }
 
   /**
+   * Wofür Leisten und Kürzel gelten: die Zeilen, die sich ändern lassen, und nur wenn es davon
+   * keine gibt, die Entwürfe, die sich bloß löschen lassen.
+   */
+  actionable(entries: readonly MailListEntry[]): MailListEntry[] {
+    const changeable = this.changeable(entries);
+    return changeable.length > 0
+      ? changeable
+      : entries.filter((e) => this.mail.onlyDeletes(e.latest));
+  }
+
+  /**
    * Die Zeilen, bei denen eine Aktion möglich ist und etwas bewirken kann. Im Papierkorb löscht
    * nicht jedes Konto endgültig, und bei Gmail liegt Gesendetes schon dort, wohin „Archivieren“
    * es legte.
    */
   concerned(entries: readonly MailListEntry[], { action }: MailAction): MailListEntry[] {
-    return this.changeable(entries).filter((entry) => {
+    return entries.filter((entry) => {
       const { latest } = entry;
+      if (!this.canChange(latest)) {
+        return action === "delete" && this.mail.onlyDeletes(latest);
+      }
       switch (action) {
         case "delete":
           return this.mail.canTrash(latest) || this.session.allows("deletesForever", latest.accountId);
@@ -104,6 +118,13 @@ export class MailActionsStore {
           return true;
       }
     });
+  }
+
+  /** Wie `concerned`, ohne die Entwürfe, denen Aktionen aus der Liste nicht gelten. */
+  applicable(entries: readonly MailListEntry[], action: MailAction): MailListEntry[] {
+    return this.concerned(entries, action).filter(
+      (e) => !e.draft || this.mail.onlyDeletes(e.latest),
+    );
   }
 
   /**
@@ -131,7 +152,20 @@ export class MailActionsStore {
     return this.concerned(entries, { action: "delete" }).length > 0;
   }
 
-  /** Mindestens eine Zeile löscht „Löschen“ endgültig, weil sie schon in „Gelöschte Elemente“ liegt. */
+  /** Ob eine Zeile „Löschen“ anbietet: in den Papierkorb oder einen Entwurf, endgültig. */
+  readonly canDeleteRow = ({ latest, draft }: MailListEntry): boolean =>
+    this.mail.onlyDeletes(latest) ? !this.isOpen(draft) : !draft && this.mail.canTrash(latest);
+
+  /** Der Entwurf steht gerade im Formular; verworfen wird er dort. */
+  private isOpen(draft: MailListEntry["draft"]): boolean {
+    const id = draft && "outboxId" in draft ? draft.outboxId : null;
+    return id !== null && this.compose.open().some((open) => open.outboxId === id);
+  }
+
+  /**
+   * Mindestens eine Zeile löscht „Löschen“ endgültig, weil sie schon in „Gelöschte Elemente“
+   * liegt oder ein Entwurf ist, für den es keinen Papierkorb gibt.
+   */
   deletesForever(entries: readonly MailListEntry[]): boolean {
     return this.concerned(entries, { action: "delete" }).some((e) => !this.mail.canTrash(e.latest));
   }
@@ -341,15 +375,25 @@ export class MailActionsStore {
     }
     return this.change(async () => {
       for (const { accountId, folderId, entries } of places) {
-        const messageIds = entries.map((e) => e.latest.id);
-        await this.api.applyMailAction(
-          accountId,
-          folderId,
-          messageIds,
-          wholeConversations,
-          action,
-          labelId,
-        );
+        const messageIds: string[] = [];
+        for (const { latest, draft } of entries) {
+          if (draft && "outboxId" in draft) {
+            // Den Stand beim Anbieter nimmt der Kern dabei mit.
+            await this.api.discardOutboxItem(accountId, draft.outboxId);
+          } else {
+            messageIds.push(latest.id);
+          }
+        }
+        if (messageIds.length > 0) {
+          await this.api.applyMailAction(
+            accountId,
+            folderId,
+            messageIds,
+            wholeConversations,
+            action,
+            labelId,
+          );
+        }
         if (searching) {
           entries.forEach((e) => this.mail.patchSearchResults(e.latest, action));
         }

@@ -176,7 +176,7 @@
         [olderMissing]="store.olderMissing()"
         [canChange]="actions.canChange"
         [canArchive]="actions.canArchiveRow"
-        [canTrash]="store.canTrash"
+        [canDelete]="actions.canDeleteRow"
         (selected)="openEntry($event)"
         (toggled)="actions.toggle($event)"
         (extended)="actions.extendTo($event)"
@@ -207,15 +207,16 @@
     <app-compose-form [draft]="draft" (closed)="compose.close()" />
   } @empty {
   @if (store.multiSelection()) {
-    @if (changeable().length > 0) {
+    @if (actionable().length > 0) {
       <app-mail-toolbar
-        [entries]="changeable()"
-        (acted)="act(changeable(), $event)"
+        [entries]="actionable()"
+        [changeable]="actions.canChange(actionable()[0].latest)"
+        (acted)="act(actionable(), $event)"
       />
     }
     <div class="multi">
       <p role="status">{{ selectionText() }}</p>
-      @if (changeable().length < store.selectedEntries().length) {
+      @if (actionable().length < store.selectedEntries().length) {
         <p class="muted">{{ list.readOnly }}</p>
       }
       <button type="button" (click)="store.clearSelection()">{{ list.clearSelection }}</button>
@@ -255,6 +256,13 @@
 </section>
 
 <div class="undo">
+  @if (desk.deletionQuestion(); as question) {
+    <div class="confirm" role="group" [attr.aria-label]="t.deleteForever.label" dlStep>
+      <p>{{ question }} {{ t.deleteForever.irreversible }}</p>
+      <button type="button" class="danger" (click)="confirmDeletion()">{{ t.actions.deleteForever }}</button>
+      <button type="button" (click)="desk.cancelDeletion()">{{ cancel }}</button>
+    </div>
+  }
   <app-undo-toast [step]="sending.step()" (undone)="sending.undo()" (dismissed)="sending.dismiss()" />
   <app-undo-toast [step]="desk.undoStep()" (undone)="undo()" (dismissed)="desk.dismissUndo()" />
 </div>

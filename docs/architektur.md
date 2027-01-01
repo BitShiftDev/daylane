@@ -416,7 +416,10 @@ denn Gmail ersetzt die Mail; in Listen steht nur sie, und in `remote_draft_id` a
 - *Fortsetzen* geht wie bei IMAP, mit allem, was im Entwurf steht. Ein älterer Eintrag zu demselben
   Entwurf verschwindet dabei, außer er hat eigene Änderungen; dann wird er ein neuer.
 - *Löschen* ist bei Gmail sofort endgültig, und `delete_message` nimmt dort nur Entwürfe an. Einen
-  Stand aus dem Browser löscht „Verwerfen“ nicht mit.
+  Stand aus dem Browser löscht „Verwerfen“ nicht mit. Auch aus der Liste „Entwürfe“ und aus Treffern
+  der Suche geht einer nicht in den Papierkorb, denn das wäre ein Label. Deshalb fragt die Oberfläche
+  vorher (`MailStore.onlyDeletes`). Der Kern löscht nur einen Entwurf, der selbst genannt ist, nie einen
+  als Teil seiner Unterhaltung, und keinen, dessen Mail im Postausgang wartet.
 
 *Senden* (`google/sending.rs`). Der Kern kann es, freigegeben ist es noch nicht. Eine Mail geht über
 ihren Entwurf hinaus, und jeder Schritt steht am Eintrag der Outbox, bevor der nächste beginnt:

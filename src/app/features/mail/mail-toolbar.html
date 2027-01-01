@@ -36,62 +36,64 @@
       {{ forever() ? t.deleteForever : t.delete }}
     </button>
   }
-  <div class="more">
-    <button #more type="button" class="quiet" ngMenuTrigger [menu]="menu">
-      <dl-icon name="more" [size]="18" />
-      {{ t.more }}
-    </button>
-    <div
-      ngMenu
-      #menu="ngMenu"
-      class="menu"
-      [class.open]="menu.visible()"
-      [attr.aria-label]="choosingFolder() ? t.moveTo : t.moreActions"
-      (itemSelected)="choose($event)"
-    >
-      @if (choosingFolder()) {
-        @for (target of targets(); track target.id) {
-          <div ngMenuItem [value]="folderValue(target.id)" [searchTerm]="target.label.trim()">
-            {{ target.label }}
-          </div>
+  @if (menuEntries().length > 0) {
+    <div class="more">
+      <button #more type="button" class="quiet" ngMenuTrigger [menu]="menu">
+        <dl-icon name="more" [size]="18" />
+        {{ t.more }}
+      </button>
+      <div
+        ngMenu
+        #menu="ngMenu"
+        class="menu"
+        [class.open]="menu.visible()"
+        [attr.aria-label]="choosingFolder() ? t.moveTo : t.moreActions"
+        (itemSelected)="choose($event)"
+      >
+        @if (choosingFolder()) {
+          @for (target of targets(); track target.id) {
+            <div ngMenuItem [value]="folderValue(target.id)" [searchTerm]="target.label.trim()">
+              {{ target.label }}
+            </div>
+          }
+          @if (labelTargets().length > 0) {
+            <div role="group" aria-labelledby="move-to-labels">
+              <div class="group" id="move-to-labels">{{ labelTexts.title }}</div>
+              @for (target of labelTargets(); track target.id) {
+                <div
+                  ngMenuItem
+                  [value]="folderValue(target.id)"
+                  [searchTerm]="target.label.trim()"
+                  [title]="target.title"
+                  [attr.aria-label]="target.title"
+                >
+                  {{ target.label }}
+                </div>
+              }
+            </div>
+          }
+        } @else {
+          @for (entry of menuEntries(); track entry.id) {
+            <div ngMenuItem [value]="entry.id" [searchTerm]="entry.label">
+              <dl-icon [name]="entry.icon" [size]="16" />
+              <span class="label">{{ entry.label }}</span>
+              @if (entry.key; as key) {
+                <kbd aria-hidden="true">{{ keyLabel(key) }}</kbd>
+              }
+            </div>
+          }
         }
-        @if (labelTargets().length > 0) {
-          <div role="group" aria-labelledby="move-to-labels">
-            <div class="group" id="move-to-labels">{{ labelTexts.title }}</div>
-            @for (target of labelTargets(); track target.id) {
-              <div
-                ngMenuItem
-                [value]="folderValue(target.id)"
-                [searchTerm]="target.label.trim()"
-                [title]="target.title"
-                [attr.aria-label]="target.title"
-              >
-                {{ target.label }}
-              </div>
-            }
-          </div>
-        }
-      } @else {
-        @for (entry of menuEntries(); track entry.id) {
-          <div ngMenuItem [value]="entry.id" [searchTerm]="entry.label">
-            <dl-icon [name]="entry.icon" [size]="16" />
-            <span class="label">{{ entry.label }}</span>
-            @if (entry.key; as key) {
-              <kbd aria-hidden="true">{{ keyLabel(key) }}</kbd>
-            }
-          </div>
-        }
+      </div>
+      @if (choosingLabels()) {
+        <app-label-picker
+          [entries]="entries()"
+          [anchor]="more"
+          (acted)="acted.emit($event)"
+          (closed)="choosingLabels.set(false)"
+        />
       }
     </div>
-    @if (choosingLabels()) {
-      <app-label-picker
-        [entries]="entries()"
-        [anchor]="more"
-        (acted)="acted.emit($event)"
-        (closed)="choosingLabels.set(false)"
-      />
-    }
-  </div>
+  }
 </div>
 @if (confirming()) {
   <div class="confirm" role="group" [attr.aria-label]="question.label" dlStep>

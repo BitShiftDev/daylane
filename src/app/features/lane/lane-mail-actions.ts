@@ -128,7 +128,7 @@ import { RuleStarter } from "../rules/rule-starter";
 })
 export class LaneMailActions {
   readonly entries = input.required<readonly MailListEntry[]>();
-  /** Die Mails lassen sich ändern (`MailActionsStore.canChange`); sonst bleibt nur das Umsortieren. */
+  /** Die Mails lassen sich ändern (`MailActionsStore.canChange`); sonst bleibt das Umsortieren, bei Entwürfen das Löschen. */
   readonly changeable = input(true);
   /** Alle Absender stehen unter „Von Menschen“; `null` bietet das Umsortieren nicht an. */
   readonly person = input<boolean | null>(null);
@@ -158,9 +158,7 @@ export class LaneMailActions {
 
   protected readonly unread = computed(() => this.entries().some((e) => e.unreadCount > 0));
   protected readonly flagged = computed(() => this.entries().every((e) => e.isFlagged));
-  protected readonly deletable = computed(
-    () => this.changeable() && this.actions.canDelete(this.entries()),
-  );
+  protected readonly deletable = computed(() => this.actions.canDelete(this.entries()));
   /** „Löschen“ löscht mindestens eine der Mails endgültig. */
   protected readonly forever = computed(() => this.actions.deletesForever(this.entries()));
   protected readonly targets = computed(() =>

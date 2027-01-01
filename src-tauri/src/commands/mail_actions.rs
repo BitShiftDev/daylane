@@ -92,6 +92,17 @@ impl AccountState {
         if messages.is_empty() && !ids.is_empty() {
             return Err(CommandError::new(ErrorKind::NotFound, texts::mail::gone()));
         }
+        if *action == MailAction::Delete && self.capabilities().labels {
+            for draft in messages.iter().filter(|m| mail_ops::is_gmail_draft(m)) {
+                // Die Mail dazu ginge trotzdem hinaus.
+                if db::is_queued_draft(&self.db, self.id(), &draft.id).await? {
+                    return Err(CommandError::new(
+                        ErrorKind::Invalid,
+                        texts::mail::draft_queued(),
+                    ));
+                }
+            }
+        }
         if *action == MailAction::Delete && !self.capabilities().deletes_forever {
             let trash = db::well_known_folder(&self.db, self.id(), TRASH).await?;
             let is_in_trash = |m: &Message| Some(&m.folder_id) == trash.as_ref();
