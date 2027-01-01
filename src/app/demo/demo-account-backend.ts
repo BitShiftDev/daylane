@@ -739,12 +739,8 @@ export class DemoAccountBackend {
 
   /** Sucht in Betreff, Absender und Vorschau; „beim Anbieter“ etwas später. */
   private search(query: string, includeServer: boolean): MessageSummary[] | Promise<MessageSummary[]> {
-    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const hits = this.messages
-      .filter((m) => {
-        const text = [m.subject, m.fromName, m.fromAddress, m.preview].join(" ").toLowerCase();
-        return words.every((w) => text.includes(w));
-      })
+      .filter(matches(query))
       .sort((a, b) => (b.receivedAt ?? "").localeCompare(a.receivedAt ?? ""));
     if (!includeServer) {
       return hits;
@@ -886,4 +882,13 @@ function hasFiles(draft: DemoDraft): boolean {
 
 function plainText(html: string): string {
   return html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/** Ob jedes Wort der Suche in Betreff, Absender oder Vorschau einer Mail steht. */
+export function matches(query: string): (mail: MessageSummary) => boolean {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return (m) => {
+    const text = [m.subject, m.fromName, m.fromAddress, m.preview].join(" ").toLowerCase();
+    return words.every((w) => text.includes(w));
+  };
 }

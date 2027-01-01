@@ -1,7 +1,7 @@
 import type { FolderSummary, MessageSummary, SyncSummary } from "../features/mail/mail-api";
 import { MAIL_SYNCED_EVENT } from "../features/mail/mail-store";
 import type { CommandError } from "../shared/command-error";
-import { DemoAccountBackend } from "./demo-account-backend";
+import { DemoAccountBackend, matches } from "./demo-account-backend";
 import { emitForAccount } from "./demo-events";
 import {
   GMAIL_ATTACHMENTS,
@@ -41,7 +41,8 @@ const UNSUPPORTED = new Set(["adopt_draft", "queue_mail"]);
 /**
  * Ein Gmail-Postfach im Demo-Modus, wie `src-tauri/src/google`: Der erste Abruf bringt
  * Ordner und die neuesten Mails, ältere kommen in Abschnitten nach. Einen Ordner neben
- * Posteingang und Gesendeten füllt erst das Öffnen. Eine Mail wird nach einer Weile
+ * Posteingang und Gesendeten füllt erst das Öffnen; die Suche „beim Anbieter“ findet
+ * auch, was noch fehlt. Eine Mail wird nach einer Weile
  * „bei Gmail“ gelesen.
  */
 export class DemoGmailBackend extends DemoAccountBackend {
@@ -66,6 +67,10 @@ export class DemoGmailBackend extends DemoAccountBackend {
         return this.data.folders.length > 0 ? super.handle(cmd, args) : this.firstSync();
       case "sync_folder":
         return this.openFolder(args["folderId"] as string);
+      case "search_messages":
+        return args["includeServer"]
+          ? this.searchEverywhere(cmd, args)
+          : super.handle(cmd, args);
       case "message_detail":
         return GMAIL_DETAILS[args["messageId"] as string] ?? super.handle(cmd, args);
       case "message_attachments":
@@ -119,11 +124,22 @@ export class DemoGmailBackend extends DemoAccountBackend {
     return this.take(folderId, Infinity);
   }
 
+  /** Was Gmail findet und hier noch fehlt, kommt mit der Antwort dazu. */
+  private async searchEverywhere(cmd: string, args: Record<string, unknown>): Promise<unknown> {
+    await super.handle(cmd, args);
+    this.receive(this.waiting.filter(matches(args["query"] as string)));
+    return super.handle(cmd, { ...args, includeServer: false });
+  }
+
+  private receive(mails: readonly MessageSummary[]): void {
+    this.waiting = this.waiting.filter((m) => !mails.includes(m));
+    this.data.messages.push(...mails.map((m) => ({ ...m })));
+  }
+
   /** Gleicht die nächsten `count` Mails eines Ordners ab und gibt ihre Zahl zurück. */
   private take(folderId: string, count: number): number {
     const next = this.waitingIn(folderId).slice(0, count);
-    this.waiting = this.waiting.filter((m) => !next.includes(m));
-    this.data.messages.push(...next.map((m) => ({ ...m })));
+    this.receive(next);
     const folder = this.data.folders.find((f) => f.id === folderId);
     if (folder) {
       folder.olderMissing = this.waitingIn(folderId).length > 0;

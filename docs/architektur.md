@@ -62,7 +62,7 @@ flowchart LR
 | Anbieter | `src-tauri/src/provider/` | Schnittstelle für Mail, Kalender, Kontakte und Abwesenheitsnotiz; Fehlerarten und Fähigkeiten, ohne HTTP |
 | Anmeldung | `src-tauri/src/auth/` | OAuth 2.0 mit PKCE, Loopback-Empfänger, Token-Erneuerung, Schlüsselbund |
 | Graph-Client | `src-tauri/src/graph/` | Anbieter Microsoft: HTTP-Aufrufe an Graph, Parser, Wiederholung bei `429`/Offline; übersetzt Statuscodes in die Fehlerarten von `provider` |
-| Google-Client | `src-tauri/src/google/` | Anbieter Google: Sitzung, Profil und die Mails von Gmail samt Texten und Anhängen, bisher nur zum Lesen |
+| Google-Client | `src-tauri/src/google/` | Anbieter Google: Sitzung, Profil und die Mails von Gmail samt Texten, Anhängen und Suche, bisher nur zum Lesen |
 | IMAP-Postfächer | `src-tauri/src/imap/` | Verschlüsselte Verbindung zu Mailservern; liest, sucht, verschiebt und löscht Mails, verwaltet Ordner, erzeugt eigene Mails, legt gesendete und Entwürfe ab |
 | Senden über SMTP | `src-tauri/src/smtp/` | Verschlüsselte Verbindung zum Server, über den ein IMAP-Konto sendet; übergibt ihm fertige Mails |
 | Serversuche | `src-tauri/src/mail_servers/` | Findet zu einer Mailadresse die Server zum Lesen (IMAP) und Senden (SMTP): eingebaute Liste, dann die Angaben unter der Domain des Anbieters |
@@ -315,6 +315,18 @@ Listen vollständig sind, und nur, was Gmail auch auf einzelne Nachfrage nicht m
 den Abschnitten ist die Sperre des Kontos frei, und wie das Nachholen lässt er einen Teil des
 Limits übrig. Bis er zu Ende ist, steht in `sync_state`, dass er aussteht. Wie weit er ist, weiß
 nur der Speicher; nach einem Neustart beginnt er von vorn.
+
+*Suche.* `google/search.rs` fragt Gmail mit jedem Wort in Anführungszeichen, so ist `from:` oder
+`-` nur Text. Gmail nennt bis zu 50 IDs. Bekannte Mails bleiben, wie sie lokal sind, von den übrigen
+holt Daylane die Kopfzeilen; das kostet höchstens 1.010 Einheiten. Eine neue Suche beendet die
+vorige desselben Kontos, sonst zahlte jeder Zwischenstand beim Tippen. Die Suche läuft ohne die
+Sperre des Abgleichs. Ändert sich währenddessen eine Mail, die nur sie kennt, übergeht der Abgleich
+sie, und niemand nennt die Änderung noch einmal. Deshalb merkt sie sich vor der ersten Anfrage
+`gmail_history_id` (`SearchHits::as_of`) und speichert unter der Sperre nur, wenn der Abgleich noch
+dort steht. Sonst liest sie erst nach, was seither geschah; reicht das Buch nicht so weit zurück,
+fragt sie die Treffer einzeln nach. Ob ein Treffer neu ist, zeigt erst der nächste Abgleich. Ein
+Vermerk in `gmail_missing` sorgt dafür, dass er die Mail dann meldet, ohne sie noch einmal zu holen.
+Scheitert die Suche mittendrin, bleibt, was schon da ist, und die Oberfläche nennt den Fehler.
 
 *Texte und Anhänge.* `google/content.rs` holt eine Mail ganz (`format=full`). Was darin Text,
 Anhang oder Bild im Text ist, entscheidet `mail_structure.rs` nach denselben Regeln wie bei IMAP;
