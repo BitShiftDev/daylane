@@ -424,7 +424,7 @@ Bildschirm und steuert es über WebDriver:
 - In jeder Ansicht wirken alle Stylesheets.
 - Beide Kalender zeigen einen Testtermin, der klassische dazu sieben Tage.
 - Ein Auswahlfeld klappt mit der Liste von Daylane auf, in den Farben der App.
-- Der Kern sichert ein Dokument als PDF.
+- Der Kern sichert ein Dokument als PDF, in der Fassung für breite Bildschirme.
 - Mit Englisch in den Einstellungen ist die Anmeldeseite englisch, auch nach einem
   Neuladen und auf einem deutschen System; `DAYLANE_LANGUAGE` geht dem vor.
 - Auf einem französischen System ist die Anmeldeseite englisch. Die Sprachwahl dort

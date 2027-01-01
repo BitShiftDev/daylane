@@ -348,17 +348,27 @@ function selectOpens(selector) {
   return have === want ? null : `Liste hat den Hintergrund ${have} statt ${want}`;
 }
 
-/** Sichert ein Dokument als PDF. Das geht nur mit den Druckmodulen von GTK, die im Paket nicht stecken. */
+/**
+ * Sichert ein Dokument als PDF. Das geht nur mit den Druckmodulen von GTK, die im Paket nicht stecken.
+ * Gälte das Blatt als schmaler Bildschirm, käme der Gruß auf eine zweite Seite.
+ */
 async function savesPdf(page) {
-  const html = "<!doctype html><title>Paketprüfung</title><h1>Paketprüfung</h1><p>Grüße</p>";
+  const html =
+    "<!doctype html><title>Paketprüfung</title>" +
+    "<style>@media (max-width: 600px) { p { break-before: page } }</style>" +
+    "<h1>Paketprüfung</h1><p>Grüße</p>";
   for (const name of ["Paketprüfung.pdf", "Paketprüfung (2).pdf"]) {
     const file = await page.invoke("save_mail_pdf", { html, name: "Paketprüfung" });
     if (file.name !== name) {
       throw new Error(`PDF heißt ${file.name} statt ${name}`);
     }
-    const start = readFileSync(file.path).subarray(0, 5).toString();
-    if (start !== "%PDF-") {
+    const content = readFileSync(file.path, "latin1");
+    if (!content.startsWith("%PDF-")) {
       throw new Error(`${file.path} ist kein PDF`);
+    }
+    const pages = content.match(/\/Type\s*\/Page\b/g)?.length ?? 0;
+    if (pages !== 1) {
+      throw new Error(`${file.path} hat ${pages} Seiten statt einer`);
     }
   }
   const temp = join(process.env.XDG_DATA_HOME, APP_ID, "pdf");

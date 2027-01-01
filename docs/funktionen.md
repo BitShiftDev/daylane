@@ -1189,6 +1189,8 @@ der Mail. Gedruckt wird immer eine Mail, nicht der ganze Verlauf.
   folgt (`src-tauri/src/print.rs`). Laden Bilder länger als 20 Sekunden, druckt er
   ohne sie. Das PDF entsteht im Datenordner und kommt von dort in den
   Download-Ordner.
+- Die WebView ist so breit wie die nutzbare Fläche auf A4 (680 Pixel). Newsletter mit
+  eigenen Regeln für schmale Bildschirme stehen damit in der breiten Fassung auf dem Blatt.
 - Offline geht das für jede Mail, deren Text schon geladen ist.
 
 ## Bedienung mit Tastatur und Screenreader

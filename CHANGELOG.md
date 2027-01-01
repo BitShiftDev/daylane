@@ -33,6 +33,8 @@ mit 0.5.0 nicht mehr öffnen. Die Anmeldung und alle Daten bleiben.
   dann, wenn sie anderswo schon archiviert wurde
 - Mails, die einen eigenen dunklen Stil mitbringen, sind auf einem dunkel eingestellten
   System lesbar. Bisher konnte dort weiße Schrift auf weißem Grund stehen
+- Drucken und PDF: Newsletter stehen in ihrer breiten Fassung auf dem Blatt, mit Spalten
+  nebeneinander, statt in der für das Handy
 
 ## [0.5.0] – 2026-12-26
 
