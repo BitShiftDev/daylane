@@ -12,6 +12,8 @@ export const finder = {
   commands: "Befehle",
   folders: "Ordner",
   foldersIn: (account: string) => `Ordner in ${account}`,
+  labels: "Labels",
+  labelsIn: (account: string) => `Labels in ${account}`,
   people: "Personen",
   mails: "Mails",
   unread: (n: number) => `${n} ungelesen`,

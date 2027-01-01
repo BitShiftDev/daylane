@@ -37,6 +37,7 @@ import { ContactsStore } from "../contacts/contacts-store";
 import { ComposeStore } from "../mail/compose-store";
 import { folderRows } from "../mail/folder-tree";
 import { MailApi, MessageSummary } from "../mail/mail-api";
+import { MailLabelStore } from "../mail/mail-label-store";
 import { MailStore } from "../mail/mail-store";
 import { receivedLabel } from "../mail/received-label";
 import { RecipientSuggestion, SuggestionsApi } from "../mail/suggestions-api";
@@ -50,7 +51,7 @@ const MAIL_LIMIT = 5;
 const PEOPLE_LIMIT = 4;
 const FOLDER_LIMIT = 5;
 const COMMAND_LIMIT = 5;
-/** Ohne Eingabe stehen die Ordner ganz da. */
+/** Ohne Eingabe stehen Ordner und Labels ganz da. */
 const ALL = 200;
 
 interface Found {
@@ -60,8 +61,8 @@ interface Found {
 }
 
 /**
- * Das eine Suchfeld für alles: findet Mails, Ordner, Personen und Befehle.
- * Ohne Eingabe zeigt es Befehle und alle Ordner. Pfeiltasten wählen, Enter
+ * Das eine Suchfeld für alles: findet Mails, Ordner, Labels, Personen und Befehle.
+ * Ohne Eingabe zeigt es Befehle und alle Ordner und Labels. Pfeiltasten wählen, Enter
  * öffnet, Esc schließt. Wohin ein Treffer führt, sagt die Oberfläche (`targets`).
  */
 @Component({
@@ -77,6 +78,7 @@ export class Finder {
   private readonly suggestions = inject(SuggestionsApi);
   protected readonly session = inject(SessionStore);
   private readonly mail = inject(MailStore);
+  private readonly labels = inject(MailLabelStore);
   private readonly compose = inject(ComposeStore);
   private readonly contacts = inject(ContactsStore);
   private readonly workspace = inject(WorkspaceStore);
@@ -161,6 +163,26 @@ export class Finder {
             detail: folder.unreadCount > 0 ? this.t.unread(folder.unreadCount) : undefined,
             accountId,
             run: () => this.targets().openFolder(folder.id, accountId),
+          }),
+        ),
+      };
+    }),
+  );
+
+  /** Eigene Labels je gezeigtem Konto, auch solche, die in der Ordnerleiste fehlen. */
+  private readonly labelGroups = computed(() =>
+    this.session.shownIds().map((accountId) => {
+      const account = this.session.shownName(accountId);
+      return {
+        label: account ? this.t.labelsIn(account) : this.t.labels,
+        items: this.labels.of(accountId).map(
+          ({ id, name, unreadCount }): FinderItem => ({
+            id: `label:${this.session.keyOf(accountId, id)}`,
+            icon: "label",
+            title: name,
+            detail: unreadCount > 0 ? this.t.unread(unreadCount) : undefined,
+            accountId,
+            run: () => this.targets().openFolder(id, accountId),
           }),
         ),
       };
@@ -259,18 +281,21 @@ export class Finder {
   protected readonly groups = computed<FinderGroup[]>(() => {
     const query = this.query();
     const folderGroups = this.folderGroups();
+    const labelGroups = this.labelGroups();
     const commands = matching(this.commands(), query, query ? COMMAND_LIMIT : ALL);
     if (!query) {
       return [
         { label: this.t.commands, items: commands },
-        ...folderGroups.filter((group) => group.items.length > 0),
+        ...[...folderGroups, ...labelGroups].filter((group) => group.items.length > 0),
       ];
     }
     const folders = matching(folderGroups.flatMap((g) => g.items), query, FOLDER_LIMIT);
+    const labels = matching(labelGroups.flatMap((g) => g.items), query, FOLDER_LIMIT);
     const found = this.found();
     const now = new Date();
     return [
       { label: this.t.folders, items: folders },
+      { label: this.t.labels, items: labels },
       { label: this.t.commands, items: commands },
       {
         label: this.t.people,

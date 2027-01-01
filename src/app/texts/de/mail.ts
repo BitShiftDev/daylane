@@ -153,6 +153,7 @@ export const mail = {
     loading: "Mails werden abgerufen …",
     nothingYet: "Noch keine Mails abgerufen",
     folder: "Keine Mails in diesem Ordner",
+    label: "Keine Mails mit diesem Label",
     inbox: "Keine Mails im Posteingang",
     inboxHint: "Neue Mails erscheinen hier von selbst.",
     drafts: "Keine Entwürfe",
@@ -204,6 +205,12 @@ export const mail = {
     attachmentsUnknown: "vorhanden, Namen nicht geladen",
     /** Dateiname des PDFs bei einer Mail ohne Betreff. */
     fileName: "Mail",
+  },
+
+  /** Eigene Labels bei Gmail. */
+  labels: {
+    title: "Labels",
+    open: (label: string) => `Label ${label} öffnen`,
   },
 
   folders: {

@@ -45,6 +45,8 @@ const NOTHING_YET: EmptyView = { icon: "mail", pose: "schaut", title: t.nothingY
 /** Ordner ohne eigene Rolle. */
 export const EMPTY_FOLDER: EmptyView = { icon: "folder", pose: "schlaeft", title: t.folder };
 
+const EMPTY_LABEL: EmptyView = { icon: "label", pose: "schlaeft", title: t.label };
+
 const EMPTY_BY_ROLE: Record<FolderRole, EmptyView> = {
   inbox: {
     icon: "inbox",
@@ -73,6 +75,8 @@ const EMPTY_BY_ROLE: Record<FolderRole, EmptyView> = {
 /** Lage der Mailliste, wenn sie leer ist. */
 export interface EmptyMailState {
   folder: FolderSummary | null;
+  /** `folder` steht für ein Label. */
+  inLabel?: boolean;
   /** `null` ohne Suche. */
   search: { done: boolean } | null;
   listState: MailListState;
@@ -94,7 +98,8 @@ export function emptyListView(state: EmptyMailState): EmptyView {
   if (state.withoutFolders) {
     return NOTHING_YET;
   }
-  const byRole = (folder?.role && EMPTY_BY_ROLE[folder.role]) || EMPTY_FOLDER;
+  const byRole =
+    (folder?.role && EMPTY_BY_ROLE[folder.role]) || (state.inLabel ? EMPTY_LABEL : EMPTY_FOLDER);
   const aboutActions = folder?.role === "archive" || folder?.role === "drafts";
   const view = state.readOnly && aboutActions ? { ...byRole, hint: undefined } : byRole;
   // Ohne geglückten Abruf ist offen, ob wirklich nichts da ist; Dayli freut sich dann nicht.
@@ -103,11 +108,15 @@ export function emptyListView(state: EmptyMailState): EmptyView {
 
 /** `emptyListView` für das, was der Store gerade zeigt. */
 export function emptyListOf(
-  store: Pick<MailStore, "selectedFolder" | "searchStatus" | "listState" | "withoutFolders">,
+  store: Pick<
+    MailStore,
+    "selectedFolder" | "inLabel" | "searchStatus" | "listState" | "withoutFolders"
+  >,
   readOnly: boolean,
 ): EmptyView {
   return emptyListView({
     folder: store.selectedFolder(),
+    inLabel: store.inLabel(),
     search: store.searchStatus(),
     listState: store.listState(),
     withoutFolders: store.withoutFolders(),

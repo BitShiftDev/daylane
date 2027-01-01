@@ -135,6 +135,7 @@ export const mail: MailTexts = {
     loading: "Refreshing messages…",
     nothingYet: "No messages fetched yet",
     folder: "No messages in this folder",
+    label: "No messages with this label",
     inbox: "No messages in the inbox",
     inboxHint: "New messages appear here automatically.",
     drafts: "No drafts",
@@ -183,6 +184,11 @@ export const mail: MailTexts = {
     attachments: "Attachments",
     attachmentsUnknown: "included, names not loaded",
     fileName: "Message",
+  },
+
+  labels: {
+    title: "Labels",
+    open: (label) => `Open label ${label}`,
   },
 
   folders: {

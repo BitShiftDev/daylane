@@ -15,6 +15,7 @@ import type {
 import type {
   ConversationSummary,
   FolderSummary,
+  LabelSummary,
   MessageDetail,
   MessageSummary,
   OutboxItem,
@@ -276,6 +277,25 @@ export function settingsState(
       tenant: "common",
       people: false,
     },
+    ...overrides,
+  };
+}
+
+/** Ein eigenes Label bei Gmail; der Kern nennt sie nach Name sortiert. */
+export function label(
+  id: string,
+  name: string,
+  overrides: Partial<LabelSummary> = {},
+): LabelSummary {
+  return {
+    id,
+    name,
+    textColor: null,
+    backgroundColor: null,
+    sidebar: "show",
+    inLists: true,
+    unreadCount: 0,
+    olderMissing: false,
     ...overrides,
   };
 }

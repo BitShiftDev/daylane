@@ -38,6 +38,8 @@ function label(
     backgroundColor: colors?.[1] ?? null,
     sidebar: "show",
     inLists: true,
+    unreadCount: 0,
+    olderMissing: true,
     ...overrides,
   };
 }
@@ -50,21 +52,23 @@ const LIBRARY_LABEL = "Label_5";
 const BILLS = "Label_6";
 const TRAVEL = "Label_7";
 
-/** Eigene Labels, mit Farben aus der Auswahl von Gmail. */
+/** Eigene Labels, mit Farben aus der Auswahl von Gmail. Die Zahlen rechnet `DemoGmailBackend`. */
 export const GMAIL_LABELS: readonly LabelSummary[] = [
   label(CLUB, say({ de: "Verein", en: "Club" }), ["#ffffff", "#a479e2"]),
   label(CHOIR, say({ de: "Verein/Chor", en: "Club/Choir" }), ["#ffffff", "#0b804b"]),
   label(DATES, say({ de: "Termine", en: "Dates" }), null),
   label(MOVING, say({ de: "Umzug", en: "Move" }), ["#594c05", "#fbe983"]),
-  // Steht nur an der offenen Mail.
+  // Steht nur an der offenen Mail; in der Ordnerleiste fehlt es.
   label(LIBRARY_LABEL, say({ de: "Bücherei", en: "Library" }), null, {
     sidebar: "hide",
     inLists: false,
   }),
-  // So blass lässt sich die Schrift bei Gmail einstellen; Daylane nimmt eine lesbare.
+  // So blass lässt sich die Schrift bei Gmail einstellen; Daylane nimmt eine lesbare. In der
+  // Ordnerleiste steht es nur, weil die Mail vom Fahrradladen ungelesen ist.
   label(BILLS, say({ de: "Rechnungen", en: "Bills" }), ["#ffffff", "#fad165"], {
     sidebar: "showIfUnread",
   }),
+  // Seine Mails liegen im Archiv und kommen erst beim Öffnen.
   label(TRAVEL, say({ de: "Reisen", en: "Travel" }), ["#ffffff", "#285bac"]),
 ];
 
@@ -83,6 +87,14 @@ const LIBRARY = {
 const GARDEN = {
   fromName: say({ de: "Gartenpost", en: "Garden Post" }),
   fromAddress: say({ de: "newsletter@gartenpost.example", en: "newsletter@gardenpost.example" }),
+};
+const RAIL = {
+  fromName: say({ de: "Bahnreisen", en: "Rail Travel" }),
+  fromAddress: say({ de: "noreply@bahnreisen.example", en: "noreply@railtravel.example" }),
+};
+const HOTEL = {
+  fromName: say({ de: "Pension Hafenblick", en: "Harbour View Guesthouse" }),
+  fromAddress: say({ de: "post@hafenblick.example", en: "hello@harbourview.example" }),
 };
 const SHOP = {
   fromName: say({ de: "Fahrradladen", en: "Bike Shop" }),
@@ -167,7 +179,7 @@ export const GMAIL_MESSAGES: readonly MessageSummary[] = [
       de: "Die Bremsen sind neu eingestellt. Du kannst es ab heute abholen.",
       en: "The brakes have been adjusted. You can pick it up from today.",
     }),
-    { labels: [BILLS] },
+    { isRead: false, labels: [BILLS] },
   ),
   gmail(
     "protokoll", "INBOX", 12 * DAY, MIRA,
@@ -216,17 +228,58 @@ export const GMAIL_MESSAGES: readonly MessageSummary[] = [
     }),
   ),
   gmail(
-    "fahrkarten", "#archive", 6 * DAY,
-    {
-      fromName: say({ de: "Bahnreisen", en: "Rail Travel" }),
-      fromAddress: say({ de: "noreply@bahnreisen.example", en: "noreply@railtravel.example" }),
-    },
+    "fahrkarten", "#archive", 6 * DAY, RAIL,
     say({ de: "Deine Fahrkarten nach Lübeck", en: "Your tickets to York" }),
     say({
       de: "Hinfahrt am Freitag um 14:12 Uhr, Wagen 7.",
       en: "Outward journey on Friday at 14:12, coach 7.",
     }),
     { hasAttachments: true, labels: [TRAVEL] },
+  ),
+  gmail(
+    "zimmer", "#archive", 8 * DAY, HOTEL,
+    say({ de: "Dein Zimmer ist reserviert", en: "Your room is booked" }),
+    say({
+      de: "Zwei Nächte mit Frühstück. Den Schlüssel gibt es ab 15 Uhr.",
+      en: "Two nights with breakfast. Keys are available from 3 pm.",
+    }),
+    { labels: [TRAVEL] },
+  ),
+  gmail(
+    "ausflug", "#archive", 10 * DAY, LENA,
+    say({ de: "Was wir uns ansehen könnten", en: "What we could go and see" }),
+    say({
+      de: "Ich habe eine Liste gemacht: die Altstadt, den Hafen und das kleine Museum.",
+      en: "I’ve made a list: the old town, the harbour and the little museum.",
+    }),
+    { labels: [TRAVEL, DATES] },
+  ),
+  gmail(
+    "sitzplatz", "#archive", 41 * DAY, RAIL,
+    say({ de: "Dein Sitzplatz hat sich geändert", en: "Your seat has changed" }),
+    say({
+      de: "Der Zug fährt mit anderen Wagen. Du sitzt jetzt in Wagen 4.",
+      en: "The train has different coaches. You are now in coach 4.",
+    }),
+    { labels: [TRAVEL] },
+  ),
+  gmail(
+    "berge", "#archive", 96 * DAY, LENA,
+    say({ de: "Fotos aus den Bergen", en: "Photos from the mountains" }),
+    say({
+      de: "Das Wetter hat bis zum letzten Tag gehalten. Die schönsten habe ich ausgesucht.",
+      en: "The weather held until the very last day. I’ve picked the best ones.",
+    }),
+    { labels: [TRAVEL] },
+  ),
+  gmail(
+    "huette", "#archive", 120 * DAY, HOTEL,
+    say({ de: "Danke für deinen Besuch", en: "Thank you for your visit" }),
+    say({
+      de: "Schön, dass du da warst. Über ein paar Zeilen ins Gästebuch freuen wir uns.",
+      en: "It was lovely to have you. A few lines in our guest book would make us happy.",
+    }),
+    { labels: [TRAVEL] },
   ),
   gmail(
     "mietvertrag", "#archive", 33 * DAY, LENA,

@@ -1,4 +1,9 @@
-import type { FolderSummary, MessageSummary, SyncSummary } from "../features/mail/mail-api";
+import type {
+  FolderSummary,
+  LabelSummary,
+  MessageSummary,
+  SyncSummary,
+} from "../features/mail/mail-api";
 import { MAIL_SYNCED_EVENT } from "../features/mail/mail-store";
 import type { CommandError } from "../shared/command-error";
 import { DemoAccountBackend, matches } from "./demo-account-backend";
@@ -42,13 +47,15 @@ const UNSUPPORTED = new Set(["adopt_draft", "queue_mail"]);
 /**
  * Ein Gmail-Postfach im Demo-Modus, wie `src-tauri/src/google`: Der erste Abruf bringt
  * Ordner und die neuesten Mails, ältere kommen in Abschnitten nach. Einen Ordner neben
- * Posteingang und Gesendeten füllt erst das Öffnen; die Suche „beim Anbieter“ findet
- * auch, was noch fehlt. Eine Mail wird nach einer Weile
+ * Posteingang und Gesendeten füllt erst das Öffnen, ein Label ebenso, auch in Abschnitten.
+ * Die Suche „beim Anbieter“ findet auch, was noch fehlt. Eine Mail wird nach einer Weile
  * „bei Gmail“ gelesen.
  */
 export class DemoGmailBackend extends DemoAccountBackend {
   /** Was noch nicht abgeglichen ist, die neuesten zuerst. */
   private waiting = [...GMAIL_MESSAGES];
+  /** Labels, die schon jemand geöffnet hat. */
+  private readonly openedLabels = new Set<string>();
 
   override handle(cmd: string, args: Record<string, unknown>): unknown {
     if (CHANGES.has(cmd)) {
@@ -67,14 +74,20 @@ export class DemoGmailBackend extends DemoAccountBackend {
       case "sync_mail":
         return this.data.folders.length > 0 ? super.handle(cmd, args) : this.firstSync();
       case "sync_folder":
-        return this.openFolder(args["folderId"] as string);
+        return GMAIL_LABELS.some((label) => label.id === args["folderId"])
+          ? this.openLabel(args["folderId"] as string)
+          : this.openFolder(args["folderId"] as string);
       case "search_messages":
         return args["includeServer"]
           ? this.searchEverywhere(cmd, args)
           : super.handle(cmd, args);
       case "mail_labels":
         // Sie kommen mit den Ordnern.
-        return this.data.folders.length > 0 ? GMAIL_LABELS : [];
+        return this.data.folders.length > 0 ? GMAIL_LABELS.map((l) => this.counted(l)) : [];
+      case "label_messages":
+        return this.labeled(args["labelId"] as string);
+      case "label_conversations":
+        return this.conversations(this.labeled(args["labelId"] as string));
       case "message_detail":
         return GMAIL_DETAILS[args["messageId"] as string] ?? super.handle(cmd, args);
       case "message_attachments":
@@ -128,6 +141,50 @@ export class DemoGmailBackend extends DemoAccountBackend {
     return this.take(folderId, Infinity);
   }
 
+  private async openLabel(labelId: string): Promise<number> {
+    const isNew = !this.openedLabels.has(labelId);
+    if (!isNew || !this.waitingWith(labelId).length) {
+      this.openedLabels.add(labelId);
+      return 0;
+    }
+    await pause(FIRST_SYNC_MS);
+    this.openedLabels.add(labelId);
+    const messagesChanged = this.takeLabeled(labelId, FIRST_SECTION);
+    void this.loadLabel(labelId);
+    return messagesChanged;
+  }
+
+  private async loadLabel(labelId: string): Promise<void> {
+    while (this.waitingWith(labelId).length > 0) {
+      await pause(SECTION_MS);
+      const messagesChanged = this.takeLabeled(labelId, SECTION);
+      emitForAccount(this.data.account.id, MAIL_SYNCED_EVENT, { foldersChanged: 0, messagesChanged });
+    }
+  }
+
+  /** Mails mit dem Label, die schon da sind, ohne Gelöschte und Junk. */
+  private labeled(labelId: string): MessageSummary[] {
+    return this.newestFirst((m) => isListed(m, labelId));
+  }
+
+  private waitingWith(labelId: string): MessageSummary[] {
+    return this.waiting.filter((m) => isListed(m, labelId));
+  }
+
+  private takeLabeled(labelId: string, count: number): number {
+    const next = this.waitingWith(labelId).slice(0, count);
+    this.receive(next);
+    return next.length;
+  }
+
+  private counted(label: LabelSummary): LabelSummary {
+    return {
+      ...label,
+      unreadCount: this.labeled(label.id).filter((m) => !m.isRead).length,
+      olderMissing: !this.openedLabels.has(label.id) || this.waitingWith(label.id).length > 0,
+    };
+  }
+
   /** Was Gmail findet und hier noch fehlt, kommt mit der Antwort dazu. */
   private async searchEverywhere(cmd: string, args: Record<string, unknown>): Promise<unknown> {
     await super.handle(cmd, args);
@@ -164,6 +221,10 @@ export class DemoGmailBackend extends DemoAccountBackend {
       unreadCount: folder.unreadCount + waiting.filter((m) => !m.isRead).length,
     };
   }
+}
+
+function isListed({ labels, folderId }: MessageSummary, labelId: string): boolean {
+  return labels.includes(labelId) && folderId !== "SPAM" && folderId !== "TRASH";
 }
 
 function pause(ms: number): Promise<void> {

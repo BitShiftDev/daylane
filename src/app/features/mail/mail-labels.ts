@@ -1,4 +1,4 @@
-import { Component, computed, inject, input } from "@angular/core";
+import { Component, computed, inject, input, output } from "@angular/core";
 
 import { texts } from "../../texts/texts";
 import { MailLabelStore } from "./mail-label-store";
@@ -13,7 +13,19 @@ const LIST_LIMIT = 2;
 @Component({
   selector: "app-mail-labels",
   template: `
-    @if (names(); as names) {
+    @if (asLinks()) {
+      @for (one of shown(); track one.id) {
+        <button
+          type="button"
+          class="label"
+          [style.background]="one.background"
+          [style.color]="one.color"
+          [title]="one.name"
+          [attr.aria-label]="t.open(one.name)"
+          (click)="opened.emit(one.id)"
+        >{{ one.shortName }}</button>
+      }
+    } @else if (names(); as names) {
       <span class="visually-hidden">{{ spoken(names) }} </span>
       @for (one of shown(); track one.id) {
         <span
@@ -50,6 +62,13 @@ const LIST_LIMIT = 2;
       vertical-align: bottom;
       white-space: nowrap;
     }
+    button.label {
+      min-height: 1.5rem;
+      border: none;
+    }
+    button.label:hover {
+      box-shadow: inset 0 0 0 2px color-mix(in srgb, currentColor 55%, transparent);
+    }
     .more {
       margin-inline-end: 0.3rem;
       color: var(--muted);
@@ -59,6 +78,7 @@ const LIST_LIMIT = 2;
 })
 export class MailLabels {
   protected readonly spoken = texts.mail.list.labels;
+  protected readonly t = texts.mail.labels;
 
   private readonly store = inject(MailLabelStore);
 
@@ -67,6 +87,9 @@ export class MailLabels {
   readonly labels = input.required<readonly string[]>();
   /** In Listen stehen nur die ersten, und keines, das dort ausgeblendet ist. */
   readonly inList = input(false);
+  /** Ein Klick auf ein Schild meldet `opened` mit seiner ID; in Listen gehört er der Zeile. */
+  readonly asLinks = input(false);
+  readonly opened = output<string>();
 
   private readonly all = computed(() =>
     this.store

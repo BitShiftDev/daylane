@@ -51,6 +51,7 @@ export class ThreadMessage {
   readonly toggled = output<void>();
   readonly linkOpened = output<string>();
   readonly personOpened = output<PersonLink>();
+  readonly labelOpened = output<OwnedId>();
   readonly linkHovered = output<string | null>();
   /** Antworten oder Weiterleiten; mit den geladenen Empfängern für „Allen antworten“. */
   readonly composed = output<ComposeRequest>();

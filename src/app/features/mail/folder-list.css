@@ -92,7 +92,7 @@ app-folder-menu:focus-within {
   opacity: 1;
 }
 
-li:hover .unread,
+li:hover:has(app-folder-menu) .unread,
 li:has(app-folder-menu:focus-within) .unread {
   visibility: hidden;
 }

@@ -35,6 +35,10 @@ export interface LabelSummary {
   sidebar: "show" | "showIfUnread" | "hide";
   /** Steht auch in Listen an den Mails, nicht nur an der offenen. */
   inLists: boolean;
+  /** Ungelesene Mails, die schon da sind, ohne Gelöschte und Junk. */
+  unreadCount: number;
+  /** Vielleicht fehlen noch Mails; auch, solange niemand das Label geöffnet hat. */
+  olderMissing: boolean;
 }
 
 /** Woher ein gelöschter Ordner kam; `parentId` ist `null` auf oberster Ebene. */
@@ -341,6 +345,23 @@ export class MailApi {
     limit: number,
   ): Promise<ConversationSummary[]> {
     return invoke("folder_conversations", { accountId, folderId, limit });
+  }
+
+  /**
+   * Neueste Mails mit einem eigenen Label, gleich in welchem Ordner, ohne Gelöschte und Junk.
+   * Was noch fehlt, holt `syncFolder` mit der ID des Labels.
+   */
+  labelMessages(accountId: string, labelId: string, limit: number): Promise<MessageSummary[]> {
+    return invoke("label_messages", { accountId, labelId, limit });
+  }
+
+  /** Konversationen, in denen eine Mail das Label trägt, nach der neuesten davon sortiert. */
+  labelConversations(
+    accountId: string,
+    labelId: string,
+    limit: number,
+  ): Promise<ConversationSummary[]> {
+    return invoke("label_conversations", { accountId, labelId, limit });
   }
 
   /** Neueste Mails aus den Posteingängen aller Konten unter „Alle Konten“. */

@@ -19,6 +19,7 @@ import { ComposeForm } from "../mail/compose-form";
 import { ComposeStore } from "../mail/compose-store";
 import { FolderList } from "../mail/folder-list";
 import { JointFolders } from "../mail/joint-folders";
+import { LabelList } from "../mail/label-list";
 import { ComposeKind, MailAction } from "../mail/mail-api";
 import { UNREADABLE_LIST, emptyListOf } from "../mail/mail-empty";
 import { MailActionsStore } from "../mail/mail-actions-store";
@@ -47,6 +48,7 @@ import { UndoToast } from "./undo-toast";
     FolderList,
     Icon,
     JointFolders,
+    LabelList,
     LaneMailActions,
     LaneNotices,
     LaneReader,

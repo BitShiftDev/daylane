@@ -19,7 +19,7 @@ import {
   MessageSummary,
   SyncSummary,
 } from "./mail-api";
-import { MailLabelStore } from "./mail-label-store";
+import { MailLabel, MailLabelStore } from "./mail-label-store";
 import { OutboxStore } from "./outbox-store";
 
 /** So viele Zeilen lädt die Liste eines Ordners zuerst und mit jedem Nachladen mehr. */
@@ -233,10 +233,18 @@ export class MailStore {
   /** Ordner des Kontos, das für sich zu sehen ist oder unter „Alle Konten“ zuletzt für sich zu sehen war. */
   readonly folderList = computed(() => this.foldersOf(this.session.account()?.id));
 
-  /** Ordner, die sich wählen lassen: unter „Alle Konten“ nur der gemeinsame Posteingang. */
+  /** Labels desselben Kontos, auch in der Leiste ausgeblendete. */
+  readonly labelList = computed(() => this.labels.of(this.session.account()?.id));
+
+  /**
+   * Was sich wählen lässt: Ordner und eigene Labels, unter „Alle Konten“ nur der gemeinsame
+   * Posteingang. In `folderList` stehen Labels nicht, denn dorthin lässt sich nichts verschieben.
+   */
   private readonly choices = computed<FolderSummary[]>(() => {
     if (!this.session.joint()) {
-      return this.folderList();
+      const folders = this.folderList();
+      // Bis die Ordner da sind, soll eine Wahl noch nicht als verschwunden gelten.
+      return folders.length > 0 ? [...folders, ...this.labelList().map(asFolder)] : folders;
     }
     const inboxes = [...this.foldersByAccount().values()].flatMap((folders) =>
       folders.filter((f) => f.role === "inbox"),
@@ -257,7 +265,7 @@ export class MailStore {
     ];
   });
 
-  /** Gewählter Ordner; bleibt nach dem Neuladen erhalten, sonst der Posteingang. */
+  /** Gewählter Ordner oder gewähltes Label; bleibt nach dem Neuladen erhalten, sonst der Posteingang. */
   readonly selectedFolderId = linkedSignal<
     { view: string | undefined; folders: FolderSummary[] },
     string | null
@@ -274,6 +282,12 @@ export class MailStore {
 
   readonly selectedFolder = computed(
     () => this.choices().find((f) => f.id === this.selectedFolderId()) ?? null,
+  );
+
+  /** Statt eines Ordners ist ein Label gewählt. */
+  readonly inLabel = computed(
+    () =>
+      !this.session.joint() && this.labelList().some((label) => label.id === this.selectedFolderId()),
   );
 
   /** Liste nach Konversationen gruppiert (Standard) oder jede Mail einzeln; aus den Einstellungen. */
@@ -315,6 +329,9 @@ export class MailStore {
       if (this.session.joint()) {
         return { joint: this.session.shownIds(), threaded: this.threaded() };
       }
+      if (this.inLabel()) {
+        return { accountId, labelId: folderId, threaded: this.threaded() };
+      }
       return this.inDrafts()
         ? { accountId, folderId, threaded: false, drafts: this.compose.draftsChanged() }
         : { accountId, folderId, threaded: this.threaded(), drafts: null };
@@ -332,6 +349,16 @@ export class MailStore {
           ? note(await this.api.jointConversations(limit)).map(conversationEntry)
           : note(await this.api.jointMessages(limit)).map(messageEntry);
         return rows.map((e) => this.inJointList(e));
+      }
+      if (params.labelId !== undefined) {
+        const { accountId, labelId } = params;
+        const rows = params.threaded
+          ? note(await this.api.labelConversations(accountId, labelId, limit)).map(
+              conversationEntry,
+            )
+          : note(await this.api.labelMessages(accountId, labelId, limit)).map(messageEntry);
+        // Was über der Liste steht, muss nicht an jeder Zeile stehen.
+        return rows.map((e) => ({ ...e, labels: e.labels.filter((id) => id !== labelId) }));
       }
       const { accountId, folderId } = params;
       if (params.drafts !== null) {
@@ -680,8 +707,13 @@ export class MailStore {
       return;
     }
     await this.run(this.session.account()?.id, async (accountId) => {
-      if ((await this.api.syncFolder(accountId, folderId)) > 0) {
-        this.refresh();
+      try {
+        if ((await this.api.syncFolder(accountId, folderId)) > 0) {
+          this.refresh();
+        }
+      } finally {
+        // Auch ohne neue Mails ist ein Label jetzt vielleicht vollständig, oder es ist gelöscht.
+        this.labels.noteSynced(accountId);
       }
     });
   }
@@ -959,6 +991,7 @@ export class MailStore {
   /** Liste und Verlauf neu lesen; beide behalten bis dahin ihren Stand. */
   private reloadMail(): void {
     this.revisionState.update((n) => n + 1);
+    this.labels.refresh();
     this.entries.reload();
     this.thread.reload();
     if (this.searching()) {
@@ -981,6 +1014,11 @@ export class MailStore {
 }
 
 const NO_FOLDERS: OwnedFolder[] = [];
+
+/** Ein gewähltes Label verhält sich wie ein Ordner ohne Rolle. */
+function asFolder({ id, name, unreadCount, olderMissing }: MailLabel): FolderSummary {
+  return { id, parentId: null, name, role: null, unreadCount, totalCount: 0, olderMissing };
+}
 
 /**
  * Wie weit man einer leeren Liste trauen kann: Der Abruf läuft noch, er ist

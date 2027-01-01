@@ -26,6 +26,7 @@ import { LaneNavigator } from "./lane-navigator";
         [folders]="mail.threadFolders()"
         [linksPeople]="true"
         (linkOpened)="mail.openLink($event)"
+        (labelOpened)="navigator.openFolder($event.id, $event.accountId)"
         (personOpened)="navigator.openPerson($event.address, $event.name)"
         (composed)="compose.openFor($event.kind, $event.message, $event.detail)"
       />

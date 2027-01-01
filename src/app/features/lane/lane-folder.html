@@ -92,6 +92,12 @@
             [selectedId]="mail.searching() ? null : mail.selectedFolderId()"
             (selected)="mail.selectFolder($event)"
           />
+          <app-label-list
+            [labels]="mail.labelList()"
+            [openId]="mail.selectedFolderId()"
+            [marksOpen]="!mail.searching()"
+            (selected)="mail.selectFolder($event)"
+          />
         }
       </nav>
       <section aria-labelledby="folder-title">

@@ -54,7 +54,12 @@
   }
   @if (expanded() && message().labels.length > 0) {
     <p class="labels">
-      <app-mail-labels [accountId]="message().accountId" [labels]="message().labels" />
+      <app-mail-labels
+        [accountId]="message().accountId"
+        [labels]="message().labels"
+        [asLinks]="true"
+        (opened)="labelOpened.emit({ accountId: message().accountId, id: $event })"
+      />
     </p>
   }
 </header>

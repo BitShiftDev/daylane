@@ -1,21 +1,22 @@
-import { Service, computed, inject, resource } from "@angular/core";
+import { Service, computed, inject, linkedSignal, resource } from "@angular/core";
 
 import { parseHex, readableOn, toHex } from "../../shared/contrast";
-import { loadOwned, ownedKey } from "../account/owned";
+import { Owned, groupBy, loadOwned, ownedKey } from "../account/owned";
 import { SessionStore } from "../account/session-store";
 import { LabelSummary, MailApi } from "./mail-api";
 
-/** Ein Label, wie es an einer Mail steht. */
-export interface MailLabel {
-  id: string;
+/** Ein Label, wie es an einer Mail und in der Ordnerleiste steht. */
+export interface MailLabel
+  extends Pick<LabelSummary, "id" | "inLists" | "sidebar" | "unreadCount" | "olderMissing"> {
   /** Ganzer Name, etwa `Verein/Chor`. */
   name: string;
   /** Der letzte Teil davon, `Chor`. */
   shortName: string;
   background: string;
   color: string;
-  inLists: boolean;
 }
+
+const NO_LABELS: readonly MailLabel[] = [];
 
 /**
  * Die eigenen Labels aller Konten, die welche haben. Mails nennen nur IDs; Name und Farbe
@@ -41,16 +42,28 @@ export class MailLabelStore {
     loader: ({ params: ids }) => loadOwned(ids, (id) => this.api.mailLabels(id)),
   });
 
+  /** Was zuletzt gelesen wurde. Kommt ein Konto dazu, bleibt es bis zum Ergebnis dabei. */
+  private readonly all = linkedSignal<
+    (LabelSummary & Owned)[] | null,
+    readonly (MailLabel & Owned)[]
+  >({
+    source: () => (this.labels.hasValue() ? this.labels.value() : null),
+    computation: (labels, previous) => labels?.map(shown) ?? previous?.value ?? [],
+  });
+
+  private readonly byAccount = computed(
+    () => new Map(groupBy(this.all(), (l) => l.accountId).map((own) => [own[0].accountId, own])),
+  );
+
   /** Nach Konto und ID: Zwei Konten können verschiedene Labels mit derselben ID haben. */
   private readonly known = computed<ReadonlyMap<string, MailLabel>>(
-    () =>
-      new Map(
-        (this.labels.hasValue() ? this.labels.value() : []).map((label) => [
-          ownedKey(label.accountId, label.id),
-          shown(label),
-        ]),
-      ),
+    () => new Map(this.all().map((label) => [ownedKey(label.accountId, label.id), label])),
   );
+
+  /** Alle Labels eines Kontos, auch in der Leiste ausgeblendete. */
+  of(accountId: string | undefined): readonly MailLabel[] {
+    return this.byAccount().get(accountId ?? "") ?? NO_LABELS;
+  }
 
   /** Die Labels unter `ids`, nach Name. Was die Liste nicht kennt, gibt es nicht mehr. */
   find(accountId: string, ids: readonly string[]): MailLabel[] {
@@ -65,18 +78,29 @@ export class MailLabelStore {
       this.labels.reload();
     }
   }
+
+  /** An Mails hat sich etwas geändert; damit vielleicht auch, wie viele ungelesen sind. */
+  refresh(): void {
+    if (this.accountIds().length > 0) {
+      this.labels.reload();
+    }
+  }
 }
 
-function shown({ id, name, textColor, backgroundColor, inLists }: LabelSummary): MailLabel {
+function shown({
+  name,
+  textColor,
+  backgroundColor,
+  ...label
+}: LabelSummary & Owned): MailLabel & Owned {
   const background = parseHex(backgroundColor ?? "");
   return {
-    id,
+    ...label,
     name,
     shortName: name.split("/").at(-1)!.trim() || name,
     background: background ? toHex(background) : "var(--label-bg)",
     color: background
       ? toHex(readableOn(background, parseHex(textColor ?? "")))
       : "var(--label-fg)",
-    inLists,
   };
 }
