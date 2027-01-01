@@ -1,6 +1,7 @@
 import DOMPurify from "dompurify";
 
 import type { InlineImage, MessageBody } from "./mail-api";
+import { lightCss } from "./mail-light";
 
 /**
  * Sichere Anzeige von Mailtexten.
@@ -21,8 +22,9 @@ export interface MailDocument {
   /** Wie viele externe Inhalte (Bilder, Hintergründe) blockiert wurden. */
   blockedRemote: number;
   /**
-   * Die Mail setzt selbst Text- oder Hintergrundfarben. Dann steht sie auf
-   * Weiß, denn auf anderem Grund wären ihre Farben oft nicht mehr lesbar.
+   * Die Mail setzt selbst Text- oder Hintergrundfarben. Dann steht sie in ihrer
+   * hellen Fassung auf Weiß, denn auf anderem Grund wären ihre Farben oft nicht
+   * mehr lesbar.
    */
   ownColors: boolean;
   /** Das Dokument trägt die Farben der App (`MailColors`). */
@@ -192,8 +194,9 @@ export interface SanitizedMail {
 /**
  * Bereinigt Mail-HTML. Ohne `allowRemote` werden externe Bilder und
  * CSS-Hintergründe entfernt und gezählt. Bilder aus `images` treten an die
- * Stelle ihrer `cid:`-Verweise; sie laden nichts nach. Nebenbei wird vermerkt,
- * ob die Mail eigene Farben setzt.
+ * Stelle ihrer `cid:`-Verweise; sie laden nichts nach. Von einer Mail mit
+ * eigenem dunklen Stil bleibt die helle Fassung, unabhängig vom System
+ * (`lightCss`). Nebenbei wird vermerkt, ob die Mail eigene Farben setzt.
  */
 export function sanitizeMailHtml(
   html: string,
@@ -222,7 +225,7 @@ export function sanitizeMailHtml(
       return;
     }
     ownColors ||= CSS_COLOR.test(node.textContent);
-    node.textContent = embedCss(node.textContent);
+    node.textContent = embedCss(lightCss(node.textContent));
     if (!allowRemote) {
       node.textContent = stripRemoteCss(node.textContent);
     }
@@ -240,8 +243,12 @@ export function sanitizeMailHtml(
     }
     embedImages(node, images);
     const css = node.getAttribute("style");
-    if (css && images.size > 0) {
-      node.setAttribute("style", embedCss(css));
+    if (css) {
+      node.setAttribute("style", embedCss(lightCss(css)));
+    }
+    const media = node.getAttribute("media");
+    if (media) {
+      node.setAttribute("media", lightCss(media));
     }
     if (allowRemote) {
       return;

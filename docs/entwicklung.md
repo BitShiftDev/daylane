@@ -478,6 +478,8 @@ nutzen dieselben Werte; sie unterscheiden sich in Aufbau, Schrift und Formen.
   die Prüfung der Kontraste (`TEXT_ON`).
 - Mails ohne eigene Farben bekommen `--bg`, `--text` und `--accent` als Werte ins
   Dokument (`mail-html.ts`), denn Variablen erreichen ihr iframe nicht.
+- Einen eigenen dunklen Stil der Mail nimmt `mail-light.ts` beim Bereinigen heraus.
+  Ausgangspunkt ist also immer ihre helle Fassung.
 - Fest bleiben Kalenderfarben aus Outlook samt der Schrift darauf, Labels aus
   Gmail (ohne eigene Farbe `--label-bg` und `--label-fg`), der Himmel der Zeitspur,
   die Markenfläche der Anmeldeseite, Logo und Anmeldeknopf von Microsoft und Google,

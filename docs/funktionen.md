@@ -1164,7 +1164,10 @@ Links öffnet das Kommando `open_link` im Systembrowser, aber nur für `http`,
 Mails ohne eigene Farben erscheinen in den Farben der App, im dunklen Design
 also dunkel, reiner Text immer. Setzt eine Mail selbst Text- oder Hintergrundfarben (im `style`, in
 einem Stylesheet, über `bgcolor`, `<font color>` oder Attribute am `<body>`),
-steht sie auf Weiß, denn ihre Farben wären auf anderem Grund oft unlesbar. Mit
+steht sie auf Weiß, denn ihre Farben wären auf anderem Grund oft unlesbar. Bringt
+sie einen eigenen dunklen Stil mit (`prefers-color-scheme`, `light-dark()`,
+`color-scheme`), gilt trotzdem ihre helle Fassung, egal wie System und Daylane
+eingestellt sind, auch beim Drucken (`src/app/features/mail/mail-light.ts`). Mit
 dem Knopf oben rechts im Mailtext („Mailtext hell anzeigen“) lässt sich eine
 dunkel gezeigte Mail hell anzeigen, etwa wenn ein Logo verschwindet; die
 nächste Mail beginnt wieder dunkel.
