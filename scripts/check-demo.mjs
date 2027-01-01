@@ -366,6 +366,49 @@ async function labelByKeyboard(page, open = true) {
   await page.until(hidden, travel);
 }
 
+/** Lehnt einen vergebenen Namen ab, legt ein Label an, färbt „Club“ um und löscht „Move“ endgültig. */
+async function manageLabels(page) {
+  const row = (label) => `app-label-list li:has([title='${label}'])`;
+  const choose = async (label, entry) => {
+    await page.press(`${row(label)} app-row-menu button`);
+    await page.until(visible, `${row(label)} .menu.open [role=menuitem]`);
+    if (entry === undefined) return;
+    await page.press(`${row(label)} .menu.open [role=menuitem]:nth-of-type(${entry})`);
+    await page.until(visible, "app-label-dialog dialog");
+  };
+  const submit = "app-label-dialog [type=submit]:enabled";
+
+  await page.press("app-label-list .head button");
+  await page.type("#label-name", "travel");
+  await page.view("Neues Label");
+  await page.press(submit);
+  await page.until(visible, "app-label-dialog [role=alert]");
+  await page.view("Name des Labels vergeben");
+  await page.type("#label-name", " 2027");
+  await page.press(submit);
+  await page.until(hidden, "app-label-dialog dialog");
+  await page.until(visible, "app-label-list [title='travel 2027']");
+
+  await choose("Club");
+  await page.view("Menü eines Labels");
+  await page.press(`${row("Club")} .menu.open [role=menuitem]:nth-of-type(2)`);
+  await page.view("Label bearbeiten");
+  await page.press("app-label-dialog .swatch[title='Teal'] input");
+  await page.press(submit);
+  await page.until(hidden, "app-label-dialog dialog");
+
+  await page.press("app-label-list > .below");
+  await page.until(visible, "app-label-list [title='Library']");
+  await page.view("Alle Labels");
+  await page.press("app-label-list > .below");
+  await choose("Move", 4);
+  await page.until(visible, submit);
+  await page.view("Label löschen");
+  await page.press(submit);
+  await page.until(hidden, "app-label-dialog dialog");
+  await page.until(hidden, "app-label-list [title='Move']");
+}
+
 const RUNS = {
   "zeitspur-mail": {
     layout: "lane",
@@ -588,6 +631,7 @@ const RUNS = {
       await page.press("app-thread-message .label[title='Club/Choir'] .open");
       await page.until(visible, "app-label-list [aria-current][title='Club/Choir']");
       await page.view("Verschachteltes Label");
+      await manageLabels(page);
       // Ausgeblendet ist es nur über das Suchfeld zu finden.
       await page.type("app-lane-finder input", "library");
       await page.until(visible, "app-lane-finder [role=option]");
@@ -672,6 +716,7 @@ const RUNS = {
       await page.until(visible, "app-message-list .older");
       await page.view("Label in der Ordnerleiste");
       await page.until(hidden, "app-message-list .older");
+      await manageLabels(page);
       await page.click("Drafts");
       await page.until(visible, "app-message-list [data-key]");
       await page.view("Entwürfe");

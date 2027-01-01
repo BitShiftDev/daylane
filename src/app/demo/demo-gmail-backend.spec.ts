@@ -1,6 +1,12 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 
-import type { MailAction, MessageSummary } from "../features/mail/mail-api";
+import type {
+  LabelEdit,
+  LabelPlace,
+  LabelSummary,
+  MailAction,
+  MessageSummary,
+} from "../features/mail/mail-api";
 import type { PendingChange } from "../features/areas/pending-changes-api";
 import { settingsState } from "../testing/mock-commands";
 import { googleAccount } from "./demo-accounts";
@@ -112,6 +118,50 @@ describe("Mails bei Gmail in der Demo", () => {
     expect(mails("TRASH")).toEqual(
       expect.arrayContaining(["gmail-umzug", "gmail-umzug-antwort"]),
     );
+  });
+
+  /** Wartet auf die Antwort von „Gmail“. */
+  async function ask(cmd: string, args: Record<string, unknown>): Promise<unknown> {
+    const answer = Promise.resolve(backend.handle(cmd, args));
+    answer.catch(() => {});
+    await vi.advanceTimersByTimeAsync(1000);
+    return answer;
+  }
+  const create = (place: LabelPlace) =>
+    ask("create_mail_label", { label: { place, color: null, sidebar: "show", inLists: true } });
+  const change = (labelId: string, edit: LabelEdit) => ask("change_mail_label", { labelId, edit });
+  const names = () =>
+    (backend.handle("mail_labels", {}) as LabelSummary[]).map((l) => [l.id, l.name]);
+
+  it("legt Labels an, benennt sie samt denen darunter um und lehnt vergebene Namen ab", async () => {
+    const id = (await create({ parentId: "Label_1", name: "Garten" })) as string;
+    await expect(create({ parentId: null, name: "REISEN" })).rejects.toMatchObject({
+      kind: "invalid",
+    });
+    await change("Label_1", { place: { parentId: null, name: "Club" }, removesColor: true });
+    expect(names()).toEqual(
+      expect.arrayContaining([
+        ["Label_1", "Club"],
+        ["Label_2", "Club/Chor"],
+        [id, "Club/Garten"],
+      ]),
+    );
+    await expect(
+      change("Label_2", { place: { parentId: null, name: "Umzug" } }),
+    ).rejects.toMatchObject({ kind: "invalid" });
+    const labels = backend.handle("mail_labels", {}) as LabelSummary[];
+    expect(labels.find((l) => l.id === "Label_1")?.backgroundColor).toBeNull();
+  });
+
+  it("löscht ein Label samt denen darunter und lässt die Mails", async () => {
+    const before = all().length;
+    const loss = (await ask("mail_label_loss", { labelId: "Label_1" })) as { mails: number };
+    expect(loss).toMatchObject({ below: ["Label_2"] });
+    expect(loss.mails).toBeGreaterThan(0);
+    await ask("delete_mail_label", { labelId: "Label_1", knownBelow: ["Label_2"] });
+    expect(names().map(([id]) => id)).not.toEqual(expect.arrayContaining(["Label_2"]));
+    expect(all()).toHaveLength(before);
+    expect(labelsOf("gmail-chor")).toEqual(["Label_3"]);
   });
 
   it("plant Mails aus dem Posteingang ein", () => {
