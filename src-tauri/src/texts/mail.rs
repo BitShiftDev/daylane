@@ -56,6 +56,20 @@ pub fn trash_empties_itself() -> &'static str {
     }
 }
 
+pub fn label_given_and_taken() -> &'static str {
+    match language() {
+        De => "Ein Label lässt sich nicht zugleich geben und nehmen.",
+        En => "A label can’t be added and removed at the same time.",
+    }
+}
+
+pub fn too_many_labels(most: usize) -> String {
+    match language() {
+        De => format!("Auf einmal lassen sich höchstens {most} Labels ändern."),
+        En => format!("You can change at most {most} labels at once."),
+    }
+}
+
 pub fn target_gone() -> &'static str {
     match language() {
         De => "Den Zielordner gibt es nicht mehr.",

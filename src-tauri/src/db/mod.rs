@@ -861,11 +861,9 @@ pub async fn list_label_messages(
     let rows = sqlx::query(concat!(
         "SELECT ",
         message_columns!(),
-        " FROM message
-         WHERE account_id = ?1
-           AND id IN (SELECT message_id FROM message_label
-                      WHERE account_id = ?1 AND label_id = ?2)
-           AND folder_id NOT IN ",
+        " FROM message WHERE account_id = ?1 AND ",
+        carries_label!(),
+        " AND folder_id NOT IN ",
         discarded_folders!(),
         " ORDER BY received_at DESC LIMIT ?3"
     ))
@@ -1155,7 +1153,7 @@ pub struct ConversationEntry {
 /// Die Abfrage zu einer Liste von Konversationen im Konto `?1`, höchstens `?3`. `$listed` sagt,
 /// welche der Mails in `visible` auf der Liste `?2` stehen.
 macro_rules! conversations {
-    ($listed:literal) => {
+    ($($listed:tt)+) => {
         concat!(
             "WITH visible AS (
                  SELECT m.id, m.folder_id, m.received_at, m.is_read, m.has_attachments,
@@ -1171,7 +1169,7 @@ macro_rules! conversations {
                         ROW_NUMBER() OVER (PARTITION BY conv
                                            ORDER BY received_at DESC, id DESC) AS rank
                  FROM visible WHERE ",
-            $listed,
+            $($listed)+,
             "),
              shown AS MATERIALIZED (
                  SELECT id, conv FROM latest WHERE rank = 1
@@ -1220,9 +1218,7 @@ pub async fn list_label_conversations(
     label_id: &str,
     limit: i64,
 ) -> sqlx::Result<Vec<ConversationEntry>> {
-    let sql = conversations!(
-        "id IN (SELECT message_id FROM message_label WHERE account_id = ?1 AND label_id = ?2)"
-    );
+    let sql = conversations!(carries_label!());
     conversation_entries(db, sql, account_id, label_id, limit).await
 }
 

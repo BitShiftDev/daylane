@@ -16,13 +16,11 @@ use super::gmail_tests::until;
 use super::google_tests::Setup;
 use super::pending_changes::ChangeArea;
 use super::*;
-use crate::auth;
 use crate::db::PendingStatus;
 use crate::google::test_server::{Gmail, refusal};
 use crate::google::{show_labels, with_changes};
 use crate::model::{MailAction, MailOp, Message, PendingChange};
 use crate::sync::PendingReport;
-use crate::sync::mail_ops::queue_action;
 
 /// Lange genug, damit währenddessen etwas anderes geschehen kann.
 const ON_THE_WAY: Duration = Duration::from_millis(300);
@@ -37,7 +35,7 @@ pub(super) async fn act(
     act_on(account, folder, ids, false, action).await
 }
 
-async fn act_on(
+pub(super) async fn act_on(
     account: &AccountState,
     folder: &str,
     ids: &[&str],
@@ -48,29 +46,40 @@ async fn act_on(
     let messages = account
         .mail_to_change(folder, &ids, whole_conversations, action)
         .await?;
-    let next_id = auth::pkce::random_token;
-    Ok(queue_action(&account.db, account.id(), &messages, action, next_id).await?)
+    account
+        .queue_mail_action(folder, &ids, &messages, action)
+        .await
 }
 
-fn to(folder_id: &str) -> MailAction {
+pub(super) fn to(folder_id: &str) -> MailAction {
     MailAction::Move {
         folder_id: folder_id.into(),
     }
 }
 
+/// Gibt und nimmt Labels; mit `folder_id` zieht die Mail dabei um.
+pub(super) fn label(add: &[&str], remove: &[&str], folder_id: Option<&str>) -> MailAction {
+    let owned = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect();
+    MailAction::Label {
+        add: owned(add),
+        remove: owned(remove),
+        folder_id: folder_id.map(str::to_owned),
+    }
+}
+
 /// Schickt, was wartet.
-async fn send(account: &AccountState) -> PendingReport {
+pub(super) async fn send(account: &AccountState) -> PendingReport {
     account.process_pending_now().await.unwrap()
 }
 
-async fn sent(account: &AccountState) -> usize {
+pub(super) async fn sent(account: &AccountState) -> usize {
     let report = send(account).await;
     assert_eq!((report.deferred, report.failed), (0, 0));
     report.done
 }
 
 /// Was wartet oder abgelehnt ist, soll gleich noch einmal hinaus.
-async fn retry(account: &AccountState) {
+pub(super) async fn retry(account: &AccountState) {
     for op in db::list_pending_ops(&account.db, account.id())
         .await
         .unwrap()
@@ -84,13 +93,13 @@ async fn retry(account: &AccountState) {
 }
 
 /// Platz, gelesen und Kennzeichnung einer Mail, ohne die Labels.
-async fn place(setup: &Setup, id: &str) -> String {
+pub(super) async fn place(setup: &Setup, id: &str) -> String {
     let shown = shown(setup, id).await.unwrap();
     shown.split(" [").next().unwrap().to_owned()
 }
 
 /// Alle und ungelesene Mails je Ordner; `None`, wo Gmail keine Zahlen nennt.
-async fn counts(setup: &Setup) -> BTreeMap<String, (Option<i64>, Option<i64>)> {
+pub(super) async fn counts(setup: &Setup) -> BTreeMap<String, (Option<i64>, Option<i64>)> {
     let sql = "SELECT id, total_count, unread_count FROM mail_folder WHERE account_id = ?";
     let rows: Vec<(String, Option<i64>, Option<i64>)> = sqlx::query_as(sql)
         .bind(&setup.id)
@@ -103,7 +112,7 @@ async fn counts(setup: &Setup) -> BTreeMap<String, (Option<i64>, Option<i64>)> {
 }
 
 /// Nach dem nächsten Abgleich ist alles, wie es schon zu sehen war.
-async fn assert_settled(setup: &Setup, account: &AccountState, ids: &[&str]) {
+pub(super) async fn assert_settled(setup: &Setup, account: &AccountState, ids: &[&str]) {
     let mut before = Vec::new();
     for id in ids {
         before.push(shown(setup, id).await);
@@ -123,7 +132,7 @@ async fn assert_settled(setup: &Setup, account: &AccountState, ids: &[&str]) {
 }
 
 /// Gmail braucht für die Antworten auf Anfragen an `path` lange, wirken sie auch schon.
-fn slow_down(gmail: &Gmail, path: &'static str) {
+pub(super) fn slow_down(gmail: &Gmail, path: &'static str) {
     gmail.mailbox().rewrite = Some(Box::new(move |asked, answer| {
         if asked.contains(path) {
             answer.set_delay(ON_THE_WAY)
@@ -134,17 +143,17 @@ fn slow_down(gmail: &Gmail, path: &'static str) {
 }
 
 /// Wartet, bis eine Anfrage an `path` bei Gmail ist.
-async fn asked(gmail: &Gmail, path: &str) {
+pub(super) async fn asked(gmail: &Gmail, path: &str) {
     until(|| gmail.take_requests().iter().any(|r| r.contains(path))).await;
 }
 
-fn sending(account: &Arc<AccountState>) -> tokio::task::JoinHandle<PendingReport> {
+pub(super) fn sending(account: &Arc<AccountState>) -> tokio::task::JoinHandle<PendingReport> {
     let account = account.clone();
     tokio::spawn(async move { send(&account).await })
 }
 
 /// Lehnt Änderungen an Mails so ab, die ersten `times`-mal.
-fn refuse_changes(
+pub(super) fn refuse_changes(
     gmail: &Gmail,
     times: usize,
     refusal: impl Fn() -> ResponseTemplate + Send + 'static,
@@ -904,7 +913,8 @@ async fn assert_consistent(setup: &Setup, history: &[String]) {
             .collect();
         let labels: BTreeSet<String> = labels.into_iter().collect();
         let mut expected = Message::default();
-        show_labels(&mut expected, &with_changes(&labels, &waiting));
+        let labels = with_changes(&labels, &waiting);
+        show_labels(&mut expected, &labels);
         let mail = db::get_message(setup.db(), &setup.id, &id)
             .await
             .unwrap()
@@ -914,7 +924,17 @@ async fn assert_consistent(setup: &Setup, history: &[String]) {
             (&expected.folder_id, expected.is_read, &expected.flag_status),
             "{id}: {history:#?}"
         );
+        let own = labels.into_iter().filter(|l| l.starts_with("Label_"));
+        let own: Vec<String> = own.collect();
+        assert_eq!(own_labels_of(setup, &id).await, own, "{id}: {history:#?}");
     }
+}
+
+/// Die eigenen Labels, die eine Mail zeigt.
+pub(super) async fn own_labels_of(setup: &Setup, id: &str) -> Vec<String> {
+    let labels = db::own_labels_of_messages(setup.db(), &setup.id, &[id]).await;
+    let labels = labels.unwrap().remove(id).unwrap_or_default();
+    BTreeSet::from_iter(labels).into_iter().collect()
 }
 
 #[tokio::test]
@@ -922,7 +942,8 @@ async fn both_sides_agree_after_whatever_happened() {
     for seed in 1..=8_u64 {
         let setup = Setup::new(&format!("gmail-zufall-{seed}")).await;
         let gmail = &setup.gmail;
-        gmail.mailbox().labels = vec![("Label_1".to_owned(), "Verein".to_owned())];
+        let own = |id: &str| (id.to_owned(), format!("Eigenes {id}"));
+        gmail.mailbox().labels = vec![own("Label_1"), own("Label_2")];
         gmail.mailbox().hides_labels = seed % 2 == 0;
         let places: [&[&str]; 8] = [
             &["INBOX", "UNREAD"],
@@ -931,8 +952,8 @@ async fn both_sides_agree_after_whatever_happened() {
             &["SENT"],
             &["TRASH"],
             &["SPAM", "UNREAD"],
-            &["STARRED"],
-            &["SENT", "TRASH"],
+            &["STARRED", "Label_1"],
+            &["SENT", "TRASH", "Label_2"],
         ];
         for (n, labels) in places.iter().enumerate() {
             gmail.add(&format!("m-{n}"), labels);
@@ -949,11 +970,21 @@ async fn both_sides_agree_after_whatever_happened() {
                     else {
                         continue;
                     };
-                    let action = match dice.roll(6) {
+                    let action = match dice.roll(9) {
                         0 => MailAction::MarkRead,
                         1 => MailAction::MarkUnread,
                         2 => MailAction::Flag,
                         3 => MailAction::Unflag,
+                        n @ 4..=6 => {
+                            let (add, remove) = *dice.pick(&[
+                                &(&["Label_1"][..], &[][..]),
+                                &(&["Label_2"], &["Label_1"]),
+                                &(&[], &["Label_2"]),
+                                &(&["Label_1", "Label_2"], &[]),
+                            ]);
+                            let place = *dice.pick(&[&"INBOX", &"#archive", &"SPAM", &"TRASH"]);
+                            label(add, remove, (n == 4).then_some(place))
+                        }
                         _ => to(dice.pick(&["INBOX", "#archive", "SPAM", "TRASH", "SENT"])),
                     };
                     let done = act(&account, &mail.folder_id, &[&id], &action).await;
@@ -963,8 +994,9 @@ async fn both_sides_agree_after_whatever_happened() {
                     if gmail.labels_of(&id).is_none() {
                         continue;
                     }
-                    let label =
-                        dice.pick(&["INBOX", "SPAM", "TRASH", "UNREAD", "STARRED", "Label_1"]);
+                    let label = dice.pick(&[
+                        "INBOX", "SPAM", "TRASH", "UNREAD", "STARRED", "Label_1", "Label_2",
+                    ]);
                     let gives = dice.roll(2) == 0;
                     history.push(format!("Gmail: {id} {label} {gives}"));
                     match dice.roll(40) {

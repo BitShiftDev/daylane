@@ -3,6 +3,8 @@
 //! Inhaltsfelder sind `Option`, weil Delta-Antworten bei Änderungen nur einen Teil
 //! der Felder enthalten dürfen. `None` heißt „nicht geliefert“, nicht „leer“.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::civil::Weekday;
@@ -691,8 +693,46 @@ pub enum MailOp {
     /// In einen anderen Ordner, auch nach „Archiv“ oder „Gelöschte Elemente“.
     #[serde(rename_all = "camelCase")]
     Move { destination_id: String },
+    /// Eigene Labels geben und nehmen, vielleicht samt neuem Platz; nur bei Gmail.
+    Label(LabelOp),
     /// Endgültig löschen; nur für Mails in „Gelöschte Elemente“.
     Delete,
+}
+
+/// Eigene Labels, die eine Mail bekommt und verliert. Andere bleiben, wie sie beim Anbieter sind.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabelOp {
+    pub add: Vec<String>,
+    pub remove: Vec<String>,
+    /// Wohin die Mail dabei kommt, wie bei [`MailOp::Move`]; `None`: Sie bleibt, wo sie ist.
+    pub destination_id: Option<String>,
+}
+
+impl LabelOp {
+    pub fn is_empty(&self) -> bool {
+        self.add.is_empty() && self.remove.is_empty() && self.destination_id.is_none()
+    }
+
+    /// Beide Änderungen in einer; wo sie sich widersprechen, gilt `later`.
+    #[must_use]
+    pub fn followed_by(mut self, later: Self) -> Self {
+        let is_settled = |id: &String| later.add.contains(id) || later.remove.contains(id);
+        self.add.retain(|id| !is_settled(id));
+        self.remove.retain(|id| !is_settled(id));
+        self.add.extend(later.add);
+        self.remove.extend(later.remove);
+        self.destination_id = later.destination_id.or(self.destination_id);
+        self
+    }
+
+    /// Dieselbe Änderung ohne diese Labels.
+    #[must_use]
+    pub fn without(mut self, labels: &BTreeSet<String>) -> Self {
+        self.add.retain(|id| !labels.contains(id));
+        self.remove.retain(|id| !labels.contains(id));
+        self
+    }
 }
 
 impl MailOp {
@@ -702,6 +742,7 @@ impl MailOp {
             MailOp::SetFlag { .. } => "flag",
             MailOp::Categorize { .. } => "categories",
             MailOp::Move { .. } => "move",
+            MailOp::Label(_) => "label",
             MailOp::Delete => "delete",
         }
     }
@@ -774,6 +815,14 @@ pub enum MailAction {
     #[serde(rename_all = "camelCase")]
     Move {
         folder_id: String,
+    },
+    /// Eigene Labels geben und nehmen; nur bei Gmail. Mit `folder_id` zieht die Mail dabei um,
+    /// etwa aus dem Posteingang ins Archiv, wenn jemand sie in ein Label verschiebt.
+    #[serde(rename_all = "camelCase")]
+    Label {
+        add: Vec<String>,
+        remove: Vec<String>,
+        folder_id: Option<String>,
     },
 }
 

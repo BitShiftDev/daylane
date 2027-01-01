@@ -1,5 +1,5 @@
 //! Mail-Aktionen über die allgemeine Outbox (`pending_op`): Gelesen und
-//! Ungelesen, Kennzeichnen, Kategorien, Verschieben, Archivieren und Löschen.
+//! Ungelesen, Kennzeichnen, Kategorien, Labels, Verschieben, Archivieren und Löschen.
 //!
 //! - Jede Aktion wirkt sofort lokal (samt den Zählern der Ordner) und wartet
 //!   je Mail als eigene Änderung, bis der Anbieter sie angenommen hat.
@@ -9,6 +9,8 @@
 //! - Kategorien ersetzt der Anbieter immer als ganze Liste. Deshalb merkt sich
 //!   die Änderung nur, was dazukommt und wegfällt, und wendet es beim Senden
 //!   auf seinen aktuellen Stand an; jede steht für sich.
+//! - Auch bei eigenen Labels (nur Gmail) zählt nur, was dazukommt und wegfällt. Je Mail wartet
+//!   davon eine Änderung; mit einem Ziel verschiebt sie die Mail zugleich.
 //! - Löschen verschiebt nach „Gelöschte Elemente“; nur dort wird endgültig
 //!   gelöscht.
 //! - Eine eingeplante Mail verliert beim Wegräumen ihren Platz (`mail_plan`).
@@ -28,13 +30,18 @@ use super::pending::Step;
 use super::{SyncError, mail_plan, with_retry};
 use crate::db::{self, Db, NewPendingOp, PendingOp};
 use crate::google::Place;
-use crate::model::{MailAction, MailOp, Message, MessageFlags, PendingChange, change_categories};
+use crate::model::{
+    LabelOp, MailAction, MailOp, Message, MessageFlags, PendingChange, change_categories,
+};
 use crate::provider::{MailProvider, ProviderError};
 use crate::texts;
 
 const INBOX: &str = "inbox";
 const ARCHIVE: &str = "archive";
 const DELETED_ITEMS: &str = "deleteditems";
+
+/// So viele Labels lassen sich auf einmal geben, und so viele nehmen.
+const MAX_LABELS: usize = 100;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ActionError {
@@ -53,6 +60,8 @@ pub enum ActionError {
 /// - Verschieben, Archivieren und Löschen für ihre Mails in `folder_id`;
 ///   eigene Antworten in „Gesendete Elemente“ bleiben, wo sie sind. Zum Archivieren gehören
 ///   auch eingeplante Mails, die schon dort liegen: Ihre Einplanung ist damit erledigt.
+/// - Labels gelten für alle ihre Mails; ihren Platz wechseln dabei nur die, die auch das
+///   Verschieben träfe ([`queue_labels`]).
 pub async fn affected_messages(
     db: &Db,
     account_id: &str,
@@ -118,7 +127,11 @@ pub async fn queue_action(
                 texts::folders::deleted_items(),
             ))
         })?),
-        MailAction::Move { folder_id } => {
+        MailAction::Move { folder_id }
+        | MailAction::Label {
+            folder_id: Some(folder_id),
+            ..
+        } => {
             if !db::folder_exists(db, account_id, folder_id).await? {
                 return Err(ActionError::Invalid(texts::mail::no_target().into()));
             }
@@ -130,7 +143,16 @@ pub async fn queue_action(
 
     let mut tx = db::begin_write(db).await?;
     let is_gmail = db::is_gmail(&mut tx, account_id).await?;
-    if is_gmail && let MailAction::Move { folder_id } = action {
+    if let MailAction::Label { add, remove, .. } = action {
+        require_own_labels(&mut tx, account_id, add, remove).await?;
+    }
+    if is_gmail
+        && let MailAction::Move { folder_id }
+        | MailAction::Label {
+            folder_id: Some(folder_id),
+            ..
+        } = action
+    {
         require_possible_place(&mut tx, account_id, messages, folder_id).await?;
     }
     let mut changed = 0;
@@ -149,6 +171,11 @@ pub async fn queue_action(
             MailAction::Archive | MailAction::Delete | MailAction::Move { .. } => MailOp::Move {
                 destination_id: destination.clone().unwrap_or_default(),
             },
+            MailAction::Label { add, remove, .. } => MailOp::Label(LabelOp {
+                add: add.clone(),
+                remove: remove.clone(),
+                destination_id: destination.clone(),
+            }),
         };
         // Nur im Posteingang behält eine Mail ihren Platz im Tag. Liegt sie schon am Ziel, hat
         // sie jemand anderswo weggeräumt; fertig ist man mit ihr trotzdem.
@@ -161,6 +188,57 @@ pub async fn queue_action(
     }
     tx.commit().await?;
     Ok(changed)
+}
+
+/// Gibt und nimmt Labels wie [`queue_action`]. Mit einem Ziel ziehen davon nur die Mails um, die
+/// in `folder_id` liegen oder in `ids` genannt sind; eigene Antworten in „Gesendet“ bekommen das
+/// Label und bleiben dort.
+pub async fn queue_labels(
+    db: &Db,
+    account_id: &str,
+    folder_id: &str,
+    ids: &[String],
+    messages: &[Message],
+    action: &MailAction,
+    mut next_id: impl FnMut() -> String,
+) -> Result<usize, ActionError> {
+    let (moving, staying): (Vec<_>, Vec<_>) = messages
+        .iter()
+        .cloned()
+        .partition(|m| m.folder_id == folder_id || ids.contains(&m.id));
+    let mut only_labels = action.clone();
+    if let MailAction::Label { folder_id, .. } = &mut only_labels {
+        *folder_id = None;
+    }
+    let moved = queue_action(db, account_id, &moving, action, &mut next_id).await?;
+    let stayed = queue_action(db, account_id, &staying, &only_labels, next_id).await?;
+    Ok(moved + stayed)
+}
+
+/// Vergeben lassen sich nur eigene Labels, die es gibt; die von Gmail stehen für Platz und
+/// Zustand einer Mail und haben eigene Aktionen.
+async fn require_own_labels(
+    conn: &mut sqlx::SqliteConnection,
+    account_id: &str,
+    add: &[String],
+    remove: &[String],
+) -> Result<(), ActionError> {
+    if add.len() > MAX_LABELS || remove.len() > MAX_LABELS {
+        return Err(ActionError::Invalid(texts::mail::too_many_labels(
+            MAX_LABELS,
+        )));
+    }
+    if add.iter().any(|id| remove.contains(id)) {
+        return Err(ActionError::Invalid(
+            texts::mail::label_given_and_taken().into(),
+        ));
+    }
+    for id in add.iter().chain(remove) {
+        if !db::own_label_exists(&mut *conn, account_id, id).await? {
+            return Err(ActionError::Invalid(texts::folders::label_gone().into()));
+        }
+    }
+    Ok(())
 }
 
 /// „Gesendet“ und „Entwürfe“ sind bei Gmail Labels, die niemand vergeben kann. Nach „Gesendet“
@@ -192,7 +270,7 @@ pub(super) async fn queue_one(
     account_id: &str,
     op_id: &str,
     message: &Message,
-    op: MailOp,
+    mut op: MailOp,
 ) -> sqlx::Result<bool> {
     let is_gmail = db::is_gmail(conn, account_id).await?;
     match &op {
@@ -201,7 +279,11 @@ pub(super) async fn queue_one(
                 return Ok(false);
             };
             db::show_relabeling(conn, account_id, &message.id, &change).await?;
+            op =
+                db::supersede_unstarted(conn, account_id, &message.id, change.narrowed(op)).await?;
         }
+        // Labels gibt es nur bei Gmail.
+        MailOp::Label(_) => return Ok(false),
         MailOp::SetRead { is_read } => {
             if message.is_read.unwrap_or(true) == *is_read {
                 return Ok(false);
@@ -324,6 +406,7 @@ pub(super) async fn apply<P: MailProvider>(
                 None => None,
             }
         }
+        MailOp::Label(change) => provider.label_message(target, change).await?,
         MailOp::Delete => {
             provider.delete_message(target).await?;
             let mut tx = db::begin_write(db).await?;

@@ -7,8 +7,8 @@ use tokio::sync::OwnedMutexGuard;
 use super::{DeliveryError, OutgoingMail, ProviderError};
 use crate::db::{self, OutboxEntry};
 use crate::model::{
-    MailFolder, MailboxChanges, Message, MessageBody, MessageFlags, Page, RemoteAttachment,
-    RemoteDraftContent,
+    LabelOp, MailFolder, MailboxChanges, Message, MessageBody, MessageFlags, Page,
+    RemoteAttachment, RemoteDraftContent,
 };
 
 /// Zugang zu einem Postfach.
@@ -162,6 +162,17 @@ pub trait MailProvider: Sync {
         message_id: &str,
         destination_id: &str,
     ) -> impl Future<Output = Result<Option<Message>, ProviderError>> + Send;
+
+    /// Gibt und nimmt einer Mail eigene Labels, vielleicht samt neuem Platz, und gibt sie danach
+    /// zurück. Labels, die es nicht mehr gibt, zählen nicht. `None`, wenn es die Mail nicht mehr
+    /// gibt.
+    fn label_message(
+        &self,
+        _message_id: &str,
+        _change: &LabelOp,
+    ) -> impl Future<Output = Result<Option<Message>, ProviderError>> + Send {
+        async { Err(ProviderError::Unsupported) }
+    }
 
     /// Legt einen Mailordner an, unter `parent_id` oder ohne auf oberster
     /// Ebene, und gibt ihn zurück. `None`, wenn es den Elternordner nicht

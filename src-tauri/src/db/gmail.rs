@@ -3,7 +3,8 @@
 //!
 //! `message_label` nennt die Labels, wie Gmail sie zuletzt nannte. Darüber liegen die eigenen
 //! Änderungen, die in `pending_op` warten oder abgelehnt sind. Aus beidem zusammen folgen
-//! Platz, gelesen und markiert einer Mail in `message`.
+//! Platz, gelesen und markiert einer Mail in `message`. Welche eigenen Labels zu sehen sind,
+//! errechnet jede Abfrage aus beidem (`waiting_labels`).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -11,13 +12,49 @@ use serde_json::json;
 use sqlx::{SqliteConnection, SqliteExecutor};
 
 use super::{
-    Db, adjust_folder_counts, begin_write, clear_delta_link, delta_link, discarded_folders,
-    find_message, message_exists, messages_resource, pending_mail_ops, set_partial_delta_link,
-    upsert_message, upsert_synced_message, visible_from_folder,
+    Db, adjust_folder_counts, begin_write, clear_delta_link, delete_op, delta_link,
+    discarded_folders, drop_unstarted_ops_of_kind, find_message, message_exists, messages_resource,
+    pending_mail_ops, set_op_content, set_partial_delta_link, unstarted_mail_op, upsert_message,
+    upsert_synced_message, visible_from_folder,
 };
 use crate::google::{Place, UNREAD, show_labels, with_changes};
-use crate::model::{MailOp, Message};
+use crate::model::{LabelOp, MailOp, Message};
 use crate::provider::ProviderKind;
+
+/// Was die eigenen Änderungen im Konto `?1`, die noch ausstehen, über Labels sagen: je Mail
+/// (`message_id`) und Label (`label_id`) das Letzte, `has` 1 oder 0. Meist sind es wenige.
+macro_rules! waiting_labels {
+    () => {
+        "(SELECT message_id, label_id, has, MAX(seq) FROM (
+              SELECT p.target_id AS message_id, l.value AS label_id, 1 AS has, p.seq
+              FROM pending_op p CROSS JOIN json_each(p.payload, '$.add') l
+              WHERE p.account_id = ?1 AND p.entity = 'mail' AND p.kind = 'label'
+              UNION ALL
+              SELECT p.target_id, l.value, 0, p.seq
+              FROM pending_op p CROSS JOIN json_each(p.payload, '$.remove') l
+              WHERE p.account_id = ?1 AND p.entity = 'mail' AND p.kind = 'label')
+          GROUP BY message_id, label_id)"
+    };
+}
+pub(super) use waiting_labels;
+
+/// Ob die Mail `id` im Konto `?1` das Label `?2` trägt, samt den eigenen Änderungen.
+macro_rules! carries_label {
+    () => {
+        concat!(
+            "id IN (SELECT message_id FROM message_label WHERE account_id = ?1 AND label_id = ?2
+                    EXCEPT
+                    SELECT message_id FROM ",
+            waiting_labels!(),
+            " WHERE label_id = ?2 AND NOT has
+                    UNION
+                    SELECT message_id FROM ",
+            waiting_labels!(),
+            " WHERE label_id = ?2 AND has)"
+        )
+    };
+}
+pub(super) use carries_label;
 
 /// Ein Label, wie Gmail es liefert.
 #[derive(Debug, Clone, Default, PartialEq, Eq, sqlx::FromRow)]
@@ -59,12 +96,21 @@ pub struct OwnLabel {
 pub async fn own_labels(db: &Db, account_id: &str) -> sqlx::Result<Vec<OwnLabel>> {
     sqlx::query_as(concat!(
         // `CROSS JOIN`: Ungelesene gibt es wenige, beschriftete Mails vielleicht sehr viele.
-        "WITH unread AS MATERIALIZED (
-             SELECT l.label_id, COUNT(*) AS mails FROM message m
+        "WITH waiting AS MATERIALIZED (SELECT message_id, label_id, has FROM ",
+        waiting_labels!(),
+        "), carried AS (
+             SELECT m.folder_id, l.label_id FROM message m
              CROSS JOIN message_label l ON l.account_id = ?1 AND l.message_id = m.id
-             WHERE m.account_id = ?1 AND m.is_read = 0 AND m.folder_id NOT IN ",
+             WHERE m.account_id = ?1 AND m.is_read = 0
+               AND (m.id, l.label_id) NOT IN (SELECT message_id, label_id FROM waiting)
+             UNION ALL
+             SELECT m.folder_id, w.label_id FROM waiting w
+             CROSS JOIN message m ON m.account_id = ?1 AND m.id = w.message_id
+             WHERE w.has AND m.is_read = 0
+         ), unread AS MATERIALIZED (
+             SELECT label_id, COUNT(*) AS mails FROM carried WHERE folder_id NOT IN ",
         discarded_folders!(),
-        "    GROUP BY l.label_id
+        "    GROUP BY label_id
          )
          SELECT g.id, g.name, g.kind, g.list_visibility, g.message_visibility, g.text_color,
                 g.background_color, COALESCE(u.mails, 0) AS unread_count,
@@ -85,7 +131,11 @@ pub async fn own_labels(db: &Db, account_id: &str) -> sqlx::Result<Vec<OwnLabel>
 }
 
 /// Ob es dieses eigene Label gibt.
-pub async fn own_label_exists(db: &Db, account_id: &str, id: &str) -> sqlx::Result<bool> {
+pub async fn own_label_exists(
+    db: impl SqliteExecutor<'_>,
+    account_id: &str,
+    id: &str,
+) -> sqlx::Result<bool> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM gmail_label
                         WHERE account_id = ? AND id = ? AND kind = 'user')",
@@ -136,12 +186,20 @@ pub async fn own_labels_of_messages(
     account_id: &str,
     ids: &[&str],
 ) -> sqlx::Result<OwnLabelIds> {
-    let rows = sqlx::query_as(
-        "SELECT l.message_id, l.label_id FROM json_each(?2) j
+    let rows = sqlx::query_as(concat!(
+        "WITH waiting AS MATERIALIZED (SELECT message_id, label_id, has FROM ",
+        waiting_labels!(),
+        ")
+         SELECT l.message_id, l.label_id FROM json_each(?2) j
          CROSS JOIN message_label l ON l.account_id = ?1 AND l.message_id = j.value
          CROSS JOIN gmail_label g ON g.account_id = ?1 AND g.id = l.label_id
-         WHERE g.kind = 'user'",
-    )
+         WHERE g.kind = 'user'
+           AND (l.message_id, l.label_id) NOT IN (SELECT message_id, label_id FROM waiting)
+         UNION ALL
+         SELECT w.message_id, w.label_id FROM waiting w
+         CROSS JOIN gmail_label g ON g.account_id = ?1 AND g.id = w.label_id
+         WHERE w.has AND g.kind = 'user' AND w.message_id IN (SELECT value FROM json_each(?2))",
+    ))
     .bind(account_id)
     .bind(json!(ids).to_string())
     .fetch_all(db)
@@ -159,11 +217,22 @@ pub async fn own_labels_of_conversations(
     ids: &[&str],
 ) -> sqlx::Result<OwnLabelIds> {
     let rows = sqlx::query_as(concat!(
-        "SELECT m.conversation_id, l.label_id FROM json_each(?3) j
+        "WITH waiting AS MATERIALIZED (SELECT message_id, label_id, has FROM ",
+        waiting_labels!(),
+        ")
+         SELECT m.conversation_id, l.label_id FROM json_each(?3) j
          CROSS JOIN message m ON m.account_id = ?1 AND m.conversation_id = j.value
          CROSS JOIN message_label l ON l.account_id = ?1 AND l.message_id = m.id
          CROSS JOIN gmail_label g ON g.account_id = ?1 AND g.id = l.label_id
-         WHERE g.kind = 'user' AND ",
+         WHERE g.kind = 'user'
+           AND (m.id, l.label_id) NOT IN (SELECT message_id, label_id FROM waiting) AND ",
+        visible_from_folder!(),
+        "UNION ALL
+         SELECT m.conversation_id, w.label_id FROM waiting w
+         CROSS JOIN message m ON m.account_id = ?1 AND m.id = w.message_id
+         CROSS JOIN gmail_label g ON g.account_id = ?1 AND g.id = w.label_id
+         WHERE w.has AND g.kind = 'user'
+           AND m.conversation_id IN (SELECT value FROM json_each(?3)) AND ",
         visible_from_folder!(),
     ))
     .bind(account_id)
@@ -203,7 +272,6 @@ async fn used_labels(db: &Db, account_id: &str) -> sqlx::Result<Vec<String>> {
 /// Übernimmt die vollständige Liste der Labels. Was darin fehlt, gibt es bei Gmail
 /// nicht mehr; es verschwindet auch an den Mails, selbst wenn es in keiner Liste stand:
 /// Die Änderungen am Postfach nennen auch Labels, die gleich wieder gelöscht wurden.
-/// Mit ihm geht, was über seine Liste vermerkt ist.
 pub async fn set_gmail_labels(
     db: &Db,
     account_id: &str,
@@ -220,20 +288,7 @@ pub async fn set_gmail_labels(
         return Ok(());
     }
     let mut tx = begin_write(db).await?;
-    for id in gone {
-        for sql in [
-            "DELETE FROM message_label WHERE account_id = ? AND label_id = ?",
-            "DELETE FROM gmail_label WHERE account_id = ? AND id = ?",
-            "DELETE FROM sync_state WHERE account_id = ? AND resource = 'messages:' || ?",
-            "DELETE FROM gmail_missing WHERE account_id = ? AND folder_id = ?",
-        ] {
-            sqlx::query(sql)
-                .bind(account_id)
-                .bind(&id)
-                .execute(&mut *tx)
-                .await?;
-        }
-    }
+    forget_labels(&mut tx, account_id, &gone).await?;
     for label in changed {
         sqlx::query(
             "INSERT INTO gmail_label
@@ -258,6 +313,75 @@ pub async fn set_gmail_labels(
         .await?;
     }
     tx.commit().await
+}
+
+/// Diese Labels gibt es bei Gmail nicht mehr.
+pub async fn forget_gmail_labels(
+    db: &Db,
+    account_id: &str,
+    gone: &BTreeSet<String>,
+) -> sqlx::Result<()> {
+    let mut tx = begin_write(db).await?;
+    forget_labels(&mut tx, account_id, gone).await?;
+    tx.commit().await
+}
+
+/// Mit einem Label geht, was über seine Liste vermerkt ist und was eigene Änderungen über es
+/// sagen. Bleibt von einer nichts übrig, hat sie sich erledigt.
+async fn forget_labels(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    gone: &BTreeSet<String>,
+) -> sqlx::Result<()> {
+    if gone.is_empty() {
+        return Ok(());
+    }
+    for id in gone {
+        for sql in [
+            "DELETE FROM message_label WHERE account_id = ? AND label_id = ?",
+            "DELETE FROM gmail_label WHERE account_id = ? AND id = ?",
+            "DELETE FROM sync_state WHERE account_id = ? AND resource = 'messages:' || ?",
+            "DELETE FROM gmail_missing WHERE account_id = ? AND folder_id = ?",
+        ] {
+            sqlx::query(sql)
+                .bind(account_id)
+                .bind(id)
+                .execute(&mut *conn)
+                .await?;
+        }
+    }
+    let waiting: Vec<(String, String)> = sqlx::query_as(
+        "SELECT id, payload FROM pending_op
+         WHERE account_id = ? AND entity = 'mail' AND kind = 'label'",
+    )
+    .bind(account_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    for (id, payload) in waiting {
+        let op: MailOp =
+            serde_json::from_str(&payload).map_err(|e| sqlx::Error::Decode(Box::new(e)))?;
+        if let MailOp::Label(op) = op {
+            let rest = op.clone().without(gone);
+            if rest != op {
+                change_label_op(conn, account_id, &id, rest).await?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Ersetzt eine ausstehende Änderung an Labels; eine leere verschwindet.
+async fn change_label_op(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    id: &str,
+    op: LabelOp,
+) -> sqlx::Result<()> {
+    if op.is_empty() {
+        delete_op(conn, account_id, id).await
+    } else {
+        set_op_content(conn, account_id, id, &MailOp::Label(op)).await
+    }
 }
 
 /// Gibt einer Mail genau diese Labels.
@@ -388,6 +512,23 @@ pub struct Relabeling {
     after: BTreeSet<String>,
 }
 
+impl Relabeling {
+    /// Was `op` an der Mail wirklich ändert. Trägt sie ein Label schon, gehört es nicht dazu: Nimmt
+    /// es ihr inzwischen jemand im Browser, soll es dabei bleiben.
+    pub fn narrowed(&self, op: MailOp) -> MailOp {
+        let MailOp::Label(mut op) = op else {
+            return op;
+        };
+        op.add.retain(|id| !self.before.contains(id));
+        op.remove.retain(|id| self.before.contains(id));
+        let changes = self.before.symmetric_difference(&self.after);
+        if changes.into_iter().all(|id| Place::of_folder(id).is_none()) {
+            op.destination_id = None;
+        }
+        MailOp::Label(op)
+    }
+}
+
 /// Was `op` an der Mail änderte; `None`, wenn nichts oder wenn es die Mail lokal nicht gibt.
 pub async fn relabeling(
     conn: &mut SqliteConnection,
@@ -440,6 +581,45 @@ pub async fn show_relabeling(
         }
     }
     Ok(())
+}
+
+/// Macht `op` zur letzten von den Änderungen an einer Mail, die noch nicht unterwegs sind, und
+/// gibt zurück, was danach zu senden ist. Je Art gibt es davon nur eine, und keine zwei sagen
+/// etwas über dasselbe Label oder den Platz; deshalb ist gleich, in welcher Reihenfolge sie
+/// hinausgehen.
+pub async fn supersede_unstarted(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message_id: &str,
+    op: MailOp,
+) -> sqlx::Result<MailOp> {
+    let earlier = match &op {
+        MailOp::Label(_) | MailOp::Move { .. } => {
+            unstarted_mail_op(conn, account_id, message_id, "label").await?
+        }
+        _ => None,
+    };
+    let earlier = earlier.and_then(|(id, op)| match op {
+        MailOp::Label(op) => Some((id, op)),
+        _ => None,
+    });
+    match (op, earlier) {
+        (MailOp::Label(op), earlier) => {
+            if op.destination_id.is_some() {
+                drop_unstarted_ops_of_kind(conn, account_id, message_id, "move").await?;
+            }
+            Ok(MailOp::Label(match earlier {
+                Some((_, earlier)) => earlier.followed_by(op),
+                None => op,
+            }))
+        }
+        (op @ MailOp::Move { .. }, Some((id, mut earlier))) => {
+            earlier.destination_id = None;
+            change_label_op(conn, account_id, &id, earlier).await?;
+            Ok(op)
+        }
+        (op, _) => Ok(op),
+    }
 }
 
 /// Ob Gmail zuletzt sagte, dass die Mail dieses Label trägt.

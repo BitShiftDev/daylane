@@ -1,5 +1,5 @@
 //! Mail-Aktionen: Gelesen und Ungelesen, Kennzeichnen, Verschieben,
-//! Archivieren und Löschen. Sie wirken sofort lokal und warten in der
+//! Archivieren, Löschen und Labels. Sie wirken sofort lokal und warten in der
 //! allgemeinen Outbox (`pending_op`), bis der Anbieter sie angenommen hat.
 
 use tauri::{AppHandle, State};
@@ -45,14 +45,9 @@ pub async fn apply_mail_action(
     if action == MailAction::Delete {
         prepare_trash(&app, &account).await?;
     }
-    let changed = mail_ops::queue_action(
-        &state.db,
-        account.id(),
-        &messages,
-        &action,
-        auth::pkce::random_token,
-    )
-    .await?;
+    let changed = account
+        .queue_mail_action(&folder_id, &message_ids, &messages, &action)
+        .await?;
     if changed > 0 {
         spawn_pending_changes(app, account.clone());
         if state.suggests_rules()
@@ -76,6 +71,9 @@ impl AccountState {
         action: &MailAction,
     ) -> CommandResult<Vec<Message>> {
         self.require(|c| c.changes_mail)?;
+        if matches!(action, MailAction::Label { .. }) {
+            self.require(|c| c.labels)?;
+        }
         let messages = mail_ops::affected_messages(
             &self.db,
             self.id(),
@@ -99,6 +97,24 @@ impl AccountState {
             }
         }
         Ok(messages)
+    }
+
+    /// Reiht eine Aktion für die Mails aus [`AccountState::mail_to_change`] ein und gibt die
+    /// Zahl der geänderten zurück.
+    pub(super) async fn queue_mail_action(
+        &self,
+        folder_id: &str,
+        ids: &[String],
+        messages: &[Message],
+        action: &MailAction,
+    ) -> CommandResult<usize> {
+        let (db, next_id) = (&self.db, auth::pkce::random_token);
+        let changed = if matches!(action, MailAction::Label { .. }) {
+            mail_ops::queue_labels(db, self.id(), folder_id, ids, messages, action, next_id).await
+        } else {
+            mail_ops::queue_action(db, self.id(), messages, action, next_id).await
+        };
+        Ok(changed?)
     }
 }
 

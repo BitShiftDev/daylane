@@ -4,6 +4,9 @@
 //! dabei ihr Ziel vollständig, unabhängig davon, was die Mail vorher trug. Deshalb darf man sie
 //! nach einer verlorenen Antwort wiederholen, und von mehreren derselben Art gilt die letzte.
 //!
+//! Fehlt ein eigenes Label inzwischen, lehnt Gmail die ganze Änderung ab. Dann gilt, was von ihr
+//! übrig bleibt.
+//!
 //! Wohin eine Mail damit kommt, folgt erst aus allen ihren Labels ([`Place::of_mail`]): Eine an
 //! sich selbst liegt archiviert in „Gesendet“.
 
@@ -14,21 +17,25 @@ use serde::Serialize;
 use super::comparison::current_labels;
 use super::http::cost;
 use super::places::{Place, relabeled};
-use super::{GoogleClient, places};
-use crate::model::{MailOp, Message, MessageFlags};
+use super::{GoogleClient, places, stored};
+use crate::db;
+use crate::model::{LabelOp, MailOp, Message, MessageFlags};
 use crate::provider::ProviderError;
+
+/// So viele Labels nimmt Gmail je Anfrage und Richtung an.
+const MAX_LABELS: usize = 100;
 
 /// Labels, die eine Mail danach trägt und die sie danach nicht trägt.
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
-struct LabelChange {
+struct LabelChange<'a> {
     #[serde(rename = "addLabelIds", skip_serializing_if = "Vec::is_empty")]
-    add: Vec<&'static str>,
+    add: Vec<&'a str>,
     #[serde(rename = "removeLabelIds", skip_serializing_if = "Vec::is_empty")]
-    remove: Vec<&'static str>,
+    remove: Vec<&'a str>,
 }
 
-impl LabelChange {
-    fn set(&mut self, label: &'static str, has: bool) {
+impl<'a> LabelChange<'a> {
+    fn set(&mut self, label: &'a str, has: bool) {
         if has {
             self.add.push(label);
         } else {
@@ -60,8 +67,32 @@ impl LabelChange {
         Some(change)
     }
 
+    fn of_labels(op: &'a LabelOp) -> Option<Self> {
+        let mut change = match &op.destination_id {
+            Some(id) => Self::to_place(Place::of_folder(id)?)?,
+            None => Self::default(),
+        };
+        change.add.extend(op.add.iter().map(String::as_str));
+        change.remove.extend(op.remove.iter().map(String::as_str));
+        Some(change)
+    }
+
+    /// Dieselbe Änderung in Teilen, die Gmail annimmt; meistens ist es einer.
+    fn parts(&self) -> Vec<Self> {
+        let part = |labels: &[&'a str], n| {
+            let part = labels.chunks(MAX_LABELS).nth(n);
+            part.unwrap_or_default().to_vec()
+        };
+        let count = self.add.len().max(self.remove.len()).div_ceil(MAX_LABELS);
+        let parts = (0..count).map(|n| Self {
+            add: part(&self.add, n),
+            remove: part(&self.remove, n),
+        });
+        parts.collect()
+    }
+
     /// `None`, wenn es die Änderung bei Gmail nicht gibt.
-    fn of(op: &MailOp) -> Option<Self> {
+    fn of(op: &'a MailOp) -> Option<Self> {
         match op {
             MailOp::SetRead { is_read } => Some(Self::of_flags(&MessageFlags {
                 is_read: Some(*is_read),
@@ -72,6 +103,7 @@ impl LabelChange {
                 ..MessageFlags::default()
             })),
             MailOp::Move { destination_id } => Self::to_place(Place::of_folder(destination_id)?),
+            MailOp::Label(op) => Self::of_labels(op),
             MailOp::Categorize { .. } | MailOp::Delete => None,
         }
     }
@@ -124,6 +156,52 @@ pub(super) async fn move_to(
     .await
 }
 
+/// Gibt und nimmt einer Mail eigene Labels; `None`, wenn es sie nicht mehr gibt. Was Gmail an
+/// Labels nicht mehr kennt, vergisst auch Daylane.
+pub(super) async fn label(
+    client: &GoogleClient,
+    message_id: &str,
+    op: &LabelOp,
+) -> Result<Option<Message>, ProviderError> {
+    let mut op = op.clone();
+    loop {
+        let change = LabelChange::of_labels(&op).ok_or(ProviderError::Unsupported)?;
+        let mut answer = None;
+        let mut refusal = None;
+        for part in change.parts() {
+            match send(client, message_id, &part).await {
+                Ok(message) => answer = Some(message),
+                Err(e @ (ProviderError::Rejected(_) | ProviderError::NotFound(_))) => {
+                    refusal = Some(e);
+                    break;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        let Some(refusal) = refusal else {
+            return match answer {
+                Some(message) => Ok(Some(message)),
+                // Von der Änderung blieb nichts übrig.
+                None => current(client, message_id).await,
+            };
+        };
+        // Fehlt die Mail oder ein Label? Das sagt die Antwort nicht verlässlich.
+        if current(client, message_id).await?.is_none() {
+            return Ok(None);
+        }
+        let known = places::current_list(client).await?;
+        let mut gone: BTreeSet<String> = op.add.iter().chain(&op.remove).cloned().collect();
+        gone.retain(|id| known.iter().all(|label| label.id != *id));
+        if gone.is_empty() {
+            return Err(refusal);
+        }
+        db::forget_gmail_labels(&client.db, &client.account_id, &gone)
+            .await
+            .map_err(stored)?;
+        op = op.without(&gone);
+    }
+}
+
 /// Die Mail, wie sie jetzt bei Gmail steht: nur ID, Labels und was daraus folgt.
 pub(super) async fn current(
     client: &GoogleClient,
@@ -139,26 +217,39 @@ pub(super) async fn current(
 async fn modify(
     client: &GoogleClient,
     message_id: &str,
-    change: &LabelChange,
+    change: &LabelChange<'_>,
 ) -> Result<Option<Message>, ProviderError> {
+    match send(client, message_id, change).await {
+        Ok(message) => Ok(Some(message)),
+        Err(ProviderError::NotFound(_)) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Schickt eine Änderung und liefert die Mail, wie sie danach bei Gmail steht.
+async fn send(
+    client: &GoogleClient,
+    message_id: &str,
+    change: &LabelChange<'_>,
+) -> Result<Message, ProviderError> {
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Answer {
         label_ids: Option<BTreeSet<String>>,
     }
     let path = ["messages", message_id, "modify"];
-    match client.post::<Answer>(cost::MODIFY, &path, change).await {
+    let labels = match client.post::<Answer>(cost::MODIFY, &path, change).await {
         Ok(Answer {
             label_ids: Some(labels),
-        }) => Ok(Some(relabeled(message_id.to_owned(), labels))),
+        }) => labels,
         // Angenommen ist die Änderung. Ohne Labels in der Antwort ist offen, ob die Mail keine
         // mehr trägt oder Gmail sie nur nicht nennt.
         Ok(Answer { label_ids: None }) | Err(ProviderError::InvalidResponse(_)) => {
-            current(client, message_id).await
+            current_labels(client, message_id).await?
         }
-        Err(ProviderError::NotFound(_)) => Ok(None),
-        Err(e) => Err(e),
-    }
+        Err(e) => return Err(e),
+    };
+    Ok(relabeled(message_id.to_owned(), labels))
 }
 
 #[cfg(test)]
@@ -181,6 +272,23 @@ mod tests {
         let labels = labels.iter().map(|l| (*l).to_owned()).collect();
         let after = with_changes(&labels, ops);
         after.into_iter().collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn gmail_gets_at_most_a_hundred_labels_at_once() {
+        let op = LabelOp {
+            add: vec!["Label_neu".to_owned()],
+            remove: (0..100).map(|n| format!("Label_{n}")).collect(),
+            destination_id: Some("#archive".to_owned()),
+        };
+        let change = LabelChange::of_labels(&op).unwrap();
+        let parts = change.parts();
+        let sizes = parts.iter().map(|p| (p.add.len(), p.remove.len()));
+        assert_eq!(sizes.collect::<Vec<_>>(), [(1, 100), (0, 3)]);
+        let removed = parts.iter().flat_map(|p| p.remove.iter().copied());
+        assert_eq!(removed.collect::<Vec<_>>(), change.remove);
+        let nothing = LabelOp::default();
+        assert!(LabelChange::of_labels(&nothing).unwrap().parts().is_empty());
     }
 
     #[test]

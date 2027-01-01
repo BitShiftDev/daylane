@@ -11,7 +11,7 @@ use super::{AppState, CommandError, CommandResult, ErrorKind};
 use crate::accounts::AccountState;
 use crate::background::calendar::emit_sync;
 use crate::background::pending::spawn_pending_changes;
-use crate::db::{self, FolderEntry, PendingOp};
+use crate::db::{self, FolderEntry, OwnLabel, PendingOp};
 use crate::model::{MailOp, PendingChange};
 use crate::provider::{Provider, ProviderError};
 use crate::sync::{SyncError, contact_ops, mail_ops, pending};
@@ -53,7 +53,7 @@ pub struct WaitingChange {
     area: ChangeArea,
     /// `create`, `update`, `delete` oder `respond`, bei Mails `markRead`,
     /// `markUnread`, `flag`, `unflag`, `categorize`, `move` oder `delete`
-    /// (endgültig).
+    /// (endgültig) und `label`.
     action: &'static str,
     /// Betreff, Titel oder Name.
     subject: String,
@@ -61,6 +61,9 @@ pub struct WaitingChange {
     folder_name: Option<String>,
     /// Rolle des Zielordners, etwa `deleteditems` oder `archive`.
     folder_role: Option<String>,
+    /// Eigene Labels, die eine Mail bekommt, und solche, die sie verliert; sonst leer.
+    added_labels: Vec<String>,
+    removed_labels: Vec<String>,
     status: ChangeStatus,
     attempts: i64,
     last_error: Option<String>,
@@ -69,8 +72,17 @@ pub struct WaitingChange {
 }
 
 impl WaitingChange {
-    /// `folders` sind die Mailordner des Kontos.
-    fn new(op: PendingOp, folders: &[FolderEntry]) -> Self {
+    /// `folders` sind die Mailordner des Kontos, `labels` seine eigenen Labels.
+    fn new(op: PendingOp, folders: &[FolderEntry], labels: &[OwnLabel]) -> Self {
+        let names = |ids: &[String]| {
+            let named = |id: &String| labels.iter().find(|own| own.label.id == *id);
+            let found = ids.iter().filter_map(named);
+            found.map(|own| own.label.name.clone()).collect()
+        };
+        let (added_labels, removed_labels) = match &op.op {
+            PendingChange::Mail(MailOp::Label(op)) => (names(&op.add), names(&op.remove)),
+            _ => Default::default(),
+        };
         let (action, destination) = match &op.op {
             PendingChange::Mail(mail_op) => mail_action(mail_op),
             other => (other.kind(), None),
@@ -81,6 +93,8 @@ impl WaitingChange {
             action,
             folder_name: folder.and_then(|f| f.shown_name()).map(str::to_owned),
             folder_role: folder.and_then(|f| f.well_known_name.clone()),
+            added_labels,
+            removed_labels,
             id: op.id,
             subject: op.label,
             status: match op.status {
@@ -104,6 +118,10 @@ fn mail_action(op: &MailOp) -> (&'static str, Option<&str>) {
         MailOp::SetFlag { flagged: false } => ("unflag", None),
         MailOp::Categorize { .. } => ("categorize", None),
         MailOp::Move { destination_id } => ("move", Some(destination_id)),
+        MailOp::Label(op) if op.add.is_empty() && op.remove.is_empty() => {
+            ("move", op.destination_id.as_deref())
+        }
+        MailOp::Label(op) => ("label", op.destination_id.as_deref()),
         MailOp::Delete => ("delete", None),
     }
 }
@@ -170,16 +188,19 @@ impl AccountState {
         &self,
         area: ChangeArea,
     ) -> CommandResult<Vec<WaitingChange>> {
-        // Nur Mails nennen einen Ordner.
-        let folders = match area {
-            ChangeArea::Mail => db::list_folder_entries(&self.db, self.id()).await?,
-            ChangeArea::Calendar | ChangeArea::Contacts => Vec::new(),
+        // Nur Mails nennen einen Ordner oder Labels.
+        let (folders, labels) = match area {
+            ChangeArea::Mail => (
+                db::list_folder_entries(&self.db, self.id()).await?,
+                db::own_labels(&self.db, self.id()).await?,
+            ),
+            ChangeArea::Calendar | ChangeArea::Contacts => Default::default(),
         };
         let ops = db::list_pending_ops(&self.db, self.id()).await?;
         Ok(ops
             .into_iter()
             .filter(|op| ChangeArea::of(&op.op) == area)
-            .map(|op| WaitingChange::new(op, &folders))
+            .map(|op| WaitingChange::new(op, &folders, &labels))
             .collect())
     }
 
@@ -279,6 +300,8 @@ mod tests {
                 "subject": format!("Mail von {}", pair.a),
                 "folderName": "Archiv",
                 "folderRole": "archive",
+                "addedLabels": [],
+                "removedLabels": [],
                 "status": "queued",
                 "attempts": 0,
                 "lastError": null,
