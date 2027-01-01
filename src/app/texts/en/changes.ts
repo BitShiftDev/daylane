@@ -1,5 +1,8 @@
 import type { ChangesTexts } from "../de/changes";
-import { plural } from "../format";
+import { formatList, plural } from "../format";
+import { common } from "./common";
+
+const quoted = (names: readonly string[]) => formatList(names.map(common.quoted));
 
 export const changes: ChangesTexts = {
   deferred: (n) =>
@@ -23,5 +26,13 @@ export const changes: ChangesTexts = {
     categorize: (name, reason) => `Changing the categories of “${name}” was rejected: ${reason}`,
     archive: (name, reason) => `Archiving “${name}” was rejected: ${reason}`,
     move: (name, folder, reason) => `Moving “${name}” to “${folder}” was rejected: ${reason}`,
+    label: (name, added, removed, reason) => {
+      const changes = [
+        ...(added.length > 0 ? [`adding ${quoted(added)}`] : []),
+        ...(removed.length > 0 ? [`removing ${quoted(removed)}`] : []),
+      ];
+      const what = changes.length > 0 ? ` (${changes.join(", ")})` : "";
+      return `Changing the labels of “${name}”${what} was rejected: ${reason}`;
+    },
   },
 };

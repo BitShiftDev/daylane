@@ -42,6 +42,7 @@ export const SHORTCUTS = {
   mailArchive: { group: "mail", keys: ["E"] },
   mailDelete: { group: "mail", keys: ["Delete"] },
   mailMove: { group: "mail", keys: ["V"] },
+  mailLabel: { group: "mail", keys: ["L"] },
   mailPlan: { group: "mail", keys: ["1", "2", "3", "4"] },
   mailNext: { group: "mail", keys: ["Ctrl+."], repeat: true },
   mailPrevious: { group: "mail", keys: ["Ctrl+,"], repeat: true },

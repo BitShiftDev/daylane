@@ -16,6 +16,12 @@ const APPLY_DELAY_MS = 1200;
 /** In diesen Ordner lässt die Demo nichts verschieben, wie Graph ohne Berechtigung. */
 export const DEMO_REJECTING_FOLDER = "news-id";
 
+/** Woher eine Aktion kommt: aus einem Ordner oder der Ansicht eines Labels. */
+export interface DemoList {
+  folderId: string;
+  labelId: string | null;
+}
+
 /** Eine wartende Änderung samt dem Stand der Mail davor, für „Verwerfen“. */
 interface DemoChange extends PendingChange {
   before: MessageSummary;
@@ -43,17 +49,18 @@ export class DemoMailActions {
     private readonly offline: boolean,
     /** Wo eine Mail liegt, die nach `destination` soll. */
     private readonly placeOf: (message: MessageSummary, destination: string) => string,
+    private readonly nameLabels: (ids: readonly string[]) => string[],
   ) {
     ({ folders: this.folders, messages: this.messages } = data);
   }
 
   apply(
-    folderId: string,
+    list: DemoList,
     messageIds: string[],
     wholeConversations: boolean,
     action: MailAction,
   ): number | Promise<never> {
-    const affected = this.affected(folderId, messageIds, wholeConversations, action);
+    const affected = this.affected(list, messageIds, wholeConversations, action);
     if (affected.length === 0 && messageIds.length > 0) {
       return reject("notFound", say({
         de: "Die Mail gibt es nicht mehr.",
@@ -66,16 +73,19 @@ export class DemoMailActions {
       destination = role("archive");
     } else if (action.action === "delete") {
       destination = role("deleteditems");
-    } else if (action.action === "move") {
+    } else if (action.action === "move" || action.action === "label") {
       destination = action.folderId;
     }
     let changed = 0;
-    for (const { id } of affected) {
-      if (destination) {
+    for (const m of affected) {
+      const { id } = m;
+      // Ein Label bekommt die ganze Konversation, auch was nicht auf der Liste steht.
+      const moves = this.isOn(list, m) || messageIds.includes(id) || action.action !== "label";
+      if (destination && moves) {
         this.unplan(id);
       }
       const message = this.messages.find((m) => m.id === id)!;
-      const place = destination && this.placeOf(message, destination);
+      const place = destination && moves ? this.placeOf(message, destination) : null;
       if (this.applyOne(message, action, place)) {
         changed++;
       }
@@ -172,7 +182,7 @@ export class DemoMailActions {
 
   /** Dieselbe Auswahl wie `mail_ops::affected_messages` im Rust-Kern. */
   affected(
-    folderId: string,
+    list: DemoList,
     ids: string[],
     whole: boolean,
     action: MailAction,
@@ -190,12 +200,33 @@ export class DemoMailActions {
           ? this.messages.filter((m) => m.conversationId === message.conversationId)
           : [message];
       for (const m of thread) {
-        if (!removes || m.folderId === folderId || m.id === id) {
+        const listed =
+          action.action !== "label" ||
+          m.folderId === list.folderId ||
+          this.takesLabels(m.folderId);
+        if (listed && (!removes || this.isOn(list, m) || m.id === id)) {
           found.set(m.id, m);
         }
       }
     }
     return [...found.values()];
+  }
+
+  private isOn({ folderId, labelId }: DemoList, message: MessageSummary): boolean {
+    return labelId === null
+      ? message.folderId === folderId
+      : message.labels.includes(labelId) && !this.isDiscarded(message.folderId);
+  }
+
+  private isDiscarded(folderId: string): boolean {
+    const role = this.folders.find((f) => f.id === folderId)?.role;
+    return role === "deleteditems" || role === "junkemail";
+  }
+
+  /** Mails im Papierkorb, im Spam und Entwürfe bekommen kein Label mit, das der Konversation gilt. */
+  private takesLabels(folderId: string): boolean {
+    const role = this.folders.find((f) => f.id === folderId)?.role ?? "";
+    return !["deleteditems", "junkemail", "drafts"].includes(role);
   }
 
   private applyOne(
@@ -216,6 +247,13 @@ export class DemoMailActions {
         next.isFlagged = action.action === "flag";
         kind = action.action;
         break;
+      case "label": {
+        const kept = message.labels.filter((id) => !action.remove.includes(id));
+        next.labels = [...kept, ...action.add.filter((id) => !kept.includes(id))];
+        next.folderId = destination ?? message.folderId;
+        kind = "label";
+        break;
+      }
       default:
         if (action.action === "delete" && message.folderId === destination) {
           next = null;
@@ -245,14 +283,16 @@ export class DemoMailActions {
     } else {
       this.messages.splice(at, 1);
     }
-    const target = this.folders.find((f) => f.id === destination);
+    const target = kind === "delete" ? undefined : this.folders.find((f) => f.id === destination);
     const now = new Date().toISOString();
     const change: DemoChange = {
       id: `demo-mail-change-${this.nextId++}`,
       area: "mail",
       action: kind,
-      folderName: kind === "move" ? (target?.name ?? null) : null,
-      folderRole: kind === "move" ? (target?.role ?? null) : null,
+      folderName: target?.name ?? null,
+      folderRole: target?.role ?? null,
+      addedLabels: this.labelNames(next?.labels ?? [], message.labels),
+      removedLabels: this.labelNames(message.labels, next?.labels ?? message.labels),
       subject: message.subject ?? "",
       status: "queued",
       attempts: 0,
@@ -260,10 +300,15 @@ export class DemoMailActions {
       createdAt: now,
       nextAttemptAt: now,
       before: message,
-      destination: kind === "move" ? destination : null,
+      destination: target?.id ?? null,
     };
     this.changes.push(change);
     this.schedule(change, false);
+  }
+
+  /** Namen der Labels in `ids`, die in `others` fehlen. */
+  private labelNames(ids: readonly string[], others: readonly string[]): string[] {
+    return this.nameLabels(ids.filter((id) => !others.includes(id)));
   }
 
   /** Nach kurzer Zeit angenommen, abgelehnt oder (offline) weiter wartend. */

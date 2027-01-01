@@ -2,13 +2,14 @@ import { Component, computed, input, linkedSignal, output, untracked } from "@an
 
 import { Icon } from "../../shared/icons/icon";
 import { texts } from "../../texts/texts";
+import { DropRows } from "./drop-rows";
 import { labelRows, labelsAbove } from "./label-tree";
 import type { MailLabel } from "./mail-label-store";
 
 /**
  * Die eigenen Labels unter den Ordnern, als Baum mit ihren Farben und den ungelesenen Mails.
- * Anders als Ordner nehmen sie keine gezogenen Mails an und haben kein Menü. Ohne sichtbares
- * Label steht hier nichts.
+ * Gezogene Mails nehmen sie an wie ein Ordner; ein Menü haben sie nicht. Ohne sichtbares Label
+ * steht hier nichts.
  */
 @Component({
   selector: "app-label-list",
@@ -38,9 +39,14 @@ import type { MailLabel } from "./mail-label-store";
               type="button"
               class="folder"
               [class.selected]="isOpen"
+              [class.no-target]="drops.refuses(row.label.id)"
+              [class.over]="row.label.id === drops.over()"
               [attr.aria-current]="isOpen ? 'true' : null"
               [title]="row.label.name"
               (click)="selected.emit(row.label.id)"
+              (dragover)="drops.dragOver($event, row.label.id)"
+              (dragleave)="drops.leave(row.label.id)"
+              (drop)="drops.drop($event, row.label.id)"
             >
               <span class="swatch" [style.background]="row.label.background"></span>
               <span class="name">{{ row.name }}</span>
@@ -88,7 +94,13 @@ export class LabelList {
   readonly openId = input<string | null>(null);
   /** Ohne steht in der Liste daneben gerade etwas anderes, etwa Treffer der Suche. */
   readonly marksOpen = input(true);
+  /** Labels, auf denen sich die gerade gezogenen Mails ablegen lassen; `null`, solange nichts gezogen wird. */
+  readonly dropTargets = input<ReadonlySet<string> | null>(null);
   readonly selected = output<string>();
+  /** Gezogene Mails liegen jetzt auf diesem Label. */
+  readonly dropped = output<string>();
+
+  protected readonly drops = new DropRows(this.dropTargets, (id) => this.dropped.emit(id));
 
   /** Zugeklappte Labels; ein eben geöffnetes soll man sehen. */
   private readonly collapsed = linkedSignal<string | null, ReadonlySet<string>>({

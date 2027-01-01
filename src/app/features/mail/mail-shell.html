@@ -30,7 +30,9 @@
       <app-label-list
         [labels]="store.labelList()"
         [openId]="store.selectedFolderId()"
+        [dropTargets]="desk.dropTargets()"
         (selected)="openFolder($event)"
+        (dropped)="dropOn($event)"
       />
     }
   </nav>
@@ -173,7 +175,7 @@
         [sectioned]="!store.searching() && !store.inDrafts()"
         [olderMissing]="store.olderMissing()"
         [canChange]="actions.canChange"
-        [canArchive]="store.canArchive"
+        [canArchive]="actions.canArchiveRow"
         [canTrash]="store.canTrash"
         (selected)="openEntry($event)"
         (toggled)="actions.toggle($event)"
@@ -240,6 +242,8 @@
       [newestInToolbar]="true"
       [folderId]="store.threadFolderId()"
       [folders]="store.threadFolders()"
+      [changesLabels]="labelsChangeable()"
+      (labelRemoved)="removeLabel($event)"
       (linkOpened)="store.openLink($event)"
       (labelOpened)="navigator.openFolder($event.id, $event.accountId)"
       (composed)="composeFor($event)"

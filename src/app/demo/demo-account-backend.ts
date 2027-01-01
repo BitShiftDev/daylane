@@ -1,3 +1,4 @@
+import { groupBy } from "../features/account/owned";
 import type { ChangeArea, PendingChange } from "../features/areas/pending-changes-api";
 import type { AutoReply } from "../features/auto-reply/auto-reply-api";
 import type { ContactInput } from "../features/contacts/contacts-api";
@@ -44,7 +45,7 @@ import { DemoCalendarBackend } from "./demo-calendar-backend";
 import { DemoContacts } from "./demo-contacts";
 import { emitForAccount } from "./demo-events";
 import { DemoFolders } from "./demo-folders";
-import { DemoMailActions } from "./demo-mail-actions";
+import { DemoList, DemoMailActions } from "./demo-mail-actions";
 import { exportRules, readRules } from "./demo-rule-file";
 import { DemoRuleHabits } from "./demo-rule-habits";
 import { DemoRules, coversSender } from "./demo-rules";
@@ -119,8 +120,11 @@ export class DemoAccountBackend {
     this.messages = data.messages;
     this.folderChanges = new DemoFolders(data.folders, data.messages);
     this.calendar = new DemoCalendarBackend(data, offline);
-    this.actions = new DemoMailActions(data, offline, (m, destination) =>
-      this.placeOf(m, destination),
+    this.actions = new DemoMailActions(
+      data,
+      offline,
+      (m, destination) => this.placeOf(m, destination),
+      (ids) => this.nameLabels(ids),
     );
     this.contacts = new DemoContacts(data, offline);
     this.changes = { mail: this.actions, calendar: this.calendar, contacts: this.contacts };
@@ -131,7 +135,7 @@ export class DemoAccountBackend {
       isPlanned: (id) => this.actions.isPlanned(id),
       apply: (id, action) => {
         const { folderId } = this.messages.find((m) => m.id === id)!;
-        void this.actions.apply(folderId, [id], false, action);
+        void this.actions.apply({ folderId, labelId: null }, [id], false, action);
       },
       categorize: (id, add, remove) => this.actions.categorize(id, add, remove),
     });
@@ -141,6 +145,11 @@ export class DemoAccountBackend {
   /** Wo eine Mail liegt, die jemand nach `destination` verschiebt. */
   protected placeOf(_message: MessageSummary, destination: string): string {
     return destination;
+  }
+
+  /** Namen eigener Labels; nur Gmail hat welche. */
+  protected nameLabels(_ids: readonly string[]): string[] {
+    return [];
   }
 
   /** Ob es eigene Termine gibt, die beim Abmelden verloren gingen. */
@@ -268,7 +277,10 @@ export class DemoAccountBackend {
         );
       case "apply_mail_action":
         return this.applyByHand(
-          args["folderId"] as string,
+          {
+            folderId: args["folderId"] as string,
+            labelId: (args["labelId"] as string | null | undefined) ?? null,
+          },
           args["messageIds"] as string[],
           args["wholeConversations"] as boolean,
           args["action"] as MailAction,
@@ -447,25 +459,19 @@ export class DemoAccountBackend {
 
   /** Die Konversationen zu `listed`, in deren Reihenfolge. */
   protected conversations(listed: readonly MessageSummary[]): ConversationSummary[] {
-    const seen = new Set<string>();
-    const result: ConversationSummary[] = [];
-    for (const latest of listed) {
-      const key = latest.conversationId ?? latest.id;
-      if (seen.has(key)) {
-        continue;
-      }
-      seen.add(key);
+    return groupBy(listed, (m) => m.conversationId ?? m.id).map((mails) => {
+      const [latest] = mails;
       const all = this.conversation(latest.id);
-      result.push({
+      return {
         latest,
         messageCount: all.length,
         unreadCount: all.filter((m) => !m.isRead).length,
         hasAttachments: all.some((m) => m.hasAttachments),
         isFlagged: all.some((m) => m.isFlagged),
         labels: [...new Set(all.flatMap((m) => m.labels))],
-      });
-    }
-    return result;
+        folderIds: [...new Set(mails.map((m) => m.folderId))],
+      };
+    });
   }
 
   private conversation(messageId: string): MessageSummary[] {
@@ -691,15 +697,15 @@ export class DemoAccountBackend {
 
   /** Von Hand Weggeräumtes zählt für die Vorschläge, was Regeln tun nicht. */
   private applyByHand(
-    folderId: string,
+    list: DemoList,
     messageIds: string[],
     whole: boolean,
     action: MailAction,
   ): number | Promise<never> {
     const before = this.actions
-      .affected(folderId, messageIds, whole, action)
+      .affected(list, messageIds, whole, action)
       .map((m) => ({ ...m }));
-    const changed = this.actions.apply(folderId, messageIds, whole, action);
+    const changed = this.actions.apply(list, messageIds, whole, action);
     this.habits.remember(before, action);
     return changed;
   }

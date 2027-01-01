@@ -1,5 +1,8 @@
-import { plural } from "../format";
+import { formatList, plural } from "../format";
 import type { TextsLike } from "../texts-like";
+import { common } from "./common";
+
+const quoted = (names: readonly string[]) => formatList(names.map(common.quoted));
 
 /** Eigene Änderungen, die auf die Verbindung warten oder die der Anbieter abgelehnt hat. */
 export const changes = {
@@ -33,6 +36,15 @@ export const changes = {
     archive: (name: string, reason: string) => `Archivieren von „${name}“ abgelehnt: ${reason}`,
     move: (name: string, folder: string, reason: string) =>
       `Verschieben von „${name}“ nach „${folder}“ abgelehnt: ${reason}`,
+    /** Die Listen nennen die Labels; eine kann leer sein, beide nur, wenn es keines mehr gibt. */
+    label: (name: string, added: readonly string[], removed: readonly string[], reason: string) => {
+      const changes = [
+        ...(added.length > 0 ? [`${quoted(added)} dazu`] : []),
+        ...(removed.length > 0 ? [`${quoted(removed)} weg`] : []),
+      ];
+      const what = changes.length > 0 ? ` (${changes.join(", ")})` : "";
+      return `Ändern der Labels von „${name}“${what} abgelehnt: ${reason}`;
+    },
   },
 };
 

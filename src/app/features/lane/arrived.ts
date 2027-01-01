@@ -22,7 +22,7 @@ import { ComposeStore } from "../mail/compose-store";
 import { moveTargets } from "../mail/folder-tree";
 import { ComposeKind, MailAction } from "../mail/mail-api";
 import { UNREADABLE_LIST, emptyListOf } from "../mail/mail-empty";
-import { MailActionsStore } from "../mail/mail-actions-store";
+import { MailActionsStore, removalOf } from "../mail/mail-actions-store";
 import { MailListEntry, MailStore } from "../mail/mail-store";
 import { SendUndo } from "../mail/send-undo";
 import { SettingsStore } from "../settings/settings-store";
@@ -95,6 +95,8 @@ export class Arrived {
   private readonly actionBar = viewChild(LaneMailActions);
 
   protected readonly hints = mailHints();
+  /** Entfernt ein Label von der offenen Mail. */
+  protected readonly removal = removalOf;
   protected readonly describeError = describeError;
 
   /** Wohin Erledigtes im Konto ohne Archivordner kann. */
@@ -178,6 +180,7 @@ export class Arrived {
           action: entries.every((e) => e.isFlagged) ? "unflag" : "flag",
         })),
       mailMove: () => this.actionBar()?.openMove() ?? false,
+      mailLabel: () => this.actionBar()?.openLabels() ?? false,
       ...this.keys.handlers(),
       mailClearSelection: () => {
         // Ein Formular schließt man mit seinem eigenen Knopf.

@@ -42,7 +42,9 @@ import { ComposeRequest, PersonLink, ThreadMessage } from "./thread-message";
             [replies]="!newestInToolbar() || !$last"
             (linkOpened)="linkOpened.emit($event)"
             (personOpened)="personOpened.emit($event)"
+            [changesLabels]="changesLabels()"
             (labelOpened)="labelOpened.emit($event)"
+            (labelRemoved)="labelRemoved.emit($event)"
             (linkHovered)="hoveredLink.set($event)"
             (composed)="composed.emit($event)"
           />
@@ -69,10 +71,14 @@ export class ConversationView {
   readonly linksPeople = input(false);
   /** Auf die neueste Mail antwortet man über eine Leiste darüber; Knöpfe haben nur die älteren. */
   readonly newestInToolbar = input(false);
+  /** Labels lassen sich an der Mail entfernen und melden `labelRemoved`. */
+  readonly changesLabels = input(false);
   readonly linkOpened = output<string>();
   readonly personOpened = output<PersonLink>();
   /** Ein Schildchen an einer Mail ist angeklickt. */
   readonly labelOpened = output<OwnedId>();
+  /** Dieses Label soll von der Konversation weg. */
+  readonly labelRemoved = output<string>();
   readonly composed = output<ComposeRequest>();
 
   /** Konto der Konversation; `null`, solange nur eines zu sehen ist. */

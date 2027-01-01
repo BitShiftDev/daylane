@@ -1,7 +1,7 @@
 import { collator } from "../../texts/format";
 import type { MailLabel } from "./mail-label-store";
 
-/** Eine sichtbare Zeile der Labels in der Ordnerleiste. */
+/** Eine Zeile der Labels in der Ordnerleiste oder einer Auswahl. */
 export interface LabelRow {
   label: MailLabel;
   /** Was vom Namen nicht schon in der Zeile darüber steht. */
@@ -34,15 +34,15 @@ function isVisible({ id, sidebar, unreadCount }: MailLabel, openId: string | nul
   );
 }
 
+const inSidebar = (labels: readonly MailLabel[], openId: string | null) =>
+  labels.filter((label) => isVisible(label, openId));
+
 /**
- * Sucht zu jedem sichtbaren Label das, unter dem es steht. Gmail kennt dafür nur den Namen:
- * `Verein/Chor` liegt unter `Verein`. Fehlt ein Label dazwischen oder ist es ausgeblendet,
- * zählt das nächste darüber, und sein Name steht dann mit in der Zeile.
+ * Sucht zu jedem dieser Labels das, unter dem es steht. Gmail kennt dafür nur den Namen:
+ * `Verein/Chor` liegt unter `Verein`. Fehlt ein Label dazwischen, zählt das nächste darüber, und sein Name steht dann mit in der Zeile.
  */
-function place(labels: readonly MailLabel[], openId: string | null): Placed[] {
-  const visible = labels
-    .filter((label) => isVisible(label, openId))
-    .map((label) => ({ label, parts: partsOf(label.name) }));
+function place(labels: readonly MailLabel[]): Placed[] {
+  const visible = labels.map((label) => ({ label, parts: partsOf(label.name) }));
   const exact = new Map(visible.map(({ label, parts }) => [join(parts), label]));
   const folded = new Map(visible.map(({ label, parts }) => [join(parts).toLowerCase(), label]));
   return visible.map(({ label, parts }) => {
@@ -57,14 +57,23 @@ function place(labels: readonly MailLabel[], openId: string | null): Placed[] {
   });
 }
 
-/** Ordnet die Labels als Baum nach Name und gibt die Zeilen zurück, die zu sehen sind. */
+/** Ordnet die Labels als Baum nach Name und gibt die Zeilen zurück, die in der Leiste zu sehen sind. */
 export function labelRows(
   labels: readonly MailLabel[],
   openId: string | null,
   collapsed: ReadonlySet<string>,
 ): LabelRow[] {
+  return treeOf(inSidebar(labels, openId), collapsed);
+}
+
+/** Derselbe Baum mit allen Labels, auch denen, die in der Leiste fehlen. */
+export function allLabelRows(labels: readonly MailLabel[]): LabelRow[] {
+  return treeOf(labels, new Set());
+}
+
+function treeOf(labels: readonly MailLabel[], collapsed: ReadonlySet<string>): LabelRow[] {
   const children = new Map<string | null, Placed[]>();
-  for (const placed of place(labels, openId)) {
+  for (const placed of place(labels)) {
     const key = placed.parent?.id ?? null;
     children.set(key, [...(children.get(key) ?? []), placed]);
   }
@@ -83,7 +92,8 @@ export function labelRows(
 
 /** Die Labels, unter denen das geöffnete steht. */
 export function labelsAbove(labels: readonly MailLabel[], openId: string | null): string[] {
-  const parents = new Map(place(labels, openId).map(({ label, parent }) => [label.id, parent?.id]));
+  const placed = place(inSidebar(labels, openId));
+  const parents = new Map(placed.map(({ label, parent }) => [label.id, parent?.id]));
   const above: string[] = [];
   for (let id = parents.get(openId ?? ""); id !== undefined; id = parents.get(id)) {
     above.push(id);

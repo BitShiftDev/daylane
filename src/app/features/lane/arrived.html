@@ -73,6 +73,8 @@
         [offerDone]="true"
         [freeTimes]="slots.offer()"
         [gone]="goneText"
+        [changesLabels]="actions.changeable(opened()).length > 0"
+        (labelRemoved)="store.apply(opened(), removal($event))"
         (sent)="replySent($event)"
       />
       @if (opened().length > 0) {

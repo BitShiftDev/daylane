@@ -79,6 +79,11 @@ export class ShortcutService {
     return false;
   }
 
+  /** Tut, was ein Kürzel gerade täte, etwa für einen Befehl aus der Suche. */
+  trigger(id: ShortcutId): boolean {
+    return this.run(id, new KeyboardEvent("keydown"));
+  }
+
   private run(id: ShortcutId, event: KeyboardEvent): boolean {
     for (let i = this.registrations.length - 1; i >= 0; i--) {
       const handler = this.registrations[i][id];

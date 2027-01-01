@@ -37,7 +37,7 @@
     </button>
   }
   <div class="more">
-    <button type="button" class="quiet" ngMenuTrigger [menu]="menu">
+    <button #more type="button" class="quiet" ngMenuTrigger [menu]="menu">
       <dl-icon name="more" [size]="18" />
       {{ t.more }}
     </button>
@@ -55,6 +55,22 @@
             {{ target.label }}
           </div>
         }
+        @if (labelTargets().length > 0) {
+          <div role="group" aria-labelledby="move-to-labels">
+            <div class="group" id="move-to-labels">{{ labelTexts.title }}</div>
+            @for (target of labelTargets(); track target.id) {
+              <div
+                ngMenuItem
+                [value]="folderValue(target.id)"
+                [searchTerm]="target.label.trim()"
+                [title]="target.title"
+                [attr.aria-label]="target.title"
+              >
+                {{ target.label }}
+              </div>
+            }
+          </div>
+        }
       } @else {
         @for (entry of menuEntries(); track entry.id) {
           <div ngMenuItem [value]="entry.id" [searchTerm]="entry.label">
@@ -67,6 +83,14 @@
         }
       }
     </div>
+    @if (choosingLabels()) {
+      <app-label-picker
+        [entries]="entries()"
+        [anchor]="more"
+        (acted)="acted.emit($event)"
+        (closed)="choosingLabels.set(false)"
+      />
+    }
   </div>
 </div>
 @if (confirming()) {

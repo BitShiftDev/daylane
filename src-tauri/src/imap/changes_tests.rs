@@ -318,6 +318,38 @@ async fn archiving_and_deleting_use_the_standard_folders() {
     assert_eq!(setup.count("Trash").await, 1);
 }
 
+/// „Erledigt“ bei einer eingeplanten Mail, die schon im Archiv liegt: Die Markierung geht auch
+/// auf dem Server weg, und die Mail bleibt liegen.
+#[tokio::test]
+async fn done_unflags_planned_mail_that_is_already_archived() {
+    let Some(setup) = Setup::with_mails("", 1).await else {
+        return;
+    };
+    let mail = setup.message("INBOX", 1).await;
+    setup.act(&[mail], MailAction::Archive).await;
+    let archived = setup.message("Archive", 1).await;
+    setup.act(&[archived], MailAction::Flag).await;
+    let archived = setup.message("Archive", 1).await;
+    let mut conn = setup.db.acquire().await.unwrap();
+    db::set_mail_plan(
+        &mut conn,
+        ACCOUNT,
+        &archived.id,
+        "2026-12-28T09:00:00Z",
+        true,
+    )
+    .await
+    .unwrap();
+    drop(conn);
+    assert_eq!(setup.on_server("Archive", "FLAGGED").await, [1]);
+
+    setup.act(&[archived], MailAction::Archive).await;
+    assert!(setup.on_server("Archive", "FLAGGED").await.is_empty());
+    assert_eq!(setup.count("Archive").await, 1);
+    let planned = db::planned_messages(&setup.db, ACCOUNT).await.unwrap();
+    assert!(planned.is_empty());
+}
+
 /// Der Server hat verschoben, aber seine Antwort kam nie an: Der zweite Versuch findet die
 /// Mail nicht mehr, wo sie war.
 #[tokio::test]

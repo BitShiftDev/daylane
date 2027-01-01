@@ -370,6 +370,7 @@ export function conversation(
     hasAttachments: latest.hasAttachments,
     isFlagged: latest.isFlagged,
     labels: latest.labels,
+    folderIds: [latest.folderId],
     ...overrides,
   };
 }
@@ -387,6 +388,7 @@ export function entry(
     hasAttachments: latest.hasAttachments,
     isFlagged: latest.isFlagged,
     labels: latest.labels,
+    folderIds: [latest.folderId],
     ...overrides,
   };
 }
@@ -428,6 +430,8 @@ export function pendingChange(overrides: Partial<PendingChange> = {}): PendingCh
     action: "move",
     folderName: "Projekte",
     folderRole: null,
+    addedLabels: [],
+    removedLabels: [],
     subject: "Abstimmung Projektplan Q1",
     status: "failed",
     attempts: 1,

@@ -7,8 +7,8 @@ use crate::google::GoogleClient;
 use crate::graph::account::MicrosoftClient;
 use crate::imap::ImapMailbox;
 use crate::model::{
-    MailFolder, MailboxChanges, Message, MessageBody, MessageFlags, Page, RemoteAttachment,
-    RemoteDraftContent,
+    LabelOp, MailFolder, MailboxChanges, Message, MessageBody, MessageFlags, Page,
+    RemoteAttachment, RemoteDraftContent,
 };
 use crate::provider::{
     DeliveryError, MailProvider, OutgoingMail, Provider, ProviderError, SearchHits,
@@ -137,6 +137,14 @@ impl MailProvider for AccountClient {
         destination_id: &str,
     ) -> Result<Option<Message>, ProviderError> {
         either!(self, client => client.move_message(message_id, destination_id).await)
+    }
+
+    async fn label_message(
+        &self,
+        message_id: &str,
+        change: &LabelOp,
+    ) -> Result<Option<Message>, ProviderError> {
+        either!(self, client => client.label_message(message_id, change).await)
     }
 
     async fn create_mail_folder(

@@ -2,7 +2,7 @@ import { NgTemplateOutlet } from "@angular/common";
 import { Component, DOCUMENT, ElementRef, computed, inject, viewChild } from "@angular/core";
 
 import { Icon } from "../../shared/icons/icon";
-import { ShortcutGroup, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
+import { ShortcutGroup, ShortcutId, ariaShortcuts, withShortcut } from "../../shared/shortcuts/shortcut-catalog";
 import { ShortcutHelp } from "../../shared/shortcuts/shortcut-help";
 import { ShortcutService, registerShortcuts } from "../../shared/shortcuts/shortcut-service";
 import { texts } from "../../texts/texts";
@@ -113,7 +113,7 @@ import { WorkspaceStore } from "./workspace-store";
       </nav>
       <app-quick-find #quickFind />
     }
-    <app-shortcut-help [area]="helpArea()" />
+    <app-shortcut-help [area]="helpArea()" [idle]="idleShortcuts()" />
     <app-rule-dialog />
     <app-folder-dialog />
     <!-- Die Einstellungen bringen ihr <main> selbst mit. -->
@@ -214,6 +214,10 @@ export class Workspace {
   private readonly notifications = inject(NotificationRouter);
   private readonly settings = inject(SettingsStore);
   private readonly session = inject(SessionStore);
+  /** Labels gibt es nur bei Google. */
+  protected readonly idleShortcuts = computed<ShortcutId[]>(() =>
+    this.session.accounts().some((a) => a.capabilities.labels) ? [] : ["mailLabel"],
+  );
   protected readonly shortcuts = inject(ShortcutService);
   protected readonly panes = inject(PaneStore);
   private readonly document = inject(DOCUMENT);

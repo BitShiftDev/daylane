@@ -181,7 +181,7 @@ aside {
 }
 
 /* Schmales Fenster: Text und Schließen oben, die Aktionen darunter. */
-@media (max-width: 1240px) {
+@media (max-width: 1260px) {
   .card app-lane-mail-actions {
     order: 1;
     flex-basis: 100%;

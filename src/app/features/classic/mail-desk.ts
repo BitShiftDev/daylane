@@ -15,7 +15,7 @@ interface DeskUndo extends UndoStep {
 
 /**
  * Aktionen der klassischen Mailansicht, jede mit „Rückgängig“ außer dem
- * endgültigen Löschen, und die Mails, die gerade auf einen Ordner gezogen werden.
+ * endgültigen Löschen, und die Mails, die gerade auf einen Ordner oder ein Label gezogen werden.
  */
 @Service()
 export class MailDesk {
@@ -44,7 +44,7 @@ export class MailDesk {
 
 
   private readonly draggedState = signal<readonly MailListEntry[]>([]);
-  /** Ordner, auf denen die gezogenen Mails liegen dürfen; `null`, solange nichts gezogen wird. */
+  /** Ordner und Labels, auf denen die gezogenen Mails liegen dürfen; `null`, solange nichts gezogen wird. */
   readonly dropTargets = computed<ReadonlySet<string> | null>(() => {
     const dragged = this.draggedState();
     if (dragged.length === 0) {
@@ -54,7 +54,8 @@ export class MailDesk {
     if (this.session.joint()) {
       return new Set();
     }
-    return new Set(this.actions.moveTargets(dragged)?.map((t) => t.id));
+    const folders = this.actions.moveTargets(dragged) ?? [];
+    return new Set([...folders, ...this.actions.labelTargets(dragged)].map((t) => t.id));
   });
 
   /**
@@ -150,17 +151,19 @@ export class MailDesk {
     this.draggedState.set([]);
   }
 
-  /** Beendet das Ziehen auf `folderId`: welche Mails das betrifft und was mit ihnen geschieht. */
+  /** Beendet das Ziehen auf `folderId`, einen Ordner oder ein Label: welche Mails das betrifft und was mit ihnen geschieht. */
   drop(folderId: string): { entries: MailListEntry[]; action: MailAction } {
     // Was schon dort liegt, bleibt unberührt; in „Gelöschte Elemente“ wäre Löschen endgültig.
-    const entries = this.draggedState().filter((e) => e.latest.folderId !== folderId);
+    const entries = this.draggedState().filter((e) =>
+      e.folderIds.some((id) => id !== folderId),
+    );
     this.endDrag();
     const action: MailAction =
       this.roleOf(folderId) === "archive"
         ? { action: "archive" }
         : this.roleOf(folderId) === "deleteditems"
           ? { action: "delete" }
-          : { action: "move", folderId };
+          : this.actions.moveTo(entries, folderId);
     return { entries, action };
   }
 

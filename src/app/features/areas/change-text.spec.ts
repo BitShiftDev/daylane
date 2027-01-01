@@ -43,8 +43,53 @@ describe("describeChange", () => {
     );
   });
 
+  it("nennt bei Labels, welche dazukamen und welche weg sind", () => {
+    const change = pendingChange({
+      subject: "Jour fixe",
+      action: "label",
+      folderName: null,
+      addedLabels: ["Verein", "Reisen"],
+      removedLabels: ["Umzug"],
+    });
+    expect(describeChange(change)).toBe(
+      "Ändern der Labels von „Jour fixe“ („Verein“ und „Reisen“ dazu, „Umzug“ weg)",
+    );
+    expect(describeChange({ ...change, addedLabels: [] })).toBe(
+      "Ändern der Labels von „Jour fixe“ („Umzug“ weg)",
+    );
+    // Gibt es die Labels nicht mehr, hat auch der Kern keinen Namen.
+    expect(describeChange({ ...change, addedLabels: [], removedLabels: [] })).toBe(
+      "Ändern der Labels von „Jour fixe“",
+    );
+  });
+
+  it("nennt das Label als Ziel, wenn eine Mail dorthin verschoben wurde", () => {
+    const change = pendingChange({
+      subject: "Jour fixe",
+      action: "label",
+      folderRole: "archive",
+      addedLabels: ["Verein"],
+      removedLabels: ["Umzug"],
+    });
+    expect(describeChange(change)).toBe("Verschieben von „Jour fixe“ nach „Verein“");
+  });
+
   describe("auf Englisch", () => {
     inEnglish();
+
+    it("nennt auch Labels", () => {
+      const change = pendingChange({
+        subject: "Jour fixe",
+        action: "label",
+        folderName: null,
+        addedLabels: ["Verein"],
+        removedLabels: ["Umzug"],
+        lastError: "HTTP 403",
+      });
+      expect(describeRejection(change)).toBe(
+        "Changing the labels of “Jour fixe” (adding “Verein”, removing “Umzug”) was rejected: HTTP 403",
+      );
+    });
 
     it("stellt den Satz um", () => {
       const change = pendingChange({ subject: "Jour fixe", lastError: "HTTP 403" });

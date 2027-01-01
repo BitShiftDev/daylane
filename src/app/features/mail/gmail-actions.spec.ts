@@ -73,6 +73,8 @@ describe.each<Layout>(["classic", "lane"])("Mails bei Gmail ändern (%s)", (layo
           return { folderId: "TRASH" };
         case "move":
           return { folderId: a.folderId };
+        case "label":
+          throw new Error("Labels prüft label-actions.spec.ts");
       }
     })(action as MailAction);
     const ids = messageIds as string[];
@@ -161,7 +163,7 @@ describe.each<Layout>(["classic", "lane"])("Mails bei Gmail ändern (%s)", (layo
     await fixture.whenStable();
   }
   const button = (name: RegExp) => screen.queryByRole("button", { name });
-  /** Ordner, in die sich die offene Mail verschieben lässt. */
+  /** Ordner und Labels, in die sich die offene Mail verschieben lässt. */
   async function targets(fixture: Fixture): Promise<string[]> {
     await press("v", fixture);
     if (layout === "lane") {
@@ -185,7 +187,7 @@ describe.each<Layout>(["classic", "lane"])("Mails bei Gmail ändern (%s)", (layo
     expect(actions()).toEqual([]);
     expect(button(/löschen/i), "keine Rückfrage").toBeNull();
 
-    expect(await targets(fixture)).toEqual(["Posteingang", "Archiv", "Spam"]);
+    expect(await targets(fixture)).toEqual(["Posteingang", "Archiv", "Spam", "Verein"]);
     await press("Escape", fixture);
     await act(TestBed.inject(MailStore).listEntries()!.slice(0, 1), {
       action: "move",
@@ -219,7 +221,7 @@ describe.each<Layout>(["classic", "lane"])("Mails bei Gmail ändern (%s)", (layo
     expect(button(/^Archivieren/)).toBeNull();
     await press("e", fixture);
     expect(actions()).toEqual([]);
-    expect(await targets(fixture)).toEqual(["Posteingang", "Spam", "Papierkorb"]);
+    expect(await targets(fixture)).toEqual(["Posteingang", "Spam", "Papierkorb", "Verein"]);
     await press("Escape", fixture);
 
     button(/^Löschen/)!.click();
@@ -238,11 +240,11 @@ describe.each<Layout>(["classic", "lane"])("Mails bei Gmail ändern (%s)", (layo
     mails = [mail("neu", "INBOX")];
     const fixture = await open("INBOX");
     await read("neu", fixture);
-    expect(await targets(fixture)).toEqual(["Archiv", "Spam", "Papierkorb"]);
+    expect(await targets(fixture)).toEqual(["Archiv", "Spam", "Papierkorb", "Verein"]);
     if (layout === "classic") {
       const desk = TestBed.inject(MailDesk);
       desk.startDrag(TestBed.inject(MailStore).listEntries()!);
-      expect([...desk.dropTargets()!]).toEqual(["#archive", "SPAM", "TRASH"]);
+      expect([...desk.dropTargets()!]).toEqual(["#archive", "SPAM", "TRASH", "Label_1"]);
       desk.endDrag();
     }
   });

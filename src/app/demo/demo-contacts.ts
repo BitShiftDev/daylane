@@ -299,6 +299,8 @@ export class DemoContacts {
       subject: summary(c).name ?? "",
       folderName: null,
       folderRole: null,
+      addedLabels: [],
+      removedLabels: [],
       contactId: c.id,
       status: "queued",
       attempts: 0,

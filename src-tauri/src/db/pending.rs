@@ -225,7 +225,7 @@ pub async fn merge_into_unstarted_create(
     Ok(result.rows_affected() > 0)
 }
 
-/// Arten (`read`, `flag`, `categories`, `move`, `delete`) der Änderungen, die an der Mail
+/// Arten (`read`, `flag`, `categories`, `move`, `label`, `delete`) der Änderungen, die an der Mail
 /// `message_id` ausstehen, auch abgelehnter.
 pub async fn pending_mail_kinds(
     conn: &mut SqliteConnection,
@@ -286,6 +286,45 @@ pub async fn replace_unstarted_mail_op(
     .execute(&mut *conn)
     .await?;
     Ok(result.rows_affected() > 0)
+}
+
+/// Die wartende, noch nicht gesendete Änderung `kind` an einer Mail samt ihrer ID.
+pub async fn unstarted_mail_op(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message_id: &str,
+    kind: &str,
+) -> sqlx::Result<Option<(String, MailOp)>> {
+    let row: Option<(String, String)> = sqlx::query_as(
+        "SELECT id, payload FROM pending_op
+         WHERE account_id = ? AND entity = 'mail' AND target_id = ? AND kind = ?
+           AND started = 0 AND status = 'queued'",
+    )
+    .bind(account_id)
+    .bind(message_id)
+    .bind(kind)
+    .fetch_optional(&mut *conn)
+    .await?;
+    row.map(|(id, payload)| Ok((id, serde_json::from_str(&payload)?)))
+        .transpose()
+        .map_err(|e: serde_json::Error| sqlx::Error::Decode(Box::new(e)))
+}
+
+/// Ersetzt den Inhalt einer Änderung an einer Mail durch einen derselben Art, auch wenn sie
+/// schon unterwegs oder abgelehnt ist.
+pub async fn set_op_content(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    id: &str,
+    op: &MailOp,
+) -> sqlx::Result<()> {
+    sqlx::query("UPDATE pending_op SET payload = ? WHERE account_id = ? AND id = ?")
+        .bind(to_payload(op))
+        .bind(account_id)
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
 }
 
 /// Entfernt die wartenden, noch nicht gesendeten Änderungen an einer Mail,

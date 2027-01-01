@@ -2,8 +2,10 @@ import { Service, inject } from "@angular/core";
 
 import type { Texts } from "../../texts/de";
 import { texts } from "../../texts/texts";
-import { MailAction, MailApi, MessageSummary } from "../mail/mail-api";
-import { Place, byPlace, removes } from "../mail/mail-actions-store";
+import { groupBy } from "../account/owned";
+import { LabelAction, MailAction, MailApi, MessageSummary } from "../mail/mail-api";
+import { MailActionsStore, Place, byPlace, removes } from "../mail/mail-actions-store";
+import { MailLabelStore } from "../mail/mail-label-store";
 import { MailListEntry, MailStore } from "../mail/mail-store";
 import { conversationSubject } from "../mail/subject";
 import { PlanApi } from "./plan-api";
@@ -23,11 +25,19 @@ export interface Reversal {
   run: () => Promise<void>;
 }
 
+/** Eine Gegenaktion und die Mails, denen sie gilt. */
+interface Reverse {
+  action: MailAction;
+  ids: string[];
+}
+
 /** Gegenaktionen zu Mail-Aktionen, damit sich jede zurücknehmen lässt. */
 @Service()
 export class MailUndo {
   private readonly api = inject(MailApi);
   private readonly mail = inject(MailStore);
+  private readonly actions = inject(MailActionsStore);
+  private readonly labels = inject(MailLabelStore);
   private readonly planApi = inject(PlanApi);
   private readonly plans = inject(PlanStore);
 
@@ -59,20 +69,25 @@ export class MailUndo {
   }
 
   private async prepareIn(
-    { accountId, folderId, entries }: Place,
+    place: Place,
     action: MailAction,
   ): Promise<(() => Promise<void>) | null> {
+    const { accountId, folderId } = place;
     const active = this.plans.active();
-    const planned = removes(action) ? entries.flatMap((e) => active.get(this.plans.keyOf(e.latest)) ?? []) : [];
     if (action.action === "delete" && this.folder(accountId, folderId)?.role === "deleteditems") {
       return null;
     }
-    const reverse = await this.reverse(accountId, entries, action, folderId);
-    if (!reverse) {
+    const { steps, messages } = await this.reverse(place, action);
+    if (steps.length === 0) {
       return null;
     }
+    const planned = removes(action)
+      ? messages.flatMap((m) => active.get(this.plans.keyOf(m)) ?? [])
+      : [];
     return async () => {
-      await this.api.applyMailAction(accountId, folderId, reverse.ids, false, reverse.action);
+      for (const step of steps) {
+        await this.api.applyMailAction(accountId, folderId, step.ids, false, step.action);
+      }
       for (const plan of planned) {
         await this.planApi.plan(accountId, plan.messageId, plan.start);
       }
@@ -87,17 +102,17 @@ export class MailUndo {
   /**
    * Die Gegenaktion nennt jede Mail einzeln, die sich ändern wird, damit
    * „Rückgängig“ keine andere anfasst. Welche das sind, legt
-   * `mail_ops::affected_messages` im Rust-Kern fest.
+   * `mail_ops::affected_messages` im Rust-Kern fest. `messages` sind die, die sie betrifft.
    */
   private async reverse(
-    accountId: string,
-    entries: readonly MailListEntry[],
+    place: Place,
     action: MailAction,
-    folderId: string,
-  ): Promise<{ action: MailAction; ids: string[] } | null> {
+  ): Promise<{ steps: Reverse[]; messages: readonly MessageSummary[] }> {
+    const { entries } = place;
     const latest = entries.map((e) => e.latest);
     const ids = (messages: MessageSummary[]) => messages.map((m) => m.id);
-    let step: { action: MailAction; ids: string[] };
+    let step: Reverse;
+    let messages: readonly MessageSummary[] = latest;
     switch (action.action) {
       case "markUnread":
         step = { action: { action: "markRead" }, ids: ids(latest.filter((m) => m.isRead)) };
@@ -106,40 +121,79 @@ export class MailUndo {
         step = { action: { action: "unflag" }, ids: ids(latest.filter((m) => !m.isFlagged)) };
         break;
       default: {
-        let messages: MessageSummary[];
         try {
-          messages = await this.withConversations(accountId, entries, folderId);
+          messages = await this.actions.messagesOf(entries);
         } catch {
-          return null;
+          return { steps: [], messages };
+        }
+        if (action.action === "label") {
+          const steps = this.reverseLabels(place, messages, action);
+          return { steps, messages: this.actions.listedIn(place, messages) };
         }
         if (action.action === "markRead") {
           step = { action: { action: "markUnread" }, ids: ids(messages.filter((m) => !m.isRead)) };
         } else if (action.action === "unflag") {
           step = { action: { action: "flag" }, ids: ids(messages.filter((m) => m.isFlagged)) };
         } else {
-          step = {
-            action: { action: "move", folderId },
-            ids: ids(messages.filter((m) => m.folderId === folderId)),
-          };
+          messages = this.actions.listedIn(place, messages);
+          return { steps: this.moveBack(messages, action), messages };
         }
       }
     }
-    return step.ids.length > 0 ? step : null;
+    return { steps: step.ids.length > 0 ? [step] : [], messages };
   }
 
-  private async withConversations(
-    accountId: string,
-    entries: readonly MailListEntry[],
-    folderId: string,
-  ): Promise<MessageSummary[]> {
-    const threads = await Promise.all(
-      entries.map((e) =>
-        e.messageCount > 1
-          ? this.api.conversationMessages(accountId, folderId, e.latest.id)
-          : [e.latest],
-      ),
+  /**
+   * Jede Mail kommt dorthin zurück, wo sie lag; in der Ansicht eines Labels sind das oft mehrere
+   * Ordner. Was dabei liegen blieb, etwa Gesendetes beim Archivieren, steht nur dabei, wenn sonst
+   * nichts zu tun ist: Auch dann kann eine Einplanung zurückzugeben sein.
+   */
+  private moveBack(messages: readonly MessageSummary[], action: MailAction): Reverse[] {
+    const groups = groupBy(messages, (m) => m.folderId);
+    const moved = groups.filter(([m]) =>
+      action.action === "archive"
+        ? !this.mail.isArchived(m)
+        : action.action !== "move" || m.folderId !== action.folderId,
     );
-    return threads.flat();
+    return (moved.length > 0 ? moved : groups).map((group) => ({
+      action: { action: "move", folderId: group[0].folderId },
+      ids: group.map((m) => m.id),
+    }));
+  }
+
+  /**
+   * Jede Mail bekommt ihre Labels und ihren Platz zurück. Was sie schon trug oder nicht trug,
+   * ändert sich nicht und steht deshalb auch nicht in der Gegenaktion.
+   */
+  private reverseLabels(
+    place: Place,
+    messages: readonly MessageSummary[],
+    { add, remove, folderId: target }: LabelAction,
+  ): Reverse[] {
+    const steps = new Map<string, Reverse>();
+    const listed = new Set(this.actions.listedIn(place, messages));
+    for (const message of messages.filter(this.actions.takesLabels)) {
+      const { id, labels } = message;
+      const moves = target !== null && listed.has(message) && !this.staysAt(message, target);
+      const action: LabelAction = {
+        action: "label",
+        add: remove.filter((label) => labels.includes(label)),
+        remove: add.filter((label) => !labels.includes(label)),
+        folderId: moves ? message.folderId : null,
+      };
+      if (!moves && action.add.length + action.remove.length === 0) {
+        continue;
+      }
+      const key = JSON.stringify(action);
+      steps.set(key, { action, ids: [...(steps.get(key)?.ids ?? []), id] });
+    }
+    return [...steps.values()];
+  }
+
+  /** Die Mail liegt schon in `target`; bei Gmail ist auch „Gesendet“ archiviert. */
+  private staysAt(message: MessageSummary, target: string): boolean {
+    const archives = this.folder(message.accountId, target)?.role === "archive";
+    return message.folderId === target || (archives && this.mail.isArchived(message));
   }
 
   private outcome(action: MailAction, accountId: string | undefined): Outcome {
@@ -160,6 +214,18 @@ export class MailUndo {
       case "move": {
         const name = this.folder(accountId, action.folderId)?.name;
         return name ? outcomes.movedTo(name) : outcomes.moved;
+      }
+      case "label": {
+        const [added, removed] = [action.add, action.remove].map((ids) =>
+          this.labels.find(accountId ?? "", ids).map((label) => label.name),
+        );
+        if (added.length === 1 && action.folderId !== null) {
+          return outcomes.movedTo(added[0]);
+        }
+        if (added.length + removed.length !== 1) {
+          return outcomes.relabeled;
+        }
+        return added.length === 1 ? outcomes.labeled(added[0]) : outcomes.unlabeled(removed[0]);
       }
     }
   }

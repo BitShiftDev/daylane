@@ -43,6 +43,8 @@ export interface MailListEntry {
   isFlagged: boolean;
   /** IDs der Labels für diese Zeile, bei einer Konversation die aller ihrer Mails. */
   labels: readonly string[];
+  /** Ordner der Mails, denen Verschieben, Archivieren und Löschen gelten (`ConversationSummary`). */
+  folderIds: readonly string[];
   /** Ein Entwurf: Anklicken öffnet ihn im Formular statt im Lesebereich. */
   draft?: { outboxId: string } | { messageId: string };
 }
@@ -80,6 +82,7 @@ function conversationEntry(c: ConversationSummary): MailListEntry {
     hasAttachments: c.hasAttachments,
     isFlagged: c.isFlagged,
     labels: c.labels,
+    folderIds: c.folderIds,
   };
 }
 
@@ -92,6 +95,7 @@ function messageEntry(m: MessageSummary): MailListEntry {
     hasAttachments: m.hasAttachments,
     isFlagged: m.isFlagged,
     labels: m.labels,
+    folderIds: [m.folderId],
   };
 }
 
@@ -126,6 +130,7 @@ function localDraftEntry(d: DraftItem, { accountId, folderId }: DraftPlace): Mai
     hasAttachments: d.hasAttachments,
     isFlagged: false,
     labels: [],
+    folderIds: [folderId],
     draft: { outboxId: d.id },
   };
 }
@@ -253,7 +258,7 @@ export class MailStore {
 
   /**
    * Was sich wählen lässt: Ordner und eigene Labels, unter „Alle Konten“ nur der gemeinsame
-   * Posteingang. In `folderList` stehen Labels nicht, denn dorthin lässt sich nichts verschieben.
+   * Posteingang. In `folderList` stehen Labels nicht, denn eine Mail liegt nie in einem.
    */
   private readonly choices = computed<FolderSummary[]>(() => {
     if (!this.session.joint()) {
@@ -303,6 +308,11 @@ export class MailStore {
   readonly inLabel = computed(
     () =>
       !this.session.joint() && this.labelList().some((label) => label.id === this.selectedFolderId()),
+  );
+
+  /** Das Label, dessen Mails gerade in der Liste stehen. */
+  readonly openLabelId = computed(() =>
+    this.inLabel() && !this.searching() ? this.selectedFolderId() : null,
   );
 
   /** Liste nach Konversationen gruppiert (Standard) oder jede Mail einzeln; aus den Einstellungen. */
@@ -975,6 +985,11 @@ export class MailStore {
           case "flag":
           case "unflag":
             return [{ ...m, isFlagged: action.action === "flag" }];
+          case "label": {
+            const rest = m.labels.filter((id) => !action.remove.includes(id));
+            const labels = [...new Set([...rest, ...action.add])];
+            return action.folderId === null ? [{ ...m, labels }] : [];
+          }
           default:
             return [];
         }

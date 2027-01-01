@@ -181,15 +181,20 @@ impl From<Label> for GmailLabel {
 /// geändert hat, kann man Gmail bei Labels nicht fragen.
 const SYNCED: &str = "gmail";
 
-/// Holt und speichert die Labels.
-pub(super) async fn fetch_labels(client: &GoogleClient) -> Result<Vec<GmailLabel>, ProviderError> {
+/// Die Labels, wie sie jetzt bei Gmail stehen.
+pub(super) async fn current_list(client: &GoogleClient) -> Result<Vec<GmailLabel>, ProviderError> {
     let list: LabelList = client.get(cost::LABELS, &["labels"], &[]).await?;
     if list.labels.is_empty() {
         // Die von Gmail selbst gibt es immer. Ohne sie gälten sonst alle als gelöscht.
         let reason = texts::provider::no_labels();
         return Err(ProviderError::InvalidResponse(reason.to_owned()));
     }
-    let labels: Vec<GmailLabel> = list.labels.into_iter().map(GmailLabel::from).collect();
+    Ok(list.labels.into_iter().map(GmailLabel::from).collect())
+}
+
+/// Holt und speichert die Labels.
+pub(super) async fn fetch_labels(client: &GoogleClient) -> Result<Vec<GmailLabel>, ProviderError> {
+    let labels = current_list(client).await?;
     db::set_gmail_labels(&client.db, &client.account_id, &labels)
         .await
         .map_err(stored)?;

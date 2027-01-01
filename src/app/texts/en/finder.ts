@@ -19,6 +19,7 @@ export const finder: FinderTexts = {
   newEvent: { title: "New event", also: "create add calendar appointment meeting" },
   newContact: { title: "New contact", also: "create add person" },
   syncMail: { title: "Refresh mail", also: "update synchronise synchronize messages" },
+  changeLabels: { title: "Change labels of the open message", also: "add remove tag Gmail" },
   day: { title: "Today in the calendar", also: "day view" },
   week: { title: "Week in the calendar", also: "week view" },
   month: { title: "Month in the calendar", also: "month view" },

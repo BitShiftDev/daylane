@@ -79,6 +79,11 @@ export interface ConversationSummary {
   isFlagged: boolean;
   /** IDs der eigenen Labels aller Mails, die `messageCount` zählt. */
   labels: string[];
+  /**
+   * Ordner der Mails, denen Verschieben, Archivieren und Löschen gelten: der gezeigte oder, in der
+   * Ansicht eines Labels, alle, in denen eine Mail der Konversation es trägt.
+   */
+  folderIds: string[];
 }
 
 export interface Recipient {
@@ -226,7 +231,16 @@ export type MailAction =
   | { action: "unflag" }
   | { action: "archive" }
   | { action: "delete" }
-  | { action: "move"; folderId: string };
+  | { action: "move"; folderId: string }
+  | LabelAction;
+
+/** Gibt und nimmt eigene Labels; mit `folderId` zieht die Mail dabei um. */
+export interface LabelAction {
+  action: "label";
+  add: string[];
+  remove: string[];
+  folderId: string | null;
+}
 
 /** Größte Datei, die Graph als Anhang annimmt; Spiegel von `MAX_ATTACHMENT_SIZE`. */
 export const MAX_ATTACHMENT_SIZE = 150 * 1024 * 1024;
@@ -518,7 +532,8 @@ export class MailApi {
 
   /**
    * Wendet eine Aktion an; mit `wholeConversations` steht jede ID für ihre
-   * Konversation im Ordner `folderId`. Gibt die Zahl der geänderten Mails zurück.
+   * Konversation im Ordner `folderId` oder in der Ansicht des Labels `labelId`. Gibt die Zahl der
+   * geänderten Mails zurück.
    */
   applyMailAction(
     accountId: string,
@@ -526,10 +541,12 @@ export class MailApi {
     messageIds: string[],
     wholeConversations: boolean,
     action: MailAction,
+    labelId: string | null = null,
   ): Promise<number> {
     return invoke("apply_mail_action", {
       accountId,
       folderId,
+      ...(labelId !== null && { labelId }),
       messageIds,
       wholeConversations,
       action,

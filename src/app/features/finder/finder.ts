@@ -1,7 +1,9 @@
 import {
+  ApplicationRef,
   Component,
   ElementRef,
   Injector,
+  afterNextRender,
   afterRenderEffect,
   computed,
   effect,
@@ -36,6 +38,7 @@ import { nextFullHour } from "../calendar/event-form-model";
 import { ContactsStore } from "../contacts/contacts-store";
 import { ComposeStore } from "../mail/compose-store";
 import { folderRows } from "../mail/folder-tree";
+import { MailActionsStore } from "../mail/mail-actions-store";
 import { MailApi, MessageSummary } from "../mail/mail-api";
 import { MailLabelStore } from "../mail/mail-label-store";
 import { MailStore } from "../mail/mail-store";
@@ -79,6 +82,8 @@ export class Finder {
   protected readonly session = inject(SessionStore);
   private readonly mail = inject(MailStore);
   private readonly labels = inject(MailLabelStore);
+  private readonly actions = inject(MailActionsStore);
+  private readonly app = inject(ApplicationRef);
   private readonly compose = inject(ComposeStore);
   private readonly contacts = inject(ContactsStore);
   private readonly workspace = inject(WorkspaceStore);
@@ -222,6 +227,13 @@ export class Finder {
         }),
         stays: true,
       },
+      ...onlyIf(
+        this.actions.labelsFor(this.mail.selectedEntries()).length > 0,
+        {
+          ...this.command("mailLabel", "label", this.t.changeLabels, () => this.changeLabels()),
+          stays: true,
+        },
+      ),
       this.command("areaMail", "inbox", home, home.run),
       ...onlyIf(
         calendar,
@@ -417,6 +429,13 @@ export class Finder {
   protected labelOf({ title, detail, accountId }: FinderItem): string {
     const account = accountId && this.session.shownName(accountId);
     return [title, detail, account && texts.common.account(account)].filter(Boolean).join(", ");
+  }
+
+  /** Öffnet die Auswahl der Labels an der offenen Mail; aus einem anderen Bereich kommt sie erst wieder. */
+  private changeLabels(): void {
+    this.workspace.select("mail");
+    // In der klassischen Oberfläche gibt es das Suchfeld bis dahin nicht mehr.
+    afterNextRender(() => this.shortcuts.trigger("mailLabel"), { injector: this.app.injector });
   }
 
   private showCalendar(view: CalendarView): void {

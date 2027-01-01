@@ -1,0 +1,151 @@
+:host {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  width: min(20rem, calc(100vw - 1rem));
+  max-height: min(28rem, calc(100vh - 1rem));
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 10px 30px var(--menu-shadow);
+  font-weight: 400;
+}
+
+:host(:popover-open) {
+  display: flex;
+  flex-direction: column;
+}
+
+.search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.8rem;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.search:focus-within {
+  color: var(--accent);
+}
+
+input {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.25rem;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+}
+
+.labels {
+  flex: 1;
+  min-height: 0;
+  padding: 0.35rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  min-height: 2.1rem;
+  padding: 0.3rem 0.6rem 0.3rem calc(0.6rem + var(--depth, 0) * 1rem);
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font-weight: 400;
+  text-align: left;
+}
+
+:host-context([data-layout="lane"]) .row {
+  min-height: 2.5rem;
+}
+
+.row:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.row:focus-visible {
+  outline-offset: -2px;
+  background: var(--selected-bg);
+  color: var(--selected-fg);
+}
+
+.box {
+  display: grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid currentColor;
+  border-radius: 5px;
+}
+
+.box.on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.dash {
+  width: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+.swatch {
+  flex: none;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  /* Manche Farben von Gmail sind fast so hell wie das Blatt. */
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+  border-radius: 4px;
+}
+
+.name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+p {
+  margin: 0;
+  padding: 0.5rem 0.8rem;
+}
+
+.none {
+  color: var(--muted);
+}
+
+[role="alert"] {
+  color: var(--error-fg);
+  background: var(--error-bg);
+}
+
+footer {
+  display: flex;
+  flex: none;
+  gap: 0.5rem;
+  padding: 0.6rem 0.8rem;
+  border-top: 1px solid var(--line);
+}
+
+footer button {
+  padding: 0.4rem 0.9rem;
+}

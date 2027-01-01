@@ -15,7 +15,7 @@ use super::*;
 use crate::db::GmailLabel;
 use crate::google::test_server::{Gmail, refusal};
 
-fn name_labels(gmail: &Gmail, labels: &[(&str, &str)]) {
+pub(super) fn name_labels(gmail: &Gmail, labels: &[(&str, &str)]) {
     let labels = labels.iter();
     gmail.mailbox().labels = labels
         .map(|(id, name)| ((*id).to_owned(), (*name).to_owned()))
@@ -23,20 +23,20 @@ fn name_labels(gmail: &Gmail, labels: &[(&str, &str)]) {
 }
 
 /// Mails mit dem Label, wie die Oberfläche sie zeigt, die neueste zuerst.
-async fn labeled(account: &AccountState, label_id: &str) -> Vec<String> {
+pub(super) async fn labeled(account: &AccountState, label_id: &str) -> Vec<String> {
     let rows = account.labeled_messages(label_id, 1_000).await.unwrap();
     rows.into_iter().map(|m| m.id).collect()
 }
 
 /// Konversationen mit dem Label: die Mail der Zeile und wie viele Mails sie zählt.
-async fn threads(account: &AccountState, label_id: &str) -> Vec<(String, i64)> {
+pub(super) async fn threads(account: &AccountState, label_id: &str) -> Vec<(String, i64)> {
     let rows = account.labeled_conversations(label_id, 1_000).await;
     let rows = rows.unwrap().into_iter();
     rows.map(|c| (c.latest.id, c.message_count)).collect()
 }
 
 /// Ein Feld jedes Labels, nach Name sortiert.
-async fn field(account: &AccountState, field: &str) -> Vec<Value> {
+pub(super) async fn field(account: &AccountState, field: &str) -> Vec<Value> {
     let labels = serde_json::to_value(account.own_labels().await.unwrap()).unwrap();
     let labels = labels.as_array().unwrap().iter();
     labels.map(|label| label[field].clone()).collect()
@@ -466,6 +466,18 @@ async fn a_label_with_very_many_mails_stays_fast() {
         query.execute(setup.db()).await.unwrap();
     }
 
+    // Dazu warten noch viele eigene Änderungen.
+    sqlx::query(
+        "WITH RECURSIVE n (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < 2000)
+         INSERT INTO pending_op (account_id, id, seq, entity, kind, target_id, label, payload)
+         SELECT ?1, 'op-' || n, n, 'mail', 'label', 'm-' || n, '',
+                '{\"op\":\"label\",\"add\":[\"Label_2\"],\"remove\":[]}' FROM n",
+    )
+    .bind(&setup.id)
+    .execute(setup.db())
+    .await
+    .unwrap();
+
     let start = Instant::now();
     assert_eq!(
         account
@@ -485,12 +497,14 @@ async fn a_label_with_very_many_mails_stays_fast() {
         100
     );
     let conversations = start.elapsed() - messages;
-    assert_eq!(field(&account, "unreadCount").await, [MAILS / 50, 0]);
+    assert_eq!(field(&account, "unreadCount").await, [MAILS / 50, 40]);
     let total = start.elapsed();
     println!(
         "{messages:?} {conversations:?} {:?}",
         total - messages - conversations
     );
     assert!(total < Duration::from_secs(10), "{total:?}");
+    let given = account.labeled_messages("Label_2", 5_000).await.unwrap();
+    assert_eq!(given.len(), 2_000);
     setup.pair.close().await;
 }

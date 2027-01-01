@@ -328,8 +328,8 @@ Labels haben (`Capabilities::labels`). Die Farben kommen von Gmail; lässt sich 
 Fläche nicht lesen, nimmt die Oberfläche Schwarz oder Weiß (`readableOn`).
 
 *Labels in der Ordnerleiste.* Unter den Ordnern stehen die Labels als eigene Liste
-(`label-list.ts`), getrennt von `FolderSummary`. So tauchen sie weder als Ziel zum Verschieben noch
-in Regeln auf. Die Verschachtelung steckt bei Gmail nur im Namen: `label-tree.ts` hängt `Verein/Chor`
+(`label-list.ts`), getrennt von `FolderSummary`. So tauchen sie in Regeln nicht auf, und zum
+Verschieben stehen sie als eigene Gruppe unter den Ordnern. Die Verschachtelung steckt bei Gmail nur im Namen: `label-tree.ts` hängt `Verein/Chor`
 unter `Verein` oder, wenn es das nicht gibt oder es ausgeblendet ist, unter das nächste Label darüber.
 Ob ein Label zu sehen ist, sagt Gmail (`LabelSummary.sidebar`); das geöffnete ist es immer, und das
 Suchfeld findet alle. Die Zahl der ungelesenen Mails zählt Daylane aus `message_label`, ohne
@@ -394,6 +394,23 @@ Gmail nennt jede Änderung nur einmal. Nach der Antwort gelten alle Labels, die 
 keine, fragt Daylane nach. Kennt Gmail die Mail nicht mehr, verschwindet sie hier. Angelegt wird aus
 einer Antwort nie eine, denn sie enthält weder Absender noch Betreff.
 
+*Labels vergeben.* Die Aktion `label` gibt Mails eigene Labels, nimmt ihnen welche und legt sie auf
+Wunsch woandershin (`MailAction::Label`). Ihr Inhalt steht in `pending_op` und nennt nur, was sich
+an dieser Mail ändert. So nimmt „Rückgängig“ ein Label auch nur denen, die es durch die Aktion
+bekamen. Was jemand vergibt und wieder nimmt, bevor es gesendet ist, hebt sich auf. In der nach
+Konversationen gruppierten Liste gilt die Aktion allen Mails der Konversation außer Entwürfen und
+dem, was in Papierkorb oder Spam liegt; spätere Antworten bekommen das Label nicht, das gehört bei
+Gmail zur einzelnen Mail. In ein Label zu verschieben heißt, es zu geben und zu archivieren, in einer
+einzigen Anfrage. Aus der Ansicht eines anderen Labels heraus verliert die Mail dieses. Gibt es ein
+Label nicht mehr, lehnt der Kern die Aktion ab; verschwindet es, während sie wartet, bleibt von ihr
+übrig, was noch gilt. Abgelehntes nennt in der Oberfläche die Labels
+(`WaitingChange::added_labels`), in Protokoll und Fehlermeldungen stehen ihre Namen nie.
+
+Die Auswahl (`label-picker.ts`) öffnet an der offenen Mail und an mehreren gewählten auch die Taste
+`L`. Sie zeigt alle Labels des Kontos, auch in der Ordnerleiste ausgeblendete. Ein Label, das nur
+manche der Mails tragen, hat einen Strich und ändert nichts, bis es jemand anfasst
+(`label-choice.ts`). Bei Mails aus mehreren Konten und ohne eigene Labels gibt es keine Auswahl.
+
 Abgleich und Warteliste laufen gleichzeitig. Damit keine ältere Antwort eine neuere überschreibt,
 hält jeder, der Labels bekannter Mails erfragt oder ändert, von der Anfrage bis zum Speichern eine
 Sperre je Konto (`MailProvider::lock_mail_state`): der Schritt mit den Änderungen, der Vergleich, das
@@ -405,6 +422,10 @@ Ordner ändern, Regeln, Senden und endgültiges Löschen kann ein Google-Konto n
 leert Gmail nach 30 Tagen selbst, und das steht statt „Löschen“ da. Was mit welchen Mails geht,
 fragen alle Ansichten bei `MailActionsStore`. In der Ansicht eines Labels bleibt eine Mail nach dem
 Archivieren stehen, denn das Label trägt sie weiter; im Papierkorb und im Spam zeigt es sie nicht.
+Verschieben, Archivieren und Löschen gelten dort allen Mails der Konversation, die das Label tragen,
+auch den eigenen Antworten (`mail_ops::Listed`). Die neueste Mail der Zeile ist oft so eine Antwort
+aus „Gesendet“; deshalb nennt jede Zeile die Ordner aller Mails, um die es geht
+(`ConversationSummary::folder_ids`).
 
 **Fähigkeiten.** Jedes Konto meldet, was es kann (`provider::Capabilities`):
 Kalender, Kontakte, Kategorien, geteilte Postfächer, Abwesenheitsnotiz, Regeln, Senden und ob sich

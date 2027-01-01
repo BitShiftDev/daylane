@@ -41,6 +41,7 @@ export const mail: MailTexts = {
     markUnread: "Mark as unread",
     read: "Read",
     unread: "Unread",
+    labels: "Labels…",
     move: "Move…",
     moveTo: "Move to",
     rule: "Rule from this message…",
@@ -79,6 +80,12 @@ export const mail: MailTexts = {
     unflagged: outcome("no longer flagged"),
     moved: outcome("moved"),
     movedTo: (folder) => outcome(`moved to “${folder}”`),
+    labeled: (label) => outcome(`labeled “${label}”`),
+    unlabeled: (label) => outcome(`removed from the label “${label}”`),
+    relabeled: {
+      one: (subject) => `Labels changed on “${subject}”`,
+      many: (n) => `Labels changed on ${n} messages`,
+    },
   },
 
   list: {
@@ -190,6 +197,12 @@ export const mail: MailTexts = {
   labels: {
     title: "Labels",
     open: (label) => `Open label ${label}`,
+    remove: (label, conversation) =>
+      conversation ? `Remove label ${label} from the conversation` : `Remove label ${label}`,
+    choose: "Labels",
+    search: "Find a label",
+    noMatch: "No label has that name.",
+    apply: "Apply",
   },
 
   folders: {

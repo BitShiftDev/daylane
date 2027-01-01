@@ -44,6 +44,7 @@ export const mail = {
     /** Kurz, auf Knöpfen; so nennt sie auch `settings.mail.markReadHint`. */
     read: "Gelesen",
     unread: "Ungelesen",
+    labels: "Labels …",
     move: "Verschieben …",
     moveTo: "Verschieben nach",
     rule: "Regel aus dieser Mail …",
@@ -88,6 +89,12 @@ export const mail = {
     unflagged: outcome("nicht mehr gekennzeichnet"),
     moved: outcome("verschoben"),
     movedTo: (folder: string) => outcome(`nach „${folder}“ verschoben`),
+    labeled: (label: string) => outcome(`mit dem Label „${label}“ versehen`),
+    unlabeled: (label: string) => outcome(`aus dem Label „${label}“ entfernt`),
+    relabeled: {
+      one: (subject: string) => `Labels an „${subject}“ geändert`,
+      many: (n: number) => `Labels an ${n} Mails geändert`,
+    },
   },
 
   list: {
@@ -213,6 +220,16 @@ export const mail = {
   labels: {
     title: "Labels",
     open: (label: string) => `Label ${label} öffnen`,
+    /** Am Schild einer offenen Mail; `conversation`, wenn es der ganzen Konversation gilt. */
+    remove: (label: string, conversation: boolean) =>
+      conversation
+        ? `Label ${label} von der Konversation entfernen`
+        : `Label ${label} entfernen`,
+    /** Auswahl, welche Labels die Mails tragen. */
+    choose: "Labels",
+    search: "Label suchen",
+    noMatch: "Kein Label heißt so.",
+    apply: "Übernehmen",
   },
 
   folders: {

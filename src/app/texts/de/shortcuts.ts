@@ -53,6 +53,7 @@ export const shortcuts = {
     mailFlag: "Kennzeichnen oder Kennzeichnung entfernen",
     mailArchive: "Archivieren",
     mailDelete: "Löschen",
+    mailLabel: "Labels geben und nehmen (nur bei Gmail)",
     mailMove: "Verschieben (Ordner wählen)",
     mailPlan: "Offene Mail auf einen der Vorschläge legen (nur Zeitspur)",
     mailNext: "Nächste Mail öffnen",

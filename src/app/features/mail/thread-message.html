@@ -58,6 +58,9 @@
         [accountId]="message().accountId"
         [labels]="message().labels"
         [asLinks]="true"
+        [removable]="changesLabels()"
+        [inConversation]="collapsible()"
+        (removed)="labelRemoved.emit($event)"
         (opened)="labelOpened.emit({ accountId: message().accountId, id: $event })"
       />
     </p>

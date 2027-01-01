@@ -17,8 +17,8 @@ use super::places::{self, Place};
 use super::search;
 use crate::db::Db;
 use crate::model::{
-    MailFolder, MailboxChanges, Message, MessageBody, MessageFlags, Page, RemoteAttachment,
-    RemoteDraftContent,
+    LabelOp, MailFolder, MailboxChanges, Message, MessageBody, MessageFlags, Page,
+    RemoteAttachment, RemoteDraftContent,
 };
 use crate::provider::{DeliveryError, MailProvider, OutgoingMail, ProviderError, SearchHits};
 
@@ -142,6 +142,14 @@ impl MailProvider for GoogleClient {
         destination_id: &str,
     ) -> Result<Option<Message>, ProviderError> {
         actions::move_to(self, message_id, destination_id).await
+    }
+
+    async fn label_message(
+        &self,
+        message_id: &str,
+        change: &LabelOp,
+    ) -> Result<Option<Message>, ProviderError> {
+        actions::label(self, message_id, change).await
     }
 
     async fn create_mail_folder(

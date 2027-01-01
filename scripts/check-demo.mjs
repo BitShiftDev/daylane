@@ -341,6 +341,31 @@ async function addGoogle(page) {
   await page.view("Mails von Google sind da");
 }
 
+/** Gibt der offenen Mail das Label „Travel“, nimmt es ihr wieder und macht das rückgängig. */
+async function labelByKeyboard(page, open = true) {
+  if (open) {
+    await page.key("l", "KeyL", 76);
+  }
+  await page.until(visible, "app-label-picker .row:enabled");
+  await page.view("Auswahl der Labels");
+  await page.type("app-label-picker input", "trav");
+  await page.view("Label suchen");
+  // Der erste Druck hakt den Treffer an, der zweite übernimmt.
+  await page.key("Enter", "Enter", 13);
+  await page.until(visible, "app-label-picker [aria-label='Travel'][aria-checked=true]");
+  await page.key("Enter", "Enter", 13);
+  await page.until(hidden, "app-label-picker");
+  const travel = "app-thread-message .label[title='Travel']";
+  await page.until(visible, travel);
+  await page.view("Label vergeben");
+  await page.press(`${travel} .remove`);
+  await page.until(hidden, travel);
+  await page.click("Undo");
+  await page.until(visible, travel);
+  await page.press(`${travel} .remove`);
+  await page.until(hidden, travel);
+}
+
 const RUNS = {
   "zeitspur-mail": {
     layout: "lane",
@@ -540,6 +565,7 @@ const RUNS = {
       await page.until(visible, "app-message-attachments button");
       await page.until(visible, "app-thread-message .label + .label + .label");
       await page.view("Mail mit Anhang und Labels");
+      await labelByKeyboard(page);
       await page.click("Back", "Folders");
       await page.until(visible, "app-lane-folder .older");
       await page.view("Ältere Mails laden");
@@ -558,8 +584,8 @@ const RUNS = {
       await page.press("app-label-list [title='Club']");
       await page.until(visible, "app-lane-folder [data-key]");
       await page.press("app-lane-folder [data-key]");
-      await page.until(visible, "app-thread-message button.label");
-      await page.press("app-thread-message button.label[title='Club/Choir']");
+      await page.until(visible, "app-thread-message .label .open");
+      await page.press("app-thread-message .label[title='Club/Choir'] .open");
       await page.until(visible, "app-label-list [aria-current][title='Club/Choir']");
       await page.view("Verschachteltes Label");
       // Ausgeblendet ist es nur über das Suchfeld zu finden.
@@ -571,6 +597,12 @@ const RUNS = {
       await page.click("Arrived");
       await page.press("app-arrived-group input[type=checkbox]");
       await page.view("Auswahl");
+      await page.press("app-arrived-group input[type=checkbox]:not(:checked)");
+      await page.click("Labels…");
+      await page.until(visible, "app-label-picker [aria-checked=mixed]:enabled");
+      await page.view("Labels mehrerer Mails");
+      await page.key("Escape", "Escape", 27);
+      await page.until(hidden, "app-label-picker");
       await page.click("Folders", "Deleted Items");
       await page.until(visible, "app-lane-folder [data-key]");
       await page.view("Papierkorb");
@@ -618,7 +650,19 @@ const RUNS = {
       await page.until(visible, "app-message-attachments button");
       await page.until(visible, "app-thread-message .label + .label + .label");
       await page.view("Mail mit Anhang und Labels");
-      await page.press("app-thread-message button.label[title='Club/Choir']");
+      await page.click("More");
+      await page.press("app-mail-toolbar [role=menuitem]:nth-of-type(2)");
+      await labelByKeyboard(page, false);
+      await page.click("More");
+      await page.press("app-mail-toolbar [role=menuitem]");
+      await page.until(visible, "app-mail-toolbar [role=menuitem][title='Club/Choir']");
+      await page.view("Labels als Ziel");
+      await page.press("app-mail-toolbar [role=menuitem][title='Travel']");
+      await page.until(visible, "app-undo-toast button");
+      await page.view("In ein Label verschoben");
+      await page.click("Undo");
+      await page.press("app-message-list [data-key]");
+      await page.press("app-thread-message .label[title='Club/Choir'] .open");
       await page.until(visible, "app-label-list [aria-current][title='Club/Choir']");
       await page.view("Verschachteltes Label");
       await page.press("app-label-list [title='Travel']");
