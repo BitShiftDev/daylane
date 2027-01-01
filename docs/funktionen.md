@@ -860,8 +860,8 @@ dieselben Farben. Zuerst stehen die Hauptfarben da, der Rest unter
   bietet die Vorgabe für das Paar an. Die Warnung selbst steht immer in den
   Vorgaben, damit sie lesbar bleibt.
 - Neue Rollen lassen sich nicht anlegen. Fest bleiben Kalenderfarben aus Outlook,
-  der Himmel der Zeitspur, die Markenfläche der Anmeldeseite, Mails mit eigenen
-  Farben und der Druck.
+  der Himmel der Zeitspur, die Markenfläche der Anmeldeseite, im hellen
+  Design Mails mit eigenen Farben und der Druck.
 
 In `settings.json` stehen nur Abweichungen, etwa
 `"colors": {"light": {"accent": "#0a6b52"}, "dark": {}}`. Der Kern verwirft
@@ -1161,16 +1161,42 @@ Mail-HTML ist fremder Inhalt und wird dreifach abgesichert:
 Links öffnet das Kommando `open_link` im Systembrowser, aber nur für `http`,
 `https` und `mailto`.
 
-Mails ohne eigene Farben erscheinen in den Farben der App, im dunklen Design
-also dunkel, reiner Text immer. Setzt eine Mail selbst Text- oder Hintergrundfarben (im `style`, in
-einem Stylesheet, über `bgcolor`, `<font color>` oder Attribute am `<body>`),
-steht sie auf Weiß, denn ihre Farben wären auf anderem Grund oft unlesbar. Bringt
-sie einen eigenen dunklen Stil mit (`prefers-color-scheme`, `light-dark()`,
-`color-scheme`), gilt trotzdem ihre helle Fassung, egal wie System und Daylane
-eingestellt sind, auch beim Drucken (`src/app/features/mail/mail-light.ts`). Mit
-dem Knopf oben rechts im Mailtext („Mailtext hell anzeigen“) lässt sich eine
-dunkel gezeigte Mail hell anzeigen, etwa wenn ein Logo verschwindet; die
-nächste Mail beginnt wieder dunkel.
+Mails ohne eigene Farben erscheinen in den Farben der App, reiner Text immer.
+Setzt eine Mail selbst Text- oder Hintergrundfarben (im `style`, in einem
+Stylesheet, über `bgcolor`, `<font color>` oder Attribute am `<body>`), steht sie
+im hellen Design auf Weiß, denn ihre Farben wären auf anderem Grund oft
+unlesbar. Bringt sie einen eigenen dunklen Stil mit (`prefers-color-scheme`,
+`light-dark()`, `color-scheme`), gilt trotzdem ihre helle Fassung, egal wie System
+und Daylane eingestellt sind, auch beim Drucken
+(`src/app/features/mail/mail-light.ts`).
+
+Im dunklen Design erscheint jede Mail dunkel, auch die Beschreibung eines Termins.
+Eigene Farben passt Daylane dafür an (`src/app/features/mail/mail-dark.ts`, die
+Rechnung in `mail-dark-colors.ts`):
+
+| In der Mail | Im dunklen Design |
+| --- | --- |
+| Weißer Hintergrund | Grund der App |
+| Andere helle Hintergründe | gleicher Farbton, dunkel; je grauer, desto weiter vom Grund der App entfernt |
+| Dunkle und kräftige Hintergründe, etwa ein farbiger Kopf oder Knopf | bleiben |
+| Schwarze und graue Schrift | Schrift der App, graue etwas gedämpfter |
+| Farbige Schrift | gleicher Farbton, heller |
+| Links ohne eigene Farbe | Akzent der App |
+| Schrift, die auf ihrem Grund schon lesbar ist | bleibt |
+| Helle Rahmen | dunkler; schwarze werden grau, damit man sie noch sieht |
+| Bilder, Hintergrundbilder und Verläufe | bleiben, samt der Schrift darauf |
+
+- Jede Schrift hat danach mindestens 4,5 : 1 Kontrast zu der Fläche, auf der sie
+  steht. Auf einer kräftigen Fläche kann Schrift deshalb dunkel werden, wenn sie
+  dort schon im Original schlecht zu lesen war, etwa Weiß auf hellem Grün.
+- Was im Original nicht zu sehen ist, bleibt versteckt, etwa die Vorschauzeile
+  vieler Newsletter in Weiß auf Weiß.
+- Ist ein Hintergrundbild blockiert, zählt die Farbe darunter.
+- Der Knopf oben rechts im Mailtext („Mailtext hell anzeigen“) zeigt das
+  unveränderte Original auf Weiß, etwa wenn ein dunkles Logo verschwindet. Er gilt
+  nur für diese Mail; die nächste beginnt wieder dunkel.
+- Geändert wird nur die Anzeige. Antworten, Weiterleiten, Drucken und PDF nehmen
+  die Mail, wie sie kam.
 
 ### Drucken und als PDF sichern
 

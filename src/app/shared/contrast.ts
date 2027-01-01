@@ -20,7 +20,8 @@ export function contrast(a: Rgb, b: Rgb): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
-function luminance(rgb: Rgb): number {
+/** Helligkeit nach WCAG 2, von 0 (Schwarz) bis 1 (Weiß). */
+export function luminance(rgb: Rgb): number {
   const [r, g, b] = rgb.map((c) => {
     const s = c / 255;
     return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;

@@ -1,4 +1,5 @@
 import { detail, message } from "../../testing/mock-commands";
+import { mailDocument } from "./mail-html";
 import { printDocument, printName, type PrintableMail } from "./mail-print";
 
 function print(overrides: Partial<PrintableMail> = {}): Document {
@@ -108,6 +109,18 @@ describe("printDocument", () => {
     expect(wide.querySelector("td")!.style.minWidth).toMatch(/^0/);
     expect(narrow.getAttribute("width")).toBe("600");
     expect(narrow.querySelector("td")!.getAttribute("width")).toBe("50%");
+  });
+
+  it("druckt die Farben der Mail, auch wenn sie am Bildschirm dunkel steht", () => {
+    const html = '<p style="color: #222222; background-color: #ffffff">Text</p>';
+    const shown = mailDocument(
+      { contentType: "html", content: html },
+      false,
+      { dark: true, bg: "#15111d", text: "#f0ecf7", accent: "#cbb8ff" },
+    );
+    expect(shown.toDarken).toBe(true);
+
+    expect(mail(print({ detail: body(html) })).innerHTML).toContain(html);
   });
 
   it("erhält bei reinem Text die Zeilen", () => {

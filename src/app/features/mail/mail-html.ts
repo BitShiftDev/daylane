@@ -19,21 +19,22 @@ import { lightCss } from "./mail-light";
 export interface MailDocument {
   /** Vollständiges HTML-Dokument für `srcdoc`, bereits bereinigt. */
   html: string;
+  /** Kennung, die auch am `<html>` steht (`data-mail`); so erkennt man, ob das iframe schon dieses Dokument zeigt. */
+  id: string;
   /** Wie viele externe Inhalte (Bilder, Hintergründe) blockiert wurden. */
   blockedRemote: number;
-  /**
-   * Die Mail setzt selbst Text- oder Hintergrundfarben. Dann steht sie in ihrer
-   * hellen Fassung auf Weiß, denn auf anderem Grund wären ihre Farben oft nicht
-   * mehr lesbar.
-   */
-  ownColors: boolean;
-  /** Das Dokument trägt die Farben der App (`MailColors`). */
+  /** Die Mail steht auf dem Grund der App (`MailColors`), sonst auf Weiß. */
   themed: boolean;
-  /** Das Dokument ist dunkel gestaltet. */
+  /** Die Mail erscheint dunkel. */
   dark: boolean;
+  /**
+   * Das Dokument trägt noch die hellen Farben der Mail. `darkenMail` muss sie
+   * umfärben, bevor es zu sehen ist.
+   */
+  toDarken: boolean;
 }
 
-/** Farben der App für Mails, die keine eigenen mitbringen, jeweils als `#rrggbb`. */
+/** Farben der App für Mails, jeweils als `#rrggbb`. */
 export interface MailColors {
   dark: boolean;
   bg: string;
@@ -49,6 +50,9 @@ const CSS_REMOTE_URL = /url\(\s*(['"]?)\s*(?:https?:)?\/\/[^'")]*\1\s*\)/gi;
 
 /** Eine Farbangabe in CSS: `color`, `background`, `background-color` oder `background-image`. */
 const CSS_COLOR = /(?:^|[\s;{])(?:color|background(?:-color|-image)?)\s*:/i;
+
+/** Farben in CSS, die auf hellem Grund nie stören, auf dunklem aber leuchten oder verschwinden. */
+const CSS_LINE_COLOR = /(?:^|[\s;{])(?:border|outline|-webkit-text-fill-color)[\w-]*\s*:/i;
 
 /** HTML-Attribute für Farben: `<font color>`, `<td bgcolor>`, `<body text>` usw. */
 const COLOR_ATTRIBUTES = ["color", "bgcolor", "background", "text", "link", "vlink", "alink"];
@@ -124,7 +128,10 @@ body {
 }
 ${CONTENT_STYLE}`;
 
-/** Schwarz auf Weiß, für Mails mit eigenen Farben und auf Wunsch; die Mail darf sie überschreiben. */
+/**
+ * Schwarz auf Weiß, für Mails mit eigenen Farben und auf Wunsch; die Mail darf
+ * sie überschreiben. Auch `darkenMail` geht davon aus.
+ */
 const PLAIN_STYLE = `
 :root { color-scheme: light; }
 html { background: #ffffff; color: #1c1d21; }
@@ -140,9 +147,14 @@ blockquote { border-left-color: color-mix(in srgb, ${accent} 35%, ${bg}); }
 `;
 }
 
+/** Zählt die Dokumente, für ihre Kennung. */
+let documents = 0;
+
 /**
  * Baut aus dem Mailtext das Dokument für das iframe. Mit `colors` trägt es die
- * Farben der App, sofern die Mail keine eigenen mitbringt.
+ * Farben der App, sofern die Mail keine eigenen mitbringt. Bringt sie welche
+ * mit, bleibt sie im hellen Design auf Weiß; im dunklen färbt `darkenMail` das
+ * geladene Dokument um, denn erst dort stehen die berechneten Farben fest.
  */
 export function mailDocument(
   body: MessageBody,
@@ -150,23 +162,27 @@ export function mailDocument(
   colors: MailColors | null = null,
   images: InlineImages = NO_IMAGES,
 ): MailDocument {
-  const { html, blockedRemote, ownColors } =
+  const { html, blockedRemote, ownColors, ownLines } =
     body.contentType === "html"
       ? sanitizeMailHtml(body.content, allowRemote, images)
-      : { html: plainTextHtml(body.content), blockedRemote: 0, ownColors: false };
-  const theme = ownColors ? null : colors;
+      : { html: plainTextHtml(body.content), blockedRemote: 0, ownColors: false, ownLines: false };
+  const dark = colors?.dark ?? false;
+  const toDarken = dark && (ownColors || ownLines);
+  const theme = ownColors || toDarken ? null : colors;
+  const id = String(++documents);
   return {
     html:
-      "<!doctype html><html><head>" +
+      `<!doctype html><html data-mail="${id}"><head>` +
       '<meta charset="utf-8">' +
       '<meta name="referrer" content="no-referrer">' +
       `<meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicy(allowRemote)}">` +
       `<style>${BASE_STYLE}${theme ? themedStyle(theme) : PLAIN_STYLE}</style>` +
       `</head><body>${html}</body></html>`,
+    id,
     blockedRemote,
-    ownColors,
-    themed: theme !== null,
-    dark: theme?.dark ?? false,
+    themed: theme !== null || toDarken,
+    dark,
+    toDarken,
   };
 }
 
@@ -188,7 +204,10 @@ export function contentSecurityPolicy(allowRemote: boolean): string {
 export interface SanitizedMail {
   html: string;
   blockedRemote: number;
+  /** Die Mail setzt selbst Text- oder Hintergrundfarben, die auf anderem Grund oft nicht lesbar wären. */
   ownColors: boolean;
+  /** Sie setzt Rahmen oder anderes aus `CSS_LINE_COLOR`. */
+  ownLines: boolean;
 }
 
 /**
@@ -207,6 +226,7 @@ export function sanitizeMailHtml(
   const source = withHeadStyles(html);
   let blockedRemote = 0;
   let ownColors = source.bodyColors;
+  let ownLines = false;
 
   const stripRemoteCss = (css: string): string =>
     css.replace(CSS_REMOTE_URL, () => {
@@ -225,6 +245,7 @@ export function sanitizeMailHtml(
       return;
     }
     ownColors ||= CSS_COLOR.test(node.textContent);
+    ownLines ||= CSS_LINE_COLOR.test(node.textContent);
     node.textContent = embedCss(lightCss(node.textContent));
     if (!allowRemote) {
       node.textContent = stripRemoteCss(node.textContent);
@@ -244,6 +265,7 @@ export function sanitizeMailHtml(
     embedImages(node, images);
     const css = node.getAttribute("style");
     if (css) {
+      ownLines ||= CSS_LINE_COLOR.test(css);
       node.setAttribute("style", embedCss(lightCss(css)));
     }
     const media = node.getAttribute("media");
@@ -272,7 +294,7 @@ export function sanitizeMailHtml(
     FORBID_ATTR: ["ping", "formaction", "http-equiv"],
     FORCE_BODY: true,
   });
-  return { html: clean, blockedRemote, ownColors };
+  return { html: clean, blockedRemote, ownColors, ownLines };
 }
 
 /** Farbattribute oder Farben im `style` eines Elements. */

@@ -217,9 +217,22 @@ describe("eigene Farben und Farben der App", () => {
 
     expect(mailDocument(plain, false)).toMatchObject({ dark: false, themed: false });
     expect(mailDocument(plain, false, LIGHT)).toMatchObject({ dark: false, themed: true });
-    expect(mailDocument(plain, false, DARK).dark).toBe(true);
-    expect(mailDocument(text, false, DARK).dark).toBe(true);
-    expect(mailDocument(colored, false, DARK)).toMatchObject({ dark: false, themed: false, ownColors: true });
+    expect(mailDocument(colored, false, LIGHT)).toMatchObject({ dark: false, themed: false, toDarken: false });
+    expect(mailDocument(plain, false, DARK)).toMatchObject({ dark: true, themed: true, toDarken: false });
+    expect(mailDocument(text, false, DARK)).toMatchObject({ dark: true, themed: true, toDarken: false });
+  });
+
+  it.each([
+    ["Schrift", '<p style="color: red">Hallo</p>'],
+    ["nur Rahmen", '<p style="border: 1px solid #eee">Hallo</p>'],
+    ["nur Rahmen im Stylesheet", "<style>td { border-top: 1px solid #eee }</style><p>Hallo</p>"],
+  ])("liefert eigene Farben im dunklen Design hell, zum Umfärben: %s", (_, content) => {
+    const { html, ...mail } = mailDocument({ contentType: "html", content }, false, DARK);
+
+    expect(mail).toMatchObject({ dark: true, themed: true, toDarken: true });
+    expect(html).toContain("color-scheme: light");
+    expect(html).toContain("background: #ffffff");
+    expect(html).toContain(`data-mail="${mail.id}"`);
   });
 
   it("nennt Grund, Schrift und Links mit ihren Werten, Variablen gelten im iframe nicht", () => {

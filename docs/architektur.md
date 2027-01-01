@@ -55,7 +55,7 @@ flowchart LR
 | Komponente | Ort im Code | Aufgabe |
 | --- | --- | --- |
 | Oberfläche | `src/app/features/{mail,calendar,contacts,account,settings,workspace,lane,classic,rules}` | Darstellung, Formulare, Editor (Tiptap), Kalender (FullCalendar). Hält keine Tokens und ruft kein Netz auf. |
-| Mail-Anzeige | `src/app/features/mail/mail-html.ts`, `mail-body.ts` | Bereinigt fremdes HTML (DOMPurify) und zeigt es in einem iframe ohne Skripte |
+| Mail-Anzeige | `src/app/features/mail/mail-html.ts`, `mail-body.ts` | Bereinigt fremdes HTML (DOMPurify) und zeigt es in einem iframe ohne Skripte; im dunklen Design umgefärbt (`mail-dark.ts`) |
 | IPC-Kommandos | `src-tauri/src/commands/`, freigegeben in `src-tauri/capabilities/default.json` | Einzige Schnittstelle zwischen Oberfläche und Kern; prüft Eingaben und reicht weiter |
 | Zustand und Konten | `src-tauri/src/app_state.rs`, `src-tauri/src/accounts/` | Führt die angemeldeten Konten samt Sitzung, Sperren und Fähigkeiten |
 | Hintergrundabruf | `src-tauri/src/background/` | Wann abgeglichen, gesendet und gemeldet wird, je Konto |

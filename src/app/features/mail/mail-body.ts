@@ -1,12 +1,16 @@
 import {
   Component,
   DestroyRef,
+  ElementRef,
+  afterRenderEffect,
   computed,
   inject,
   input,
   linkedSignal,
   output,
   signal,
+  untracked,
+  viewChild,
 } from "@angular/core";
 import { DomSanitizer } from "@angular/platform-browser";
 
@@ -16,6 +20,7 @@ import { texts } from "../../texts/texts";
 import { AppColors } from "../settings/app-colors";
 import { ColorScheme } from "../settings/color-scheme";
 import { MessageBody } from "./mail-api";
+import { darkenMail } from "./mail-dark";
 import { InlineImages, MailColors, mailDocument } from "./mail-html";
 
 /** Links, die die App im Systembrowser bzw. Mailprogramm öffnet. */
@@ -25,10 +30,10 @@ const OPENABLE = /^(?:https?|mailto):/i;
  * Mailtext in einem abgeschotteten iframe, so hoch wie sein Inhalt. Mehrere
  * Mails einer Konversation stehen so untereinander und scrollen gemeinsam.
  *
- * Mails ohne eigene Farben erscheinen in denen der App, im dunklen Design also
- * dunkel; ein Knopf zeigt sie dann hell, etwa wenn ein Logo auf dunklem Grund
- * verschwindet. Mails mit eigenen Farben stehen immer auf Weiß, auch wenn sie
- * selbst einen dunklen Stil mitbringen.
+ * Im dunklen Design erscheint jede Mail dunkel: ohne eigene Farben in denen der
+ * App, sonst umgefärbt (`darkenMail`). Ein Knopf zeigt das Original auf Weiß,
+ * etwa wenn ein Logo auf dunklem Grund verschwindet. Im hellen Design stehen
+ * Mails mit eigenen Farben immer auf Weiß.
  *
  * `sandbox` erlaubt keine Skripte, keine Formulare, keine Popups und keine
  * Navigation des Hauptfensters. `allow-same-origin` braucht die App nur, um
@@ -46,18 +51,18 @@ const OPENABLE = /^(?:https?|mailto):/i;
         <button type="button" (click)="allowRemote.set(true)">{{ t.loadImages }}</button>
       </div>
     }
-    <div class="frame">
+    <div class="frame" [class.themed]="doc().themed">
       <iframe
         #frame
         [title]="t.text"
         sandbox="allow-same-origin"
         referrerpolicy="no-referrer"
-        [class.themed]="doc().themed"
+        [class.pending]="pending()"
         [srcdoc]="srcdoc()"
         [style.height.px]="height()"
         (load)="attach(frame)"
       ></iframe>
-      @if (canDarken()) {
+      @if (scheme.dark()) {
         <button
           type="button"
           class="quiet scheme"
@@ -87,7 +92,7 @@ export class MailBody {
 
   private readonly sanitizer = inject(DomSanitizer);
   private readonly shortcuts = inject(ShortcutService);
-  private readonly scheme = inject(ColorScheme);
+  protected readonly scheme = inject(ColorScheme);
   private readonly appColors = inject(AppColors);
 
   /** Externe Bilder erst nach Klick; jede neue Mail beginnt wieder blockiert. */
@@ -122,8 +127,11 @@ export class MailBody {
     mailDocument(this.body(), this.allowRemote(), this.colors(), this.images()),
   );
 
-  /** Umschalten lohnt nur im dunklen Design und bei Mails ohne eigene Farben. */
-  protected readonly canDarken = computed(() => this.scheme.dark() && !this.doc().ownColors);
+  /** Das Dokument trägt noch die hellen Farben der Mail; solange bleibt es verborgen. */
+  protected readonly pending = linkedSignal({
+    source: this.doc,
+    computation: (mail) => mail.toDarken,
+  });
 
   /** Nur bereits bereinigtes HTML wird als vertrauenswürdig markiert. */
   protected readonly srcdoc = computed(() =>
@@ -133,14 +141,60 @@ export class MailBody {
   /** Höhe des Inhalts in Pixeln; `null`, bis das Dokument geladen ist. */
   protected readonly height = signal<number | null>(null);
 
+  private readonly frame = viewChild.required<ElementRef<HTMLIFrameElement>>("frame");
+
+  /** Wurzel des zuletzt umgefärbten Dokuments. */
+  private darkened: HTMLElement | null = null;
+
   private resizeObserver: ResizeObserver | null = null;
 
   constructor() {
+    afterRenderEffect((onCleanup) => {
+      if (!this.doc().toDarken) {
+        return;
+      }
+      // `load` käme erst, wenn alle Bilder da sind. Dass der Text da ist, meldet
+      // ein iframe nicht, deshalb schaut die App in jedem Frame nach.
+      const frame = this.frame().nativeElement;
+      let next = 0;
+      const look = () => {
+        if (!this.darken(frame)) {
+          next = requestAnimationFrame(look);
+        }
+      };
+      untracked(look);
+      onCleanup(() => cancelAnimationFrame(next));
+    });
     inject(DestroyRef).onDestroy(() => this.resizeObserver?.disconnect());
+  }
+
+  /** Färbt die Mail um und zeigt sie. `false`, solange das iframe sie noch nicht ganz gelesen hat. */
+  private darken(frame: HTMLIFrameElement): boolean {
+    const doc = frame.contentDocument;
+    const root = doc?.documentElement;
+    const id = root?.dataset["mail"];
+    // Ein neues iframe meldet zuerst sein leeres Dokument, noch vor den Eingaben der Komponente.
+    if (!doc || !root || !id || doc.readyState === "loading" || id !== this.doc().id) {
+      return false;
+    }
+    const colors = this.colors();
+    // Wandert das iframe im Aufbau der Seite, lädt es dieselbe Mail noch einmal.
+    if (this.doc().toDarken && colors && this.darkened !== root) {
+      this.darkened = root;
+      try {
+        darkenMail(doc, colors);
+      } finally {
+        // Auch nach einem Fehler: lieber hell als gar nicht zu sehen.
+        this.pending.set(false);
+      }
+    }
+    return true;
   }
 
   /** Hängt sich nach jedem Laden an das Dokument im iframe. */
   protected attach(frame: HTMLIFrameElement): void {
+    // In einem verdeckten Fenster gibt es keine Frames, in denen das schon geschehen wäre.
+    this.darken(frame);
     this.linkHovered.emit(null);
     this.resizeObserver?.disconnect();
     const doc = frame.contentDocument;

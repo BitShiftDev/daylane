@@ -4,6 +4,12 @@
 
 .frame {
   position: relative;
+  /* Wie der Grund des Dokuments, damit beim Laden nichts aufblitzt. */
+  background: #ffffff;
+}
+
+.frame.themed {
+  background: var(--bg);
 }
 
 iframe {
@@ -11,15 +17,14 @@ iframe {
   width: 100%;
   min-height: 3rem;
   border: 0;
-  /* Wie der Grund des Dokuments, damit beim Laden nichts aufblitzt. */
-  background: #ffffff;
 }
 
-iframe.themed {
-  background: var(--bg);
+/* Die Mail trägt noch ihre hellen Farben; zu sehen ist solange nur der Grund. */
+iframe.pending {
+  visibility: hidden;
 }
 
-/* Klein in der Ecke, über dem Rand des Mailtexts. */
+/* Klein in der Ecke, über dem Rand des Mailtexts und mit eigener Fläche, denn darunter kann jede Farbe liegen. */
 .scheme {
   position: absolute;
   top: 0.35rem;
@@ -27,11 +32,11 @@ iframe.themed {
   padding: 0.3rem;
   line-height: 0;
   color: var(--muted);
+  background: var(--surface);
 }
 
 .scheme:hover {
   color: var(--text);
-  background: var(--surface);
 }
 
 .remote {
