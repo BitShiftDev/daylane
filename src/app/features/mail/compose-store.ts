@@ -5,7 +5,6 @@ import { noteUnsaved } from "../../shared/unsaved-question";
 import { texts } from "../../texts/texts";
 import { SessionStore } from "../account/session-store";
 import type { UndoStep } from "../lane/mail-undo";
-import { SettingsStore } from "../settings/settings-store";
 import { SignatureStore } from "../settings/signature-store";
 import {
   ComposeDraft,
@@ -53,7 +52,6 @@ function storedDiscard(accountId: string): StoredDraft | null {
 export class ComposeStore {
   private readonly session = inject(SessionStore);
   private readonly api = inject(MailApi);
-  private readonly settings = inject(SettingsStore);
   private readonly signatures = inject(SignatureStore);
 
   private readonly draftState = signal<ComposeDraft | null>(null);
@@ -166,9 +164,7 @@ export class ComposeStore {
       return;
     }
     this.openErrorState.set(null);
-    const signature = this.settings.settings().mail.signatureOnReplies
-      ? this.signatures.of(account.id)
-      : "";
+    const signature = this.signatures.textFor(account.id, "replies");
     this.draftState.set(draftFor(account, kind, source, detail, signature));
   }
 
@@ -291,7 +287,7 @@ export class ComposeStore {
     const shownId = this.session.requireAccountId();
     const senders = this.session.senders();
     const accountId = (senders.find((a) => a.id === shownId) ?? senders[0]).id;
-    return newDraft(accountId, this.signatures.of(accountId));
+    return newDraft(accountId, this.signatures.textFor(accountId, "newMail"));
   }
 
   private forgetDiscarded(): void {

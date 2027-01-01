@@ -1,12 +1,10 @@
 import { inject, provideEnvironmentInitializer } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
-import { By } from "@angular/platform-browser";
 import { render, screen } from "@testing-library/angular";
 
 import { UnsavedQuestion } from "../../shared/unsaved-question";
 import { ACCOUNT, MockCommands, settingsState, status } from "../../testing/mock-commands";
 import { SessionStore } from "../account/session-store";
-import { MailEditor } from "../mail/mail-editor";
 import { WorkspaceStore } from "../workspace/workspace-store";
 import { SettingsPage } from "./settings-page";
 import { SettingsStore } from "./settings-store";
@@ -250,17 +248,5 @@ describe("SettingsPage", () => {
     choose("Bedenkzeit nach „Senden“", "0");
     await fixture.whenStable();
     expect(commands.savedSettings()?.mail.sendDelaySecs).toBe(0);
-  });
-
-  it("speichert die Signatur beim Verlassen des Editors", async () => {
-    const { fixture } = await renderPage();
-    await open("Mail");
-    const editor = fixture.debugElement.query(By.directive(MailEditor)).componentInstance as MailEditor;
-    editor.value.set("<p>Viele Grüße</p>");
-    await fixture.whenStable();
-    screen.getByRole("textbox", { name: "Signatur" }).dispatchEvent(new Event("focusout", { bubbles: true }));
-    await fixture.whenStable();
-    expect(commands.savedSettings()?.mail.signatures).toEqual({ [ACCOUNT.id]: "<p>Viele Grüße</p>" });
-    expect(screen.queryByRole("button", { name: "Bild einfügen" })).toBeNull();
   });
 });

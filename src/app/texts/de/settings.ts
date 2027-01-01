@@ -147,11 +147,37 @@ export const settings = {
     sendDelayHint: "So lange holt „Rückgängig“ die Mail zurück ins Formular.",
     noSendDelay: "Keine, sofort senden",
     seconds: (n: number) => plural(n, { one: "1 Sekunde", other: `${n} Sekunden` }),
-    signature: "Signatur",
+  },
+
+  signatures: {
+    title: "Signaturen",
+    hint: "Jede Signatur lässt sich für alle Konten verwenden.",
     /** Mit Adresse, wenn es mehrere Konten gibt. */
-    signatureHint: (address: string | null) =>
-      `Sie steht unter jeder neuen Mail${address ? ` von ${address}` : ""} und lässt sich dort noch ändern. Umschalt+Enter beginnt eine neue Zeile ohne Abstand.`,
-    signatureOnReplies: "Auch unter Antworten und Weiterleitungen",
+    empty: (address: string | null) =>
+      `Noch keine Signatur. Die erste steht gleich unter neuen Mails, Antworten und Weiterleitungen${address ? ` von ${address}` : ""}.`,
+    /** Knopf und zugleich der Name, mit dem eine beginnt. */
+    add: "Neue Signatur",
+    name: "Name",
+    text: "Text der Signatur",
+    textHint:
+      "Unter der Mail lässt sie sich noch ändern. Umschalt+Enter beginnt eine neue Zeile ohne Abstand.",
+    delete: (name: string) => `„${name}“ löschen`,
+    deleteQuestion: (name: string) => `Signatur „${name}“ löschen?`,
+    /** `accounts` zählt Adressen auf, am Ende vielleicht `signedOut`. */
+    deleteDefault: (accounts: string) =>
+      `Sie ist Vorgabe für ${accounts}. Dort gilt danach „Keine“.`,
+    signedOut: (n: number) =>
+      plural(n, { one: "ein abgemeldetes Konto", other: `${n} abgemeldete Konten` }),
+
+    defaults: "Vorgaben für Signaturen",
+    defaultsOwner: (address: string) =>
+      `Die Vorgaben gelten für ${address}. Ein anderes Konto wählst du oben im Fenster.`,
+    newMail: "Neue Mails",
+    replies: "Antworten und Weiterleitungen",
+    none: "Keine",
+
+    /** So heißt die bisherige einzige; weitere bekommen eine Zahl dahinter. */
+    movedName: "Signatur",
   },
 
   absenceOwner: (address: string) =>

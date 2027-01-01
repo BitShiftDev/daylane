@@ -71,7 +71,7 @@ describe("Einstellungen auf Englisch", () => {
       "Every hour",
       "Every 10 minutes",
     ]);
-    expect(container.textContent).toContain(`It appears below every new message from ${ACCOUNT.email}, where`);
+    expect(container.textContent).toContain(`below new messages, replies and forwarded messages from ${ACCOUNT.email}.`);
     expect(container.textContent).toContain(
       "until you mark it with “Read”. For shared mailboxes, you set this under “Accounts”.",
     );

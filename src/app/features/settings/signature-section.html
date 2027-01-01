@@ -1,0 +1,90 @@
+@if (session.account(); as account) {
+  @let list = store.list();
+  <h3 id="settings-signatures-title">{{ t.title }}</h3>
+  <div class="card" role="group" aria-labelledby="settings-signatures-title">
+    @if (list.length > 0) {
+      <ul>
+        @for (signature of list; track signature.id) {
+          @let expanded = open() === signature.id;
+          <li>
+            <div class="row">
+              <button
+                type="button"
+                class="quiet name"
+                [attr.aria-expanded]="expanded"
+                (click)="toggle(signature.id)"
+              >
+                <dl-icon name="chevron-right" [size]="16" />
+                <span>{{ nameOf(signature) }}</span>
+              </button>
+              <button
+                type="button"
+                class="quiet icon"
+                [attr.aria-disabled]="deleting() === signature.id"
+                (click)="deleting.set(signature.id)"
+              >
+                <dl-icon name="trash" [size]="16" [label]="t.delete(nameOf(signature))" />
+              </button>
+            </div>
+            @if (deleting() === signature.id) {
+              <div class="step" role="group" [attr.aria-label]="common.confirmDelete" dlStep>
+                <p>{{ t.deleteQuestion(nameOf(signature)) }} {{ consequence(signature) }}</p>
+                <div class="buttons">
+                  <button type="button" class="danger" (click)="remove(signature.id)">
+                    {{ common.delete }}
+                  </button>
+                  <button type="button" class="quiet" (click)="deleting.set(null)">
+                    {{ common.cancel }}
+                  </button>
+                </div>
+              </div>
+            }
+            @if (expanded) {
+              <app-signature-editor [signature]="signature" />
+            }
+          </li>
+        }
+      </ul>
+    }
+    <div class="row">
+      <p class="text hint">
+        @if (list.length === 0) {
+          {{ t.empty(address()) }}
+        } @else if (session.several()) {
+          {{ t.hint }}
+        }
+      </p>
+      <button #create type="button" class="new" (click)="add(account.id)">
+        <dl-icon name="plus" [size]="16" />
+        {{ t.add }}
+      </button>
+    </div>
+  </div>
+
+  @if (list.length > 0) {
+    @let defaults = store.defaultsOf(account.id);
+    <h3 id="settings-signature-defaults-title">{{ t.defaults }}</h3>
+    @if (address(); as address) {
+      <p class="hint">{{ t.defaultsOwner(address) }}</p>
+    }
+    <div class="card" role="group" aria-labelledby="settings-signature-defaults-title">
+      @for (use of uses; track use) {
+        <div class="row">
+          <label class="text" [for]="'settings-signature-' + use">{{ t[use] }}</label>
+          <select
+            #choice
+            [id]="'settings-signature-' + use"
+            (change)="store.setDefault(account.id, use, choice.value || null)"
+          >
+            <option value="" [selected]="defaults[use] === null">{{ t.none }}</option>
+            @for (signature of list; track signature.id) {
+              <option [value]="signature.id" [selected]="signature.id === defaults[use]">
+                {{ nameOf(signature) }}
+              </option>
+            }
+          </select>
+        </div>
+      }
+    </div>
+  }
+}
