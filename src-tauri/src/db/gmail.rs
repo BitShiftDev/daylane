@@ -18,7 +18,7 @@ use super::{
     upsert_synced_message, visible_from_folder,
 };
 use crate::google::{Place, UNREAD, show_labels, with_changes};
-use crate::model::{LabelOp, MailOp, Message};
+use crate::model::{LabelOp, LabelVisibility, MailOp, Message};
 use crate::provider::ProviderKind;
 
 /// Was die eigenen Änderungen im Konto `?1`, die noch ausstehen, über Labels sagen: je Mail
@@ -66,6 +66,28 @@ pub struct GmailLabel {
     pub message_visibility: Option<String>,
     pub text_color: Option<String>,
     pub background_color: Option<String>,
+}
+
+impl GmailLabel {
+    /// Jemand hat es selbst angelegt; die übrigen gehören Gmail.
+    pub fn is_own(&self) -> bool {
+        self.kind.as_deref() == Some("user")
+    }
+
+    // Gmail lässt beides weg, solange niemand etwas eingestellt hat.
+
+    pub fn sidebar(&self) -> LabelVisibility {
+        match self.list_visibility.as_deref() {
+            Some("labelHide") => LabelVisibility::Hide,
+            Some("labelShowIfUnread") => LabelVisibility::ShowIfUnread,
+            _ => LabelVisibility::Show,
+        }
+    }
+
+    /// Steht auch in Listen an den Mails.
+    pub fn in_lists(&self) -> bool {
+        self.message_visibility.as_deref() != Some("hide")
+    }
 }
 
 /// Alle Labels eines Kontos, nach ID.

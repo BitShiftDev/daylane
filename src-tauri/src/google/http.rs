@@ -33,6 +33,9 @@ pub(super) mod cost {
     pub const MODIFY: u32 = 5;
     /// Nur ID und Labels; billiger als mit Kopfzeilen ist das nicht.
     pub const MINIMAL: u32 = 20;
+    /// Ein Label anlegen, ändern oder löschen. Für `patch` nennt Google nichts; gerechnet ist es
+    /// wie `update`.
+    pub const CHANGE_LABEL: u32 = 5;
 }
 
 impl GoogleClient {
@@ -61,7 +64,9 @@ impl GoogleClient {
                 None => request,
             }
         };
-        self.send(units, self.url(path, query), request).await
+        self.send(units, self.url(path, query), request)
+            .await
+            .and_then(|body| parse(&body))
     }
 
     /// Schickt `body` an `users/me/…`, sonst wie `get`.
@@ -72,7 +77,29 @@ impl GoogleClient {
         body: &impl Serialize,
     ) -> Result<T, ProviderError> {
         let request = |url| self.login.http().post(url).json(body);
-        self.send(units, self.url(path, &[]), request).await
+        self.send(units, self.url(path, &[]), request)
+            .await
+            .and_then(|body| parse(&body))
+    }
+
+    /// Ändert an `users/me/…` nur, was `body` nennt, sonst wie `get`.
+    pub(super) async fn patch<T: DeserializeOwned>(
+        &self,
+        units: u32,
+        path: &[&str],
+        body: &impl Serialize,
+    ) -> Result<T, ProviderError> {
+        let request = |url| self.login.http().patch(url).json(body);
+        self.send(units, self.url(path, &[]), request)
+            .await
+            .and_then(|body| parse(&body))
+    }
+
+    /// Löscht `users/me/…`. Die Antwort ist leer.
+    pub(super) async fn delete(&self, units: u32, path: &[&str]) -> Result<(), ProviderError> {
+        let request = |url| self.login.http().delete(url);
+        self.send(units, self.url(path, &[]), request).await?;
+        Ok(())
     }
 
     fn url(&self, path: &[&str], query: &[(&str, &str)]) -> Url {
@@ -88,13 +115,13 @@ impl GoogleClient {
         url
     }
 
-    /// Schickt die Anfrage, die `request` baut, und liest die Antwort.
-    async fn send<T: DeserializeOwned>(
+    /// Schickt die Anfrage, die `request` baut, und liefert den Text der Antwort.
+    async fn send(
         &self,
         units: u32,
         url: Url,
         request: impl Fn(Url) -> RequestBuilder,
-    ) -> Result<T, ProviderError> {
+    ) -> Result<String, ProviderError> {
         let mut is_retry = false;
         loop {
             self.budget.spend(units).await;
@@ -111,8 +138,7 @@ impl GoogleClient {
             let body = response.text().await.map_err(network)?;
             if (200..300).contains(&status) {
                 self.budget.answered();
-                return serde_json::from_str(&body)
-                    .map_err(|e| ProviderError::InvalidResponse(e.to_string()));
+                return Ok(body);
             }
             let retry_after = retry_after.as_ref().and_then(|v| v.to_str().ok());
             return Err(match classify(status, retry_after, &body) {
@@ -123,6 +149,10 @@ impl GoogleClient {
             });
         }
     }
+}
+
+fn parse<T: DeserializeOwned>(body: &str) -> Result<T, ProviderError> {
+    serde_json::from_str(body).map_err(|e| ProviderError::InvalidResponse(e.to_string()))
 }
 
 fn network(e: reqwest::Error) -> ProviderError {

@@ -74,6 +74,7 @@ pub(super) fn classify(status: u16, retry_after: Option<&str>, body: &str) -> Re
         403 if has(&["dailyLimitExceeded"]) => ProviderError::Unavailable(text),
         403 => ProviderError::Forbidden(text),
         404 => ProviderError::NotFound(text),
+        409 => ProviderError::Conflict(text),
         408 | 500.. => ProviderError::Unavailable(text),
         _ => ProviderError::Rejected(text),
     })
@@ -118,6 +119,7 @@ mod tests {
         assert!(matches!(kind(403, "dailyLimitExceeded"), Unavailable(_)));
         assert!(matches!(kind(403, "insufficientPermissions"), Forbidden(_)));
         assert!(matches!(kind(404, "notFound"), NotFound(_)));
+        assert!(matches!(kind(409, "aborted"), Conflict(_)));
         assert!(matches!(kind(400, "invalidArgument"), Rejected(_)));
         for status in [500, 502, 503, 504] {
             assert!(matches!(kind(status, "backendError"), Unavailable(_)));

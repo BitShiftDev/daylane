@@ -1,27 +1,25 @@
-//! Eigene Labels: die Liste eines Kontos, welche an einer Mail oder Konversation stehen und
-//! welche Mails ein Label tragen.
+//! Eigene Labels: die Liste eines Kontos, welche an einer Mail oder Konversation stehen, welche
+//! Mails ein Label tragen, und wie man Labels anlegt, ändert und löscht.
 //!
 //! Mails nennen nur IDs. Name und Farbe holt die Oberfläche aus der Liste; so gilt ein neuer
 //! Name überall, ohne dass sie die Mails noch einmal liest.
 
+use std::future::Future;
+
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use super::{
-    AccountState, AppState, CommandResult, ConversationSummary, MAX_FOLDER_MESSAGES, MessageSummary,
+    AccountState, AppState, CommandError, CommandResult, ConversationSummary, ErrorKind,
+    MAX_FOLDER_MESSAGES, MessageSummary,
 };
+use crate::background::pending::process_pending_changes;
 use crate::db::{self, ConversationEntry, OwnLabel};
-use crate::model::Message;
-
-/// Wann ein Label in der Ordnerleiste steht.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum LabelVisibility {
-    Show,
-    /// Nur mit ungelesenen Mails.
-    ShowIfUnread,
-    Hide,
-}
+use crate::google::GoogleClient;
+use crate::google::labels::LabelError;
+use crate::model::{LabelEdit, LabelLoss, LabelVisibility, Message, NewLabel};
+use crate::provider::ProviderError;
+use crate::texts;
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -44,18 +42,14 @@ pub struct LabelSummary {
 impl From<OwnLabel> for LabelSummary {
     fn from(own: OwnLabel) -> Self {
         let label = own.label;
+        let (sidebar, in_lists) = (label.sidebar(), label.in_lists());
         Self {
             id: label.id,
             name: label.name,
             text_color: label.text_color,
             background_color: label.background_color,
-            // Gmail lässt beides weg, solange niemand etwas eingestellt hat.
-            sidebar: match label.list_visibility.as_deref() {
-                Some("labelHide") => LabelVisibility::Hide,
-                Some("labelShowIfUnread") => LabelVisibility::ShowIfUnread,
-                _ => LabelVisibility::Show,
-            },
-            in_lists: label.message_visibility.as_deref() != Some("hide"),
+            sidebar,
+            in_lists,
             unread_count: own.unread_count,
             older_missing: own.older_missing,
         }
@@ -96,7 +90,108 @@ pub async fn label_conversations(
     account.labeled_conversations(&label_id, limit).await
 }
 
+impl From<LabelError> for CommandError {
+    fn from(e: LabelError) -> Self {
+        let message = e.to_string();
+        match e {
+            LabelError::Invalid(_) => Self::new(ErrorKind::Invalid, message),
+            LabelError::Missing => Self::new(ErrorKind::NotFound, message),
+            LabelError::Unfinished { cause, .. } => Self {
+                message,
+                ..cause.into()
+            },
+            LabelError::Provider(ProviderError::Network(_)) => {
+                Self::new(ErrorKind::Network, texts::labels::only_online())
+            }
+            LabelError::Provider(e) => e.into(),
+        }
+    }
+}
+
+/// Legt ein Label an und gibt seine ID zurück.
+#[tauri::command]
+pub async fn create_mail_label(
+    state: State<'_, AppState>,
+    account_id: String,
+    label: NewLabel,
+) -> CommandResult<String> {
+    state.account(&account_id)?.create_label(&label).await
+}
+
+/// Ändert Name, Platz, Farbe oder Sichtbarkeit eines Labels.
+#[tauri::command]
+pub async fn change_mail_label(
+    state: State<'_, AppState>,
+    account_id: String,
+    label_id: String,
+    edit: LabelEdit,
+) -> CommandResult<()> {
+    let account = state.account(&account_id)?;
+    account.change_label(&label_id, &edit).await
+}
+
+/// Was mit einem Label verschwände, für die Rückfrage vor [`delete_mail_label`].
+#[tauri::command]
+pub async fn mail_label_loss(
+    state: State<'_, AppState>,
+    account_id: String,
+    label_id: String,
+) -> CommandResult<LabelLoss> {
+    state.account(&account_id)?.label_loss(&label_id).await
+}
+
+/// Löscht ein Label endgültig, samt denen darunter; `known_below` ist `below` aus
+/// [`mail_label_loss`]. Vorher gehen wartende Änderungen hinaus: Was jemand an Mails schon
+/// getan hat, soll Gmail noch mit dem Label erfahren.
+#[tauri::command]
+pub async fn delete_mail_label(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    account_id: String,
+    label_id: String,
+    known_below: Vec<String>,
+) -> CommandResult<()> {
+    let account = state.mailbox_able(&account_id, |c| c.labels)?;
+    process_pending_changes(&app, &account).await;
+    account.delete_label(&label_id, &known_below).await
+}
+
 impl AccountState {
+    /// Führt eine Änderung an Labels aus, während kein Abgleich läuft: Der könnte sonst den
+    /// Stand davor zurückschreiben.
+    async fn change_labels<T, F>(&self, change: impl FnOnce(GoogleClient) -> F) -> CommandResult<T>
+    where
+        F: Future<Output = Result<T, LabelError>>,
+    {
+        self.require(|c| c.labels)?;
+        self.sign_out_signal
+            .run(async {
+                let _sync = self.sync_lock.lock().await;
+                Ok(change(self.gmail()?).await?)
+            })
+            .await
+    }
+
+    pub(super) async fn create_label(&self, label: &NewLabel) -> CommandResult<String> {
+        self.change_labels(|gmail| async move { gmail.create_label(label).await })
+            .await
+    }
+
+    pub(super) async fn change_label(&self, id: &str, edit: &LabelEdit) -> CommandResult<()> {
+        self.change_labels(|gmail| async move { gmail.change_label(id, edit).await })
+            .await
+    }
+
+    pub(super) async fn label_loss(&self, id: &str) -> CommandResult<LabelLoss> {
+        self.change_labels(|gmail| async move { gmail.label_loss(id).await })
+            .await
+    }
+
+    pub(super) async fn delete_label(&self, id: &str, known_below: &[String]) -> CommandResult<()> {
+        self.change_labels(|gmail| async move { gmail.delete_label(id, known_below).await })
+            .await
+    }
+
     pub(super) async fn labeled_messages(
         &self,
         label_id: &str,

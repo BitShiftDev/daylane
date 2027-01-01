@@ -28,6 +28,12 @@ pub(crate) struct Mailbox {
     pub(crate) labels: Vec<(String, String)>,
     /// Felder eigener Labels, die anders sind als üblich, nach ID.
     pub(crate) label_fields: HashMap<String, Value>,
+    /// Benennt Gmail ein Label um, nimmt es die darunter mit.
+    pub(crate) renames_below: bool,
+    /// Was an Labels zu ändern war: Methode, ID (beim Anlegen leer) und Inhalt, auch Abgelehntes.
+    label_changes: Vec<(String, String, Value)>,
+    /// So viele Labels legte schon jemand über die Schnittstelle an.
+    created_labels: usize,
     /// Die älteste zuerst.
     mails: Vec<Mail>,
     /// So viele kamen bisher an; danach richtet sich ihre Zeit.
@@ -123,6 +129,9 @@ impl Gmail {
         let gmail = Self(Arc::new(Mutex::new(Mailbox {
             labels: Vec::new(),
             label_fields: HashMap::new(),
+            renames_below: false,
+            label_changes: Vec::new(),
+            created_labels: 0,
             mails: Vec::new(),
             arrived: 0,
             history_id: 1_000,
@@ -260,6 +269,38 @@ impl Gmail {
         std::mem::take(&mut self.mailbox().modified)
     }
 
+    /// Die Änderungen an Labels seit dem letzten Aufruf, etwa `PATCH Label_1 {"name":"Chor"}`.
+    pub(crate) fn take_label_changes(&self) -> Vec<String> {
+        let changes = std::mem::take(&mut self.mailbox().label_changes);
+        let changes = changes.into_iter().map(|(method, id, body)| {
+            let body = if body.is_null() {
+                String::new()
+            } else {
+                body.to_string()
+            };
+            [method, id, body]
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ")
+        });
+        changes.collect()
+    }
+
+    /// Namen und IDs der eigenen Labels, nach Name.
+    pub(crate) fn own_labels(&self) -> Vec<String> {
+        let mailbox = self.mailbox();
+        let labels = mailbox.labels.iter();
+        let mut labels: Vec<_> = labels.map(|(id, name)| format!("{name} {id}")).collect();
+        labels.sort();
+        labels
+    }
+
+    /// Löscht ein Label, wie es auch im Browser geht.
+    pub(crate) fn delete_label(&self, id: &str) {
+        self.mailbox().remove_label(id);
+    }
+
     /// Wie `take_requests`, aber nur die IDs der geholten Mails.
     pub(crate) fn take_fetched(&self) -> Vec<String> {
         let requests = self.take_requests();
@@ -275,7 +316,10 @@ impl Respond for Gmail {
         let path = request.url.path().strip_prefix(PREFIX).unwrap();
         let query: Vec<(String, String)> = request.url.query_pairs().into_owned().collect();
         let mut mailbox = self.mailbox();
+        let method = request.method.as_str();
         let noted = match request.url.query() {
+            // Nur an Labels geht dieselbe Adresse mit verschiedenen Methoden.
+            _ if path.starts_with("labels") && method != "GET" => format!("{method} {path}"),
             Some(query) if matches!(path, "messages" | "history") => format!("{path}?{query}"),
             _ => path.to_owned(),
         };
@@ -284,8 +328,17 @@ impl Respond for Gmail {
         let modified = path
             .strip_prefix("messages/")
             .and_then(|path| path.strip_suffix("/modify"));
-        let method = if modified.is_some() { "POST" } else { "GET" };
-        assert_eq!(request.method.as_str(), method, "{path}");
+        let label_change = (method != "GET").then(|| path.strip_prefix("labels"));
+        let label_change = label_change.flatten().map(|id| {
+            let id = id.trim_start_matches('/').to_owned();
+            let body = request.body_json().unwrap_or_default();
+            (method.to_owned(), id, body)
+        });
+        if label_change.is_none() {
+            let expected = if modified.is_some() { "POST" } else { "GET" };
+            assert_eq!(method, expected, "{path}");
+        }
+        mailbox.label_changes.extend(label_change.clone());
         let change: Option<Value> = modified.map(|_| request.body_json().unwrap());
         if let (Some(id), Some(change)) = (modified, &change) {
             mailbox.modified.push((id.to_owned(), change.clone()));
@@ -295,6 +348,9 @@ impl Respond for Gmail {
         }
         let answer = match (modified, &change) {
             (Some(id), Some(change)) => mailbox.modify(id, change),
+            _ if let Some((method, id, body)) = &label_change => {
+                mailbox.change_label(method, id, body)
+            }
             _ => mailbox.answer(path, &query),
         };
         match &mailbox.rewrite {
@@ -324,6 +380,78 @@ impl Mailbox {
                 self.note(kind, id, Some(&labels));
             }
         }
+    }
+
+    /// Löscht ein Label. Dass die Mails es verlieren, steht nicht unter den Änderungen.
+    fn remove_label(&mut self, id: &str) {
+        self.labels.retain(|(known, _)| known != id);
+        self.label_fields.remove(id);
+        for mail in &mut self.mails {
+            mail.labels.retain(|label| label != id);
+        }
+    }
+
+    fn change_label(&mut self, method: &str, id: &str, body: &Value) -> ResponseTemplate {
+        let is_known = self.labels.iter().any(|(known, _)| known == id);
+        if method != "POST" && !is_known {
+            return refusal(404, "notFound");
+        }
+        if method == "DELETE" {
+            self.remove_label(id);
+            return ResponseTemplate::new(204);
+        }
+        if let Some(name) = body.get("name").map(|name| name.as_str().unwrap()) {
+            let is = |known: &str| known.to_lowercase() == name.to_lowercase();
+            if self
+                .labels
+                .iter()
+                .any(|(other, known)| other != id && is(known))
+            {
+                return refusal(409, "aborted");
+            }
+            // „Chats“ steht in keiner Liste, und doch lehnt Gmail es ab.
+            if ["INBOX", "SPAM", "Chats"].into_iter().any(is) || name.chars().count() > 225 {
+                return refusal(400, "invalidArgument");
+            }
+        }
+        let id = if method == "POST" {
+            assert!(
+                body.get("labelListVisibility").is_some()
+                    && body.get("messageListVisibility").is_some(),
+                "Beim Anlegen verlangt Gmail beides: {body}"
+            );
+            self.created_labels += 1;
+            let id = format!("Label_neu_{}", self.created_labels);
+            self.labels.push((id.clone(), String::new()));
+            let uncolored = json!({ "color": null });
+            self.label_fields.insert(id.clone(), uncolored);
+            id
+        } else {
+            id.to_owned()
+        };
+        for (field, value) in body.as_object().unwrap() {
+            if field != "name" {
+                let fields = self.label_fields.entry(id.clone()).or_insert(json!({}));
+                fields[field] = value.clone();
+                continue;
+            }
+            let label = self.labels.iter_mut().find(|(known, _)| *known == id);
+            let name = value.as_str().unwrap().to_owned();
+            let former = std::mem::replace(&mut label.unwrap().1, name.clone());
+            if self.renames_below && !former.is_empty() {
+                for (_, below) in &mut self.labels {
+                    if let Some(rest) = below.strip_prefix(&format!("{former}/")) {
+                        *below = format!("{name}/{rest}");
+                    }
+                }
+            }
+        }
+        let list = self.label_list();
+        let labels = list["labels"].as_array().unwrap();
+        let mut answer = labels.iter().find(|l| l["id"] == *id).unwrap().clone();
+        // Die Art nennt Gmail hier nicht.
+        answer.as_object_mut().unwrap().remove("type");
+        ResponseTemplate::new(200).set_body_json(answer)
     }
 
     /// Lehnt ab, was auch Gmail ablehnt: `SENT` und `DRAFT` vergibt niemand, und an Entwürfen

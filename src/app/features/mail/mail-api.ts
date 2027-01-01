@@ -41,6 +41,39 @@ export interface LabelSummary {
   olderMissing: boolean;
 }
 
+/** Farben eines Labels; Gmail nimmt beide nur zusammen und nur aus seiner Palette. */
+export interface LabelColor {
+  textColor: string;
+  backgroundColor: string;
+}
+
+/** Name eines Labels und das, unter dem es liegt; `null` auf oberster Ebene. Auch ein `/` im Namen gliedert. */
+export interface LabelPlace {
+  parentId: string | null;
+  name: string;
+}
+
+export interface NewLabel extends Pick<LabelSummary, "sidebar" | "inLists"> {
+  place: LabelPlace;
+  color: LabelColor | null;
+}
+
+/** Was sich an einem Label ändern soll; alles andere bleibt, wie es beim Anbieter ist. */
+export interface LabelEdit extends Partial<NewLabel> {
+  /** So hieß es, als jemand anfing, es umzubenennen; daran findet ein zweiter Versuch den Rest. */
+  formerName?: string;
+  /** Nimmt ihm seine Farbe. */
+  removesColor?: boolean;
+}
+
+/** Was mit einem Label verschwände. */
+export interface LabelLoss {
+  /** Mails, die es tragen; `null`, wenn der Anbieter es nicht sagt. */
+  mails: number | null;
+  /** IDs der Labels darunter. */
+  below: string[];
+}
+
 /** Woher ein gelöschter Ordner kam; `parentId` ist `null` auf oberster Ebene. */
 export interface FolderOrigin {
   name: string;
@@ -318,6 +351,26 @@ export class MailApi {
   /** Eigene Labels eines Kontos, nach Name. */
   mailLabels(accountId: string): Promise<LabelSummary[]> {
     return invoke("mail_labels", { accountId });
+  }
+
+  /** Legt ein Label an und gibt seine ID zurück. */
+  createLabel(accountId: string, label: NewLabel): Promise<string> {
+    return invoke("create_mail_label", { accountId, label });
+  }
+
+  /** Mit dem Namen eines Labels ändern sich auch die der Labels darunter. */
+  changeLabel(accountId: string, labelId: string, edit: LabelEdit): Promise<void> {
+    return invoke("change_mail_label", { accountId, labelId, edit });
+  }
+
+  /** Zählt beim Anbieter, was `deleteLabel` träfe. */
+  labelLoss(accountId: string, labelId: string): Promise<LabelLoss> {
+    return invoke("mail_label_loss", { accountId, labelId });
+  }
+
+  /** Löscht ein Label samt denen darunter endgültig; gibt es mehr als `knownBelow`, geschieht nichts. */
+  deleteLabel(accountId: string, labelId: string, knownBelow: readonly string[]): Promise<void> {
+    return invoke("delete_mail_label", { accountId, labelId, knownBelow });
   }
 
   /** Legt einen Ordner an, ohne `parentId` auf oberster Ebene, und gibt seine ID zurück. */
