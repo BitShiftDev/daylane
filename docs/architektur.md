@@ -445,8 +445,9 @@ ihren Entwurf hinaus, und jeder Schritt steht am Eintrag der Outbox, bevor der n
   Sendelimit: Lag der Entwurf einer wartenden Mail schon bei Gmail und ist er weg, sieht Daylane erst nach.
   Ging genau diese Mail hinaus, ist sie fertig. Ging ein älterer oder im Browser geänderter Stand hinaus,
   fragt der Postausgang. Als solcher zählt in der Unterhaltung, was denselben Betreff oder einen Empfänger
-  mit ihr gemeinsam hat. Blieb die Antwort auf das Speichern aus, kennt Daylane die Unterhaltung vielleicht
-  nicht; dann sucht es unter allen Gesendeten, und beides muss passen. Findet sich nichts, hat jemand den
+  mit ihr gemeinsam hat. Blieb die Antwort auf das Speichern aus, liegt der Entwurf vielleicht in einer
+  anderen Unterhaltung; dann sucht Daylane unter allen Gesendeten, auch wenn das Nachsehen erst später
+  gelingt, und außerhalb der bekannten Unterhaltung muss beides passen. Findet sich nichts, hat jemand den
   Entwurf gelöscht, und die Mail geht hinaus. Verschwindet er, während die fertige Mail hochgeht, entsteht
   kein neuer (`DraftVanished`), und der nächste Lauf sieht ebenso nach. Liegt er nur geändert noch da,
   bleibt er liegen, und die Mail geht über einen neuen hinaus.

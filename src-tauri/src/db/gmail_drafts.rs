@@ -62,10 +62,12 @@ pub async fn begin_gmail_draft(
     Ok(())
 }
 
-/// Der Stand kam sicher nicht an; zu suchen ist er nicht.
+/// Der Stand kam sicher nicht an; zu suchen ist er nicht, und der Entwurf lag bis zuletzt in der
+/// bisherigen Unterhaltung.
 pub async fn drop_draft_attempt(db: &Db, account_id: &str, outbox_id: &str) -> sqlx::Result<()> {
     sqlx::query(
-        "UPDATE outbox SET draft_attempt = NULL, draft_key = NULL
+        "UPDATE outbox SET draft_attempt = NULL, draft_key = NULL,
+             gmail_trace = json_set(gmail_trace, '$.isOpen', json('false'))
          WHERE account_id = ? AND id = ?",
     )
     .bind(account_id)
@@ -127,7 +129,8 @@ pub async fn store_gmail_draft(
 
 /// Den Entwurf gibt es bei Gmail nicht mehr so, wie Daylane ihn kennt. Der lokale wird beim
 /// nächsten Speichern ein neuer, in derselben Unterhaltung. `gmail_trace` bleibt: Vor dem Senden
-/// zeigt sich daran, ob der Entwurf gelöscht oder im Browser gesendet wurde.
+/// zeigt sich daran, ob der Entwurf gelöscht oder im Browser gesendet wurde. Auch `is_open` gilt
+/// weiter, obwohl `draft_attempt` geht, denn das Nachsehen gelingt vielleicht erst später.
 pub async fn lose_gmail_draft(db: &Db, account_id: &str, outbox_id: &str) -> sqlx::Result<()> {
     let mut tx = begin_write(db).await?;
     lose(&mut tx, account_id, outbox_id).await?;
@@ -276,7 +279,7 @@ async fn replace(
     sqlx::query(
         "UPDATE outbox SET remote_draft_id = ?, draft_attempt = NULL, draft_key = NULL,
              uploaded_revision = MAX(uploaded_revision, ?), last_error = NULL,
-             gmail_trace = json_set(gmail_trace, '$.threadId', ?)
+             gmail_trace = json_set(gmail_trace, '$.threadId', ?, '$.isOpen', json('false'))
          WHERE account_id = ? AND id = ?",
     )
     .bind(&message.id)
@@ -381,6 +384,7 @@ mod tests {
                 history_id: "7".into(),
                 began_at: 0,
                 thread_id: None,
+                is_open: true,
                 key: 0,
                 others: Vec::new(),
             },

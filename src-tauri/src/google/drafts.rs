@@ -152,7 +152,10 @@ pub(super) async fn store(
         Some(at) => at.thread_id.clone(),
         None => thread.as_ref().map(|thread| thread.id.clone()),
     };
-    let trace = trace_of(history_id, &ready, thread_id);
+    let trace = GmailTrace {
+        is_open: true,
+        ..trace_of(history_id, &ready, thread_id)
+    };
     let attempt = DraftAttempt {
         revision: entry.revision,
         key,
@@ -206,6 +209,7 @@ fn trace_of(history_id: String, mail: &[u8], thread_id: Option<String>) -> Gmail
         history_id,
         began_at: now_seconds(),
         thread_id,
+        is_open: false,
         key: key_of(mail),
         others: Vec::new(),
     }
@@ -271,6 +275,7 @@ async fn send(
             // Inzwischen geändert, gelöscht oder gesendet: Dann wird es ein neuer.
             Ok(Delivered::Replaced) | Err(ProviderError::NotFound(_)) if replaced.is_some() => {
                 let OutgoingMail { db, account_id, .. } = *mail;
+                db::drop_draft_attempt(db, account_id, &mail.entry.id).await?;
                 db::lose_gmail_draft(db, account_id, &mail.entry.id).await?;
                 if form == Form::Outgoing {
                     // Vielleicht ging sie im Browser hinaus; das klärt der nächste Lauf.

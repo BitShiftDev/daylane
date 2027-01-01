@@ -622,6 +622,12 @@ fn with_copy_to(raw: &[u8]) -> Vec<u8> {
     copied.into_bytes()
 }
 
+/// Dieselbe Mail mit einem anderen Betreff.
+fn renamed(raw: &[u8]) -> Vec<u8> {
+    let raw = String::from_utf8_lossy(raw);
+    raw.replacen("Subject: ", "Subject: Neu: ", 1).into_bytes()
+}
+
 /// Worauf eine Mail wartet, deren Entwurf schon bei Gmail liegt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Wait {
@@ -694,11 +700,7 @@ impl Drafts {
         match act {
             Act::Sends | Act::SendsOlder => {}
             Act::SendsWithCopy => self.gmail.edit_draft("r-1", &with_copy_to(&raw)),
-            Act::SendsRenamed => {
-                let raw = String::from_utf8(raw).unwrap();
-                let raw = raw.replace("Subject: ", "Subject: Neu: ");
-                self.gmail.edit_draft("r-1", raw.as_bytes());
-            }
+            Act::SendsRenamed => self.gmail.edit_draft("r-1", &renamed(&raw)),
             Act::Deletes => return self.gmail.delete_draft("r-1"),
         }
         self.gmail.send_draft("r-1");
@@ -827,7 +829,12 @@ async fn a_rich_mail_is_recognized() {
 #[tokio::test]
 async fn sending_in_the_browser_during_the_upload_is_noticed() {
     for part in ["parts/0", "parts/786432"] {
-        for act in [Act::Sends, Act::SendsWithCopy, Act::Deletes] {
+        for act in [
+            Act::Sends,
+            Act::SendsWithCopy,
+            Act::SendsRenamed,
+            Act::Deletes,
+        ] {
             for syncs in [false, true] {
                 let what = format!("{part} {act:?} {syncs}");
                 let drafts = Drafts::new(&format!("browser-unterwegs-{what}")).await;
@@ -840,9 +847,11 @@ async fn sending_in_the_browser_during_the_upload_is_noticed() {
                     if path != part || !mailbox.has_draft("r-1") {
                         return;
                     }
-                    if act == Act::SendsWithCopy {
-                        let raw = mailbox.raw_draft("r-1");
-                        mailbox.edit_draft("r-1", &with_copy_to(&raw));
+                    let raw = mailbox.raw_draft("r-1");
+                    match act {
+                        Act::SendsWithCopy => mailbox.edit_draft("r-1", &with_copy_to(&raw)),
+                        Act::SendsRenamed => mailbox.edit_draft("r-1", &renamed(&raw)),
+                        _ => {}
                     }
                     if act == Act::Deletes {
                         mailbox.remove_draft("r-1");
@@ -929,6 +938,47 @@ async fn a_draft_sent_before_its_answer_is_found_in_any_conversation() {
             assert_eq!(drafts.next_try("a").await, state, "{what}");
             assert_eq!(drafts.sent_from_here(), from_here, "{what}");
             assert_eq!(drafts.count_sent(), 2, "{what}");
+            drafts.close().await;
+        }
+    }
+}
+
+/// Die fertige Mail kam im Entwurf an, die Antwort darauf nicht, und mit dem Ersetzen wechselte er die
+/// Unterhaltung. Auch wenn das Nachsehen einmal scheitert, sucht der nächste Versuch nicht nur in der
+/// bisherigen.
+#[tokio::test]
+async fn a_failed_look_does_not_narrow_the_next_one() {
+    for act in [Act::Sends, Act::SendsWithCopy, Act::Deletes] {
+        for restarts in [false, true] {
+            let what = format!("{act:?} {restarts}");
+            let mut drafts = Drafts::new(&format!("browser-nochmal-{what}")).await;
+            drafts.save("a", &content("Probe")).await;
+            drafts.upload().await;
+            let former = drafts.gmail.thread_of(&drafts.gmail.drafts()[0].message_id);
+            drafts.queue_new("a").await;
+            drafts.lose_answer("upload/drafts");
+            assert_eq!(drafts.upload().await.deferred, 1);
+            drafts.answer_normally();
+            let now = drafts.gmail.thread_of(&drafts.gmail.drafts()[0].message_id);
+            assert_ne!(now, former);
+            drafts.do_in_browser(act);
+            drafts.gmail.mailbox().refuse = Some(Box::new(|path| {
+                let is_look = path.starts_with("history");
+                is_look.then(|| ResponseTemplate::new(503))
+            }));
+            assert_eq!(drafts.next_try("a").await, State::Waiting, "{what}");
+            drafts.answer_normally();
+            if restarts {
+                drafts.restart().await;
+            }
+            let (state, from_here) = match act {
+                Act::Sends => (State::Sent, 0),
+                Act::Deletes => (State::Sent, 1),
+                _ => (State::Unclear, 0),
+            };
+            assert_eq!(drafts.next_try("a").await, state, "{what}");
+            assert_eq!(drafts.sent_from_here(), from_here, "{what}");
+            assert_eq!(drafts.count_sent(), 1, "{what}");
             drafts.close().await;
         }
     }
@@ -1160,7 +1210,7 @@ async fn sending_goes_on_as_soon_as_the_limit_ends() {
 #[tokio::test]
 async fn no_mail_goes_out_twice_or_gets_lost() {
     let runs = (1..=10_u64)
-        .chain([34])
+        .chain([34, 9_114])
         .map(|seed| tokio::spawn(shuffle(seed)));
     for run in runs.collect::<Vec<_>>() {
         run.await.unwrap();

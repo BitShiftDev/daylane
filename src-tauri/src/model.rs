@@ -353,8 +353,11 @@ pub struct GmailTrace {
     pub history_id: String,
     /// Kurz davor, in Sekunden seit 1970.
     pub began_at: i64,
-    /// Unterhaltung, in der der Entwurf liegt; `None`, solange Daylane sie nicht kennt.
+    /// Unterhaltung, in der der Entwurf zuletzt lag; `None`, solange Daylane sie nicht kennt.
     pub thread_id: Option<String>,
+    /// Ob der Stand ankam, ist offen. Dann liegt der Entwurf vielleicht schon in einer anderen
+    /// Unterhaltung.
+    pub is_open: bool,
     /// Siehe [`crate::mail_header::content_key`].
     pub key: i64,
     /// IDs anderer Mails, die seitdem von hier hinausgingen; um diese geht es nicht.

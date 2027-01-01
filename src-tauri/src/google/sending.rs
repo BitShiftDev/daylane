@@ -228,7 +228,7 @@ async fn as_stored(
     client: &GoogleClient,
     trace: &GmailTrace,
 ) -> Result<Option<String>, ProviderError> {
-    let sent = find_sent(client, trace, false).await?;
+    let sent = find_sent(client, trace).await?;
     let same = sent.into_iter().find(|mail| mail.key == trace.key);
     Ok(same.map(|mail| mail.id))
 }
@@ -250,8 +250,7 @@ async fn fate(
     trace: &GmailTrace,
 ) -> Result<Fate, DeliveryError> {
     let OutgoingMail { entry, .. } = *mail;
-    // Kam auf das letzte Speichern keine Antwort, liegt er vielleicht in einer anderen Unterhaltung.
-    let sent = find_sent(client, trace, entry.draft_attempt.is_some()).await?;
+    let sent = find_sent(client, trace).await?;
     if sent.is_empty() {
         return Ok(Fate::Deleted);
     }
@@ -309,15 +308,14 @@ impl SentMail {
     }
 }
 
-/// Was seit `trace` im Browser aus der Unterhaltung des Entwurfs hinausging; mit `everywhere`, und
-/// solange Daylane sie nicht kennt, auch aus jeder anderen.
+/// Was seit `trace` im Browser aus der Unterhaltung des Entwurfs hinausging, und solange nicht
+/// feststeht, in welcher er liegt, auch aus jeder anderen.
 async fn find_sent(
     client: &GoogleClient,
     trace: &GmailTrace,
-    everywhere: bool,
 ) -> Result<Vec<SentMail>, ProviderError> {
     let thread_id = trace.thread_id.as_deref();
-    let everywhere = everywhere || thread_id.is_none();
+    let everywhere = trace.is_open || thread_id.is_none();
     let candidates = match changes::read(client, &trace.history_id).await {
         Ok(history) => {
             let mut candidates = match thread_id {
