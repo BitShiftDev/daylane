@@ -14,7 +14,7 @@ import { looksLikePerson } from "./sender-kind";
 /** Erfundene Beispieldaten für den Demo-Modus; Adressen unter example.org. */
 
 /** Firma der Beispieldaten, etwa im Bild unter einer Mail. */
-const COMPANY = say({ de: "Nordlicht Planung", en: "Northlight Planning" });
+export const COMPANY = say({ de: "Nordlicht Planung", en: "Northlight Planning" });
 
 /** Das Konto der Arbeit; Mails und Termine der Demo gehören ihm, wenn nichts anderes dabeisteht. */
 export const WORK_ACCOUNT: Account = {

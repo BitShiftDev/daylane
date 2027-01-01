@@ -51,7 +51,7 @@ The interface is available in English and German; you can switch in the settings
   dealt with yet below it. You can put a message into a free slot in the calendar.
   If you prefer something more familiar, choose the classic layout in the settings
 - **Mail:** Folders, conversations, reading with safe HTML display, writing,
-  replying, forwarding, drafts, attachments, images in the text, signature, undo
+  replying, forwarding, drafts, attachments, images in the text, signatures, undo
   send or send later, local search and search with the provider, archiving,
   moving, flagging, automatic replies
 - **Mailboxes over IMAP:** GMX, WEB.DE, Gmail, iCloud, your own web host and others,
@@ -59,9 +59,10 @@ The interface is available in English and German; you can switch in the settings
   contacts and no categories for these; a calendar that stays on your computer can be
   turned on for each account
 - **Several accounts:** Personal accounts and those of any number of
-  organisations side by side, each with its own signature. Switch between them at
-  the top of the window, or see them all together in one inbox, one calendar and
-  one search
+  organisations side by side. Switch between them at the top of the window, or see
+  them all together in one inbox, one calendar and one search
+- **Signatures:** As many as you like, each with a name. For each account you choose
+  one for new messages and one for replies
 - **Shared mailboxes:** Read, file and send on behalf of the mailbox, in the same
   switcher
 - **Folders and printing:** Create, rename and delete folders; print messages or

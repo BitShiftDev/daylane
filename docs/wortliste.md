@@ -105,6 +105,7 @@ Wie man Texte ergänzt, steht in [entwicklung.md](entwicklung.md#texte-und-sprac
 | Download-Ordner | Downloads folder | |
 | Abwesenheitsnotiz | automatic reply | wie in Outlook; der Abschnitt „Abwesenheit“ heißt „Automatic replies“ |
 | Signatur | signature | |
+| Vorgabe (Signatur) | default | je Konto, für neue Mails und für Antworten; „Keine“ heißt „None“ |
 | Bezugsmail | original message | worauf man antwortet oder was man weiterleitet |
 | zurückholen (aus dem Postausgang) | bring back | |
 | schon unterwegs | already on its way | |

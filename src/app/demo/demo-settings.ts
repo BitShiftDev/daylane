@@ -1,5 +1,11 @@
 import { DEFAULT_SETTINGS, Settings, SettingsState } from "../features/settings/settings-api";
 import { DEMO_SETTINGS_KEY, forgetRequestedLanguage, requestedLanguage } from "./demo-language";
+import { DEMO_SIGNATURES } from "./demo-signatures";
+
+const DEMO_DEFAULTS: Settings = {
+  ...DEFAULT_SETTINGS,
+  mail: { ...DEFAULT_SETTINGS.mail, ...DEMO_SIGNATURES },
+};
 
 /**
  * Einstellungen im Demo-Modus, statt `settings.json` im `localStorage`.
@@ -11,7 +17,7 @@ export class DemoSettings {
   state(): SettingsState {
     const stored = this.read();
     return {
-      settings: withRequested(stored ?? DEFAULT_SETTINGS),
+      settings: withRequested(stored ?? DEMO_DEFAULTS),
       fresh: stored === null,
       problem: null,
       setup: {
@@ -52,7 +58,7 @@ export class DemoSettings {
       // Fehlende Abschnitte mit Vorgaben auffüllen, wie `#[serde(default)]`.
       return {
         general: { ...DEFAULT_SETTINGS.general, ...parsed.general },
-        mail: { ...DEFAULT_SETTINGS.mail, ...parsed.mail },
+        mail: { ...DEMO_DEFAULTS.mail, ...parsed.mail },
         calendar: { ...DEFAULT_SETTINGS.calendar, ...parsed.calendar },
         colors: { ...DEFAULT_SETTINGS.colors, ...parsed.colors },
         classic: { ...DEFAULT_SETTINGS.classic, ...parsed.classic },

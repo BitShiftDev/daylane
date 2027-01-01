@@ -322,7 +322,27 @@ async function settingsPages(page) {
     // „Mail“ und „Calendar“ heißen auch die Bereiche.
     await page.press(`app-settings-page li:nth-child(${SECTIONS.indexOf(section) + 1}) .section-link`);
     await page.view(`Einstellungen ${section}`);
+    if (section === "Mail") await signatures(page);
   }
+}
+
+/** Legt eine Signatur an, löscht sie ohne Namen wieder und fragt bei der Vorgabe für Arbeit nach. */
+async function signatures(page) {
+  const section = "app-signature-section";
+  await page.press(`${section} .new`);
+  await page.until(visible, "#signature-name");
+  await page.view("Neue Signatur");
+  await page.key("Backspace", "Backspace", 8);
+  await page.click("Work");
+  await page.until(hasValue, "#signature-name", "Work");
+  await page.view("Signatur ohne Namen und offene Signatur");
+  await page.click("Delete “(No name)”", "Delete");
+  await page.until(hidden, `${section} .step`);
+  await page.click("Delete “Work”");
+  await page.view("Signatur löschen");
+  await page.click("Delete");
+  await page.until(hasValue, "#settings-signature-newMail", "");
+  await page.view("Vorgabe gelöscht");
 }
 
 /** Google neben Microsoft anmelden: Bis zum ersten Abruf fehlen seine Mails unter „Alle Konten“. */

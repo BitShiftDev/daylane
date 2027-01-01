@@ -43,7 +43,7 @@ Wo es Unterschiede gibt, steht es dabei.
 | Mail-Regeln | Namen, Mailadressen und Texte in Bedingungen, Zielordner, Kategorien, Mails, auf die eine Regel noch wartet | Benutzer und Korrespondenten | Benutzer | Neue Mails sortieren; bleiben lokal, beim Anbieter kommt nur das Ergebnis an (Ordner, gelesen, gekennzeichnet, Kategorien) |
 | Vorschläge für Mail-Regeln | Absender von Hand weggeräumter Mails, Zielordner, Zeitpunkt, ob ungelesen; Absender mit abgelehntem Vorschlag | Korrespondenten | Daylane | Regeln vorschlagen; bleibt lokal, höchstens 90 Tage, Abschalten löscht es. Abgelehnte Absender bleiben bis zum Abmelden |
 | Verlauf der Mail-Regeln | Welche Regel welche Mail wann verändert hat, Ordner davor und danach, vergebene Kategorien, zutreffende Bedingungen | Benutzer und Korrespondenten | Daylane | Nachvollziehen und zurücknehmen; bleibt lokal, höchstens 90 Tage und nur solange es die Mail gibt |
-| Einstellungen | Design, eigene Farben, Abrufabstand, ausgeblendete Kalender, Signatur je Konto, zuletzt gezeigtes Konto oder alle | Benutzer | Benutzer | Bedienung |
+| Einstellungen | Design, eigene Farben, Abrufabstand, ausgeblendete Kalender, Signaturen mit ihren Namen, Vorgaben dafür je Konto, zuletzt gezeigtes Konto oder alle | Benutzer | Benutzer | Bedienung |
 
 Fügt jemand ein geteiltes Postfach hinzu, gelten die Zeilen zu Mails, Anhängen
 und Mail-Regeln auch dafür: Auf dem Rechner liegt dann eine Kopie von Mails, die
@@ -100,7 +100,7 @@ Alle Daten bleiben auf dem Rechner des Benutzers, im Profil des Benutzers:
 | Access-Token | nur im Arbeitsspeicher | endet mit dem Prozess |
 | Gespeicherte Anhänge, als PDF gesicherte Mails und gesicherte Mail-Regeln | Download-Ordner | wie andere Dateien des Benutzers, nicht von Daylane verschlüsselt |
 | PDF einer Mail, während es entsteht | `~/.local/share/io.github.BitShiftDev.daylane/pdf` | Ordnerrechte `0700`; unverschlüsselt, danach sofort gelöscht |
-| Einstellungen | `~/.config/io.github.BitShiftDev.daylane/settings.json` | Benutzerrechte, nicht verschlüsselt; enthält die Signaturen und die IDs der Konten, zu denen sie gehören, das zuletzt gezeigte Konto, ob alle zusammen zu sehen waren und welche der Abwesenheitsnotiz zugestimmt haben, aber keine Inhalte aus dem Postfach |
+| Einstellungen | `~/.config/io.github.BitShiftDev.daylane/settings.json` | Benutzerrechte, nicht verschlüsselt; enthält die Signaturen mit ihren Namen und die IDs der Konten, für die sie Vorgabe sind, das zuletzt gezeigte Konto, ob alle zusammen zu sehen waren und welche der Abwesenheitsnotiz zugestimmt haben, aber keine Inhalte aus dem Postfach |
 
 Umfang der lokalen Kopie: Ordner und Mail-Metadaten der abgeglichenen Ordner,
 nach und nach die Texte aller Mails im Posteingang und in den Gesendeten
@@ -131,7 +131,7 @@ legt gesendete Mails selbst ab.
 
 Nicht automatisch gelöscht werden Anhänge und PDFs, die der Benutzer selbst in
 den Download-Ordner gespeichert hat, sowie `config.json` und `settings.json`,
-auch nicht die Signatur eines abgemeldeten Kontos.
+auch nicht die Signaturen und die Vorgaben eines abgemeldeten Kontos.
 Auch eine frühere Datenbank, die sich nicht öffnen ließ (`daylane-alt-…`), bleibt
 verschlüsselt liegen, bis der Benutzer sie löscht.
 
