@@ -17,6 +17,20 @@ export type CalendarView = "timeGridDay" | "timeGridWeek" | "dayGridMonth";
 /** Eigene Farben (`#rrggbb`) je Farbrolle ohne `--`; ohne Eintrag gilt die Vorgabe aus `colors.css`. */
 export type CustomColors = Readonly<Record<string, string>>;
 
+export interface Signature {
+  id: string;
+  /** Darf leer sein oder doppelt vorkommen. */
+  name: string;
+  html: string;
+}
+
+/** IDs aus `signatureList`; `null` heißt „Keine“. */
+export interface SignatureDefaults {
+  newMail: string | null;
+  /** Für Antworten und Weiterleitungen. */
+  replies: string | null;
+}
+
 export interface Settings {
   general: {
     startArea: StartArea;
@@ -45,11 +59,15 @@ export interface Settings {
     suggestRules: boolean;
     /** Bedenkzeit nach „Senden“ in Sekunden; 0 sendet sofort. */
     sendDelaySecs: number;
-    /** Signatur aus der Zeit mit nur einem Konto; `SignatureStore` übergibt sie dem ersten. */
-    signature: string;
-    /** Signaturen als HTML je Konto-ID; ohne Eintrag gibt es keine. */
-    signatures: Readonly<Record<string, string>>;
-    signatureOnReplies: boolean;
+    signatureList: readonly Signature[];
+    /** Je Konto-ID, auch abgemeldeter; ohne Eintrag gilt „Keine“. */
+    signatureDefaults: Readonly<Record<string, SignatureDefaults>>;
+    /** Bis 0.5.0 die Signatur je Konto-ID; `SignatureStore` zieht sie samt den beiden folgenden um. */
+    signatures?: Readonly<Record<string, string>>;
+    /** Noch davor die Signatur des einzigen Kontos. */
+    signature?: string;
+    /** Ohne Angabe standen die alten Signaturen auch unter Antworten. */
+    signatureOnReplies?: boolean;
     /** Konten, die der Abwesenheitsnotiz schon zugestimmt haben; nur für sie fragt Daylane beim Start nach ihr. */
     autoReplyAccounts: string[];
   };
@@ -122,9 +140,8 @@ export const DEFAULT_SETTINGS: Settings = {
     markReadOnOpen: true,
     suggestRules: true,
     sendDelaySecs: 10,
-    signature: "",
-    signatures: {},
-    signatureOnReplies: true,
+    signatureList: [],
+    signatureDefaults: {},
     autoReplyAccounts: [],
   },
   calendar: {

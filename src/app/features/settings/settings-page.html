@@ -201,28 +201,7 @@
         </select>
       </div>
     </div>
-    <h3 id="settings-signature-title">{{ t.mail.signature }}</h3>
-    <div class="card" role="group" aria-labelledby="settings-signature-title">
-      <div class="row stacked">
-        @if (session.account(); as account) {
-          <app-signature-editor [accountId]="account.id" />
-        }
-        <p class="hint">{{ t.mail.signatureHint(shownAddress()) }}</p>
-      </div>
-      <div class="row">
-        <div class="text">
-          <label for="settings-signature-replies">{{ t.mail.signatureOnReplies }}</label>
-        </div>
-        <input
-          id="settings-signature-replies"
-          type="checkbox"
-          role="switch"
-          #signatureOnReplies
-          [checked]="settings().mail.signatureOnReplies"
-          (change)="setMail('signatureOnReplies', signatureOnReplies.checked)"
-        />
-      </div>
-    </div>
+    <app-signature-section />
   </section>
 
   <section id="settings-absence" [hidden]="current() !== 'settings-absence'" aria-labelledby="settings-absence-title">

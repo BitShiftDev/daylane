@@ -14,6 +14,9 @@ mit 0.5.0 nicht mehr öffnen. Die Anmeldung und alle Daten bleiben.
   dann gibt es den Bereich Kalender auch dort, mit Serien, Erinnerungen und Suche. Die
   Termine liegen nur auf diesem Rechner; einladen lässt sich daraus niemand. Ausschalten
   blendet den Kalender nur aus, Abmelden löscht ihn, und Daylane warnt davor
+- Mehrere Signaturen: Unter Einstellungen → Mail beliebig viele anlegen, jede mit einem
+  Namen. Für jedes Konto gibt es eine Vorgabe für neue Mails und eine für Antworten und
+  Weiterleitungen. Vorhandene Signaturen bleiben und stehen unter denselben Mails wie bisher
 
 ### Geändert
 

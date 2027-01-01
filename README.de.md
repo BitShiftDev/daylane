@@ -53,7 +53,7 @@ Die Oberfläche gibt es auf Deutsch und Englisch, umschaltbar in den Einstellung
   klassische Oberfläche
 - **Mail:** Ordner, Konversationen, Lesen mit abgesicherter HTML-Anzeige,
   Schreiben, Antworten, Weiterleiten, Entwürfe, Anhänge, Bilder im Text,
-  Signatur, Senden rückgängig machen oder später senden, lokale Suche und
+  Signaturen, Senden rückgängig machen oder später senden, lokale Suche und
   Suche beim Anbieter, Archivieren, Verschieben, Kennzeichnen,
   Abwesenheitsnotiz
 - **Postfächer über IMAP:** GMX, WEB.DE, Gmail, iCloud, der eigene Webhoster und
@@ -61,8 +61,10 @@ Die Oberfläche gibt es auf Deutsch und Englisch, umschaltbar in den Einstellung
   und Kategorien gibt es dort nicht; ein Kalender, der nur auf dem Rechner liegt, lässt
   sich je Konto einschalten
 - **Mehrere Konten:** Private und Konten beliebig vieler Organisationen
-  nebeneinander, mit eigener Signatur, oben im Fenster umschaltbar oder alle
-  zusammen in einem Posteingang, einem Kalender und einer Suche
+  nebeneinander, oben im Fenster umschaltbar oder alle zusammen in einem
+  Posteingang, einem Kalender und einer Suche
+- **Signaturen:** Beliebig viele, jede mit einem Namen. Für jedes Konto wählst du
+  eine für neue Mails und eine für Antworten
 - **Geteilte Postfächer:** Lesen, ablegen und im Namen des Postfachs senden, im
   selben Umschalter
 - **Ordner und Druck:** Ordner anlegen, umbenennen und löschen; Mails drucken

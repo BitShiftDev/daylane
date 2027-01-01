@@ -103,7 +103,7 @@ describe("Signatur, Bedenkzeit und Bilder", () => {
   const queued = () =>
     commands.calls.filter((c) => c.cmd === "queue_mail").map((c) => c.args["mail"] as OutgoingMail);
 
-  it("setzt die Signatur unter neue Mails, und die allein ist noch kein Entwurf", async () => {
+  it("setzt die Signatur aus 0.5.0 weiter unter neue Mails, und die allein ist noch kein Entwurf", async () => {
     const { fixture } = await renderShell({ mail: { signature: SIGNATURE } });
     button("Neue Mail").click();
     const text = await screen.findByRole("textbox", { name: "Text der Mail" });
@@ -118,12 +118,23 @@ describe("Signatur, Bedenkzeit und Bilder", () => {
     expect(queued()[0].bodyHtml).toBe(`<p></p>${SIGNATURE}`);
   });
 
-  it.each([true, false])("folgt bei Antworten der Einstellung (%s)", async (signatureOnReplies) => {
-    await renderShell({ mail: { signature: SIGNATURE, signatureOnReplies } });
+  it.each([
+    ["eigene Vorgabe", { replies: "s-2" }, "Kurz"],
+    ["„Keine“", { replies: null }, ""],
+  ])("nimmt für Antworten deren Vorgabe: %s", async (_, { replies }, expected) => {
+    await renderShell({
+      mail: {
+        signatureList: [
+          { id: "s-1", name: "Arbeit", html: SIGNATURE },
+          { id: "s-2", name: "Kurz", html: "<p>Kurz</p>" },
+        ],
+        signatureDefaults: { [ACCOUNT.id]: { newMail: "s-1", replies } },
+      },
+    });
     screen.getByRole("option", { name: /Projektplan/ }).click();
     (await screen.findByRole("button", { name: /^Antworten/ })).click();
     const text = await screen.findByRole("textbox", { name: "Text der Mail" });
-    expect(text.textContent!.includes("Viele Grüße")).toBe(signatureOnReplies);
+    expect(text.textContent).toBe(expected);
   });
 
   it("holt eine Mail in der Bedenkzeit zurück ins Formular", async () => {

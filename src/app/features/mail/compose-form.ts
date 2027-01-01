@@ -322,11 +322,11 @@ export class ComposeForm {
     return moved;
   }
 
-  /** Ersetzt die Signatur im Text; ohne eigenen Text bleibt die Mail dabei leer. */
+  /** Ersetzt die Vorgabe des einen Kontos im Text durch die des anderen; nur neue Mails wechseln es. Ohne eigenen Text bleibt die Mail dabei leer. */
   private changeSignature(from: string, to: string): void {
-    const signature = this.signatures.of(to);
+    const signature = this.signatures.textFor(to, "newMail");
     const untouched = this.hasNoText();
-    this.editor()?.replaceSection(this.signatures.of(from), signature);
+    this.editor()?.replaceSection(this.signatures.textFor(from, "newMail"), signature);
     const draft = this.currentDraft();
     this.compose.changeSender({
       ...draft,

@@ -30,7 +30,7 @@ import { LanguageSwitch } from "./language-switch";
 import { LayoutChoice } from "./layout-choice";
 import { Layout, Settings, SettingsApi, StartArea, Theme } from "./settings-api";
 import { SettingsStore } from "./settings-store";
-import { SignatureEditor } from "./signature-editor";
+import { SignatureSection } from "./signature-section";
 
 interface Option<T> {
   value: T;
@@ -109,7 +109,7 @@ function withCurrent<T>(options: Option<T>[], current: T, label: (value: T) => s
     LanguageSelect,
     LayoutChoice,
     RulesSection,
-    SignatureEditor,
+    SignatureSection,
   ],
   templateUrl: "./settings-page.html",
   styleUrl: "./settings-page.css",
@@ -191,7 +191,7 @@ export class SettingsPage {
     return options;
   });
 
-  /** Wem Signatur, Notiz und Regeln gehören; `null` bei nur einem Konto. */
+  /** Wem die Regeln gehören; `null` bei nur einem Konto. */
   protected readonly shownAddress = computed(() => {
     const account = this.session.account();
     return account && this.session.distinguishingName(account.id);
@@ -272,10 +272,7 @@ export class SettingsPage {
     this.store.update("general", { showMascot });
   }
 
-  protected setMail(
-    key: "threaded" | "markReadOnOpen" | "signatureOnReplies",
-    value: boolean,
-  ): void {
+  protected setMail(key: "threaded" | "markReadOnOpen", value: boolean): void {
     this.store.update("mail", { [key]: value });
   }
 

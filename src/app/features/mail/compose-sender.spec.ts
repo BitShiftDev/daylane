@@ -45,7 +45,14 @@ describe("Absender einer Mail", () => {
         "settings",
         settingsState({
           mail: {
-            signatures: { [ACCOUNT.id]: "<p>Alex, Arbeit</p>", [OTHER_ACCOUNT.id]: "<p>Alex</p>" },
+            signatureList: [
+              { id: "s-1", name: "Arbeit", html: "<p>Alex, Arbeit</p>" },
+              { id: "s-2", name: "Privat", html: "<p>Alex</p>" },
+            ],
+            signatureDefaults: {
+              [ACCOUNT.id]: { newMail: "s-1", replies: null },
+              [OTHER_ACCOUNT.id]: { newMail: "s-2", replies: null },
+            },
           },
         }),
       )

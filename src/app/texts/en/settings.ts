@@ -139,10 +139,33 @@ export const settings: SettingsTexts = {
     sendDelayHint: "During this time, “Undo” brings the message back into the form.",
     noSendDelay: "None, send immediately",
     seconds: (n) => plural(n, { one: "1 second", other: `${n} seconds` }),
-    signature: "Signature",
-    signatureHint: (address) =>
-      `It appears below every new message${address ? ` from ${address}` : ""}, where you can still change it. Shift+Enter starts a new line without spacing.`,
-    signatureOnReplies: "Also below replies and forwarded messages",
+  },
+
+  signatures: {
+    title: "Signatures",
+    hint: "You can use every signature with all accounts.",
+    empty: (address) =>
+      `No signature yet. The first one appears right away below new messages, replies and forwarded messages${address ? ` from ${address}` : ""}.`,
+    add: "New signature",
+    name: "Name",
+    text: "Signature text",
+    textHint:
+      "You can still change it below the message. Shift+Enter starts a new line without spacing.",
+    delete: (name) => `Delete “${name}”`,
+    deleteQuestion: (name) => `Delete the signature “${name}”?`,
+    deleteDefault: (accounts) =>
+      `It is the default for ${accounts}. After that, “None” applies there.`,
+    signedOut: (n) =>
+      plural(n, { one: "one signed-out account", other: `${n} signed-out accounts` }),
+
+    defaults: "Default signatures",
+    defaultsOwner: (address) =>
+      `The defaults apply to ${address}. You can choose another account at the top of the window.`,
+    newMail: "New messages",
+    replies: "Replies and forwarded messages",
+    none: "None",
+
+    movedName: "Signature",
   },
 
   absenceOwner: (address) =>

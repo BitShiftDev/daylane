@@ -12,7 +12,7 @@
 //! wird sie als `settings.json.bak` beiseitegelegt und mit Vorgaben begonnen;
 //! nur die Sprache bleibt, soweit sie sich noch erkennen lässt (`language::rescue`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -146,13 +146,21 @@ pub struct MailSettings {
     pub suggest_rules: bool,
     /// So lange wartet eine Mail nach „Senden“, damit man sie zurückholen kann; 0 sendet sofort.
     pub send_delay_secs: u32,
-    /// Signaturen als HTML aus dem Editor, je Konto (ID beim Anbieter). Wer
+    /// Signaturen in der Reihenfolge, in der sie dazukamen. Sie gehören keinem Konto.
+    pub signature_list: Vec<Signature>,
+    /// Welche Signatur ein Konto (ID beim Anbieter) von selbst einsetzt. Wer
     /// keine hat, steht nicht darin.
+    pub signature_defaults: BTreeMap<String, SignatureDefaults>,
+    /// Bis 0.5.0 die Signaturen als HTML, je Konto eine. Die Oberfläche macht
+    /// daraus Einträge in `signature_list`, denn nur sie kennt die Adressen für
+    /// die Namen; danach stehen dieses und die beiden folgenden nicht mehr in der Datei.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub signatures: BTreeMap<String, String>,
-    /// Bis Version 1.0 die Signatur des einzigen Kontos. Die Oberfläche gibt
-    /// sie dem ersten Konto und leert sie dann.
+    /// Noch davor die Signatur des einzigen Kontos.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub signature: String,
-    /// Die Signatur steht auch unter Antworten und Weiterleitungen.
+    /// Bis 0.5.0: Die Signatur steht auch unter Antworten und Weiterleitungen.
+    #[serde(skip_serializing_if = "is_true")]
     pub signature_on_replies: bool,
     /// Konten, die der Abwesenheitsnotiz schon zugestimmt haben (IDs beim
     /// Anbieter). Nur für sie fragt die Oberfläche beim Start nach der Notiz.
@@ -169,6 +177,8 @@ impl Default for MailSettings {
             mark_read_on_open: true,
             suggest_rules: true,
             send_delay_secs: DEFAULT_SEND_DELAY_SECS,
+            signature_list: Vec::new(),
+            signature_defaults: BTreeMap::new(),
             signatures: BTreeMap::new(),
             signature: String::new(),
             signature_on_replies: true,
@@ -176,6 +186,29 @@ impl Default for MailSettings {
             auto_reply_account: None,
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Signature {
+    pub id: String,
+    /// Frei gewählt; darf leer sein oder doppelt vorkommen.
+    pub name: String,
+    /// HTML aus dem Editor; leer, solange niemand etwas geschrieben hat.
+    pub html: String,
+}
+
+/// IDs aus `signature_list`; `None` heißt „Keine“.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SignatureDefaults {
+    pub new_mail: Option<String>,
+    /// Für Antworten und Weiterleitungen.
+    pub replies: Option<String>,
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -287,6 +320,23 @@ impl Default for BackgroundSettings {
     }
 }
 
+impl MailSettings {
+    fn normalize_signatures(&mut self) {
+        self.signatures
+            .retain(|id, html| !id.is_empty() && !html.is_empty());
+
+        let mut known = HashSet::new();
+        self.signature_list
+            .retain(|s| !s.id.is_empty() && known.insert(s.id.clone()));
+        self.signature_defaults.retain(|account, defaults| {
+            for id in [&mut defaults.new_mail, &mut defaults.replies] {
+                id.take_if(|id| !known.contains(id));
+            }
+            !account.is_empty() && *defaults != SignatureDefaults::default()
+        });
+    }
+}
+
 impl Settings {
     /// Rückt Werte außerhalb ihres Bereichs zurecht, statt sie abzulehnen.
     pub fn normalize(mut self) -> Self {
@@ -297,9 +347,7 @@ impl Settings {
         auto_reply.sort();
         auto_reply.dedup();
 
-        self.mail
-            .signatures
-            .retain(|id, html| !id.is_empty() && !html.is_empty());
+        self.mail.normalize_signatures();
         self.general.last_account.take_if(|id| id.is_empty());
 
         let calendar = &mut self.calendar;
@@ -532,6 +580,112 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    fn signature(id: &str, html: &str) -> Signature {
+        Signature {
+            id: id.into(),
+            name: "Arbeit".into(),
+            html: html.into(),
+        }
+    }
+
+    fn defaults(new_mail: Option<&str>, replies: Option<&str>) -> SignatureDefaults {
+        SignatureDefaults {
+            new_mail: new_mail.map(Into::into),
+            replies: replies.map(Into::into),
+        }
+    }
+
+    /// Bis die Oberfläche sie umzieht, müssen die alten Signaturen jedes Speichern überstehen.
+    #[test]
+    fn a_file_from_0_5_0_keeps_everything_until_its_signatures_have_moved() {
+        let dir = temp_dir("signatures");
+        let path = dir.join(SETTINGS_FILE);
+        std::fs::write(
+            &path,
+            r##"{
+  "general": {"startArea": "mail", "lastArea": "mail", "language": "en", "theme": "dark", "layout": "classic"},
+  "mail": {
+    "threaded": false,
+    "sendDelaySecs": 20,
+    "signatures": {"user-1": "<p>Alex</p>", "user-2": ""},
+    "signature": "<p>Früher</p>",
+    "signatureOnReplies": false,
+    "autoReplyAccounts": ["user-1"]
+  },
+  "calendar": {"hiddenCalendars": ["cal-2"]},
+  "colors": {"light": {"accent": "#102030"}, "dark": {}},
+  "background": {"syncIntervalSecs": 300, "keepRunning": true}
+}"##,
+        )
+        .unwrap();
+        let loaded = load(&path);
+        assert_eq!(loaded.problem, None);
+        let mut settings = loaded.settings;
+        assert_eq!(settings.general.language, Some(LanguageChoice::En));
+        assert_eq!(settings.general.theme, Theme::Dark);
+        assert_eq!(settings.general.layout, Layout::Classic);
+        assert!(!settings.mail.threaded);
+        assert_eq!(settings.mail.send_delay_secs, 20);
+        assert_eq!(settings.mail.auto_reply_accounts, ["user-1"]);
+        assert_eq!(settings.calendar.hidden_calendars, ["cal-2"]);
+        assert_eq!(settings.colors.light["accent"], "#102030");
+        assert_eq!(settings.background.sync_interval_secs, 300);
+        assert!(settings.background.keep_running);
+
+        save(&path, &settings).unwrap();
+        assert_eq!(load(&path).settings, settings);
+        assert_eq!(
+            settings.mail.signatures,
+            BTreeMap::from([("user-1".to_owned(), "<p>Alex</p>".to_owned())])
+        );
+        assert_eq!(settings.mail.signature, "<p>Früher</p>");
+        assert!(!settings.mail.signature_on_replies);
+
+        settings.mail.signatures.clear();
+        settings.mail.signature.clear();
+        settings.mail.signature_on_replies = true;
+        settings.mail.signature_list = vec![signature("s-1", "<p>Alex</p>")];
+        save(&path, &settings).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        for old in ["\"signatures\"", "\"signature\"", "\"signatureOnReplies\""] {
+            assert!(!text.contains(old), "{text}");
+        }
+        assert_eq!(load(&path).settings, settings);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn normalize_tidies_signatures_and_their_defaults() {
+        let mut settings = Settings::default();
+        let empty = signature("s-2", "");
+        settings.mail.signature_list = vec![
+            signature("s-1", "<p>Alex</p>"),
+            signature("", "<p>Ohne ID</p>"),
+            empty.clone(),
+            signature("s-1", "<p>Doppelt</p>"),
+        ];
+        settings.mail.signature_defaults = [
+            ("user-1", defaults(Some("s-1"), Some("weg"))),
+            ("user-2", defaults(Some("weg"), Some("s-2"))),
+            ("user-3", defaults(Some("weg"), None)),
+            ("", defaults(Some("s-1"), Some("s-1"))),
+        ]
+        .map(|(account, defaults)| (account.to_owned(), defaults))
+        .into();
+        let mail = settings.normalize().mail;
+        assert_eq!(
+            mail.signature_list,
+            [signature("s-1", "<p>Alex</p>"), empty]
+        );
+        assert_eq!(
+            mail.signature_defaults,
+            BTreeMap::from([
+                ("user-1".to_owned(), defaults(Some("s-1"), None)),
+                ("user-2".to_owned(), defaults(None, Some("s-2"))),
+            ])
+        );
+    }
+
     #[test]
     fn single_auto_reply_account_becomes_the_list() {
         let dir = temp_dir("auto-reply");
@@ -605,8 +759,9 @@ mod tests {
         settings.general.layout = Layout::Classic;
         settings.general.show_mascot = false;
         settings.general.intro_seen = true;
-        settings.mail.signature = "<p>Viele Grüße<br>Alex</p>".into();
-        settings.mail.signature_on_replies = false;
+        settings.mail.signature_list = vec![signature("s-1", "<p>Viele Grüße<br>Alex</p>")];
+        settings.mail.signature_defaults =
+            [("user-1".to_owned(), defaults(Some("s-1"), None))].into();
         settings.mail.send_delay_secs = 0;
         settings.calendar.hidden_calendars = vec!["cal-2".into()];
         settings.calendar.default_reminder = None;
@@ -632,6 +787,8 @@ mod tests {
         assert!(text.contains(r#""syncIntervalSecs": 300"#), "{text}");
         assert!(text.contains(r#""keepRunning": true"#), "{text}");
         assert!(text.contains(r#""defaultReminder": null"#), "{text}");
+        assert!(text.contains(r#""newMail": "s-1""#), "{text}");
+        assert!(text.contains(r#""replies": null"#), "{text}");
 
         let loaded = load(&path);
         assert_eq!(loaded.settings, settings);
