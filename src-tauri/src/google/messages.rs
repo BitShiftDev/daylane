@@ -272,6 +272,17 @@ pub(super) async fn fetch(
     client: &GoogleClient,
     wanted: Vec<MissingMail>,
 ) -> Result<Vec<Fetched>, ProviderError> {
+    match fetch_until_failure(client, wanted).await? {
+        (found, Some(e)) if found.is_empty() => Err(e),
+        (found, _) => Ok(found),
+    }
+}
+
+/// Wie [`fetch`], nennt aber auch den Fehler, an dem es mittendrin scheiterte.
+pub(super) async fn fetch_until_failure(
+    client: &GoogleClient,
+    wanted: Vec<MissingMail>,
+) -> Result<(Vec<Fetched>, Option<ProviderError>), ProviderError> {
     let mut waiting = wanted.into_iter().enumerate();
     let mut running = JoinSet::new();
     let mut found: Vec<(usize, Fetched)> = Vec::new();
@@ -310,13 +321,9 @@ pub(super) async fn fetch(
             Err(e) => failure = Some(e),
         }
     }
-    if let Some(e) = failure
-        && found.is_empty()
-    {
-        return Err(e);
-    }
     found.sort_by_key(|(position, _)| *position);
-    Ok(found.into_iter().map(|(_, mail)| mail).collect())
+    let found = found.into_iter().map(|(_, mail)| mail).collect();
+    Ok((found, failure))
 }
 
 /// Holt eine Mail: nur ihre Kopfzeilen, wenn schon feststeht, ob sie Anhänge hat, sonst ganz.

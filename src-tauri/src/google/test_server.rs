@@ -52,6 +52,8 @@ struct Mail {
     at: i64,
     labels: Vec<String>,
     has_attachments: bool,
+    /// Findet nur die Suche bei Gmail.
+    text: String,
     /// Der Aufbau; sonst steht nur ein kurzer Text darin.
     payload: Option<Value>,
     raw: Vec<u8>,
@@ -138,6 +140,7 @@ impl Gmail {
             at,
             labels: labels.iter().map(|l| (*l).to_owned()).collect(),
             has_attachments: false,
+            text: String::new(),
             payload: None,
             raw: Vec::new(),
         });
@@ -186,6 +189,13 @@ impl Gmail {
         let mut mailbox = self.mailbox();
         let mail = mailbox.mails.iter_mut().find(|m| m.id == id).unwrap();
         mail.has_attachments = true;
+    }
+
+    /// Legt fest, was die Suche außer Absender und Betreff in einer Mail findet.
+    pub(crate) fn write(&self, id: &str, text: &str) {
+        let mut mailbox = self.mailbox();
+        let mail = mailbox.mails.iter_mut().find(|m| m.id == id).unwrap();
+        mail.text = text.to_owned();
     }
 
     /// Gibt einer Mail einen Aufbau, siehe [`part`].
@@ -320,10 +330,11 @@ impl Mailbox {
         let matches = |mail: &&Mail| {
             let shows_all = value("includeSpamTrash") == Some("true");
             let labels = query.iter().filter(|(key, _)| key == "labelIds");
-            let terms = value("q").unwrap_or_default().split_whitespace();
+            let terms = terms(value("q").unwrap_or_default());
             (shows_all || !(mail.has("SPAM") || mail.has("TRASH")))
                 && labels.into_iter().all(|(_, label)| mail.has(label))
                 && terms.into_iter().all(|term| match term {
+                    term if term.starts_with('"') => mail.says(term),
                     "-in:inbox" => !mail.has("INBOX"),
                     "-in:sent" => !mail.has("SENT"),
                     "-in:drafts" => !mail.has("DRAFT"),
@@ -431,6 +442,32 @@ impl Mail {
     fn has(&self, label: &str) -> bool {
         self.labels.iter().any(|l| l == label)
     }
+
+    /// Ob die Wörter aus `phrase` so hintereinander in der Mail stehen, als ganze Wörter.
+    fn says(&self, phrase: &str) -> bool {
+        let words = |text: &str| {
+            let text = text.to_lowercase();
+            let words = text.split(|c: char| !c.is_alphanumeric());
+            let words = words.filter(|word| !word.is_empty()).map(str::to_owned);
+            words.collect::<Vec<_>>()
+        };
+        let phrase = words(phrase);
+        let Self { id, text, .. } = self;
+        let all = words(&format!(
+            "Jana Beispiel jana@example.org Rechnung {id} {text}"
+        ));
+        all.windows(phrase.len()).any(|found| found == phrase)
+    }
+}
+
+/// Zerlegt eine Suche. Was in Anführungszeichen steht, bleibt samt ihnen beisammen.
+fn terms(query: &str) -> Vec<&str> {
+    let mut is_quoted = false;
+    let terms = query.split(move |c: char| {
+        is_quoted ^= c == '"';
+        c.is_whitespace() && !is_quoted
+    });
+    terms.filter(|term| !term.is_empty()).collect()
 }
 
 /// Eine Fehlerantwort von Google mit diesem Grund.

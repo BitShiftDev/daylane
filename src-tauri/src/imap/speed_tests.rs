@@ -151,11 +151,11 @@ async fn a_large_mailbox() {
         .await
         .unwrap();
     report("Suche nach einer Unterhaltung", start);
-    assert_eq!(found.len(), 4);
+    assert_eq!(found.messages.len(), 4);
     let start = Instant::now();
     let found = mailbox.search_messages("gibtesnicht").await.unwrap();
     report("Suche ohne Treffer", start);
-    assert!(found.is_empty());
+    assert!(found.messages.is_empty());
 
     let start = Instant::now();
     let trash = mailbox

@@ -349,39 +349,63 @@ impl Comparison {
             .await
             .map_err(stored)?;
 
-        let (mut mails, mut gone, mut failure) = (Vec::new(), Vec::new(), None);
-        let mut waiting: Vec<String> = known.keys().cloned().collect();
-        while failure.is_none() && !waiting.is_empty() {
-            let mut running = JoinSet::new();
-            for id in waiting.split_off(waiting.len().saturating_sub(PARALLEL)) {
-                let client = client.clone();
-                running.spawn(async move { (current_labels(&client, &id).await, id) });
-            }
-            for (answer, id) in running.join_all().await {
-                match answer {
-                    Ok(labels) if labels != known[&id] => mails.push(relabeled(id, labels)),
-                    Ok(_) => {}
-                    Err(ProviderError::NotFound(_)) => gone.push(id),
-                    // Es gibt sie, mehr ist nicht zu erfahren.
-                    Err(ProviderError::InvalidResponse(e)) => {
-                        eprintln!("Daylane: Mail bei Gmail nicht lesbar: {e}");
-                    }
-                    Err(e) => {
-                        waiting.push(id);
-                        failure = Some(e);
-                    }
-                }
-            }
-        }
-        let changed = save(client, &mails, &gone).await.map_err(stored)?;
+        let mut answers = ask(client, known.keys().cloned().collect()).await;
+        let changed = answers.labels.into_iter();
+        let changed = changed.filter(|(id, labels)| *labels != known[id]);
+        let mails: Vec<_> = changed.map(|(id, labels)| relabeled(id, labels)).collect();
+        let changed = save(client, &mails, &answers.gone).await.map_err(stored)?;
         self.unclear.truncate(rest);
-        self.unclear.append(&mut waiting);
-        match failure {
+        self.unclear.append(&mut answers.open);
+        match answers.failure {
             Some(e) if changed == 0 => Err(e),
             // Der nächste Abschnitt trifft wieder auf den Fehler, falls es ihn noch gibt.
             _ => Ok(changed),
         }
     }
+}
+
+/// Was Gmail auf Nachfrage über einzelne Mails sagt. Eine, deren Antwort nicht lesbar ist, gibt
+/// es noch; mehr ist über sie nicht zu erfahren, und sie fehlt hier.
+#[derive(Default)]
+pub(super) struct Answers {
+    pub labels: HashMap<String, BTreeSet<String>>,
+    /// Diese kennt Gmail nicht mehr.
+    pub gone: Vec<String>,
+    /// Nach diesen ist noch zu fragen, denn es kam `failure` dazwischen.
+    open: Vec<String>,
+    pub failure: Option<ProviderError>,
+}
+
+/// Fragt Mails einzeln nach.
+pub(super) async fn ask(client: &GoogleClient, ids: Vec<String>) -> Answers {
+    let mut answers = Answers {
+        open: ids,
+        ..Answers::default()
+    };
+    while answers.failure.is_none() && !answers.open.is_empty() {
+        let rest = answers.open.len().saturating_sub(PARALLEL);
+        let mut running = JoinSet::new();
+        for id in answers.open.split_off(rest) {
+            let client = client.clone();
+            running.spawn(async move { (current_labels(&client, &id).await, id) });
+        }
+        for (answer, id) in running.join_all().await {
+            match answer {
+                Ok(labels) => {
+                    answers.labels.insert(id, labels);
+                }
+                Err(ProviderError::NotFound(_)) => answers.gone.push(id),
+                Err(ProviderError::InvalidResponse(e)) => {
+                    eprintln!("Daylane: Mail bei Gmail nicht lesbar: {e}");
+                }
+                Err(e) => {
+                    answers.open.push(id);
+                    answers.failure = Some(e);
+                }
+            }
+        }
+    }
+    answers
 }
 
 /// Die Labels einer Mail, wie sie jetzt bei Gmail stehen.

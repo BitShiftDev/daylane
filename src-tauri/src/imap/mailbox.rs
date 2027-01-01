@@ -14,7 +14,7 @@ use crate::db::{self, Db, ImapFolder, ImapLocation, OutboxEntry};
 use crate::model::{
     MailFolder, Message, MessageBody, MessageFlags, Page, RemoteAttachment, RemoteDraftContent,
 };
-use crate::provider::{DeliveryError, MailProvider, OutgoingMail, ProviderError};
+use crate::provider::{DeliveryError, MailProvider, OutgoingMail, ProviderError, SearchHits};
 use crate::texts;
 
 /// Ab so vielen Bytes am Tag lädt Daylane von Gmail vorab keine älteren Texte mehr. Google
@@ -458,8 +458,9 @@ impl MailProvider for ImapMailbox {
             .map_err(stored)
     }
 
-    async fn search_messages(&self, query: &str) -> Result<Vec<Message>, ProviderError> {
-        search::search(&self.db, &self.account_id, &self.line, query).await
+    async fn search_messages(&self, query: &str) -> Result<SearchHits, ProviderError> {
+        let found = search::search(&self.db, &self.account_id, &self.line, query).await?;
+        Ok(found.into())
     }
 
     // ---------- Ordner ändern ----------

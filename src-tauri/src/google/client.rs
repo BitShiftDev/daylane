@@ -11,12 +11,13 @@ use super::content::{self, Recent};
 use super::http::cost;
 use super::messages::{self, FolderList};
 use super::places::{self, Place};
+use super::search;
 use crate::db::Db;
 use crate::model::{
     MailFolder, MailboxChanges, Message, MessageBody, MessageFlags, Page, RemoteAttachment,
     RemoteDraftContent,
 };
-use crate::provider::{DeliveryError, MailProvider, OutgoingMail, ProviderError};
+use crate::provider::{DeliveryError, MailProvider, OutgoingMail, ProviderError, SearchHits};
 
 /// Was zwischen zwei Abschnitten nur im Speicher steht. Geht es verloren, beginnt es von vorn.
 #[derive(Default)]
@@ -178,7 +179,15 @@ impl MailProvider for GoogleClient {
         content::part_content(self, message_id, attachment_id).await
     }
 
-    async fn search_messages(&self, _query: &str) -> Result<Vec<Message>, ProviderError> {
-        Ok(Vec::new())
+    async fn search_messages(&self, query: &str) -> Result<SearchHits, ProviderError> {
+        search::search(self, query).await
+    }
+
+    fn search_ends_previous(&self) -> bool {
+        true
+    }
+
+    async fn catch_up(&self, hits: SearchHits) -> Result<SearchHits, ProviderError> {
+        search::catch_up(self, hits).await
     }
 }

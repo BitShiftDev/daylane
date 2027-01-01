@@ -35,7 +35,7 @@ use crate::model::{MailServer, MailboxChanges};
 use crate::provider::{AutoReplyProvider, Capabilities, MailProvider, ProviderError, ProviderKind};
 use crate::texts;
 pub(crate) use client::AccountClient;
-use interrupt::SignOutSignal;
+use interrupt::{LatestSearch, SignOutSignal};
 use interval::Interval;
 use mailbox::SharedMailbox;
 
@@ -78,6 +78,8 @@ pub struct AccountState {
     pub(crate) mailbox: Option<SharedMailbox>,
     /// Bricht beim Abmelden laufende Abgleiche ab.
     pub(crate) sign_out_signal: SignOutSignal,
+    /// Die Suche beim Anbieter, auf deren Antwort noch jemand wartet.
+    pub(crate) latest_search: LatestSearch,
     /// Verhindert, dass zwei Abgleiche gleichzeitig laufen.
     pub(crate) sync_lock: Mutex<()>,
     /// Schon gespeicherte Änderungen am ganzen Postfach, von denen noch niemand weiß. Bricht
@@ -148,6 +150,7 @@ impl AccountState {
             session,
             mailbox,
             sign_out_signal: SignOutSignal::new(),
+            latest_search: LatestSearch::default(),
             sync_lock: Mutex::new(()),
             unreported: StdMutex::default(),
             older_mail: Notify::new(),

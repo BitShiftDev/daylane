@@ -887,8 +887,8 @@ async fn searches_whole_mailbox_with_quoted_term() {
         .search_messages(" Angebot \"Möbel")
         .await
         .unwrap();
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].folder_id, "archive");
+    assert_eq!(found.messages.len(), 1);
+    assert_eq!(found.messages[0].folder_id, "archive");
 }
 
 #[tokio::test]

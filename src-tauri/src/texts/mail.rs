@@ -19,6 +19,13 @@ pub fn read_only() -> &'static str {
     }
 }
 
+pub fn search_replaced() -> &'static str {
+    match language() {
+        De => "Eine neue Suche hat diese beendet.",
+        En => "A new search has ended this one.",
+    }
+}
+
 pub fn sender_without_address() -> &'static str {
     match language() {
         De => "Der Absender hat keine Adresse.",
