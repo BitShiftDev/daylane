@@ -4,6 +4,10 @@
 //! Fenster der App: So steht auf dem Papier nur die Mail, und `window.print()`
 //! müsste zudem durch das abgeschottete iframe der Mail hindurch. Die WebView
 //! führt keine Skripte aus, folgt keinen Links und behält nichts.
+//!
+//! Sie steckt in einem Fenster, das GTK nur im Speicher zeichnet. Ohne Fenster
+//! hätte sie keine Breite, und Mails mit Regeln für schmale Bildschirme kämen in
+//! der Fassung für das Handy aufs Papier.
 
 use std::cell::{Cell, RefCell};
 use std::path::Path;
@@ -24,6 +28,9 @@ use crate::texts;
 /// So lange dürfen Bilder laden; danach druckt Daylane, was da ist.
 const LOAD_TIMEOUT: Duration = Duration::from_secs(20);
 const MARGIN_MM: f64 = 15.0;
+/// Nutzbare Fläche auf A4 bei diesem Rand, in CSS-Pixeln; die Breite wie in `mail-print.ts`.
+const PAGE_WIDTH: i32 = 680;
+const PAGE_HEIGHT: i32 = 1009;
 /// Druckt GTK in eine Datei, heißt der „Drucker“ so, übersetzt in die Sprache des Systems.
 const FILE_PRINTER: &str = "Print to File";
 const GTK_DOMAIN: &str = "gtk30";
@@ -51,6 +58,8 @@ pub type Outcome = Result<bool, String>;
 /// Ergebnis feststeht; die Signale kennen ihn nur schwach.
 struct Job {
     view: WebView,
+    /// Gibt der WebView ihre Größe und ist nie zu sehen.
+    window: gtk::OffscreenWindow,
     target: Target,
     started: Cell<bool>,
     operation: RefCell<Option<PrintOperation>>,
@@ -70,8 +79,15 @@ pub fn start(html: &str, target: Target, reply: oneshot::Sender<Outcome>) {
         .web_context(&WebContext::new_ephemeral())
         .settings(&settings)
         .build();
+    let window = gtk::OffscreenWindow::builder()
+        .default_width(PAGE_WIDTH)
+        .default_height(PAGE_HEIGHT)
+        .child(&view)
+        .build();
+    window.show_all();
     let job = Rc::new(Job {
         view: view.clone(),
+        window,
         target,
         started: Cell::new(false),
         operation: RefCell::new(None),
@@ -187,6 +203,8 @@ impl Job {
         // WebView und Auftrag erst freigeben, wenn ihr eigenes Signal vorbei ist.
         glib::idle_add_local_once(move || {
             self.operation.take();
+            // GTK hält jedes Fenster selbst fest, bis es geschlossen ist.
+            self.window.close();
             JOBS.with_borrow_mut(|jobs| jobs.retain(|job| !Rc::ptr_eq(job, &self)));
         });
     }
