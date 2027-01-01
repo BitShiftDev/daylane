@@ -248,7 +248,10 @@ impl AccountState {
     pub(crate) fn capabilities(&self) -> Capabilities {
         let own = match &self.session {
             AccountSession::Microsoft(session) => session.capabilities(),
-            AccountSession::Google(_) => Capabilities::default(),
+            AccountSession::Google(_) => Capabilities {
+                labels: true,
+                ..Capabilities::default()
+            },
             AccountSession::Imap(_) => Capabilities {
                 calendar: self.has_local_calendar(),
                 changes_mail: true,

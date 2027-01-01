@@ -29,6 +29,7 @@ fn main() {
             "sync_mail",
             "sync_folder",
             "mail_folders",
+            "mail_labels",
             "create_mail_folder",
             "rename_mail_folder",
             "trash_mail_folder",

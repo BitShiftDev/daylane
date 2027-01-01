@@ -102,6 +102,7 @@ pub fn run() {
             commands::sync_mail,
             commands::sync_folder,
             commands::mail_folders,
+            commands::mail_labels,
             commands::create_mail_folder,
             commands::rename_mail_folder,
             commands::trash_mail_folder,

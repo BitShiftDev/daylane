@@ -382,6 +382,8 @@ pub struct MessageSummary {
     has_attachments: bool,
     is_flagged: bool,
     categories: Vec<String>,
+    /// IDs der eigenen Labels dieser Mail; Namen und Farben nennt `mail_labels`.
+    labels: Vec<String>,
     /// Nach der Adresse schreibt hier ein Mensch. Von Hand sortierte Absender
     /// (`arrived_state`) gehen vor.
     from_person: bool,
@@ -404,13 +406,11 @@ pub async fn folder_messages(
         limit.min(MAX_FOLDER_MESSAGES).into(),
     )
     .await?;
-    Ok(messages
-        .into_iter()
-        .map(|m| MessageSummary::of(account.id(), m))
-        .collect())
+    account.summaries(messages).await
 }
 
 impl MessageSummary {
+    /// Ohne Labels; die ergänzt [`AccountState::summaries`].
     fn of(account_id: &str, m: Message) -> Self {
         let address = m.from.as_ref().and_then(|f| f.address.as_deref());
         Self {
@@ -427,6 +427,7 @@ impl MessageSummary {
             has_attachments: m.has_attachments.unwrap_or(false),
             is_flagged: m.flag_status.as_deref() == Some("flagged"),
             categories: m.categories.unwrap_or_default(),
+            labels: Vec::new(),
             preview: m.body_preview,
         }
     }
@@ -443,9 +444,12 @@ pub struct ConversationSummary {
     unread_count: i64,
     has_attachments: bool,
     is_flagged: bool,
+    /// IDs der eigenen Labels aller Mails, die `message_count` zählt.
+    labels: Vec<String>,
 }
 
 impl ConversationSummary {
+    /// Ohne Labels; die ergänzt [`AccountState::conversations`].
     fn of(account_id: &str, e: db::ConversationEntry) -> Self {
         Self {
             latest: MessageSummary::of(account_id, e.latest),
@@ -453,6 +457,7 @@ impl ConversationSummary {
             unread_count: e.unread_count,
             has_attachments: e.has_attachments,
             is_flagged: e.is_flagged,
+            labels: Vec::new(),
         }
     }
 }
@@ -466,17 +471,8 @@ pub async fn folder_conversations(
     limit: u32,
 ) -> CommandResult<Vec<ConversationSummary>> {
     let account = state.account(&account_id)?;
-    let entries = db::list_conversations(
-        &state.db,
-        account.id(),
-        &folder_id,
-        limit.min(MAX_FOLDER_MESSAGES).into(),
-    )
-    .await?;
-    Ok(entries
-        .into_iter()
-        .map(|e| ConversationSummary::of(account.id(), e))
-        .collect())
+    let limit = limit.min(MAX_FOLDER_MESSAGES);
+    account.conversations(&folder_id, limit).await
 }
 
 /// Alle Mails der Konversation einer Mail, älteste zuerst, so wie man sie aus
@@ -494,10 +490,7 @@ pub async fn conversation_messages(
     if messages.is_empty() {
         return Err(CommandError::new(ErrorKind::NotFound, texts::mail::gone()));
     }
-    Ok(messages
-        .into_iter()
-        .map(|m| MessageSummary::of(account.id(), m))
-        .collect())
+    account.summaries(messages).await
 }
 
 #[derive(Debug, Serialize)]
@@ -550,6 +543,8 @@ mod gmail_comparison_tests;
 #[cfg(test)]
 mod gmail_content_tests;
 #[cfg(test)]
+mod gmail_labels_tests;
+#[cfg(test)]
 mod gmail_search_tests;
 #[cfg(test)]
 mod gmail_tests;
@@ -558,6 +553,7 @@ mod google_tests;
 mod joint;
 #[cfg(test)]
 mod joint_tests;
+mod labels;
 mod local_calendar;
 #[cfg(test)]
 mod local_calendar_tests;
@@ -591,6 +587,7 @@ pub use contacts::*;
 pub use drafts::*;
 pub use folders::*;
 pub use joint::*;
+pub use labels::*;
 pub use local_calendar::*;
 pub use mail_accounts::*;
 pub use mail_actions::*;

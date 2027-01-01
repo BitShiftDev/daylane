@@ -26,6 +26,7 @@
     "allow-sync-mail",
     "allow-sync-folder",
     "allow-mail-folders",
+    "allow-mail-labels",
     "allow-create-mail-folder",
     "allow-rename-mail-folder",
     "allow-trash-mail-folder",
