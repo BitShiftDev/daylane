@@ -154,7 +154,9 @@ export class MailDesk {
   /** Beendet das Ziehen auf `folderId`, einen Ordner oder ein Label: welche Mails das betrifft und was mit ihnen geschieht. */
   drop(folderId: string): { entries: MailListEntry[]; action: MailAction } {
     // Was schon dort liegt, bleibt unberührt; in „Gelöschte Elemente“ wäre Löschen endgültig.
-    const entries = this.draggedState().filter((e) => e.latest.folderId !== folderId);
+    const entries = this.draggedState().filter((e) =>
+      e.folderIds.some((id) => id !== folderId),
+    );
     this.endDrag();
     const action: MailAction =
       this.roleOf(folderId) === "archive"

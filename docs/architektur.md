@@ -422,6 +422,10 @@ Ordner ändern, Regeln, Senden und endgültiges Löschen kann ein Google-Konto n
 leert Gmail nach 30 Tagen selbst, und das steht statt „Löschen“ da. Was mit welchen Mails geht,
 fragen alle Ansichten bei `MailActionsStore`. In der Ansicht eines Labels bleibt eine Mail nach dem
 Archivieren stehen, denn das Label trägt sie weiter; im Papierkorb und im Spam zeigt es sie nicht.
+Verschieben, Archivieren und Löschen gelten dort allen Mails der Konversation, die das Label tragen,
+auch den eigenen Antworten (`mail_ops::Listed`). Die neueste Mail der Zeile ist oft so eine Antwort
+aus „Gesendet“; deshalb nennt jede Zeile die Ordner aller Mails, um die es geht
+(`ConversationSummary::folder_ids`).
 
 **Fähigkeiten.** Jedes Konto meldet, was es kann (`provider::Capabilities`):
 Kalender, Kontakte, Kategorien, geteilte Postfächer, Abwesenheitsnotiz, Regeln, Senden und ob sich

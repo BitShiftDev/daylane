@@ -1148,6 +1148,9 @@ pub struct ConversationEntry {
     pub unread_count: i64,
     pub has_attachments: bool,
     pub is_flagged: bool,
+    /// Ordner ihrer Mails, die auf der Liste stehen; in der Ansicht eines Labels können es
+    /// mehrere sein.
+    pub folder_ids: Vec<String>,
 }
 
 /// Die Abfrage zu einer Liste von Konversationen im Konto `?1`, höchstens `?3`. `$listed` sagt,
@@ -1181,15 +1184,18 @@ macro_rules! conversations {
                         COUNT(DISTINCT mail) AS message_count,
                         COUNT(DISTINCT CASE WHEN is_read = 0 THEN mail END) AS unread_count,
                         MAX(COALESCE(has_attachments, 0)) AS any_attachments,
-                        MAX(COALESCE(flag_status = 'flagged', 0)) AS any_flagged
+                        MAX(COALESCE(flag_status = 'flagged', 0)) AS any_flagged,
+                        json_group_array(DISTINCT folder_id) FILTER (WHERE ",
+            $($listed)+,
+            ") AS listed_in
                  FROM visible
                  WHERE conv IN (SELECT conv FROM shown)
                  GROUP BY conv
              )
              SELECT ",
             message_columns!(),
-            ", message_count, unread_count, any_attachments, any_flagged
-             FROM (SELECT m.*, message_count, unread_count, any_attachments, any_flagged
+            ", message_count, unread_count, any_attachments, any_flagged, listed_in
+             FROM (SELECT m.*, message_count, unread_count, any_attachments, any_flagged, listed_in
                    FROM shown
                    JOIN message m ON m.account_id = ?1 AND m.id = shown.id
                    JOIN stats USING (conv))
@@ -1243,6 +1249,7 @@ async fn conversation_entries(
                 unread_count: r.try_get("unread_count")?,
                 has_attachments: r.try_get::<i64, _>("any_attachments")? != 0,
                 is_flagged: r.try_get::<i64, _>("any_flagged")? != 0,
+                folder_ids: from_json(r.try_get("listed_in")?)?.unwrap_or_default(),
             })
         })
         .collect()

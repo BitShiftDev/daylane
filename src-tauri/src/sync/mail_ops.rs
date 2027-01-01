@@ -52,24 +52,70 @@ pub enum ActionError {
     Db(#[from] sqlx::Error),
 }
 
+/// Die Liste, aus der eine Aktion kommt: ein Ordner oder, mit `label_id`, die Ansicht eines
+/// Labels (nur Gmail). Dort ist `folder_id` der Ordner der genannten Mail.
+#[derive(Debug, Clone, Copy)]
+pub struct Listed<'a> {
+    pub folder_id: &'a str,
+    pub label_id: Option<&'a str>,
+}
+
+impl<'a> From<&'a str> for Listed<'a> {
+    fn from(folder_id: &'a str) -> Self {
+        Self {
+            folder_id,
+            label_id: None,
+        }
+    }
+}
+
+/// Die Mails einer [`Listed`], soweit sie nicht schon ihr Ordner nennt.
+enum Members<'a> {
+    InFolder(&'a str),
+    WithLabel(HashSet<String>),
+}
+
+impl<'a> Members<'a> {
+    async fn of(db: &Db, account_id: &str, list: Listed<'a>) -> sqlx::Result<Self> {
+        Ok(match list.label_id {
+            None => Self::InFolder(list.folder_id),
+            Some(label) => Self::WithLabel(db::labeled_ids(db, account_id, label).await?),
+        })
+    }
+
+    fn contains(&self, message: &Message) -> bool {
+        match self {
+            Self::InFolder(id) => message.folder_id == *id,
+            Self::WithLabel(ids) => ids.contains(&message.id),
+        }
+    }
+}
+
 /// Die Mails, die eine Aktion betrifft. Mit `whole_conversations` steht
-/// jede ID für ihre Konversation, wie man sie im Ordner `folder_id` sieht:
+/// jede ID für ihre Konversation, wie man sie in `list` sieht:
 ///
 /// - Gelesen und Kennzeichnung entfernen gelten für alle ihre Mails,
 /// - Ungelesen und Kennzeichnen nur für die genannte (neueste) Mail,
-/// - Verschieben, Archivieren und Löschen für ihre Mails in `folder_id`;
-///   eigene Antworten in „Gesendete Elemente“ bleiben, wo sie sind. Zum Archivieren gehören
+/// - Verschieben, Archivieren und Löschen für ihre Mails in diesem Ordner;
+///   eigene Antworten in „Gesendete Elemente“ bleiben, wo sie sind. In der Ansicht eines Labels
+///   gelten sie allen, die es tragen, auch den eigenen Antworten. Zum Archivieren gehören
 ///   auch eingeplante Mails, die schon dort liegen: Ihre Einplanung ist damit erledigt.
 /// - Labels gelten für alle ihre Mails; ihren Platz wechseln dabei nur die, die auch das
 ///   Verschieben träfe ([`queue_labels`]).
 pub async fn affected_messages(
     db: &Db,
     account_id: &str,
-    folder_id: &str,
+    list: impl Into<Listed<'_>>,
     message_ids: &[String],
     whole_conversations: bool,
     action: &MailAction,
 ) -> sqlx::Result<Vec<Message>> {
+    let list = list.into();
+    let removes = matches!(
+        action,
+        MailAction::Archive | MailAction::Delete | MailAction::Move { .. }
+    );
+    let members = Members::of(db, account_id, list).await?;
     let archived = if whole_conversations && *action == MailAction::Archive {
         db::archived_plans(db, account_id).await?
     } else {
@@ -81,7 +127,7 @@ pub async fn affected_messages(
         let expand =
             whole_conversations && !matches!(action, MailAction::MarkUnread | MailAction::Flag);
         let messages = if expand {
-            db::conversation_messages_with_copies(db, account_id, folder_id, id).await?
+            db::conversation_messages_with_copies(db, account_id, list.folder_id, id).await?
         } else {
             db::get_message(db, account_id, id)
                 .await?
@@ -89,14 +135,9 @@ pub async fn affected_messages(
                 .collect()
         };
         for message in messages {
-            let in_folder = message.folder_id == folder_id
-                || message.id == *id
-                || archived.contains(&message.id);
-            let removes = matches!(
-                action,
-                MailAction::Archive | MailAction::Delete | MailAction::Move { .. }
-            );
-            if (!removes || in_folder) && seen.insert(message.id.clone()) {
+            let listed =
+                members.contains(&message) || message.id == *id || archived.contains(&message.id);
+            if (!removes || listed) && seen.insert(message.id.clone()) {
                 found.push(message);
             }
         }
@@ -191,21 +232,22 @@ pub async fn queue_action(
 }
 
 /// Gibt und nimmt Labels wie [`queue_action`]. Mit einem Ziel ziehen davon nur die Mails um, die
-/// in `folder_id` liegen oder in `ids` genannt sind; eigene Antworten in „Gesendet“ bekommen das
-/// Label und bleiben dort.
+/// auf `list` stehen oder in `ids` genannt sind; die übrigen der Konversation bekommen nur das
+/// Label.
 pub async fn queue_labels(
     db: &Db,
     account_id: &str,
-    folder_id: &str,
+    list: Listed<'_>,
     ids: &[String],
     messages: &[Message],
     action: &MailAction,
     mut next_id: impl FnMut() -> String,
 ) -> Result<usize, ActionError> {
+    let members = Members::of(db, account_id, list).await?;
     let (moving, staying): (Vec<_>, Vec<_>) = messages
         .iter()
         .cloned()
-        .partition(|m| m.folder_id == folder_id || ids.contains(&m.id));
+        .partition(|m| members.contains(m) || ids.contains(&m.id));
     let mut only_labels = action.clone();
     if let MailAction::Label { folder_id, .. } = &mut only_labels {
         *folder_id = None;

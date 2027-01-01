@@ -622,6 +622,26 @@ pub async fn supersede_unstarted(
     }
 }
 
+/// IDs der Mails in der Ansicht eines Labels: alle, die es tragen, samt den eigenen Änderungen,
+/// außer in Papierkorb und Spam.
+pub async fn labeled_ids(
+    db: &Db,
+    account_id: &str,
+    label_id: &str,
+) -> sqlx::Result<HashSet<String>> {
+    let ids: Vec<String> = sqlx::query_scalar(concat!(
+        "SELECT id FROM message WHERE account_id = ?1 AND folder_id NOT IN ",
+        discarded_folders!(),
+        " AND ",
+        carries_label!()
+    ))
+    .bind(account_id)
+    .bind(label_id)
+    .fetch_all(db)
+    .await?;
+    Ok(ids.into_iter().collect())
+}
+
 /// Ob Gmail zuletzt sagte, dass die Mail dieses Label trägt.
 pub async fn has_label(
     conn: &mut SqliteConnection,

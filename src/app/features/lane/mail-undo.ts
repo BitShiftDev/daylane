@@ -2,6 +2,7 @@ import { Service, inject } from "@angular/core";
 
 import type { Texts } from "../../texts/de";
 import { texts } from "../../texts/texts";
+import { groupBy } from "../account/owned";
 import { LabelAction, MailAction, MailApi, MessageSummary } from "../mail/mail-api";
 import { MailActionsStore, Place, byPlace, removes } from "../mail/mail-actions-store";
 import { MailLabelStore } from "../mail/mail-label-store";
@@ -68,18 +69,21 @@ export class MailUndo {
   }
 
   private async prepareIn(
-    { accountId, folderId, entries }: Place,
+    place: Place,
     action: MailAction,
   ): Promise<(() => Promise<void>) | null> {
+    const { accountId, folderId } = place;
     const active = this.plans.active();
-    const planned = removes(action) ? entries.flatMap((e) => active.get(this.plans.keyOf(e.latest)) ?? []) : [];
     if (action.action === "delete" && this.folder(accountId, folderId)?.role === "deleteditems") {
       return null;
     }
-    const steps = await this.reverse(accountId, entries, action, folderId);
+    const { steps, messages } = await this.reverse(place, action);
     if (steps.length === 0) {
       return null;
     }
+    const planned = removes(action)
+      ? messages.flatMap((m) => active.get(this.plans.keyOf(m)) ?? [])
+      : [];
     return async () => {
       for (const step of steps) {
         await this.api.applyMailAction(accountId, folderId, step.ids, false, step.action);
@@ -98,17 +102,17 @@ export class MailUndo {
   /**
    * Die Gegenaktion nennt jede Mail einzeln, die sich ändern wird, damit
    * „Rückgängig“ keine andere anfasst. Welche das sind, legt
-   * `mail_ops::affected_messages` im Rust-Kern fest.
+   * `mail_ops::affected_messages` im Rust-Kern fest. `messages` sind die, die sie betrifft.
    */
   private async reverse(
-    accountId: string,
-    entries: readonly MailListEntry[],
+    place: Place,
     action: MailAction,
-    folderId: string,
-  ): Promise<Reverse[]> {
+  ): Promise<{ steps: Reverse[]; messages: readonly MessageSummary[] }> {
+    const { entries } = place;
     const latest = entries.map((e) => e.latest);
     const ids = (messages: MessageSummary[]) => messages.map((m) => m.id);
     let step: Reverse;
+    let messages: readonly MessageSummary[] = latest;
     switch (action.action) {
       case "markUnread":
         step = { action: { action: "markRead" }, ids: ids(latest.filter((m) => m.isRead)) };
@@ -117,28 +121,44 @@ export class MailUndo {
         step = { action: { action: "unflag" }, ids: ids(latest.filter((m) => !m.isFlagged)) };
         break;
       default: {
-        let messages: MessageSummary[];
         try {
           messages = await this.actions.messagesOf(entries);
         } catch {
-          return [];
+          return { steps: [], messages };
         }
         if (action.action === "label") {
-          return this.reverseLabels(latest, messages, action, folderId);
+          const steps = this.reverseLabels(place, messages, action);
+          return { steps, messages: this.actions.listedIn(place, messages) };
         }
         if (action.action === "markRead") {
           step = { action: { action: "markUnread" }, ids: ids(messages.filter((m) => !m.isRead)) };
         } else if (action.action === "unflag") {
           step = { action: { action: "flag" }, ids: ids(messages.filter((m) => m.isFlagged)) };
         } else {
-          step = {
-            action: { action: "move", folderId },
-            ids: ids(messages.filter((m) => m.folderId === folderId)),
-          };
+          messages = this.actions.listedIn(place, messages);
+          return { steps: this.moveBack(messages, action), messages };
         }
       }
     }
-    return step.ids.length > 0 ? [step] : [];
+    return { steps: step.ids.length > 0 ? [step] : [], messages };
+  }
+
+  /**
+   * Jede Mail kommt dorthin zurück, wo sie lag; in der Ansicht eines Labels sind das oft mehrere
+   * Ordner. Was dabei liegen blieb, etwa Gesendetes beim Archivieren, steht nur dabei, wenn sonst
+   * nichts zu tun ist: Auch dann kann eine Einplanung zurückzugeben sein.
+   */
+  private moveBack(messages: readonly MessageSummary[], action: MailAction): Reverse[] {
+    const groups = groupBy(messages, (m) => m.folderId);
+    const moved = groups.filter(([m]) =>
+      action.action === "archive"
+        ? !this.mail.isArchived(m)
+        : action.action !== "move" || m.folderId !== action.folderId,
+    );
+    return (moved.length > 0 ? moved : groups).map((group) => ({
+      action: { action: "move", folderId: group[0].folderId },
+      ids: group.map((m) => m.id),
+    }));
   }
 
   /**
@@ -146,20 +166,15 @@ export class MailUndo {
    * ändert sich nicht und steht deshalb auch nicht in der Gegenaktion.
    */
   private reverseLabels(
-    latest: readonly MessageSummary[],
+    place: Place,
     messages: readonly MessageSummary[],
     { add, remove, folderId: target }: LabelAction,
-    folderId: string,
   ): Reverse[] {
     const steps = new Map<string, Reverse>();
-    const archives = this.folder(latest[0]?.accountId, target ?? "")?.role === "archive";
+    const listed = new Set(this.actions.listedIn(place, messages));
     for (const message of messages.filter(this.actions.takesLabels)) {
       const { id, labels } = message;
-      const moves =
-        target !== null &&
-        message.folderId !== target &&
-        !(archives && this.mail.isArchived(message)) &&
-        (message.folderId === folderId || latest.some((m) => m.id === id));
+      const moves = target !== null && listed.has(message) && !this.staysAt(message, target);
       const action: LabelAction = {
         action: "label",
         add: remove.filter((label) => labels.includes(label)),
@@ -173,6 +188,12 @@ export class MailUndo {
       steps.set(key, { action, ids: [...(steps.get(key)?.ids ?? []), id] });
     }
     return [...steps.values()];
+  }
+
+  /** Die Mail liegt schon in `target`; bei Gmail ist auch „Gesendet“ archiviert. */
+  private staysAt(message: MessageSummary, target: string): boolean {
+    const archives = this.folder(message.accountId, target)?.role === "archive";
+    return message.folderId === target || (archives && this.mail.isArchived(message));
   }
 
   private outcome(action: MailAction, accountId: string | undefined): Outcome {

@@ -17,6 +17,7 @@ use super::pending_changes::ChangeArea;
 use super::*;
 use crate::google::test_server::refusal;
 use crate::model::MailAction;
+use crate::sync::mail_ops::Listed;
 
 /// Ein Google-Konto mit den Labels „Verein“, „Reise“ und „Alt“.
 async fn with_labels(test: &str) -> Setup {
@@ -300,6 +301,160 @@ async fn moving_a_conversation_leaves_own_replies_in_sent_mail() {
     assert_eq!(labels.count(), 4);
     assert_settled(&setup, &account, &all).await;
     setup.pair.close().await;
+}
+
+/// Die Zeile einer Konversation in der Ansicht von „Verein“: ihre Mail und die Ordner, denen
+/// Verschieben, Archivieren und Löschen gelten.
+async fn row(account: &AccountState) -> Option<(String, Vec<String>)> {
+    let rows = account.labeled_conversations("Label_1", 10).await.unwrap();
+    let mut rows = rows.into_iter().map(|c| {
+        let mut folders = c.folder_ids;
+        folders.sort_unstable();
+        (c.latest.id, folders)
+    });
+    let row = rows.next();
+    assert!(rows.next().is_none());
+    row
+}
+
+#[tokio::test]
+async fn from_a_label_an_action_meets_every_mail_that_carries_it() {
+    let into = label(&["Label_2"], &["Label_1"], Some("#archive"));
+    // Je Aktion, was sich ändert und wo „frage“, „antwort“, „abgelegt“, „ohne“, „weg“ und „entwurf“ dann
+    // stehen.
+    let cases = [
+        (
+            &into,
+            4,
+            [
+                "#archive [Label_2]",
+                "SENT [Label_2]",
+                "#archive [Label_2]",
+                "INBOX [Label_2]",
+                "TRASH [Label_1]",
+                "DRAFT [Label_1]",
+            ],
+        ),
+        (
+            &MailAction::Archive,
+            1,
+            [
+                "#archive [Label_1]",
+                "SENT [Label_1]",
+                "#archive [Label_1]",
+                "INBOX []",
+                "TRASH [Label_1]",
+                "DRAFT [Label_1]",
+            ],
+        ),
+        (
+            &MailAction::Delete,
+            3,
+            [
+                "TRASH [Label_1]",
+                "TRASH [Label_1]",
+                "TRASH [Label_1]",
+                "INBOX []",
+                "TRASH [Label_1]",
+                "DRAFT [Label_1]",
+            ],
+        ),
+        (
+            &to("SPAM"),
+            3,
+            [
+                "SPAM [Label_1]",
+                "SPAM [Label_1]",
+                "SPAM [Label_1]",
+                "INBOX []",
+                "TRASH [Label_1]",
+                "DRAFT [Label_1]",
+            ],
+        ),
+    ];
+    let all = ["frage", "antwort", "abgelegt", "ohne", "weg", "entwurf"];
+    for (n, (action, changed, expected)) in cases.into_iter().enumerate() {
+        let setup = with_labels(&format!("gmail-label-ansicht-{n}")).await;
+        let gmail = &setup.gmail;
+        // Die Wartenden zählen mit: „abgelegt“ trägt das Label bei Gmail noch nicht.
+        gmail.add("frage", &["INBOX", "Label_1"]);
+        gmail.reply("frage", "abgelegt", &[]);
+        gmail.reply("frage", "ohne", &["INBOX"]);
+        gmail.reply("frage", "weg", &["TRASH", "Label_1"]);
+        gmail.reply("frage", "entwurf", &["DRAFT", "Label_1"]);
+        gmail.reply("frage", "antwort", &["SENT", "Label_1"]);
+        let account = synced(&setup).await;
+        let give = label(&["Label_1"], &[], None);
+        act(&account, "#archive", &["abgelegt"], &give)
+            .await
+            .unwrap();
+        assert!(
+            account
+                .plan_mail("frage", "2027-01-04T09:00:00Z")
+                .await
+                .unwrap()
+        );
+        let places = ["#archive", "DRAFT", "INBOX", "SENT"]
+            .map(str::to_owned)
+            .to_vec();
+        assert_eq!(row(&account).await, Some(("antwort".to_owned(), places)));
+
+        let list = Listed {
+            folder_id: "SENT",
+            label_id: Some("Label_1"),
+        };
+        let before = seen_all(&setup, &all).await;
+        let done = act_on(&account, list, &["antwort"], true, action).await;
+        assert_eq!(done.unwrap(), changed, "{action:?}");
+        assert_eq!(seen_all(&setup, &all).await, expected, "{action:?}");
+        assert_eq!(setup.count("mail_plan").await, 0, "{action:?}");
+        sent(&account).await;
+        assert_eq!(
+            seen_all(&setup, &all).await,
+            expected,
+            "{action:?}, angenommen"
+        );
+        assert_settled(&setup, &account, &all).await;
+
+        // Zurück geht es je Mail an ihren Platz, wie die Oberfläche es schickt.
+        for (id, folder) in [
+            ("frage", "INBOX"),
+            ("antwort", "SENT"),
+            ("abgelegt", "#archive"),
+        ] {
+            let undo = if *action == into {
+                label(&["Label_1"], &["Label_2"], Some(folder))
+            } else {
+                to(folder)
+            };
+            act(&account, "SENT", &[id], &undo).await.unwrap();
+        }
+        if *action == into {
+            let take = label(&[], &["Label_2"], None);
+            act(&account, "INBOX", &["ohne"], &take).await.unwrap();
+        }
+        assert_eq!(
+            seen_all(&setup, &all).await,
+            before,
+            "{action:?}, rückgängig"
+        );
+        sent(&account).await;
+        assert_settled(&setup, &account, &all).await;
+
+        // In der Liste einzelner Mails gilt es auch dort nur der einen.
+        let done = act_on(&account, list, &["antwort"], false, &MailAction::Delete).await;
+        assert_eq!(done.unwrap(), 1);
+        assert_eq!(seen(&setup, "frage").await, "INBOX [Label_1]");
+        setup.pair.close().await;
+    }
+}
+
+async fn seen_all(setup: &Setup, ids: &[&str]) -> Vec<String> {
+    let mut all = Vec::new();
+    for id in ids {
+        all.push(seen(setup, id).await);
+    }
+    all
 }
 
 #[tokio::test]

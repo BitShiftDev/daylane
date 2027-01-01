@@ -91,26 +91,43 @@ export class MailActionsStore {
    * es legte.
    */
   concerned(entries: readonly MailListEntry[], { action }: MailAction): MailListEntry[] {
-    return this.changeable(entries).filter(({ latest }) => {
+    return this.changeable(entries).filter((entry) => {
+      const { latest } = entry;
       switch (action) {
         case "delete":
           return this.mail.canTrash(latest) || this.session.allows("deletesForever", latest.accountId);
         case "archive":
-          return this.mail.roleOf(latest) === "archive" || !this.mail.isArchived(latest);
+          return this.placesOf(entry).some(
+            (m) => this.mail.roleOf(m) === "archive" || !this.mail.isArchived(m),
+          );
         default:
           return true;
       }
     });
   }
 
-  /** Jedes Konto der Mails hat ein Archiv, und nicht alle Zeilen liegen schon dort. */
+  /**
+   * Die neueste Mail der Zeile, so als läge sie in jedem der Ordner, die Verschieben, Archivieren
+   * und Löschen betreffen. In der Ansicht eines Labels ist das oft die eigene Antwort in
+   * „Gesendet“, während die Mail davor noch im Posteingang liegt. Entwürfe daneben zählen nicht.
+   */
+  private placesOf({ latest, folderIds }: MailListEntry): MessageSummary[] {
+    return folderIds
+      .map((folderId) => ({ ...latest, folderId }))
+      .filter((m) => m.folderId === latest.folderId || this.canChange(m));
+  }
+
+  /** Jedes Konto der Mails hat ein Archiv, und nicht alle liegen schon dort. */
   canArchive(entries: readonly MailListEntry[]): boolean {
-    const mails = entries.map((e) => e.latest);
+    const mails = entries.flatMap((e) => this.placesOf(e));
     return (
       mails.every((m) => this.mail.isArchived(m) || this.mail.canArchive(m)) &&
       mails.some((m) => this.mail.canArchive(m))
     );
   }
+
+  /** Ob eine Zeile „Archivieren“ anbietet. */
+  readonly canArchiveRow = (entry: MailListEntry): boolean => this.canArchive([entry]);
 
   canDelete(entries: readonly MailListEntry[]): boolean {
     return this.concerned(entries, { action: "delete" }).length > 0;
@@ -131,9 +148,9 @@ export class MailActionsStore {
     if (accountId === null) {
       return null;
     }
-    const places = byPlace(entries);
+    const places = new Set(entries.flatMap((e) => e.folderIds));
     const folders = this.mail.foldersOf(accountId);
-    const targets = moveTargets(folders, places.length === 1 ? places[0].folderId : null);
+    const targets = moveTargets(folders, places.size === 1 ? [...places][0] : null);
     if (!this.session.placesByLabel(accountId)) {
       return targets;
     }
@@ -236,6 +253,27 @@ export class MailActionsStore {
     return !(action.action === "label" && target === "archive" && (own === "archive" || own === "sentitems"));
   }
 
+  /** Das geöffnete Label, wenn seine Liste nach Konversationen gruppiert ist. */
+  private conversationLabel(): string | null {
+    return this.mail.threaded() ? this.mail.openLabelId() : null;
+  }
+
+  /**
+   * Die Mails hinter Zeilen desselben Ordners, denen Verschieben, Archivieren und Löschen gelten:
+   * die aus diesem Ordner, in der Ansicht eines Labels alle, die es tragen. Spiegel von
+   * `mail_ops::affected_messages` im Rust-Kern.
+   */
+  listedIn({ folderId, entries }: Place, messages: readonly MessageSummary[]): MessageSummary[] {
+    const labelId = this.conversationLabel();
+    const named = new Set(entries.map((e) => e.latest.id));
+    return messages.filter(
+      (m) =>
+        named.has(m.id) ||
+        // Entwürfe lässt Gmail, wie sie sind, auch mit dem Label.
+        (labelId ? m.labels.includes(labelId) && this.canChange(m) : m.folderId === folderId),
+    );
+  }
+
   private roleOf(folderId: string | null) {
     return this.mail.folderList().find((f) => f.id === folderId)?.role ?? null;
   }
@@ -285,7 +323,7 @@ export class MailActionsStore {
   /**
    * Wendet eine Aktion auf `entries` an, ohne danach eine andere Zeile zu
    * öffnen. In der nach Konversationen gruppierten Liste gilt sie der ganzen
-   * Konversation (wie genau, entscheidet der Rust-Kern), sonst der einzelnen
+   * Konversation (wie genau, entscheidet der Rust-Kern; siehe `listedIn`), sonst der einzelnen
    * Mail. Zeilen aus mehreren Ordnern oder Konten gehen je Ordner an den
    * Kern; was sich nicht ändern lässt, bleibt liegen. `false`, wenn sie nicht (ganz)
    * ausgeführt wurde; den Grund nennt `error`.
@@ -293,6 +331,7 @@ export class MailActionsStore {
   async applyTo(entries: readonly MailListEntry[], action: MailAction): Promise<boolean> {
     const searching = this.mail.searching();
     const wholeConversations = this.mail.threaded() && !searching;
+    const labelId = this.conversationLabel();
     const places = byPlace(this.concerned(entries, action));
     if (places.length === 0) {
       return false;
@@ -306,6 +345,7 @@ export class MailActionsStore {
           messageIds,
           wholeConversations,
           action,
+          labelId,
         );
         if (searching) {
           entries.forEach((e) => this.mail.patchSearchResults(e.latest, action));

@@ -370,6 +370,7 @@ export function conversation(
     hasAttachments: latest.hasAttachments,
     isFlagged: latest.isFlagged,
     labels: latest.labels,
+    folderIds: [latest.folderId],
     ...overrides,
   };
 }
@@ -387,6 +388,7 @@ export function entry(
     hasAttachments: latest.hasAttachments,
     isFlagged: latest.isFlagged,
     labels: latest.labels,
+    folderIds: [latest.folderId],
     ...overrides,
   };
 }

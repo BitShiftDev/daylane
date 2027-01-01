@@ -93,6 +93,27 @@ describe("Mails bei Gmail in der Demo", () => {
     expect(mails("SENT")).toContain("gmail-wohnung");
   });
 
+  it("trifft aus der Ansicht eines Labels alle, die es tragen", () => {
+    const give: MailAction = { action: "label", add: ["Label_4"], remove: [], folderId: null };
+    apply("INBOX", "gmail-umzug", give);
+    const rows = backend.handle("label_conversations", { labelId: "Label_4", limit: 100 });
+    expect(rows).toMatchObject([{ latest: { id: "gmail-umzug" }, folderIds: ["INBOX", "SENT"] }]);
+    const args = {
+      folderId: "SENT",
+      labelId: "Label_4",
+      messageIds: ["gmail-umzug-antwort"],
+      wholeConversations: true,
+    };
+    const act = (action: MailAction) => backend.handle("apply_mail_action", { ...args, action });
+    expect(act({ action: "archive" })).toBe(1);
+    expect(mails("#archive")).toContain("gmail-umzug");
+    expect(mails("SENT")).toContain("gmail-umzug-antwort");
+    expect(act({ action: "delete" })).toBe(2);
+    expect(mails("TRASH")).toEqual(
+      expect.arrayContaining(["gmail-umzug", "gmail-umzug-antwort"]),
+    );
+  });
+
   it("plant Mails aus dem Posteingang ein", () => {
     backend.handle("plan_mail", { messageId: "gmail-chor", start: "2027-01-04T09:00:00Z" });
     expect(backend.handle("mail_plans", {})).toMatchObject([

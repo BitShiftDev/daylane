@@ -21,6 +21,7 @@ use crate::google::test_server::{Gmail, refusal};
 use crate::google::{show_labels, with_changes};
 use crate::model::{MailAction, MailOp, Message, PendingChange};
 use crate::sync::PendingReport;
+use crate::sync::mail_ops::Listed;
 
 /// Lange genug, damit währenddessen etwas anderes geschehen kann.
 const ON_THE_WAY: Duration = Duration::from_millis(300);
@@ -37,17 +38,18 @@ pub(super) async fn act(
 
 pub(super) async fn act_on(
     account: &AccountState,
-    folder: &str,
+    list: impl Into<Listed<'_>>,
     ids: &[&str],
     whole_conversations: bool,
     action: &MailAction,
 ) -> CommandResult<usize> {
+    let list = list.into();
     let ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
     let messages = account
-        .mail_to_change(folder, &ids, whole_conversations, action)
+        .mail_to_change(list, &ids, whole_conversations, action)
         .await?;
     account
-        .queue_mail_action(folder, &ids, &messages, action)
+        .queue_mail_action(list, &ids, &messages, action)
         .await
 }
 

@@ -16,6 +16,12 @@ const APPLY_DELAY_MS = 1200;
 /** In diesen Ordner lässt die Demo nichts verschieben, wie Graph ohne Berechtigung. */
 export const DEMO_REJECTING_FOLDER = "news-id";
 
+/** Woher eine Aktion kommt: aus einem Ordner oder der Ansicht eines Labels. */
+export interface DemoList {
+  folderId: string;
+  labelId: string | null;
+}
+
 /** Eine wartende Änderung samt dem Stand der Mail davor, für „Verwerfen“. */
 interface DemoChange extends PendingChange {
   before: MessageSummary;
@@ -49,12 +55,12 @@ export class DemoMailActions {
   }
 
   apply(
-    folderId: string,
+    list: DemoList,
     messageIds: string[],
     wholeConversations: boolean,
     action: MailAction,
   ): number | Promise<never> {
-    const affected = this.affected(folderId, messageIds, wholeConversations, action);
+    const affected = this.affected(list, messageIds, wholeConversations, action);
     if (affected.length === 0 && messageIds.length > 0) {
       return reject("notFound", say({
         de: "Die Mail gibt es nicht mehr.",
@@ -71,9 +77,10 @@ export class DemoMailActions {
       destination = action.folderId;
     }
     let changed = 0;
-    for (const { id, folderId: from } of affected) {
-      // Ein Label bekommen auch eigene Antworten, sie bleiben aber in „Gesendet“.
-      const moves = from === folderId || messageIds.includes(id) || action.action !== "label";
+    for (const m of affected) {
+      const { id } = m;
+      // Ein Label bekommt die ganze Konversation, auch was nicht auf der Liste steht.
+      const moves = this.isOn(list, m) || messageIds.includes(id) || action.action !== "label";
       if (destination && moves) {
         this.unplan(id);
       }
@@ -175,7 +182,7 @@ export class DemoMailActions {
 
   /** Dieselbe Auswahl wie `mail_ops::affected_messages` im Rust-Kern. */
   affected(
-    folderId: string,
+    list: DemoList,
     ids: string[],
     whole: boolean,
     action: MailAction,
@@ -194,13 +201,26 @@ export class DemoMailActions {
           : [message];
       for (const m of thread) {
         const listed =
-          action.action !== "label" || m.folderId === folderId || this.takesLabels(m.folderId);
-        if (listed && (!removes || m.folderId === folderId || m.id === id)) {
+          action.action !== "label" ||
+          m.folderId === list.folderId ||
+          this.takesLabels(m.folderId);
+        if (listed && (!removes || this.isOn(list, m) || m.id === id)) {
           found.set(m.id, m);
         }
       }
     }
     return [...found.values()];
+  }
+
+  private isOn({ folderId, labelId }: DemoList, message: MessageSummary): boolean {
+    return labelId === null
+      ? message.folderId === folderId
+      : message.labels.includes(labelId) && !this.isDiscarded(message.folderId);
+  }
+
+  private isDiscarded(folderId: string): boolean {
+    const role = this.folders.find((f) => f.id === folderId)?.role;
+    return role === "deleteditems" || role === "junkemail";
   }
 
   /** Mails im Papierkorb, im Spam und Entwürfe bekommen kein Label mit, das der Konversation gilt. */

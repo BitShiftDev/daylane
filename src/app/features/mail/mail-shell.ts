@@ -234,8 +234,7 @@ export class MailShell {
       mailPrint: () => this.conversation()?.print("paper") ?? false,
       mailArchive: () =>
         this.byKey(
-          (row) =>
-            this.store.canArchive(row.latest) ? { action: "archive" } : null,
+          (row) => (this.actions.canArchiveRow(row) ? { action: "archive" } : null),
           (toolbar) => toolbar.archiveSelected(),
         ),
       mailDelete: () =>

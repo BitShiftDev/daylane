@@ -68,19 +68,22 @@ describe.each<Layout>(["classic", "lane"])("Labels vergeben (%s)", (layout) => {
   const conversations = (fits: (m: MessageSummary) => boolean): ConversationSummary[] => {
     const newest = new Map(mails.filter(fits).map((m) => [`${m.accountId} ${m.conversationId}`, m]));
     return [...newest.values()].map((latest) => {
-      const thread = threadOf(latest);
+      const thread = threadOf(latest).filter((m) => !CLEARED.includes(m.folderId) || fits(m));
       return conversation(latest, {
         messageCount: thread.length,
         labels: [...new Set(thread.flatMap((m) => m.labels))],
+        folderIds: [...new Set(thread.filter(fits).map((m) => m.folderId))],
       });
     });
   };
   const inLabel = (id: unknown) => (m: MessageSummary) =>
     m.labels.includes(String(id)) && !CLEARED.includes(m.folderId);
 
-  /** Wie `mail_ops::queue_labels`; verschoben wird nur, was in der Zeile steht. */
+  /** Wie `mail_ops`: Ihren Platz wechselt nur, was auf der Liste steht, aus der die Aktion kommt. */
   function apply(args: Record<string, unknown>, accountId?: string): number {
-    const { folderId, wholeConversations } = args;
+    const { folderId, labelId, wholeConversations } = args;
+    const listed = (m: MessageSummary) =>
+      labelId === undefined ? m.folderId === folderId : inLabel(labelId)(m);
     const ids = args["messageIds"] as string[];
     const action = args["action"] as MailAction;
     const chosen = mails.filter((m) => m.accountId === accountId && ids.includes(m.id));
@@ -94,7 +97,10 @@ describe.each<Layout>(["classic", "lane"])("Labels vergeben (%s)", (layout) => {
       if (!affected.has(m)) {
         return m;
       }
-      const moves = ids.includes(m.id) || m.folderId === folderId;
+      const moves = ids.includes(m.id) || listed(m);
+      if ("folderId" in action && action.folderId === "DRAFT") {
+        throw new Error("Zu den Entwürfen verschiebt Gmail nichts");
+      }
       const to = (target: string | null) =>
         target === null || !moves || (target === "#archive" && m.folderId === "SENT")
           ? m.folderId
@@ -108,6 +114,10 @@ describe.each<Layout>(["classic", "lane"])("Labels vergeben (%s)", (layout) => {
           };
         case "move":
           return { ...m, folderId: to(action.folderId) };
+        case "archive":
+          return { ...m, folderId: to("#archive") };
+        case "delete":
+          return { ...m, folderId: to("TRASH") };
         default:
           throw new Error(`Unerwartet: ${action.action}`);
       }
@@ -143,8 +153,10 @@ describe.each<Layout>(["classic", "lane"])("Labels vergeben (%s)", (layout) => {
       )
       .handles("label_conversations", ({ labelId }) => conversations(inLabel(labelId)))
       .handles("label_messages", ({ labelId }) => mails.filter(inLabel(labelId)))
-      .handles("conversation_messages", ({ messageId }, id) =>
-        threadOf(mails.find((m) => m.accountId === id && m.id === messageId)!),
+      .handles("conversation_messages", ({ folderId, messageId }, id) =>
+        threadOf(mails.find((m) => m.accountId === id && m.id === messageId)!).filter(
+          (m) => m.folderId === folderId || !CLEARED.includes(m.folderId),
+        ),
       )
       .handles("joint_conversations", () =>
         conversations((m) => m.folderId === "INBOX" || m.accountId === ACCOUNT.id),
@@ -464,6 +476,108 @@ describe.each<Layout>(["classic", "lane"])("Labels vergeben (%s)", (layout) => {
     await waitFor(() => expect(rows()).toEqual([]));
     await undo(fixture);
     expect(of("neu")).toMatchObject({ folderId: "INBOX", labels: [CLUB, TRAVEL] });
+  });
+
+  describe("in der Ansicht eines Labels, mit der eigenen Antwort als neuester Mail", () => {
+    const places = () => mails.map((m) => `${m.id} ${m.folderId}`);
+    const toolbarButton = (name: RegExp) => screen.queryByRole("button", { name });
+    const before = ["frage INBOX", "ohne INBOX", "weg TRASH", "entwurf DRAFT", "antwort SENT"];
+
+    async function openRow() {
+      const same = { conversationId: "c", subject: "Betreff antwort" };
+      mails = [
+        mail("frage", "INBOX", { ...same, labels: [CLUB] }),
+        mail("ohne", "INBOX", same),
+        mail("weg", "TRASH", { ...same, labels: [CLUB] }),
+        mail("entwurf", "DRAFT", { ...same, labels: [CLUB] }),
+        mail("antwort", "SENT", { ...same, labels: [CLUB] }),
+      ];
+      const fixture = await open(CLUB);
+      await read("antwort", fixture);
+      expect(places()).toEqual(before);
+      return fixture;
+    }
+
+    it("verschiebt alle, die es tragen", async () => {
+      const fixture = await openRow();
+      await moveTo(TRAVEL, fixture);
+      await waitFor(() =>
+        expect(places()).toEqual(["frage #archive", "ohne INBOX", "weg TRASH", "entwurf DRAFT", "antwort SENT"]),
+      );
+      expect(labelsOf("frage", "ohne", "weg", "antwort")).toEqual([[TRAVEL], [TRAVEL], [CLUB], [TRAVEL]]);
+      // Der Entwurf trägt das Label weiter und bleibt allein zurück.
+      await waitFor(() => expect(rows()).toEqual(["entwurf"]));
+      await undo(fixture);
+      expect(places()).toEqual(before);
+      expect(labelsOf("frage", "ohne", "weg", "antwort")).toEqual([[CLUB], [], [CLUB], [CLUB]]);
+    });
+
+    it("archiviert sie, und die Antwort bleibt in „Gesendet“", async () => {
+      const fixture = await openRow();
+      if (layout === "classic") {
+        expect(toolbarButton(/^Archivieren/)).toBeTruthy();
+      }
+      await press("e", fixture);
+      await waitFor(() =>
+        expect(places()).toEqual(["frage #archive", "ohne INBOX", "weg TRASH", "entwurf DRAFT", "antwort SENT"]),
+      );
+      // Jetzt liegt alles dort, wohin „Archivieren“ es legt.
+      await waitFor(() => expect(toolbarButton(/^Archivieren/)).toBeNull());
+      await undo(fixture);
+      expect(places()).toEqual(before);
+      expect(commands.calls.filter((c) => c.cmd === "apply_mail_action").at(-1)!.args).toMatchObject({
+        messageIds: ["frage"],
+        action: { action: "move", folderId: "INBOX" },
+      });
+    });
+
+    it("löscht sie alle", async () => {
+      const fixture = await openRow();
+      await press("Delete", fixture);
+      await waitFor(() =>
+        expect(places()).toEqual(["frage TRASH", "ohne INBOX", "weg TRASH", "entwurf DRAFT", "antwort TRASH"]),
+      );
+      // Der Entwurf trägt das Label weiter und bleibt allein zurück.
+      await waitFor(() => expect(rows()).toEqual(["entwurf"]));
+      await undo(fixture);
+      expect(places()).toEqual(before);
+      await waitFor(() => expect(rows()).toEqual(["antwort"]));
+    });
+
+    it("gibt danach auch die Einplanung der Mail davor zurück", async () => {
+      const plan = { ...mail("frage", "INBOX"), messageId: "frage", start: "2099-01-04T09:00:00Z" };
+      commands.returns("mail_plans", [plan]).returns("plan_mail", null);
+      const fixture = await openRow();
+      await press("Delete", fixture);
+      await waitFor(() => expect(places()).toContain("frage TRASH"));
+      await undo(fixture);
+      const planned = commands.calls.filter((c) => c.cmd === "plan_mail").map((c) => c.args);
+      expect(planned).toEqual([{ messageId: "frage", start: plan.start }]);
+    });
+
+    it("bietet als Ziel auch die Ordner an, in denen nur eine von ihnen liegt", async () => {
+      const fixture = await openRow();
+      await press("v", fixture);
+      const names =
+        layout === "lane"
+          ? [...document.querySelectorAll<HTMLElement>("app-lane-mail-actions option")]
+          : [...document.querySelectorAll<HTMLElement>(".menu.open [role=menuitem]")];
+      expect(names.map((el) => el.textContent!.trim())).toEqual(
+        expect.arrayContaining(["Posteingang", "Archiv", "Spam", "Papierkorb"]),
+      );
+    });
+
+    it("lässt in der Liste einzelner Mails die übrigen liegen", async () => {
+      mails = [
+        mail("frage", "INBOX", { conversationId: "c", labels: [CLUB] }),
+        mail("antwort", "SENT", { conversationId: "c", labels: [CLUB] }),
+      ];
+      const fixture = await open(CLUB, { threaded: false });
+      await read("antwort", fixture);
+      expect(toolbarButton(/^Archivieren/)).toBeNull();
+      await press("Delete", fixture);
+      await waitFor(() => expect(places()).toEqual(["frage INBOX", "antwort TRASH"]));
+    });
   });
 
   it("zählen ihre ungelesenen Mails sofort neu", async () => {

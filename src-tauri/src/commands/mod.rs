@@ -447,6 +447,9 @@ pub struct ConversationSummary {
     is_flagged: bool,
     /// IDs der eigenen Labels aller Mails, die `message_count` zählt.
     labels: Vec<String>,
+    /// Ordner der Mails, denen Verschieben, Archivieren und Löschen gelten: der gezeigte oder,
+    /// in der Ansicht eines Labels, alle, in denen eine Mail der Konversation es trägt.
+    folder_ids: Vec<String>,
 }
 
 impl ConversationSummary {
@@ -459,6 +462,7 @@ impl ConversationSummary {
             has_attachments: e.has_attachments,
             is_flagged: e.is_flagged,
             labels: Vec::new(),
+            folder_ids: e.folder_ids,
         }
     }
 }

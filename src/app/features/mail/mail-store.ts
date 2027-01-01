@@ -43,6 +43,8 @@ export interface MailListEntry {
   isFlagged: boolean;
   /** IDs der Labels für diese Zeile, bei einer Konversation die aller ihrer Mails. */
   labels: readonly string[];
+  /** Ordner der Mails, denen Verschieben, Archivieren und Löschen gelten (`ConversationSummary`). */
+  folderIds: readonly string[];
   /** Ein Entwurf: Anklicken öffnet ihn im Formular statt im Lesebereich. */
   draft?: { outboxId: string } | { messageId: string };
 }
@@ -80,6 +82,7 @@ function conversationEntry(c: ConversationSummary): MailListEntry {
     hasAttachments: c.hasAttachments,
     isFlagged: c.isFlagged,
     labels: c.labels,
+    folderIds: c.folderIds,
   };
 }
 
@@ -92,6 +95,7 @@ function messageEntry(m: MessageSummary): MailListEntry {
     hasAttachments: m.hasAttachments,
     isFlagged: m.isFlagged,
     labels: m.labels,
+    folderIds: [m.folderId],
   };
 }
 
@@ -126,6 +130,7 @@ function localDraftEntry(d: DraftItem, { accountId, folderId }: DraftPlace): Mai
     hasAttachments: d.hasAttachments,
     isFlagged: false,
     labels: [],
+    folderIds: [folderId],
     draft: { outboxId: d.id },
   };
 }

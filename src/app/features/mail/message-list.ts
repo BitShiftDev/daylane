@@ -106,7 +106,7 @@ export class MessageList {
   /** Ob sich eine Mail kennzeichnen und ziehen lässt. */
   readonly canChange = input<(message: MessageSummary) => boolean>(() => true);
   /** Ob eine Zeile „Archivieren“ bzw. „Löschen“ anbietet. */
-  readonly canArchive = input<(message: MessageSummary) => boolean>(() => false);
+  readonly canArchive = input<(entry: MailListEntry) => boolean>(() => false);
   readonly canTrash = input<(message: MessageSummary) => boolean>(() => true);
   /** Name des Ordners einer Mail; gesetzt, zeigt ihn jede Zeile (Suchtreffer). */
   readonly folderName = input<((message: MessageSummary) => string | null) | null>(null);
@@ -191,7 +191,7 @@ export class MessageList {
         startsSection: group && group !== groups[index - 1] ? this.t[group] : null,
         accountId: m.accountId,
         canChange: !e.draft && canChange(m),
-        canArchive: canArchive(m),
+        canArchive: canArchive(e),
         canDelete: canTrash(m),
         isRead: e.unreadCount === 0,
         hasAttachments: e.hasAttachments,

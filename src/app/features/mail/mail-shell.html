@@ -175,7 +175,7 @@
         [sectioned]="!store.searching() && !store.inDrafts()"
         [olderMissing]="store.olderMissing()"
         [canChange]="actions.canChange"
-        [canArchive]="store.canArchive"
+        [canArchive]="actions.canArchiveRow"
         [canTrash]="store.canTrash"
         (selected)="openEntry($event)"
         (toggled)="actions.toggle($event)"

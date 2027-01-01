@@ -12,7 +12,7 @@ use crate::background::pending::spawn_pending_changes;
 use crate::db;
 use crate::model::{MailAction, Message};
 use crate::sync::folder_ops::TRASH;
-use crate::sync::mail_ops::{self, ActionError};
+use crate::sync::mail_ops::{self, ActionError, Listed};
 use crate::sync::rule_habits;
 use crate::texts;
 
@@ -26,27 +26,33 @@ impl From<ActionError> for CommandError {
 }
 
 /// Wendet eine Aktion auf Mails an. Mit `whole_conversations` steht jede ID
-/// für ihre Konversation, gesehen aus dem Ordner `folder_id` (siehe
-/// `mail_ops::affected_messages`). Gibt die Zahl der geänderten Mails zurück.
+/// für ihre Konversation, gesehen aus dem Ordner `folder_id` oder der Ansicht des Labels
+/// `label_id` (siehe `mail_ops::affected_messages`). Gibt die Zahl der geänderten Mails zurück.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn apply_mail_action(
     app: AppHandle,
     state: State<'_, AppState>,
     account_id: String,
     folder_id: String,
+    label_id: Option<String>,
     message_ids: Vec<String>,
     whole_conversations: bool,
     action: MailAction,
 ) -> CommandResult<usize> {
     let account = state.account(&account_id)?;
+    let list = Listed {
+        folder_id: &folder_id,
+        label_id: label_id.as_deref(),
+    };
     let messages = account
-        .mail_to_change(&folder_id, &message_ids, whole_conversations, &action)
+        .mail_to_change(list, &message_ids, whole_conversations, &action)
         .await?;
     if action == MailAction::Delete {
         prepare_trash(&app, &account).await?;
     }
     let changed = account
-        .queue_mail_action(&folder_id, &message_ids, &messages, &action)
+        .queue_mail_action(list, &message_ids, &messages, &action)
         .await?;
     if changed > 0 {
         spawn_pending_changes(app, account.clone());
@@ -65,7 +71,7 @@ impl AccountState {
     /// Die Mails, die eine Aktion ändert; siehe [`apply_mail_action`].
     pub(super) async fn mail_to_change(
         &self,
-        folder_id: &str,
+        list: Listed<'_>,
         ids: &[String],
         whole_conversations: bool,
         action: &MailAction,
@@ -77,7 +83,7 @@ impl AccountState {
         let messages = mail_ops::affected_messages(
             &self.db,
             self.id(),
-            folder_id,
+            list,
             ids,
             whole_conversations,
             action,
@@ -103,14 +109,14 @@ impl AccountState {
     /// Zahl der geänderten zurück.
     pub(super) async fn queue_mail_action(
         &self,
-        folder_id: &str,
+        list: Listed<'_>,
         ids: &[String],
         messages: &[Message],
         action: &MailAction,
     ) -> CommandResult<usize> {
         let (db, next_id) = (&self.db, auth::pkce::random_token);
         let changed = if matches!(action, MailAction::Label { .. }) {
-            mail_ops::queue_labels(db, self.id(), folder_id, ids, messages, action, next_id).await
+            mail_ops::queue_labels(db, self.id(), list, ids, messages, action, next_id).await
         } else {
             mail_ops::queue_action(db, self.id(), messages, action, next_id).await
         };
