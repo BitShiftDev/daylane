@@ -19,7 +19,7 @@
 //! - Zu jeder Änderung lässt sich sagen, welche Regel sie wollte und welche
 //!   Bedingungen dafür zutrafen (`Outcome::steps`); das steht im Protokoll.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -43,6 +43,8 @@ const MAX_TESTS: usize = 500;
 const MAX_CATEGORY: usize = 100;
 /// So viele Kategorien darf eine Regel vergeben.
 const MAX_CATEGORIES: usize = 20;
+/// So viele Labels darf eine Regel vergeben; mehr nimmt Gmail nicht auf einmal an.
+const MAX_LABELS: usize = 100;
 /// Längste Wartezeit, in Tagen.
 const MAX_WAIT_DAYS: u32 = 365;
 
@@ -150,6 +152,11 @@ pub enum RuleAction {
     Categorize {
         categories: Vec<String>,
     },
+    /// Eigene Labels vergeben, nach ihrer ID; vorhandene bleiben. Nur bei Gmail.
+    #[serde(rename_all = "camelCase")]
+    Label {
+        label_ids: Vec<String>,
+    },
     Archive,
     /// Nach „Gelöschte Elemente“.
     Trash,
@@ -163,7 +170,10 @@ impl RuleAction {
     fn moves(&self) -> bool {
         !matches!(
             self,
-            RuleAction::MarkRead | RuleAction::Flag | RuleAction::Categorize { .. }
+            RuleAction::MarkRead
+                | RuleAction::Flag
+                | RuleAction::Categorize { .. }
+                | RuleAction::Label { .. }
         )
     }
 }
@@ -239,13 +249,22 @@ pub struct Targets {
     pub trash_name: Option<String>,
     /// Ordner, in die keine empfangenen Mails gehören: Posteingang, Entwürfe, Postausgang.
     pub forbidden: HashSet<String>,
+    /// IDs der eigenen Labels; leer, wo es keine gibt.
+    pub labels: HashSet<String>,
 }
 
 impl Targets {
-    /// Wohin die Aktion verschiebt; `Err` nennt, was fehlt, `Ok(None)`: bleibt liegen.
+    /// Wohin die Aktion verschiebt; `Err` nennt, was fehlt, auch ein Label, `Ok(None)`: bleibt
+    /// liegen.
     fn destination(&self, action: &RuleAction) -> Result<Option<&str>, String> {
         match action {
             RuleAction::MarkRead | RuleAction::Flag | RuleAction::Categorize { .. } => Ok(None),
+            RuleAction::Label { label_ids } => {
+                let has_all = label_ids.iter().all(|id| self.labels.contains(id));
+                has_all
+                    .then_some(None)
+                    .ok_or_else(|| texts::folders::label_gone().into())
+            }
             RuleAction::Archive => self
                 .archive
                 .as_deref()
@@ -303,8 +322,14 @@ impl Definition {
                     return Err(texts::rules::target_not_allowed().into());
                 }
                 RuleAction::Categorize { categories } => validate_categories(categories)?,
+                RuleAction::Label { label_ids } if label_ids.is_empty() => {
+                    return Err(texts::rules::no_label_chosen().into());
+                }
                 _ => {}
             }
+        }
+        if self.given_labels().collect::<HashSet<_>>().len() > MAX_LABELS {
+            return Err(texts::rules::too_many_labels(MAX_LABELS));
         }
         if let Some(wait) = self.wait {
             if !(1..=MAX_WAIT_DAYS).contains(&wait.days) {
@@ -361,6 +386,21 @@ impl Definition {
     pub fn categorizes(&self) -> bool {
         let categorize = |a: &RuleAction| matches!(a, RuleAction::Categorize { .. });
         self.actions.iter().any(categorize)
+    }
+
+    /// IDs der Labels, die sie vergibt.
+    pub fn given_labels(&self) -> impl Iterator<Item = &str> {
+        let labels = self.actions.iter().flat_map(|action| match action {
+            RuleAction::Label { label_ids } => label_ids.as_slice(),
+            _ => &[],
+        });
+        labels.map(String::as_str)
+    }
+
+    /// Hat sie mit Labels zu tun?
+    pub fn uses_labels(&self) -> bool {
+        let gives = |a: &RuleAction| matches!(a, RuleAction::Label { .. });
+        self.actions.iter().any(gives)
     }
 
     pub fn moves(&self) -> bool {
@@ -517,6 +557,8 @@ pub struct Facts<'a> {
     pub message: &'a Message,
     /// `None`, solange er nicht geladen ist.
     pub body: Option<&'a BodyText>,
+    /// IDs der eigenen Labels, die sie trägt, samt den eigenen Änderungen, die noch ausstehen.
+    pub labels: &'a BTreeSet<String>,
     pub known: &'a Known,
 }
 
@@ -701,6 +743,7 @@ pub enum Effect {
     Read,
     Flag,
     Categorize,
+    Label,
     Move,
 }
 
@@ -715,6 +758,9 @@ pub struct Step {
     /// Kategorien, die sie vergeben hat.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub categories: Vec<String>,
+    /// IDs der Labels, die sie vergeben hat.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
     /// Bedingungen, die dafür zutrafen.
     pub because: Vec<Condition>,
     /// So viele Tage nach dem Eintreffen, falls die Regel gewartet hat.
@@ -731,6 +777,8 @@ pub struct Outcome<'a> {
     pub flagged_by: Option<&'a Rule>,
     /// Kategorien, die dazukommen, je mit der ersten Regel, die sie vergibt.
     pub categorized_by: Vec<(&'a Rule, &'a str)>,
+    /// IDs der Labels, die dazukommen, je mit der ersten Regel, die sie vergibt.
+    pub labeled_by: Vec<(&'a Rule, &'a str)>,
     /// Zielordner; `None`: Die Mail bleibt im Posteingang.
     pub destination: Option<&'a str>,
     /// Regel, die über den Ort entschieden hat, auch wenn ihr Ziel fehlt.
@@ -753,7 +801,8 @@ pub enum Moment {
 
 impl<'a> Outcome<'a> {
     /// Ohne das, was an der Mail schon so ist.
-    pub fn effective(mut self, message: &Message) -> Self {
+    pub fn effective(mut self, facts: &Facts) -> Self {
+        let message = facts.message;
         if message.is_read.unwrap_or(true) {
             self.read_by = None;
         }
@@ -762,6 +811,8 @@ impl<'a> Outcome<'a> {
         }
         self.categorized_by
             .retain(|(_, c)| !has_category(message.categories.as_deref(), c));
+        self.labeled_by
+            .retain(|(_, id)| !facts.labels.contains(*id));
         self.destination = self.destination.filter(|&d| d != message.folder_id);
         self
     }
@@ -771,6 +822,7 @@ impl<'a> Outcome<'a> {
         self.read_by.is_some()
             || self.flagged_by.is_some()
             || !self.categorized_by.is_empty()
+            || !self.labeled_by.is_empty()
             || self.destination.is_some()
     }
 
@@ -783,33 +835,43 @@ impl<'a> Outcome<'a> {
             (self.read_by, Effect::Read),
             (self.flagged_by, Effect::Flag),
         ];
-        let categories = self
-            .categorized_by
-            .iter()
-            .map(|&(rule, category)| (rule, Effect::Categorize, Some(category)));
-        for (rule, effect, category) in single
+        let given = |by: &[(&'a Rule, &'a str)], effect| {
+            let given = by
+                .iter()
+                .map(move |&(rule, what)| (rule, effect, Some(what)));
+            given.collect::<Vec<_>>()
+        };
+        for (rule, effect, what) in single
             .into_iter()
             .filter_map(|(rule, effect)| Some((rule?, effect, None)))
-            .chain(categories)
+            .chain(given(&self.categorized_by, Effect::Categorize))
+            .chain(given(&self.labeled_by, Effect::Label))
         {
-            if let Some(step) = steps.iter_mut().find(|s| s.rule_id == rule.id) {
-                if !step.effects.contains(&effect) {
-                    step.effects.push(effect);
-                }
-                step.categories.extend(category.map(str::to_owned));
-                continue;
-            }
-            let definition = rule.definition.as_ref();
-            steps.push(Step {
-                rule_id: rule.id.clone(),
-                rule_name: rule.name.clone(),
-                effects: vec![effect],
-                categories: category.map(str::to_owned).into_iter().collect(),
-                because: definition
-                    .map(|d| reasons(&d.when, facts))
-                    .unwrap_or_default(),
-                waited: definition.and_then(|d| d.wait).map(|w| w.days),
+            let position = steps.iter().position(|s| s.rule_id == rule.id);
+            let position = position.unwrap_or_else(|| {
+                let definition = rule.definition.as_ref();
+                steps.push(Step {
+                    rule_id: rule.id.clone(),
+                    rule_name: rule.name.clone(),
+                    effects: vec![],
+                    categories: vec![],
+                    labels: vec![],
+                    because: definition
+                        .map(|d| reasons(&d.when, facts))
+                        .unwrap_or_default(),
+                    waited: definition.and_then(|d| d.wait).map(|w| w.days),
+                });
+                steps.len() - 1
             });
+            let step = &mut steps[position];
+            if !step.effects.contains(&effect) {
+                step.effects.push(effect);
+            }
+            let list = match effect {
+                Effect::Label => &mut step.labels,
+                _ => &mut step.categories,
+            };
+            list.extend(what.map(str::to_owned));
         }
         steps
     }
@@ -842,9 +904,11 @@ pub fn evaluate<'a>(
         let halted = definition.problem(targets).is_some();
         if outcome.placed_by.is_none() && definition.moves() {
             outcome.placed_by = Some(rule);
+            // Fehlt ihr etwas, bleibt die Mail liegen, damit keine spätere Regel sie wegräumt.
             outcome.destination = definition
                 .actions
                 .iter()
+                .filter(|_| !halted)
                 .find_map(|a| targets.destination(a).ok().flatten());
         }
         if !halted {
@@ -860,6 +924,11 @@ pub fn evaluate<'a>(
                     if !known.into_iter().any(|c| same_category(c, category)) {
                         outcome.categorized_by.push((rule, category));
                     }
+                }
+            }
+            for id in definition.given_labels() {
+                if outcome.labeled_by.iter().all(|&(_, known)| known != id) {
+                    outcome.labeled_by.push((rule, id));
                 }
             }
         }
@@ -911,6 +980,7 @@ mod tests {
         let facts = Facts {
             message,
             body: None,
+            labels: &BTreeSet::new(),
             known: &known,
         };
         evaluate(rules, &facts, targets, Moment::Arrival).unwrap()
@@ -921,6 +991,7 @@ mod tests {
         let facts = Facts {
             message,
             body: None,
+            labels: &BTreeSet::new(),
             known: &known,
         };
         matches(condition, &facts).unwrap()
@@ -983,6 +1054,7 @@ mod tests {
             trash: Some("trash".into()),
             trash_name: Some("Papierkorb".into()),
             forbidden: ["inbox", "drafts"].map(String::from).into(),
+            labels: ["travel", "home"].map(String::from).into(),
         }
     }
 
@@ -1133,13 +1205,15 @@ mod tests {
             ..mail()
         };
         let known = known(ME);
+        let no_labels = BTreeSet::new();
         let facts = |message| Facts {
             message,
             body: None,
+            labels: &no_labels,
             known: &known,
         };
         let steps = arrive(&rules, &unread, &targets)
-            .effective(&unread)
+            .effective(&facts(&unread))
             .steps(&facts(&unread));
         assert_eq!(
             steps,
@@ -1149,6 +1223,7 @@ mod tests {
                     rule_name: "bills".into(),
                     effects: vec![Effect::Move, Effect::Read],
                     categories: vec![],
+                    labels: vec![],
                     waited: None,
                     because: vec![from(TextMatch::Contains, &["buchhaltung"])],
                 },
@@ -1157,6 +1232,7 @@ mod tests {
                     rule_name: "flag".into(),
                     effects: vec![Effect::Flag],
                     categories: vec![],
+                    labels: vec![],
                     waited: None,
                     because: vec![subject("rechnung")],
                 },
@@ -1170,7 +1246,7 @@ mod tests {
             flag_status: Some("flagged".into()),
             ..mail()
         };
-        let outcome = arrive(&rules, &settled, &targets).effective(&settled);
+        let outcome = arrive(&rules, &settled, &targets).effective(&facts(&settled));
         assert!(!outcome.changes());
         assert!(outcome.steps(&facts(&settled)).is_empty());
     }
@@ -1241,6 +1317,7 @@ mod tests {
                 &Facts {
                     message: &mail,
                     body,
+                    labels: &BTreeSet::new(),
                     known: &known,
                 },
             )
@@ -1276,6 +1353,7 @@ mod tests {
                 &Facts {
                     message: &mail,
                     body: None,
+                    labels: &BTreeSet::new(),
                     known,
                 },
             )
@@ -1320,13 +1398,15 @@ mod tests {
         };
         let known = known(ME);
         let targets = targets();
+        let facts = Facts {
+            message: &mail,
+            body: None,
+            labels: &BTreeSet::new(),
+            known: &known,
+        };
         let steps = arrive(&rules, &mail, &targets)
-            .effective(&mail)
-            .steps(&Facts {
-                message: &mail,
-                body: None,
-                known: &known,
-            });
+            .effective(&facts)
+            .steps(&facts);
         let told: Vec<_> = steps
             .iter()
             .map(|s| {
@@ -1341,6 +1421,83 @@ mod tests {
                 ("a", vec![Effect::Categorize], vec!["Geld"]),
             ]
         );
+    }
+
+    fn label(ids: &[&str]) -> RuleAction {
+        RuleAction::Label {
+            label_ids: values(ids),
+        }
+    }
+
+    #[test]
+    fn labels_add_up_and_a_missing_one_keeps_the_mail_in_place() {
+        let about_bills = |actions| definition(subject("rechnung"), actions);
+        let rules = [
+            rule("a", about_bills(vec![label(&["travel", "home", "travel"])])),
+            rule("gone", about_bills(vec![label(&["home", "weg"])])),
+            rule("b", about_bills(vec![label(&["home", "work"])])),
+            rule(
+                "gone too",
+                about_bills(vec![
+                    RuleAction::MarkRead,
+                    label(&["weg"]),
+                    to_folder("bills"),
+                ]),
+            ),
+            rule("c", about_bills(vec![label(&["work"]), RuleAction::Trash])),
+        ];
+        let mut targets = targets();
+        targets.labels.insert("work".into());
+        let (mail, known) = (mail(), known(ME));
+        let carried = BTreeSet::from(["travel".to_owned()]);
+        let facts = Facts {
+            message: &mail,
+            body: None,
+            labels: &carried,
+            known: &known,
+        };
+        let outcome = arrive(&rules, &mail, &targets).effective(&facts);
+        assert!(outcome.changes());
+        assert_eq!((outcome.destination, outcome.read_by), (None, None));
+        assert_eq!(outcome.placed_by, Some(&rules[3]));
+        let steps = outcome.steps(&facts);
+        let told = steps.iter().map(|s| (&*s.rule_id, &*s.effects, &*s.labels));
+        assert_eq!(
+            told.collect::<Vec<_>>(),
+            [
+                ("a", &[Effect::Label][..], &["home".to_owned()][..]),
+                ("b", &[Effect::Label], &["work".to_owned()]),
+            ]
+        );
+
+        let only_first = &rules[..1];
+        let carried = BTreeSet::from(["travel", "home"].map(str::to_owned));
+        let facts = Facts {
+            labels: &carried,
+            ..facts
+        };
+        let outcome = arrive(only_first, &mail, &targets).effective(&facts);
+        assert!(!outcome.changes());
+    }
+
+    #[test]
+    fn labels_need_to_exist_and_fit_into_one_request() {
+        let gives = |actions| definition(subject("rechnung"), actions);
+        let gone = texts::folders::label_gone().to_owned();
+        let check = |actions| gives(actions).validate(&targets());
+        assert_eq!(check(vec![label(&["home", "travel"])]), Ok(()));
+        assert!(check(vec![label(&[])]).is_err());
+        assert_eq!(check(vec![label(&["home", "weg"])]), Err(gone));
+        let many: Vec<String> = (0..=MAX_LABELS).map(|n| format!("l-{n}")).collect();
+        let mut targets = targets();
+        targets.labels = many.iter().cloned().collect();
+        let [all, fits] = [&many[..], &many[1..]].map(|ids| {
+            gives(vec![RuleAction::Label {
+                label_ids: ids.to_vec(),
+            }])
+        });
+        assert!(all.validate(&targets).is_err());
+        assert!(fits.validate(&targets).is_ok());
     }
 
     #[test]
@@ -1369,6 +1526,7 @@ mod tests {
             let facts = Facts {
                 message,
                 body: None,
+                labels: &BTreeSet::new(),
                 known: &known,
             };
             evaluate(&rules, &facts, &targets, Moment::At(now))
@@ -1507,6 +1665,12 @@ mod tests {
             None
         );
         assert_eq!(Definition::parse(&json.replace("copy", "neu")), None);
+
+        let labels = r#"{"action":"label","labelIds":["Label_1"]}"#;
+        assert_eq!(
+            serde_json::from_str::<RuleAction>(labels).unwrap(),
+            label(&["Label_1"])
+        );
     }
 
     #[test]

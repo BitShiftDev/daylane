@@ -374,6 +374,14 @@ gemeldet wird sie nicht. Ziele sind nur Archiv und Papierkorb, und nach Kategori
 eine Regel dort nicht fragen (`commands/rules.rs`). Der Verlauf nennt den Platz, an dem die Mail
 wirklich liegt: Eine an sich selbst liegt archiviert in „Gesendet“.
 
+Eine Regel kann dort eigene Labels vergeben (`RuleAction::Label`, nach ID), auch mehrere Regeln
+derselben Mail. Zusammen mit dem Archivieren ergibt das eine Anfrage (`MailOp::Label`). Dabei nimmt
+Daylane nur `INBOX` weg (`only_from_inbox`): Liegt die Mail inzwischen im Papierkorb oder Spam,
+bleibt sie dort. Gibt es ein Label nicht mehr, tut die Regel nichts, und die Mail bleibt auch vor
+späteren Regeln liegen. Im Verlauf stehen die IDs der Labels, die wirklich dazukamen
+(`rule_log.added_labels`); nur die nimmt „Rückgängig“ wieder weg. Verschwindet ein Label, bevor es
+bei Gmail ankam, verschwindet es auch aus dem Verlauf.
+
 *Texte und Anhänge.* `google/content.rs` holt eine Mail ganz (`format=full`). Was darin Text,
 Anhang oder Bild im Text ist, entscheidet `mail_structure.rs` nach denselben Regeln wie bei IMAP;
 jeder Client übersetzt nur den Aufbau, den sein Server liefert. Die Kennung eines Anhangs ist die

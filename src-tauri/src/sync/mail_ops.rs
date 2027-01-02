@@ -223,6 +223,7 @@ pub async fn queue_action(
                 add: add.clone(),
                 remove: remove.clone(),
                 destination_id: destination.clone(),
+                only_from_inbox: false,
             }),
         };
         // Nur im Posteingang behält eine Mail ihren Platz im Tag. Liegt sie schon am Ziel, hat

@@ -3,9 +3,10 @@
 
 use sqlx::{Row, SqliteConnection};
 
+use super::gmail::waiting_labels;
 use super::{Db, message_columns, message_from_row, shown_folder_name};
 use crate::model::Message;
-use crate::rules::Step;
+use crate::rules::{Effect, Step};
 
 /// So lange bleibt nachvollziehbar, was eine Regel getan hat.
 const KEPT: &str = "-90 days";
@@ -50,6 +51,7 @@ pub struct NewRuleLog<'a> {
     pub marked_read: bool,
     pub flagged: bool,
     pub added_categories: &'a [String],
+    pub added_labels: &'a [String],
 }
 
 /// Was sich an einem Eintrag zurücknehmen lässt.
@@ -61,14 +63,17 @@ pub struct RuleUndo {
     pub marked_read: bool,
     pub flagged: bool,
     pub added_categories: Vec<String>,
+    pub added_labels: Vec<String>,
 }
 
 /// Einträge des Kontos `?1` mit ihrer Mail. Liegt eine verschobene Mail nicht
 /// mehr im Zielordner, hat sie seitdem jemand angefasst; dann bleibt alles.
 macro_rules! log_rows {
     () => {
-        "SELECT m.*, l.id AS log_id, l.at AS log_at, l.run_id, l.steps,
+        concat!(
+            "SELECT m.*, l.id AS log_id, l.at AS log_at, l.run_id, l.steps,
                 l.from_folder, l.to_folder, l.marked_read, l.flagged, l.added_categories,
+                l.added_labels,
                 ff.display_name AS from_folder_name, ff.well_known_name AS from_folder_role,
                 tf.display_name AS to_folder_name, tf.well_known_name AS to_folder_role,
                 l.undone_at IS NOT NULL AS undone,
@@ -80,12 +85,24 @@ macro_rules! log_rows {
                         OR EXISTS (SELECT 1 FROM json_each(l.added_categories) a
                                    JOIN json_each(COALESCE(m.categories, '[]')) c
                                      ON lower(c.value) = lower(a.value))
+                        OR EXISTS (SELECT 1 FROM json_each(l.added_labels) a WHERE a.value IN (
+                                       SELECT label_id FROM message_label
+                                       WHERE account_id = ?1 AND message_id = m.id
+                                       EXCEPT
+                                       SELECT label_id FROM ",
+            waiting_labels!(),
+            " WHERE message_id = m.id AND NOT has
+                                       UNION
+                                       SELECT label_id FROM ",
+            waiting_labels!(),
+            " WHERE message_id = m.id AND has))
                 END AS undoable
          FROM rule_log l
          JOIN message m ON m.account_id = l.account_id AND m.id = l.message_id
          LEFT JOIN mail_folder ff ON ff.account_id = l.account_id AND ff.id = l.from_folder
          LEFT JOIN mail_folder tf ON tf.account_id = l.account_id AND tf.id = l.to_folder
          WHERE l.account_id = ?1"
+        )
     };
 }
 
@@ -270,8 +287,8 @@ pub async fn insert_rule_log(
     sqlx::query(
         "INSERT INTO rule_log
              (account_id, message_id, run_id, steps, from_folder, to_folder, marked_read, flagged,
-              added_categories)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+              added_categories, added_labels)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(account_id)
     .bind(entry.message_id)
@@ -282,6 +299,7 @@ pub async fn insert_rule_log(
     .bind(entry.marked_read)
     .bind(entry.flagged)
     .bind(serde_json::json!(entry.added_categories).to_string())
+    .bind(serde_json::json!(entry.added_labels).to_string())
     .execute(&mut *conn)
     .await?;
     Ok(())
@@ -295,7 +313,8 @@ pub async fn take_rule_undo(
     id: i64,
 ) -> sqlx::Result<Option<RuleUndo>> {
     let row = sqlx::query(concat!(
-        "SELECT id, from_folder, to_folder, marked_read, flagged, added_categories
+        "SELECT id, from_folder, to_folder, marked_read, flagged, added_categories,
+                added_labels
          FROM (",
         log_rows!(),
         " AND l.id = ?2) WHERE undoable"
@@ -323,7 +342,58 @@ pub async fn take_rule_undo(
         flagged: row.try_get("flagged")?,
         added_categories: serde_json::from_str(row.try_get("added_categories")?)
             .unwrap_or_default(),
+        added_labels: serde_json::from_str(row.try_get("added_labels")?).unwrap_or_default(),
     }))
+}
+
+/// Das Label `gone` gibt es nicht mehr, und die Änderung, die es dieser Mail geben sollte, wartete
+/// noch. Dann hat es auch keine Regel vergeben; bleibt vom Eintrag nichts übrig, verschwindet er.
+pub(super) async fn forget_ungiven_label(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message_id: &str,
+    gone: &str,
+) -> sqlx::Result<()> {
+    let entry: Option<(i64, String, String)> = sqlx::query_as(
+        "SELECT id, steps, added_labels FROM rule_log
+         WHERE account_id = ? AND message_id = ? AND undone_at IS NULL
+           AND ? IN (SELECT value FROM json_each(added_labels))
+         ORDER BY id DESC LIMIT 1",
+    )
+    .bind(account_id)
+    .bind(message_id)
+    .bind(gone)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((id, steps, labels)) = entry else {
+        return Ok(());
+    };
+    let mut labels: Vec<String> = serde_json::from_str(&labels).unwrap_or_default();
+    labels.retain(|label| label != gone);
+    let mut steps: Vec<Step> = serde_json::from_str(&steps).unwrap_or_default();
+    for step in &mut steps {
+        step.labels.retain(|label| label != gone);
+        if step.labels.is_empty() {
+            step.effects.retain(|effect| *effect != Effect::Label);
+        }
+    }
+    steps.retain(|step| !step.effects.is_empty());
+    if steps.is_empty() {
+        sqlx::query("DELETE FROM rule_log WHERE account_id = ? AND id = ?")
+            .bind(account_id)
+            .bind(id)
+            .execute(&mut *conn)
+            .await?;
+        return Ok(());
+    }
+    sqlx::query("UPDATE rule_log SET steps = ?, added_labels = ? WHERE account_id = ? AND id = ?")
+        .bind(serde_json::json!(steps).to_string())
+        .bind(serde_json::json!(labels).to_string())
+        .bind(account_id)
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
 }
 
 /// Die Mail hat beim Verschieben eine neue ID bekommen; ihr Protokoll folgt ihr.

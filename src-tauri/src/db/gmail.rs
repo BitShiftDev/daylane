@@ -13,9 +13,10 @@ use sqlx::{SqliteConnection, SqliteExecutor};
 
 use super::{
     Db, adjust_folder_counts, begin_write, claim_gmail_draft, clear_delta_link, delete_op,
-    delta_link, discarded_folders, drop_unstarted_ops_of_kind, find_message, mark_missed_for_rules,
-    message_exists, messages_resource, pending_mail_ops, set_op_content, set_partial_delta_link,
-    unstarted_mail_op, upsert_message, upsert_synced_message, visible_from_folder,
+    delta_link, discarded_folders, drop_unstarted_ops_of_kind, find_message, forget_ungiven_label,
+    mark_missed_for_rules, message_exists, messages_resource, pending_mail_ops, set_op_content,
+    set_partial_delta_link, unstarted_mail_op, upsert_message, upsert_synced_message,
+    visible_from_folder,
 };
 use crate::google::{Place, UNREAD, show_labels, with_changes};
 use crate::model::{LabelOp, LabelVisibility, MailOp, Message};
@@ -175,6 +176,16 @@ pub async fn own_labels(db: &Db, account_id: &str) -> sqlx::Result<Vec<OwnLabel>
     .await
 }
 
+/// IDs der Labels, die jemand selbst angelegt hat.
+pub async fn own_label_ids(db: &Db, account_id: &str) -> sqlx::Result<HashSet<String>> {
+    let ids: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM gmail_label WHERE account_id = ? AND kind = 'user'")
+            .bind(account_id)
+            .fetch_all(db)
+            .await?;
+    Ok(ids.into_iter().collect())
+}
+
 /// Ob es dieses eigene Label gibt.
 pub async fn own_label_exists(
     db: impl SqliteExecutor<'_>,
@@ -227,7 +238,7 @@ pub type OwnLabelIds = HashMap<String, BTreeSet<String>>;
 /// nicht kennt, fehlt. `CROSS JOIN` hält die Reihenfolge fest: Finge SQLite bei den Labels an,
 /// ginge es für eine kurze Liste alle beschrifteten Mails des Kontos durch.
 pub async fn own_labels_of_messages(
-    db: &Db,
+    db: impl SqliteExecutor<'_>,
     account_id: &str,
     ids: &[&str],
 ) -> sqlx::Result<OwnLabelIds> {
@@ -395,18 +406,21 @@ async fn forget_labels(
                 .await?;
         }
     }
-    let waiting: Vec<(String, String)> = sqlx::query_as(
-        "SELECT id, payload FROM pending_op
+    let waiting: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT id, target_id, payload FROM pending_op
          WHERE account_id = ? AND entity = 'mail' AND kind = 'label'",
     )
     .bind(account_id)
     .fetch_all(&mut *conn)
     .await?;
-    for (id, payload) in waiting {
+    for (id, message_id, payload) in waiting {
         let op: MailOp =
             serde_json::from_str(&payload).map_err(|e| sqlx::Error::Decode(Box::new(e)))?;
         if let MailOp::Label(op) = op {
             let rest = op.clone().without(gone);
+            for label in op.add.iter().filter(|id| gone.contains(*id)) {
+                forget_ungiven_label(conn, account_id, &message_id, label).await?;
+            }
             if rest != op {
                 change_label_op(conn, account_id, &id, rest).await?;
             }
@@ -606,7 +620,7 @@ impl Relabeling {
         op.remove.retain(|id| self.before.contains(id));
         let changes = self.before.symmetric_difference(&self.after);
         if changes.into_iter().all(|id| Place::of_folder(id).is_none()) {
-            op.destination_id = None;
+            op = op.in_place();
         }
         MailOp::Label(op)
     }
@@ -687,8 +701,11 @@ pub async fn supersede_unstarted(
         _ => None,
     });
     match (op, earlier) {
-        (MailOp::Label(op), earlier) => {
+        (MailOp::Label(mut op), earlier) => {
             if op.destination_id.is_some() {
+                let moved = unstarted_mail_op(conn, account_id, message_id, "move").await?;
+                // Die überholte Änderung holte sie vielleicht erst aus dem Papierkorb.
+                op.only_from_inbox &= moved.is_none();
                 drop_unstarted_ops_of_kind(conn, account_id, message_id, "move").await?;
             }
             Ok(MailOp::Label(match earlier {
@@ -696,9 +713,8 @@ pub async fn supersede_unstarted(
                 None => op,
             }))
         }
-        (op @ MailOp::Move { .. }, Some((id, mut earlier))) => {
-            earlier.destination_id = None;
-            change_label_op(conn, account_id, &id, earlier).await?;
+        (op @ MailOp::Move { .. }, Some((id, earlier))) => {
+            change_label_op(conn, account_id, &id, earlier.in_place()).await?;
             Ok(op)
         }
         (op, _) => Ok(op),

@@ -33,6 +33,27 @@ pub fn no_categories() -> &'static str {
     }
 }
 
+pub fn no_labels() -> &'static str {
+    match language() {
+        De => "Dieses Konto kennt keine Labels.",
+        En => "This account doesn’t support labels.",
+    }
+}
+
+pub fn no_label_chosen() -> &'static str {
+    match language() {
+        De => "Bitte mindestens ein Label auswählen.",
+        En => "Please choose at least one label.",
+    }
+}
+
+pub fn too_many_labels(max: usize) -> String {
+    match language() {
+        De => format!("Eine Regel kann höchstens {max} Labels vergeben."),
+        En => format!("A rule can add up to {max} labels."),
+    }
+}
+
 pub fn contacts_unsupported() -> &'static str {
     match language() {
         De => "Dieses Konto kennt keine Kontakte.",

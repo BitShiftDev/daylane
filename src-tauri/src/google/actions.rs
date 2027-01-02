@@ -2,7 +2,9 @@
 //!
 //! Gmail verschiebt nichts, es gibt einer Mail Labels und nimmt ihr welche. Jede Änderung nennt
 //! dabei ihr Ziel vollständig, unabhängig davon, was die Mail vorher trug. Deshalb darf man sie
-//! nach einer verlorenen Antwort wiederholen, und von mehreren derselben Art gilt die letzte.
+//! nach einer verlorenen Antwort wiederholen, und von mehreren derselben Art gilt die letzte. Nur
+//! das Archivieren einer Regel nimmt bloß `INBOX` weg, damit eine Mail im Papierkorb oder Spam
+//! bleibt, wenn jemand sie inzwischen dorthin gelegt hat (`LabelOp::only_from_inbox`).
 //!
 //! Fehlt ein eigenes Label inzwischen, lehnt Gmail die ganze Änderung ab. Dann gilt, was von ihr
 //! übrig bleibt.
@@ -72,6 +74,9 @@ impl<'a> LabelChange<'a> {
             Some(id) => Self::to_place(Place::of_folder(id)?)?,
             None => Self::default(),
         };
+        if op.only_from_inbox {
+            change.remove.retain(|label| *label == Place::Inbox.id());
+        }
         change.add.extend(op.add.iter().map(String::as_str));
         change.remove.extend(op.remove.iter().map(String::as_str));
         Some(change)
@@ -275,11 +280,45 @@ mod tests {
     }
 
     #[test]
+    fn archiving_from_the_inbox_gives_way_to_trash_and_spam() {
+        let archive = |only_from_inbox| {
+            MailOp::Label(LabelOp {
+                add: vec!["Label_1".to_owned()],
+                destination_id: Some("#archive".to_owned()),
+                only_from_inbox,
+                ..LabelOp::default()
+            })
+        };
+        assert_eq!(
+            request(&archive(true)),
+            json!({ "addLabelIds": ["Label_1"], "removeLabelIds": ["INBOX"] })
+        );
+        for elsewhere in ["TRASH", "SPAM"] {
+            let kept = after(&[elsewhere], &[archive(true)]);
+            assert_eq!(kept, format!("Label_1 {elsewhere}"));
+            assert_eq!(after(&[elsewhere], &[archive(false)]), "Label_1");
+        }
+        // Holte eine eigene Änderung sie erst aus dem Papierkorb, bleibt es dabei.
+        let MailOp::Label(rule) = archive(true) else {
+            unreachable!()
+        };
+        let back = LabelOp {
+            destination_id: Some("INBOX".to_owned()),
+            ..LabelOp::default()
+        };
+        let both = MailOp::Label(back.followed_by(rule.clone()));
+        assert_eq!(after(&["TRASH"], &[both]), "Label_1");
+        let twice = MailOp::Label(rule.clone().followed_by(rule));
+        assert_eq!(after(&["TRASH"], &[twice]), "Label_1 TRASH");
+    }
+
+    #[test]
     fn gmail_gets_at_most_a_hundred_labels_at_once() {
         let op = LabelOp {
             add: vec!["Label_neu".to_owned()],
             remove: (0..100).map(|n| format!("Label_{n}")).collect(),
             destination_id: Some("#archive".to_owned()),
+            only_from_inbox: false,
         };
         let change = LabelChange::of_labels(&op).unwrap();
         let parts = change.parts();
