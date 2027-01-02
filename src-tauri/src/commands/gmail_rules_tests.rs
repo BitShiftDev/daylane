@@ -25,7 +25,7 @@ use crate::sync;
 
 const DAY: i64 = 24 * 60 * 60;
 
-fn rule(when: Condition, actions: Vec<RuleAction>) -> Definition {
+pub(super) fn rule(when: Condition, actions: Vec<RuleAction>) -> Definition {
     Definition {
         version: 1,
         when,
@@ -50,12 +50,12 @@ fn says(text: &str) -> Condition {
 }
 
 /// Trifft auf jede Mail im nachgebauten Postfach zu, die nichts anderes sagt.
-fn always(actions: Vec<RuleAction>) -> Definition {
+pub(super) fn always(actions: Vec<RuleAction>) -> Definition {
     rule(from("example.org"), actions)
 }
 
 /// Schaltet Regeln für das Google-Konto ein; nach einem Neustart noch einmal nötig.
-fn with_rules_on(account: Arc<AccountState>) -> Arc<AccountState> {
+pub(super) fn with_rules_on(account: Arc<AccountState>) -> Arc<AccountState> {
     account.google_rules.store(true, Relaxed);
     account
 }
@@ -74,7 +74,7 @@ fn refuse_nothing(gmail: &Gmail) {
 
 impl Setup {
     /// Das Konto nach dem ersten Abgleich mit eingeschalteten Regeln und dieser einen.
-    async fn with_rule(&self, definition: &Definition) -> Arc<AccountState> {
+    pub(super) async fn with_rule(&self, definition: &Definition) -> Arc<AccountState> {
         let account = with_rules_on(self.added().await);
         account.sync_mail_now().await.unwrap();
         assert!(self.load_older(&account).await.is_empty());
@@ -82,14 +82,14 @@ impl Setup {
         account
     }
 
-    async fn add_rule(&self, id: &str, definition: &Definition) {
+    pub(super) async fn add_rule(&self, id: &str, definition: &Definition) {
         db::insert_mail_rule(self.db(), &self.id, id, id, definition)
             .await
             .unwrap();
     }
 
     /// Was die Regeln schon sortiert haben, je Mal einmal.
-    async fn sorted_by_rules(&self) -> Vec<String> {
+    pub(super) async fn sorted_by_rules(&self) -> Vec<String> {
         sqlx::query_scalar("SELECT message_id FROM rule_log WHERE account_id = ? ORDER BY 1")
             .bind(&self.id)
             .fetch_all(self.db())
@@ -98,7 +98,7 @@ impl Setup {
     }
 
     /// Was die Regeln mit einer Mail getan haben.
-    async fn log_of(&self, id: &str) -> Option<RuleLogEntry> {
+    pub(super) async fn log_of(&self, id: &str) -> Option<RuleLogEntry> {
         db::rule_log_of_message(self.db(), &self.id, id)
             .await
             .unwrap()
@@ -595,8 +595,8 @@ async fn what_happens_in_the_browser_meanwhile_is_kept() {
     let account = setup
         .with_rule(&always(vec![RuleAction::MarkRead, RuleAction::Archive]))
         .await;
-    gmail.fill("m", 5, &["INBOX", "UNREAD"]);
-    assert_eq!(account.sync_mail_now().await.unwrap().sorted, 5);
+    gmail.fill("m", 6, &["INBOX", "UNREAD"]);
+    assert_eq!(account.sync_mail_now().await.unwrap().sorted, 6);
 
     gmail.unlabel("m-1", &["UNREAD"]);
     gmail.unlabel("m-2", &["INBOX"]);
@@ -605,6 +605,8 @@ async fn what_happens_in_the_browser_meanwhile_is_kept() {
     gmail.label("m-4", &["STARRED"]);
     gmail.label("m-5", &["TRASH"]);
     gmail.unlabel("m-5", &["INBOX"]);
+    gmail.label("m-6", &["SPAM"]);
+    gmail.unlabel("m-6", &["INBOX"]);
     assert_eq!(account.sync_mail_now().await.unwrap().sorted, 0);
     sent(&account).await;
     account.sync_mail_now().await.unwrap();
@@ -612,9 +614,17 @@ async fn what_happens_in_the_browser_meanwhile_is_kept() {
     assert_eq!(gmail.labels_of("m-2").unwrap(), ["Label_1"]);
     assert_eq!(gmail.labels_of("m-3"), None);
     assert_eq!(gmail.labels_of("m-4").unwrap(), ["STARRED"]);
-    // Wie nach einer Aktion von Hand gilt für den Platz, was noch wartete.
-    assert!(gmail.labels_of("m-5").unwrap().is_empty());
-    assert_settled(&setup, &account, &["m-1", "m-2", "m-3", "m-4", "m-5"]).await;
+    // Anders als bei einer Aktion von Hand bleibt sie, wohin sie jemand gelegt hat.
+    for (id, label) in [("m-5", "TRASH"), ("m-6", "SPAM")] {
+        assert_eq!(gmail.labels_of(id).unwrap(), [label]);
+        assert!(place(&setup, id).await.starts_with(label));
+    }
+    assert_settled(
+        &setup,
+        &account,
+        &["m-1", "m-2", "m-3", "m-4", "m-5", "m-6"],
+    )
+    .await;
     setup.pair.close().await;
 }
 

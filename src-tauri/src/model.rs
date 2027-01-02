@@ -807,6 +807,10 @@ pub struct LabelOp {
     pub remove: Vec<String>,
     /// Wohin die Mail dabei kommt, wie bei [`MailOp::Move`]; `None`: Sie bleibt, wo sie ist.
     pub destination_id: Option<String>,
+    /// Gilt das Ziel nur, solange die Mail im Posteingang liegt? Legt sie inzwischen jemand in den
+    /// Papierkorb oder nach Spam, bleibt sie dann dort.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub only_from_inbox: bool,
 }
 
 impl LabelOp {
@@ -822,8 +826,23 @@ impl LabelOp {
         self.remove.retain(|id| !is_settled(id));
         self.add.extend(later.add);
         self.remove.extend(later.remove);
-        self.destination_id = later.destination_id.or(self.destination_id);
+        if later.destination_id.is_some() {
+            // Was vorher noch wartete, holte sie vielleicht erst aus dem Papierkorb.
+            let was_moved = self.destination_id.is_some() && !self.only_from_inbox;
+            self.only_from_inbox = later.only_from_inbox && !was_moved;
+            self.destination_id = later.destination_id;
+        }
         self
+    }
+
+    /// Dieselbe Änderung, ohne die Mail zu verschieben.
+    #[must_use]
+    pub fn in_place(self) -> Self {
+        Self {
+            destination_id: None,
+            only_from_inbox: false,
+            ..self
+        }
     }
 
     /// Dieselbe Änderung ohne diese Labels.

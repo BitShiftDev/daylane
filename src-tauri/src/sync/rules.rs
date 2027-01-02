@@ -14,17 +14,17 @@
 //! bleibt die Mail vorgemerkt und unverändert. Regeln mit Wartezeit merken sich
 //! neue Mails (`rule_wait`) und kommen später an die Reihe.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use sqlx::SqliteConnection;
 
 use super::mail_ops::queue_one;
 use super::{SyncError, mail_plan, message_body};
-use crate::db::{self, Db, NewRuleLog};
-use crate::model::{MailOp, Message};
+use crate::db::{self, Db, NewRuleLog, OwnLabelIds};
+use crate::model::{LabelOp, MailOp, Message};
 use crate::provider::{MailProvider, ProviderError};
 use crate::rules::{
-    BodyText, Facts, Known, Missing, Moment, Outcome, Rule, Step, Targets, evaluate,
+    BodyText, Definition, Facts, Known, Missing, Moment, Outcome, Rule, Step, Targets, evaluate,
 };
 
 /// In diese Ordner sortiert keine Regel.
@@ -56,6 +56,7 @@ pub async fn rule_targets(db: &Db, account_id: &str) -> sqlx::Result<Targets> {
             .filter(|id| !trashed.contains(id))
             .collect::<HashSet<_>>(),
         trashed,
+        labels: db::own_label_ids(db, account_id).await?,
     })
 }
 
@@ -103,12 +104,14 @@ pub async fn with_local_body<T>(
     conn: &mut SqliteConnection,
     account_id: &str,
     message: &Message,
+    labels: &BTreeSet<String>,
     known: &Known,
     ask: impl Fn(&Facts) -> Result<T, Missing>,
 ) -> sqlx::Result<Result<T, Missing>> {
     let facts = Facts {
         message,
         body: None,
+        labels,
         known,
     };
     let answer = ask(&facts);
@@ -155,15 +158,42 @@ impl Sorter {
                 .any(|d| d.asks_for_contacts())
     }
 
+    /// Die eigenen Labels dieser Mails, sofern eine Regel danach fragt.
+    async fn labels_of(
+        &self,
+        conn: &mut SqliteConnection,
+        ids: &[&str],
+    ) -> sqlx::Result<OwnLabelIds> {
+        let mut rules = self.rules.iter().filter(|r| r.enabled);
+        if !rules.any(|r| r.definition.as_ref().is_some_and(Definition::uses_labels)) {
+            return Ok(OwnLabelIds::new());
+        }
+        db::own_labels_of_messages(conn, &self.account_id, ids).await
+    }
+
     async fn judge(
         &self,
         conn: &mut SqliteConnection,
         message: &Message,
         moment: Moment,
     ) -> sqlx::Result<Result<Verdict<'_>, Missing>> {
-        with_local_body(conn, &self.account_id, message, &self.known, |facts| {
-            let outcome =
-                evaluate(&self.rules, facts, &self.targets, moment)?.effective(facts.message);
+        let labels = self.labels_of(conn, &[&message.id]).await?;
+        self.judge_with(conn, message, &labels, moment).await
+    }
+
+    /// Wie [`Self::judge`]; `labels` nennt schon die Labels dieser und vielleicht weiterer Mails.
+    async fn judge_with(
+        &self,
+        conn: &mut SqliteConnection,
+        message: &Message,
+        labels: &OwnLabelIds,
+        moment: Moment,
+    ) -> sqlx::Result<Result<Verdict<'_>, Missing>> {
+        let none = BTreeSet::new();
+        let labels = labels.get(&message.id).unwrap_or(&none);
+        let (account_id, known) = (&self.account_id, &self.known);
+        with_local_body(conn, account_id, message, labels, known, |facts| {
+            let outcome = evaluate(&self.rules, facts, &self.targets, moment)?.effective(facts);
             let steps = outcome.steps(facts);
             Ok(Verdict { outcome, steps })
         })
@@ -206,11 +236,12 @@ impl Sorter {
         if outcome.destination.is_some() {
             mail_plan::clear(conn, account_id, message, &mut *next_id).await?;
         }
-        let added: Vec<String> = outcome
-            .categorized_by
-            .iter()
-            .map(|&(_, c)| c.to_owned())
-            .collect();
+        let names = |by: &[(&Rule, &str)]| {
+            let names = by.iter().map(|&(_, name)| name.to_owned());
+            names.collect::<Vec<_>>()
+        };
+        let added = names(&outcome.categorized_by);
+        let labels = names(&outcome.labeled_by);
         let ops = [
             outcome.read_by.map(|_| MailOp::SetRead { is_read: true }),
             outcome
@@ -220,9 +251,7 @@ impl Sorter {
                 add: added.clone(),
                 remove: vec![],
             }),
-            outcome.destination.map(|id| MailOp::Move {
-                destination_id: id.to_owned(),
-            }),
+            self.filing(conn, outcome.destination, &labels).await?,
         ];
         queue_all(conn, account_id, &message.id, ops, next_id).await?;
         // Archiviert liegt eine Mail an sich selbst bei Gmail unter den gesendeten. Wer die
@@ -240,9 +269,30 @@ impl Sorter {
             marked_read: outcome.read_by.is_some(),
             flagged: outcome.flagged_by.is_some(),
             added_categories: &added,
+            added_labels: &labels,
         };
         db::insert_rule_log(conn, account_id, &entry).await?;
         Ok(true)
+    }
+
+    /// Legt eine Mail ab und gibt ihr Labels, bei Gmail zusammen in einer Anfrage.
+    async fn filing(
+        &self,
+        conn: &mut SqliteConnection,
+        destination: Option<&str>,
+        labels: &[String],
+    ) -> sqlx::Result<Option<MailOp>> {
+        let archives = destination.is_some() && destination == self.targets.archive.as_deref();
+        let destination_id = destination.map(str::to_owned);
+        if !labels.is_empty() || (archives && db::is_gmail(conn, &self.account_id).await?) {
+            return Ok(Some(MailOp::Label(LabelOp {
+                add: labels.to_vec(),
+                remove: vec![],
+                destination_id,
+                only_from_inbox: archives,
+            })));
+        }
+        Ok(destination_id.map(|destination_id| MailOp::Move { destination_id }))
     }
 }
 
@@ -462,13 +512,17 @@ pub async fn find_candidates(
     let planned = db::planned_messages(db, &sorter.account_id).await?;
     let messages = db::list_messages(db, &sorter.account_id, folder_id, i64::MAX).await?;
     let mut conn = db.acquire().await?;
+    let ids: Vec<&str> = messages.iter().map(|m| m.id.as_str()).collect();
+    let labels = sorter.labels_of(&mut conn, &ids).await?;
     let mut result = Candidates::default();
     for message in messages {
         if message.is_draft == Some(true) {
             continue;
         }
         result.checked += 1;
-        let verdict = sorter.judge(&mut conn, &message, Moment::At(now)).await?;
+        let moment = Moment::At(now);
+        let verdict = sorter.judge_with(&mut conn, &message, &labels, moment);
+        let verdict = verdict.await?;
         let Ok(Verdict { outcome, steps }) = verdict else {
             if !planned.contains(&message.id) {
                 result.without_text.push(message.id);
@@ -507,12 +561,17 @@ pub async fn sort_existing(
 ) -> sqlx::Result<usize> {
     let mut tx = db::begin_write(db).await?;
     let planned = db::planned_messages(&mut *tx, &sorter.account_id).await?;
+    let ids: Vec<&str> = message_ids.iter().map(String::as_str).collect();
+    let labels = sorter.labels_of(&mut tx, &ids).await?;
+    let moment = Moment::At(now);
     let mut sorted = 0;
     for id in message_ids.iter().filter(|&id| !planned.contains(id)) {
         if let Some(message) = db::find_message(&mut tx, &sorter.account_id, id)
             .await?
             .filter(|m| m.folder_id == folder_id)
-            && let Ok(verdict) = sorter.judge(&mut tx, &message, Moment::At(now)).await?
+            && let Ok(verdict) = sorter
+                .judge_with(&mut tx, &message, &labels, moment)
+                .await?
             && sorter
                 .sort(&mut tx, &message, &verdict, Some(run_id), &mut next_id)
                 .await?
@@ -540,8 +599,15 @@ pub async fn undo(
             continue;
         };
         let ops = [
-            undo.back_to
-                .map(|destination_id| MailOp::Move { destination_id }),
+            match undo.back_to {
+                back_to if !undo.added_labels.is_empty() => Some(MailOp::Label(LabelOp {
+                    add: vec![],
+                    remove: undo.added_labels,
+                    destination_id: back_to,
+                    only_from_inbox: false,
+                })),
+                back_to => back_to.map(|destination_id| MailOp::Move { destination_id }),
+            },
             undo.marked_read
                 .then_some(MailOp::SetRead { is_read: false }),
             undo.flagged.then_some(MailOp::SetFlag { flagged: false }),

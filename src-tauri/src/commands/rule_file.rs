@@ -101,14 +101,16 @@ fn problem(rule: &FileRule, targets: &Targets, account: Capabilities) -> Option<
     let Some(definition) = &rule.definition else {
         return Some(texts::rules::newer_version().into());
     };
-    if lacks_folder(definition) {
-        // Den Ordner wählt jemand noch; den Rest prüft das Laden.
-        definition.validate_conditions()
-    } else {
-        definition.validate(targets)
-    }
-    .and_then(|()| supported(definition, account))
-    .err()
+    supported(definition, account)
+        .and_then(|()| {
+            if lacks_folder(definition) {
+                // Den Ordner wählt jemand noch; den Rest prüft das Laden.
+                definition.validate_conditions()
+            } else {
+                definition.validate(targets)
+            }
+        })
+        .err()
 }
 
 /// Legt Regeln aus einer Sicherung am Ende der Reihenfolge an, alle oder
@@ -140,9 +142,8 @@ fn checked(
         .map(|rule| {
             let name = rule.name.trim().to_owned();
             validate_name(&name)?;
-            rule.definition
-                .validate(targets)
-                .and_then(|()| supported(&rule.definition, account))
+            supported(&rule.definition, account)
+                .and_then(|()| rule.definition.validate(targets))
                 .map_err(|e| texts::rules::in_rule(&name, &e))?;
             Ok(NewRule {
                 id: auth::pkce::random_token(),

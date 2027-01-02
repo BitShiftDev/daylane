@@ -2,6 +2,8 @@
 //! lokal in der verschlüsselten Datenbank und laufen nach jedem Abgleich des
 //! Posteingangs (`sync/rules.rs`).
 
+use std::collections::BTreeSet;
+
 use serde::Serialize;
 use tauri::State;
 
@@ -61,10 +63,13 @@ fn gone() -> CommandError {
 }
 
 /// Warum das Konto nicht kann, was die Regel tut oder fragt: Nicht jeder Anbieter
-/// kennt Kategorien, Kontakte oder eigene Ordner.
+/// kennt Kategorien, Labels, Kontakte oder eigene Ordner.
 pub(super) fn supported(definition: &Definition, account: Capabilities) -> Result<(), String> {
     if definition.categorizes() && !account.categories {
         return Err(texts::rules::no_categories().into());
+    }
+    if definition.uses_labels() && !account.labels {
+        return Err(texts::rules::no_labels().into());
     }
     // Bei anderen Anbietern ruht sie nur, solange Daylane keine Kontakte hat.
     if account.labels && !account.contacts && definition.asks_for_contacts() {
@@ -124,9 +129,9 @@ pub async fn save_mail_rule(
     let account_id = account.id();
     let name = name.trim();
     validate_name(name).map_err(invalid)?;
-    definition
-        .validate(&rule_targets(&state.db, account_id).await?)
-        .and_then(|()| supported(&definition, account.capabilities()))
+    let targets = rule_targets(&state.db, account_id).await?;
+    supported(&definition, account.capabilities())
+        .and_then(|()| definition.validate(&targets))
         .map_err(invalid)?;
     match id {
         Some(id) => {
@@ -214,8 +219,10 @@ pub async fn preview_mail_rule(
     let mut without_text = 0;
     let mut conn = state.db.acquire().await?;
     let mut hits = Vec::new();
+    // Nach Labels fragt noch keine Bedingung.
+    let labels = BTreeSet::new();
     for message in messages {
-        let applies = with_local_body(&mut conn, account_id, &message, &known, |facts| {
+        let applies = with_local_body(&mut conn, account_id, &message, &labels, &known, |facts| {
             definition.matches(facts)
         })
         .await?;
@@ -229,10 +236,11 @@ pub async fn preview_mail_rule(
         }
         matched += 1;
         if hits.len() < PREVIEW_LIMIT {
-            let earlier = with_local_body(&mut conn, account_id, &message, &known, |facts| {
-                evaluate(before, facts, &targets, Moment::Arrival)
-            })
-            .await?;
+            let earlier =
+                with_local_body(&mut conn, account_id, &message, &labels, &known, |facts| {
+                    evaluate(before, facts, &targets, Moment::Arrival)
+                })
+                .await?;
             let preempted_by = earlier.ok().and_then(|earlier| {
                 earlier
                     .stopped_by
