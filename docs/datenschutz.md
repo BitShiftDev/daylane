@@ -40,9 +40,9 @@ Wo es Unterschiede gibt, steht es dabei.
 | Zugangsdaten (IMAP) | Passwort oder App-Passwort des Postfachs | Benutzer | Benutzer | Anmeldung an den Mailservern zum Lesen und Senden |
 | Sortierung von Absendern | Mailadressen, die der Benutzer selbst zu „Von Menschen“ oder „Automatisch“ sortiert hat (nur neue Oberfläche) | Korrespondenten | Benutzer | Mails gruppieren; bleibt lokal |
 | Eingeplante Mails | Verweis auf die Mail und Uhrzeit (nur neue Oberfläche) | Benutzer | Benutzer | Mail auf der Zeitspur zeigen; die Uhrzeit bleibt lokal, beim Anbieter wird die Mail gekennzeichnet |
-| Mail-Regeln | Namen, Mailadressen und Texte in Bedingungen, Zielordner, Kategorien, Labels, Mails, auf die eine Regel noch wartet | Benutzer und Korrespondenten | Benutzer | Neue Mails sortieren; bleiben lokal, beim Anbieter kommt nur das Ergebnis an (Ordner, gelesen, gekennzeichnet, Kategorien, Labels) |
+| Mail-Regeln | Namen, Mailadressen und Texte in Bedingungen, Zielordner, Kategorien, Mails, auf die eine Regel noch wartet | Benutzer und Korrespondenten | Benutzer | Neue Mails sortieren; bleiben lokal, beim Anbieter kommt nur das Ergebnis an (Ordner, gelesen, gekennzeichnet, Kategorien) |
 | Vorschläge für Mail-Regeln | Absender von Hand weggeräumter Mails, Zielordner, Zeitpunkt, ob ungelesen; Absender mit abgelehntem Vorschlag | Korrespondenten | Daylane | Regeln vorschlagen; bleibt lokal, höchstens 90 Tage, Abschalten löscht es. Abgelehnte Absender bleiben bis zum Abmelden |
-| Verlauf der Mail-Regeln | Welche Regel welche Mail wann verändert hat, Ordner davor und danach, vergebene Kategorien und Labels, zutreffende Bedingungen | Benutzer und Korrespondenten | Daylane | Nachvollziehen und zurücknehmen; bleibt lokal, höchstens 90 Tage und nur solange es die Mail gibt |
+| Verlauf der Mail-Regeln | Welche Regel welche Mail wann verändert hat, Ordner davor und danach, vergebene Kategorien, zutreffende Bedingungen | Benutzer und Korrespondenten | Daylane | Nachvollziehen und zurücknehmen; bleibt lokal, höchstens 90 Tage und nur solange es die Mail gibt |
 | Einstellungen | Design, eigene Farben, Abrufabstand, ausgeblendete Kalender, Signaturen mit ihren Namen, Vorgaben dafür je Konto, zuletzt gezeigtes Konto oder alle | Benutzer | Benutzer | Bedienung |
 
 Fügt jemand ein geteiltes Postfach hinzu, gelten die Zeilen zu Mails, Anhängen
