@@ -178,6 +178,7 @@ async fn google_account_joins_with_an_empty_mailbox() {
     assert_eq!(added.provider(), ProviderKind::Google);
     let expected = Capabilities {
         changes_mail: true,
+        sends: true,
         labels: true,
         ..Capabilities::default()
     };

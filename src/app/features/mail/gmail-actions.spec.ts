@@ -33,7 +33,7 @@ const GMAIL_FOLDERS = [
   folder({ id: "TRASH", name: "Papierkorb", role: "deleteditems" }),
 ];
 const TRASH_NOTE = "Gelöschte Mails entfernt Gmail nach 30 Tagen von selbst.";
-const READ_ONLY = "Entwürfe von Gmail kann Daylane bisher nur anzeigen.";
+const READ_ONLY = "Entwürfe von Gmail bleiben dabei, wie sie sind.";
 
 const mail = (id: string, folderId: string, change: Partial<MessageSummary> = {}) =>
   message({
@@ -91,6 +91,7 @@ describe.each<Layout>(["classic", "lane"])("Mails bei Gmail ändern (%s)", (layo
       .handles("mail_folders", (_, id) => (id === GMAIL.id ? GMAIL_FOLDERS : FOLDERS))
       .returns("mail_labels", [label("Label_1", "Verein")])
       .handles("folder_conversations", ({ folderId }) => inFolder(folderId).map((m) => conversation(m)))
+      .handles("folder_messages", ({ folderId }) => inFolder(folderId))
       .handles("label_conversations", ({ labelId }) => inLabel(labelId).map((m) => conversation(m)))
       .handles("joint_conversations", () =>
         mails.filter((m) => ["INBOX", ACCOUNT.id].includes(m.folderId)).map((m) => conversation(m)),
@@ -252,11 +253,13 @@ describe.each<Layout>(["classic", "lane"])("Mails bei Gmail ändern (%s)", (layo
   it("lässt Entwürfe, wie sie sind, auch neben anderen Mails", async () => {
     mails = [mail("entwurf", "DRAFT", { isRead: false }), mail("neu", "INBOX")];
     const fixture = await open("DRAFT");
-    await read("entwurf", fixture);
-    for (const key of ["e", "Delete", "Insert", "q", "u", "v"]) {
+    await waitFor(() => expect(rows()).toEqual(["entwurf"]));
+    row("entwurf").focus();
+    // „Löschen“ fragt erst, siehe draft-deletion.spec.ts.
+    for (const key of ["e", "Insert", "q", "u", "v"]) {
       await press(key, fixture);
     }
-    expect(button(/Archivieren|Löschen|Verschieben|ennzeichnen/)).toBeNull();
+    expect(button(/Archivieren|Verschieben|ennzeichnen/)).toBeNull();
     expect(actions()).toEqual([]);
 
     TestBed.inject(MailStore).searchNow("Betreff");

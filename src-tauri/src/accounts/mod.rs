@@ -265,6 +265,7 @@ impl AccountState {
             AccountSession::Microsoft(session) => session.capabilities(),
             AccountSession::Google(_) => Capabilities {
                 changes_mail: true,
+                sends: true,
                 labels: true,
                 ..Capabilities::default()
             },

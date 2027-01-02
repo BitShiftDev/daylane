@@ -346,7 +346,7 @@ export const DEMO_ATTACHMENTS: Record<string, RemoteAttachment[]> = {
 };
 
 /** Ein in einem anderen Programm angefangener Entwurf, wie ihn der Anbieter liefert. */
-interface RemoteDraft {
+export interface RemoteDraft {
   to: { name: string | null; address: string | null }[];
   bodyHtml: string;
   attachments?: AttachmentItem[];

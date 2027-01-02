@@ -316,7 +316,7 @@ describe.each<Layout>(["classic", "lane"])("Labels in der Ordnerleiste (%s)", (l
     expect(list().querySelector("[draggable]")).toBeNull();
 
     const before = commands.calls.length;
-    for (const key of ["e", "Delete", "Insert", "q", "u", "v", "r", "n", "1", "F2"]) {
+    for (const key of ["e", "Delete", "Insert", "q", "u", "v", "r", "1", "F2"]) {
       fireEvent.keyDown(labelRows()[0], { key });
       await fixture.whenStable();
     }

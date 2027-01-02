@@ -113,8 +113,8 @@ export const mail = {
       plural(n, { one: "1 Eintrag ausgewählt", other: `${n} Einträge ausgewählt` }),
     clearSelection: "Auswahl aufheben",
     dragged: (n: number) => `${n} Einträge`,
-    /** Neben einer Auswahl mit Mails, an denen sich nichts ändern lässt. */
-    readOnly: "Entwürfe von Gmail kann Daylane bisher nur anzeigen.",
+    /** Neben einer Auswahl, in der außer Mails auch Entwürfe von Gmail sind; die Aktionen gelten ihnen nicht. */
+    readOnly: "Entwürfe von Gmail bleiben dabei, wie sie sind.",
     /** Zu Mails im Papierkorb von Gmail; endgültig löschen kann Daylane dort nichts. */
     trashEmptiesItself: "Gelöschte Mails entfernt Gmail nach 30 Tagen von selbst.",
     /** Am Ende der Liste, solange der erste Abgleich noch nicht ganz fertig ist. */

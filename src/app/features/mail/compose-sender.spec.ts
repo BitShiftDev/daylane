@@ -10,16 +10,33 @@ import {
   MockCommands,
   OTHER_ACCOUNT,
   detail,
+  folder,
   message,
   outboxItem,
   settingsState,
   signedIn,
   status,
 } from "../../testing/mock-commands";
+import type { SignedInAccount } from "../account/account-api";
+import { SessionStore } from "../account/session-store";
 import { SettingsStore } from "../settings/settings-store";
 import { AUTOSAVE_DELAY_MS, ComposeForm } from "./compose-form";
 import { ComposeStore } from "./compose-store";
-import type { OutgoingMail } from "./mail-api";
+import { MailActionsStore } from "./mail-actions-store";
+import type { DraftItem, OutgoingMail } from "./mail-api";
+import { MailStore, mergeDrafts } from "./mail-store";
+
+/** Ein Konto, aus dem nichts hinausgeht. */
+const READING: SignedInAccount = {
+  ...GOOGLE_ACCOUNT,
+  capabilities: { ...GOOGLE_ACCOUNT.capabilities, sends: false },
+};
+/** Ein zweites bei Google. */
+const OTHER_GMAIL: SignedInAccount = {
+  ...GOOGLE_ACCOUNT,
+  id: "google-2",
+  email: "chor@mail.example",
+};
 
 /** Das offene Formular, wie der Lesebereich es einbindet. */
 @Component({
@@ -56,7 +73,7 @@ describe("Absender einer Mail", () => {
           },
         }),
       )
-      .returns("mail_folders", FOLDERS)
+      .returns("mail_folders", [...FOLDERS, folder({ id: "drafts-id", role: "drafts" })])
       .returns("message_detail", detail())
       .returns("outbox_items", [])
       .returns("save_draft", "d-1")
@@ -215,6 +232,65 @@ describe("Absender einer Mail", () => {
     expect(compose.draft()!.body).not.toContain("Arbeit");
   });
 
+  it.each([
+    ["zu einem Google-Konto", ACCOUNT, GOOGLE_ACCOUNT],
+    ["zwischen zwei Google-Konten", GOOGLE_ACCOUNT, OTHER_GMAIL],
+  ])("zieht samt Signatur um und bleibt dabei der offene Entwurf: %s", async (_, from, to) => {
+    commands
+      .returns("auth_status", status({ accounts: [from, to] }))
+      .returns(
+        "settings",
+        settingsState({
+          general: { lastAccount: from.id },
+          mail: {
+            signatureList: [
+              { id: "s-1", name: "Alt", html: "<p>Alte Signatur</p>" },
+              { id: "s-2", name: "Neu", html: "<p>Neue Signatur</p>" },
+            ],
+            signatureDefaults: {
+              [from.id]: { newMail: "s-1", replies: null },
+              [to.id]: { newMail: "s-2", replies: null },
+            },
+          },
+        }),
+      );
+    const compose = await openForm((c) => c.openNew());
+    await writeSubject("Angebot");
+    expect(shownText().textContent).toBe("Alte Signatur");
+
+    choose(to.id);
+    await vi.waitFor(() => expect(compose.draft()?.accountId).toBe(to.id));
+    await TestBed.inject(ApplicationRef).whenStable();
+    expect(commands.calls.find((c) => c.cmd === "change_draft_sender")).toMatchObject({
+      accountId: from.id,
+      args: { id: "d-1", senderId: to.id },
+    });
+    expect(shownText().textContent).toBe("Neue Signatur");
+
+    // Weder mit dem Umzug noch mit dem nächsten Speichern wird er zu einem, den man löschen kann.
+    TestBed.inject(SessionStore).showOnly(to.id);
+    await vi.waitFor(() => expect(TestBed.inject(MailStore).folders.hasValue()).toBe(true));
+    const saved: DraftItem = {
+      id: "d-1",
+      kind: "new",
+      subject: "Angebot",
+      to: [],
+      preview: "",
+      updatedAt: "2026-12-06T12:00:00Z",
+      remoteDraftId: null,
+      hasAttachments: false,
+      lastError: null,
+    };
+    const [row] = mergeDrafts([saved], [], { accountId: to.id, folderId: "drafts-id" });
+    const deletable = () => TestBed.inject(MailActionsStore).canDeleteRow(row);
+    expect(compose.openId()).toBe("d-1");
+    expect(deletable()).toBe(false);
+    await writeSubject("Angebot, zweite Fassung");
+    expect(deletable()).toBe(false);
+    compose.close();
+    expect(deletable()).toBe(true);
+  });
+
   it("bleibt beim alten Konto, wenn der Umzug scheitert", async () => {
     commands.fails("change_draft_sender", { kind: "other", message: "Der Datenträger ist voll." });
     const compose = await openForm((c) => c.openNew());
@@ -239,10 +315,21 @@ describe("Absender einer Mail", () => {
     expect(screen.queryByText("Von")).toBeNull();
   });
 
-  it("bietet ein Google-Konto nicht an und schreibt statt aus ihm aus einem anderen", async () => {
+  it("schreibt aus dem gezeigten Google-Konto", async () => {
     commands
-      .returns("auth_status", status({ accounts: [GOOGLE_ACCOUNT, ACCOUNT] }))
+      .returns("auth_status", status({ accounts: [ACCOUNT, GOOGLE_ACCOUNT] }))
       .returns("settings", settingsState({ general: { lastAccount: GOOGLE_ACCOUNT.id } }));
+    const compose = await openForm((c) => c.openNew());
+    expect(compose.draft()?.accountId).toBe(GOOGLE_ACCOUNT.id);
+    const from = screen.getByLabelText<HTMLSelectElement>("Von");
+    expect([...from.options].map((o) => o.value)).toEqual([ACCOUNT.id, GOOGLE_ACCOUNT.id]);
+    expect(from.value).toBe(GOOGLE_ACCOUNT.id);
+  });
+
+  it("bietet ein Konto ohne Senden nicht an und schreibt statt aus ihm aus einem anderen", async () => {
+    commands
+      .returns("auth_status", status({ accounts: [READING, ACCOUNT] }))
+      .returns("settings", settingsState({ general: { lastAccount: READING.id } }));
     const compose = await openForm((c) => c.openNew());
     expect(compose.draft()?.accountId).toBe(ACCOUNT.id);
     const from = screen.getByLabelText<HTMLSelectElement>("Von");
@@ -250,7 +337,7 @@ describe("Absender einer Mail", () => {
   });
 
   it("öffnet keine neue Mail, wenn kein Konto senden kann", async () => {
-    commands.returns("auth_status", status({ accounts: [GOOGLE_ACCOUNT] }));
+    commands.returns("auth_status", status({ accounts: [READING] }));
     const compose = await openForm((c) => c.openNew());
     expect(compose.canWrite()).toBe(false);
     expect(compose.draft()).toBeNull();

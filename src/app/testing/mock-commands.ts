@@ -234,7 +234,6 @@ export const GOOGLE_ACCOUNT: SignedInAccount = {
     ...MAIL_ONLY,
     changesFolders: false,
     rules: false,
-    sends: false,
     deletesForever: false,
     labels: true,
   },

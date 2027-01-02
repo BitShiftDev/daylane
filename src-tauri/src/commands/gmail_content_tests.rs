@@ -185,7 +185,7 @@ async fn long_text_comes_with_a_second_request() {
 /// Nur wenn Gmail die Mail nicht kennt, verschwindet sie auch hier.
 #[tokio::test]
 async fn mail_stays_unless_gmail_no_longer_knows_it() {
-    let mut setup = Setup::new("gmail-bleibt").await;
+    let setup = Setup::new("gmail-bleibt").await;
     let gmail = setup.gmail.clone();
     gmail.fill("m", 3, &["INBOX", "UNREAD"]);
     gmail.add("entwurf", &["DRAFT"]);
@@ -223,17 +223,11 @@ async fn mail_stays_unless_gmail_no_longer_knows_it() {
     assert_eq!(setup.text(&account, "m-1").await.unwrap(), None);
     assert_eq!(setup.mails("INBOX").await, ["m-3", "m-2"]);
 
-    // Entwürfe lassen sich lesen, aber noch nicht weiterschreiben.
+    // In einer Unterhaltung steht auch der Text eines Entwurfs.
     assert_eq!(
         setup.text(&account, "entwurf").await.unwrap().unwrap(),
         "Text von entwurf"
     );
-    let app: tauri::App<MockRuntime> = tauri::test::mock_app();
-    let spare = app_state(&setup.pair.server, setup.db().clone()).await;
-    app.manage(std::mem::replace(&mut setup.pair.state, spare));
-    let (account_id, id) = (setup.id.clone(), "entwurf".to_owned());
-    let adopted = drafts::adopt_draft(app.state::<AppState>(), account_id, id).await;
-    assert!(adopted.is_err());
     setup.pair.close().await;
 }
 

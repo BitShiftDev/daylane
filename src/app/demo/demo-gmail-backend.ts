@@ -12,6 +12,7 @@ import type {
 import { MAIL_SYNCED_EVENT } from "../features/mail/mail-store";
 import type { CommandError } from "../shared/command-error";
 import { DemoAccountBackend, matches } from "./demo-account-backend";
+import type { RemoteDraft } from "./demo-data";
 import { emitForAccount } from "./demo-events";
 import {
   GMAIL_ATTACHMENTS,
@@ -43,9 +44,6 @@ const CHANGES = new Set([
   "delete_mail_folder",
 ]);
 
-/** Was der Kern bei Gmail noch nicht kann (`ProviderError::Unsupported`). */
-const UNSUPPORTED = new Set(["adopt_draft", "queue_mail"]);
-
 /** So lange antwortet Gmail auf eine Änderung an Labels. */
 const LABEL_MS = 300;
 
@@ -56,7 +54,8 @@ const LABEL_MS = 300;
  * Die Suche „beim Anbieter“ findet auch, was noch fehlt. Eine Mail wird nach einer Weile
  * „bei Gmail“ gelesen. Mails lassen sich ändern wie dort: Was selbst geschrieben ist, liegt
  * archiviert in „Gesendet“, und den Papierkorb leert nur Gmail. Labels lassen sich anlegen,
- * ändern und löschen; einen vergebenen Namen lehnt es ab.
+ * ändern und löschen; einen vergebenen Namen lehnt es ab. Gesendet wird wie sonst in der Demo;
+ * dazu kommt das Sendelimit, und ein „im Browser“ begonnener Entwurf lässt sich fortsetzen.
  */
 export class DemoGmailBackend extends DemoAccountBackend {
   /** Was noch nicht abgeglichen ist, die neuesten zuerst. */
@@ -65,16 +64,14 @@ export class DemoGmailBackend extends DemoAccountBackend {
   private createdLabels = 0;
   /** Labels, die schon jemand geöffnet hat. */
   private readonly openedLabels = new Set<string>();
+  protected override readonly sendLimit = say({
+    de: "Gmail nimmt gerade keine weiteren Mails an.",
+    en: "Gmail isn’t accepting any more emails right now.",
+  });
 
   override handle(cmd: string, args: Record<string, unknown>): unknown {
     if (CHANGES.has(cmd)) {
       return refuse("invalid", {
-        de: "Das bietet der Anbieter für dieses Konto nicht an",
-        en: "The provider doesn’t offer this for this account",
-      });
-    }
-    if (UNSUPPORTED.has(cmd)) {
-      return refuse("other", {
         de: "Das bietet der Anbieter für dieses Konto nicht an",
         en: "The provider doesn’t offer this for this account",
       });
@@ -115,7 +112,7 @@ export class DemoGmailBackend extends DemoAccountBackend {
       case "message_attachments":
         return GMAIL_ATTACHMENTS[args["messageId"] as string] ?? [];
       case "message_inline_images":
-        return GMAIL_INLINE_IMAGES[args["messageId"] as string] ?? [];
+        return GMAIL_INLINE_IMAGES[args["messageId"] as string] ?? super.handle(cmd, args);
       case "mail_folders":
         return (super.handle(cmd, args) as FolderSummary[]).map((f) => this.withWaiting(f));
       default:
@@ -128,6 +125,11 @@ export class DemoGmailBackend extends DemoAccountBackend {
       return message.folderId;
     }
     return destination === "#archive" && this.isSent(message) ? "SENT" : destination;
+  }
+
+  protected override remoteDraft(messageId: string): RemoteDraft | undefined {
+    const draft = GMAIL_DETAILS[messageId];
+    return draft && { to: draft.toRecipients, bodyHtml: `<p>${draft.body.content}</p>` };
   }
 
   /** Was jemand selbst schreibt, trägt bei Gmail immer das Label von „Gesendet“. */

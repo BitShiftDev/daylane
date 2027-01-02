@@ -1,11 +1,14 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 
 import type {
+  DraftDetail,
+  DraftInput,
   LabelEdit,
   LabelPlace,
   LabelSummary,
   MailAction,
   MessageSummary,
+  OutboxItem,
 } from "../features/mail/mail-api";
 import type { PendingChange } from "../features/areas/pending-changes-api";
 import { settingsState } from "../testing/mock-commands";
@@ -169,5 +172,69 @@ describe("Mails bei Gmail in der Demo", () => {
     expect(backend.handle("mail_plans", {})).toMatchObject([
       { messageId: "gmail-chor", isFlagged: true },
     ]);
+  });
+
+  const write = (draft: Partial<DraftInput>, address: string) => {
+    const mail = {
+      id: null,
+      kind: "new",
+      sourceMessageId: null,
+      subject: "Kuchen",
+      cc: [],
+      bcc: [],
+      bodyHtml: "<p>Ich bringe Kuchen mit.</p>",
+      ...draft,
+      to: [{ name: null, address }],
+      sendAt: null,
+    };
+    return backend.handle("queue_mail", { mail }) as OutboxItem;
+  };
+  const outbox = () => backend.handle("outbox_items", {}) as OutboxItem[];
+  const sent = () =>
+    backend.handle("folder_messages", { folderId: "SENT", limit: 100 }) as MessageSummary[];
+
+  it("legt eine Antwort zu „Gesendet“ und in ihre Unterhaltung", async () => {
+    const { id } = write({ kind: "reply", sourceMessageId: "gmail-umzug" }, "lena@vogt.example");
+    expect(outbox()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(outbox()).toEqual([]);
+    expect(sent()[0]).toMatchObject({ id, conversationId: "gmail-conv-umzug" });
+    expect(backend.handle("message_detail", { messageId: id })).toMatchObject({
+      toRecipients: [{ address: "lena@vogt.example" }],
+    });
+  });
+
+  it("setzt einen im Browser begonnenen Entwurf fort und räumt ihn nach dem Senden weg", async () => {
+    const opened = backend.handle("sync_folder", { folderId: "DRAFT" });
+    await vi.advanceTimersByTimeAsync(60_000);
+    await opened;
+    expect(mails("DRAFT")).toEqual(["gmail-entwurf"]);
+    const adopted = backend.handle("adopt_draft", { messageId: "gmail-entwurf" }) as DraftDetail;
+    expect(adopted).toMatchObject({ subject: "Geschenk für Mira", kind: "new" });
+    expect(adopted.bodyHtml).toContain("Karten für die Oper");
+    write({ id: adopted.id, subject: adopted.subject }, "lena@vogt.example");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(mails("DRAFT")).toEqual([]);
+    expect(sent()[0].subject).toBe("Geschenk für Mira");
+  });
+
+  it("fragt nach, wenn offen ist, ob die Mail hinausging", async () => {
+    const { id } = write({}, "test@unklar.example");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(outbox()).toMatchObject([{ id, status: "unclear" }]);
+    backend.handle("confirm_outbox_item", { id });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(outbox()).toEqual([]);
+    expect(sent().filter((m) => m.id === id)).toHaveLength(1);
+  });
+
+  it("wartet am Sendelimit und sendet danach von selbst", async () => {
+    const { id } = write({}, "test@limit.example");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(outbox()).toMatchObject([{ id, status: "queued", attempts: 1, atSendLimit: true }]);
+    expect(Date.parse(outbox()[0].nextAttemptAt)).toBeGreaterThan(Date.now() + 3_600_000);
+    await vi.advanceTimersByTimeAsync(2 * 3_600_000);
+    expect(outbox()).toEqual([]);
+    expect(sent().filter((m) => m.id === id)).toHaveLength(1);
   });
 });
