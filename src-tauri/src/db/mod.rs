@@ -853,7 +853,8 @@ pub async fn list_messages(
     rows.iter().map(message_from_row).collect()
 }
 
-/// Mails mit einem Label, neueste zuerst, gleich in welchem Ordner; ohne Gelöschte und Junk.
+/// Mails mit einem Label, neueste zuerst, gleich in welchem Ordner; ohne Gelöschte, Junk und
+/// Entwürfe.
 pub async fn list_label_messages(
     db: &Db,
     account_id: &str,
@@ -864,7 +865,7 @@ pub async fn list_label_messages(
         "SELECT ",
         message_columns!(),
         " FROM message WHERE account_id = ?1 AND ",
-        carries_label!(),
+        listed_under_label!(),
         " AND folder_id NOT IN ",
         discarded_folders!(),
         " ORDER BY received_at DESC LIMIT ?3"
@@ -1219,14 +1220,14 @@ pub async fn list_conversations(
 }
 
 /// Konversationen, in denen mindestens eine Mail das Label trägt, nach der neuesten davon
-/// sortiert. Gelöschte und Junk-Mails zählen nicht.
+/// sortiert. Gelöschte, Junk-Mails und Entwürfe zählen dafür nicht.
 pub async fn list_label_conversations(
     db: &Db,
     account_id: &str,
     label_id: &str,
     limit: i64,
 ) -> sqlx::Result<Vec<ConversationEntry>> {
-    let sql = conversations!(carries_label!());
+    let sql = conversations!(listed_under_label!());
     conversation_entries(db, sql, account_id, label_id, limit).await
 }
 

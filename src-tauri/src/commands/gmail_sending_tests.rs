@@ -10,13 +10,14 @@ use serde_json::json;
 use tokio::sync::mpsc::unbounded_channel;
 use wiremock::ResponseTemplate;
 
-use super::gmail_actions_tests::Dice;
+use super::gmail_actions_tests::{Dice, act_on};
 use super::gmail_drafts_tests::{Drafts, browser_draft, person, read, rich_draft};
 use super::*;
 use crate::civil::{format_utc, format_wall};
 use crate::db::{OutboxEntry, OutboxStatus};
 use crate::google::test_server::refusal;
 use crate::mail_header::Header;
+use crate::model::MailAction;
 use crate::sync::OutboxReport;
 
 const SEND: &str = "drafts/send";
@@ -135,6 +136,23 @@ fn limit(message: &str) -> ResponseTemplate {
 }
 
 // ---------- Ohne Zwischenfälle ----------
+
+#[tokio::test]
+async fn the_draft_of_a_waiting_mail_is_not_deleted_from_a_list() {
+    let drafts = Drafts::new("senden-entwurf-loeschen").await;
+    drafts.write("a", "Probe").await;
+    drafts.upload().await;
+    let [draft] = &drafts.folder().await[..] else {
+        panic!("Genau einen Entwurf erwartet");
+    };
+    drafts.queue_new("a").await;
+
+    let refused = act_on(&drafts.state, "DRAFT", &[draft], false, &MailAction::Delete).await;
+    assert!(matches!(refused.unwrap_err().kind, ErrorKind::Invalid));
+    assert_eq!(drafts.gmail.drafts().len(), 1);
+    assert_eq!(drafts.setup.count("pending_op").await, 0);
+    drafts.close().await;
+}
 
 #[tokio::test]
 async fn every_kind_of_mail_goes_out_exactly_once() {
@@ -1141,6 +1159,7 @@ async fn a_sending_limit_stops_only_sending() {
         let entry = drafts.entry(id).await.unwrap();
         assert_eq!(entry.status, OutboxStatus::Queued);
         assert!(!entry.send_attempted);
+        assert!(entry.at_send_limit);
         assert!(
             (7_190..=7_201).contains(&waits(&entry)),
             "{}",
@@ -1172,6 +1191,13 @@ async fn a_sending_limit_stops_only_sending() {
     drafts.answer_normally();
     assert_eq!(drafts.upload().await.sent, 0);
     assert_eq!(drafts.take_send_requests(), 0);
+    assert!(drafts.entry("a").await.unwrap().at_send_limit);
+    // Fehlt danach das Netz, liegt es nicht mehr am Limit.
+    drafts.go_offline();
+    drafts.wait().await;
+    assert_eq!(drafts.upload().await.sent, 0);
+    assert!(!drafts.entry("a").await.unwrap().at_send_limit);
+    drafts.go_online();
     drafts.wait().await;
     assert_eq!(drafts.upload().await.sent, 2);
     assert_eq!(drafts.sent_from_here(), 2);

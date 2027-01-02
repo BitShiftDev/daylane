@@ -334,18 +334,21 @@ Fläche nicht lesen, nimmt die Oberfläche Schwarz oder Weiß (`readableOn`).
 Verschieben stehen sie als eigene Gruppe unter den Ordnern. Die Verschachtelung steckt bei Gmail nur im Namen: `label-tree.ts` hängt `Verein/Chor`
 unter `Verein` oder, wenn es das nicht gibt oder es ausgeblendet ist, unter das nächste Label darüber.
 Ob ein Label zu sehen ist, sagt Gmail (`LabelSummary.sidebar`); das geöffnete ist es immer, „Alle
-Labels“ am Ende der Liste zeigt auch die übrigen, und das Suchfeld findet alle. Die Zahl der ungelesenen Mails zählt Daylane aus `message_label`, ohne
-Papierkorb und Spam. Gmail nennt sie nur je Label und gegen eine eigene Anfrage. Sie umfasst
-deshalb nur, was schon da ist.
+Labels“ am Ende der Liste zeigt auch die übrigen, und das Suchfeld findet alle. Die Zahl der
+ungelesenen Mails zählt Daylane aus `message_label`, ohne Papierkorb, Spam und Entwürfe. Gmail nennt
+sie nur je Label und gegen eine eigene Anfrage. Sie umfasst deshalb nur, was schon da ist.
 
 *Mails eines Labels.* `label_messages` und `label_conversations` zeigen eine Mail unter jedem ihrer
-Labels; gespeichert ist sie einmal, an ihrem Platz. Vom Archiv ist vielleicht noch nichts da. Beim
-Öffnen holt `sync_folder` deshalb auch für die ID eines Labels den ersten Abschnitt, und
-`messages:<ID>` in `sync_state` hält wie bei einem Ordner fest, wie weit seine Liste gelesen ist.
-Der Eintrag entsteht vor der ersten Anfrage, so geht es auch nach einem Ausfall von selbst
-weiter. Nachgeholt werden nur Labels, die schon jemand geöffnet hat, im Wechsel mit den Ordnern.
-Solange etwas fehlen kann, meldet ein Label `older_missing`, also auch vor dem ersten Öffnen. Verschwindet ein Label bei Gmail, geht mit ihm alles,
-was über seine Liste vermerkt ist; war es gerade offen, zeigt Daylane den Posteingang.
+Labels; gespeichert ist sie einmal, an ihrem Platz. Entwürfe zählen dort nicht: Die Zeile einer
+Konversation richtet sich nach der neuesten Mail mit dem Label, die kein Entwurf ist, und ihre Aktionen
+lassen Entwürfe liegen. Zu sehen sind sie in der geöffneten Konversation und unter „Entwürfe“. Vom
+Archiv ist vielleicht noch nichts da. Beim Öffnen holt `sync_folder` deshalb auch für die ID eines
+Labels den ersten Abschnitt, und `messages:<ID>` in `sync_state` hält wie bei einem Ordner fest, wie
+weit seine Liste gelesen ist. Der Eintrag entsteht vor der ersten Anfrage, so geht es auch nach einem
+Ausfall von selbst weiter. Nachgeholt werden nur Labels, die schon jemand geöffnet hat, im Wechsel mit
+den Ordnern. Solange etwas fehlen kann, meldet ein Label `older_missing`, also auch vor dem ersten
+Öffnen. Verschwindet ein Label bei Gmail, geht mit ihm alles, was über seine Liste vermerkt ist; war
+es gerade offen, zeigt Daylane den Posteingang.
 
 *Suche.* `google/search.rs` fragt Gmail mit jedem Wort in Anführungszeichen, so ist `from:` oder
 `-` nur Text. Gmail nennt bis zu 50 IDs. Bekannte Mails bleiben, wie sie lokal sind, von den übrigen
@@ -413,7 +416,10 @@ denn Gmail ersetzt die Mail; in Listen steht nur sie, und in `remote_draft_id` a
 - *Fortsetzen* geht wie bei IMAP, mit allem, was im Entwurf steht. Ein älterer Eintrag zu demselben
   Entwurf verschwindet dabei, außer er hat eigene Änderungen; dann wird er ein neuer.
 - *Löschen* ist bei Gmail sofort endgültig, und `delete_message` nimmt dort nur Entwürfe an. Einen
-  Stand aus dem Browser löscht „Verwerfen“ nicht mit.
+  Stand aus dem Browser löscht „Verwerfen“ nicht mit. Auch aus der Liste „Entwürfe“ und aus Treffern
+  der Suche geht einer nicht in den Papierkorb, denn das wäre ein Label. Deshalb fragt die Oberfläche
+  vorher (`MailStore.onlyDeletes`). Der Kern löscht nur einen Entwurf, der selbst genannt ist, nie einen
+  als Teil seiner Unterhaltung, und keinen, dessen Mail im Postausgang wartet.
 
 *Senden* (`google/sending.rs`). Der Kern kann es, freigegeben ist es noch nicht. Eine Mail geht über
 ihren Entwurf hinaus, und jeder Schritt steht am Eintrag der Outbox, bevor der nächste beginnt:
@@ -435,12 +441,13 @@ ihren Entwurf hinaus, und jeder Schritt steht am Eintrag der Outbox, bevor der n
   die Mail unter dem, was seit ihrer Spur aus der Unterhaltung hinausging; reicht `history.list` nicht so
   weit zurück, unter den Gesendeten seit dieser Zeit. Findet sich nichts, hat jemand den Entwurf im
   Browser geändert oder lässt sich nicht nachsehen, ist der Ausgang unklar, und der Postausgang fragt wie
-  bei SMTP. „Erneut senden“ legt den Entwurf neu an.
+  bei SMTP, nennt aber auch den Browser als möglichen Grund. „Erneut senden“ legt den Entwurf neu an.
 - *Abgelehnt.* Die Mail bleibt mit dem Grund liegen. `failedPrecondition` kommt ein paar Mal wieder.
 - *Sendelimit.* Gmail begrenzt auch, wie viele Mails am Tag hinausgehen. Dann wartet nur das Senden
   (`ProviderError::SendLimit`), vielleicht für Stunden; Abgleich, Lesen und Entwürfe gehen weiter. Wann
   es weitergeht, steht im Header `Retry-After` oder nur in der Meldung. Fehlt beides, verdoppelt sich
-  die Pause von einer Minute bis zu einer Stunde.
+  die Pause von einer Minute bis zu einer Stunde. Den Grund hält `outbox.at_send_limit` fest, und der
+  Postausgang nennt ihn mit der Uhrzeit aus `next_attempt_at`.
 - *Im Browser gesendet, bevor Daylane es versucht.* Ob geplant, in der Bedenkzeit, ohne Netz oder am
   Sendelimit: Lag der Entwurf einer wartenden Mail schon bei Gmail und ist er weg, sieht Daylane erst nach.
   Ging genau diese Mail hinaus, ist sie fertig. Ging ein älterer oder im Browser geänderter Stand hinaus,

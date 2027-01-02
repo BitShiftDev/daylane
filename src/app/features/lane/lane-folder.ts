@@ -115,8 +115,9 @@ export class LaneFolder {
     this.reading() ? [] : this.store.selection.entries(),
   );
   /** Dasselbe ohne Mails, die sich nur ansehen lassen. */
+  protected readonly openedActionable = computed(() => this.actions.actionable(this.opened()));
+  protected readonly selectedActionable = computed(() => this.actions.actionable(this.selected()));
   protected readonly openedChangeable = computed(() => this.actions.changeable(this.opened()));
-  protected readonly selectedChangeable = computed(() => this.actions.changeable(this.selected()));
 
   constructor() {
     registerShortcuts({
@@ -200,8 +201,8 @@ export class LaneFolder {
   }
 
   private reply(kind: Exclude<ComposeKind, "new">): boolean {
-    const message = this.compose.draft() ? null : this.mail.threadMessages()?.at(-1);
-    if (!message || !this.mail.selectedKey() || !this.compose.canAnswer(message)) {
+    const message = this.compose.draft() ? null : this.mail.answerable();
+    if (!message || !this.mail.selectedKey()) {
       return false;
     }
     void this.compose.openForMessage(kind, message);
@@ -219,7 +220,7 @@ export class LaneFolder {
       const key = this.keys.focusedKey();
       entries = this.store.rows().filter((e) => e.key === key);
     }
-    entries = this.actions.changeable(entries);
+    entries = this.actions.actionable(entries);
     if (this.compose.draft() || entries.length === 0) {
       return false;
     }

@@ -67,14 +67,15 @@
         [changesLabels]="openedChangeable().length > 0"
         (labelRemoved)="store.apply(openedChangeable(), removal($event))"
       />
-      @if (openedChangeable().length > 0) {
+      @if (openedActionable().length > 0) {
         <aside [attr.aria-label]="t.openedActions">
           <app-lane-mail-actions
-            [entries]="openedChangeable()"
-            [canFile]="actions.canArchive(openedChangeable())"
+            [entries]="openedActionable()"
+            [changeable]="openedChangeable().length > 0"
+            [canFile]="actions.canArchive(openedActionable())"
             [fileLabel]="mailTexts.actions.archive"
-            (done)="store.apply(openedChangeable(), { action: 'archive' })"
-            (acted)="store.apply(openedChangeable(), $event)"
+            (done)="store.apply(openedActionable(), { action: 'archive' })"
+            (acted)="store.apply(openedActionable(), $event)"
           />
         </aside>
       }
@@ -153,17 +154,18 @@
   } @else if (selected().length > 0) {
     <div class="card" role="group" [attr.aria-label]="t.selectionActions">
       <p role="status">{{ t.selected(selected().length) }}</p>
-      @if (selectedChangeable().length < selected().length) {
+      @if (selectedActionable().length < selected().length) {
         <p class="read-only">{{ mailTexts.list.readOnly }}</p>
       }
-      @if (selectedChangeable().length > 0) {
+      @if (selectedActionable().length > 0) {
         <app-lane-mail-actions
           class="row"
-          [entries]="selectedChangeable()"
-          [canFile]="actions.canArchive(selectedChangeable())"
+          [entries]="selectedActionable()"
+          [changeable]="actions.canChange(selectedActionable()[0].latest)"
+          [canFile]="actions.canArchive(selectedActionable())"
           [fileLabel]="mailTexts.actions.archive"
-          (done)="store.apply(selectedChangeable(), { action: 'archive' })"
-          (acted)="store.apply(selectedChangeable(), $event)"
+          (done)="store.apply(selectedActionable(), { action: 'archive' })"
+          (acted)="store.apply(selectedActionable(), $event)"
         />
       }
       <button

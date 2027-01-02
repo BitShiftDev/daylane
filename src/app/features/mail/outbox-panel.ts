@@ -32,10 +32,15 @@ export function isScheduled(item: OutboxItem): boolean {
   );
 }
 
-function statusText(item: OutboxItem, scheduled: boolean, now: Date): string {
+/** Ab der angezeigten Minute geht es wirklich weiter. */
+function nextMinute(time: string): Date {
+  return new Date(Math.ceil(Date.parse(time) / 60_000) * 60_000);
+}
+
+function statusText(item: OutboxItem, scheduled: boolean, atGoogle: boolean, now: Date): string {
   const t = texts.mail.outbox;
   if (item.status === "unclear") {
-    return t.unclear;
+    return atGoogle ? t.unclearAtGoogle : t.unclear;
   }
   if (item.status === "failed") {
     const reason = item.lastError ?? texts.changes.unknownError;
@@ -47,10 +52,24 @@ function statusText(item: OutboxItem, scheduled: boolean, now: Date): string {
   if (item.attempts === 0) {
     return t.sending;
   }
+  if (isLimited(item)) {
+    const resumes = nextMinute(item.nextAttemptAt);
+    return resumes > now ? t.limited(planLabel(resumes, now)) : t.sending;
+  }
   return item.accepted ? t.copyWaits : t.waiting;
 }
 
-function row(item: OutboxItem & Owned, account: string | null, now: Date): OutboxRow {
+/** Das Konto hat sein Sendelimit erreicht; der Grund steht dann im Status selbst. */
+function isLimited(item: OutboxItem): boolean {
+  return item.status === "queued" && item.attempts > 0 && item.atSendLimit;
+}
+
+function row(
+  item: OutboxItem & Owned,
+  account: string | null,
+  atGoogle: boolean,
+  now: Date,
+): OutboxRow {
   const stuck = item.status !== "queued";
   const scheduled = isScheduled(item);
   return {
@@ -58,10 +77,10 @@ function row(item: OutboxItem & Owned, account: string | null, now: Date): Outbo
     account,
     subject: item.subject || texts.common.noSubject,
     to: item.to.map((r) => r.name || r.address).join(", "),
-    status: statusText(item, scheduled, now),
+    status: statusText(item, scheduled, atGoogle, now),
     stuck,
     scheduled,
-    detail: stuck ? null : item.lastError,
+    detail: stuck || isLimited(item) ? null : item.lastError,
   };
 }
 
@@ -120,9 +139,10 @@ export class OutboxPanel {
   private readonly session = inject(SessionStore);
 
   /** `clock.now` lässt eine Mail zur vollen Minute von „geplant“ zu „wird gesendet“ wechseln. */
-  protected readonly rows = computed(() => 
-    this.items().map((item) =>
-      row(item, this.session.shownName(item.accountId), this.clock.now()),
-    ),
+  protected readonly rows = computed(() =>
+    this.items().map((item) => {
+      const atGoogle = this.session.find(item.accountId)?.provider === "google";
+      return row(item, this.session.shownName(item.accountId), atGoogle, this.clock.now());
+    }),
   );
 }

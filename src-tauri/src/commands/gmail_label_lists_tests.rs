@@ -118,6 +118,41 @@ async fn a_label_shows_its_mails_from_everywhere_but_trash_and_junk() {
 }
 
 #[tokio::test]
+async fn drafts_do_not_count_under_a_label() {
+    let setup = Setup::new("gmail-label-entwurf").await;
+    let gmail = &setup.gmail;
+    name_labels(gmail, &[("Label_1", "Verein"), ("Label_2", "Reise")]);
+    gmail.add("frage", &["INBOX", "Label_1"]);
+    gmail.reply(
+        "frage",
+        "antwort",
+        &["DRAFT", "Label_1", "Label_2", "UNREAD"],
+    );
+    gmail.add("allein", &["DRAFT", "Label_2"]);
+    let account = setup.added().await;
+    account.sync_mail_now().await.unwrap();
+    for folder in ["DRAFT", "Label_1", "Label_2"] {
+        account.sync_folder_locked(folder).await.unwrap();
+    }
+
+    assert_eq!(labeled(&account, "Label_1").await, ["frage"]);
+    // Wie viele Mails die geöffnete Unterhaltung zeigt, sagt die Zahl weiterhin.
+    assert_eq!(
+        threads(&account, "Label_1").await,
+        [("frage".to_owned(), 2)]
+    );
+    assert!(labeled(&account, "Label_2").await.is_empty());
+    assert!(threads(&account, "Label_2").await.is_empty());
+    assert_eq!(field(&account, "unreadCount").await, [json!(0), json!(0)]);
+
+    assert_eq!(setup.mails("DRAFT").await, ["allein", "antwort"]);
+    let opened = db::conversation_messages(&account.db, account.id(), "INBOX", "frage").await;
+    let opened: Vec<_> = opened.unwrap().into_iter().map(|m| m.id).collect();
+    assert_eq!(opened, ["frage", "antwort"]);
+    setup.pair.close().await;
+}
+
+#[tokio::test]
 async fn only_own_labels_have_a_list() {
     let setup = Setup::new("gmail-label-eigene").await;
     let gmail = &setup.gmail;

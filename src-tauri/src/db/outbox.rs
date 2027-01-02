@@ -51,6 +51,8 @@ pub struct OutboxEntry {
     pub status: OutboxStatus,
     pub attempts: i64,
     pub last_error: Option<String>,
+    /// Sie wartet, weil das Konto sein Sendelimit erreicht hat, siehe [`Waits`].
+    pub at_send_limit: bool,
     pub created_at: String,
     pub next_attempt_at: String,
     /// Zählt jede lokale Änderung eines Entwurfs, auch an Anhängen.
@@ -78,7 +80,7 @@ macro_rules! outbox_columns {
     () => {
         "id, kind, source_message_id, subject, to_recipients, cc_recipients, bcc_recipients, \
          body_html, quoted_html, remote_draft_id, send_attempted, accepted, status, attempts, \
-         last_error, created_at, next_attempt_at, revision, uploaded_revision, \
+         last_error, at_send_limit, created_at, next_attempt_at, revision, uploaded_revision, \
          draft_attempt, draft_key, gmail_draft_id, gmail_thread_id, gmail_thread_subject, \
          gmail_trace, answers, updated_at"
     };
@@ -293,20 +295,30 @@ pub async fn forget_sent_copy(db: &Db, account_id: &str, id: &str) -> sqlx::Resu
     Ok(())
 }
 
+/// Warum eine Mail auf den nächsten Versuch wartet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Waits {
+    ForNextTry,
+    /// Bis der Anbieter wieder Mails annimmt. Die Oberfläche sagt dann, ab wann.
+    AtSendLimit,
+}
+
 /// Plant den nächsten Versuch in `delay_secs` Sekunden.
 pub async fn retry_outbox_later(
     db: &Db,
     account_id: &str,
     id: &str,
     delay_secs: u64,
+    waits: Waits,
     error: &str,
 ) -> sqlx::Result<()> {
     sqlx::query(
-        "UPDATE outbox SET attempts = attempts + 1, last_error = ?,
+        "UPDATE outbox SET attempts = attempts + 1, last_error = ?, at_send_limit = ?,
              next_attempt_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)
          WHERE account_id = ? AND id = ?",
     )
     .bind(error)
+    .bind(waits == Waits::AtSendLimit)
     .bind(format!("+{delay_secs} seconds"))
     .bind(account_id)
     .bind(id)
@@ -1092,6 +1104,7 @@ fn entry_from_row(r: &sqlx::sqlite::SqliteRow) -> sqlx::Result<OutboxEntry> {
         status: OutboxStatus::parse(&status),
         attempts: r.try_get("attempts")?,
         last_error: r.try_get("last_error")?,
+        at_send_limit: r.try_get("at_send_limit")?,
         created_at: r.try_get("created_at")?,
         next_attempt_at: r.try_get("next_attempt_at")?,
         revision: r.try_get("revision")?,

@@ -16,7 +16,8 @@
 //! - Eine eingeplante Mail verliert beim Wegräumen ihren Platz (`mail_plan`).
 //! - Bei Gmail folgt der Platz einer Mail aus ihren Labels. Eine Änderung nennt dort nur, wohin
 //!   sie will; wo die Mail dann liegt, sagt `db::relabeling`. Endgültig gelöscht werden dort nur
-//!   Entwürfe, die jemand verwirft; sonst bleiben sie, wie sie sind.
+//!   Entwürfe, denn Labels nehmen sie nicht an, auch nicht das des Papierkorbs; sonst bleiben sie,
+//!   wie sie sind.
 //! - Danach gilt die Mail, wie der Anbieter sie zurückgibt. Bekommt sie beim
 //!   Verschieben eine neue ID (Graph ohne unveränderliche IDs), gelten
 //!   spätere Änderungen der neuen ID. Gibt es sie nicht mehr, verschwindet
@@ -98,8 +99,9 @@ impl<'a> Members<'a> {
 /// - Ungelesen und Kennzeichnen nur für die genannte (neueste) Mail,
 /// - Verschieben, Archivieren und Löschen für ihre Mails in diesem Ordner;
 ///   eigene Antworten in „Gesendete Elemente“ bleiben, wo sie sind. In der Ansicht eines Labels
-///   gelten sie allen, die es tragen, auch den eigenen Antworten. Zum Archivieren gehören
-///   auch eingeplante Mails, die schon dort liegen: Ihre Einplanung ist damit erledigt.
+///   gelten sie allen, die es tragen, auch den eigenen Antworten, aber keinem Entwurf. Zum
+///   Archivieren gehören auch eingeplante Mails, die schon dort liegen: Ihre Einplanung ist damit erledigt.
+/// - Ein Entwurf bei Gmail verschwindet beim Löschen endgültig, also nur, wenn er selbst genannt ist.
 /// - Labels gelten für alle ihre Mails; ihren Platz wechseln dabei nur die, die auch das
 ///   Verschieben träfe ([`queue_labels`]).
 pub async fn affected_messages(
@@ -116,6 +118,8 @@ pub async fn affected_messages(
         MailAction::Archive | MailAction::Delete | MailAction::Move { .. }
     );
     let members = Members::of(db, account_id, list).await?;
+    let spares_drafts = *action == MailAction::Delete
+        && db::is_gmail(&mut *db.acquire().await?, account_id).await?;
     let archived = if whole_conversations && *action == MailAction::Archive {
         db::archived_plans(db, account_id).await?
     } else {
@@ -135,8 +139,10 @@ pub async fn affected_messages(
                 .collect()
         };
         for message in messages {
-            let listed =
-                members.contains(&message) || message.id == *id || archived.contains(&message.id);
+            let spared = spares_drafts && is_gmail_draft(&message);
+            let listed = message.id == *id
+                || (members.contains(&message) && !spared)
+                || archived.contains(&message.id);
             if (!removes || listed) && seen.insert(message.id.clone()) {
                 found.push(message);
             }
@@ -209,6 +215,7 @@ pub async fn queue_action(
             {
                 MailOp::Delete
             }
+            MailAction::Delete if is_gmail && is_gmail_draft(message) => MailOp::Delete,
             MailAction::Archive | MailAction::Delete | MailAction::Move { .. } => MailOp::Move {
                 destination_id: destination.clone().unwrap_or_default(),
             },
@@ -229,6 +236,11 @@ pub async fn queue_action(
     }
     tx.commit().await?;
     Ok(changed)
+}
+
+/// Ob die Mail eines Gmail-Kontos dort ein Entwurf ist.
+pub fn is_gmail_draft(message: &Message) -> bool {
+    Place::of_folder(&message.folder_id) == Some(Place::Drafts)
 }
 
 /// Gibt und nimmt Labels wie [`queue_action`]. Mit einem Ziel ziehen davon nur die Mails um, die

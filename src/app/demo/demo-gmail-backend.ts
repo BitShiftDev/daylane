@@ -305,7 +305,7 @@ export class DemoGmailBackend extends DemoAccountBackend {
     }
   }
 
-  /** Mails mit dem Label, die schon da sind, ohne Gelöschte und Junk. */
+  /** Mails mit dem Label, die schon da sind, ohne Gelöschte, Junk und Entwürfe. */
   private labeled(labelId: string): MessageSummary[] {
     return this.newestFirst((m) => isListed(m, labelId));
   }
@@ -367,7 +367,7 @@ export class DemoGmailBackend extends DemoAccountBackend {
 }
 
 function isListed({ labels, folderId }: MessageSummary, labelId: string): boolean {
-  return labels.includes(labelId) && folderId !== "SPAM" && folderId !== "TRASH";
+  return labels.includes(labelId) && !["SPAM", "TRASH", "DRAFT"].includes(folderId);
 }
 
 function pause(ms: number): Promise<void> {

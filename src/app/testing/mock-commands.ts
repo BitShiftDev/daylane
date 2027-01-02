@@ -415,6 +415,7 @@ export function outboxItem(overrides: Partial<OutboxItem> = {}): OutboxItem {
     accepted: false,
     attempts: 0,
     lastError: null,
+    atSendLimit: false,
     createdAt: "2026-12-10T09:00:00.000Z",
     nextAttemptAt: "2026-12-10T09:00:00.000Z",
     remoteDraftId: null,

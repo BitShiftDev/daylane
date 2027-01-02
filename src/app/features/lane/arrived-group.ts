@@ -38,7 +38,7 @@ import { PlanStore } from "./plan-store";
           [class.small]="small()"
         >
           <label class="pick" [style.--hue]="row.hue">
-            @if (!row.isDraft) {
+            @if (row.canPick) {
               <input
                 type="checkbox"
                 tabindex="-1"
@@ -179,6 +179,8 @@ export class ArrivedGroup {
         hasAttachments: entry.hasAttachments,
         isFlagged: entry.isFlagged,
         isDraft: entry.draft !== undefined,
+        // Was sich ohnehin nur öffnen lässt, braucht keine Auswahl.
+        canPick: !entry.draft || this.actions.canDeleteRow(entry),
         folder: this.folderName()?.(latest) ?? null,
         receivedAt: latest.receivedAt,
         received: receivedLabel(latest.receivedAt, now),

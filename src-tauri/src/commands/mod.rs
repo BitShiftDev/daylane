@@ -697,6 +697,8 @@ pub struct OutboxItem {
     accepted: bool,
     attempts: i64,
     last_error: Option<String>,
+    /// Sie wartet, weil das Konto sein Sendelimit erreicht hat; weiter geht es um `next_attempt_at`.
+    at_send_limit: bool,
     created_at: String,
     next_attempt_at: String,
     /// Entwurf beim Anbieter; er steht dort noch im Entwurfsordner.
@@ -718,6 +720,7 @@ impl From<db::OutboxEntry> for OutboxItem {
             accepted: e.accepted,
             attempts: e.attempts,
             last_error: e.last_error,
+            at_send_limit: e.at_send_limit && e.attempts > 0,
             created_at: e.created_at,
             next_attempt_at: e.next_attempt_at,
             remote_draft_id: e.remote_draft_id,

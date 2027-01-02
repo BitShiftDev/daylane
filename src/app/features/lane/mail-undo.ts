@@ -74,7 +74,7 @@ export class MailUndo {
   ): Promise<(() => Promise<void>) | null> {
     const { accountId, folderId } = place;
     const active = this.plans.active();
-    if (action.action === "delete" && this.folder(accountId, folderId)?.role === "deleteditems") {
+    if (action.action === "delete" && this.actions.deletesForever(place.entries)) {
       return null;
     }
     const { steps, messages } = await this.reverse(place, action);

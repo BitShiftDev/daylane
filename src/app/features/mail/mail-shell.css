@@ -161,6 +161,29 @@
   max-width: 100%;
 }
 
+.undo .confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0.6rem 0.6rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--shadow) 22%, transparent);
+  pointer-events: auto;
+}
+
+.confirm p {
+  margin: 0;
+}
+
+.confirm .danger {
+  background: var(--error-bg);
+  color: var(--error-fg);
+  border-color: var(--error-fg);
+}
+
 /* Enges Fenster: Aktionen zur Mehrfachauswahl stehen über der Liste. */
 :host(.narrow.choosing) {
   grid-template-rows: auto minmax(0, 1fr);

@@ -11,7 +11,7 @@ import { ComposeRequest, PersonLink, ThreadMessage } from "./thread-message";
 
 /**
  * Verlauf einer Konversation im Lesebereich, älteste Mail oben. Aufgeklappt
- * sind anfangs die neueste und alle ungelesenen Mails.
+ * sind anfangs die neueste und alle ungelesenen Mails, dazu ein Entwurf ganz unten.
  */
 @Component({
   selector: "app-conversation-view",
@@ -39,7 +39,8 @@ import { ComposeRequest, PersonLink, ThreadMessage } from "./thread-message";
             [folderName]="otherFolderName(m)"
             (toggled)="toggle(m.id)"
             [linksPeople]="linksPeople()"
-            [replies]="!newestInToolbar() || !$last"
+            [isDraft]="isDraft(m)"
+            [replies]="!newestInToolbar() || m !== newest()"
             (linkOpened)="linkOpened.emit($event)"
             (personOpened)="personOpened.emit($event)"
             [changesLabels]="changesLabels()"
@@ -69,7 +70,7 @@ export class ConversationView {
   readonly folders = input<FolderSummary[]>([]);
   /** Namen lassen sich anklicken und melden `personOpened`. */
   readonly linksPeople = input(false);
-  /** Auf die neueste Mail antwortet man über eine Leiste darüber; Knöpfe haben nur die älteren. */
+  /** Auf die neueste Mail antwortet man über eine Leiste darüber; Knöpfe haben nur die übrigen. */
   readonly newestInToolbar = input(false);
   /** Labels lassen sich an der Mail entfernen und melden `labelRemoved`. */
   readonly changesLabels = input(false);
@@ -88,11 +89,24 @@ export class ConversationView {
     return id && name ? { id, name } : null;
   });
 
+  private readonly draftFolders = computed(
+    () => new Set(this.folders().flatMap((f) => (f.role === "drafts" ? [f.id] : []))),
+  );
+
+  protected isDraft(message: MessageSummary): boolean {
+    return this.draftFolders().has(message.folderId);
+  }
+
+  /** Die neueste Mail; ein Entwurf darunter nur, wenn es sonst keine gibt. */
+  protected readonly newest = computed(() => {
+    const messages = this.messages();
+    return messages.filter((m) => !this.isDraft(m)).at(-1) ?? messages.at(-1);
+  });
+
   /** Mehrere Mails: Betreff ohne „AW:“ usw., eine Mail: ihr Betreff, wie er ist. */
   protected readonly subject = computed(() => {
-    const messages = this.messages();
-    const newest = messages.at(-1)?.subject ?? null;
-    const subject = messages.length > 1 ? conversationSubject(newest) : newest;
+    const newest = this.newest()?.subject ?? null;
+    const subject = this.messages().length > 1 ? conversationSubject(newest) : newest;
     return subject || texts.common.noSubject;
   });
 
@@ -108,7 +122,7 @@ export class ConversationView {
       const open = new Set<string>();
       messages.forEach((m, index) => {
         const keep = sameThread && known.has(m.id);
-        const startsOpen = index === messages.length - 1 || !m.isRead;
+        const startsOpen = index === messages.length - 1 || m === this.newest() || !m.isRead;
         if (keep ? previous!.value.has(m.id) : startsOpen) {
           open.add(m.id);
         }
@@ -135,7 +149,7 @@ export class ConversationView {
 
   /** Druckt die neueste Mail oder sichert sie als PDF; `false`, solange keine zu sehen ist. */
   print(mode: PrintMode): boolean {
-    const newest = this.threadMessages().at(-1);
+    const newest = this.threadMessages().find((m) => m.message() === this.newest());
     newest?.print(mode);
     return newest !== undefined;
   }

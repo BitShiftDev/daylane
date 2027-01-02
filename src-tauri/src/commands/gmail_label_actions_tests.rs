@@ -381,8 +381,9 @@ async fn from_a_label_an_action_meets_every_mail_that_carries_it() {
         gmail.reply("frage", "abgelegt", &[]);
         gmail.reply("frage", "ohne", &["INBOX"]);
         gmail.reply("frage", "weg", &["TRASH", "Label_1"]);
-        gmail.reply("frage", "entwurf", &["DRAFT", "Label_1"]);
         gmail.reply("frage", "antwort", &["SENT", "Label_1"]);
+        // Die neueste ist ein Entwurf; die Zeile richtet sich trotzdem nach der Antwort davor.
+        gmail.reply("frage", "entwurf", &["DRAFT", "Label_1"]);
         let account = synced(&setup).await;
         let give = label(&["Label_1"], &[], None);
         act(&account, "#archive", &["abgelegt"], &give)
@@ -394,9 +395,7 @@ async fn from_a_label_an_action_meets_every_mail_that_carries_it() {
                 .await
                 .unwrap()
         );
-        let places = ["#archive", "DRAFT", "INBOX", "SENT"]
-            .map(str::to_owned)
-            .to_vec();
+        let places = ["#archive", "INBOX", "SENT"].map(str::to_owned).to_vec();
         assert_eq!(row(&account).await, Some(("antwort".to_owned(), places)));
 
         let list = Listed {

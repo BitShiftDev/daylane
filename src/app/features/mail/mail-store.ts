@@ -219,10 +219,23 @@ export class MailStore {
     return this.roleOf(message) === "drafts" && this.session.allows("sends", message.accountId);
   }
 
-  /** Ob sich an der Mail etwas ändern lässt. Entwürfe, an denen man nicht weiterschreiben kann, gehören nicht dazu. */
+  /**
+   * Ein Entwurf, der sich nur löschen lässt, und das endgültig: Wo der Platz einer Mail aus ihren
+   * Labels folgt, nimmt er keine an und kommt deshalb auch nicht in den Papierkorb.
+   */
+  readonly onlyDeletes = (message: MessageSummary): boolean =>
+    this.session.allows("changesMail", message.accountId) &&
+    this.isDraft(message) &&
+    this.session.placesByLabel(message.accountId);
+
+  /**
+   * Ob sich an der Mail etwas ändern lässt. Entwürfe, an denen man nicht weiterschreiben kann oder
+   * die sich nur löschen lassen (`onlyDeletes`), gehören nicht dazu.
+   */
   readonly canChange = (message: MessageSummary): boolean =>
     this.session.allows("changesMail", message.accountId) &&
-    (this.roleOf(message) !== "drafts" || this.isDraft(message));
+    (this.roleOf(message) !== "drafts" ||
+      (this.isDraft(message) && !this.session.placesByLabel(message.accountId)));
 
   /**
    * Die Mail liegt schon dort, wohin „Archivieren“ sie legt. Folgt der Platz aus Labels, gilt
@@ -602,6 +615,17 @@ export class MailStore {
       ? [single]
       : messages;
   }
+
+  /**
+   * Die Mail, der „Antworten“ und „Weiterleiten“ gelten: die neueste der offenen Konversation.
+   * Ein Entwurf darunter zählt nicht. `null`, wenn es keine gibt oder das Konto nicht sendet.
+   */
+  readonly answerable = computed(() => {
+    const newest = this.threadMessages()
+      ?.filter((m) => this.roleOf(m) !== "drafts")
+      .at(-1);
+    return newest && this.compose.canAnswer(newest) ? newest : null;
+  });
 
   /** Warum der Verlauf fehlt, als `CommandError` des Rust-Kommandos. */
   readonly threadError = computed(() => resourceError(this.thread.error()));

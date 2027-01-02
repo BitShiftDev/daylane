@@ -644,6 +644,7 @@ export class ComposeForm {
           uploadNow,
         );
         this.outboxId.set(id);
+        this.compose.noteSaved(draft, id);
         this.saveError.set(null);
         this.closeFailed.set(false);
         this.saveState.set(this.dirty ? "unsaved" : "saved");

@@ -464,6 +464,7 @@ mod tests {
             status: OutboxStatus::Queued,
             attempts: 0,
             last_error: None,
+            at_send_limit: false,
             created_at: "2026-12-25T08:59:00.000Z".into(),
             next_attempt_at: String::new(),
             revision: 0,

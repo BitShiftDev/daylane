@@ -384,7 +384,7 @@ async fn an_answer_is_saved_with_its_quote() {
     let Some(setup) = Setup::with_folders("").await else {
         return;
     };
-    setup.server.deliver("", &mail(1, &[]));
+    setup.server.deliver_an_hour_ago("", &mail(1, &[]));
     setup.sync("INBOX").await;
     let source = setup.mails("INBOX").await["Mail 1"].clone();
     let content = content("Meine Antwort");
@@ -402,6 +402,10 @@ async fn an_answer_is_saved_with_its_quote() {
     assert_eq!(setup.upload().await, SAVED);
     let stored = setup.stored("d-1").await;
     assert_eq!(stored.conversation_id, source.conversation_id);
+    // In der offenen Unterhaltung steht er unten; die Oberfläche antwortet trotzdem auf die Mail.
+    let shown = db::conversation_messages(&setup.db, ACCOUNT, &source.folder_id, &source.id).await;
+    let shown: Vec<_> = shown.unwrap().into_iter().map(|m| m.id).collect();
+    assert_eq!(shown, [source.id.clone(), stored.id.clone()]);
     let body = setup.mailbox.message_body(&stored.id).await;
     let html = body.unwrap().unwrap().content;
     let answer = html.find("Meine Antwort").unwrap();

@@ -59,6 +59,13 @@ const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 /** So lange „sucht“ die Demo beim Anbieter. */
 const SERVER_SEARCH_DELAY_MS = 600;
 
+let draftCount = 0;
+
+/** Eindeutig über alle Konten, wie beim Kern: Ein Entwurf kann umziehen und behält seine ID. */
+function newDraftId(): string {
+  return `demo-draft-${++draftCount}`;
+}
+
 /** Ein lokaler Entwurf der Demo. */
 export interface DemoDraft {
   input: DraftInput & { id: string };
@@ -530,6 +537,7 @@ export class DemoAccountBackend {
       accepted: false,
       attempts: 0,
       lastError: null,
+      atSendLimit: false,
       createdAt: now.toISOString(),
       nextAttemptAt: mail.sendAt ?? new Date(now.getTime() + sendDelaySecs * 1000).toISOString(),
       remoteDraftId: null,
@@ -558,7 +566,7 @@ export class DemoAccountBackend {
   }
 
   private saveDraft(input: DraftInput): string {
-    const id = input.id && this.drafts.has(input.id) ? input.id : `demo-draft-${this.nextId++}`;
+    const id = input.id && this.drafts.has(input.id) ? input.id : newDraftId();
     const previous = this.drafts.get(id);
     this.drafts.set(id, {
       input: { ...input, id },
@@ -627,7 +635,7 @@ export class DemoAccountBackend {
     if (this.offline) {
       return this.online(null as never);
     }
-    const id = `demo-draft-${this.nextId++}`;
+    const id = newDraftId();
     this.drafts.set(id, {
       input: {
         id,

@@ -24,7 +24,7 @@
 use std::time::Duration;
 
 use super::{SyncError, mail_ops};
-use crate::db::{self, Db, OutboxAttachment, OutboxEntry, OutboxStatus};
+use crate::db::{self, Db, OutboxAttachment, OutboxEntry, OutboxStatus, Waits};
 use crate::model::{
     BodyType, ComposeKind, DraftContent, MailOp, Message, MessageBody, RemoteAttachment,
 };
@@ -97,6 +97,7 @@ pub async fn send_mails<P: MailProvider>(
                     account_id,
                     &entry.id,
                     0,
+                    Waits::ForNextTry,
                     texts::mail::draft_recreated(),
                 )
                 .await?;
@@ -117,11 +118,17 @@ pub async fn send_mails<P: MailProvider>(
         match classify(&error, entry.attempts) {
             Retry::Later(delay) => {
                 let delay = delay.unwrap_or_else(|| backoff(entry.attempts));
-                db::retry_outbox_later(db, account_id, &entry.id, delay.as_secs(), &message)
-                    .await?;
+                let at_limit = matches!(error, ProviderError::SendLimit { .. });
+                let waits = if at_limit {
+                    Waits::AtSendLimit
+                } else {
+                    Waits::ForNextTry
+                };
+                let delay = delay.as_secs();
+                db::retry_outbox_later(db, account_id, &entry.id, delay, waits, &message).await?;
                 report.deferred += 1;
                 // Den übrigen sagt es der Anbieter gleich, und Entwürfe speichert er weiter.
-                if matches!(error, ProviderError::SendLimit { .. }) {
+                if at_limit {
                     continue;
                 }
                 // Offline oder gedrosselt: die übrigen Mails hätten dasselbe Problem.

@@ -86,13 +86,25 @@ export class MailActionsStore {
   }
 
   /**
+   * Wofür Leisten und Kürzel gelten: die Zeilen, die sich ändern lassen, und nur wenn es davon
+   * keine gibt, die Entwürfe, die sich bloß löschen lassen.
+   */
+  actionable(entries: readonly MailListEntry[]): MailListEntry[] {
+    const changeable = this.changeable(entries);
+    return changeable.length > 0 ? changeable : entries.filter((e) => this.deletesDraft(e));
+  }
+
+  /**
    * Die Zeilen, bei denen eine Aktion möglich ist und etwas bewirken kann. Im Papierkorb löscht
    * nicht jedes Konto endgültig, und bei Gmail liegt Gesendetes schon dort, wohin „Archivieren“
    * es legte.
    */
   concerned(entries: readonly MailListEntry[], { action }: MailAction): MailListEntry[] {
-    return this.changeable(entries).filter((entry) => {
+    return entries.filter((entry) => {
       const { latest } = entry;
+      if (!this.canChange(latest)) {
+        return action === "delete" && this.deletesDraft(entry);
+      }
       switch (action) {
         case "delete":
           return this.mail.canTrash(latest) || this.session.allows("deletesForever", latest.accountId);
@@ -106,15 +118,20 @@ export class MailActionsStore {
     });
   }
 
+  /** Wie `concerned`, ohne die Entwürfe, denen Aktionen aus der Liste nicht gelten. */
+  applicable(entries: readonly MailListEntry[], action: MailAction): MailListEntry[] {
+    return this.concerned(entries, action).filter(
+      (e) => !e.draft || this.mail.onlyDeletes(e.latest),
+    );
+  }
+
   /**
    * Die neueste Mail der Zeile, so als läge sie in jedem der Ordner, die Verschieben, Archivieren
    * und Löschen betreffen. In der Ansicht eines Labels ist das oft die eigene Antwort in
-   * „Gesendet“, während die Mail davor noch im Posteingang liegt. Entwürfe daneben zählen nicht.
+   * „Gesendet“, während die Mail davor noch im Posteingang liegt.
    */
   private placesOf({ latest, folderIds }: MailListEntry): MessageSummary[] {
-    return folderIds
-      .map((folderId) => ({ ...latest, folderId }))
-      .filter((m) => m.folderId === latest.folderId || this.canChange(m));
+    return folderIds.map((folderId) => ({ ...latest, folderId }));
   }
 
   /** Jedes Konto der Mails hat ein Archiv, und nicht alle liegen schon dort. */
@@ -133,7 +150,30 @@ export class MailActionsStore {
     return this.concerned(entries, { action: "delete" }).length > 0;
   }
 
-  /** Mindestens eine Zeile löscht „Löschen“ endgültig, weil sie schon in „Gelöschte Elemente“ liegt. */
+  /** Ob eine Zeile „Löschen“ anbietet: in den Papierkorb oder einen Entwurf, endgültig. */
+  readonly canDeleteRow = (entry: MailListEntry): boolean =>
+    this.mail.onlyDeletes(entry.latest)
+      ? this.deletesDraft(entry)
+      : !entry.draft && this.mail.canTrash(entry.latest);
+
+  /** Ein Entwurf, der sich löschen lässt; der im offenen Formular wird dort verworfen. */
+  private deletesDraft({ latest, draft }: MailListEntry): boolean {
+    if (!this.mail.onlyDeletes(latest)) {
+      return false;
+    }
+    const openId = this.compose.openId();
+    if (openId === null || this.compose.draft()?.accountId !== latest.accountId) {
+      return true;
+    }
+    // Nur unter „Entwürfe“ ist klar, welcher offen ist. Ein Treffer der Suche kann dessen Stand
+    // beim Anbieter sein, und mit ihm ginge der lokale samt Anhängen.
+    return draft !== undefined && !("outboxId" in draft && draft.outboxId === openId);
+  }
+
+  /**
+   * Mindestens eine Zeile löscht „Löschen“ endgültig, weil sie schon in „Gelöschte Elemente“
+   * liegt oder ein Entwurf ist, für den es keinen Papierkorb gibt.
+   */
   deletesForever(entries: readonly MailListEntry[]): boolean {
     return this.concerned(entries, { action: "delete" }).some((e) => !this.mail.canTrash(e.latest));
   }
@@ -266,8 +306,8 @@ export class MailActionsStore {
 
   /**
    * Die Mails hinter Zeilen desselben Ordners, denen Verschieben, Archivieren und Löschen gelten:
-   * die aus diesem Ordner, in der Ansicht eines Labels alle, die es tragen. Spiegel von
-   * `mail_ops::affected_messages` im Rust-Kern.
+   * die aus diesem Ordner, in der Ansicht eines Labels alle, die es tragen und keine Entwürfe
+   * sind. Spiegel von `mail_ops::affected_messages` im Rust-Kern.
    */
   listedIn({ folderId, entries }: Place, messages: readonly MessageSummary[]): MessageSummary[] {
     const labelId = this.conversationLabel();
@@ -275,8 +315,7 @@ export class MailActionsStore {
     return messages.filter(
       (m) =>
         named.has(m.id) ||
-        // Entwürfe lässt Gmail, wie sie sind, auch mit dem Label.
-        (labelId ? m.labels.includes(labelId) && this.canChange(m) : m.folderId === folderId),
+        (labelId ? m.labels.includes(labelId) && this.takesLabels(m) : m.folderId === folderId),
     );
   }
 
@@ -344,15 +383,25 @@ export class MailActionsStore {
     }
     return this.change(async () => {
       for (const { accountId, folderId, entries } of places) {
-        const messageIds = entries.map((e) => e.latest.id);
-        await this.api.applyMailAction(
-          accountId,
-          folderId,
-          messageIds,
-          wholeConversations,
-          action,
-          labelId,
-        );
+        const messageIds: string[] = [];
+        for (const { latest, draft } of entries) {
+          if (draft && "outboxId" in draft) {
+            // Den Stand beim Anbieter nimmt der Kern dabei mit.
+            await this.api.discardOutboxItem(accountId, draft.outboxId);
+          } else {
+            messageIds.push(latest.id);
+          }
+        }
+        if (messageIds.length > 0) {
+          await this.api.applyMailAction(
+            accountId,
+            folderId,
+            messageIds,
+            wholeConversations,
+            action,
+            labelId,
+          );
+        }
         if (searching) {
           entries.forEach((e) => this.mail.patchSearchResults(e.latest, action));
         }

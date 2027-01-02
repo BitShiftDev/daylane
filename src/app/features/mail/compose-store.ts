@@ -66,6 +66,15 @@ export class ComposeStore {
     return draft ? [draft] : [];
   });
 
+  /** Entwurf, den das offene Formular selbst angelegt hat; in `draft` steht er erst, wenn es geht. */
+  private readonly savedState = signal<{ draftId: number; outboxId: string } | null>(null);
+  /** Gespeicherter Entwurf zum offenen Formular, auch zu einer neuen Mail; `null` ohne einen. */
+  readonly openId = computed(() => {
+    const draft = this.draft();
+    const saved = this.savedState();
+    return draft && saved?.draftId === draft.id ? saved.outboxId : (draft?.outboxId ?? null);
+  });
+
   /** Es gibt ein Konto, aus dem sich eine neue Mail senden lässt. */
   readonly canWrite = computed(() => this.session.senders().length > 0);
 
@@ -214,6 +223,14 @@ export class ComposeStore {
   /** `draft` liegt jetzt unter seiner `outboxId` im Postausgang. */
   noteSent(draft: ComposeDraft): void {
     this.sent = draft;
+  }
+
+  /** Das Formular zu `draft` hat seinen Entwurf unter `outboxId` gespeichert. */
+  noteSaved(draft: ComposeDraft, outboxId: string): void {
+    // Ein verdrängtes Formular speichert noch, wenn schon das nächste offen ist.
+    if (this.draft()?.id === draft.id) {
+      this.savedState.set({ draftId: draft.id, outboxId });
+    }
   }
 
   /** Ein Entwurf wurde gespeichert, gesendet oder verworfen. */
