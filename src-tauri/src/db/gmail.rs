@@ -177,7 +177,10 @@ pub async fn own_labels(db: &Db, account_id: &str) -> sqlx::Result<Vec<OwnLabel>
 }
 
 /// IDs der Labels, die jemand selbst angelegt hat.
-pub async fn own_label_ids(db: &Db, account_id: &str) -> sqlx::Result<HashSet<String>> {
+pub async fn own_label_ids(
+    db: impl SqliteExecutor<'_>,
+    account_id: &str,
+) -> sqlx::Result<HashSet<String>> {
     let ids: Vec<String> =
         sqlx::query_scalar("SELECT id FROM gmail_label WHERE account_id = ? AND kind = 'user'")
             .bind(account_id)

@@ -1,6 +1,6 @@
-//! Mail-Regeln, die in einem Gmail-Postfach Labels vergeben: Jede passende trägt ihre bei, es geht
-//! eine Anfrage hinaus, und „Rückgängig“ nimmt nur, was die Regel selbst gegeben hat. Gmail ist
-//! nachgebaut (`google::test_server`), die Mails sind erfunden.
+//! Mail-Regeln, die in einem Gmail-Postfach Labels vergeben oder nach ihnen fragen: Jede passende
+//! trägt ihre bei, es geht eine Anfrage hinaus, und „Rückgängig“ nimmt nur, was die Regel selbst
+//! gegeben hat. Fehlt ein Label, räumt niemand die Mail weg. Gmail ist nachgebaut (`google::test_server`), die Mails sind erfunden.
 
 use serde_json::json;
 
@@ -14,7 +14,7 @@ use super::*;
 use crate::auth::pkce::random_token;
 use crate::civil::now_seconds;
 use crate::google::test_server::refusal;
-use crate::rules::{Condition, Definition, Effect, RuleAction, Step, TextMatch};
+use crate::rules::{Condition, Definition, Effect, GroupMode, RuleAction, Step, TextMatch, Wait};
 use crate::sync;
 
 fn gives(ids: &[&str]) -> RuleAction {
@@ -28,6 +28,24 @@ fn about(subject: &str) -> Condition {
     Condition::Subject {
         matching: TextMatch::Contains,
         values: vec![subject.into()],
+    }
+}
+
+fn has(ids: &[&str]) -> Condition {
+    Condition::Label {
+        label_ids: ids.iter().map(|id| (*id).to_owned()).collect(),
+    }
+}
+
+/// Trifft zu, wenn `when` zutrifft und die Mail keines der Labels trägt.
+fn unless(when: Condition, ids: &[&str]) -> Condition {
+    let without = Condition::Group {
+        mode: GroupMode::None,
+        items: vec![has(ids)],
+    };
+    Condition::Group {
+        mode: GroupMode::All,
+        items: vec![when, without],
     }
 }
 
@@ -227,6 +245,185 @@ async fn filing_mail_that_was_just_taken_out_of_the_trash_works() {
         assert_eq!(gmail.labels_of(id).unwrap(), ["Label_1"], "{id}");
     }
     assert_settled(&setup, &account, &["m-1", "m-2"]).await;
+    setup.pair.close().await;
+}
+
+// ---------- Nach Labels fragen ----------
+
+#[tokio::test]
+async fn conditions_see_what_a_mail_carries_before_the_rules() {
+    let setup = Setup::with_labels("gmail-labelregeln-fragen", 3).await;
+    let gmail = &setup.gmail;
+    gmail.mailbox().labels[2].1 = "Eigenes 1/Darunter".to_owned();
+    for (id, labels) in [
+        ("alt-gibt", &["INBOX"][..]),
+        ("alt-nimmt", &["INBOX", "Label_1"]),
+    ] {
+        gmail.add(id, labels);
+    }
+    let account = setup
+        .with_rule(&rule(has(&["Label_1"]), vec![gives(&["Label_2"])]))
+        .await;
+    setup
+        .add_rule("r-2", &rule(has(&["Label_2"]), vec![RuleAction::Flag]))
+        .await;
+    let files = rule(unless(about("m-"), &["Label_1"]), vec![RuleAction::Archive]);
+    setup.add_rule("r-3", &files).await;
+
+    // Gmails Filter vergeben ihre Labels, bevor Daylane die Mail sieht.
+    gmail.add("m-filter", &["INBOX", "Label_1"]);
+    gmail.add("m-darunter", &["INBOX", "Label_3"]);
+    gmail.add("m-zwei", &["INBOX", "Label_2"]);
+    gmail.add("sonst", &["INBOX"]);
+    assert_eq!(account.sync_mail_now().await.unwrap().sorted, 3);
+    sent(&account).await;
+    for (id, labels) in [
+        ("m-filter", &["INBOX", "Label_1", "Label_2"][..]),
+        ("m-darunter", &["Label_3"]),
+        ("m-zwei", &["Label_2", "STARRED"]),
+        ("sonst", &["INBOX"]),
+    ] {
+        assert_eq!(gmail.labels_of(id).unwrap(), labels, "{id}");
+    }
+
+    // Von Hand vergeben und genommen zählt, auch wenn Gmail es noch nicht weiß.
+    let (add, remove) = (
+        label(&["Label_1"], &[], None),
+        label(&[], &["Label_1"], None),
+    );
+    act(&account, "INBOX", &["alt-gibt"], &add).await.unwrap();
+    act(&account, "INBOX", &["alt-nimmt"], &remove)
+        .await
+        .unwrap();
+    let asks = rule(has(&["Label_1"]), vec![gives(&["Label_2"])]);
+    let preview = account.preview_rule(Some("r-1"), &asks).await.unwrap();
+    let preview = serde_json::to_value(preview).unwrap();
+    let hits = preview["hits"].as_array().unwrap().iter();
+    let hits = hits.map(|hit| hit["message"]["id"].as_str().unwrap());
+    let mut hits: Vec<_> = hits.collect();
+    hits.sort_unstable();
+    assert_eq!(preview["matched"], 2);
+    assert_eq!(hits, ["alt-gibt", "m-filter"]);
+    assert_eq!(setup.tidy("lauf", "INBOX").await, 2);
+    assert_eq!(setup.told("alt-gibt").await, told(&[("r-1", &["Label_2"])]));
+    assert_eq!(setup.told("alt-nimmt").await, None);
+    // Erst jetzt trägt sie das Label, das eine frühere Regel ihr gab.
+    assert!(place(&setup, "m-filter").await.ends_with(" flagged"));
+    assert!(place(&setup, "alt-gibt").await.ends_with(" notFlagged"));
+    sent(&account).await;
+    let all = ["m-filter", "m-darunter", "m-zwei", "alt-gibt", "alt-nimmt"];
+    assert_settled(&setup, &account, &all).await;
+    setup.pair.close().await;
+}
+
+#[tokio::test]
+async fn after_waiting_the_labels_of_that_moment_count() {
+    let setup = Setup::with_labels("gmail-labelregeln-warten", 1).await;
+    let gmail = &setup.gmail;
+    let wait = Some(Wait {
+        days: 2,
+        only_read: false,
+    });
+    let account = setup
+        .with_rule(&Definition {
+            wait,
+            ..rule(has(&["Label_1"]), vec![RuleAction::Archive])
+        })
+        .await;
+    let now = now_seconds();
+    for (id, labels) in [
+        ("bekommt", &["INBOX"][..]),
+        ("verliert", &["INBOX", "Label_1"]),
+        ("behaelt", &["INBOX", "Label_1"]),
+    ] {
+        gmail.add(id, labels);
+        gmail.date(id, now - 60);
+    }
+    assert_eq!(account.sync_mail_now().await.unwrap().sorted, 0);
+    gmail.label("bekommt", &["Label_1"]);
+    gmail.unlabel("verliert", &["Label_1"]);
+    account.sync_mail_now().await.unwrap();
+    let day = 24 * 60 * 60;
+    assert_eq!(setup.run_rules_at(&account, now + day).await, 0);
+    assert_eq!(setup.run_rules_at(&account, now + 2 * day).await, 2);
+    sent(&account).await;
+    for (id, labels) in [
+        ("bekommt", &["Label_1"][..]),
+        ("verliert", &["INBOX"]),
+        ("behaelt", &["Label_1"]),
+    ] {
+        assert_eq!(gmail.labels_of(id).unwrap(), labels, "{id}");
+    }
+    assert_settled(&setup, &account, &["bekommt", "verliert", "behaelt"]).await;
+    setup.pair.close().await;
+}
+
+/// Ein gelöschtes Label trägt keine Mail mehr. „Ohne dieses Label“ träfe sonst jede.
+#[tokio::test]
+async fn a_rule_that_asks_for_a_deleted_label_rests_and_keeps_the_mail() {
+    let setup = Setup::with_labels("gmail-labelregeln-frage-fehlt", 2).await;
+    let gmail = &setup.gmail;
+    let exception = rule(unless(about("m"), &["Label_1"]), vec![RuleAction::Archive]);
+    let account = setup.with_rule(&exception).await;
+    let asks = rule(has(&["Label_2"]), vec![RuleAction::MarkRead]);
+    setup.add_rule("r-2", &asks).await;
+    let trash = rule(about("weg"), vec![RuleAction::Trash]);
+    setup.add_rule("r-3", &trash).await;
+
+    for label in &mut gmail.mailbox().labels {
+        label.1.push_str(" (neu)");
+    }
+    gmail.add("m-1-weg", &["INBOX", "UNREAD", "Label_2"]);
+    gmail.add("m-2", &["INBOX", "UNREAD", "Label_1"]);
+    account.sync_mail_now().await.unwrap();
+    sent(&account).await;
+    assert_eq!(gmail.labels_of("m-1-weg").unwrap(), ["Label_2"]);
+    assert_eq!(
+        gmail.labels_of("m-2").unwrap(),
+        ["INBOX", "Label_1", "UNREAD"]
+    );
+
+    // Die Mail kommt an, während das Label verschwindet.
+    for n in [1, 2] {
+        gmail.delete_label(&format!("Label_{n}"));
+        let again = (format!("Label_neu_{n}"), format!("Eigenes {n} (neu)"));
+        gmail.mailbox().labels.push(again);
+    }
+    gmail.add(
+        "m-3-weg",
+        &["INBOX", "UNREAD", "Label_neu_1", "Label_neu_2"],
+    );
+    gmail.add("nur-weg", &["INBOX", "UNREAD"]);
+    assert_eq!(account.sync_mail_now().await.unwrap().sorted, 1);
+    assert_eq!(setup.tidy("lauf", "INBOX").await, 0);
+    sent(&account).await;
+    assert_eq!(
+        gmail.labels_of("m-3-weg").unwrap(),
+        ["INBOX", "Label_neu_1", "Label_neu_2", "UNREAD"]
+    );
+    assert_eq!(gmail.labels_of("nur-weg").unwrap(), ["TRASH", "UNREAD"]);
+    let gone = crate::texts::folders::label_gone();
+    let targets = sync::rules::rule_targets(setup.db(), &setup.id).await;
+    let targets = targets.unwrap();
+    for definition in [&exception, &asks] {
+        assert_eq!(definition.problem(&targets).as_deref(), Some(gone));
+        let preview = account.preview_rule(None, definition).await;
+        assert_eq!(preview.unwrap_err().message, gone);
+    }
+    assert!(account.preview_rule(None, &trash).await.is_ok());
+
+    // Mit dem neuen Label gewählt, geht es weiter.
+    let again = rule(
+        unless(about("m"), &["Label_neu_1"]),
+        vec![RuleAction::Archive],
+    );
+    let changed = db::update_mail_rule(setup.db(), &setup.id, "r-1", "r-1", &again).await;
+    assert!(changed.unwrap());
+    gmail.add("m-4", &["INBOX"]);
+    assert_eq!(account.sync_mail_now().await.unwrap().sorted, 1);
+    sent(&account).await;
+    assert!(gmail.labels_of("m-4").unwrap().is_empty());
+    assert_settled(&setup, &account, &["m-1-weg", "m-2", "m-3-weg", "m-4"]).await;
     setup.pair.close().await;
 }
 
@@ -502,6 +699,11 @@ async fn both_sides_agree_whatever_happens_around_the_rules() {
         let account = setup
             .with_rule(&always(vec![RuleAction::MarkRead, gives(&["Label_1"])]))
             .await;
+        let asks = rule(has(&["Label_3", "Label_2"]), vec![RuleAction::Flag]);
+        setup.add_rule("r-0", &asks).await;
+        let without = unless(about("4"), &["Label_3"]);
+        let without = rule(without, vec![RuleAction::Trash]);
+        setup.add_rule("r-00", &without).await;
         let other: [(&str, &str, Vec<RuleAction>); 3] = [
             (
                 "r-2",
@@ -603,16 +805,20 @@ async fn other_accounts_say_that_they_have_no_labels() {
     let setup = Setup::with_labels("gmail-labelregeln-speichern", 1).await;
     let account = with_rules_on(setup.added().await);
     account.sync_mail_now().await.unwrap();
-    let definition: Definition = always(vec![gives(&["Label_1"])]);
     let google = account.capabilities();
     let other = Capabilities {
         labels: false,
         ..google
     };
-    assert_eq!(rules::supported(&definition, google), Ok(()));
-    assert_eq!(
-        rules::supported(&definition, other),
-        Err(crate::texts::rules::no_labels().to_owned())
-    );
+    for definition in [
+        always(vec![gives(&["Label_1"])]),
+        rule(unless(about("m"), &["Label_1"]), vec![RuleAction::Flag]),
+    ] {
+        assert_eq!(rules::supported(&definition, google), Ok(()));
+        assert_eq!(
+            rules::supported(&definition, other),
+            Err(crate::texts::rules::no_labels().to_owned())
+        );
+    }
     setup.pair.close().await;
 }

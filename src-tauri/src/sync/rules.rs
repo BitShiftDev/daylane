@@ -98,20 +98,60 @@ pub async fn load_known(db: &Db, account_id: &str, own_address: &str) -> sqlx::R
     })
 }
 
+/// Labels, nach denen Regeln fragen können; leer, wo keine es tut.
+#[derive(Default)]
+pub struct MailLabels {
+    /// Je Mail die eigenen Labels, die sie trägt, samt den Änderungen, die noch ausstehen.
+    carried: OwnLabelIds,
+    /// Alle eigenen Labels des Kontos.
+    own: HashSet<String>,
+}
+
+impl MailLabels {
+    /// Die Labels dieser Mails, sofern eine aktive Regel oder `definition` danach fragt.
+    pub async fn load(
+        conn: &mut SqliteConnection,
+        account_id: &str,
+        ids: &[&str],
+        rules: &[Rule],
+        definition: Option<&Definition>,
+    ) -> sqlx::Result<Self> {
+        let active = rules.iter().filter(|r| r.enabled);
+        let mut definitions = active
+            .filter_map(|r| r.definition.as_ref())
+            .chain(definition);
+        if !definitions.any(Definition::uses_labels) {
+            return Ok(Self::default());
+        }
+        // In dieser Reihenfolge: Ein Label, das gerade verschwindet, fehlt dann auch in `own`.
+        let carried = db::own_labels_of_messages(&mut *conn, account_id, ids).await?;
+        let own = db::own_label_ids(conn, account_id).await?;
+        Ok(Self { carried, own })
+    }
+
+    /// Gibt es alle Labels, nach denen die Bedingungen fragen?
+    pub fn has_asked(&self, definition: &Definition) -> bool {
+        let asked = definition.asked_labels();
+        asked.iter().all(|id| self.own.contains(id))
+    }
+}
+
 /// Antwort auf eine Frage nach einer Mail: erst ohne ihren Text, und nur wenn
 /// er entscheidet und lokal da ist, noch einmal mit ihm.
 pub async fn with_local_body<T>(
     conn: &mut SqliteConnection,
     account_id: &str,
     message: &Message,
-    labels: &BTreeSet<String>,
+    labels: &MailLabels,
     known: &Known,
     ask: impl Fn(&Facts) -> Result<T, Missing>,
 ) -> sqlx::Result<Result<T, Missing>> {
+    let none = BTreeSet::new();
     let facts = Facts {
         message,
         body: None,
-        labels,
+        labels: labels.carried.get(&message.id).unwrap_or(&none),
+        own_labels: &labels.own,
         known,
     };
     let answer = ask(&facts);
@@ -158,17 +198,12 @@ impl Sorter {
                 .any(|d| d.asks_for_contacts())
     }
 
-    /// Die eigenen Labels dieser Mails, sofern eine Regel danach fragt.
     async fn labels_of(
         &self,
         conn: &mut SqliteConnection,
         ids: &[&str],
-    ) -> sqlx::Result<OwnLabelIds> {
-        let mut rules = self.rules.iter().filter(|r| r.enabled);
-        if !rules.any(|r| r.definition.as_ref().is_some_and(Definition::uses_labels)) {
-            return Ok(OwnLabelIds::new());
-        }
-        db::own_labels_of_messages(conn, &self.account_id, ids).await
+    ) -> sqlx::Result<MailLabels> {
+        MailLabels::load(conn, &self.account_id, ids, &self.rules, None).await
     }
 
     async fn judge(
@@ -186,11 +221,9 @@ impl Sorter {
         &self,
         conn: &mut SqliteConnection,
         message: &Message,
-        labels: &OwnLabelIds,
+        labels: &MailLabels,
         moment: Moment,
     ) -> sqlx::Result<Result<Verdict<'_>, Missing>> {
-        let none = BTreeSet::new();
-        let labels = labels.get(&message.id).unwrap_or(&none);
         let (account_id, known) = (&self.account_id, &self.known);
         with_local_body(conn, account_id, message, labels, known, |facts| {
             let outcome = evaluate(&self.rules, facts, &self.targets, moment)?.effective(facts);
@@ -213,7 +246,7 @@ impl Sorter {
             self.judge(&mut conn, message, moment).await?.err()
         };
         match missing {
-            None => Ok(true),
+            None | Some(Missing::Label) => Ok(true),
             Some(Missing::Contacts) => Ok(false),
             Some(Missing::Body) => texts.fetch(&message.id).await,
         }
