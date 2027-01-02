@@ -122,6 +122,9 @@ pub struct AccountState {
     pub(crate) people_denied: AtomicBool,
     /// Lauf der Regeln über vorhandene Mails; siehe `background/rule_jobs.rs`.
     pub(crate) rule_job: StdMutex<Option<JobSlot>>,
+    /// Regeln für Google-Konten sind fertig, aber noch nicht eingeschaltet; Tests tun es hier.
+    #[cfg(test)]
+    pub(crate) google_rules: AtomicBool,
 }
 
 impl AccountState {
@@ -180,6 +183,8 @@ impl AccountState {
             contacts_interval: Interval::new(CONTACTS_INTERVAL),
             people_denied: AtomicBool::new(false),
             rule_job: StdMutex::new(None),
+            #[cfg(test)]
+            google_rules: AtomicBool::new(false),
         }
     }
 
@@ -267,6 +272,8 @@ impl AccountState {
                 changes_mail: true,
                 sends: true,
                 labels: true,
+                #[cfg(test)]
+                rules: self.google_rules.load(std::sync::atomic::Ordering::Relaxed),
                 ..Capabilities::default()
             },
             AccountSession::Imap(_) => Capabilities {

@@ -19,7 +19,7 @@ pub(super) const ACCOUNT: &str = "acc-1";
 /// Ein Server ohne alles, was den Abgleich erleichtert.
 pub(super) const PLAIN: &str = "imap_capability = IMAP4rev1 SASL-IR LITERAL+\n";
 
-pub(super) struct Setup {
+pub(crate) struct Setup {
     pub server: TestServer,
     pub db: Db,
     pub mailbox: ImapMailbox,

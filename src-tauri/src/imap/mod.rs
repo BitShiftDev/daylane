@@ -34,7 +34,7 @@ mod folders;
 mod line;
 mod mailbox;
 #[cfg(test)]
-mod mailbox_tests;
+pub(crate) mod mailbox_tests;
 mod messages;
 mod search;
 mod sending;
