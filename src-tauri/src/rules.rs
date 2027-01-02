@@ -367,6 +367,12 @@ impl Definition {
         self.actions.iter().any(RuleAction::moves)
     }
 
+    /// Verschiebt sie in einen bestimmten Ordner, nicht ins Archiv oder in den Papierkorb?
+    pub fn moves_to_folder(&self) -> bool {
+        let to_folder = |a: &RuleAction| matches!(a, RuleAction::Move { .. });
+        self.actions.iter().any(to_folder)
+    }
+
     /// Nennt eine Bedingung außerhalb der Ausnahmen diesen Absender? Dann gibt
     /// es für ihn schon eine Regel, auch wenn sie noch mehr verlangt.
     pub fn names_sender(&self, sender: &Recipient) -> bool {

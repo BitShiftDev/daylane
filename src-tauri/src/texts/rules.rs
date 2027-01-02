@@ -33,6 +33,20 @@ pub fn no_categories() -> &'static str {
     }
 }
 
+pub fn contacts_unsupported() -> &'static str {
+    match language() {
+        De => "Dieses Konto kennt keine Kontakte.",
+        En => "This account doesn’t support contacts.",
+    }
+}
+
+pub fn no_folders() -> &'static str {
+    match language() {
+        De => "Dieses Konto hat keine Ordner, in die eine Regel verschieben könnte.",
+        En => "This account has no folders that a rule could move messages to.",
+    }
+}
+
 /// `trash` ist der Name des Ordners aus dem Postfach.
 pub fn target_in_trash(trash: &str) -> String {
     match language() {
