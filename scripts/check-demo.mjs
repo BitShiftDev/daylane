@@ -124,6 +124,15 @@ function clickSelector(selector) {
   return target ? null : `${selector} fehlt`;
 }
 
+/** Klickt auf die Zeile der Liste, in der das steht. */
+function clickRow(text) {
+  const target = [...document.querySelectorAll("[data-key]")].find(
+    (e) => e.getClientRects().length > 0 && e.textContent.includes(text),
+  );
+  target?.click();
+  return target ? null : `Zeile mit „${text}“ fehlt`;
+}
+
 function visible(selector) {
   return [...document.querySelectorAll(selector)].some((e) => e.getClientRects().length > 0) ? null : `${selector} fehlt`;
 }
@@ -135,6 +144,11 @@ function hidden(selector) {
 function hasValue(selector, value) {
   const have = document.querySelector(selector)?.value;
   return have === value ? null : `${selector} steht auf „${have}“ statt „${value}“`;
+}
+
+function hasText(selector, text) {
+  const shown = document.querySelector(selector)?.textContent ?? "";
+  return shown.includes(text) ? null : `„${text}“ fehlt in „${shown}“`;
 }
 
 /** Steht das im Text der offenen Mail? */
@@ -460,6 +474,58 @@ async function manageLabels(page) {
   await page.until(hidden, "app-label-list [title='Move']");
 }
 
+const FORM = "app-compose-form [role=textbox][aria-multiline]";
+
+/** Antwortet, holt die Mail einmal zurück, füllt den Postausgang und setzt einen Entwurf fort. */
+async function sendFromGoogle(page, sendReply) {
+  await page.press("app-welcome .google-button");
+  await page.until(clickRow, "Moving on Saturday");
+  await page.until(visible, "app-thread-message app-mail-body");
+  await page.click("Reply");
+  await page.type(FORM, "I’ll bring cake.");
+  await page.view("Antwort");
+  await page.click(sendReply);
+  await page.until(hidden, "app-compose-form");
+  await page.until(visible, "app-undo-toast button");
+  await page.view("Bedenkzeit");
+  await page.click("Undo");
+  await page.until(inText, "I’ll bring cake.");
+  await page.click(sendReply);
+  await page.until(hidden, "app-compose-form");
+  // Erst nach den zehn Sekunden Bedenkzeit geht sie hinaus.
+  await sleep(6000);
+  await page.until(visible, "li:nth-of-type(3) > app-thread-message");
+  await page.view("Gesendete Antwort in der Unterhaltung");
+
+  // Bei der einen bleibt offen, ob sie hinausging, die andere trifft auf das Sendelimit.
+  for (const word of ["unclear", "limit"]) {
+    await page.click("New message");
+    await page.type("#compose-to", `test@${word}.example`);
+    await page.type("#compose-subject", `Cake, ${word}`);
+    await page.click("Send");
+    await page.until(hidden, "app-compose-form");
+  }
+  await sleep(6000);
+}
+
+/** Im Postausgang: die unklare Mail ablegen; die am Sendelimit wartet weiter. */
+async function outboxOfGoogle(page) {
+  const unclear = "app-outbox-panel .stuck";
+  await page.until(visible, unclear);
+  await page.until(hasText, "app-outbox-panel", "right now");
+  await page.view("Postausgang");
+  await page.click("File as sent");
+  await page.until(hidden, unclear);
+}
+
+/** Setzt den Entwurf fort, den jemand im Browser begonnen hat. */
+async function continueDraft(page) {
+  await page.click("Drafts");
+  await page.until(clickRow, "A present for Mira");
+  await page.until(inText, "opera tickets");
+  await page.view("Entwurf aus dem Browser");
+}
+
 const RUNS = {
   "zeitspur-mail": {
     layout: "lane",
@@ -752,10 +818,10 @@ const RUNS = {
       await page.until(visible, "app-thread-message .label + .label + .label");
       await page.view("Mail mit Anhang und Labels");
       await page.click("More");
-      await page.press("app-mail-toolbar [role=menuitem]:nth-of-type(2)");
+      await page.press("app-mail-toolbar [role=menuitem]:nth-of-type(4)");
       await labelByKeyboard(page, false);
       await page.click("More");
-      await page.press("app-mail-toolbar [role=menuitem]");
+      await page.press("app-mail-toolbar [role=menuitem]:nth-of-type(3)");
       await page.until(visible, "app-mail-toolbar [role=menuitem][title='Club/Choir']");
       await page.view("Labels als Ziel");
       await page.press("app-mail-toolbar [role=menuitem][title='Travel']");
@@ -784,8 +850,28 @@ const RUNS = {
       await page.view("Papierkorb");
       await page.click("More");
       await page.view("Befehle im Papierkorb");
-      await page.press("app-mail-toolbar [role=menuitem]");
+      await page.press("app-mail-toolbar [role=menuitem]:nth-of-type(3)");
       await page.view("Ziele zum Verschieben");
+    },
+  },
+  "google-senden": {
+    layout: "lane",
+    variant: "google",
+    async steps(page) {
+      await sendFromGoogle(page, "Just send");
+      await page.click("Back");
+      await outboxOfGoogle(page);
+      await page.click("Folders");
+      await continueDraft(page);
+    },
+  },
+  "google-senden-klassisch": {
+    layout: "classic",
+    variant: "nur-google",
+    async steps(page) {
+      await sendFromGoogle(page, "Send");
+      await outboxOfGoogle(page);
+      await continueDraft(page);
     },
   },
   "google-gesperrt": {

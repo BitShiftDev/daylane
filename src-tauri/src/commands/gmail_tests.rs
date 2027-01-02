@@ -408,12 +408,8 @@ async fn what_gmail_cannot_do_is_refused_before_anything_happens() {
         .change_folders(|_| async { panic!("Ordner geändert") as Result<(), _> })
         .await;
     assert_eq!(folders.err().unwrap().kind, ErrorKind::Invalid);
-    let missing: [fn(Capabilities) -> bool; 4] = [
-        |c| c.changes_folders,
-        |c| c.rules,
-        |c| c.sends,
-        |c| c.deletes_forever,
-    ];
+    let missing: [fn(Capabilities) -> bool; 3] =
+        [|c| c.changes_folders, |c| c.rules, |c| c.deletes_forever];
     for has in missing {
         let state = &setup.pair.state;
         let error = state.mailbox_able(&setup.id, has).err().unwrap();

@@ -103,7 +103,7 @@ export const mail: MailTexts = {
     selected: (n) => plural(n, { one: "1 item selected", other: `${n} items selected` }),
     clearSelection: "Clear selection",
     dragged: (n) => plural(n, { one: "1 item", other: `${n} items` }),
-    readOnly: "Daylane can only display drafts from Gmail so far.",
+    readOnly: "Drafts from Gmail stay as they are.",
     trashEmptiesItself: "Gmail removes deleted messages by itself after 30 days.",
     olderMissing: "Older messages are still loading…",
 

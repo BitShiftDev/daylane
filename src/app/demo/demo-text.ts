@@ -18,3 +18,8 @@ export function isRejected(text: string | null | undefined): boolean {
 export function isUnclear(address: string | null | undefined): boolean {
   return /unklar|unclear/.test(address ?? "");
 }
+
+/** An diesem Wort in der Adresse erkennt die Demo, wann das Konto sein Sendelimit erreicht haben soll. */
+export function isOverLimit(address: string | null | undefined): boolean {
+  return /limit/.test(address ?? "");
+}

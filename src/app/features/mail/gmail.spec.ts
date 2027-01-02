@@ -21,7 +21,8 @@ import type { Layout } from "../settings/settings-api";
 import { SettingsStore } from "../settings/settings-store";
 import { texts } from "../../texts/texts";
 import { Workspace } from "../workspace/workspace";
-import type { FolderSummary, RemoteAttachment } from "./mail-api";
+import { ComposeStore } from "./compose-store";
+import type { ComposeKind, DraftDetail, FolderSummary, RemoteAttachment } from "./mail-api";
 import { FolderChanges } from "./folder-changes";
 import { MailActionsStore } from "./mail-actions-store";
 import { MailStore } from "./mail-store";
@@ -77,17 +78,14 @@ const MISSING = [
   "trash_mail_folder",
   "restore_mail_folder",
   "delete_mail_folder",
-  "adopt_draft",
-  "save_draft",
-  "queue_mail",
   "save_mail_rule",
 ];
-/** Tasten zum Schreiben. */
-const KEYS: [string, KeyboardEventInit?][] = [
-  ["r"],
-  ["R", { shiftKey: true }],
-  ["F", { shiftKey: true }],
-  ["n"],
+/** Tasten zum Schreiben, und was sich damit öffnet. */
+const KEYS: [ComposeKind, string, KeyboardEventInit?][] = [
+  ["reply", "r"],
+  ["replyAll", "R", { shiftKey: true }],
+  ["forward", "F", { shiftKey: true }],
+  ["new", "n"],
 ];
 const LOADING_OLDER = "Ältere Mails werden noch geladen …";
 const NOT_FETCHED = `Das Postfach ${GMAIL.email} ist noch nicht abgerufen. Seine Mails erscheinen hier von selbst.`;
@@ -163,12 +161,6 @@ describe.each<Layout>(["classic", "lane"])("Gmail-Postfach (%s)", (layout) => {
     row(subject).click();
     await fixture.whenStable();
   }
-  async function pressAll(fixture: Fixture) {
-    for (const [key, init] of KEYS) {
-      fireEvent.keyDown(document.activeElement ?? document.body, { key, ...init });
-      await fixture.whenStable();
-    }
-  }
   const missing = () => commands.calls.filter((c) => MISSING.includes(c.cmd));
   /** Beschriftungen aller Schaltflächen und Menüeinträge. */
   const buttons = () =>
@@ -176,7 +168,7 @@ describe.each<Layout>(["classic", "lane"])("Gmail-Postfach (%s)", (layout) => {
       (el) => el.getAttribute("aria-label") ?? el.textContent!.trim(),
     );
   const OFFERS = /^(Archivieren|Löschen)$/;
-  const NOT_YET = /ntworten|Weiterleiten|Neue Mail|Neuer Ordner|Aktionen für|Regel/;
+  const NOT_YET = /Neuer Ordner|Aktionen für|Regel/;
   const offers = (pattern: RegExp) => buttons().filter((name) => pattern.test(name));
 
   /** Text der offenen Mail, samt eingesetzten Bildern. */
@@ -224,9 +216,45 @@ describe.each<Layout>(["classic", "lane"])("Gmail-Postfach (%s)", (layout) => {
     expect(offers(OFFERS)).toEqual(["Archivieren", "Löschen"]);
     expect(offers(NOT_YET)).toEqual([]);
 
-    await pressAll(fixture);
     expect(missing()).toEqual([]);
-    expect(document.querySelector("app-compose-form")).toBeNull();
+  });
+
+  it("schreibt, antwortet und leitet weiter, mit Tasten und Schaltflächen", async () => {
+    const fixture = await open("INBOX");
+    await read("Noten fürs Konzert", fixture);
+    const compose = TestBed.inject(ComposeStore);
+    await screen.findByRole("button", { name: /^Antworten/ });
+    expect(offers(/^Neue Mail/)).not.toEqual([]);
+    for (const [kind, key, init] of KEYS) {
+      fireEvent.keyDown(document.body, { key, ...init });
+      await fixture.whenStable();
+      await waitFor(() => expect(compose.draft()).toMatchObject({ kind, accountId: GMAIL.id }));
+      expect(document.querySelectorAll("app-compose-form")).toHaveLength(1);
+      compose.close();
+      await fixture.whenStable();
+    }
+  });
+
+  it("zeigt eine gesendete Antwort in der Unterhaltung, sobald der Abgleich sie bringt", async () => {
+    const fixture = await open("INBOX");
+    await read("Noten fürs Konzert", fixture);
+    await waitFor(() => expect(document.querySelectorAll("app-thread-message")).toHaveLength(1));
+    const answer = message({
+      accountId: GMAIL.id,
+      id: "sent-1",
+      folderId: "SENT",
+      conversationId: NOTES.conversationId,
+      subject: "Re: Noten fürs Konzert",
+      isRead: true,
+      receivedAt: "2026-12-24T12:00:00Z",
+    });
+    commands
+      .returns("conversation_messages", [NOTES, answer])
+      .returns("folder_conversations", [conversation(NOTES, { messageCount: 2 })]);
+    await commands.emit("outbox-changed", {}, GMAIL.id);
+    await commands.emit("mail-synced", { foldersChanged: 0, messagesChanged: 1 }, GMAIL.id);
+    await fixture.whenStable();
+    await waitFor(() => expect(document.querySelectorAll("app-thread-message")).toHaveLength(2));
   });
 
   it("bietet an Ordnern nichts an", async () => {
@@ -236,19 +264,32 @@ describe.each<Layout>(["classic", "lane"])("Gmail-Postfach (%s)", (layout) => {
     expect(TestBed.inject(FolderChanges).possible()).toBe(false);
   });
 
-  it("zeigt Entwürfe zum Lesen statt im Formular", async () => {
+  it("setzt einen im Browser begonnenen Entwurf im Formular fort", async () => {
+    commands.returns("folder_messages", [DRAFT]).returns("adopt_draft", {
+      id: "d-1",
+      kind: "new",
+      sourceMessageId: null,
+      source: null,
+      subject: "Geschenk für Mira",
+      to: [{ name: "Ben", address: "ben@example.org" }],
+      cc: [],
+      bcc: [],
+      bodyHtml: "<p>Hast du schon eine Idee?</p>",
+      attachments: [],
+      hasRemoteAttachments: false,
+    } satisfies DraftDetail);
     const fixture = await open("DRAFT");
     await read("Geschenk für Mira", fixture);
-    await waitFor(() => expect(mailText()).toContain("Probe ist am Donnerstag."));
-    expect(document.querySelector("app-compose-form")).toBeNull();
-    expect(missing()).toEqual([]);
+    await waitFor(() => expect(document.querySelector("app-compose-form")).toBeTruthy());
+    expect(commands.calls.find((c) => c.cmd === "adopt_draft")).toMatchObject({
+      accountId: GMAIL.id,
+      args: { messageId: DRAFT.id },
+    });
+    expect(screen.getByLabelText<HTMLInputElement>("Betreff").value).toBe("Geschenk für Mira");
+    expect(screen.getByRole("textbox", { name: "Text der Mail" }).textContent).toBe(
+      "Hast du schon eine Idee?",
+    );
     expect(commands.count("apply_mail_action")).toBe(0);
-    // Der Kern bleibt auch dann außen vor, wenn eine Ansicht es doch versucht.
-    const actions = TestBed.inject(MailActionsStore);
-    const entries = TestBed.inject(MailStore).listEntries()!;
-    expect(await actions.applyTo(entries, { action: "delete" })).toBe(false);
-    expect(commands.count("apply_mail_action")).toBe(0);
-    expect(actions.error()).toBeNull();
   });
 
   it("sagt am Ende der Liste, dass ältere Mails nachkommen, bis alle da sind", async () => {
@@ -316,7 +357,7 @@ describe.each<Layout>(["classic", "lane"])("Gmail-Postfach (%s)", (layout) => {
       );
     });
 
-    it("lässt alle Mails ziehen und nur die des anderen beantworten", async () => {
+    it("lässt alle Mails ziehen und jede aus ihrem Konto beantworten", async () => {
       const fixture = await open();
       await waitFor(() => expect(row("Projektplan")).toBeTruthy());
       expect(row("Projektplan").closest("[draggable=true]")).toBeTruthy();
@@ -324,13 +365,21 @@ describe.each<Layout>(["classic", "lane"])("Gmail-Postfach (%s)", (layout) => {
 
       await read("Noten fürs Konzert", fixture);
       await waitFor(() => expect(mailText()).not.toBe(""));
-      expect(screen.queryByRole("button", { name: /^Antworten/ })).toBeNull();
+      const compose = TestBed.inject(ComposeStore);
+      const answer = async (accountId: string) => {
+        expect(await screen.findByRole("button", { name: /^Antworten/ })).toBeTruthy();
+        fireEvent.keyDown(document.body, { key: "r" });
+        await waitFor(() => expect(compose.draft()).toMatchObject({ kind: "reply", accountId }));
+        compose.close();
+        await fixture.whenStable();
+      };
+      await answer(GMAIL.id);
 
       TestBed.inject(MailActionsStore).open(
         TestBed.inject(MailStore).listEntries()!.find((e) => e.latest.id === PLAN.id)!.key,
       );
       await fixture.whenStable();
-      expect(await screen.findByRole("button", { name: /^Antworten/ })).toBeTruthy();
+      await answer(ACCOUNT.id);
     });
 
     it("sagt, dass die Mails von Gmail noch fehlen, bis der erste Abruf fertig ist", async () => {

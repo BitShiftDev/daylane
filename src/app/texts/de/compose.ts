@@ -40,6 +40,9 @@ export const compose = {
   dropHint: "Dateien hier ablegen, um sie anzuhängen, Bilder im Text, um sie einzufügen",
   tooLarge: (limit: string, files: string) =>
     `Zu groß zum Anhängen (höchstens ${limit}): ${files}`,
+  /** Beide Angaben in MB. */
+  tooLargeForGmail: (size: number, limit: number) =>
+    `Die Mail ist mit ${size} MB zu groß, Gmail nimmt höchstens ${limit} MB an. Anhänge wachsen beim Senden um gut ein Drittel.`,
   attachFailed: (file: string, reason: string) =>
     `„${file}“ konnte nicht angehängt werden: ${reason}`,
   insertFailed: (file: string, reason: string) =>

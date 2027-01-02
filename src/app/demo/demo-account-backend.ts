@@ -39,6 +39,7 @@ import {
   DEMO_DETAILS,
   DEMO_INLINE_IMAGES,
   DEMO_REMOTE_DRAFTS,
+  type RemoteDraft,
 } from "./demo-data";
 import { DemoAutoReply } from "./demo-auto-reply";
 import { DemoCalendarBackend } from "./demo-calendar-backend";
@@ -50,7 +51,7 @@ import { exportRules, readRules } from "./demo-rule-file";
 import { DemoRuleHabits } from "./demo-rule-habits";
 import { DemoRules, coversSender } from "./demo-rules";
 import { demoPeople, demoSuggestions } from "./demo-suggestions";
-import { isRejected, isUnclear, say } from "./demo-text";
+import { isOverLimit, isRejected, isUnclear, say } from "./demo-text";
 
 /** So lange „sendet“ die Demo eine Mail, sobald sie an der Reihe ist. */
 const SEND_DELAY_MS = 2500;
@@ -58,6 +59,9 @@ const SEND_DELAY_MS = 2500;
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 /** So lange „sucht“ die Demo beim Anbieter. */
 const SERVER_SEARCH_DELAY_MS = 600;
+
+/** So lange wartet eine Mail, wenn das Konto sein Sendelimit erreicht hat. */
+const LIMIT_MS = 2 * 3_600_000;
 
 let draftCount = 0;
 
@@ -89,6 +93,8 @@ interface DemoOutgoing {
   draft: DemoDraft;
   /** Der nächste Versuch lässt offen, ob die Mail hinausging. */
   unclear: boolean;
+  /** Der nächste Versuch trifft auf das Sendelimit des Kontos. */
+  limited: boolean;
 }
 
 /**
@@ -99,6 +105,8 @@ interface DemoOutgoing {
  */
 export class DemoAccountBackend {
   private readonly messages: MessageSummary[];
+  /** Womit das Konto am Sendelimit ablehnt; `null`, wo die Demo keines hat. */
+  protected readonly sendLimit: string | null = null;
   private readonly outbox: DemoOutgoing[] = [];
   private readonly drafts = new Map<string, DemoDraft>();
   private nextId = 1;
@@ -543,7 +551,8 @@ export class DemoAccountBackend {
       remoteDraftId: null,
     };
     const unclear = recipients.some((r) => isUnclear(r.address));
-    this.outbox.push({ item, draft: { ...draft, remoteDraftId: null }, unclear });
+    const limited = this.sendLimit !== null && recipients.some((r) => isOverLimit(r.address));
+    this.outbox.push({ item, draft: { ...draft, remoteDraftId: null }, unclear, limited });
     this.scheduleSend(item);
     return { ...item };
   }
@@ -625,7 +634,7 @@ export class DemoAccountBackend {
       return this.draftDetail(existing.input.id);
     }
     const message = this.messages.find((m) => m.id === messageId);
-    const remote = DEMO_REMOTE_DRAFTS[messageId];
+    const remote = this.remoteDraft(messageId);
     if (!message || !remote) {
       return Promise.reject<never>({
         kind: "notFound",
@@ -653,6 +662,11 @@ export class DemoAccountBackend {
       images: [],
     });
     return this.draftDetail(id);
+  }
+
+  /** Was der Anbieter zu einem Entwurf aus einem anderen Programm liefert. */
+  protected remoteDraft(messageId: string): RemoteDraft | undefined {
+    return DEMO_REMOTE_DRAFTS[messageId];
   }
 
   private discardDraft(id: string): void {
@@ -785,6 +799,7 @@ export class DemoAccountBackend {
     if (waiting) {
       const { item, draft } = waiting;
       item.status = "queued";
+      item.atSendLimit = false;
       // „Jetzt senden“ bei einer geplanten Mail ist noch kein Versuch.
       item.attempts += Date.parse(item.nextAttemptAt) > Date.now() ? 0 : 1;
       item.nextAttemptAt = new Date().toISOString();
@@ -831,6 +846,14 @@ export class DemoAccountBackend {
           de: "Ungültiger Empfänger (Demo: Adresse enthält „abgelehnt“)",
           en: "Invalid recipient (demo: the address contains “rejected”)",
         });
+      } else if (waiting.limited) {
+        // Auch das nur beim ersten Mal.
+        waiting.limited = false;
+        item.attempts += 1;
+        item.atSendLimit = true;
+        item.lastError = this.sendLimit;
+        item.nextAttemptAt = new Date(Date.now() + LIMIT_MS).toISOString();
+        this.scheduleSend(item);
       } else if (waiting.unclear) {
         // Nur beim ersten Mal; „Erneut senden“ gelingt.
         waiting.unclear = false;

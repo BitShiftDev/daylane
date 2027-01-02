@@ -26,10 +26,11 @@ import { SignatureStore } from "../settings/signature-store";
 import { ComposeDraft } from "./compose-draft";
 import { ComposeStore } from "./compose-store";
 import { formatSize } from "./file-size";
+import { tooLargeForGmail } from "./gmail-size";
 import { dataUrl, isInlineImage, shownWidth } from "./inline-image";
 import { AttachmentItem, MAX_ATTACHMENT_SIZE, MailApi, Recipient } from "./mail-api";
 import { MailEditor } from "./mail-editor";
-import { InlineImages, inlineImageMap } from "./mail-html";
+import { InlineImages, inlineImageMap, referencedIds } from "./mail-html";
 import { OutboxStore } from "./outbox-store";
 import { RecipientField } from "./recipient-field";
 import { parseRecipients } from "./recipients";
@@ -128,6 +129,7 @@ export class ComposeForm {
 
   private readonly toField = viewChild<RecipientField>("toField");
   private readonly fileInput = viewChild<ElementRef<HTMLInputElement>>("fileInput");
+  private readonly tooLargeNote = viewChild<ElementRef<HTMLElement>>("tooLargeNote");
   private readonly editor = viewChild(MailEditor);
 
   protected readonly model = linkedSignal<ComposeModel>(() => {
@@ -149,6 +151,19 @@ export class ComposeForm {
   protected readonly listedAttachments = computed(() =>
     this.attachments().filter((a) => a.contentId === null),
   );
+  /** Warum die Mail mit ihren Anhängen aus diesem Konto nicht hinausgehen kann, sobald das feststeht. */
+  protected readonly tooLarge = computed(() =>
+    this.session.find(this.accountId())?.provider === "google"
+      ? tooLargeForGmail(this.outgoing())
+      : null,
+  );
+  /** Was mitgeht: Ein Bild, das nicht mehr im Text steht, bleibt nur für „Rückgängig“ im Editor. */
+  private outgoing(): AttachmentItem[] {
+    const shown = referencedIds(this.model().body);
+    return this.attachments().filter(
+      ({ contentId }) => contentId === null || shown.has(contentId.toLowerCase()),
+    );
+  }
   /** Bilder, die der Text zeigt. */
   protected readonly images = signal<InlineImages>(new Map());
   /** Dateien, die gerade angehängt werden. */
@@ -560,6 +575,10 @@ export class ComposeForm {
     // Ein Bild, das gerade noch abgelegt wird, soll mit.
     await this.attachRun;
     await this.saving;
+    if (this.tooLarge()) {
+      this.tooLargeNote()?.nativeElement.focus();
+      return undefined;
+    }
     const value = this.model();
     const draft = this.draft();
     const accountId = this.accountId();

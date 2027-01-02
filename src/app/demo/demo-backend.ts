@@ -408,7 +408,7 @@ export class DemoBackend {
           changesMail: true,
           changesFolders: provider !== "google",
           rules: provider !== "google",
-          sends: provider !== "google",
+          sends: true,
           deletesForever: provider !== "google",
           labels: provider === "google",
         },

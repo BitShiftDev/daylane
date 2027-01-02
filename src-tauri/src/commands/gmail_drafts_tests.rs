@@ -5,6 +5,8 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use tauri::Manager;
+use tauri::test::MockRuntime;
 use tokio::sync::mpsc::unbounded_channel;
 use wiremock::ResponseTemplate;
 
@@ -1008,6 +1010,21 @@ async fn a_draft_from_the_browser_continues_with_everything_in_it() {
         assert_eq!(drafts.listed().await.len(), 1);
     }
     drafts.close().await;
+}
+
+#[tokio::test]
+async fn the_interface_opens_a_draft_from_the_browser() {
+    let setup = Setup::new("entwurf-oeffnen").await;
+    setup.added().await;
+    setup.gmail.write_draft(None, &browser_draft("Chorprobe"));
+    let app: tauri::App<MockRuntime> = tauri::test::mock_app();
+    app.manage(setup.through(setup.db().clone()).await);
+    let (account_id, id) = (setup.id.clone(), "d-1".to_owned());
+    let detail = drafts::adopt_draft(app.state::<AppState>(), account_id, id).await;
+    let detail = serde_json::to_value(detail.unwrap()).unwrap();
+    assert_eq!(detail["subject"], "Chorprobe");
+    assert!(detail["bodyHtml"].as_str().unwrap().contains("Chorprobe"));
+    setup.pair.close().await;
 }
 
 #[tokio::test]
