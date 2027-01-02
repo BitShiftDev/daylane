@@ -4,6 +4,7 @@ import {
   inlineImageMap,
   mailDocument,
   plainTextHtml,
+  referencedIds,
   sanitizeMailHtml,
 } from "./mail-html";
 
@@ -272,6 +273,14 @@ describe("eingebettete Bilder", () => {
     const { blockedRemote } = sanitizeMailHtml('<img src="cid:logo@example.org">', false, images);
     expect(blockedRemote).toBe(0);
     expect(embed('<img src="cid:fremd@example.org">').images[0].getAttribute("src")).not.toBe(PNG);
+  });
+
+  it("nennt die Bilder, auf die der Text verweist, in jeder Schreibweise", () => {
+    const html =
+      `<img src="cid:Logo@x"><td background='CID:a%40b'><p style="background: url(cid:c&amp;d)">` +
+      "<img src=&quot;cid:e&#64;f&quot;></p>";
+    expect([...referencedIds(html)]).toEqual(["logo@x", "a@b", "c&d", "e@f"]);
+    expect(referencedIds("<p>Ohne Bild</p>").size).toBe(0);
   });
 
   it("erkennt Verweise nur in HTML", () => {

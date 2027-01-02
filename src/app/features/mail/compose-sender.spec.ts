@@ -328,6 +328,41 @@ describe("Absender einer Mail", () => {
     await vi.waitFor(() => expect(sentMail()?.accountId).toBe(GOOGLE_ACCOUNT.id));
   });
 
+  it("zählt für die Grenze von Gmail nur Bilder, die noch im Text stehen", async () => {
+    commands.returns("auth_status", status({ accounts: [GOOGLE_ACCOUNT] }));
+    const images = [1, 2, 3, 4, 5].map((n) => ({
+      id: `a-${n}`,
+      name: `Foto ${n}.jpg`,
+      contentType: "image/jpeg",
+      size: 7 * 1024 * 1024,
+      contentId: `Foto-${n}@daylane`,
+    }));
+    await openForm((compose) => {
+      compose.openNew();
+      compose.changeSender({
+        ...compose.draft()!,
+        to: "ben@example.org",
+        outboxId: "d-1",
+        body: `<p>Fotos</p><p>${images.map((i) => `<img src="cid:${i.contentId}">`).join("")}</p>`,
+        attachments: images,
+      });
+    });
+    await screen.findByText(/Die Mail ist mit 48 MB zu groß/);
+
+    // jsdom kennt keine Maße; der Editor fragt nach ihnen, wenn er zur Schreibmarke rollt.
+    editor().view.setProps({ handleScrollToSelection: () => true });
+    // Der zweite Absatz beginnt hinter „Fotos“.
+    const end = editor().state.doc.content.size;
+    editor().commands.deleteRange({ from: 7, to: end });
+    await vi.waitFor(() => expect(screen.queryByText(/zu groß/)).toBeNull());
+    editor().commands.undo();
+    await screen.findByText(/Die Mail ist mit 48 MB zu groß/);
+    editor().commands.redo();
+    await vi.waitFor(() => expect(screen.queryByText(/zu groß/)).toBeNull());
+    screen.getByRole("button", { name: "Senden" }).click();
+    await vi.waitFor(() => expect(sentMail()).toBeTruthy());
+  });
+
   it("bleibt beim alten Konto, wenn der Umzug scheitert", async () => {
     commands.fails("change_draft_sender", { kind: "other", message: "Der Datenträger ist voll." });
     const compose = await openForm((c) => c.openNew());

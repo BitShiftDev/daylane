@@ -30,7 +30,7 @@ import { tooLargeForGmail } from "./gmail-size";
 import { dataUrl, isInlineImage, shownWidth } from "./inline-image";
 import { AttachmentItem, MAX_ATTACHMENT_SIZE, MailApi, Recipient } from "./mail-api";
 import { MailEditor } from "./mail-editor";
-import { InlineImages, inlineImageMap } from "./mail-html";
+import { InlineImages, inlineImageMap, referencedIds } from "./mail-html";
 import { OutboxStore } from "./outbox-store";
 import { RecipientField } from "./recipient-field";
 import { parseRecipients } from "./recipients";
@@ -154,9 +154,16 @@ export class ComposeForm {
   /** Warum die Mail mit ihren Anhängen aus diesem Konto nicht hinausgehen kann, sobald das feststeht. */
   protected readonly tooLarge = computed(() =>
     this.session.find(this.accountId())?.provider === "google"
-      ? tooLargeForGmail(this.attachments())
+      ? tooLargeForGmail(this.outgoing())
       : null,
   );
+  /** Was mitgeht: Ein Bild, das nicht mehr im Text steht, bleibt nur für „Rückgängig“ im Editor. */
+  private outgoing(): AttachmentItem[] {
+    const shown = referencedIds(this.model().body);
+    return this.attachments().filter(
+      ({ contentId }) => contentId === null || shown.has(contentId.toLowerCase()),
+    );
+  }
   /** Bilder, die der Text zeigt. */
   protected readonly images = signal<InlineImages>(new Map());
   /** Dateien, die gerade angehängt werden. */

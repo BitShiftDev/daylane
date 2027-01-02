@@ -317,6 +317,18 @@ function embedImages(element: Element, images: InlineImages): void {
   }
 }
 
+/**
+ * Auf welche Bilder der Text einer Mail mit `cid:` verweist, klein geschrieben; Spiegel von
+ * `inline::referenced_ids`. Andere Bilder aus dem Text schickt der Kern nicht mit.
+ */
+export function referencedIds(html: string): Set<string> {
+  // Im Textfeld löst der Browser nur Entitäten auf, Elemente entstehen keine.
+  const decoder = document.createElement("textarea");
+  decoder.innerHTML = html.replaceAll("<", "&lt;");
+  const references = decoder.value.matchAll(/cid:([^\s"')<>]+)/gi);
+  return new Set(Array.from(references, ([, id]) => contentId(id)));
+}
+
 /** Content-ID aus einem Verweis: klein geschrieben und ohne `%40` und Ähnliches. */
 function contentId(reference: string): string {
   const id = reference.trim().toLowerCase();
