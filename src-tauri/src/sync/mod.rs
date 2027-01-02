@@ -370,7 +370,14 @@ impl<P: MailProvider> Target for Messages<'_, P> {
         Ok(())
     }
     async fn add_older(&self, conn: &mut SqliteConnection, item: &Message) -> sqlx::Result<()> {
-        db::upsert_synced_message(conn, self.account_id, item).await
+        let known = db::message_exists(conn, self.account_id, &item.id).await?;
+        db::upsert_synced_message(conn, self.account_id, item).await?;
+        if !known && db::mark_missed_for_rules(conn, self.account_id, &item.id).await? {
+            // Ohne Vermerk kommt sie nicht noch einmal vor die Regeln, falls auch die
+            // Änderungen am Postfach sie gleich nennen.
+            db::forget_missing_mail(conn, self.account_id, &item.id).await?;
+        }
+        Ok(())
     }
     async fn remove(&self, conn: &mut SqliteConnection, id: &str) -> sqlx::Result<()> {
         db::delete_synced_message_in_folder(conn, self.account_id, self.folder_id, id).await

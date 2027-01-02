@@ -18,7 +18,7 @@ use super::*;
 use crate::google::test_server::refusal;
 
 /// IDs der Treffer, alphabetisch.
-async fn found(account: &AccountState, query: &str) -> Vec<String> {
+pub(super) async fn found(account: &AccountState, query: &str) -> Vec<String> {
     let found = account.search_at_provider(query).await.unwrap();
     sorted(found.into_iter().map(|m| m.id).collect())
 }

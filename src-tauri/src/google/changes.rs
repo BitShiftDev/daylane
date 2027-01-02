@@ -14,7 +14,10 @@
 //! geschah, zeigen die Listen der Ordner und ein Vergleich ([`super::comparison`]).
 //!
 //! Neu ist, was ins Postfach kam (`messagesAdded`) und im Posteingang liegt, gleich ob es
-//! hier, über die Liste eines Ordners oder über die Suche geholt wurde.
+//! hier, über die Liste eines Ordners oder über die Suche geholt wurde. Auch ein Import kommt so
+//! ins Postfach; seine Mails sind älter als die Grenze der Regeln (`account.rules_since`).
+//! Reichte das Buch nicht weit genug zurück, zeigt nur noch diese Grenze, was für Regeln neu ist
+//! (`db::mark_missed_for_rules`).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -300,7 +303,7 @@ async fn apply(client: &GoogleClient, history: History) -> Result<MailboxChanges
                 // Vermerk steht noch. Ohne ihn hat sie sich schon gemeldet.
                 if mail.is_new && noted.contains_key(id) {
                     db::forget_missing_mail(&mut tx, account_id, id).await?;
-                    arrived(&mut tx, account_id, &message, &mut done).await?;
+                    arrived(&mut tx, account_id, &message, true, &mut done).await?;
                 }
             } else if let Some(noted) = noted.get(id)
                 && (mail.is_new || mail.joins(&listed))
@@ -372,8 +375,8 @@ async fn unknown_mail(
 async fn report_found(client: &GoogleClient, done: &mut MailboxChanges) -> sqlx::Result<()> {
     let account_id = client.account_id.as_str();
     let mut tx = db::begin_write(&client.db).await?;
-    for message in db::take_found_mail(&mut tx, account_id).await? {
-        arrived(&mut tx, account_id, &message, done).await?;
+    for (message, is_new) in db::take_found_mail(&mut tx, account_id).await? {
+        arrived(&mut tx, account_id, &message, is_new, done).await?;
     }
     tx.commit().await
 }
@@ -414,23 +417,27 @@ async fn store(
         if let Some(body) = &mail.body {
             db::store_message_body(&mut *tx, account_id, &message.id, body).await?;
         }
-        if mail.is_new {
-            arrived(&mut tx, account_id, message, done).await?;
-        }
+        arrived(&mut tx, account_id, message, mail.is_new, done).await?;
     }
     tx.commit().await?;
     done.changed += mails.len();
     Ok(())
 }
 
-/// Eine gespeicherte Mail kam gerade ins Postfach; neu ist sie nur im Posteingang.
+/// Eine Mail ist gespeichert, `is_new`, wenn sie gerade ins Postfach kam. Neu ist sie nur im
+/// Posteingang.
 async fn arrived(
     conn: &mut sqlx::SqliteConnection,
     account_id: &str,
     message: &Message,
+    is_new: bool,
     done: &mut MailboxChanges,
 ) -> sqlx::Result<()> {
-    if message.folder_id == Place::Inbox.id() {
+    if !is_new {
+        db::mark_missed_for_rules(conn, account_id, &message.id).await?;
+    } else if message.folder_id == Place::Inbox.id()
+        && db::is_recent(conn, account_id, message.received_at.as_deref()).await?
+    {
         db::mark_for_rules(conn, account_id, &message.id).await?;
         done.new_in_inbox.push(message.id.clone());
     }

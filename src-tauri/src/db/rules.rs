@@ -4,7 +4,8 @@
 
 use sqlx::{Row, SqliteConnection};
 
-use super::{Db, begin_write};
+use super::gmail::MISSED_MAIL;
+use super::{CHANGED_MAIL, Db, begin_write, is_gmail, messages_resource};
 use crate::civil;
 use crate::rules::{Definition, Rule, Wait};
 
@@ -179,11 +180,69 @@ pub async fn mark_for_rules(
     Ok(())
 }
 
+/// Merkt eine Mail von Gmail vor, die über eine Liste oder die Suche kam statt über die
+/// Änderungen am Postfach, wenn diese gerade nicht weit genug zurückreichen
+/// (`MISSED_MAIL`): Dann zeigt nur ihr Alter, ob sie neu ist. Gibt zurück, ob es so war.
+pub async fn mark_missed_for_rules(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    message_id: &str,
+) -> sqlx::Result<bool> {
+    let misses_mail: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM sync_state WHERE account_id = ? AND resource = ?)",
+    )
+    .bind(account_id)
+    .bind(MISSED_MAIL)
+    .fetch_one(&mut *conn)
+    .await?;
+    if misses_mail {
+        mark_for_rules(conn, account_id, message_id).await?;
+    }
+    Ok(misses_mail)
+}
+
+/// Ob eine Mail, die gerade ankam, auch ihrem Alter nach neu ist. Nachträglich importierte
+/// behalten ihr altes Datum. Solange keine Regel lief, gibt es nichts zum Vergleichen.
+pub async fn is_recent(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    received_at: Option<&str>,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT COALESCE(julianday(?) >= julianday(rules_since, ?), 1)
+         FROM account WHERE id = ?",
+    )
+    .bind(received_at)
+    .bind(LATE_ARRIVAL)
+    .bind(account_id)
+    .fetch_one(&mut *conn)
+    .await
+}
+
 /// Nach einem vollständigen Abgleich des Posteingangs: Was von nun an kommt
 /// und jünger ist als seine neueste Mail, ist neu. So räumen weder der erste
 /// Abgleich noch ein Neuabgleich den Bestand um. Es gilt die Zeit des
 /// Anbieters; die eigene Uhr deckelt nur Mails aus der Zukunft.
+///
+/// Gmail bringt neue Mails in Abschnitten, die neuesten zuerst. Solange welche fehlen, bleibt die
+/// Grenze stehen, sonst wären die übrigen zu alt. Beim ersten Mal gilt das nicht: Was dann
+/// noch fehlt, gehört zum Bestand.
 pub async fn advance_rules_since(db: &Db, account_id: &str, inbox_id: &str) -> sqlx::Result<()> {
+    let mut tx = begin_write(db).await?;
+    if is_gmail(&mut tx, account_id).await? {
+        if has_every_inbox_mail(&mut tx, account_id, inbox_id).await? {
+            sqlx::query("DELETE FROM sync_state WHERE account_id = ? AND resource = ?")
+                .bind(account_id)
+                .bind(MISSED_MAIL)
+                .execute(&mut *tx)
+                .await?;
+        }
+        if begin_gmail_rules(&mut tx, account_id).await?
+            || lacks_new_mail(&mut tx, account_id).await?
+        {
+            return tx.commit().await;
+        }
+    }
     sqlx::query(
         "UPDATE account SET rules_since = MAX(
              COALESCE(rules_since, ''),
@@ -194,9 +253,63 @@ pub async fn advance_rules_since(db: &Db, account_id: &str, inbox_id: &str) -> s
     )
     .bind(account_id)
     .bind(inbox_id)
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
-    Ok(())
+    tx.commit().await
+}
+
+/// Die erste Grenze bei Gmail. Was schon da ist oder vom Bestand noch fehlt, zählt nicht, auch
+/// nicht das aus der letzten Stunde; deshalb liegt sie um den Spielraum für späte Mails höher. Es
+/// gilt die neueste Mail des ganzen Kontos, denn ein Import kann auch in einen aufgeräumten
+/// Posteingang alte Mails legen. In einem leeren Konto hilft nur die eigene Uhr. Gibt es die
+/// Grenze schon, geschieht nichts und die Antwort ist `false`.
+async fn begin_gmail_rules(conn: &mut SqliteConnection, account_id: &str) -> sqlx::Result<bool> {
+    let begun = sqlx::query(
+        "UPDATE account SET rules_since = COALESCE(
+             (SELECT strftime('%Y-%m-%dT%H:%M:%SZ', MAX(received_at), '+1 hour') FROM message
+              WHERE account_id = ?1
+                AND received_at <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+1 day')),
+             strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day'))
+         WHERE id = ?1 AND rules_since IS NULL",
+    )
+    .bind(account_id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(begun.rows_affected() > 0)
+}
+
+/// Ob die Liste des Posteingangs bei Gmail ganz gelesen und jede Mail darauf geholt ist.
+async fn has_every_inbox_mail(
+    conn: &mut SqliteConnection,
+    account_id: &str,
+    inbox_id: &str,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM sync_state
+                        WHERE account_id = ?1 AND resource = ?2 AND is_partial = 0)
+            AND NOT EXISTS (SELECT 1 FROM gmail_missing
+                            WHERE account_id = ?1 AND folder_id = ?3 AND is_unreadable = 0)",
+    )
+    .bind(account_id)
+    .bind(messages_resource(inbox_id))
+    .bind(CHANGED_MAIL)
+    .fetch_one(&mut *conn)
+    .await
+}
+
+/// Ob bei Gmail noch Mails zu holen sind, die jünger sein können als die Grenze.
+async fn lacks_new_mail(conn: &mut SqliteConnection, account_id: &str) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM gmail_missing
+                        WHERE account_id = ?1 AND folder_id = ?2
+                          AND is_new = 1 AND is_unreadable = 0)
+             OR EXISTS (SELECT 1 FROM sync_state WHERE account_id = ?1 AND resource = ?3)",
+    )
+    .bind(account_id)
+    .bind(CHANGED_MAIL)
+    .bind(MISSED_MAIL)
+    .fetch_one(&mut *conn)
+    .await
 }
 
 /// Mails, die auf die Regeln warten, älteste zuerst.

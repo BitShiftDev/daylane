@@ -404,6 +404,14 @@ impl Gmail {
         mail.has_attachments = true;
     }
 
+    /// Gibt einer Mail ein anderes Datum, als hätte sie jemand importiert.
+    pub(crate) fn date(&self, id: &str, at: i64) {
+        let mut mailbox = self.mailbox();
+        let mail = mailbox.mails.iter_mut().find(|m| m.id == id).unwrap();
+        mail.at = at;
+        mailbox.mails.sort_by_key(|m| m.at);
+    }
+
     /// Legt fest, was die Suche außer Absender und Betreff in einer Mail findet.
     pub(crate) fn write(&self, id: &str, text: &str) {
         let mut mailbox = self.mailbox();

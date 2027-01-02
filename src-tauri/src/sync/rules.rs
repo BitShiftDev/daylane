@@ -225,12 +225,18 @@ impl Sorter {
             }),
         ];
         queue_all(conn, account_id, &message.id, ops, next_id).await?;
+        // Archiviert liegt eine Mail an sich selbst bei Gmail unter den gesendeten. Wer die
+        // Regel zurücknimmt, findet sie nur dort.
+        let now_in = match outcome.destination {
+            Some(_) => db::find_message(conn, account_id, &message.id).await?,
+            None => None,
+        };
         let entry = NewRuleLog {
             message_id: &message.id,
             run_id,
             steps,
             from_folder: &message.folder_id,
-            to_folder: outcome.destination,
+            to_folder: now_in.as_ref().map(|m| m.folder_id.as_str()),
             marked_read: outcome.read_by.is_some(),
             flagged: outcome.flagged_by.is_some(),
             added_categories: &added,

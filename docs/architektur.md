@@ -361,6 +361,19 @@ fragt sie die Treffer einzeln nach. Ob ein Treffer neu ist, zeigt erst der näch
 Vermerk in `gmail_missing` sorgt dafür, dass er die Mail dann meldet, ohne sie noch einmal zu holen.
 Scheitert die Suche mittendrin, bleibt, was schon da ist, und die Oberfläche nennt den Fehler.
 
+*Regeln.* Der Kern kann sie für Gmail schon ausführen; eingeschaltet sind sie dort noch nicht. Was als
+neu gilt, entscheiden die Änderungen am Postfach und die Grenze `account.rules_since` zusammen: Auch
+ein Import kommt als neue Mail an, nur mit altem Datum, und löst weder eine Regel noch eine Meldung
+aus. Neue Mails kommen in Abschnitten, die neuesten zuerst. Die Grenze bleibt deshalb stehen, bis alle
+vermerkten da sind (`db::advance_rules_since`). Beim ersten Mal liegt sie eine Stunde über der
+neuesten Mail des Kontos, und der Spielraum für späte Mails entfällt: Was schon da ist oder vom
+Bestand noch fehlt, bleibt, wie es ist. Reicht das Buch nicht weit genug zurück, steht
+`gmail_missed_mail` in `sync_state`, bis der Posteingang wieder ganz gelesen ist. So lange zählt für
+die Regeln jede unbekannte Mail im Posteingang, die jünger ist als die Grenze, gleich woher sie kommt;
+gemeldet wird sie nicht. Ziele sind nur Archiv und Papierkorb, und nach Kategorien oder Kontakten kann
+eine Regel dort nicht fragen (`commands/rules.rs`). Der Verlauf nennt den Platz, an dem die Mail
+wirklich liegt: Eine an sich selbst liegt archiviert in „Gesendet“.
+
 *Texte und Anhänge.* `google/content.rs` holt eine Mail ganz (`format=full`). Was darin Text,
 Anhang oder Bild im Text ist, entscheidet `mail_structure.rs` nach denselben Regeln wie bei IMAP;
 jeder Client übersetzt nur den Aufbau, den sein Server liefert. Die Kennung eines Anhangs ist die

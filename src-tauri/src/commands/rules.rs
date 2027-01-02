@@ -60,11 +60,18 @@ fn gone() -> CommandError {
     CommandError::new(ErrorKind::NotFound, texts::rules::gone())
 }
 
-/// Warum das Konto nicht kann, was die Regel tut: Nicht jeder Anbieter kennt
-/// Kategorien.
+/// Warum das Konto nicht kann, was die Regel tut oder fragt: Nicht jeder Anbieter
+/// kennt Kategorien, Kontakte oder eigene Ordner.
 pub(super) fn supported(definition: &Definition, account: Capabilities) -> Result<(), String> {
     if definition.categorizes() && !account.categories {
         return Err(texts::rules::no_categories().into());
+    }
+    // Bei anderen Anbietern ruht sie nur, solange Daylane keine Kontakte hat.
+    if account.labels && !account.contacts && definition.asks_for_contacts() {
+        return Err(texts::rules::contacts_unsupported().into());
+    }
+    if account.labels && definition.moves_to_folder() {
+        return Err(texts::rules::no_folders().into());
     }
     Ok(())
 }

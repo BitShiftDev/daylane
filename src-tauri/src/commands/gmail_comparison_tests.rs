@@ -120,7 +120,7 @@ async fn whatever_happened_in_the_meantime_shows_up() {
         let text = db::message_body(setup.db(), &setup.id, id).await.unwrap();
         assert_eq!(text.as_ref(), Some(&body), "{id}");
     }
-    assert!(marked_for_rules(&setup).await.is_empty());
+    assert_eq!(marked_for_rules(&setup).await, ["neu-1", "neu-2"]);
 
     // Erledigt; von hier an gilt wieder jede Änderung.
     gmail.unlabel("m-2", &["STARRED"]);
