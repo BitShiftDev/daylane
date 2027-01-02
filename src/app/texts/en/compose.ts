@@ -36,6 +36,8 @@ export const compose: ComposeTexts = {
   removeAttachment: (name) => `Remove attachment ${name}`,
   dropHint: "Drop files here to attach them, or images in the text to insert them",
   tooLarge: (limit, files) => `Too large to attach (${limit} at most): ${files}`,
+  tooLargeForGmail: (size, limit) =>
+    `At ${size} MB, the message is too large. Gmail accepts ${limit} MB at most. Attachments grow by about a third when sent.`,
   attachFailed: (file, reason) => `“${file}” could not be attached: ${reason}`,
   insertFailed: (file, reason) => `“${file}” could not be inserted: ${reason}`,
   imageWithoutId: "The image was not given an ID.",

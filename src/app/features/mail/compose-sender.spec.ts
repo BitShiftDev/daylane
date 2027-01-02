@@ -291,6 +291,43 @@ describe("Absender einer Mail", () => {
     expect(deletable()).toBe(true);
   });
 
+  it("nennt die Grenze von Gmail, sobald die Anhänge zu groß sind, und sendet dann nicht", async () => {
+    commands
+      .returns("auth_status", status({ accounts: [ACCOUNT, GOOGLE_ACCOUNT] }))
+      .returns("remove_attachment", null);
+    const file = (id: string, size: number) => ({
+      id,
+      name: `${id}.bin`,
+      contentType: "application/octet-stream",
+      size,
+      contentId: null,
+    });
+    const MB = 1024 * 1024;
+    const compose = await openForm((c) => c.openNew());
+    // Für Microsoft und knapp unter der Grenze steht nichts da.
+    compose.changeSender({
+      ...compose.draft()!,
+      to: "ben@example.org",
+      outboxId: "d-1",
+      attachments: [file("a", 25 * MB), file("b", MB)],
+    });
+    await TestBed.inject(ApplicationRef).whenStable();
+    expect(screen.queryByText(/zu groß/)).toBeNull();
+    choose(GOOGLE_ACCOUNT.id);
+    const note = await screen.findByText(
+      "Die Mail ist mit 36 MB zu groß, Gmail nimmt höchstens 35 MB an. Anhänge wachsen beim Senden um gut ein Drittel.",
+    );
+    await vi.waitFor(() => expect(compose.draft()?.accountId).toBe(GOOGLE_ACCOUNT.id));
+    screen.getByRole("button", { name: "Senden" }).click();
+    await vi.waitFor(() => expect(document.activeElement).toBe(note));
+    expect(sentMail()).toBeUndefined();
+
+    screen.getByRole("button", { name: "Anhang b.bin entfernen" }).click();
+    await vi.waitFor(() => expect(screen.queryByText(/zu groß/)).toBeNull());
+    screen.getByRole("button", { name: "Senden" }).click();
+    await vi.waitFor(() => expect(sentMail()?.accountId).toBe(GOOGLE_ACCOUNT.id));
+  });
+
   it("bleibt beim alten Konto, wenn der Umzug scheitert", async () => {
     commands.fails("change_draft_sender", { kind: "other", message: "Der Datenträger ist voll." });
     const compose = await openForm((c) => c.openNew());

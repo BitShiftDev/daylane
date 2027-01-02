@@ -26,6 +26,7 @@ import { SignatureStore } from "../settings/signature-store";
 import { ComposeDraft } from "./compose-draft";
 import { ComposeStore } from "./compose-store";
 import { formatSize } from "./file-size";
+import { tooLargeForGmail } from "./gmail-size";
 import { dataUrl, isInlineImage, shownWidth } from "./inline-image";
 import { AttachmentItem, MAX_ATTACHMENT_SIZE, MailApi, Recipient } from "./mail-api";
 import { MailEditor } from "./mail-editor";
@@ -128,6 +129,7 @@ export class ComposeForm {
 
   private readonly toField = viewChild<RecipientField>("toField");
   private readonly fileInput = viewChild<ElementRef<HTMLInputElement>>("fileInput");
+  private readonly tooLargeNote = viewChild<ElementRef<HTMLElement>>("tooLargeNote");
   private readonly editor = viewChild(MailEditor);
 
   protected readonly model = linkedSignal<ComposeModel>(() => {
@@ -148,6 +150,12 @@ export class ComposeForm {
   /** Anhänge ohne die Bilder, die im Text stehen. */
   protected readonly listedAttachments = computed(() =>
     this.attachments().filter((a) => a.contentId === null),
+  );
+  /** Warum die Mail mit ihren Anhängen aus diesem Konto nicht hinausgehen kann, sobald das feststeht. */
+  protected readonly tooLarge = computed(() =>
+    this.session.find(this.accountId())?.provider === "google"
+      ? tooLargeForGmail(this.attachments())
+      : null,
   );
   /** Bilder, die der Text zeigt. */
   protected readonly images = signal<InlineImages>(new Map());
@@ -560,6 +568,10 @@ export class ComposeForm {
     // Ein Bild, das gerade noch abgelegt wird, soll mit.
     await this.attachRun;
     await this.saving;
+    if (this.tooLarge()) {
+      this.tooLargeNote()?.nativeElement.focus();
+      return undefined;
+    }
     const value = this.model();
     const draft = this.draft();
     const accountId = this.accountId();

@@ -123,6 +123,9 @@
   @if (attachmentError(); as error) {
     <p class="notice error" role="alert">{{ error }}</p>
   }
+  @if (tooLarge(); as reason) {
+    <p #tooLargeNote class="notice error" role="alert" tabindex="-1">{{ reason }}</p>
+  }
 
   @if (quoteNote(); as note) {
     <p class="muted quote-note">{{ note }}</p>
