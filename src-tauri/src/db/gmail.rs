@@ -13,9 +13,9 @@ use sqlx::{SqliteConnection, SqliteExecutor};
 
 use super::{
     Db, adjust_folder_counts, begin_write, claim_gmail_draft, clear_delta_link, delete_op,
-    delta_link, discarded_folders, drop_unstarted_ops_of_kind, find_message, message_exists,
-    messages_resource, pending_mail_ops, set_op_content, set_partial_delta_link, unstarted_mail_op,
-    upsert_message, upsert_synced_message, visible_from_folder,
+    delta_link, discarded_folders, drop_unstarted_ops_of_kind, find_message, mark_missed_for_rules,
+    message_exists, messages_resource, pending_mail_ops, set_op_content, set_partial_delta_link,
+    unstarted_mail_op, upsert_message, upsert_synced_message, visible_from_folder,
 };
 use crate::google::{Place, UNREAD, show_labels, with_changes};
 use crate::model::{LabelOp, LabelVisibility, MailOp, Message};
@@ -849,6 +849,8 @@ pub async fn store_found_gmail(
                 note_changed_mail(&mut tx, account_id, &mail).await?;
             }
             upsert_synced_message(&mut tx, account_id, message).await?;
+            // Hat schon eine Liste sie vermerkt, kommt sie darüber nicht noch einmal.
+            mark_missed_for_rules(&mut tx, account_id, id).await?;
         }
         stored.extend(find_message(&mut tx, account_id, id).await?);
     }

@@ -280,6 +280,37 @@ async fn after_an_expired_history_mail_from_the_pause_is_sorted_once() {
     setup.pair.close().await;
 }
 
+/// Die Liste des Posteingangs hat sie schon vermerkt, aber noch nicht geholt.
+#[tokio::test]
+async fn after_an_expired_history_mail_found_first_is_sorted_once() {
+    let setup = Setup::new("gmail-regeln-verfallen-suche").await;
+    let gmail = &setup.gmail;
+    gmail.add("archiviert", &["UNREAD"]);
+    gmail.fill("alt", 3, &["INBOX", "UNREAD"]);
+    let account = setup.with_rule(&always(vec![RuleAction::Flag])).await;
+    gmail.fill("neu", 2, &["INBOX", "UNREAD"]);
+    gmail.expire();
+    refuse_mail(gmail, "messages/");
+    assert!(account.sync_mail_now().await.is_err());
+    refuse_nothing(gmail);
+    for (word, id) in [("neu 1", "neu-1"), ("archiviert", "archiviert")] {
+        assert_eq!(found(&account, word).await, [id]);
+    }
+
+    assert_eq!(account.sync_mail_now().await.unwrap().sorted, 2);
+    assert_eq!(setup.sorted_by_rules().await, ["neu-1", "neu-2"]);
+    sent(&account).await;
+    // Ein zweites Mal gekennzeichnet wäre sie gleich wieder.
+    gmail.unlabel("neu-1", &["STARRED"]);
+    for _ in 0..2 {
+        assert_eq!(account.sync_mail_now().await.unwrap().sorted, 0);
+    }
+    setup.load_older(&account).await;
+    assert_eq!(setup.sorted_by_rules().await, ["neu-1", "neu-2"]);
+    assert_eq!(gmail.labels_of("neu-1").unwrap(), ["INBOX", "UNREAD"]);
+    setup.pair.close().await;
+}
+
 /// Die Liste des Posteingangs nennt eine Mail, die erst nach dem neuen Stand ankam.
 #[tokio::test]
 async fn mail_named_by_the_list_and_the_changes_is_sorted_once() {
