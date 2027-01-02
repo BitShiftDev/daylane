@@ -408,7 +408,8 @@ async fn after_an_expired_state_new_mail_comes_at_once_and_nothing_goes() {
         ["neu-2", "neu-1", "m-3", "m-2", "m-1"]
     );
     assert_eq!(setup.mails("#archive").await, ["a-2", "a-1"]);
-    assert!(marked_for_rules(&setup).await.is_empty());
+    // Gemeldet sind sie nicht, für die Regeln zählen sie.
+    assert_eq!(marked_for_rules(&setup).await, ["neu-1", "neu-2"]);
     assert_eq!(state(&setup).await, gmail.mailbox().history_id.to_string());
 
     // Von hier an gilt wieder jede Änderung.

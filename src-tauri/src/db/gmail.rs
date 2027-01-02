@@ -492,6 +492,9 @@ pub async fn set_gmail_history_id(
 
 /// Unter diesem Namen steht in `sync_state`, dass ein Vergleich des ganzen Postfachs aussteht.
 const COMPARISON: &str = "gmail_comparison";
+/// Unter diesem Namen steht in `sync_state`, dass Mails fehlen können, die ankamen, als Gmail
+/// die Änderungen nicht mehr kannte. Erst wenn der Posteingang wieder ganz da ist, hört das auf.
+pub(super) const MISSED_MAIL: &str = "gmail_missed_mail";
 
 /// Der gemerkte Stand gilt nicht mehr. Ab jetzt gilt `history_id`, und jeder schon einmal
 /// abgeglichene Ordner liest seine Liste noch einmal; `state` steht dort für „noch nicht zu
@@ -514,6 +517,15 @@ pub async fn restart_gmail_lists(
     .execute(&mut *tx)
     .await?;
     set_partial_delta_link(&mut tx, account_id, COMPARISON, "").await?;
+    // Ohne Regeln bisher gehört alles zum Bestand.
+    sqlx::query(
+        "INSERT OR IGNORE INTO sync_state (account_id, resource, delta_link, is_partial)
+         SELECT id, ?, '', 1 FROM account WHERE id = ? AND rules_since IS NOT NULL",
+    )
+    .bind(MISSED_MAIL)
+    .bind(account_id)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await
 }
 
@@ -991,12 +1003,12 @@ pub async fn tidy_missing_mail(db: &Db, account_id: &str, folder_id: &str) -> sq
 }
 
 /// Vergisst die Vermerke unter [`CHANGED_MAIL`] zu Mails, die es inzwischen lokal gibt: Die Suche
-/// war schneller. Gibt die zurück, die als neu vermerkt waren.
+/// war schneller. Gibt sie zurück und ob sie als neu vermerkt waren.
 pub async fn take_found_mail(
     conn: &mut SqliteConnection,
     account_id: &str,
-) -> sqlx::Result<Vec<Message>> {
-    let found: Vec<(String, bool)> = sqlx::query_as(
+) -> sqlx::Result<Vec<(Message, bool)>> {
+    let noted: Vec<(String, bool)> = sqlx::query_as(
         "DELETE FROM gmail_missing WHERE account_id = ?1 AND folder_id = ?2
            AND EXISTS (SELECT 1 FROM message
                        WHERE account_id = ?1 AND id = gmail_missing.message_id)
@@ -1006,11 +1018,12 @@ pub async fn take_found_mail(
     .bind(CHANGED_MAIL)
     .fetch_all(&mut *conn)
     .await?;
-    let mut new = Vec::new();
-    for (id, _) in found.into_iter().filter(|(_, is_new)| *is_new) {
-        new.extend(find_message(conn, account_id, &id).await?);
+    let mut found = Vec::with_capacity(noted.len());
+    for (id, is_new) in noted {
+        let message = find_message(conn, account_id, &id).await?;
+        found.extend(message.map(|message| (message, is_new)));
     }
-    Ok(new)
+    Ok(found)
 }
 
 /// Die nächsten fehlenden Mails: neue oder, wenn es keine gibt, ältere.
