@@ -150,9 +150,8 @@ sie selbst eingetragen hat (`account.own_registration`).
 das ist `microsoft`, `google` oder `imap`, und die Oberfläche bekommt es als `provider`.
 Der Zustand des Kontos (`AccountState`) wählt danach Anmeldung und Client (`AccountClient`) aus, sonst niemand. Was ein Anbieter nicht
 hat, etwa IMAP Kontakte, meldet er über `Capabilities`; die Oberfläche blendet es
-dann aus. Senden ist bei einem Google-Konto noch nicht freigegeben (`Capabilities::sends`); die
-Oberfläche bietet es deshalb nicht als Absender an (`SessionStore.senders`). Zum Senden und zum
-Speichern eines Entwurfs bekommt der Anbieter die vollständige Mail (`OutgoingMail`); wie sie
+dann aus. Als Absender bietet sie nur Konten an, die senden können (`Capabilities::sends`,
+`SessionStore.senders`); das sind zurzeit alle. Zum Senden und zum Speichern eines Entwurfs bekommt der Anbieter die vollständige Mail (`OutgoingMail`); wie sie
 hinausgeht, weiß nur er. Bei Microsoft und Google geht das in Schritten über einen Entwurf
 (`graph/drafts.rs`, `google/sending.rs`), bei IMAP über SMTP. HTTP-Status und Graph-Codes
 bleiben in `graph` und `auth`; nach außen gibt es nur `ProviderError`.
@@ -376,7 +375,9 @@ jeder andere Fehler lässt sie stehen.
 Kopfzeilen und bekommt deshalb die Fassung mit den Blindkopien. Eine Weiterleitung holt die
 Bezugsmail am Stück (`format=raw`), damit jeder Anhang genau so mitgeht, wie er verschickt wurde.
 Einer Antwort genügen der Aufbau und die Bilder im Zitat; große Anhänge bleiben bei Gmail.
-Über 36.700.160 Bytes geht nichts hinaus, und die Meldung nennt die Grenze.
+Über 36.700.160 Bytes geht nichts hinaus, und die Meldung nennt die Grenze. Sind schon die Anhänge
+allein zu groß, steht das gleich im Formular (`gmail-size.ts`); was erst aus einer weitergeleiteten
+Mail dazukommt, misst der Kern beim Senden.
 
 *Hochladen* (`google/upload.rs`). Bis 256 KB geht eine Mail mit ihren Angaben in einer Anfrage hinaus,
 darüber in Teilen (`uploadType=resumable`). Erst mit dem letzten gilt sie, und der ist immer klein. Die
@@ -385,8 +386,7 @@ Fällt die Leitung aus, fragt Daylane danach und macht dort weiter; kommt eine M
 an, endet der Upload, und der nächste Lauf beginnt von vorn. Die Adresse für die Teile nennt Gmail,
 doch das Token geht immer nur an den eigenen Host der Schnittstelle.
 
-*Entwürfe* (`google/drafts.rs`). Der Kern kann sie speichern, fortsetzen und löschen; die Oberfläche
-bietet es erst mit dem Senden an. Ein Entwurf hat bei Gmail zwei IDs. Seine eigene bleibt und steht
+*Entwürfe* (`google/drafts.rs`). Ein Entwurf hat bei Gmail zwei IDs. Seine eigene bleibt und steht
 in `outbox.gmail_draft_id`. Die der Mail darin wechselt mit jedem Speichern, hier wie im Browser,
 denn Gmail ersetzt die Mail; in Listen steht nur sie, und in `remote_draft_id` auch.
 
@@ -421,8 +421,8 @@ denn Gmail ersetzt die Mail; in Listen steht nur sie, und in `remote_draft_id` a
   vorher (`MailStore.onlyDeletes`). Der Kern löscht nur einen Entwurf, der selbst genannt ist, nie einen
   als Teil seiner Unterhaltung, und keinen, dessen Mail im Postausgang wartet.
 
-*Senden* (`google/sending.rs`). Der Kern kann es, freigegeben ist es noch nicht. Eine Mail geht über
-ihren Entwurf hinaus, und jeder Schritt steht am Eintrag der Outbox, bevor der nächste beginnt:
+*Senden* (`google/sending.rs`). Eine Mail geht über ihren Entwurf hinaus, und jeder Schritt steht am
+Eintrag der Outbox, bevor der nächste beginnt:
 
 1. Die fertige Mail kommt in den Entwurf, auch wenn sie dort schon lag. Bis hierhin ist nichts gesendet.
 2. `send_attempted`: Ab jetzt ist offen, ob sie hinausging. Dann sendet `drafts.send` den Entwurf; die
@@ -530,7 +530,7 @@ Sperre je Konto (`MailProvider::lock_mail_state`): der Schritt mit den Änderung
 Senden und das Verwerfen einer eigenen Änderung. Die Zahlen an den Ordnern ändern sich gleich mit,
 je Label. Für das Archiv nennt Gmail keine; dort bleiben sie unbekannt.
 
-Ordner ändern, Regeln, Senden und endgültiges Löschen bietet ein Google-Konto nicht
+Ordner ändern, Regeln und endgültiges Löschen bietet ein Google-Konto nicht
 (`Capabilities`); der Kern lehnt sie ab, und die Oberfläche bietet sie nicht an. Den Papierkorb
 leert Gmail nach 30 Tagen selbst, und das steht statt „Löschen“ da. Was mit welchen Mails geht,
 fragen alle Ansichten bei `MailActionsStore`. In der Ansicht eines Labels bleibt eine Mail nach dem
