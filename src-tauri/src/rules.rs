@@ -16,6 +16,9 @@
 //! - Fehlt ein Mailtext oder der Kontaktbestand und hängt die Entscheidung
 //!   davon ab, gibt es kein Ergebnis, sondern `Missing`. Wo eine andere
 //!   Bedingung schon entscheidet, muss nichts geladen werden.
+//! - Gibt es ein Label nicht mehr, nach dem eine Bedingung fragt, ist offen, ob
+//!   sie zutrifft. Entscheiden die übrigen nicht dagegen, gilt dasselbe wie beim
+//!   fehlenden Zielordner.
 //! - Zu jeder Änderung lässt sich sagen, welche Regel sie wollte und welche
 //!   Bedingungen dafür zutrafen (`Outcome::steps`); das steht im Protokoll.
 
@@ -141,6 +144,11 @@ pub enum Condition {
     Sender {
         kind: SenderKind,
     },
+    /// Trägt eines dieser eigenen Labels, nach ID; Labels darunter zählen nicht. Nur bei Gmail.
+    #[serde(rename_all = "camelCase")]
+    Label {
+        label_ids: Vec<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -254,17 +262,20 @@ pub struct Targets {
 }
 
 impl Targets {
+    fn require_labels(&self, ids: &[String]) -> Result<(), String> {
+        if ids.iter().all(|id| self.labels.contains(id)) {
+            Ok(())
+        } else {
+            Err(texts::folders::label_gone().into())
+        }
+    }
+
     /// Wohin die Aktion verschiebt; `Err` nennt, was fehlt, auch ein Label, `Ok(None)`: bleibt
     /// liegen.
     fn destination(&self, action: &RuleAction) -> Result<Option<&str>, String> {
         match action {
             RuleAction::MarkRead | RuleAction::Flag | RuleAction::Categorize { .. } => Ok(None),
-            RuleAction::Label { label_ids } => {
-                let has_all = label_ids.iter().all(|id| self.labels.contains(id));
-                has_all
-                    .then_some(None)
-                    .ok_or_else(|| texts::folders::label_gone().into())
-            }
+            RuleAction::Label { label_ids } => self.require_labels(label_ids).map(|()| None),
             RuleAction::Archive => self
                 .archive
                 .as_deref()
@@ -362,9 +373,12 @@ impl Definition {
 
     /// Warum die Regel gerade nicht arbeiten kann, etwa ohne ihren Zielordner.
     pub fn problem(&self, targets: &Targets) -> Option<String> {
+        let of_action = |a| targets.destination(a).err();
+        let of_condition = || targets.require_labels(&self.asked_labels()).err();
         self.actions
             .iter()
-            .find_map(|a| targets.destination(a).err())
+            .find_map(of_action)
+            .or_else(of_condition)
     }
 
     pub fn matches(&self, facts: &Facts) -> Result<bool, Missing> {
@@ -397,10 +411,31 @@ impl Definition {
         labels.map(String::as_str)
     }
 
+    /// IDs der Labels, nach denen ihre Bedingungen fragen.
+    pub fn asked_labels(&self) -> Vec<String> {
+        fn collect(condition: &Condition, ids: &mut Vec<String>) {
+            match condition {
+                Condition::Group { items, .. } => items.iter().for_each(|c| collect(c, ids)),
+                Condition::Label { label_ids } => ids.extend_from_slice(label_ids),
+                _ => {}
+            }
+        }
+        let mut ids = Vec::new();
+        collect(&self.when, &mut ids);
+        ids
+    }
+
     /// Hat sie mit Labels zu tun?
     pub fn uses_labels(&self) -> bool {
         let gives = |a: &RuleAction| matches!(a, RuleAction::Label { .. });
-        self.actions.iter().any(gives)
+        self.actions.iter().any(gives) || !self.asked_labels().is_empty()
+    }
+
+    /// Fehlt ihr inzwischen eines ihrer Labels?
+    fn lacks_label(&self, facts: &Facts) -> bool {
+        let asked = self.asked_labels();
+        let mut all = asked.iter().map(String::as_str).chain(self.given_labels());
+        all.any(|id| !facts.own_labels.contains(id))
     }
 
     pub fn moves(&self) -> bool {
@@ -481,6 +516,13 @@ fn check(condition: &Condition, depth: usize, tests: &mut usize) -> Result<(), S
             }
             (*matching, values, false)
         }
+        Condition::Label { label_ids } => {
+            *tests += label_ids.len();
+            if label_ids.is_empty() {
+                return Err(texts::rules::no_label_chosen().into());
+            }
+            return Ok(());
+        }
         Condition::Attachments { .. }
         | Condition::Importance { .. }
         | Condition::Addressed { .. }
@@ -528,6 +570,8 @@ pub enum Missing {
     Body,
     /// Die Kontakte sind noch nie abgeglichen worden.
     Contacts,
+    /// Das Label, nach dem eine Bedingung fragt, gibt es nicht mehr.
+    Label,
 }
 
 /// Was Bedingungen außer der Mail selbst kennen müssen; gilt für alle Mails.
@@ -559,6 +603,8 @@ pub struct Facts<'a> {
     pub body: Option<&'a BodyText>,
     /// IDs der eigenen Labels, die sie trägt, samt den eigenen Änderungen, die noch ausstehen.
     pub labels: &'a BTreeSet<String>,
+    /// IDs aller eigenen Labels des Kontos.
+    pub own_labels: &'a HashSet<String>,
     pub known: &'a Known,
 }
 
@@ -573,7 +619,9 @@ fn matches(condition: &Condition, facts: &Facts) -> Result<bool, Missing> {
                 match matches(item, facts) {
                     Ok(result) if result == decisive => return Ok(*mode == GroupMode::Any),
                     Ok(_) => {}
-                    Err(e) => missing = missing.or(Some(e)),
+                    // Was sich noch laden lässt, kann trotz des Labels entscheiden.
+                    Err(e) if matches!(missing, None | Some(Missing::Label)) => missing = Some(e),
+                    Err(_) => {}
                 }
             }
             match missing {
@@ -598,6 +646,15 @@ fn matches(condition: &Condition, facts: &Facts) -> Result<bool, Missing> {
             values
                 .iter()
                 .any(|v| text.contains(&normalize(&collapse_whitespace(v))))
+        }
+        Condition::Label { label_ids } => {
+            if label_ids.iter().any(|id| facts.labels.contains(id)) {
+                true
+            } else if label_ids.iter().all(|id| facts.own_labels.contains(id)) {
+                false
+            } else {
+                return Err(Missing::Label);
+            }
         }
         Condition::Attachments { present } => message.has_attachments.unwrap_or(false) == *present,
         Condition::Importance { level } => {
@@ -898,10 +955,13 @@ pub fn evaluate<'a>(
             (Some(wait), Moment::At(now)) if !wait.is_over(facts.message, now) => continue,
             _ => {}
         }
-        if !definition.matches(facts)? {
-            continue;
+        match definition.matches(facts) {
+            Ok(false) => continue,
+            Ok(true) | Err(Missing::Label) => {}
+            Err(missing) => return Err(missing),
         }
-        let halted = definition.problem(targets).is_some();
+        // `targets` kann älter sein: Ein Label verschwindet vielleicht gerade erst.
+        let halted = definition.problem(targets).is_some() || definition.lacks_label(facts);
         if outcome.placed_by.is_none() && definition.moves() {
             outcome.placed_by = Some(rule);
             // Fehlt ihr etwas, bleibt die Mail liegen, damit keine spätere Regel sie wegräumt.
@@ -981,6 +1041,7 @@ mod tests {
             message,
             body: None,
             labels: &BTreeSet::new(),
+            own_labels: &HashSet::new(),
             known: &known,
         };
         evaluate(rules, &facts, targets, Moment::Arrival).unwrap()
@@ -992,6 +1053,7 @@ mod tests {
             message,
             body: None,
             labels: &BTreeSet::new(),
+            own_labels: &HashSet::new(),
             known: &known,
         };
         matches(condition, &facts).unwrap()
@@ -1205,11 +1267,12 @@ mod tests {
             ..mail()
         };
         let known = known(ME);
-        let no_labels = BTreeSet::new();
+        let (no_labels, no_own) = (BTreeSet::new(), HashSet::new());
         let facts = |message| Facts {
             message,
             body: None,
             labels: &no_labels,
+            own_labels: &no_own,
             known: &known,
         };
         let steps = arrive(&rules, &unread, &targets)
@@ -1318,6 +1381,7 @@ mod tests {
                     message: &mail,
                     body,
                     labels: &BTreeSet::new(),
+                    own_labels: &HashSet::new(),
                     known: &known,
                 },
             )
@@ -1354,6 +1418,7 @@ mod tests {
                     message: &mail,
                     body: None,
                     labels: &BTreeSet::new(),
+                    own_labels: &HashSet::new(),
                     known,
                 },
             )
@@ -1402,6 +1467,7 @@ mod tests {
             message: &mail,
             body: None,
             labels: &BTreeSet::new(),
+            own_labels: &HashSet::new(),
             known: &known,
         };
         let steps = arrive(&rules, &mail, &targets)
@@ -1454,9 +1520,14 @@ mod tests {
             message: &mail,
             body: None,
             labels: &carried,
+            own_labels: &targets.labels,
             known: &known,
         };
-        let outcome = arrive(&rules, &mail, &targets).effective(&facts);
+        let sorted = |rules, facts: &Facts| {
+            let outcome = evaluate(rules, facts, &targets, Moment::Arrival);
+            outcome.unwrap().effective(facts)
+        };
+        let outcome = sorted(&rules, &facts);
         assert!(outcome.changes());
         assert_eq!((outcome.destination, outcome.read_by), (None, None));
         assert_eq!(outcome.placed_by, Some(&rules[3]));
@@ -1476,8 +1547,130 @@ mod tests {
             labels: &carried,
             ..facts
         };
-        let outcome = arrive(only_first, &mail, &targets).effective(&facts);
-        assert!(!outcome.changes());
+        assert!(!sorted(only_first, &facts).changes());
+    }
+
+    fn has_label(ids: &[&str]) -> Condition {
+        Condition::Label {
+            label_ids: values(ids),
+        }
+    }
+
+    #[test]
+    fn a_missing_label_leaves_open_whether_a_condition_holds() {
+        let (mail, known) = (mail(), known(ME));
+        let carried = BTreeSet::from(["home".to_owned()]);
+        let own_labels = ["home", "travel"].map(str::to_owned).into();
+        let facts = Facts {
+            message: &mail,
+            body: None,
+            labels: &carried,
+            own_labels: &own_labels,
+            known: &known,
+        };
+        let body = || Condition::Body {
+            matching: TextMatch::Contains,
+            values: values(&["frist"]),
+        };
+        let (gone, yes, no) = (
+            || has_label(&["weg"]),
+            || subject("rechnung"),
+            || subject("angebot"),
+        );
+        use GroupMode::{All, Any, None as Nothing};
+        for (condition, expected) in [
+            (has_label(&["home"]), Ok(true)),
+            (has_label(&["travel", "home"]), Ok(true)),
+            (has_label(&["travel"]), Ok(false)),
+            (group(Nothing, vec![has_label(&["home"])]), Ok(false)),
+            (gone(), Err(Missing::Label)),
+            (has_label(&["weg", "home"]), Ok(true)),
+            (has_label(&["travel", "weg"]), Err(Missing::Label)),
+            (group(All, vec![gone(), yes()]), Err(Missing::Label)),
+            (group(All, vec![gone(), no()]), Ok(false)),
+            (group(Any, vec![gone(), yes()]), Ok(true)),
+            (group(Any, vec![gone(), no()]), Err(Missing::Label)),
+            (group(Nothing, vec![gone(), yes()]), Ok(false)),
+            (group(Nothing, vec![gone(), no()]), Err(Missing::Label)),
+            // Der Text kann noch dagegen entscheiden.
+            (group(All, vec![gone(), body()]), Err(Missing::Body)),
+            (group(All, vec![body(), gone()]), Err(Missing::Body)),
+        ] {
+            assert_eq!(matches(&condition, &facts), expected, "{condition:?}");
+        }
+    }
+
+    #[test]
+    fn a_rule_that_lost_its_label_keeps_mail_from_later_ones() {
+        let unless = |label: &str| {
+            group(
+                GroupMode::None,
+                vec![has_label(&[label]), subject("angebot")],
+            )
+        };
+        let archive = |when| {
+            let actions = vec![RuleAction::MarkRead, to_folder("bills")];
+            let both = group(GroupMode::All, vec![subject("rechnung"), when]);
+            rule("first", definition(both, actions))
+        };
+        let trash = rule(
+            "last",
+            definition(subject("rechnung"), vec![RuleAction::Trash]),
+        );
+        let mail = Message {
+            is_read: Some(false),
+            ..mail()
+        };
+        let (labels, known) = (BTreeSet::new(), known(ME));
+        // `old` kennt das Label noch: Es ist eben erst verschwunden.
+        let (now, mut old) = (targets(), targets());
+        old.labels.insert("weg".into());
+        let facts = Facts {
+            message: &mail,
+            body: None,
+            labels: &labels,
+            own_labels: &now.labels,
+            known: &known,
+        };
+        for (condition, place, targets) in [
+            (unless("home"), Some("bills"), &now),
+            (unless("weg"), None, &now),
+            (unless("weg"), None, &old),
+            (has_label(&["home"]), Some("trash"), &now),
+            (has_label(&["weg"]), None, &now),
+            // Auch wenn es ohne das Label schon feststünde, ist sie angehalten.
+            (
+                group(
+                    GroupMode::Any,
+                    vec![has_label(&["weg"]), subject("rechnung")],
+                ),
+                None,
+                &now,
+            ),
+            (
+                group(
+                    GroupMode::All,
+                    vec![has_label(&["weg"]), subject("angebot")],
+                ),
+                Some("trash"),
+                &now,
+            ),
+        ] {
+            let rules = [archive(condition), trash.clone()];
+            let outcome = evaluate(&rules, &facts, targets, Moment::Arrival).unwrap();
+            assert_eq!(outcome.destination, place, "{rules:?}");
+            assert_eq!(outcome.read_by.is_some(), place == Some("bills"));
+        }
+        let asks = archive(has_label(&["weg"])).definition.unwrap();
+        let gone = texts::folders::label_gone();
+        assert_eq!(asks.problem(&now).as_deref(), Some(gone));
+        assert_eq!(asks.validate(&now), Err(gone.to_owned()));
+        assert_eq!(asks.problem(&old), None);
+        let none = definition(has_label(&[]), vec![RuleAction::MarkRead]);
+        assert_eq!(
+            none.validate_conditions(),
+            Err(texts::rules::no_label_chosen().to_owned())
+        );
     }
 
     #[test]
@@ -1527,6 +1720,7 @@ mod tests {
                 message,
                 body: None,
                 labels: &BTreeSet::new(),
+                own_labels: &HashSet::new(),
                 known: &known,
             };
             evaluate(&rules, &facts, &targets, Moment::At(now))
@@ -1670,6 +1864,11 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<RuleAction>(labels).unwrap(),
             label(&["Label_1"])
+        );
+        let labels = r#"{"type":"label","labelIds":["Label_1"]}"#;
+        assert_eq!(
+            serde_json::from_str::<Condition>(labels).unwrap(),
+            has_label(&["Label_1"])
         );
     }
 

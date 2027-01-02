@@ -2,18 +2,16 @@
 //! lokal in der verschlüsselten Datenbank und laufen nach jedem Abgleich des
 //! Posteingangs (`sync/rules.rs`).
 
-use std::collections::BTreeSet;
-
 use serde::Serialize;
 use tauri::State;
 
-use super::{AppState, CommandError, CommandResult, ErrorKind, MessageSummary};
+use super::{AccountState, AppState, CommandError, CommandResult, ErrorKind, MessageSummary};
 use crate::auth;
 use crate::db::{self, INBOX};
 use crate::provider::Capabilities;
 use crate::rules::{Definition, Missing, Moment, Rule, evaluate, validate_name};
 use crate::sync::rule_habits;
-use crate::sync::rules::{load_known, rule_targets, with_local_body};
+use crate::sync::rules::{MailLabels, load_known, rule_targets, with_local_body};
 use crate::texts;
 
 /// So viele Treffer zeigt die Vorschau einzeln; gezählt werden alle.
@@ -197,68 +195,88 @@ pub async fn preview_mail_rule(
     id: Option<String>,
     definition: Definition,
 ) -> CommandResult<RulePreview> {
-    definition.validate_conditions().map_err(invalid)?;
-    let account = state.account(&account_id)?;
-    let account_id = account.id();
-    let own_address = db::own_address(&state.db, account_id).await?;
-    let messages = match db::well_known_folder(&state.db, account_id, INBOX).await? {
-        Some(inbox) => db::list_messages(&state.db, account_id, &inbox, i64::MAX).await?,
-        None => Vec::new(),
-    };
-    let targets = rule_targets(&state.db, account_id).await?;
-    let rules = db::mail_rules(&state.db, account_id).await?;
-    let before = rules_before(&rules, id.as_deref());
+    state
+        .account(&account_id)?
+        .preview_rule(id.as_deref(), &definition)
+        .await
+}
 
-    let known = load_known(&state.db, account_id, &own_address).await?;
-    if known.contacts.is_none() && definition.asks_for_contacts() {
-        return Err(invalid(texts::rules::no_contacts().into()));
-    }
-
-    let checked = messages.len();
-    let mut matched = 0;
-    let mut without_text = 0;
-    let mut conn = state.db.acquire().await?;
-    let mut hits = Vec::new();
-    // Nach Labels fragt noch keine Bedingung.
-    let labels = BTreeSet::new();
-    for message in messages {
-        let applies = with_local_body(&mut conn, account_id, &message, &labels, &known, |facts| {
-            definition.matches(facts)
-        })
-        .await?;
-        match applies {
-            Ok(true) => {}
-            Ok(false) => continue,
-            Err(Missing::Body | Missing::Contacts) => {
-                without_text += 1;
-                continue;
-            }
+impl AccountState {
+    pub(super) async fn preview_rule(
+        &self,
+        id: Option<&str>,
+        definition: &Definition,
+    ) -> CommandResult<RulePreview> {
+        definition.validate_conditions().map_err(invalid)?;
+        let (db, account_id) = (&self.db, self.id());
+        if definition.uses_labels() && !self.capabilities().labels {
+            return Err(invalid(texts::rules::no_labels().into()));
         }
-        matched += 1;
-        if hits.len() < PREVIEW_LIMIT {
-            let earlier =
+        let own_address = db::own_address(db, account_id).await?;
+        let messages = match db::well_known_folder(db, account_id, INBOX).await? {
+            Some(inbox) => db::list_messages(db, account_id, &inbox, i64::MAX).await?,
+            None => Vec::new(),
+        };
+        let targets = rule_targets(db, account_id).await?;
+        let rules = db::mail_rules(db, account_id).await?;
+        let before = rules_before(&rules, id);
+
+        let known = load_known(db, account_id, &own_address).await?;
+        if known.contacts.is_none() && definition.asks_for_contacts() {
+            return Err(invalid(texts::rules::no_contacts().into()));
+        }
+
+        let checked = messages.len();
+        let mut matched = 0;
+        let mut without_text = 0;
+        let mut conn = db.acquire().await?;
+        let mut hits = Vec::new();
+        let ids: Vec<&str> = messages.iter().map(|m| m.id.as_str()).collect();
+        let labels =
+            MailLabels::load(&mut conn, account_id, &ids, before, Some(definition)).await?;
+        if !labels.has_asked(definition) {
+            return Err(invalid(texts::folders::label_gone().into()));
+        }
+        for message in messages {
+            let applies =
                 with_local_body(&mut conn, account_id, &message, &labels, &known, |facts| {
-                    evaluate(before, facts, &targets, Moment::Arrival)
+                    definition.matches(facts)
                 })
                 .await?;
-            let preempted_by = earlier.ok().and_then(|earlier| {
-                earlier
-                    .stopped_by
-                    .or(earlier.placed_by.filter(|_| definition.moves()))
-                    .map(|r| r.name.clone())
-            });
-            hits.push(RuleHit {
-                message: MessageSummary::of(account_id, message),
-                preempted_by,
-            });
+            match applies {
+                Ok(true) => {}
+                Ok(false) | Err(Missing::Label) => continue,
+                Err(Missing::Body | Missing::Contacts) => {
+                    without_text += 1;
+                    continue;
+                }
+            }
+            matched += 1;
+            if hits.len() < PREVIEW_LIMIT {
+                let earlier =
+                    with_local_body(&mut conn, account_id, &message, &labels, &known, |facts| {
+                        evaluate(before, facts, &targets, Moment::Arrival)
+                    })
+                    .await?;
+                let preempted_by = earlier.ok().and_then(|earlier| {
+                    earlier
+                        .stopped_by
+                        .or(earlier.placed_by.filter(|_| definition.moves()))
+                        .map(|r| r.name.clone())
+                });
+                hits.push(RuleHit {
+                    message: MessageSummary::of(account_id, message),
+                    preempted_by,
+                });
+            }
         }
+        Ok(RulePreview {
+            checked,
+            matched,
+            without_text,
+            hits,
+        })
     }
-    Ok(RulePreview {
-        checked,
-        matched,
-        without_text,
-        hits,
-    })
 }
 
 /// Kategorien, die in Mails und Kontakten schon vorkommen, häufigste zuerst.

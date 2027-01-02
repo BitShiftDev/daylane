@@ -382,6 +382,13 @@ späteren Regeln liegen. Im Verlauf stehen die IDs der Labels, die wirklich dazu
 (`rule_log.added_labels`); nur die nimmt „Rückgängig“ wieder weg. Verschwindet ein Label, bevor es
 bei Gmail ankam, verschwindet es auch aus dem Verlauf.
 
+Die Bedingung „hat Label“ (`Condition::Label`) sieht, was die Mail trägt, bevor die Regeln laufen,
+samt den eigenen Änderungen, die noch ausstehen. Gibt es das Label nicht mehr, heißt das nicht
+„trifft nicht zu“: Mit „außer wenn“ räumte die Regel sonst zu viel weg. Es bleibt offen
+(`Missing::Label`), und wenn die übrigen Bedingungen nicht dagegen entscheiden, gilt dasselbe wie bei
+einem fehlenden Label in der Aktion. `sync::rules::MailLabels` liest die Labels für alle Mails
+zusammen, beim Sortieren in derselben Transaktion.
+
 *Texte und Anhänge.* `google/content.rs` holt eine Mail ganz (`format=full`). Was darin Text,
 Anhang oder Bild im Text ist, entscheidet `mail_structure.rs` nach denselben Regeln wie bei IMAP;
 jeder Client übersetzt nur den Aufbau, den sein Server liefert. Die Kennung eines Anhangs ist die

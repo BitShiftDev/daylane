@@ -120,7 +120,7 @@ impl Setup {
     }
 
     /// Lässt die Regeln so laufen, als wäre es schon `now`.
-    async fn run_rules_at(&self, account: &AccountState, now: i64) -> usize {
+    pub(super) async fn run_rules_at(&self, account: &AccountState, now: i64) -> usize {
         let client = account.client().unwrap();
         let address = "jana@example.org";
         sync::rules::run_rules(self.db(), &client, &self.id, address, now, random_token)
